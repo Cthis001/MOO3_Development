@@ -13,6 +13,10 @@
 // - 0x673a20: Empire slot 77: the treasury and research points from the planets' ledgers.
 // - 0x6774c0: Empire slot 208: research points (planets' sum, less the research share, plus 0x6775c0
 //   and AddReseE). The share (+0x678) is not ported, as economy-turn.md says.
+// - 0x667d80: What a point costs in a price tier, and buying in those tiers.
+// - 0x6775a0: What a point costs in a price tier, and buying in those tiers.
+// - 0x69b540: What a point costs in a price tier, and buying in those tiers.
+// - 0x6a0ea0: What a point costs in a price tier, and buying in those tiers.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -71,6 +75,9 @@ pub struct Budget {
     /// The gift it worked out at the end of its empire's last turn
     /// (colony `+0xb0`, [`gift`]).
     pub gift: i64,
+    /// The build points an AU of building money bought in each of the last
+    /// five turns, the oldest first (planet `+0x180`).
+    pub yields: Vec<Fixed>,
 }
 
 impl Default for Budget {
@@ -87,11 +94,39 @@ impl Default for Budget {
             pollution: crate::pollution::Pollution::default(),
             gift_on: true,
             gift: 0,
+            yields: Vec::new(),
         }
     }
 }
 
+/// How many turns' build yields a planet keeps ([`Budget::yields`]).
+const YIELDS: usize = 5;
+
 impl Budget {
+    /// Keeps what this turn's building money bought (`0x69b440`): `points`
+    /// per AU of `money`, or 1 when none was spent. Only the last five
+    /// turns' stay.
+    pub fn note_yield(&mut self, money: i64, points: i64) {
+        let got = Fixed::from_int(points)
+            .checked_div(Fixed::from_int(money))
+            .unwrap_or(Fixed::ONE);
+        self.yields.push(got);
+        let extra = self.yields.len().saturating_sub(YIELDS);
+        self.yields.drain(..extra);
+    }
+
+    /// The planet's usual build yield (`0x643050`): the kept ones less the
+    /// largest and the smallest, over 3 however many there are, so a new
+    /// colony's is low. The largest counts as at least 0 and the smallest
+    /// as at most 100.
+    pub fn usual_yield(&self) -> Fixed {
+        let sum = self.yields.iter().fold(Fixed::ZERO, |a, &y| a + y);
+        let most = self.yields.iter().fold(Fixed::ZERO, |a, &y| a.max(y));
+        let least = self.yields.iter();
+        let least = least.fold(Fixed::from_int(100), |a, &y| a.min(y));
+        (sum - most - least).div_int(3)
+    }
+
     /// The planet's fixed costs (slot 187, `0x69a0f0`): its upkeep, and
     /// cleaning up the pollution it has before it builds.
     pub fn fixed_costs(&self) -> i64 {
@@ -136,6 +171,12 @@ impl StableHash for Budget {
             h.u8(b'G');
             h.bool(self.gift_on);
             h.i64(self.gift);
+        }
+        if !self.yields.is_empty() {
+            h.u8(b'Y');
+            for y in &self.yields {
+                h.value(y);
+            }
         }
     }
 }
@@ -577,7 +618,7 @@ pub fn funding(
     shares: &[u16; CATEGORIES],
 ) -> Funding {
     let mut out = Funding::default();
-    let (Some(rules), Some(owner)) = (state.races.as_deref(), planet.owner) else {
+    let (Some(rules), Some(_)) = (state.races.as_deref(), planet.owner) else {
         return out;
     };
     let mods = crate::homeworld::own_modifiers(state, planet);
@@ -612,11 +653,7 @@ pub fn funding(
         // An AU over is the rounding's.
         out.idle[k] = needs[q] == 0 || over[q] > 1;
     }
-    let finish = state
-        .empire(owner)
-        .and_then(|e| rules.race_for(e.id, e.race))
-        .map(|info| crate::homeworld::terraform_of(rules, &info, &mods, planet))
-        .map_or(0, |t| crate::projects::ceil(t.to_finish(&planet.body)));
+    let finish = crate::homeworld::to_terraform(state, planet);
     out.idle[TERRAFORMING] = finish < 1 || finish < out.money[TERRAFORMING];
     let tubes = l.research.trunc();
     out.idle[RESEARCH] = tubes == 0;
@@ -711,20 +748,90 @@ pub fn production_points(state: &crate::state::GameState, empire: moo3_core::Emp
         .sum()
 }
 
+/// The research points an empire makes next turn as things stand (empire
+/// slot 208, `0x6774c0`), beside this turn's in the top bar: what its
+/// planets' money buys at their own shares, what its additional research
+/// buys on top, its `AddReseE` adds and what diplomacy brought. It comes
+/// out high, as the original's: each planet's purchase clears the counts
+/// of what the tiers sold (`0x6a1490`), so the additional research only
+/// has the last planet's taken off. Its planets come in the order it
+/// gained them ([`crate::empire::Empire::holdings`]), which decides which
+/// one is last.
+pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::EmpireId) -> i64 {
+    let (Some(rules), Some(e)) = (state.races.as_deref(), state.empire(empire)) else {
+        return 0;
+    };
+    let mods = state.empire_modifiers(empire);
+    let add = |tag: &str| mods.add(crate::modifiers::Tag::new(tag));
+    let level = usize::try_from(add("OverRsch").round()).unwrap_or(0);
+    let prices = &rules.dea.overdrive_research;
+    let (mut points, mut capacity, mut tiers) = (0, 0, [0; TIERS]);
+    let systems = &state.galaxy.systems;
+    let mut held = e.holdings.clone();
+    crate::sharing::hold(&mut held, empire, systems);
+    let planets = held.iter().flat_map(|(star, orbits)| {
+        let system = systems.get(*star as usize).and_then(Option::as_ref);
+        orbits
+            .iter()
+            .filter_map(move |o| system?.planets.iter().find(|p| p.orbit == *o))
+    });
+    for p in planets {
+        let (b, l) = (&p.budget, &p.economy);
+        let tubes = l.research.trunc();
+        let money = split(to_split(b, l.gross_product), &b.shares, tubes);
+        let (bought, at) = buy_in_tiers(prices, level, tubes, money[RESEARCH]);
+        points += bought;
+        capacity += tubes;
+        tiers = at;
+    }
+    let extra = additional_research(
+        prices,
+        level,
+        capacity,
+        &tiers,
+        e.budget_items[crate::empire::ADDITIONAL_RESEARCH],
+    );
+    points + extra + add("AddReseE").trunc() + e.research_brought
+}
+
+/// The research points a planet's own money buys as things stand (planet
+/// slot `0x330`, `0x69b510`), which its screen shows;
+/// `planet.budget.research_points` is what it bought last turn.
+pub fn research_points(state: &crate::state::GameState, planet: &crate::system::Planet) -> i64 {
+    let Some(rules) = state.races.as_deref() else {
+        return 0;
+    };
+    let mods = crate::homeworld::own_modifiers(state, planet);
+    let level = mods.add(crate::modifiers::Tag::new("OverRsch")).round();
+    let (b, l) = (&planet.budget, &planet.economy);
+    let tubes = l.research.trunc();
+    let money = split(to_split(b, l.gross_product), &b.shares, tubes);
+    buy_research(
+        &rules.dea.overdrive_research,
+        usize::try_from(level).unwrap_or(0),
+        tubes,
+        money[RESEARCH],
+    )
+}
+
 /// What the planet screen's REVENUE box shows a planet paying this turn
-/// (`0x576ac0`): its queues' building at its shares (slot 193), its
-/// upkeep (slot 187), cleaning up after that building (slot 127 of the
-/// level slot 190 gives) and its gift to the treasury (slot 184).
+/// (`0x576ac0`): all that its shares buy (slot 193), its fixed costs
+/// (slot 187, the clean-up it starts with among them), cleaning up after
+/// its building (slot 127 of the money slot 189 gives, which counts that
+/// clean-up again) and its gift to the treasury (slot 184).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Expenses {
+    /// The queues' building, terraforming and research (`0x69a410`).
     pub production: i64,
+    /// The queues' part of that (slot 189).
+    pub building: i64,
     pub maintenance: i64,
     pub pollution: i64,
     pub gift: i64,
 }
 
 impl Expenses {
-    /// EXPENSES: the four added up.
+    /// EXPENSES: the four lines added up.
     pub fn total(&self) -> i64 {
         self.production + self.maintenance + self.pollution + self.gift
     }
@@ -746,14 +853,17 @@ pub fn planet_spending(
     let prices = &rules.dea.overdrive_production;
     let mut pollution = planet.budget.pollution;
     pollution.refresh(&planet.economy, &rules.base_values, &mods);
-    let production = planned_building(prices, level, planet, None, &pollution);
-    let points = buy_in_tiers(prices, level, planet.economy.industry.trunc(), production).0;
-    let b = &planet.budget;
+    let building = planned_building(prices, level, planet, None, &pollution);
+    let points = buy_in_tiers(prices, level, planet.economy.industry.trunc(), building).0;
+    let (b, l) = (&planet.budget, &planet.economy);
+    let parts = split(to_split(b, l.gross_product), &b.shares, l.research.trunc());
+    let finish = crate::homeworld::to_terraform(state, planet);
     let expenses = Expenses {
-        production,
-        maintenance: b.upkeep.iter().sum(),
-        pollution: pollution.cost(production),
-        gift: if b.gift_on { b.gift } else { 0 },
+        production: building + parts[TERRAFORMING].min(finish) + parts[RESEARCH],
+        building,
+        maintenance: b.upkeep.iter().sum::<i64>() + pollution.cost(0),
+        pollution: pollution.cost(building),
+        gift: b.transfer(),
     };
     (expenses, points)
 }
@@ -811,6 +921,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         parts[RESEARCH],
     );
     let (points, build_tiers) = buy_in_tiers(c.build_prices, c.build_level, c.industry, building);
+    b.note_yield(building, points);
     let [military_points, planetary_points, improvement_points] =
         share_points(Fixed::from_int(points), money, NO_LIMIT);
     b.research_points = research;
@@ -930,6 +1041,19 @@ pub fn share_points(points: Fixed, money: [i64; 3], caps: [i64; 3]) -> [i64; 3] 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_planet_keeps_five_turns_of_build_yields() {
+        let mut b = Budget::default();
+        // With none kept the smallest is still 100.
+        assert_eq!(b.usual_yield(), Fixed::from_int(-100).div_int(3));
+        for (money, points) in [(10, 5), (0, 0), (100, 100), (10, 0), (4, 2), (4, 3)] {
+            b.note_yield(money, points);
+        }
+        // The first is gone; without 1 and 0 it is (1 + 1/2 + 3/4) / 3.
+        assert_eq!(b.yields.len(), 5);
+        assert_eq!(b.usual_yield(), Fixed::from_ratio(3, 4).unwrap());
+    }
 
     #[test]
     fn debt_pays_interest_and_savings_earn_none() {

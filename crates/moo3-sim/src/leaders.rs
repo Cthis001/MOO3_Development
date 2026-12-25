@@ -9,6 +9,14 @@
 // - 0x693690: Planet slot 4: a planet leader's job kind (7, 0x15, 0x17; class 6, HallsofPower).
 // - 0x61b190: AI slot 2: order 83 for a job with nobody in it.
 // - 0x624120: The military's leader jobs: asks for a leader for each empty one.
+// - 0x63ecc0: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x63ef20: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x68ef60: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x68efe0: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x690730: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x690790: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x6908a0: Making and hiring leaders, their names, ability, luck and jobs.
+// - 0x691af0: Making and hiring leaders, their names, ability, luck and jobs.
 
 use crate::modifiers::Entry;
 use crate::reports::{kind, Report, Value};
@@ -103,6 +111,7 @@ impl StableHash for Entourage {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u32(u32::from(self.leader));
         h.i64(self.luck);
+        h.str(&self.name);
     }
 }
 
@@ -111,6 +120,15 @@ impl StableHash for Entourage {
 /// leader at most once.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hired(pub Vec<u32>);
+
+impl Hired {
+    /// `empire` has hired nobody.
+    pub fn forget(&mut self, empire: EmpireId) {
+        for v in &mut self.0 {
+            *v &= !(1u32 << empire.0);
+        }
+    }
+}
 
 impl StableHash for Hired {
     fn stable_hash(&self, h: &mut StateHasher) {
@@ -264,6 +282,11 @@ pub struct Context {
     pub government: usize,
     pub oppression: usize,
 }
+
+/// The table a ruler's job (kind `0x2c`, class 0) reads. In the shipped
+/// rules `AbilityModGovAdmin`, `…HallsofPower` and `…Diplomatic` hold the
+/// same numbers.
+pub const RULER_JOB: JobKind = JobKind::Admin;
 
 const SOCIAL_STATE: usize = 0;
 

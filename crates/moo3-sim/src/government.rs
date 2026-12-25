@@ -7,6 +7,7 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x672c30: Empire slot 74: the starting government.
 // - 0x4be430: The new-game screen sets the difficulty that DifficultyModifiers reads.
+// - 0x66b6d0: The government area joins its empire's list, which its Tag_Values read.
 
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::government::{GovernmentTables, GOVERNMENTS};
@@ -133,7 +134,7 @@ pub fn starting_government(
 /// most 1 % a turn, never above 45 %.
 ///
 /// `kept` is the empire's record of a person's tax order for the planet
-/// ([`KeptTax`], [`kept_step`]): its rate and how far the viceroy may move
+/// ([`KeptOrder`], [`kept_step`]): its rate and how far the viceroy may move
 /// this turn. A step of 0 leaves the rate alone; a smaller step than the
 /// usual 10 also keeps the rate within that step of the person's. When
 /// the result is the current rate the viceroy gives no order, so the
@@ -173,29 +174,36 @@ pub fn viceroy_rate(
 /// How long the empire keeps a person's planet tax order (order 4's row
 /// of the AI's order table, `0x9c5360`, set up by `0x61d270`): 10 turns.
 pub const KEPT_TAX_TURNS: i8 = 10;
+/// How long it keeps a person's order for a planet's spending share (order
+/// 6's row): 12 turns.
+pub const KEPT_SHARE_TURNS: i8 = 12;
 /// What a kept order's weight loses each turn (the row's `-` and 2, the
 /// default of every row, `0x61d8f0`).
-const KEPT_TAX_FADE: i64 = 2;
+const KEPT_FADE: i64 = 2;
 /// A kept order's weight with no ruler (the rows' default, 22).
-const KEPT_TAX_WEIGHT: i64 = 22;
+const KEPT_WEIGHT: i64 = 22;
 /// What the ruler's job adds to its ability for a kept order's weight
 /// (leader slot 21, `0x68f310`: the table at `0x9291a0` by the job's
 /// class gives 5 for the ruler's).
-const KEPT_TAX_RULER: i64 = 5;
+const KEPT_RULER: i64 = 5;
 
-/// A person's tax order for one planet, as the empire's AI keeps it
-/// (`tAICommerce`, the records at `+0x1c`): order 4's record (`0x6420d0`)
+/// A person's order for one planet's tax rate or one of its spending
+/// shares, as the empire's AI keeps it
+/// (`tAICommerce`, the records at `+0x1c`): the record (`0x6420d0`)
 /// is made when the order is carried out (`tAICommandOneArg` slot 11,
 /// `0x61ce10`) if it was not the viceroy's own (the order's `+0x10` is 0,
 /// as the planet screen's spinner leaves it, `0x4225d0`). The viceroy then
 /// holds back for a while ([`kept_step`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeptTax {
+pub struct KeptOrder {
     pub star: moo3_core::StarId,
     pub orbit: u8,
-    /// The rate the person ordered, in thousandths (the order's argument,
-    /// record `+0x00`).
-    pub rate: i64,
+    /// The spending category (order 6), or none for the tax rate (order
+    /// 4).
+    pub category: Option<u8>,
+    /// The rate or share the person ordered, in thousandths (record
+    /// `+0x00`, or `+0x08` of order 6).
+    pub value: i64,
     /// Record `+0x40`: twice the ruler's ability and 5, or 22 with no
     /// ruler, less 2 each turn.
     pub weight: Fixed,
@@ -203,11 +211,20 @@ pub struct KeptTax {
     pub turns: i8,
 }
 
-impl StableHash for KeptTax {
+impl KeptOrder {
+    /// Its weight rounded up (`0x6f3bb0`).
+    fn rounded_weight(&self) -> i64 {
+        let raw = self.weight.raw();
+        raw.div_euclid(65536) + i64::from(raw & 0xffff != 0)
+    }
+}
+
+impl StableHash for KeptOrder {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u32(self.star.0);
         h.u8(self.orbit);
-        h.i64(self.rate);
+        h.u8(self.category.unwrap_or(u8::MAX));
+        h.i64(self.value);
         h.i64(self.weight.raw());
         h.u8(self.turns as u8);
     }
@@ -217,40 +234,60 @@ impl StableHash for KeptTax {
 /// empire's ruler (`0x61ce10`, its leader slots 19 and 21), else 22.
 /// The autosaves' records start at 30 for a ruler of ability 10 and 28
 /// for one of 9.
-pub fn kept_tax_weight(ruler_ability: Option<u8>) -> Fixed {
-    Fixed::from_int(ruler_ability.map_or(KEPT_TAX_WEIGHT, |a| 2 * (i64::from(a) + KEPT_TAX_RULER)))
+pub fn kept_weight(ruler_ability: Option<u8>) -> Fixed {
+    Fixed::from_int(ruler_ability.map_or(KEPT_WEIGHT, |a| 2 * (i64::from(a) + KEPT_RULER)))
 }
 
-/// Keep a person's tax order for a planet (`tAICommerce` slot 4,
-/// `0x641f90`): a record for the same planet goes first (order 4's row
-/// compares only the order and its target), and the new one is last.
-pub fn keep_tax_order(kept: &mut Vec<KeptTax>, order: KeptTax) {
-    kept.retain(|k| (k.star, k.orbit) != (order.star, order.orbit));
+/// Keep a person's order for a planet (`tAICommerce` slot 4, `0x641f90`):
+/// a record for the same planet goes first (order 4's row compares only
+/// the order and its target, order 6's the category too), and the new one
+/// is last.
+pub fn keep_order(kept: &mut Vec<KeptOrder>, order: KeptOrder) {
+    let same = |k: &KeptOrder| (k.star, k.orbit, k.category);
+    kept.retain(|k| same(k) != same(&order));
     kept.push(order);
 }
 
 /// One turn of the kept orders (`tAICommerce` slot 15, `0x61b3e0`): those
 /// with no turns left go (`0x61bc10` with `0x642430`), then each loses a
 /// turn and 2 of its weight (`0x61bb30`).
-pub fn age_kept_taxes(kept: &mut Vec<KeptTax>) {
+pub fn age_kept_orders(kept: &mut Vec<KeptOrder>) {
     kept.retain(|k| k.turns >= 1);
     for k in kept.iter_mut() {
         k.turns -= 1;
-        k.weight -= Fixed::from_int(KEPT_TAX_FADE);
+        k.weight -= Fixed::from_int(KEPT_FADE);
     }
 }
 
 /// The viceroy's limit for a planet with a kept order (`0x6436d0`, the
 /// last record of order 4 for the planet, `tAICommerce` slot 7): the
 /// ordered rate and `10 - weight` rounded up (`0x6f3bb0`), at least 0.
-pub fn kept_step(kept: &[KeptTax], star: moo3_core::StarId, orbit: u8) -> Option<(i64, i64)> {
+pub fn kept_step(kept: &[KeptOrder], star: moo3_core::StarId, orbit: u8) -> Option<(i64, i64)> {
     let k = kept
         .iter()
         .rev()
-        .find(|k| (k.star, k.orbit) == (star, orbit))?;
-    let raw = k.weight.raw();
-    let up = raw / 65536 + i64::from(raw & 0xffff != 0);
-    Some((k.rate, (VICEROY_STEP - up).clamp(0, VICEROY_STEP)))
+        .find(|k| (k.star, k.orbit, k.category) == (star, orbit, None))?;
+    let step = VICEROY_STEP - k.rounded_weight();
+    Some((k.value, step.clamp(0, VICEROY_STEP)))
+}
+
+/// The person's kept spending shares for a planet, as the governor's
+/// spending split reads them (`0x61b720` with order 6).
+pub fn kept_shares(
+    kept: &[KeptOrder],
+    star: moo3_core::StarId,
+    orbit: u8,
+) -> Vec<crate::spending_ai::Request> {
+    kept.iter()
+        .filter(|k| (k.star, k.orbit) == (star, orbit))
+        .filter_map(|k| {
+            Some(crate::spending_ai::Request {
+                category: k.category?,
+                share: k.value,
+                weight: k.rounded_weight(),
+            })
+        })
+        .collect()
 }
 
 /// Tags taxes read.
@@ -480,6 +517,36 @@ impl Causes {
         }
     }
 
+    /// A region's own causes: its people's restlessness under their race's
+    /// name, hunger with `food` the share met, and oppression against what
+    /// their species expects (`family`, the government and the empire's
+    /// setting). What hunger and oppression do goes on `mods` too.
+    pub fn of_region(
+        &mut self,
+        tables: &GovernmentTables,
+        who: crate::homeworld::RaceInfo<'_>,
+        food: Fixed,
+        (family, government, setting): (i64, u8, i64),
+        mods: &mut Modifiers,
+    ) {
+        self.add(&who.race.name, who.modifiers(&[]).raising(tags::UNREST));
+        if let Some(v) = starvation_unrest(tables, food) {
+            mods.push(tags::UNREST, Combine::Add, v);
+            self.add("Starve", v);
+        }
+        let oppressed = oppression_unrest(tables, family, government, setting, mods);
+        if let Some((op, value)) = oppressed {
+            mods.push(tags::UNREST, op, value);
+            // Below 0 either way when it calms them.
+            let raises = Modifiers(vec![crate::modifiers::Entry {
+                tag: tags::UNREST,
+                op,
+                value,
+            }]);
+            self.add("OppBad", raises.raising(tags::UNREST));
+        }
+    }
+
     /// The causes, the most points first (planet slot 176, `0x6997f0`).
     pub fn sorted(mut self) -> Vec<(String, Fixed)> {
         self.sums.sort_by_key(|c| std::cmp::Reverse(c.1));
@@ -544,18 +611,28 @@ pub fn empire_unrest(
     )
 }
 
+/// The unrest of a planet's regions with people, added up and at least 0,
+/// and how many there are (planet slot 178, `0x699ae0`): what the planet
+/// screen's UNREST tab counts (`0x57d4b0`).
+pub fn unrest_count(regions: &[Region]) -> (Fixed, usize) {
+    let mut sum = Fixed::ZERO;
+    let mut count = 0;
+    for r in regions.iter().filter(|r| r.population > Fixed::ZERO) {
+        sum += r.unrest;
+        count += 1;
+    }
+    (sum.max(Fixed::ZERO), count)
+}
+
 /// The mean unrest of the regions with people of some planets, each
 /// planet's sum kept at 0 or more.
 fn mean_unrest<'a>(planets: impl Iterator<Item = &'a [Region]>) -> Fixed {
     let mut sum = Fixed::ZERO;
     let mut count = 0i64;
     for regions in planets {
-        let mut own = Fixed::ZERO;
-        for r in regions.iter().filter(|r| r.population > Fixed::ZERO) {
-            own += r.unrest;
-            count += 1;
-        }
-        sum += own.max(Fixed::ZERO);
+        let (own, peopled) = unrest_count(regions);
+        sum += own;
+        count += peopled as i64;
     }
     if count == 0 {
         Fixed::ZERO
@@ -757,6 +834,8 @@ mod tests {
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
+            eco_raised: Default::default(),
+            eco_new: 0,
         };
         // An empty region counts for nothing, however restless.
         let one = [region(3, 6), region(0, 90), region(1, 3)];
@@ -767,6 +846,11 @@ mod tests {
         assert_eq!(mean(&[&two, &[region(1, -9)]]).to_f64(), 1.5);
         assert_eq!(mean(&[]), Fixed::ZERO);
         assert_eq!(empire_unrest(&[], moo3_core::EmpireId(1)), Fixed::ZERO);
+        // The planet screen's count: the scores' sum over peopled regions
+        // (KLACKON turn 202: Achird I 0.0, Achird II 8.9 across 4).
+        let calm = [region(6, -2), region(6, -2), region(0, 50)];
+        assert_eq!(unrest_count(&calm), (Fixed::ZERO, 2));
+        assert_eq!(unrest_count(&one), (Fixed::from_int(9), 2));
     }
 
     #[test]
@@ -794,6 +878,8 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -829,21 +915,22 @@ mod tests {
     fn a_kept_tax_order_holds_the_viceroy_back() {
         use moo3_core::StarId;
         let (t, r) = (tables(), TaxRates::default());
-        let order = |rate, weight: i64| KeptTax {
+        let order = |rate, weight: i64| KeptOrder {
             star: StarId(3),
             orbit: 2,
-            rate,
+            category: None,
+            value: rate,
             weight: Fixed::from_int(weight),
             turns: KEPT_TAX_TURNS,
         };
         // Twice the ruler's ability and 5, else 22 (the autosaves: 30 for
         // ability 10, 28 for 9).
-        assert_eq!(kept_tax_weight(Some(10)), Fixed::from_int(30));
-        assert_eq!(kept_tax_weight(Some(9)), Fixed::from_int(28));
-        assert_eq!(kept_tax_weight(None), Fixed::from_int(22));
+        assert_eq!(kept_weight(Some(10)), Fixed::from_int(30));
+        assert_eq!(kept_weight(Some(9)), Fixed::from_int(28));
+        assert_eq!(kept_weight(None), Fixed::from_int(22));
         let mut kept = Vec::new();
-        keep_tax_order(&mut kept, order(80, 30));
-        keep_tax_order(&mut kept, order(120, 22));
+        keep_order(&mut kept, order(80, 30));
+        keep_order(&mut kept, order(120, 22));
         assert_eq!(kept.len(), 1, "one record a planet, the last kept");
         assert_eq!(kept_step(&kept, StarId(3), 2), Some((120, 0)));
         assert_eq!(kept_step(&kept, StarId(3), 1), None);
@@ -855,10 +942,10 @@ mod tests {
         // Each turn a record loses a turn and 2 of its weight; it goes once
         // no turns are left, after its eleventh ageing.
         for _ in 0..6 {
-            age_kept_taxes(&mut kept);
+            age_kept_orders(&mut kept);
         }
         assert_eq!((kept[0].turns, kept[0].weight), (4, Fixed::from_int(10)));
-        age_kept_taxes(&mut kept);
+        age_kept_orders(&mut kept);
         // Weight 8: a step of 2, around the person's 120.
         assert_eq!(kept_step(&kept, StarId(3), 2), Some((120, 2)));
         // Far under the normal total: up by the step, then pulled to
@@ -868,12 +955,12 @@ mod tests {
         let high = Fixed::from_int(300).div_int(1000);
         assert_eq!(viceroy_rate(&t, 6, &r, high, 0, Some((120, 2))), 122);
         for _ in 0..3 {
-            age_kept_taxes(&mut kept);
+            age_kept_orders(&mut kept);
         }
         assert_eq!(kept[0].turns, 0);
         // Weight 2 in its last turn: a step of 8.
         assert_eq!(kept_step(&kept, StarId(3), 2), Some((120, 8)));
-        age_kept_taxes(&mut kept);
+        age_kept_orders(&mut kept);
         assert!(kept.is_empty());
         // A weight with a fraction rounds up (`0x6f3bb0`).
         let mut odd = order(50, 0);

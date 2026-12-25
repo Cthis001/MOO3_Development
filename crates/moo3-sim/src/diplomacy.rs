@@ -15,6 +15,44 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x5b5500: A new relations record starts both sides at 1.
+// - 0x5bdfe0: A band of the relation one empire has with another, by record or race.
+// - 0x5be0b0: A band of the relation one empire has with another, by record or race.
+// - 0x5be0f0: A band of the relation one empire has with another, by record or race.
+// - 0x4ac0a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x55b230: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b1be0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b1f60: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b29d0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b2f20: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b2fb0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3030: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3580: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b35a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b35f0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b3780: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b5fb0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b5ff0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7a70: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7ae0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5b7ba0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5bce00: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5bd6b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c0960: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c19e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c7df0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c85c0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c86b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8790: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c88e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8990: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8a30: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8b30: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8da0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c8ec0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c91b0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5c97a0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x5ca9e0: Relations, treaties, agreements, sanctions and what each message does to them.
+// - 0x6d7920: Relations, treaties, agreements, sanctions and what each message does to them.
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;
@@ -61,6 +99,12 @@ pub struct Side {
     pub casus_belli_change: i32,
     /// `BaseCore` modifiers received (`+4`).
     pub base_core: i32,
+    /// What the last planet the other empire gave earned it (`+8`,
+    /// [`Side::planet_given`]), 0 before any.
+    pub planet_goodwill: i32,
+    /// Turns since then (`+0xa`); it only counts while `planet_goodwill`
+    /// is above 0.
+    pub planet_goodwill_turns: i32,
     /// What the two governments think of each other (`+6`): `GovBaseRel`
     /// less the square of the difference in their slavery policy, at most
     /// 40. Set again every turn.
@@ -79,7 +123,8 @@ pub struct Side {
     /// `CRDipGon` reaction plus the attitude is below -100.
     pub gave_up: bool,
     /// Flags (`+0x28`): [`DECLARED_WAR`], [`DECLARED_JUSTIFIED_WAR`] and
-    /// others not ported yet. Cleared when contact is lost.
+    /// others. Those above the low four last until the next turn's
+    /// orders ([`Diplomacy::start_turn`]); all go when contact is lost.
     pub flags: u32,
     /// Messages from the other empire waiting to be read (`+0x5c`).
     pub inbox: Vec<Message>,
@@ -99,8 +144,9 @@ pub struct Side {
     /// `count_proposals`). The AI reads the other empire's to space its
     /// proposals.
     pub proposal_turns: [i32; 4],
-    /// The kind of message this empire last sent the other (`+0x64`), 0
-    /// before any. The AI does not send the same kind twice running.
+    /// The kind of message this empire last sent the other (`+0x64`) in
+    /// the turn just played, 0 for none. The AI does not send the same
+    /// kind two turns running.
     pub last_sent: u8,
     /// This empire's border policy towards the other (`+0x30`, order 32):
     /// [`QUIET_FRONT`], [`DEFENSIVE_FRONT`], [`TOTAL_WAR_FRONT`],
@@ -119,6 +165,8 @@ impl Default for Side {
             casus_belli: 0,
             casus_belli_change: 0,
             base_core: 0,
+            planet_goodwill: 0,
+            planet_goodwill_turns: 0,
             government: 0,
             reactions: [0; 6],
             means_war: 0,
@@ -130,11 +178,38 @@ impl Default for Side {
             losses: Losses::default(),
             war_score: Fixed::ZERO,
             last_war_score: Fixed::ZERO,
-            proposal_turns: [0; 4],
+            // `0x5b55ad`: a new record starts with a wait behind it.
+            proposal_turns: [5; 4],
             last_sent: 0,
             border_policy: DEFENSIVE_FRONT,
             seen_stance: -1,
         }
+    }
+}
+
+impl Side {
+    /// The other empire gives this one a planet (`0x5b5200`), with this
+    /// many people and regions: lasting goodwill of the people per region
+    /// plus the regions, less what is left of the last planet's, which
+    /// wears off by 1 a turn. So a poor planet soon after a rich one costs
+    /// goodwill.
+    pub fn planet_given(&mut self, people: Fixed, regions: usize) {
+        let n = regions as i64;
+        if n == 0 {
+            return;
+        }
+        let worth = (people.div_int(n) + Fixed::from_int(n)).trunc() as i32;
+        let left = (self.planet_goodwill - self.planet_goodwill_turns).max(0);
+        self.base_core += worth - left;
+        self.planet_goodwill = worth;
+        self.planet_goodwill_turns = 0;
+    }
+
+    /// The other empire gives this one a technology (`0x5b5320`), whose
+    /// first requirement is this many levels above this empire's field:
+    /// lasting goodwill of 2 a level, or 1 when it is not above.
+    pub fn technology_given(&mut self, short: i32) {
+        self.base_core += if short > 0 { 2 * short } else { 1 };
     }
 }
 
@@ -159,9 +234,11 @@ pub struct Losses {
     /// `Troops` (`+0x74`): space combat puts each battle's lost hull
     /// points / 100 here (`0x468970`).
     pub troops: i32,
-    /// `Hull Size` (`+0x78`).
+    /// `Hull Size` (`+0x78`): planetary bases, buildings, areas and ground
+    /// units lost.
     pub hulls: i32,
-    /// `Population` (`+0x80`).
+    /// `Population` (`+0x80`): people killed by bombardment or with their
+    /// planet.
     pub population: Fixed,
     /// `Univalue` (`+0x88`): the value of planets lost.
     pub planet_value: i32,
@@ -178,14 +255,14 @@ pub const PAYS_TRIBUTE: u32 = 4;
 /// [`Side::flags`]: this empire receives tribute from the other.
 pub const GETS_TRIBUTE: u32 = 8;
 /// [`Side::flags`]: this empire declared war without cause; `OathBreaker`
-/// `Standard` applies to it every turn.
+/// `Standard` applies to it, in the turn the declaration is read.
 pub const DECLARED_WAR: u32 = 0x20;
 /// [`Side::flags`]: this empire declared war with cause; `OathBreaker`
-/// `Justified` applies to it every turn.
+/// `Justified` applies to it, in the turn the declaration is read.
 pub const DECLARED_JUSTIFIED_WAR: u32 = 0x10;
 
 /// [`Side::flags`]: the other empire answered with a demand, or sent a
-/// threat. A war between the two is justified for it from then on.
+/// threat. A war between the two is justified for it the turn after.
 pub const DEMANDED: u32 = 0x400;
 
 /// `ForeignRelations` rows.
@@ -330,8 +407,8 @@ pub struct Message {
     /// The emphasis of the answer (`+0x14`), 7 before one.
     pub reply_emphasis: u8,
     /// The rolled `OfferMods`, `ReceiveMods`, `AcceptMods` and
-    /// `OngoingMods` (`+0x18` to `+0x3c`), empty until the message is
-    /// first read.
+    /// `OngoingMods` (`+0x18` to `+0x3c`), rolled as the message is made
+    /// ([`Message::roll_lists`]).
     pub mods: Vec<Vec<Rolled>>,
     /// A trade agreement's size (`+0x4c`), see [`trade_size`].
     pub size: u32,
@@ -372,6 +449,19 @@ impl Message {
             counter: Vec::new(),
             against: None,
             tribute: 0,
+        }
+    }
+
+    /// Roll its four lists, once: the original does it as it makes a
+    /// message (slot 0, `0x5b5f20`).
+    pub(crate) fn roll_lists(&mut self, rules: &DiplomacyRules, rng: &mut GameRng) {
+        let Some(kind) = rules.messages.get(usize::from(self.kind)) else {
+            return;
+        };
+        if self.mods.is_empty() {
+            let lists = [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing];
+            let rolled = lists.map(|list| list.iter().map(|x| roll(x, rng)).collect());
+            self.mods = rolled.into();
         }
     }
 
@@ -512,6 +602,28 @@ fn key(a: EmpireId, b: EmpireId) -> (EmpireId, EmpireId) {
 }
 
 impl Diplomacy {
+    /// Nothing is left of `id` (`0x5c0670`): its relations, and every
+    /// message about it. Its successor in the slot has met nobody.
+    pub fn forget(&mut self, id: EmpireId) {
+        let i = id.0 as usize;
+        self.relations.retain(|r| r.other(id).is_none());
+        let about = |m: &Message| m.against == Some(id);
+        for r in &mut self.relations {
+            r.pronouncements.retain(|m| !about(m));
+            r.trade.retain(|m| !about(m));
+        }
+        if let Some(s) = self.seen.get_mut(i) {
+            *s = 0;
+        }
+        for s in &mut self.seen {
+            *s &= !(1u32 << id.0);
+        }
+        if let Some(c) = self.counters.get_mut(i) {
+            *c = [0; 3];
+        }
+        self.sharing.retain(|&(a, b)| a != id && b != id);
+    }
+
     /// Every relation's trade multiplier goes back to 1, before the orders
     /// (`0x5bebf0`, step 4 of the turn). Planets trade before the
     /// relations' turns, so sanctions, embargoes and open borders never
@@ -533,6 +645,17 @@ impl Diplomacy {
     /// Empire slot 9 (`0x672960`) clears the war counters.
     pub fn clear_counters(&mut self) {
         self.counters.fill([0; 3]);
+    }
+
+    /// Step 4 of the turn, after the computers have chosen and before any
+    /// order is carried out: the kind each side last sent is forgotten
+    /// (`0x5b4b06`), and as the original builds every relation again from
+    /// its snapshot, only the low four flags are left (`0x5b54f3`).
+    pub fn start_turn(&mut self) {
+        for s in self.relations.iter_mut().flat_map(|r| &mut r.sides) {
+            s.last_sent = 0;
+            s.flags &= SANCTIONS | EMBARGO | PAYS_TRIBUTE | GETS_TRIBUTE;
+        }
     }
 
     /// Empire slot 308 (`0x67d2b0`): one more war, embargo or sanctions.
@@ -707,6 +830,8 @@ impl StableHash for Side {
             self.casus_belli,
             self.casus_belli_change,
             self.base_core,
+            self.planet_goodwill,
+            self.planet_goodwill_turns,
             self.government,
         ]
         .iter()
@@ -1766,9 +1891,8 @@ fn read_messages(
         if usize::from(m.kind) >= rules.messages.len() {
             continue;
         }
-        if m.mods.is_empty() {
-            roll_lists(&mut m, rules, rng);
-        }
+        // Only one sent before lists were rolled as messages are made.
+        m.roll_lists(rules, rng);
         let new = m.status == status::NEW;
         // The receiver is told of the breaks and wars pronounced, and of
         // the answers to its proposals.
@@ -1823,7 +1947,8 @@ fn read_messages(
         }
         // A gift (`0x5bce20`) warms the receiver by 2000 times its worth to
         // it over its gross product, plus its `CRLarges`; twice as much
-        // comes off the giver's own `CRLarges`.
+        // comes off that same `CRLarges`, so a large gift costs the
+        // receiver's casus belli in this turn's `side_turn`.
         if m.kind == GIFT && me.gross_product > 0 {
             let worth = crate::exchange::received(&m).saturating_mul(2000);
             let points = Fixed::from_int(worth).div_int(me.gross_product).round()
@@ -1836,7 +1961,7 @@ fn read_messages(
                 };
                 relation_modifier(r, me, sender, &change("DiploPts", points));
                 let large = change("CRLarges", -2 * points);
-                side_modifier(&mut r.sides[1 - i], &sender.mods, &large);
+                side_modifier(&mut r.sides[i], &me.mods, &large);
             }
         }
         r.sides[i].read.push(m);
@@ -1975,15 +2100,6 @@ pub fn promised_tribute(item: &crate::exchange::Item) -> i64 {
     }
 }
 
-/// Roll a message's four lists.
-fn roll_lists(m: &mut Message, rules: &DiplomacyRules, rng: &mut GameRng) {
-    if let Some(kind) = rules.messages.get(usize::from(m.kind)) {
-        for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
-            m.mods.push(list.iter().map(|x| roll(x, rng)).collect());
-        }
-    }
-}
-
 /// `from` keeps the promise it gave `to` (slot 10 of the two
 /// pronouncement items).
 ///
@@ -2014,7 +2130,7 @@ pub fn keep_promise(
         if kind == PAY_TRIBUTE {
             m.tribute = tribute;
         }
-        roll_lists(&mut m, rules, rng);
+        m.roll_lists(rules, rng);
         let outrage = take_effect(r, i, &m, (b, a), rules, rng);
         receive(r, i, &m, b);
         m.status = status::DONE;
@@ -2033,7 +2149,9 @@ pub fn keep_promise(
         .relation_mut(third, from)
         .and_then(|r| r.side_mut(third))
     {
-        side.inbox.push(Message::new(kind, from, third, 3, false));
+        let mut m = Message::new(kind, from, third, 3, false);
+        m.roll_lists(rules, rng);
+        side.inbox.push(m);
     }
     let row = usize::from(kind).checked_sub(usize::from(IMPOSE_SANCTIONS));
     let Some(row) = row.and_then(|i| rules.third_party.get(i)) else {
@@ -2083,7 +2201,7 @@ pub fn join_wars(
         }
         let i = usize::from(enemy != r.empires.0);
         let mut m = Message::new(DECLARE_WAR, ally, enemy, 3, true);
-        roll_lists(&mut m, rules, rng);
+        m.roll_lists(rules, rng);
         let outrage = take_effect(r, i, &m, (e, a), rules, rng);
         receive(r, i, &m, e);
         m.status = status::DONE;
@@ -2109,7 +2227,7 @@ fn replace(
     r.pronouncements
         .retain(|x| x.kind != old || x.from != m.from);
     let mut made = Message::new(new, m.from, m.to, 3, false);
-    roll_lists(&mut made, rules, rng);
+    made.roll_lists(rules, rng);
     r.pronouncements.push(made);
 }
 
@@ -2251,10 +2369,16 @@ pub fn settle_replies(
                 let accepted = m.status == status::ACCEPTED;
                 if m.kind == GIFT || (accepted && matches!(m.kind, DEMAND | EXCHANGE)) {
                     let [given, asked] = &m.items;
+                    // An exchange names no relation to warm (`0x5bd550`).
+                    let goodwill = m.kind != EXCHANGE;
                     for (from, to, items) in [(m.from, m.to, given), (m.to, m.from, asked)] {
                         if !items.is_empty() {
-                            let items = items.clone();
-                            moved.push(crate::exchange::HandOver { from, to, items });
+                            moved.push(crate::exchange::HandOver {
+                                from,
+                                to,
+                                items: items.clone(),
+                                goodwill,
+                            });
                         }
                     }
                 }
@@ -2263,6 +2387,8 @@ pub fn settle_replies(
                         from: m.from,
                         to: m.to,
                         items: m.counter.clone(),
+                        // Nor does a counter-offer (`0x5bc8a0`).
+                        goodwill: false,
                     });
                 }
                 if accepted {
@@ -2293,14 +2419,18 @@ pub fn settle_replies(
 /// The start of a side's turn (`0x5b3a20`): the four proposal counters
 /// go up, and the one for the kind the empire last sent (peace offers 16
 /// to 20, treaties 21 to 24, trade agreements 25 to 30, exchanges 31 to
-/// 33) goes back to 0. As the last kind is kept, that counter stays at 0
-/// until the empire sends another kind.
+/// 33) goes back to 0. The last kind is this turn's
+/// ([`Diplomacy::start_turn`]), so the counter goes up again from
+/// the next turn on.
 fn count_proposals(s: &mut Side) {
     for v in &mut s.proposal_turns {
         *v = v.saturating_add(1);
     }
     if let Some(group) = proposal_group(s.last_sent) {
         s.proposal_turns[group] = 0;
+    }
+    if s.planet_goodwill > 0 {
+        s.planet_goodwill_turns += 1;
     }
 }
 
@@ -2936,6 +3066,22 @@ mod tests {
         }
     }
 
+    /// A message's lists are rolled as it is made; reading it rolls
+    /// nothing more (9.51).
+    #[test]
+    fn a_message_rolls_its_lists_once() {
+        let r = rules();
+        let mut m = Message::new(DECLARE_WAR, EmpireId(0), EmpireId(1), 3, false);
+        assert!(m.mods.is_empty());
+        m.roll_lists(&r, &mut GameRng::new(1));
+        assert_eq!(m.mods.len(), 4);
+        let made = m.clone();
+        let mut rng = GameRng::new(2);
+        m.roll_lists(&r, &mut rng);
+        assert_eq!(m, made);
+        assert_eq!(rng.next_u64(), GameRng::new(2).next_u64(), "no roll");
+    }
+
     #[test]
     fn a_threat_justifies_a_war() {
         let r = rules();
@@ -3078,17 +3224,19 @@ mod tests {
         let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
         gift.items[0] = vec![item(7, [90, 10])];
         d.send(gift).unwrap();
-        let before = d.relations[0].sides[0].reactions[5];
+        let before = [0, 1].map(|i| d.relations[0].sides[i].reactions[5]);
         read(&mut d);
         // 10 to the receiver: 2000 x 10 / 1000 = 20 points, less the 10
         // that reading it took off every reaction; twice that comes off
-        // how much gifts please the giver.
+        // how much gifts please the receiver, who read it.
         assert_eq!(d.relations[0].relation, 10);
-        assert_eq!(d.relations[0].sides[0].reactions[5], before - 20);
+        assert_eq!(d.relations[0].sides[1].reactions[5], before[1] - 10 - 20);
+        assert_eq!(d.relations[0].sides[0].reactions[5], before[0]);
         assert!(d.reply(b.id, a.id, 0, status::REFUSED, 3).is_err());
         let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(moved.len(), 1);
         assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
+        assert!(moved[0].goodwill);
         assert!(d.relations[0].sides[1].read.is_empty());
         assert!(settle_replies(&mut d, &r, &parties, &mut GameRng::new(0)).is_empty());
 
@@ -3105,6 +3253,7 @@ mod tests {
                 read(&mut d);
                 d.reply(b.id, a.id, 0, answer, 3).unwrap();
                 let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
+                assert!(moved.iter().all(|m| m.goodwill == (kind == DEMAND)));
                 let ways: Vec<_> = moved.iter().map(|m| (m.from, m.to)).collect();
                 match (answer, kind) {
                     (status::REFUSED, _) => assert!(ways.is_empty()),
@@ -3113,6 +3262,71 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Voross IV given to the Devin on KLACKON's turn 200, as the
+    /// original's save of turn 201 holds it: the taker's `CRLarges` at
+    /// -664 and its casus belli at -200, the giver's untouched.
+    #[test]
+    fn a_large_gift_costs_the_takers_casus_belli_at_once() {
+        let r = rules();
+        let (a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        // 2000 x 10 / 58 = 345, less the 10 for reading it: 335 points.
+        b.gross_product = 58;
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.relations[0].sides[0].casus_belli = 20;
+        d.relations[0].sides[1].casus_belli = 49;
+        let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
+        gift.items[0] = vec![crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(7),
+            worth: [90, 10],
+        }];
+        d.send(gift).unwrap();
+        let rel = &mut d.relations[0];
+        side_turn(&mut rel.sides[0], &a, 0, 1);
+        let mut rng = GameRng::new(2);
+        read_messages(rel, 1, &r, &b, &a, &mut rng, &mut Vec::new());
+        side_turn(&mut rel.sides[1], &b, 0, 1);
+        assert_eq!(rel.sides[1].reactions[5], -670);
+        assert_eq!(rel.sides[1].casus_belli, -200);
+        assert_eq!(rel.sides[0].reactions[5], 0);
+        assert_eq!(rel.sides[0].casus_belli, 20);
+    }
+
+    #[test]
+    fn a_given_planet_or_technology_is_remembered() {
+        let f = |v: f64| crate::modifiers::fixed_from_f64(v);
+        let mut s = Side::default();
+        // 31.5 people in 4 regions: 7.875 + 4.
+        s.planet_given(f(31.5), 4);
+        assert_eq!((s.base_core, s.planet_goodwill), (11, 11));
+        // Another the same turn adds only what it is worth more.
+        s.planet_given(f(40.0), 4);
+        assert_eq!((s.base_core, s.planet_goodwill), (14, 14));
+        // Three turns on 11 of the 14 are left: a poor planet costs.
+        for _ in 0..3 {
+            count_proposals(&mut s);
+        }
+        assert_eq!(s.planet_goodwill_turns, 3);
+        s.planet_given(Fixed::ZERO, 2);
+        assert_eq!((s.base_core, s.planet_goodwill), (5, 2));
+        assert_eq!(s.planet_goodwill_turns, 0);
+        // Once it has worn off the next counts in full.
+        for _ in 0..5 {
+            count_proposals(&mut s);
+        }
+        s.planet_given(f(9.0), 3);
+        assert_eq!(s.base_core, 11);
+        // Technologies: 2 a level short, else 1; no wearing off.
+        s.technology_given(4);
+        s.technology_given(0);
+        s.technology_given(-3);
+        assert_eq!((s.base_core, s.planet_goodwill), (21, 6));
+        // Without a planet given nothing is counted.
+        let mut none = Side::default();
+        count_proposals(&mut none);
+        assert_eq!(none.planet_goodwill_turns, 0);
     }
 
     #[test]
@@ -3833,14 +4047,45 @@ mod tests {
     fn proposal_counters_rest_on_the_last_kind_sent() {
         let mut s = Side::default();
         count_proposals(&mut s);
-        assert_eq!(s.proposal_turns, [1, 1, 1, 1]);
+        assert_eq!(s.proposal_turns, [6, 6, 6, 6]);
         s.last_sent = NON_AGGRESSION_PACT;
         count_proposals(&mut s);
         count_proposals(&mut s);
-        assert_eq!(s.proposal_turns, [3, 0, 3, 3]);
+        assert_eq!(s.proposal_turns, [8, 0, 8, 8]);
         s.last_sent = ATTABOY;
         count_proposals(&mut s);
-        assert_eq!(s.proposal_turns, [4, 1, 4, 4]);
+        assert_eq!(s.proposal_turns, [9, 1, 9, 9]);
+    }
+
+    #[test]
+    fn the_last_kind_sent_is_forgotten_the_turn_after() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.send(Message::new(NON_AGGRESSION_PACT, a.id, b.id, 3, false))
+            .unwrap();
+        count_proposals(&mut d.relations[0].sides[0]);
+        assert_eq!(d.relations[0].sides[0].last_sent, NON_AGGRESSION_PACT);
+        assert_eq!(d.relations[0].sides[0].proposal_turns, [6, 0, 6, 6]);
+        for turns in 1..4 {
+            d.start_turn();
+            count_proposals(&mut d.relations[0].sides[0]);
+            assert_eq!(d.relations[0].sides[0].last_sent, 0);
+            assert_eq!(d.relations[0].sides[0].proposal_turns[1], turns);
+        }
+    }
+
+    #[test]
+    fn only_the_low_flags_outlive_the_turn() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        let side = &mut d.relations[0].sides[0];
+        side.flags = SANCTIONS | GETS_TRIBUTE | DEMANDED | 0x200 | DECLARED_WAR;
+        d.start_turn();
+        assert_eq!(d.relations[0].sides[0].flags, SANCTIONS | GETS_TRIBUTE);
     }
 
     /// A seed whose first roll of 1 to 100 is (or is not) 1.

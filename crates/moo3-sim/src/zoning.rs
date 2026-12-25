@@ -94,6 +94,20 @@ pub fn get(planet: &Planet, i: usize) -> Zone {
     planet.zones.get(i).copied().unwrap_or_default()
 }
 
+/// The area kinds, by code, the owner asked for in places still open: the
+/// governor's goals favour them (`0x644c70`).
+pub fn asked(planet: &Planet) -> [bool; 9] {
+    let mut out = [false; 9];
+    for z in &planet.zones {
+        if z.asked && z.state == OPEN && z.kind != 0 {
+            if let Some(o) = out.get_mut(usize::from(z.kind)) {
+                *o = true;
+            }
+        }
+    }
+    out
+}
+
 /// Order 62, action 0 (planet slot `0x34c`, `0x6adb80`): plan an area of
 /// `kind` for `region` at open place `place`. Refused for a kind past 7,
 /// a place or region past twice the regions (the original checks the
@@ -246,6 +260,25 @@ pub fn asked_for(zones: &[Zone], kind: u8) -> Vec<usize> {
         .collect()
 }
 
+/// Whether the governor may add an area of `kind`, 1 to 7, to the
+/// improvement queue (`0x665b60`): any kind while a region has a general
+/// slot with nothing built in it or planned for it (planet slot `0x438`,
+/// region slot `0x7c`) and fewer areas are built and queued than the
+/// planet has places; else only a kind with an open place the owner asked
+/// for ([`asked_for`]).
+pub fn offered(planet: &Planet, kind: u8) -> bool {
+    let areas = |r: &crate::system::Region| r.areas.0[..2].iter().flatten().count();
+    let queued = planet
+        .improvement_queue
+        .iter()
+        .filter(|i| i.building.is_none() && i.design != 8)
+        .count();
+    let built: usize = planet.body.regions.iter().map(areas).sum();
+    let mut regions = planet.body.regions.iter().enumerate();
+    let room = regions.any(|(i, r)| areas(r) + planned_in(&planet.zones, i) < 2);
+    (room && queued + built < places(planet)) || !asked_for(&planet.zones, kind).is_empty()
+}
+
 /// The first place with no kind (slot `0x384`, `0x6ae9f0`).
 pub fn free_place(planet: &Planet) -> Option<usize> {
     (0..places(planet)).find(|&i| get(planet, i).kind == 0)
@@ -293,6 +326,17 @@ pub fn release(planet: &mut Planet, kind: u8, region: usize) {
         .find(|z| z.kind == kind && usize::from(z.region) == region && z.state == BUILT)
     {
         *z = Zone::default();
+    }
+}
+
+/// Takes the items marked to be scrapped out of the planet's queues
+/// (`0x6677b0`), an area's place open again.
+pub(crate) fn drop_scrapped(p: &mut Planet) {
+    p.ship_queue.retain(|i| !i.scrap);
+    p.planet_queue.retain(|i| !i.scrap);
+    while let Some(k) = p.improvement_queue.iter().position(|i| i.scrap) {
+        let item = p.improvement_queue.remove(k);
+        unqueue(p, &item);
     }
 }
 
@@ -436,12 +480,16 @@ pub(crate) mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
         };
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -457,6 +505,7 @@ pub(crate) mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: vec![region; regions],
@@ -494,7 +543,32 @@ pub(crate) mod tests {
             troop: false,
             governor,
             region: Some(region),
+            scrap: false,
         }
+    }
+
+    /// `0x665b60`: new areas while a region has a general slot nothing is
+    /// built in or planned for, and fewer are built and queued than there
+    /// are places; past that only the kinds the owner asked for.
+    #[test]
+    fn areas_are_offered_while_one_can_be_placed() {
+        use crate::economy::AreaKind::{Farm, Mine};
+        let mut p = planet(2);
+        assert!(offered(&p, 3));
+        p.body.regions[0].areas.0 = [Some(Farm), Some(Mine), None];
+        p.body.regions[1].areas.0 = [Some(Farm), None, None];
+        assert!(offered(&p, 3), "one slot left");
+        // A place planned for that slot and left open takes it, though no
+        // area is built or queued there.
+        let mut lost = p.clone();
+        assert!(plan(&mut lost, 3, 7, 1, false));
+        assert!(!offered(&lost, 3) && !offered(&lost, 7));
+        // The owner's own open places are offered still, their kind only.
+        zones_mut(&mut lost)[3].asked = true;
+        assert!(offered(&lost, 7) && !offered(&lost, 3));
+        // A queued area counts against the places.
+        p.improvement_queue.push(area(3, 1, true));
+        assert!(!offered(&p, 3));
     }
 
     #[test]

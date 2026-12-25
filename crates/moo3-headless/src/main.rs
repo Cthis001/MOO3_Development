@@ -18,7 +18,7 @@ use moo3_data::Install;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 
 const USAGE: &str =
-    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N] [--load FILE] [--save FILE] [--time]";
+    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N] [--load FILE] [--save FILE] [--time] [--no-space-combat] [--no-ground-combat]";
 
 struct Args {
     seed: u64,
@@ -36,6 +36,8 @@ struct Args {
     save: Option<String>,
     /// Print how long the turns took.
     time: bool,
+    /// Parts of the turn to leave out, for tests (plan 9.53).
+    skip: moo3_sim::Skip,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -51,6 +53,7 @@ fn parse_args() -> Result<Args, String> {
         load: None,
         save: None,
         time: false,
+        skip: Default::default(),
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -80,6 +83,8 @@ fn parse_args() -> Result<Args, String> {
             "--load" => args.load = Some(value("--load")?),
             "--save" => args.save = Some(value("--save")?),
             "--time" => args.time = true,
+            "--no-space-combat" => args.skip.space_battles = true,
+            "--no-ground-combat" => args.skip.ground_battles = true,
             "--players" => {
                 let n: u8 = value("--players")?
                     .parse()
@@ -98,6 +103,16 @@ fn parse_args() -> Result<Args, String> {
     }
     if args.players.is_some() && (args.load.is_some() || args.save.is_some()) {
         return Err("--players does not go with --load or --save".into());
+    }
+    // A save is replayed and a network game plays by one set of rules, and
+    // neither carries these.
+    if args.skip != Default::default()
+        && (args.players.is_some() || args.load.is_some() || args.save.is_some())
+    {
+        return Err(
+            "--no-space-combat and --no-ground-combat do not go with --players, --load or --save"
+                .into(),
+        );
     }
     Ok(args)
 }
@@ -237,6 +252,7 @@ fn main() -> ExitCode {
         state.empires.len(),
         args.turns
     );
+    state.skip = args.skip;
     // With --verify a second copy plays the same game, as a second machine
     // would, and the two are compared after every turn (plan 4.2).
     let mut twin = args.verify.then(|| state.clone());

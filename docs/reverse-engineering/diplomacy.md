@@ -38,7 +38,8 @@ A side block:
 | `+2` | Every change to the casus belli is added here too |
 | `+4` | `BaseCore` modifiers received |
 | `+6` | The governments' view of each other (below) |
-| `+0xc` to `+0x12` | Four counters, probably turns since the last proposal of each kind (peace, treaty, trade, exchange) |
+| `+8`, `+0xa` | What the last planet the other gave was worth in goodwill, and the turns since ("Lasting goodwill") |
+| `+0xc` to `+0x12` | Four counters, turns since the last proposal of each kind (peace, treaty, trade, exchange); a new record starts at 5 (`0x5b55ad`) |
 | `+0x14` to `+0x1e` | Core reactions `CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges` |
 | `+0x20` | Diplomacy has broken down (below) |
 | `+0x30` | Border policy: 0 quiet front, 1 defensive front, 2 total war, 3 holy war (starts at 1; read as 4 when there is no record; see `ai.md`, "Border policy") |
@@ -46,10 +47,33 @@ A side block:
 | `+0x2e` | The count at which the empire is ready to declare war |
 | `+0x3a` on | War losses: troops, hulls, population, planet value, planets (`WarLossValues`) |
 | `+0x24` | Set to -1 when the empire sends a pronouncement |
-| `+0x28` | Flags: `0x20` declared war without cause, `0x10` with cause (both cleared only when contact is lost, or on loading a game) |
+| `+0x28` | Flags: `0x20` declared war without cause, `0x10` with cause. Only the low four (sanctions, embargo, tribute) outlive the turn ("What a turn forgets", below) |
 | `+0x50`/`+0x54` | Messages already read, which orders 88 and 89 answer by index |
 | `+0x5c`/`+0x60` | Messages from the other empire, read in this side's next turn |
-| `+0x64` | The kind of message this empire last sent the other |
+| `+0x64` | The kind of message this empire sent the other this turn, -1 for none; cleared every turn ("What a turn forgets", below) |
+
+### What a turn forgets (plan row 8.4)
+
+The computers choose their messages (`0x6210b0`) and answers (`0x620a70`) in
+step 2 of the turn. Step 4 (`0x4ac0a0`) then builds every relation again from
+the snapshot taken at the end of the last turn, and calls `0x5bebf0` ->
+`0x5b1be0` -> `0x5b4b00` for both sides of every relation, whatever its state.
+Orders run in step 5, the side turns in step 14, and the snapshot and autosave
+follow. So:
+
+* `+0x64` goes back to -1 (`0x5b4b06`). A computer sees the kind it sent last
+  turn, and only that: it never sends one kind two turns running, but may after
+  a turn's pause. In the original's saves it was set 252 times with a save
+  following: 224 times empty the turn after, 28 times another kind, never the
+  same. The counters (`+0xc` on) rise again from the turn after an offer.
+* The loader keeps only the low four flags of `+0x28` (`0x5b54f3`,
+  `and 0xf`). Declared war (`0x10`, `0x20`), and what answers and threats leave
+  (`0x100` to `0x400`), hold for one turn's choices. So `OathBreaker` is paid
+  once, and a demand gives one roll for war or a gift. In the saves none of
+  these outlived its turn (22 of 22).
+
+Port: `Diplomacy::start_turn`, after the computers' orders are worked out and
+before any order is applied.
 
 ### Hostility
 
@@ -197,15 +221,15 @@ during the systems' and empires' own turns.
 4. Each side's turn (`0x5b3a20`), the lower id's first:
    1. Four counters (`+0xc` to `+0x12`) go up, and the one for the kind
       of message at `+0x64` (peace 16 to 20, treaty 21 to 24, trade 25 to
-      30, exchange 31 to 33) goes back to 0: probably turns since the last
+      30, exchange 31 to 33) goes back to 0: turns since the last
       proposal of each kind.
    2. The local player hears that enforced peace is expiring (three turns
       left) or has expired.
    3. The side reads the messages the other empire sent it (below).
    4. If this empire declared war, `OathBreaker` applies: `Standard`
-      (flag `0x20`) or `Justified` (`0x10`), rolled again and applied
-      every turn through `0x5b1fa0` (this empire first), until contact is
-      lost.
+      (flag `0x20`) or `Justified` (`0x10`), rolled and applied
+      through `0x5b1fa0` (this empire first). The flag is gone the turn
+      after, so it is paid once.
    5. War losses: troops x 2, hulls x 1, population x 4, planet value x
       0.01 and planets x 4 (`WarLossValues`), summed; when above 0 its
       square root, times `VictimMult` 1.5, raises the side's casus belli
@@ -345,18 +369,38 @@ receiver's casus belli, the stance and the "means war" count, where a
 failed check applies its `FailMods`. Slot 11 (`0x5b78d0`) is the reply:
 two rolls of 1 to 4 less 2 give a number 0 to 6; how far it is from the
 message's emphasis picks a `MissedByModifier` row that scales the
-emphasis's `EmphasisModifiers` value; a roll of 1 to 100 plus that plus
+emphasis's `EmphasisModifiers` value (both are 0, below);
+a roll of 1 to 100 plus that plus
 slot 5 is compared with `MaxRefuse` (refuse, 0), `MaxNoAns` (no answer,
 1), `MaxStall` (stall, 2) and `MaxCounter` (counter, 3), and above that
-the offer is accepted (4). The AI's turn `0x6210b0` builds its possible
+the offer is accepted (4).
+
+**The emphasis never counts (8.4).** `ForeignRelations.txt` has the headings
+of these two tables (`BaseValue`, `CRmult`) on the `RowHeadingsStart` line and
+nothing on the `ColumnHeadingsStart` line. The reader counts a table's columns
+from the second line only (`0x6f5670`), so both have none, and looking up a
+cell (`0x6f63b0`) of column 0 finds nothing. The loader (`0x5bf110`, at
+`0x5bfce3` and `0x5bfd3d`) then stores nothing: the seven multipliers at
+`+0xb50` stay 0 as they were made (`0x6f3af0`), and the emphasis's part of the
+roll is always 0. This is not the shift of `SpyNames.txt`
+([`spies.md`](spies.md)), whose table has a column: the text after
+`RowHeadingsStart` is a row 0 here as well, but no row is ever read. No other
+shipped table lacks its column headings. The port read them until 8.4, so its
+computer empires minded how an offer was worded. The reply's own emphasis
+still goes by how far the two rolls were from the message's.
+
+The AI's turn `0x6210b0` builds its possible
 messages (`0x5b6070`) and picks one by lottery.
 
 ### What the port does
 
 `Command::SendMessage` (order 90); the receiver reads it in the same
-turn's diplomacy step, as above, with the rolls drawn from the diplomacy
-stream when it is first read (the original rolls when the message is
-made). Ranges are scaled by the decimals of the values, not of the text.
+turn's diplomacy step, as above. Its four modifier lists are rolled as
+the order is carried out, from a diplomacy stream of its own (9.51): the
+original rolls them as it makes the message (slot 0, `0x5b5f20`, called
+right after each constructor), also for a kept promise about a third
+empire (`0x5bb1d0`). The answer's own rolls (slot 11) are drawn when the
+AI answers, in both. Ranges are scaled by the decimals of the values, not of the text.
 `TradeAmt`, the notices and the moral outrage of ending enforced peace
 are not ported.
 
@@ -465,10 +509,9 @@ state at the start of the turn, which is when the original's AI has
 read them; since pass 185 it also accepts a treaty it proposed itself,
 uses the rank chance and counters.
 
-A declaration of war marks the declarer for good (until contact is
-lost), so `OathBreaker` costs it relation every turn: with the shipped
-tables a war the player declares sinks the relation to -200 within a few
-turns, and the AI refuses every peace offer after that.
+A declaration of war marks the declarer until the next turn's orders, so
+`OathBreaker` costs it relation once ("What a turn forgets"; the port charged
+it every turn until row 8.4's offer-rate pass).
 
 ## Pass 47: war losses
 
@@ -489,8 +532,10 @@ The callers:
 |---|---|
 | Space combat results (`0x468970`) | For each empire that lost ships: the design hull points (`+0x80`) of the ships lost, summed, / 100, rounded, at least 1, into `+0x74`, against every empire on the other side. Planetary defense bases destroyed (`PlnShd01`, `MisBase1`, `BeamBase`, `SpaceBase`), counted, into `+0x78` |
 | A planet taken (`0x6a2c40`, when it changes hands by conquest) | The planet's value (`+0x168`) and one planet |
-| A planet's forces lost at its conquest (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
-| `0x5952b0` and two places in `0x6c0xxx` (not identified; one passes a population figure and a region's population) | Counts into `+0x78`, population into `+0x80` |
+| A planet's destruction (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
+| A side's forces brought up to date after a round of a ground battle (`0x5952b0`; plan 9.45) | Units lost, militia too, into `+0x78`, against the other side's empire |
+| A region's share of a bombardment (region slot 64, `0x6c0620`; plan 9.45) | Areas and buildings destroyed into `+0x78`, the people killed into `+0x80` |
+| A region emptied when a planet's people are destroyed (region slot 73, `0x6c1810`; plan 9.45) | Its buildings and areas into `+0x78`, all its people into `+0x80` |
 
 So the table's row names do not match what the game puts in each place:
 ship hull points go in the `Troops` row. The diplomacy step weighs them
@@ -513,8 +558,8 @@ a planet records one planet and its value to the old owner (pass 108,
 `planet_value::planet_value` worked out before the battle, as the
 original reads the figure from its last economy turn). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
-the victim. Not ported: the bases, the forces lost at a conquest and the
-unidentified callers (population).
+the victim. Bases lost in space combat, a planet destroyed (`0x6a27a0`),
+bombardment and units lost in ground battles count too (plan 9.45).
 Last turn's score is kept (`Side::last_war_score`, plan 9.9); nothing
 found reads it.
 
@@ -651,10 +696,8 @@ saves, 121 of 121 have the save's size, 104 without the
 sets (`trade_sizes` in `autosave_compare.rs`). The original spends `+0x110` in the
 next turn's step after the orders (`0x4ac530` calls `0x55cf00`), after
 slot 77 set it in the ageing and the diplomacy step added to it, so these
-points (and the senate's trade's, slot 307) reach the fields. The port
-spends a turn's points in its own ageing, so it keeps what the diplomacy
-adds (`Empire::research_carry`) and adds it to the next turn's points
-(plan 9.9; before, the next turn's points overwrote them).
+points (and the senate's trade's, slot 307) reach the fields. The port does
+the same (`GameState::spend_research`, plan 9.65).
 `MinTradeAmt` and `ImprovementReq` are read by the AI, not ported.
 
 ### What intelligence and open borders do (plan 9.44)
@@ -825,7 +868,7 @@ picks the list for an empire). The item classes:
 |---|---|---|
 | `tMoneyExchangeItem` | nothing: returns 0 (`0x5b9500`) | nothing |
 | `tTechnologyExchangeItem` | `0x5b3450` (a report), then a project at state 3, so the taker knows it at once (`0x55d3c0(taker, tech, 3, 1)`); the five Antaran `rX01` to `rX05` technologies also call `0x464ba0` | 0 when the empire already knows it (`0x55be00`) |
-| `tPlanetExchangeItem` | `0x5b3410` (a report), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 when that is above 200 for the owner, doubled when most people there are the owner's own (pass 183) |
+| `tPlanetExchangeItem` | `0x5b3410` (goodwill, not a report: "Lasting goodwill"), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 when that is above 200 for the owner, doubled when most people there are the owner's own (pass 183) |
 | `tPronouncementExchangeItem`, `tThirdPartyPronouncementExchangeItem` | keep the promised message | |
 
 So money offered in a trade or gift never moves.
@@ -835,7 +878,12 @@ So money offered in a trade or gift never moves.
 * A gift, read (slot 2): `DiploPts` of round(2000 × what the receiver
   gets / the receiver's slot 37) plus the receiver's `CRLarges`, if
   above 0, to the receiver's view of the sender (through `0x5b1fa0`);
-  `CRLarges` of -2 times that on the giver's side through `0x5b4b50`.
+  `CRLarges` of -2 times that on the receiver's own side through `0x5b4b50`
+  (not the giver's, as read until 2026-12-24). The side's turn then takes what
+  is below -200 off the receiver's casus belli, so a large gift brings it to
+  -200 at once: Voross IV given to the Devin on KLACKON's turn 200 leaves their
+  `CRLarges` at -664 and their casus belli at -200 in the save of turn 201, in
+  all of the original's runs, and the player's side untouched.
   Slot 4 hands the items over.
 * A demand: slot 26 sets `+0x64` to how much of the receiver's slot 37
   the demand is (100 when 400 × the value is above 100 × slot 37);
@@ -867,8 +915,8 @@ exchange (`0x9170b4`, kind 33, only below stance 3). Their interest
 (slot 6): a gift's is 0, so it is never drawn there; a demand's
 (`0x5bd2a0`) is its `LottryWt` (rules `+0x81c`) when, over the empires
 in contact with both that are at war (state 3) with both, this empire's
-summed casus belli and relation beat the other's and a roll of 1 to 100
-is below half the gap; an exchange's is the usual roll (`0x5b74e0`).
+summed war losses beat the other's both this turn (`+0x38`) and the last
+(`+0x40`) and a roll of 1 to 100 is below half of last turn's gap; an exchange's is the usual roll (`0x5b74e0`).
 
 The items are added in the pick (`0x6210b0`) once a message is drawn:
 
@@ -903,9 +951,14 @@ The candidates (`0x5bcd40`) are four lists:
 ### Gifts, demands and exchanges of technologies (pass 182)
 
 **Who sends them.** `ForeignRelations` leaves `LottryWt` blank for all
-three kinds, so their interest is 0 and list 5 never yields one in the
-shipped game. A demand also needs a relation and a casus belli of exactly
-200. A computer empire therefore only ever gives, and only from the
+three kinds. Computer empires do send exchanges all the same: 13 in 2,188
+pair-turns of the original's saves (turns 31 to 100). The rules' loader skips
+the store when the cell lookup gives nothing (`0x5bfb1b` to `0x5bfb30`) and the
+row's setup (`0x5c05d0`) never sets the field, so the weight is probably what
+was left in memory (inferred; its value was not read). The port lists an
+exchange at weight 1 (`foreign_ai::list_weight`). A gift's interest is always 0
+and a demand needs a relation and a casus belli of exactly 200, so list 5
+yields neither in the shipped game. A computer empire gives only from the
 flag-`0x400` branch of `0x6210b0`: at a roll of 100 or more, one of its
 technologies, each as likely as the next, goes into the pronouncements'
 list at weight 50 (`+0xc`, which an earlier note here took for the
@@ -949,15 +1002,12 @@ the exchange is dropped (original-bugs.md, 58).
 
 **When they change hands** (slot 4, right after the next orders): a gift's
 items always, a demand's and an exchange's when accepted. The taker knows
-the technology at once. `0x5b5320` (through `0x5b3450`) means to warm `BaseCore` by twice
-the levels the taker was short, but names no empires (original-bugs.md,
-59). A demand means to cost relation by its size, and always finds a size
+the technology at once. Before that a gift or a demand earns its giver
+lasting goodwill ("Lasting goodwill", below). A demand means to cost relation by its size, and always finds a size
 of 0 (57).
 
 **In the port**: `exchange.rs`, `Message::items`, the `SendOffer` order
-(code 74) and `settle_replies`, which returns what moves. A demand's
-interest reads only this turn's war losses, where the original also reads
-last turn's; with the shipped rules it makes no difference. A person gives
+(code 74) and `settle_replies`, which returns what moves. A person gives
 or demands one technology at a time on the diplomacy screen: New Exchange
 lists the messages, and pressed again the technologies (since pass 186 an
 exchange can be put together there, see [`ui-layouts.md`](ui-layouts.md)).
@@ -971,7 +1021,12 @@ still to come: with `n` regions and `s` = 13 - n,
 
 * asked for: `s` (doubled when most people there are of the taker's race,
   halved when of another species) times the asker's presence in the system
-  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50);
+  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50,
+  5 more when its planets there make over half the star's total). Star slot
+  31 (`0x6d5560`) adds to the figure, 60 at most: 2 for the first fleet
+  there (`0x6d7a40`), 1 for a colony founded or a planet taken, 1 less for
+  one lost. No shipped rule draws a planet to ask for, so the port leaves
+  the figure out;
 * its own: (value + 5) / 10 times `s`, halved when most people are of its
   species but another race, and 0 for its own people or a value above 200.
 
@@ -993,7 +1048,10 @@ still to come: with `n` regions and `s` = 13 - n,
   `+0x130`)) times a factor by the star lanes to the nearest system with a
   planet of the empire's (slot 330, `0x6a7dd0`; wormholes and off-road
   links do not count): 1.5 for the same system, 1.25 for the next, then
-  1 - 0.1 for each lane past the second, 0.1 at least.
+  1 - 0.1 for each lane past the second, 0.1 at least. The nearest system is
+  the first where star slot 29 finds a system object of the empire's. One it
+  lost stays in its list and counts too (the Devin at Hapi on turn 200, where
+  every planet is another empire's).
 
 The message's slot 26 then gives the owner 3 times the planet's value more
 when that is above 200, and doubles the lot when most people there are the
@@ -1004,18 +1062,79 @@ owner's own. Asked for a planet, the receiver's side (item slot 8,
 **Handing one over** (slot 139, `0x69d840`). Only while the giver still
 owns it and every region is one of the two empires'. The planet leaves its
 owner as a conquered one does (`0x6a2c40` with reason 0 and nobody taking
-it: queues emptied, forced labourers let go, no longer a migration target),
-and the taker gets it as an heir does ([`breakaway.md`](breakaway.md)): a
+it: queues emptied, every ground force there broken up, forced labourers let
+go, no longer a migration target), and the taker gets it as an heir does ([`breakaway.md`](breakaway.md)): a
 full view, and the system explored. The people stay who they are.
-`0x5b5200` means to add lasting goodwill, but names no empires, as for
-technologies (59).
+
+**Lasting goodwill** (plan row 9.65, [plan](../plans/gift-goodwill.md)).
+`0x5b3410` (a planet) and `0x5b3450` (a technology) post nothing to the
+SitRep. They pick the side of the relation that is not the giver's (`+0xd0`
+when the giver's id is the relation's `+4`, else `+0x40`), so the taker's view
+of the giver, and add a `BaseCore` modifier to it through `0x5b4b50`, a plain
+16-bit add to the side's `+4`:
+
+* **a planet** (`0x5b5200`, tag `PlanGift`): `V` = the whole part of its
+  people (slot 19) / its regions + its regions (`0x6a8da0`), less what is left
+  of the last planet's: that one's `V` (side `+8`) minus the turns since
+  (`+0xa`), when above 0. Then `+8` = `V` and `+0xa` = 0. So a second planet
+  the same turn adds only the difference, and a poor one soon after a rich one
+  costs goodwill. Each side's turn adds 1 to `+0xa` while `+8` is above 0
+  (`0x5b3cc4`, after the proposal counters and before the inbox, in contact or
+  not);
+* **a technology** (`0x5b5320`, tag `TechGift`): 2 for each level the taker's
+  field is below the technology's first requirement, or 1 when it is not below
+  or the requirement is no field. Later requirements do not count.
+
+`BaseCore` never fades and has no cap; those who read it count at most 60. The
+goodwill comes before the thing changes hands (`0x5b960a`, `0x5b9c04`), and
+nothing asks whether it then does: a planet the giver no longer owns and a
+technology the taker knows by now earn it too. A gift (`0x5bcff0`) and an
+accepted demand (`0x5bd240`) earn it. An exchange (`0x5bd550`) and a
+counter-offer's items (`0x5bc8a0`) pass no relation, so they do not. No die is
+drawn. Read in the exe, and confirmed by the original's saves of Voross IV
+given on turn 200: the Devin's `BaseCore` is -6 on turn 201 and 3 on turn 202,
+with `+8` = 9 and `+0xa` = 1, which then counts up a turn at a time.
+
+In the port: `Side::planet_given`, `Side::technology_given`, `exchange::warm`.
 
 **In the port**: `exchange::Goods`, `exchange::planets`,
 `planet_value::worth_to` and `GameState::hand_over`. The worth to the
-receiver is worked out when the message is sent, not when it is read. The
-computer empires' own draws (which the shipped rules never reach) leave
-planets out. On the diplomacy screen the other empire's planets are listed
-once the player has seen their surface.
+receiver is worked out when the message is sent; a given planet's is worked
+out again when the gift is read, as `0x5bce20` does
+(`exchange::revalue_gifts`). The computer empires' own draws (which the shipped rules never reach) leave
+planets out. On the diplomacy screen all of the other empire's planets but
+its capital are listed, seen or not ("The order of the lists").
+
+### The order of the lists (8.4)
+
+The trade pane (`0x430850`, called by `0x432480` for a new exchange and
+`0x434370` for an incoming one) walks the four lists of `0x5bcd40` one after
+the other and adds a row for each item. It sorts nothing and leaves nothing
+out, so the lists' own order is what shows, and what a player has not seen
+shows too.
+
+* **Planets** (`0x5b9630`) come from the giver's list (empire slot 181,
+  `0x6763b0`, then `0x6b5080` for the empire, its sectors and their systems):
+  each system in the order the empire came to have it, each planet in the
+  order the system got it. The save keeps this order; the port has it in
+  `Empire::holdings` and, for systems lost and won back, `Empire::systems`
+  (`GameState::planet_order`). Planets gained in one turn join in map order,
+  which is the port's own choice ("The order (7.4)" in
+  [`economy-turn.md`](economy-turn.md)).
+* **Technologies** (`0x5b9cb0`) come from `0x55bfe0`, which walks the map of
+  technologies (`+0x3fc`) from its first key to its last (`0x415910`) and
+  puts each at the end of its list (`0x5632c0`). The keys compare from the
+  id's last letter back (`research::map_order`): `Beam_10`, `AFBeam10`,
+  `APBeam10`, `CnBeam10`, `AFMass10` come before `Beam10M1`, a
+  miniaturization. Miniaturizations are not left out, only later. `0x55bfe0`
+  also passes over a known technology still funded at level 2 or more; none
+  is, for a project's funding is set to 0 when it completes.
+
+Checked on the original's turn 200 save: both sides begin as its screen does.
+
+A computer empire draws its items by weight from these same lists
+(`0x6207e0`, `0x6209b0`), so their order also decides which item a die lands
+on, and the port's draws go by it too.
 
 ### Promises as items (pass 184)
 
@@ -1152,8 +1271,10 @@ message to send. The kind it returns drives the senate proposals
 * `+0x64` (side): the kind of message the empire last sent the other.
   The relation's slot 1 (`tCivRelationship_v1`, receiving an order 90)
   puts the message in the receiver's list and the kind on the sender's
-  side. Nothing clears it, so the group's counter stays at 0 until the
-  empire sends another kind.
+  side. Step 4 of every turn sets it back to -1 (`0x5bebf0`, `0x5b1be0`,
+  `0x5b4b06`; none of 82 values in the original's saves of turns 30 to 60
+  lasted a turn). **Gap:** the port never clears it, so the group's counter
+  stays at 0 until the empire sends another kind.
 
 ### The builder (`0x5b6070`, AI flag set)
 
@@ -1257,7 +1378,8 @@ gift instead (pass 182). Then the first list that is not empty is
 drawn from (`0x620ff0`: a plain weighted list, mode 0, no thresholds).
 A `Threat` with an item to back it becomes that item's message
 (`0x5c7e10`). A declaration of war on the New Orions is dropped unless
-empire slot 329 allows it, and so is a message of the kind sent last
+empire slot 329 (`0x67d480`) allows it: one of the empire's own research
+fields must be past level 24 (plan 9.45). So is a message of the kind sent last
 (`+0x64`). Otherwise the emphasis is `rng(0, 4) + rng(0, 4)` and order
 90 sends it.
 
@@ -1269,7 +1391,7 @@ play, sends lists 1 to 4 with `SendMessage` and gifts and list 5 with
 Left out: the `FailMods` of a failed war check (applying them would change the relation from inside
 the orders). The number of wars is slot 309's counter
 (`Diplomacy::wars`, plan 9.9), place as the last power snapshot's, and
-slot 329 as never allowing war on the New Orions. Each side keeps the
+slot 329 as the original's (plan 9.45; before, never). Each side keeps the
 four counters and the last kind (`Side::proposal_turns`,
 `Side::last_sent`).
 
@@ -1400,3 +1522,35 @@ trade offers is between empires at war. The port does the same
 (`a_trade_offer_is_still_read_when_war_comes_with_it`), so no rule changed
 here. What did change is what reading a proposal does; see "Where a proposal
 goes".
+
+## The talking ambassadors (9.19)
+
+The exchange panel always has the ambassador's still (`pic_dip_<race>00`, set at
+`0x432da7`). With GAME OPTIONS' diplomacy animations on (`0x97a062`), viewing an
+incoming message plays clips over it, with voices (`0x42f760`, called by
+`0x434370`, which shows a message).
+
+**Which clips** (`0x42f520`). They are drawn for every message as the main screen is
+built, right after the message's words, with C `rand()`:
+
+* The race (`0x42f170`, 0 to 16) picks a clip name (table `0x8f5438`, `POL Human %c
+  %02d`) and a voice name (`0x8f547c`, `Po%cHum%02d`). Several races share a voice:
+  Eoladi and Imsaeis `Eth`; Grendarl, Raas and Sakkra `Sau`; Klackon and Tachidi
+  `Ins`; Nommo and Trilarian `Ith`.
+* The letter is the mood, from the message's emphasis (slot `0x34`): `C` for Beg and
+  Plead, `N` for Reason and State, `A` for Argue, Declare and Demand.
+* A number from 1 to 6 is rolled until three different ones have a clip. A number
+  already taken is rolled again for free; after 100 other tries it stops with what
+  it has (the Antarans have one clip a mood).
+* Each clip brings the voice of its own number, whether there is such a file or not.
+
+**How they play.** `tBinkMultiMovieDisplay` (`0x465e00`) plays each clip once, one
+after another, and its last picture stays. `tMultiSoundFilePlayer` (`0x72aa20`)
+plays the voices one after another at their own pace; a voice that has begun is not
+stopped when the panel goes.
+
+**The port.** `clips.rs` draws and plays them, and `Mixer::talk` says the voices. The
+dice are seeded from the message, like those of its words, so a message always
+draws the same clips and the game's random stream is not touched. The clip goes
+inside the still's white frame (402 x 301, the clip 400 x 299). Until the first
+picture is ready the still shows, where the original is black for a moment.

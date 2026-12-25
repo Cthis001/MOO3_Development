@@ -3,14 +3,15 @@
 //! ship-ordering draw, each colony with room in its ship queue may order
 //! an orbital or system ship for its own system.
 //!
-//! The empire's border and threatened stars ([`frontier`]) come from how
-//! far its lanes lead out of its own systems.
+//! The empire's border and threatened stars come from how far its lanes
+//! lead out of its own systems ([`crate::frontier`]).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x559f20: The empire's known technologies with a value.
 // - 0x696c30: Planet slot 208: queues the MoblCent building.
 // - 0x6a3790: Planet slot 373: its missile, fire and fighter bases.
+// - 0x6a8fe0: Planet shields of a planet (PlanShld).
 
 use crate::building::{design_near, hull_range};
 use crate::command::Command;
@@ -21,10 +22,6 @@ use crate::state::GameState;
 use crate::system::Planet;
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 
-/// How many more lanes the walk from a lane's far end may take (star slot
-/// 44 is called with 9).
-const ENCLOSE_DEPTH: u32 = 9;
-
 /// The ships at a star above which a system defence may give up before
 /// ordering a system ship (`0x9055d0`).
 const SHIPS_BEFORE_GIVING_UP: i64 = 10;
@@ -33,131 +30,6 @@ const SHIPS_BEFORE_GIVING_UP: i64 = 10;
 /// threatened colony tries again (`"0.8"` at `0x922567`).
 fn least_defended() -> Fixed {
     Fixed::from_ratio(4, 5).unwrap_or(Fixed::ONE)
-}
-
-/// An empire's stars with planets of its own, sorted by where their lanes
-/// lead (empire `+0x37c` and `+0x36c`, star slots 35 and 36).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Frontier {
-    /// By star: one of its lanes is unknown to the empire or not enclosed.
-    pub border: Vec<bool>,
-    /// By star: one of its lanes is unknown, not enclosed, or enclosed
-    /// only through another empire's system. Every border star is here.
-    pub threatened: Vec<bool>,
-}
-
-/// Lanes and wormholes from each star: (link id, the far star, known to
-/// the empire). Off-road links never count (lane slot 15).
-pub fn star_links(state: &GameState, me: EmpireId) -> Vec<Vec<(usize, usize, bool)>> {
-    let g = &state.galaxy;
-    let n = g.stars.len();
-    let mut out = vec![Vec::new(); n];
-    let mut add = |id: usize, a: StarId, b: StarId, known: bool| {
-        let (a, b) = (a.0 as usize, b.0 as usize);
-        if a == b || a >= n || b >= n {
-            return;
-        }
-        out[a].push((id, b, known));
-        out[b].push((id, a, known));
-    };
-    for (i, l) in g.lanes.iter().enumerate() {
-        add(i, l.from, l.to, state.fog.knows_lane(me, i));
-    }
-    for (j, w) in g.wormholes.iter().enumerate() {
-        let known = state.fog.is_explored(me, w.a) || state.fog.is_explored(me, w.b);
-        add(g.lanes.len() + j, w.a, w.b, known);
-    }
-    out
-}
-
-/// Star slot 44 (`0x6d6370`): from `star`, reached along link `incoming`,
-/// does every way on reach one of the empire's systems (`own`), a dead
-/// end or a star already on the way within `depth` more links? The second
-/// value says whether another empire's system was met. The walk stops at
-/// the first way that does not; the original walks on, which changes
-/// nothing that is read.
-fn enclosed(
-    links: &[Vec<(usize, usize, bool)>],
-    own: &[bool],
-    foreign: &[bool],
-    star: usize,
-    incoming: usize,
-    depth: u32,
-    path: &mut Vec<usize>,
-) -> (bool, bool) {
-    let mut met = foreign[star];
-    if own[star] {
-        return (true, met);
-    }
-    if depth == 0 {
-        return (false, met);
-    }
-    path.push(star);
-    for &(id, next, _) in &links[star] {
-        if id == incoming || path.contains(&next) {
-            continue;
-        }
-        let (reached, m) = enclosed(links, own, foreign, next, id, depth - 1, path);
-        met |= m;
-        if !reached {
-            path.pop();
-            return (false, met);
-        }
-    }
-    path.pop();
-    (true, met)
-}
-
-/// The empire's border and threatened stars. The original keeps them, and
-/// the lane flags they read, as systems change hands; the port works them
-/// out from the lanes each time.
-pub fn frontier(state: &GameState, me: EmpireId) -> Frontier {
-    let n = state.galaxy.stars.len();
-    let mut own = vec![false; n];
-    let mut foreign = vec![false; n];
-    for (i, s) in state.galaxy.systems.iter().enumerate().take(n) {
-        for p in s.iter().flat_map(|s| &s.planets) {
-            match p.owner {
-                Some(o) if o == me => own[i] = true,
-                Some(_) => foreign[i] = true,
-                None => {}
-            }
-        }
-    }
-    frontier_of(&star_links(state, me), &own, &foreign)
-}
-
-/// [`frontier`] from each star's links (link id, far star, known) and
-/// which stars hold the empire's and others' systems.
-pub fn frontier_of(
-    links: &[Vec<(usize, usize, bool)>],
-    own: &[bool],
-    foreign: &[bool],
-) -> Frontier {
-    let n = own.len();
-    let mut out = Frontier {
-        border: vec![false; n],
-        threatened: vec![false; n],
-    };
-    let mut path = Vec::new();
-    for s in (0..n).filter(|&s| own[s]) {
-        for &(id, far, known) in links.get(s).map_or(&[][..], |l| l.as_slice()) {
-            let (reached, met) = if known && far < n {
-                path.clear();
-                path.push(s);
-                enclosed(links, own, foreign, far, id, ENCLOSE_DEPTH, &mut path)
-            } else {
-                (false, false)
-            };
-            if !reached {
-                out.border[s] = true;
-            }
-            if !reached || met {
-                out.threatened[s] = true;
-            }
-        }
-    }
-    out
 }
 
 /// The weights of `0x62b850`'s system ship lottery, as the original passes
@@ -287,29 +159,31 @@ pub fn planetary_defence(
             no_code = (Some(Tag::new(&a.id)), value);
         }
     }
-    // A code the planet has none of, with a building: the highest value
-    // (the first on a tie).
-    let mut best: Option<(Tag, Fixed)> = None;
+    // The original looks for the building of the highest value whose code
+    // the planet has none of, but starts from a -1 that becomes 4294967295
+    // on the way (`0x6f4960`), so it never finds one. What is left: the
+    // drawn shield, or of the codes the planet has none of the one with the
+    // highest value (the later on a tie), unless the building with no code
+    // is worth as much (original bug 161).
+    if drawn.is_some() {
+        return drawn;
+    }
+    let mut missing: Option<usize> = None;
     for (u, code) in codes.iter().enumerate() {
-        if have(*code) != Fixed::ZERO {
-            continue;
-        }
-        if let (Some(id), v) = slots[u] {
-            if best.map_or(true, |(_, b)| b < v) {
-                best = Some((id, v));
-            }
+        if have(*code) == Fixed::ZERO && missing.map_or(true, |m| slots[u].1 >= slots[m].1) {
+            missing = Some(u);
         }
     }
-    // Else the drawn shield, else the building with no code. (The last
-    // fallback, a code the planet has none of, has no building then.)
-    best.map(|(id, _)| id).or(drawn).or(no_code.0)
+    let coded = missing.map_or((None, Fixed::ZERO), |m| slots[m]);
+    if no_code.0.is_some() && no_code.1 >= coded.1 {
+        no_code.0
+    } else {
+        coded.0
+    }
 }
 
-/// The buildings `p` can add to its military queue (`0x666020` on
-/// colony `+0x18`), in map order: security buildings the empire knows,
-/// a system one only on the system's main planet and an imperial one
-/// only on the capital, a planet building with its allowance, none
-/// already queued, with a place on the planet.
+/// The buildings `p` can add to its military queue, in map order
+/// ([`GameState::building_offers`]).
 fn security_offers<'a>(
     state: &GameState,
     me: EmpireId,
@@ -318,45 +192,8 @@ fn security_offers<'a>(
     star: usize,
     p: &Planet,
 ) -> Vec<&'a AppRule> {
-    use crate::planet_buildings::{Place, Queue};
-    let is_main = state
-        .galaxy
-        .systems
-        .get(star)
-        .and_then(|s| s.as_ref())
-        .and_then(|s| crate::ai::main_planet(s, me))
-        == Some(p.orbit);
-    let is_capital = state.empire(me).and_then(|e| e.home.zip(e.capital))
-        == Some((StarId(star as u32), p.orbit));
-    rules
-        .research
-        .applications
-        .iter()
-        .filter(|a| crate::planet_buildings::queue_of(a) == Some(Queue::Military))
-        .filter(|a| known.contains(a.id.as_str()))
-        .filter(|a| (!a.building.system || is_main) && (!a.building.imperial || is_capital))
-        .filter(|a| {
-            matches!(
-                a.building.place,
-                Some(Place::Area(_) | Place::Region | Place::Planet)
-            )
-        })
-        .filter(|a| {
-            (a.building.place != Some(Place::Planet) && a.building.special.is_none())
-                || crate::planet_buildings::allowance(&rules.research, p, a) >= 1
-        })
-        .filter(|a| {
-            let id = Tag::new(&a.id);
-            !p.ship_queue
-                .iter()
-                .any(|i| i.building.map(|b| b.0) == Some(id))
-        })
-        .filter(|a| {
-            state
-                .building_item(me, StarId(star as u32), p.orbit, Tag::new(&a.id))
-                .is_ok()
-        })
-        .collect()
+    let queue = crate::planet_buildings::Queue::Military;
+    state.offers_among(me, &rules.research, known, star, p, queue)
 }
 
 /// A shipyard module in place of a ship too large for the planet `p` of
@@ -406,13 +243,12 @@ struct Ctx<'a> {
     known: std::collections::BTreeSet<&'a str>,
     designs: &'a [Design],
     max_hull: i64,
-    frontier: Frontier,
     /// Steps from the capital's star along known links, up to 11.
     jumps: Vec<Option<u32>>,
     home: Option<usize>,
     systems: i64,
-    /// The empire's orbital ships at each star.
-    orbitals: Vec<i64>,
+    /// The empire's orbital ships at each planet.
+    orbitals: crate::fleet::Stations,
     /// Its system ships at each star by mission (missions 0 to 9).
     system_ships: Vec<[i64; 10]>,
 }
@@ -605,7 +441,8 @@ impl Ctx<'_> {
                 return Some(Some(build(star, p, tech)));
             }
             let room = 3 * p.moons.len() as i64 + 3;
-            if self.orbitals.get(star).copied().unwrap_or(0) < room {
+            let at = StarId(star as u32);
+            if self.orbitals.at(self.me, at, p.orbit) < room {
                 let mut missions = vec![(0, 1), (1, 1), (3, 1), (4, 1)];
                 let m = match draw(&mut missions, rng) {
                     Some(0) => 2,
@@ -701,6 +538,44 @@ impl Ordered {
     }
 }
 
+/// The original's sort (`0x639e80`, most first): up to 20 items by picking
+/// the most of the rest and swapping it into place (`0x63b990`), which can
+/// move a tie past another. Longer lists go through a quicksort whose
+/// pivots follow a counter every sort in the game moves on; the port keeps
+/// their ties in order.
+pub(crate) fn most_first<T, K: Ord>(items: &mut [T], key: impl Fn(&T) -> K) {
+    if items.len() > 20 {
+        items.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
+        return;
+    }
+    for at in 0..items.len() {
+        let mut most = at;
+        for next in at + 1..items.len() {
+            if key(&items[next]) > key(&items[most]) {
+                most = next;
+            }
+        }
+        items.swap(at, most);
+    }
+}
+
+/// An empire's colonies, the most defended first (planet slot 305), from
+/// the order it came to have their systems in (empire slot `0x2d4`). The
+/// newest are thus the last of those with no defence.
+pub(crate) fn colonies_by_defence(state: &GameState, me: EmpireId) -> Vec<(usize, &Planet)> {
+    let mut colonies = Vec::new();
+    for star in state.system_order(me).iter().map(|s| s.0 as usize) {
+        let s = state.galaxy.systems.get(star).and_then(Option::as_ref);
+        for p in s.iter().flat_map(|s| &s.planets) {
+            if p.owner == Some(me) {
+                colonies.push((crate::military_ai::planet_defences(state, p), star, p));
+            }
+        }
+    }
+    most_first(&mut colonies, |c| c.0);
+    colonies.into_iter().map(|(_, star, p)| (star, p)).collect()
+}
+
 /// The local defence of `me`'s colonies (`0x629fd0` for each colony with
 /// fewer than three items in its ship queue, from `0x6297a0`). `max_hull`
 /// is the largest hull the empire can build. The orders go before the ship-ordering draw's.
@@ -718,25 +593,12 @@ pub fn local_defence(
     let b = &rules.military_build;
     let person = e.controller == crate::empire::Controller::Human;
     let n = state.galaxy.stars.len();
-    let mut colonies: Vec<(usize, &Planet)> = Vec::new();
-    let mut systems = 0;
-    for (star, s) in state.galaxy.systems.iter().enumerate().take(n) {
-        let Some(s) = s else { continue };
-        let mut any = false;
-        for p in s.planets.iter().filter(|p| p.owner == Some(me)) {
-            any = true;
-            if p.outpost.is_none() {
-                colonies.push((star, p));
-            }
-        }
-        if any {
-            systems += 1;
-        }
-    }
+    let colonies = colonies_by_defence(state, me);
+    let systems = state.system_order(me).len() as i64;
     if colonies.is_empty() {
         return out;
     }
-    let mut orbitals = vec![0i64; n];
+    let mut orbitals = crate::fleet::Stations::default();
     let mut system_ships = vec![[0i64; 10]; n];
     for s in state
         .fleets
@@ -751,7 +613,7 @@ pub fn local_defence(
             continue;
         };
         match d.kind {
-            HullKind::Orbital => orbitals[at] += 1,
+            HullKind::Orbital => orbitals.add(s, 1),
             HullKind::System => {
                 if let Some(c) = system_ships[at].get_mut(d.mission as usize) {
                     *c += 1;
@@ -778,25 +640,15 @@ pub fn local_defence(
         known: e.tech.known_ids(&rules.research),
         designs: &e.designs,
         max_hull,
-        frontier: frontier(state, me),
         jumps,
         home,
         systems,
         orbitals,
         system_ships,
     };
-    // Most defended first (planet slot 305); the sort keeps star order on
-    // ties.
-    let defence: Vec<Fixed> = colonies
-        .iter()
-        .map(|(_, p)| crate::military_ai::planet_defences(state, p))
-        .collect();
-    let mut order: Vec<usize> = (0..colonies.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(defence[i]));
     let total = colonies.len() as i64;
     let ld = b.local_defense;
-    for (rank, &i) in order.iter().enumerate() {
-        let (star, p) = colonies[i];
+    for (rank, &(star, p)) in colonies.iter().enumerate() {
         // A person's colony with the viceroy off or a repeating military
         // queue is passed over, keeping its place in the order
         // (`0x6297a0`).
@@ -806,15 +658,15 @@ pub fn local_defence(
             continue;
         }
         let r = Fixed::from_int(rank as i64).div_int(total);
-        let border = ctx.frontier.border.get(star).copied().unwrap_or(false);
-        let threatened = ctx.frontier.threatened.get(star).copied().unwrap_or(false);
+        let border = e.border_stars.contains(&StarId(star as u32));
+        let threatened = e.threatened_stars.contains(&StarId(star as u32));
         let at_home = ctx.home == Some(star);
         let first = state
             .galaxy
             .systems
             .get(star)
             .and_then(|s| s.as_ref())
-            .and_then(|s| crate::ai::main_planet(s, me))
+            .and_then(|s| crate::ai::main_planet(state.empire(me)?, star, s))
             == Some(p.orbit);
         let mut count = here.ship_queue.len();
         let mut order_one = |here: &mut Planet, ordered: &mut Ordered, c: Option<Command>| {
@@ -906,6 +758,7 @@ mod tests {
             weapon: None,
             id: id.into(),
             keep: false,
+            hidden: false,
             antaran_x: false,
             requires: Vec::new(),
             effects: Vec::new(),
@@ -938,7 +791,7 @@ mod tests {
             planetary_defence(&offers, none, &mut rng),
             Some(Tag::new("BeamA"))
         );
-        // Beams built: the missiles.
+        // Beams built: the shield, worth as much as the missiles.
         let beams_built = |t: Tag| {
             if t == Tag::new("FireBase") {
                 Fixed::ONE
@@ -948,6 +801,11 @@ mod tests {
         };
         assert_eq!(
             planetary_defence(&offers, beams_built, &mut rng),
+            Some(Tag::new("ShldA"))
+        );
+        // Without the shield, the missiles.
+        assert_eq!(
+            planetary_defence(&offers[..2], beams_built, &mut rng),
             Some(Tag::new("MissA"))
         );
         // Every base built: the building with no code.
@@ -961,59 +819,12 @@ mod tests {
         assert_eq!(planetary_defence(&[&other], none, &mut rng), None);
     }
 
-    /// Links for a list of (a, b) lanes over `n` stars, all known.
-    fn graph(n: usize, lanes: &[(usize, usize)]) -> Vec<Vec<(usize, usize, bool)>> {
-        let mut out = vec![Vec::new(); n];
-        for (id, &(a, b)) in lanes.iter().enumerate() {
-            out[a].push((id, b, true));
-            out[b].push((id, a, true));
-        }
-        out
-    }
-
     #[test]
-    fn a_chain_out_of_reach_is_a_border() {
-        // 0 - 1 - 2 ... - 12: the empire holds 0 and 2. Lane 0-1 leads to
-        // 2, enclosed; lane 2-3 runs on for 10 more stars, past the reach.
-        let lanes: Vec<(usize, usize)> = (0..12).map(|i| (i, i + 1)).collect();
-        let links = graph(13, &lanes);
-        let mut own = vec![false; 13];
-        own[0] = true;
-        own[2] = true;
-        let foreign = vec![false; 13];
-        let f = frontier_of(&links, &own, &foreign);
-        assert!(
-            !f.border[0] && !f.threatened[0],
-            "0's only lane is enclosed"
-        );
-        assert!(f.border[2] && f.threatened[2]);
-        assert!(!f.border[1], "only the empire's stars are listed");
-    }
-
-    #[test]
-    fn a_dead_end_is_enclosed_and_a_neighbour_threatens() {
-        // 0 - 1 - 2 and 1 - 3, with 3 a dead end: everything from 0 ends at
-        // 2 or 3. Another empire holds 2.
-        let links = graph(4, &[(0, 1), (1, 2), (1, 3)]);
-        let own = vec![true, false, false, false];
-        let mut foreign = vec![false; 4];
-        let f = frontier_of(&links, &own, &foreign);
-        assert!(!f.border[0], "2 and 3 are dead ends");
-        foreign[2] = true;
-        let f = frontier_of(&links, &own, &foreign);
-        assert!(
-            !f.border[0] && f.threatened[0],
-            "the way meets another empire"
-        );
-    }
-
-    #[test]
-    fn an_unknown_lane_is_a_border() {
-        let mut links = graph(2, &[(0, 1)]);
-        links[0][0].2 = false;
-        let f = frontier_of(&links, &[true, true], &[false, false]);
-        assert!(f.border[0] && f.threatened[0]);
-        assert!(!f.border[1], "the empire's own end of the lane is known");
+    fn the_sort_swaps_ties_past_each_other() {
+        let keys = [0, 0, 5, 0];
+        let mut order = vec![0, 1, 2, 3];
+        most_first(&mut order, |&i: &usize| keys[i]);
+        assert_eq!(order, [2, 1, 0, 3]);
     }
 
     #[test]

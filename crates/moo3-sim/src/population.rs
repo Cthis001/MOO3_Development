@@ -413,6 +413,7 @@ mod tests {
             atmosphere: atm,
             temperature: Fixed::ZERO,
             temperature_index: temp,
+            look: None,
             terraformed: None,
             destroyed: false,
             regions: (0..size)
@@ -428,6 +429,8 @@ mod tests {
                     buildings: Vec::new(),
                     area_buildings: Default::default(),
                     labourers: Default::default(),
+                    eco_raised: 0,
+                    eco_new: 0,
                     infrastructure: Fixed::ONE,
                     specials: Vec::new(),
                     marked: Default::default(),

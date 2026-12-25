@@ -12,13 +12,14 @@
 // - 0x4c4ce0: The AI runs the same way while a player is waited for.
 // - 0x61ce10: Runs an order: finds its target, hands it over, logs it on the alternate path.
 // - 0x4ae660: Reseeds from the three saved seeds and refills the 3,072-byte random table; the port
-//   gives each subsystem its own seeded stream instead (turn-and-multiplayer.md).
+//   starts the turn's shared dice and the other seeded streams instead (turn-and-multiplayer.md).
 // - 0x4d21f0: Turn step 6: five empire phases (tEmpire slots 0x4f4 to 0x504), each over all 32
 //   empires before the next.
 // - 0x4d2390: The turn state machine: one step a frame, through orders, empire phases, battles,
 //   ground combat, ageing and the autosave. The port runs the same order in State::advance.
 // - 0x68fea0: Resolves a 32-bit object id and returns nothing if the object's id changed, so a stale
 //   order fails; the port's orders name their target and are rejected when it is gone.
+// - 0x46b180: Which side of a battle a person commands.
 // - 0x676a60: Empire slot 239: order 76 with 1 on a reserve ship (Command::ScrapShips).
 // - 0x676b50: Empire slot 240: order 76 with 0 on a reserve ship (Command::ScrapShips).
 
@@ -31,6 +32,7 @@ use crate::empire::{Controller, Empire, EmpireSetup, MAX_NAME_CHARS, MAX_PLAYERS
 use crate::galaxy::{Galaxy, GalaxyConfig};
 use crate::government::TaxRates;
 use crate::homeworld::RaceRules;
+use crate::targets::List;
 use std::sync::Arc;
 
 /// Keys for [`GameRng::stream`], one per subsystem, so their random
@@ -47,6 +49,8 @@ pub mod streams {
     pub const EVENTS: u64 = 9;
     pub const ANTARANS: u64 = 10;
     pub const BREAKAWAY: u64 = 11;
+    /// The turn's shared dice ([`GameState::take_dice`]).
+    pub const SHARED: u64 = 12;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -196,12 +200,24 @@ impl TurnReport {
     }
 }
 
+/// Parts of the turn a test may leave out, after the original's developer
+/// preferences `enableSpaceCombat` and `enableGroundCombat` (turn steps at
+/// `0x4d2020` and `0x4d2080`, which then do nothing). Enemies share a star in
+/// peace; landed troops wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Skip {
+    pub space_battles: bool,
+    pub ground_battles: bool,
+}
+
 /// The complete state of one game. Owning everything in one place, with
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
 ///
-/// There is no stored random generator: each use derives a stream from
-/// `seed`, `turn` and its own keys, so the state is just data.
+/// No random generator is stored between turns: each turn starts one from
+/// `seed` and `turn` that most of its steps share ([`GameState::take_dice`]),
+/// and the rest derive a stream of their own from those and their own keys,
+/// so the state is just data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameState {
     pub seed: u64,
@@ -215,6 +231,8 @@ pub struct GameState {
     pub fleets: crate::fleet::Fleets,
     /// Ship and travel rules (not hashed: they never change).
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
+    /// Steps a test leaves out (not hashed or saved: set for a whole run).
+    pub skip: Skip,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
@@ -241,6 +259,10 @@ pub struct GameState {
     /// [`GameState::with_empires`]): its random streams take turn key 0,
     /// which no turn uses, so they differ from the first turn's.
     opening: bool,
+    /// The turn's shared dice, while a turn is played and no step holds
+    /// them ([`GameState::take_dice`]). `None` between turns, so they are
+    /// neither saved nor hashed.
+    dice: Option<GameRng>,
     /// True only while a person's advisers' orders are carried out: what
     /// they build is their planets' governors' order
     /// ([`crate::shipyard::BuildItem::governor`]).
@@ -255,6 +277,10 @@ pub struct GameState {
     /// orders, by star and orbit, until the turn ages (empire `+0x8dc`).
     /// Empty between turns, so it is neither saved nor hashed.
     calmed: Vec<(moo3_core::StarId, u8, Fixed)>,
+    /// Loaded from one of the original's saves and not turned yet
+    /// ([`GameState::areas_counted`], [`GameState::planet_room`]). Only
+    /// what the planet screens show goes by it, so it is neither saved nor hashed.
+    loaded: bool,
     /// The ships marked by this turn's orders to be scrapped
     /// ([`Command::ScrapShips`]). Empty between turns, so it is neither
     /// saved nor hashed.
@@ -270,6 +296,15 @@ impl GameState {
     /// A game with no empires (for galaxy tests and tools).
     pub fn new(seed: u64, config: &GalaxyConfig) -> Self {
         Self::with_empires(seed, config, &[])
+    }
+
+    /// How often each government area is in its planet's count, which
+    /// weakens what it gives (`GovDimRet`). The original saves the count
+    /// (colony `+0x208`) and fills the lists again on loading (`0x4ac6c0`)
+    /// without clearing it, so until the turn's ageing does (planet slot
+    /// 49) a loaded game counts each area twice (`docs/original-bugs.md`).
+    pub fn areas_counted(&self) -> usize {
+        1 + usize::from(self.loaded)
     }
 
     /// A game from one of the original's saves (`.gam`), going on from
@@ -340,13 +375,15 @@ impl GameState {
             }
         }
         let (mut fleets, expeditions) =
-            crate::original::fleets(&players, &g, &mut e, &rules.weapons).map_err(err)?;
+            crate::original::fleets(&players, &g, &mut e, &rules.weapons, &races).map_err(err)?;
         crate::original::guardian(&players, &g, &mut galaxy, &mut fleets);
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
+            let player = players.iter().find(|p| p.slot == slot);
+            empire.tech.refits = player.map(crate::original::refits).unwrap_or_default();
             // An empire that broke away has none of their effects.
-            if let Some(p) = players.iter().find(|p| p.slot == slot) {
+            if let Some(p) = player {
                 crate::original::keep_saved(&mut empire.tech.effects, &p.empire.modifiers);
             }
         }
@@ -389,6 +426,8 @@ impl GameState {
                 }
             }
         }
+        (fog.enclosed, fog.clear) = crate::original::lane_marks(&g, &e.slots);
+        fog.news.clear();
         let mut senate = crate::senate::Senate::new(std::iter::empty());
         for (i, &slot) in e.slots.iter().enumerate() {
             // Each member's seat and votes (`+0x0c`), and its punishments
@@ -446,6 +485,7 @@ impl GameState {
             races: Some(races.clone()),
             fleets,
             fleet_rules: config.fleet.clone(),
+            skip: Skip::default(),
             fog,
             hired,
             ground: Default::default(),
@@ -475,9 +515,11 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            dice: None,
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
+            loaded: false,
             scrap_marks: Default::default(),
             reports: Vec::new(),
             movies: Vec::new(),
@@ -537,6 +579,9 @@ impl GameState {
         let ranks = (!state.events.history.is_empty()).then_some(state.events.ranks);
         let ranks = ranks.as_ref().map(|r| &r[..]);
         state.senate.find_candidates(ranks, &mut rng);
+        state.loaded = true;
+        crate::homeworld::price_clean_up(&mut state);
+        crate::homeworld::find_unrest_causes(&mut state);
         // A person's starting task forces are formed by the military's
         // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
         // empire a person plays, `0x6383b0`), after the turn-1 autosave is
@@ -546,6 +591,7 @@ impl GameState {
         // rate. A save that has them already leaves no free ships to form
         // them from.
         state.open_turn_forming(small.game.turn == 1);
+        state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         Ok(state)
     }
@@ -575,6 +621,7 @@ impl GameState {
                             empire: EmpireId(i as u32 + 1),
                             race: c.race,
                             series: c.series,
+                            homeworld: c.homeworld,
                         });
                     }
                 }
@@ -623,6 +670,24 @@ impl GameState {
             })
             .collect();
         let mut empires = empires;
+        // Computer empires' names grow from their race's (`0x4c62d0`,
+        // `0x640050`); with no name lists they are numbered.
+        for e in empires.iter_mut().filter(|e| e.name.is_empty()) {
+            let info = config
+                .races
+                .as_ref()
+                .and_then(|r| Some((r, r.race_for(e.id, e.race)?)));
+            if let Some((rules, info)) = info {
+                let key = [0, streams::GALAXY, 7, u64::from(e.id.0)];
+                let mut rng = GameRng::stream(seed, &key);
+                e.name = rules
+                    .names
+                    .empire(info.race.species, info.race.race, &mut rng);
+            }
+            if e.name.is_empty() {
+                e.name = format!("Empire {}", e.id.0);
+            }
+        }
         // Flags and colours: what the players picked, then draws for the
         // rest in slot order, each from the slot's own seed as the
         // original's player records do (`0x6b3980`, `0x6b39e0`).
@@ -728,6 +793,19 @@ impl GameState {
         }
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
+        // Each planet's specials (`0x6c8240`), before the homeworlds
+        // (`0x405260`): both in `0x404780`, in this order, so a homeworld
+        // has none.
+        let mut artifacts = crate::antarans::Antarans::default();
+        let mut specials_rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
+        if let Some(rules) = &config.planet_specials {
+            crate::specials::place(
+                rules,
+                &mut galaxy.systems,
+                &mut artifacts,
+                &mut specials_rng,
+            );
+        }
         if let (Some(races), Some(sheet)) = (&config.races, &config.systems) {
             // Each empire's best system moves to its starting star.
             let effects: Vec<_> = empires.iter().map(Empire::effects).collect();
@@ -747,6 +825,7 @@ impl GameState {
                 &mut galaxy,
                 &seats,
                 empires.first().map(|e| &e.tech),
+                &mut artifacts,
                 seed,
             );
             for (e, home) in empires.iter_mut().zip(homes) {
@@ -768,18 +847,6 @@ impl GameState {
                 }
             }
         }
-        // Then each planet's specials (`0x6c8240`, after the homeworlds
-        // in `0x404780`).
-        let mut artifacts = crate::antarans::Antarans::default();
-        let mut specials_rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
-        if let Some(rules) = &config.planet_specials {
-            crate::specials::place(
-                rules,
-                &mut galaxy.systems,
-                &mut artifacts,
-                &mut specials_rng,
-            );
-        }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,
             ..Default::default()
@@ -789,6 +856,27 @@ impl GameState {
                 let info = config.races.as_ref().and_then(|r| r.race_for(e.id, e.race));
                 let species = info.map(|i| i.race.species);
                 let race = info.map(|i| i.race.race);
+                // A computer designs its ships from what it knows before it
+                // gets its first ones: in every save of turn 1 its own
+                // designs come first and none is marked (plan 9.36). It
+                // goes by mission (`0x672d40`), not by what it learned,
+                // which stays for the redesign of turn 16.
+                let designer = (e.controller == Controller::Ai)
+                    .then_some(rules.design.as_deref())
+                    .flatten();
+                if let (Some(design), Some(races)) = (designer, &config.races) {
+                    for mission in 0..10 {
+                        crate::designer::redesign(
+                            design,
+                            &rules.task_forces.ships,
+                            &races.research,
+                            &rules.weapons,
+                            e,
+                            mission,
+                            &Default::default(),
+                        );
+                    }
+                }
                 crate::fleet::give_starting_ships(rules, &mut fleets, e, species, race);
             }
             for e in empires.iter().filter(|e| e.controller != Controller::Ai) {
@@ -848,6 +936,7 @@ impl GameState {
             races: config.races.clone(),
             fleets,
             fleet_rules: config.fleet.clone(),
+            skip: Skip::default(),
             fog,
             hired: Default::default(),
             ground: Default::default(),
@@ -865,15 +954,21 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            dice: None,
             advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
+            loaded: false,
             scrap_marks: Default::default(),
             reports: Vec::new(),
             movies: Vec::new(),
         };
-        // The homeworlds' specials, found as their owners took them.
+        // The home systems' specials, found as their owners took the
+        // homeworlds (`0x406820`) and paid at once. No SitRep tells of
+        // them: it is shut while the game is made (`0x587990`, opened
+        // again by `0x587980` at the end of `0x4c62d0`).
         state.pay_discoveries();
+        state.reports.clear();
         // The senate opens (`0x5c1000`): its members make contact.
         if let Some(rules) = state.races.clone() {
             let parties = state.parties(&rules);
@@ -892,10 +987,12 @@ impl GameState {
         // senate's trade already worked out.
         if !state.empires.is_empty() {
             state.opening = true;
+            state.dice = Some(state.shared_dice());
             state.age_galaxy();
             state.opening = false;
         }
         state.open_turn();
+        state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state
     }
@@ -941,6 +1038,7 @@ impl GameState {
     /// first if `start_forces` (a loaded turn-1 save), once what their
     /// units cost is kept.
     fn open_turn_forming(&mut self, start_forces: bool) {
+        self.tidy_targets();
         let people: Vec<EmpireId> = self
             .empires
             .iter()
@@ -973,7 +1071,22 @@ impl GameState {
             }
             self.advising = false;
             self.check_treasury(id);
+            // Their planets' viceroys are part of the same run, and make
+            // no kept order.
+            if let Some(rules) = self.races.clone() {
+                if let Some(e) = self.empires.iter().find(|e| e.id == id) {
+                    crate::homeworld::run_viceroys(&rules, &mut self.galaxy.systems, e);
+                }
+            }
         }
+    }
+
+    /// A copy on which orders are carried out as the advisers' own, to see
+    /// what they leave.
+    pub(crate) fn advised(&self) -> Self {
+        let mut next = self.clone();
+        next.advising = true;
+        next
     }
 
     /// Whether a build order of `id` comes from its planets' governors: a
@@ -986,12 +1099,52 @@ impl GameState {
                 .is_some_and(|e| e.controller == crate::empire::Controller::Ai)
     }
 
+    /// The empire's AI keeps a person's order for a planet's tax rate or
+    /// spending share for some turns, which holds the viceroy back
+    /// (`0x61ce10`).
+    fn keep_order(
+        &mut self,
+        id: EmpireId,
+        (star, orbit): (moo3_core::StarId, u8),
+        category: Option<u8>,
+        value: i64,
+        turns: i8,
+    ) {
+        if let Some(e) = self.empire_mut(id) {
+            let ability = e.ruler.as_ref().map(|r| r.ability);
+            crate::government::keep_order(
+                &mut e.kept_orders,
+                crate::government::KeptOrder {
+                    star,
+                    orbit,
+                    category,
+                    value,
+                    weight: crate::government::kept_weight(ability),
+                    turns,
+                },
+            );
+        }
+    }
+
     /// A random stream of this turn's diplomacy, the same for everyone who
     /// asks with the same key.
     pub(crate) fn diplomacy_rng(&self, key: &[u64]) -> GameRng {
         let mut full = vec![self.turn_key(), streams::DIPLOMACY];
         full.extend(key);
         GameRng::stream(self.seed, &full)
+    }
+
+    /// Send a message with its lists rolled, as the original rolls them the
+    /// moment it makes one (slot 0, `0x5b5f20`).
+    fn send_message(&mut self, mut m: crate::diplomacy::Message) -> Result<(), String> {
+        if let Some(rules) = &self.races {
+            let waiting = self.diplomacy.relation(m.from, m.to);
+            let waiting = waiting.and_then(|r| r.side(m.to));
+            let waiting = waiting.map_or(0, |s| s.inbox.len() as u64);
+            let key = [5, u64::from(m.from.0), u64::from(m.to.0), waiting];
+            m.roll_lists(&rules.diplomacy, &mut self.diplomacy_rng(&key));
+        }
+        self.diplomacy.send(m)
     }
 
     /// The turn part of every random stream's key: the turn plus 1, or 0
@@ -1002,6 +1155,30 @@ impl GameState {
         } else {
             u64::from(self.turn) + 1
         }
+    }
+
+    /// The turn's shared dice as it starts, from the seed and the turn alone: the
+    /// original's shared stream (game `+0xb0`) starts every turn from entry
+    /// 0 of the table that `0x4ae660` fills from the saved seeds.
+    fn shared_dice(&self) -> GameRng {
+        GameRng::stream(self.seed, &[self.turn_key(), streams::SHARED])
+    }
+
+    /// The turn's shared dice, for one step to draw from and give back with
+    /// [`GameState::keep_dice`]. The steps draw one after another, as in the
+    /// original: playing a turn again with the same orders gives the same
+    /// turn, and an order that adds or drops a roll shifts every later one.
+    ///
+    /// A step inside the one that holds them (a capital that falls to a
+    /// random event) draws from a branch of its own.
+    fn take_dice(&mut self) -> GameRng {
+        let dice = self.dice.take().unwrap_or_else(|| self.shared_dice());
+        self.dice = Some(dice.branch());
+        dice
+    }
+
+    fn keep_dice(&mut self, dice: GameRng) {
+        self.dice = Some(dice);
     }
 
     /// A random stream for this turn, subsystem and object.
@@ -1017,6 +1194,8 @@ impl GameState {
     /// Run one turn. `orders` may come in any order; they are sorted by
     /// issuer here, so every machine applies them identically.
     pub fn advance(&mut self, orders: &[CommandBuffer]) -> TurnReport {
+        // The turn's ageing clears what loading counted twice.
+        self.loaded = false;
         let first_draw = moo3_core::rng::draws();
         let mut report = TurnReport {
             turn: self.turn,
@@ -1036,6 +1215,7 @@ impl GameState {
                 draws: 0,
             },
         };
+        self.dice = Some(self.shared_dice());
         self.diplomacy.reset_trade();
         let mut conflicts = Vec::new();
         // How every battle was set up, those between computers too.
@@ -1047,7 +1227,13 @@ impl GameState {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report),
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => self.age_galaxy(),
-                Phase::FindBattles => conflicts = crate::battle::find_battles(self),
+                Phase::FindBattles => {
+                    // Before the battles too (turn step 8).
+                    self.clear_lost_task_forces();
+                    if !self.skip.space_battles {
+                        conflicts = crate::battle::find_battles(self);
+                    }
+                }
                 Phase::SpaceCombat => {
                     let (battles, schedule) =
                         crate::battle::fight_scheduled_battles(self, &conflicts);
@@ -1063,7 +1249,9 @@ impl GameState {
                     self.smackdown_arrivals(&mut report);
                 }
                 Phase::GroundCombat => {
-                    report.ground = crate::ground::fight_ground_battles(self);
+                    if !self.skip.ground_battles {
+                        report.ground = crate::ground::fight_ground_battles(self);
+                    }
                     self.capture_technologies(&report.ground);
                     // The turn's last state step (slot 18): every empire's
                     // capital check.
@@ -1081,11 +1269,20 @@ impl GameState {
             self.new_rates(&owners);
             let now = self.owners();
             crate::trade_stars::note_shared(&mut self.empires, &owners, &now, known);
+            crate::frontier::update(
+                &self.galaxy,
+                &mut self.fog,
+                &mut self.empires,
+                &owners,
+                &now,
+                known,
+            );
             known = self.empires.len();
             owners = now;
             report.phases.push(phase);
         }
         self.deaths();
+        self.dice = None;
         self.turn += 1;
         self.open_turn();
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
@@ -1132,7 +1329,7 @@ impl GameState {
     pub(crate) fn pay_discoveries(&mut self) {
         self.free_guardians();
         let races = self.races.clone();
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
+        let mut rng = self.take_dice();
         let reports = crate::specials::pay(
             &mut self.fog.found,
             &mut self.empires,
@@ -1143,6 +1340,7 @@ impl GameState {
             races.as_deref(),
             &mut rng,
         );
+        self.keep_dice(rng);
         self.reports.extend(reports);
     }
 
@@ -1194,7 +1392,10 @@ impl GameState {
                 }
                 match p.owner {
                     Some(_) => p.standing.taken(now, was.is_some()),
-                    None => p.standing.lost(),
+                    None => {
+                        p.standing.lost();
+                        p.leader = None;
+                    }
                 }
             }
         }
@@ -1336,6 +1537,7 @@ impl GameState {
             let tf = &self.fleets.task_forces[i];
             if tf.scrapping && !tf.disbanding {
                 let owner = tf.owner;
+                self.end_settling(i);
                 let (Some(rules), Some(e)) = (
                     rules.as_deref(),
                     self.empires.iter_mut().find(|e| e.id == owner),
@@ -1349,7 +1551,7 @@ impl GameState {
             }
             self.fleets.task_forces[i].scrapping = false;
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
-                self.fleets.disband(i, |s| regroup.reserve(s));
+                self.disband_told(i, &regroup);
                 // The forces aboard break up, the last first (`0x49a340`,
                 // `0x59d920`): their units go back to the pool to
                 // regroup.
@@ -1357,7 +1559,8 @@ impl GameState {
                 let owner = tf.owner;
                 if let Some(e) = self.empires.iter_mut().find(|e| e.id == owner) {
                     for force in std::mem::take(&mut tf.troops).into_iter().rev() {
-                        crate::ground::disband_force(&mut e.troop_pool, force);
+                        let reports = &mut self.reports;
+                        crate::ground::disband_force(&mut e.troop_pool, force, reports);
                     }
                 }
             }
@@ -1384,7 +1587,7 @@ impl GameState {
                 .troops
                 .iter_mut()
                 .for_each(crate::ground::train_force);
-            crate::ground::break_up_marked(&mut planet.troops, &mut pools);
+            crate::ground::break_up_marked(&mut planet.troops, &mut pools, &mut self.reports);
         }
         // Each empire's turn (slot 44) counts its reserve ships' wait down,
         // then its troop pool's.
@@ -1412,6 +1615,18 @@ impl GameState {
         {
             e.smackdowns += 1;
         }
+        // The turn's modifier lists take the ecosystems as they are.
+        for p in self
+            .galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| &mut s.planets)
+        {
+            for r in &mut p.body.regions {
+                r.eco_new = 0;
+            }
+        }
         // The planets nobody owns as the turn's modifier lists are built
         // (`0x4ac140`): one settled later in the turn keeps those lists
         // until the next.
@@ -1427,6 +1642,16 @@ impl GameState {
                     .map(move |p| (moo3_core::StarId(i as u32), p.orbit))
             })
             .collect();
+        // Those of them where nobody lives.
+        let mut bare = unowned.clone();
+        bare.retain(|&(star, orbit)| {
+            let system = self.galaxy.systems[star.0 as usize].as_ref();
+            let mut planets = system.iter().flat_map(|s| &s.planets);
+            planets.any(|p| {
+                let mut regions = p.body.regions.iter();
+                p.orbit == orbit && regions.all(|r| r.population == Fixed::ZERO)
+            })
+        });
         let races = self.races.clone();
         if let Some(rules) = &races {
             if !self.senate.ignored.is_empty() {
@@ -1453,7 +1678,7 @@ impl GameState {
                         &rules.leaders,
                         &rules.names,
                         (info.race.species, info.race.race),
-                        &cx(crate::leaders::JobKind::Diplomatic),
+                        &cx(crate::leaders::RULER_JOB),
                         seeds,
                     ));
                 }
@@ -1469,6 +1694,7 @@ impl GameState {
             }
             // Each empire's turn starts with its intelligence office (slot
             // 44 calls office slot 11): edges, risks and spies' luck.
+            let mut spy_rng = self.take_dice();
             Self::spies_start_turn(
                 rules,
                 (
@@ -1477,10 +1703,10 @@ impl GameState {
                     &mut self.spies,
                     &self.events,
                 ),
-                self.seed,
-                self.turn,
                 &mut self.reports,
+                &mut spy_rng,
             );
+            self.keep_dice(spy_rng);
             // The events' effects (`0x6baf20`), then it ages its entourage.
             // The senate's laws come just before (`0x4ac140`), but never add
             // their modifiers (original bug 125).
@@ -1515,8 +1741,7 @@ impl GameState {
             // planets' turns.
             let facts = self.labour_facts(rules);
             let stood = crate::homeworld::labourers(&self.galaxy.systems);
-            let mut labour_rng =
-                GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 4]);
+            let mut labour_rng = self.take_dice();
             Self::forced_labour(
                 rules,
                 &facts,
@@ -1524,6 +1749,7 @@ impl GameState {
                 &mut self.empires,
                 &mut labour_rng,
             );
+            self.keep_dice(labour_rng);
             // Then slot 267 sums the empire's accounts, and what its own
             // labourers made (slot 332, `+0x654`) goes into the treasury
             // (slot 276).
@@ -1565,6 +1791,8 @@ impl GameState {
             } else {
                 Vec::new()
             };
+            // Unrest rolls on these, the planets' own steps on theirs.
+            let mut shared = self.take_dice();
             let economies: Vec<_> = self
                 .empires
                 .iter()
@@ -1578,7 +1806,10 @@ impl GameState {
                     slave_oppression: e.slave_oppression,
                     effects: fx,
                     holdings: &e.holdings,
-                    kept_taxes: &e.kept_taxes,
+                    kept_orders: &e.kept_orders,
+                    // Kept for exactly those whose turn opened as a
+                    // person's, also when they left since.
+                    viceroys_ran: self.kept_upkeep.iter().any(|k| k.0 == e.id),
                     // Paid with the orders (`pay_budget_items`), which do
                     // not come while a game is made.
                     military_grants: if e.alive && !self.opening {
@@ -1624,21 +1855,26 @@ impl GameState {
                             })
                     },
                 },
-                &mut rng,
+                (&mut rng, &mut shared),
             );
-            let mut research_rng =
-                GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 1]);
+            self.keep_dice(shared);
             let mut built = Vec::new();
             let mut repeats = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
-                built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
+                built.extend(
+                    i.built
+                        .into_iter()
+                        .map(|(s, orbit, item, crew)| (e.id, s, orbit, item, crew)),
+                );
                 repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
                 for (star, orbit, item, military) in i.finished {
                     let planet = crate::reports::Value::Planet { star, orbit };
                     let done = crate::reports::built(e.id, planet, &item, military, &e.designs);
                     self.reports.push(done);
                 }
-                // New ground units join the pool (empire slot 231).
+                // New ground units join the pool (empire slot 231), where
+                // they train once with the rest of it, further on this turn
+                // (`train_pool`).
                 for unit in i.recruits {
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
                 }
@@ -1703,50 +1939,11 @@ impl GameState {
                 // Plus the `AddReseE` adds on the empire's lists, truncated
                 // (found ruins), at least 0.
                 let ruins = mods.add(crate::modifiers::Tag::new("AddReseE")).trunc();
-                // Plus what last turn's diplomacy added (the senate's
-                // trade and research agreements, slot 307), which the
-                // original spends with them.
-                e.research = (i.research + extra + ruins)
-                    .max(0)
-                    .saturating_add(std::mem::take(&mut e.research_carry));
-                // The turn's points flow into the fields along the split
-                // made when orders were applied (`0x55cf00`): the AI's
-                // research ministry splits last turn's points with its new
-                // sliders (order 93, see `ai.rs`).
-                let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
-                let scores = crate::projects::Scores {
-                    seed: self.seed,
-                    empire: e.id.0,
-                    slave_oppression: e.slave_oppression,
-                    over: tag("TechOver"),
-                    disc: tag("TechDisc"),
-                    pos: tag("TechPosO"),
-                };
-                // Each field that completes a level is told
-                // (`TechTheoreticalComplete`), with the level.
-                let mut levels = Vec::new();
-                let mut told = Vec::new();
-                e.tech.turn(
-                    &rules.research,
-                    e.research,
-                    &scores,
-                    &mut research_rng,
-                    &mut levels,
-                    &mut told,
-                );
-                for (f, level) in levels {
-                    if let Some(rule) = rules.research.fields.get(f) {
-                        self.reports.push(
-                            crate::reports::Report::new(e.id, crate::reports::kind::TECH_LEVEL)
-                                .value1(crate::reports::Value::Field(rule.id.clone()))
-                                .value2(crate::reports::Value::Number(i64::from(level))),
-                        );
-                    }
-                }
-                // Then what its projects tell (`0x55e910`).
-                for (app, t) in told {
-                    self.reports.extend(t.report(&rules.research, e.id, app));
-                }
+                // The diplomacy step adds the senate's trade and research
+                // agreements (slot 307); the next turn's step after the
+                // orders spends it all ([`Self::spend_research`]).
+                e.research = (i.research + extra + ruins).max(0);
+                e.research_brought = 0;
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
@@ -1757,14 +1954,16 @@ impl GameState {
             }
             // Finished ship queue items become ships at their star, or in
             // the reserve.
-            for (owner, star, item) in built {
+            for (owner, star, orbit, item, crew) in built {
                 let kind = self.design(owner, item.design).map(|d| d.kind);
                 let home = self.empire(owner).and_then(|e| e.home);
                 let star = match home {
                     Some(home) if kind == Some(crate::fleet::HullKind::Star) => home,
                     _ => star,
                 };
-                crate::fleet::launch(&mut self.fleets, owner, star, &item);
+                let orbital = kind == Some(crate::fleet::HullKind::Orbital);
+                let orbit = orbital.then_some(orbit);
+                crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item, crew);
             }
             // A repeating queue orders what it finished again, as its
             // owner (order 61, posted for the next orders): a design
@@ -1783,9 +1982,10 @@ impl GameState {
                     .map(|e| crate::colonize::EmpireView {
                         race: e.race,
                         designs: &e.designs,
+                        settles: e.controller == Controller::Ai || e.auto_colonize,
                     })
                     .collect();
-                let landed = crate::colonize::land_colonies(
+                let (told, landings) = crate::colonize::land_colonies(
                     &mut self.fleets,
                     &mut self.galaxy.systems,
                     &empires,
@@ -1793,7 +1993,7 @@ impl GameState {
                     &fleet.colonists,
                     &self.diplomacy,
                 );
-                self.reports.extend(landed);
+                self.reports.extend(told);
                 let landed = crate::colonize::land_system_ships(
                     &mut self.fleets,
                     &mut self.galaxy.systems,
@@ -1803,8 +2003,11 @@ impl GameState {
                     &self.diplomacy,
                 );
                 self.reports.extend(landed);
+                for l in &landings {
+                    self.note_landing(l);
+                }
             }
-            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
+            let mut rng = self.take_dice();
             let reports = crate::specials::pay(
                 &mut self.fog.found,
                 &mut self.empires,
@@ -1815,11 +2018,12 @@ impl GameState {
                 Some(rules),
                 &mut rng,
             );
+            self.keep_dice(rng);
             self.reports.extend(reports);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
             let key = self.turn_key();
-            let mut rng = GameRng::stream(self.seed, &[key, streams::ECONOMY, 2]);
+            let mut rng = self.take_dice();
             for e in self.empires.iter_mut().filter(|e| e.alive) {
                 let joined = crate::leaders::maybe_hire(
                     &rules.leaders,
@@ -1835,23 +2039,35 @@ impl GameState {
                 }
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
             }
+            self.keep_dice(rng);
+        }
+        // The sectors clear their lists of what the turn's battles, spies
+        // and landings left empty (slot 70, turn step 14).
+        self.clear_lost_task_forces();
+        // Each empire's turn (slot 44) ends with its pool's units training,
+        // after its planets' new recruits joined.
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            crate::ground::train_pool(&mut e.troop_pool);
         }
         // After the treasury, every star's turn (`0x403a10`): its planets'
-        // specials count down, their people grow, their ownership check (a
-        // planet in revolt breaks away), then growth spills over on each
-        // planet and task forces explore the systems they are in.
+        // specials count down, their people grow, then growth spills over
+        // on each planet and task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
-        let growth = self.grow_planets(&unowned);
+        self.lose_labourers();
+        let growth = self.grow_planets(&unowned, &bare);
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
-        self.drop_full_targets(&unowned);
-        self.revolts();
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
-        self.move_people(&growth, &unowned);
+        self.move_people(&growth, &unowned, &bare);
+        // Only then the planets' ownership check (`0x403a50`, star slot 63,
+        // `0x69c8b0`): full ones stop being migration targets, those in
+        // revolt break away, and settlers take the planet they are on.
+        self.drop_full_targets(&unowned);
+        self.revolts();
+        self.drop_settled();
         // A planet its people settle becomes the empire's colony at the
-        // ownership check, which tells it (`NewColony`); an outpost leaves
-        // the planet unowned in the original.
+        // ownership check, which tells it (`NewColony`).
         for &(star, orbit) in &unowned {
             let Some(p) = self
                 .galaxy
@@ -1862,7 +2078,7 @@ impl GameState {
             else {
                 continue;
             };
-            if let (Some(owner), None) = (p.owner, &p.outpost) {
+            if let Some(owner) = p.owner {
                 self.reports.push(
                     crate::reports::Report::new(owner, crate::reports::kind::NEW_COLONY)
                         .value1(crate::reports::Value::Planet { star, orbit }),
@@ -1870,12 +2086,12 @@ impl GameState {
             }
         }
         // A new owner sees its planet in full and explores the system.
-        self.fog.claim_owned(&mut self.galaxy);
-        let explored = self
-            .fog
-            .explore_with_task_forces(&mut self.galaxy, &self.fleets);
-        // A system a task force explores tells its owner
-        // (`ExpEntireSystem`).
+        let mut explored = self.fog.claim_owned(&mut self.galaxy);
+        explored.extend(
+            self.fog
+                .explore_with_task_forces(&mut self.galaxy, &self.fleets),
+        );
+        // A newly explored system tells its empire (`ExpEntireSystem`).
         for (owner, star) in explored {
             self.reports.push(
                 crate::reports::Report::new(owner, crate::reports::kind::EXP_ENTIRE_SYSTEM)
@@ -1891,11 +2107,109 @@ impl GameState {
         self.record_power();
     }
 
+    /// The designs `id`'s ships and military queues use (`0x678ff0`,
+    /// `0x6a95d0`).
+    fn designs_in_use(&self, id: EmpireId) -> std::collections::BTreeSet<u16> {
+        let ships = self.fleets.ships.iter();
+        let ships = ships.filter(|s| s.owner == id && !s.gone).map(|s| s.design);
+        let planets = self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets);
+        let queued = planets
+            .filter(|p| p.owner == Some(id))
+            .flat_map(|p| &p.ship_queue)
+            .filter(|q| !q.troop && q.building.is_none() && q.region.is_none())
+            .map(|q| q.design);
+        ships.chain(queued).collect()
+    }
+
+    /// Order 34: the empire's AI has sent a system colony ship to a planet
+    /// of its list ([`crate::Empire::settling`]). A person's own orders do
+    /// not touch the list.
+    fn ask_settling(&mut self, id: EmpireId, star: moo3_core::StarId, orbit: u8) {
+        let advised = self.advising;
+        if let Some(e) = self.empire_mut(id) {
+            let theirs = e.controller == crate::empire::Controller::Ai || advised;
+            if theirs && !e.settling.contains(&(star, orbit)) {
+                e.settling.push((star, orbit));
+            }
+        }
+    }
+
+    /// A planet with an owner leaves every empire's list (`0x624e90`), so
+    /// it is open again if it ever loses that owner.
+    fn drop_settled(&mut self) {
+        let systems = &self.galaxy.systems;
+        let owned = |(star, orbit): &(moo3_core::StarId, u8)| {
+            let system = systems.get(star.0 as usize).and_then(Option::as_ref);
+            let mut planets = system.iter().flat_map(|s| &s.planets);
+            planets.any(|p| p.orbit == *orbit && p.owner.is_some())
+        };
+        for e in &mut self.empires {
+            e.settling.retain(|t| !owned(t));
+            e.colony_targets.retain(|t| !owned(&t.at()));
+        }
+    }
+
+    /// The regions' own turn (region slot 78), before their people grow:
+    /// the ecosystem follows the buildings
+    /// ([`crate::planet_buildings::refresh_ecosystem`]) and labourers in
+    /// the areas may be lost ([`crate::labour::expire`]).
+    fn lose_labourers(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let mut rng = self.take_dice();
+        // Each empire's race, effects and slave oppression.
+        let empires: Vec<(EmpireId, u8, Vec<crate::modifiers::Entry>, i64)> = self
+            .empires
+            .iter()
+            .map(|e| (e.id, e.race, e.effects(), e.slave_oppression))
+            .collect();
+        let find = |id: Option<EmpireId>| empires.iter().find(|e| Some(e.0) == id);
+        for planet in self
+            .galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| &mut s.planets)
+        {
+            for r in &mut planet.body.regions {
+                crate::planet_buildings::refresh_ecosystem(&rules.research, r);
+            }
+            let any = |r: &crate::system::Region| r.labourers.iter().any(|l| !l.is_empty());
+            if !planet.body.regions.iter().any(any) {
+                continue;
+            }
+            let capacity = match find(planet.owner) {
+                Some((_, race, fx, _)) => {
+                    crate::homeworld::labour_capacity(&rules, *race, fx, planet)
+                }
+                None => Vec::new(),
+            };
+            let owner = planet.owner;
+            for (r, region) in planet.body.regions.iter_mut().enumerate() {
+                let holder = find(owner.or(region.holder)).map(|e| e.3);
+                let cap = capacity.get(r).copied().unwrap_or_default();
+                crate::labour::expire(&rules.labour, holder, region, cap, &mut rng);
+            }
+        }
+        self.keep_dice(rng);
+    }
+
     /// Every planet's growth (planet slot 358, `0x699150`, from its
     /// star's turn): worked out and added to the regions. `fresh` is the
-    /// planets nobody owned when the turn's lists were built. Returns
+    /// planets nobody owned when the turn's lists were built, `bare` those
+    /// where nobody lived either. Returns
     /// each region's change, for the steps that move people.
-    fn grow_planets(&mut self, fresh: &[(moo3_core::StarId, u8)]) -> Vec<Vec<Fixed>> {
+    fn grow_planets(
+        &mut self,
+        fresh: &[(moo3_core::StarId, u8)],
+        bare: &[(moo3_core::StarId, u8)],
+    ) -> Vec<Vec<Fixed>> {
         let Some(rules) = self.races.clone() else {
             return Vec::new();
         };
@@ -1907,7 +2221,7 @@ impl GameState {
             .zip(&effects)
             .map(|(e, fx)| (e.race, fx.as_slice()))
             .collect();
-        let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh);
+        let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh, bare);
         // Each planet's turn starts by counting this down (`0x699100`).
         for p in self.galaxy.systems.iter_mut().flatten() {
             for p in &mut p.planets {
@@ -1930,14 +2244,39 @@ impl GameState {
     /// people's limit (the first figure of planet slot 174, `0x695b60`).
     /// It is crowded past three quarters of it and overcrowded past 85%.
     pub fn planet_limit(&self, planet: &crate::system::Planet) -> Fixed {
-        let (Some(rules), Some(e)) = (
-            self.races.as_deref(),
-            planet.owner.and_then(|o| self.empire(o)),
-        ) else {
+        planet
+            .owner
+            .map_or(Fixed::ZERO, |o| self.planet_room(planet, o, None))
+    }
+
+    /// The most people a planet holds as the planets list gives it to
+    /// `viewer`: an owned one its [`GameState::planet_limit`], one nobody
+    /// owns what it could hold ([`crate::migration::room`]). A region with
+    /// people holds what it can of them. An empty one goes by `species`,
+    /// the one the list shows the planet for, or without one by the
+    /// planet's main people. So does every region of a planet nobody owns
+    /// in a game just loaded from one of the original's saves, until a turn
+    /// is played (`docs/original-bugs.md`, row 36).
+    pub fn planet_room(
+        &self,
+        planet: &crate::system::Planet,
+        viewer: EmpireId,
+        species: Option<u8>,
+    ) -> Fixed {
+        let asker = self.empire(planet.owner.unwrap_or(viewer));
+        let (Some(rules), Some(e)) = (self.races.as_deref(), asker) else {
             return Fixed::ZERO;
         };
+        let effects = e.effects();
+        // The limit reads the species' race 0 row.
+        let asked = species.map(|species| crate::system::People { species, race: 0 });
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
-            crate::migration::crowding(rules, planet, (&info, &e.effects()), false).limit
+            let reader = (&info, &effects[..]);
+            if planet.owner.is_some() {
+                crate::migration::crowding_for(rules, planet, reader, false, asked).limit
+            } else {
+                crate::migration::room(rules, planet, reader, asked, !self.loaded)
+            }
         })
     }
 
@@ -2015,7 +2354,12 @@ impl GameState {
     /// An empire is told of the people who came to a planet it made a
     /// migration target (`TargetedMigration`, empire slot 223; the
     /// original tells only the player at the machine).
-    fn move_people(&mut self, growth: &[Vec<Fixed>], fresh: &[(moo3_core::StarId, u8)]) {
+    fn move_people(
+        &mut self,
+        growth: &[Vec<Fixed>],
+        fresh: &[(moo3_core::StarId, u8)],
+        bare: &[(moo3_core::StarId, u8)],
+    ) {
         let Some(rules) = self.races.clone() else {
             return;
         };
@@ -2035,13 +2379,20 @@ impl GameState {
             tables,
             empires: &owners,
             fresh,
+            bare,
         };
         let (seed, key) = (self.seed, self.turn_key());
         crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {
             GameRng::stream(seed, &[key, streams::ECONOMY, 6, u64::from(star.0)])
         });
         let mut rng = GameRng::stream(seed, &[key, streams::ECONOMY, 7]);
+        let orders: Vec<_> = self
+            .empires
+            .iter()
+            .map(|e| crate::migration::walk_order(&e.systems, self.planet_order(e.id)))
+            .collect();
         let map = crate::migration::Map {
+            orders: &orders,
             lanes: &self.galaxy.lanes,
             fog: &self.fog,
             fleets: &self.fleets,
@@ -2374,7 +2725,7 @@ impl GameState {
                 state: self,
                 rules: &rules,
             };
-            let learned = host.learn_at_once(attacker, app, &mut rng);
+            let learned = host.learn_at_once(attacker, app, true, &mut rng);
             if let Some(id) = learned.and_then(|i| research.applications.get(i)) {
                 let id = id.id.clone();
                 self.reports.push(
@@ -2390,7 +2741,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 0]);
+        let mut rng = self.take_dice();
         let planets = self.planet_lists();
         let mut events = std::mem::take(&mut self.events);
         let mut host = EventHost {
@@ -2406,6 +2757,7 @@ impl GameState {
             planets: &planets,
         };
         crate::events::strike(&mut events, &world, &mut rng);
+        self.keep_dice(rng);
         self.events = events;
     }
 
@@ -2448,7 +2800,8 @@ impl GameState {
     /// is set and the turns until its treasury runs dry
     /// ([`GameState::money_left`]) come to 0: every planet breaks away
     /// (slot 284, [`crate::breakaway`]) and it dies with reason 3. One that
-    /// lost its capital dies when it has no planets left; one that
+    /// lost its capital dies when it has no planets left, of what took its
+    /// capital ([`Empire::capital_lost`]); one that
     /// resigned dies too. A death (`0x4ae1b0`) takes the empire out of the
     /// artifacts' lists (`0x464c70`; an artifact nobody holds is free
     /// again) and, when one empire is left, it wins by conquest. Its
@@ -2480,11 +2833,33 @@ impl GameState {
                 }
                 crate::victory::reason::BANKRUPT
             } else if has_homeworld && self.planets_of(id).is_empty() {
-                crate::victory::reason::NO_PLANETS
+                self.empires[i - 1].capital_lost
             } else {
                 continue;
             };
             self.kill(id, reason);
+        }
+    }
+
+    /// Every task force with no ship left goes (sector slot 70, `0x6c3060`,
+    /// `0x49cb30`): it leaves its place in its empire's list empty for the
+    /// next one made. Nobody is told. The original runs it for every empire
+    /// before the space battles and again at the end of its turn, so one
+    /// lost in a battle is still there for the bombardment and the ground
+    /// battles. Those on an expedition are not on the list.
+    fn clear_lost_task_forces(&mut self) {
+        for i in self.fleets.drop_dead_ships() {
+            self.end_settling(i);
+            let tf = &mut self.fleets.task_forces[i];
+            tf.colonize = None;
+            tf.duty = None;
+            tf.travel = None;
+            tf.route.clear();
+            // No ship, no room (`0x49ba50`).
+            tf.troops.clear();
+            tf.disbanding = false;
+            tf.scrapping = false;
+            tf.disbanded = true;
         }
     }
 
@@ -2498,6 +2873,32 @@ impl GameState {
             "no planet at star {} gathers the fleets",
             star.0
         )))
+    }
+
+    /// Disband a task force into the reserve and tell its owner
+    /// (`0x49c460`): the longest wait of its ships, its name and how many
+    /// they are.
+    fn disband_told(&mut self, index: usize, regroup: &RegroupTable) {
+        use crate::reports::{kind, Report, Value};
+        let Some(tf) = self.fleets.task_forces.get(index) else {
+            return;
+        };
+        let (owner, name) = (tf.owner, tf.name.clone());
+        self.end_settling(index);
+        let (wait, ships) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        self.fleets.disband(index, |s| {
+            let (turns, home) = regroup.reserve(s);
+            wait.set(wait.get().max(turns));
+            ships.set(ships.get() + 1);
+            (turns, home)
+        });
+        if wait.get() > 0 {
+            let mut told = Report::new(owner, kind::TASK_FORCE_DISBAND)
+                .value1(Value::Number(i64::from(wait.get())))
+                .value2(Value::Text(name));
+            told.value3 = Some(Value::Number(ships.get()));
+            self.reports.push(told);
+        }
     }
 
     /// What [`crate::fleet::regroup_turns`] reads for each empire.
@@ -2523,13 +2924,14 @@ impl GameState {
         }
     }
 
-    /// `0x4ae1b0`: `id` dies for `reason`. Unless it resigned, every empire
-    /// in contact with it is told (`EmpireDied`).
+    /// `0x4ae1b0`: `id` dies for `reason`. Unless it resigned or its
+    /// capital was conquered (both 0), every empire in contact with it is
+    /// told (`EmpireDied`).
     fn kill(&mut self, id: EmpireId, reason: u8) {
         if let Some(e) = self.empire_mut(id) {
             e.alive = false;
         }
-        if reason != crate::victory::reason::RESIGNED {
+        if reason != crate::victory::reason::CONQUERED {
             self.tell_in_contact(id, &[id], crate::reports::kind::EMPIRE_DIED);
         }
         // `0x5c0670`: every other empire and the dead one free their spies
@@ -2616,7 +3018,7 @@ impl GameState {
             };
         }
         let parties = self.parties(&rules);
-        let mut rng = self.rng(streams::DIPLOMACY, u64::from(by.0) | 1 << 32);
+        let mut rng = self.take_dice();
         if let Some(row) = rules.diplomacy.moral_outrage.get(1) {
             let senate = &self.senate;
             crate::diplomacy::moral_outrage(
@@ -2629,6 +3031,7 @@ impl GameState {
                 &mut rng,
             );
         }
+        self.keep_dice(rng);
         if victim != NEW_ORIONS {
             for k in 0..crate::antarans::ARTIFACTS {
                 if self.antarans.holders[k].contains(&victim) {
@@ -2817,7 +3220,7 @@ impl GameState {
         if self.antarans.expeditions.is_empty() {
             return;
         }
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ANTARANS, 0]);
+        let mut rng = self.take_dice();
         let mut all = std::mem::take(&mut self.antarans);
         let mut host = ExpeditionHost {
             state: self,
@@ -2825,14 +3228,15 @@ impl GameState {
         };
         crate::antarans::turn(&rules.antarans, &mut all, &mut host, &mut rng);
         self.antarans = all;
+        self.keep_dice(rng);
     }
 
     /// Order 86 (`tFlotilla` case `0x56`): the task force's ships leave
     /// the map on an expedition (`0x463040`). Its countdown is 1 for an
-    /// empire whose `TransDim` is 1; otherwise the original asks its path
-    /// finder (`0x463110`, not traced), and the port takes the turns the
-    /// task force needs to reach the nearest Antaran X system in a
-    /// straight line, at least 1.
+    /// empire whose `TransDim` is 1; otherwise the turns to the nearest
+    /// black hole or to the star farthest from Orion
+    /// ([`crate::travel::expedition_turns`]). At a black hole it is 0 and
+    /// the expedition never arrives ([`crate`]'s bug 163).
     fn send_expedition(
         &mut self,
         id: EmpireId,
@@ -2862,15 +3266,10 @@ impl GameState {
                 .as_ref()
                 .map(|r| r.travel)
                 .unwrap_or_default();
-            self.galaxy
-                .antaran_x
-                .iter()
-                .filter_map(|&x| crate::travel::leg_cost(&costs, &self.galaxy, tf.star, x))
-                .map(|c| crate::projects::ceil(c.checked_div(speed).unwrap_or(c)))
-                .min()
-                .unwrap_or(1)
-                .max(1)
+            let knows = |s: usize| self.fog.is_explored(id, moo3_core::StarId(s as u32));
+            crate::travel::expedition_turns(&self.galaxy, &costs, &knows, tf.star, speed)
         };
+        self.end_settling(i);
         let tf = &mut self.fleets.task_forces[i];
         tf.expedition = true;
         tf.route.clear();
@@ -2976,6 +3375,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
+        crate::exchange::revalue_gifts(self);
         crate::exchange::revalue(&mut self.diplomacy, &self.empires, &self.galaxy);
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
@@ -2999,7 +3399,7 @@ impl GameState {
         // The senate's turn comes first (`0x5be770`).
         let holdings: Vec<crate::senate::Holdings> =
             parties.iter().map(|p| self.holdings(p.id)).collect();
-        let mut senate_rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 1]);
+        let mut senate_rng = self.take_dice();
         let world = crate::senate::World {
             rules: &rules.senate,
             diplomacy_rules: &rules.diplomacy,
@@ -3018,6 +3418,7 @@ impl GameState {
             &world,
             &mut senate_rng,
         );
+        self.keep_dice(senate_rng);
         let told = std::mem::take(&mut self.senate.reports);
         // The movies in the order the original sets them: the Antaran X
         // ones so far, then the senate's (`0x5c24a0`).
@@ -3043,13 +3444,13 @@ impl GameState {
                 e.treasury = e.treasury.saturating_add(d.au);
                 e.ledger.senate_trade = d.au;
                 e.research = e.research.saturating_add(d.research);
-                e.research_carry = e.research_carry.saturating_add(d.research);
+                e.research_brought = e.research_brought.saturating_add(d.research);
             }
         }
         // Seats may have changed.
         let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY]);
+        let mut rng = self.take_dice();
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
             &rules.diplomacy,
@@ -3057,6 +3458,7 @@ impl GameState {
             &planets,
             &mut rng,
         );
+        self.keep_dice(rng);
         let told = std::mem::take(&mut self.diplomacy.reports);
         self.reports.extend(told);
         // Intelligence agreements share what each side explored
@@ -3070,12 +3472,12 @@ impl GameState {
         }
         // Trade agreements' income waits for the next turn's start (empire
         // `+0x334`); their research points add to this turn's (`+0x110`),
-        // which are spent in the next ([`Empire::research_carry`]).
+        // which are spent in the next ([`Self::spend_research`]).
         for g in gains {
             if let Some(e) = self.empire_mut(g.empire) {
                 e.trade_income = e.trade_income.saturating_add(g.income);
                 e.research = e.research.saturating_add(g.research);
-                e.research_carry = e.research_carry.saturating_add(g.research);
+                e.research_brought = e.research_brought.saturating_add(g.research);
                 e.tribute_received = e.tribute_received.saturating_add(g.tribute_received);
                 e.tribute_paid = e.tribute_paid.saturating_add(g.tribute_paid);
             }
@@ -3182,13 +3584,27 @@ impl GameState {
             .unwrap_or_default()
     }
 
-    /// What `RecruitSpy` of `circle` costs `id` now (`0x6cda80`, with the
-    /// empire's `SpyCost`), for the screens; `None` without rules.
-    pub fn spy_recruit_cost(&self, id: EmpireId, circle: u8) -> Option<i64> {
+    /// What `RecruitSpy` of `circle` puts in `id`'s training line, for the
+    /// screens; `None` without rules.
+    pub fn spy_recruit(&self, id: EmpireId, circle: u8) -> Option<crate::spies::Recruit> {
         let rules = self.races.as_deref()?;
-        let c = usize::from(circle);
-        (c < moo3_data::rules::spies::CIRCLES)
-            .then(|| crate::spies::recruit_cost(&rules.spies, &self.empire_mods(rules, id), c))
+        let mods = self.empire_mods(rules, id);
+        Some(crate::spies::new_recruit(&rules.spies, &mods, circle))
+    }
+
+    /// The figures of `id`'s spy `s`, with the empire's modifiers.
+    pub fn spy_figures(&self, id: EmpireId, s: &crate::spies::Spy) -> crate::spies::Figures {
+        let rules = self.races.as_deref();
+        let mods = rules.map(|r| self.empire_mods(r, id)).unwrap_or_default();
+        crate::spies::figures(&mods, s)
+    }
+
+    /// How many recruits `id`'s office trains at once.
+    pub fn spy_places(&self, id: EmpireId) -> i64 {
+        let Some(rules) = self.races.as_deref() else {
+            return 0;
+        };
+        crate::spies::training_places(&rules.spies, &self.empire_mods(rules, id))
     }
 
     fn spy_mut(&mut self, owner: EmpireId, slot: u16) -> Result<&mut crate::spies::Spy, Rejection> {
@@ -3278,6 +3694,16 @@ impl GameState {
                     star.0
                 ))
             })?;
+        // A system seat goes on no planet of the capital's system but the
+        // capital itself (planet slot `0x44c`, `0x6a34d0`).
+        if tech == crate::planet_buildings::SYSTEM_SEAT
+            && empire.home == Some(star)
+            && empire.capital.is_some_and(|c| c != orbit)
+        {
+            return Err(Rejection::Invalid(
+                "the capital governs its own system".into(),
+            ));
+        }
         for &b in &planet.buildings {
             mods.0
                 .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
@@ -3309,11 +3735,55 @@ impl GameState {
             troop: false,
             governor: false,
             region: None,
+            scrap: false,
         };
         let queue = crate::planet_buildings::queue_of(app).ok_or_else(|| {
             Rejection::Invalid(format!("{} is not built in a planet's queues", app.id))
         })?;
         Ok((item, queue))
+    }
+
+    /// The buildings the queue `queue` of `id`'s planet `p` of `star` can
+    /// still take, in map order (`0x666020`): those the empire knows that
+    /// [`crate::planet_buildings::takes`] lets in. `p` is the planet with
+    /// its queues as the asker sees them, such as after this turn's orders.
+    pub fn building_offers(
+        &self,
+        id: EmpireId,
+        star: usize,
+        p: &crate::system::Planet,
+        queue: crate::planet_buildings::Queue,
+    ) -> Vec<crate::modifiers::Tag> {
+        let (Some(rules), Some(e)) = (self.races.as_deref(), self.empire(id)) else {
+            return Vec::new();
+        };
+        let known = e.tech.known_ids(&rules.research);
+        self.offers_among(id, &rules.research, &known, star, p, queue)
+            .iter()
+            .map(|a| crate::modifiers::Tag::new(&a.id))
+            .collect()
+    }
+
+    /// [`GameState::building_offers`] for the technologies in `known`.
+    pub(crate) fn offers_among<'a>(
+        &self,
+        id: EmpireId,
+        research: &'a crate::research::ResearchRules,
+        known: &std::collections::BTreeSet<&str>,
+        star: usize,
+        p: &crate::system::Planet,
+        queue: crate::planet_buildings::Queue,
+    ) -> Vec<&'a crate::projects::AppRule> {
+        let rank = crate::planet_buildings::Rank::of(self, id, star, p.orbit);
+        let at = moo3_core::StarId(star as u32);
+        let placed = |a: &crate::projects::AppRule| {
+            let tag = crate::modifiers::Tag::new(&a.id);
+            self.building_item(id, at, p.orbit, tag).is_ok()
+        };
+        let apps = research.applications.iter();
+        apps.filter(|a| known.contains(a.id.as_str()))
+            .filter(|a| crate::planet_buildings::takes(research, p, queue, rank, a, placed))
+            .collect()
     }
 
     /// What an empire can put into the budget tab's items (slot 349):
@@ -3358,6 +3828,26 @@ impl GameState {
         let all = (0..self.galaxy.systems.len() as u32).map(moo3_core::StarId);
         let newer: Vec<_> = all.filter(held).filter(|s| !out.contains(s)).collect();
         out.extend(newer);
+        out
+    }
+
+    /// The planets an empire has, by system, in the order it came to have
+    /// them (empire slot 181, `0x6763b0`: its sectors, their systems, their
+    /// planets). A system lost and won back keeps its place
+    /// ([`crate::Empire::systems`]); a planet does not.
+    pub fn planet_order(&self, id: EmpireId) -> Vec<(moo3_core::StarId, Vec<u8>)> {
+        let Some(e) = self.empire(id) else {
+            return Vec::new();
+        };
+        let mut held = e.holdings.clone();
+        crate::sharing::hold(&mut held, id, &self.galaxy.systems);
+        let mut out: Vec<_> = held
+            .into_iter()
+            .map(|(star, orbits)| (moo3_core::StarId(star), orbits))
+            .collect();
+        // Stable: systems newer than that list stay as they were gained.
+        let place = |star| e.systems.iter().position(|s| *s == star);
+        out.sort_by_key(|(star, _)| place(*star).unwrap_or(usize::MAX));
         out
     }
 
@@ -3493,6 +3983,27 @@ impl GameState {
         grants.iter().map(|g| g.lost).sum()
     }
 
+    /// Take ships of the designs `which` picks out of an empire's military
+    /// queues (`0x6a9510`, `0x6a9430`): of the first three items of each,
+    /// those nothing was put into yet. With `started` the others of those
+    /// three are marked to be scrapped.
+    fn drop_builds(&mut self, id: EmpireId, which: impl Fn(u16) -> bool, started: bool) {
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        let planets = planets.flat_map(|s| &mut s.planets);
+        for p in planets.filter(|p| p.owner == Some(id)) {
+            let mut place = 0;
+            p.ship_queue.retain_mut(|item| {
+                place += 1;
+                let ship = !item.troop && item.building.is_none() && item.region.is_none();
+                if place > 3 || !ship || !which(item.design) {
+                    return true;
+                }
+                item.scrap |= started && item.progress != 0;
+                item.progress != 0
+            });
+        }
+    }
+
     /// Scrap the marked ships that are in reserve (`reserve`), or those of
     /// the systems, and pay their owners ([`crate::force_cuts::scrap_ship`]).
     fn scrap_marked(
@@ -3527,7 +4038,7 @@ impl GameState {
         let Some(rules) = self.fleet_rules.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 5]);
+        let mut rng = self.take_dice();
         for &(id, owed) in owed {
             let Some(e) = self.empires.iter_mut().find(|e| e.id == id && e.alive) else {
                 continue;
@@ -3560,13 +4071,14 @@ impl GameState {
                 crate::reports::kind::MILITARY_MAINT_RESERVE_SCRAP,
             ));
         }
+        self.keep_dice(rng);
     }
 
     fn spy_budgets(&mut self) {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 0]);
+        let mut rng = self.take_dice();
         for i in 0..self.empires.len() {
             if !self.empires[i].alive {
                 continue;
@@ -3591,6 +4103,7 @@ impl GameState {
             // Slot 78 then clears the senate's trade (`+0x338`).
             e.ledger.senate_trade = 0;
         }
+        self.keep_dice(rng);
     }
 
     /// Step 6: the five spy phases, each run by every empire in turn.
@@ -3605,7 +4118,7 @@ impl GameState {
             empires: &empires,
             planets: &planets,
         };
-        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 1]);
+        let mut rng = self.take_dice();
         let mut spies = std::mem::take(&mut self.spies);
         let mut host = EventHost {
             state: self,
@@ -3617,6 +4130,7 @@ impl GameState {
             crate::spies::phase(&world, &mut spies, phase, &mut host, &mut rng);
         }
         self.spies = spies;
+        self.keep_dice(rng);
     }
 
     /// The start of each empire's turn: its office's edges, risks and
@@ -3629,9 +4143,8 @@ impl GameState {
             &mut crate::spies::Spies,
             &crate::events::Events,
         ),
-        seed: u64,
-        turn: u32,
         reports: &mut Vec<crate::reports::Report>,
+        rng: &mut GameRng,
     ) {
         let (all, diplomacy, spies, events) = state;
         let empires = spy_empires(rules, all);
@@ -3640,7 +4153,6 @@ impl GameState {
             empires: &empires,
             planets: &[],
         };
-        let mut rng = GameRng::stream(seed, &[u64::from(turn) + 1, streams::SPIES, 2]);
         for e in empires.iter().filter(|e| e.alive) {
             // An empire is risky to spy on only once they have met and
             // are not under enforced peace (`0x5bdfb0`). The relation and
@@ -3660,7 +4172,7 @@ impl GameState {
                 Some(policy + crate::spies::power_risk(events, e.id, id))
             };
             let office = spies.office_mut(e.id);
-            crate::spies::start_turn(&world, office, e.id, &risk, reports, &mut rng);
+            crate::spies::start_turn(&world, office, e.id, &risk, reports, rng);
         }
     }
 
@@ -3691,6 +4203,17 @@ impl GameState {
             .filter(|e| e.alive)
             .map(|e| self.party(rules, e))
             .collect()
+    }
+
+    /// Lets the forced labourers of an empire that forbids them go.
+    fn free_labourers(&mut self, id: EmpireId) {
+        let mut empires = self.empires.iter_mut();
+        if let Some(e) = empires.find(|e| e.id == id && e.no_labourers) {
+            let systems = self.galaxy.systems.iter_mut().flatten();
+            let planets = systems.flat_map(|s| s.planets.iter_mut());
+            let own = planets.filter(|p| p.owner == Some(id));
+            crate::labour::free(&mut e.labourers, own);
+        }
     }
 
     /// Every empire's forced labour step ([`crate::labour`]), with the
@@ -3745,11 +4268,15 @@ impl GameState {
             let info = rules.race_for(e.id, e.race);
             let species = info.as_ref().map_or(0, |i| i.race.species);
             let owner = crate::labour::Owner {
-                race: info
-                    .as_ref()
-                    .map_or(0, |i| u8::try_from(i.race.race).unwrap_or(0)),
-                species: u8::try_from(species).unwrap_or(0),
-                allowed: crate::labour::allowed(&rules.government, species, e.government),
+                people: info.as_ref().map_or(
+                    crate::system::People {
+                        species: 0,
+                        race: 0,
+                    },
+                    crate::migration::people_of,
+                ),
+                allowed: !e.no_labourers
+                    && crate::labour::allowed(&rules.government, species, e.government),
                 slave_oppression: e.slave_oppression,
             };
             let mut planets: Vec<(&mut crate::system::Planet, crate::labour::Facts)> = systems
@@ -3788,12 +4315,8 @@ impl GameState {
             .as_ref()
             .map(|i| i.modifiers(&e.effects()))
             .unwrap_or_default();
-        let no_slaves = rules
-            .government
-            .slave_oppression
-            .get(usize::try_from(species.clamp(0, 20)).unwrap_or(0))
-            .and_then(|r| r.get(usize::from(e.government)))
-            .is_some_and(|&v| v == -1);
+        let no_slaves =
+            e.no_labourers || !crate::labour::allowed(&rules.government, species, e.government);
         let gross_product = self
             .galaxy
             .systems
@@ -3847,11 +4370,25 @@ impl GameState {
     }
 
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
+        // Who plays each empire this turn comes first: the computer orders
+        // for a player who left in the turn they leave, as the original's
+        // does (`0x4c6ac0`), and one who is back has their orders taken.
+        for b in orders {
+            if b.issuer != Issuer::System || b.turn != self.turn {
+                continue;
+            }
+            for c in &b.commands {
+                if matches!(c, Command::SetController { .. }) {
+                    // Refusals are reported with the turn's other orders.
+                    let _ = self.apply(b.issuer, c);
+                }
+            }
+        }
         // Each empire's AI ages the orders it keeps as its turn starts
         // (`tAICommerce` slot 15), before this turn's orders are carried
         // out.
         for e in &mut self.empires {
-            crate::government::age_kept_taxes(&mut e.kept_taxes);
+            crate::government::age_kept_orders(&mut e.kept_orders);
         }
         // What each empire's units cost as the turn finds them (`+0x2bc`
         // and `+0x2c0`, kept by the economy turn): what the finance
@@ -3895,6 +4432,9 @@ impl GameState {
         self.fleets.empty_lists();
         // Slot 9 also clears the war counters (`+0x5c8` to `+0x5d0`).
         self.diplomacy.clear_counters();
+        // The computers saw what they sent last turn and what was said to
+        // them; both are forgotten before this turn's orders.
+        self.diplomacy.start_turn();
         // The AI's last step checks the treasury (order 96).
         let computers: Vec<EmpireId> = buffers
             .iter()
@@ -3945,6 +4485,15 @@ impl GameState {
         buffers.sort_by_key(|b| b.issuer);
 
         for b in buffers {
+            let scraps = |c: &Command| {
+                matches!(
+                    c,
+                    Command::ScrapBuild { .. } | Command::ClearDesignBuilds { started: true, .. }
+                )
+            };
+            let scraps = b.commands.iter().any(scraps);
+            let forbids = |c: &Command| matches!(c, Command::SetForcedLabour { allowed: false });
+            let forbids = b.commands.iter().any(forbids);
             for (i, c) in b.commands.into_iter().enumerate() {
                 match self.apply(b.issuer, &c) {
                     Ok(()) => report.applied.push((b.issuer, c)),
@@ -3955,20 +4504,28 @@ impl GameState {
                     }),
                 }
             }
+            if scraps {
+                let systems = self.galaxy.systems.iter_mut().flatten();
+                let planets = systems.flat_map(|s| &mut s.planets);
+                planets.for_each(crate::zoning::drop_scrapped);
+            }
+            if let (true, Issuer::Empire(id)) = (forbids, b.issuer) {
+                self.free_labourers(id);
+            }
         }
         // Answers to messages take effect right after the orders
         // (`0x4ac530` → `0x5bea10`).
         if let Some(rules) = self.races.clone() {
             let parties = self.parties(&rules);
-            let mut surrender_rng =
-                GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 3]);
+            let mut surrender_rng = self.take_dice();
             let moved = crate::diplomacy::settle_replies(
                 &mut self.diplomacy,
                 &rules.diplomacy,
                 &parties,
                 &mut surrender_rng,
             );
-            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 2]);
+            self.keep_dice(surrender_rng);
+            let mut rng = self.take_dice();
             crate::diplomacy::join_wars(&mut self.diplomacy, &rules.diplomacy, &parties, &mut rng);
             let mut host = EventHost {
                 state: self,
@@ -3976,9 +4533,13 @@ impl GameState {
             };
             for m in moved {
                 for item in &m.items {
+                    if m.goodwill {
+                        let research = &rules.research;
+                        crate::exchange::warm(host.state, research, m.from, m.to, item.goods);
+                    }
                     match item.goods {
                         crate::exchange::Goods::Tech(app) => {
-                            host.learn_at_once(m.to, usize::from(app), &mut rng);
+                            host.learn_at_once(m.to, usize::from(app), true, &mut rng);
                         }
                         crate::exchange::Goods::Planet { star, orbit } => {
                             host.state.hand_over(star, orbit, m.from, m.to);
@@ -3997,7 +4558,9 @@ impl GameState {
                     }
                 }
             }
+            self.keep_dice(rng);
         }
+        self.spend_research();
         // Each empire's update first scraps the reserve ships its player
         // marked (`0x6777c0`).
         let marks = std::mem::take(&mut self.scrap_marks);
@@ -4027,7 +4590,76 @@ impl GameState {
             .unwrap_or_default();
         let designs: Vec<&[crate::fleet::Design]> =
             self.empires.iter().map(|e| e.designs.as_slice()).collect();
-        crate::travel::move_fleets(&mut self.fleets, &designs, &costs, &self.galaxy);
+        crate::travel::move_fleets(
+            &mut self.fleets,
+            &designs,
+            &costs,
+            &self.galaxy,
+            &self.diplomacy,
+        );
+    }
+
+    /// The step after the orders (`0x4ac530`) starts each empire's update
+    /// with its research (`0x55cf00`): last turn's points go into the
+    /// fields and its projects run a turn. So a technology finished now
+    /// counts in this turn's production.
+    fn spend_research(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        // Every empire's modifier lists are filled again first (`0x4ac140`,
+        // slot 47), with what the orders changed.
+        for e in &mut self.empires {
+            e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
+            e.government_effects = government_effects(&rules, e);
+        }
+        let mut research_rng = self.take_dice();
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            let mut mods = rules
+                .race_for(e.id, e.race)
+                .map(|i| tech_modifiers(i.race))
+                .unwrap_or_default();
+            mods.0.extend(e.effects());
+            // The turn's points flow into the fields along the split
+            // made when orders were applied (`0x55cf00`): the AI's
+            // research ministry splits last turn's points with its new
+            // sliders (order 93, see `ai.rs`).
+            let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
+            let scores = crate::projects::Scores {
+                seed: self.seed,
+                empire: e.id.0,
+                slave_oppression: e.slave_oppression,
+                over: tag("TechOver"),
+                disc: tag("TechDisc"),
+                pos: tag("TechPosO"),
+            };
+            // Each field that completes a level is told
+            // (`TechTheoreticalComplete`), with the level.
+            let mut levels = Vec::new();
+            let mut told = Vec::new();
+            e.tech.turn(
+                &rules.research,
+                e.research,
+                &scores,
+                &mut research_rng,
+                &mut levels,
+                &mut told,
+            );
+            for (f, level) in levels {
+                if let Some(rule) = rules.research.fields.get(f) {
+                    self.reports.push(
+                        crate::reports::Report::new(e.id, crate::reports::kind::TECH_LEVEL)
+                            .value1(crate::reports::Value::Field(rule.id.clone()))
+                            .value2(crate::reports::Value::Number(i64::from(level))),
+                    );
+                }
+            }
+            // Then what its projects tell (`0x55e910`).
+            for (app, t) in told {
+                self.reports.extend(t.report(&rules.research, e.id, app));
+            }
+        }
+        self.keep_dice(research_rng);
     }
 
     /// Check and apply one command.
@@ -4110,6 +4742,8 @@ impl GameState {
                 | Command::SpyOperations { .. }
                 | Command::SpyRisk { .. }
                 | Command::SetPressFreedom { .. }
+                | Command::SetZoning { .. }
+                | Command::SetForcedLabour { .. }
                 | Command::SendExpedition { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
@@ -4121,7 +4755,10 @@ impl GameState {
                 | Command::SetFightTarget { .. }
                 | Command::SetAutoColonize { .. }
                 | Command::SetMigrationTarget { .. }
+                | Command::SetColonyTarget { .. }
+                | Command::SetOutpostTarget { .. }
                 | Command::RemoveBuild { .. }
+                | Command::ScrapBuild { .. }
                 | Command::MoveBuild { .. }
                 | Command::SetZone { .. }
                 | Command::SetGift { .. }
@@ -4129,6 +4766,7 @@ impl GameState {
                 | Command::SetPlanetTax { .. }
                 | Command::SetRepeat { .. }
                 | Command::MarkArea { .. }
+                | Command::MarkBuilding { .. }
                 | Command::ReplaceArea { .. }
                 | Command::AskMoney { .. }
                 | Command::MarkSmackdown { .. }
@@ -4137,6 +4775,7 @@ impl GameState {
                 | Command::AimSmackdown { .. }
                 | Command::SetPlanetClass { .. }
                 | Command::SetPlanetName { .. }
+                | Command::SetStarName { .. }
                 | Command::SetDevelopmentPlan { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
@@ -4154,12 +4793,17 @@ impl GameState {
                 | Command::FormChosenTaskForce { .. }
                 | Command::Redesign { .. }
                 | Command::ForgetRefits
+                | Command::DropOldBuilds
+                | Command::ClearDesignBuilds { .. }
+                | Command::KeepPosts { .. }
                 | Command::BreakUpForce { .. }
+                | Command::KeepForce { .. }
                 | Command::DisbandTaskForce { .. }
                 | Command::KeepTaskForce { .. }
                 | Command::ClearDuty { .. }
                 | Command::ScrapTaskForce { .. }
                 | Command::ScrapShips { .. }
+                | Command::DismissLeader { .. }
                 | Command::SettleInSystem { .. }
                 | Command::SendOffer { .. }
                 | Command::CounterMessage { .. }
@@ -4190,6 +4834,8 @@ impl GameState {
                 if tf.blocked {
                     return Ok(());
                 }
+                self.end_settling(task_force.0 as usize);
+                let tf = &mut self.fleets.task_forces[task_force.0 as usize];
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
                     target: *target,
@@ -4303,6 +4949,7 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    formed: None,
                     fought: false,
                     name: force_name(name),
                 });
@@ -4342,6 +4989,15 @@ impl GameState {
                         ))
                     })?;
                 planet.budget.shares[usize::from(*category)] = *share;
+                if !self.governs(id) {
+                    self.keep_order(
+                        id,
+                        (*star, *orbit),
+                        Some(*category),
+                        i64::from(*share),
+                        crate::government::KEPT_SHARE_TURNS,
+                    );
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetGovernment { government }) => {
@@ -4423,6 +5079,21 @@ impl GameState {
                     .spending_policy = *policy;
                 Ok(())
             }
+            (Issuer::Empire(id), Command::SetZoning { policy }) => {
+                if *policy > crate::empire::ZONING_BALANCED {
+                    return Err(Rejection::Invalid(format!("no zoning policy {policy}")));
+                }
+                self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?.zoning = *policy;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetForcedLabour { allowed }) => {
+                // The labourers go once every order is in, for the last
+                // one counts (the original's screen sends only that).
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .no_labourers = !allowed;
+                Ok(())
+            }
             (Issuer::Empire(id), Command::SetPressFreedom { level }) => {
                 // The original takes any number; the scandals' press table
                 // has six rows.
@@ -4490,7 +5161,7 @@ impl GameState {
                 self.empire(*to)
                     .filter(|e| e.alive)
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
-                self.diplomacy.send(message).map_err(Rejection::Invalid)
+                self.send_message(message).map_err(Rejection::Invalid)
             }
             (
                 Issuer::Empire(id),
@@ -4516,7 +5187,7 @@ impl GameState {
                 }
                 let mut m = Message::new(FULFILL_OBLIGATION, id, *to, *emphasis, true);
                 m.against = Some(*against);
-                self.diplomacy.send(m).map_err(Rejection::Invalid)
+                self.send_message(m).map_err(Rejection::Invalid)
             }
             (
                 Issuer::Empire(id),
@@ -4536,7 +5207,7 @@ impl GameState {
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
                 let put = (*kind, *emphasis);
                 crate::exchange::message(self, (id, *to), put, gives, asks)
-                    .and_then(|m| self.diplomacy.send(m))
+                    .and_then(|m| self.send_message(m))
                     .map_err(Rejection::Invalid)
             }
             (
@@ -4763,6 +5434,38 @@ impl GameState {
                 } else {
                     planet.migration_targets &= !(1 << id.0);
                 }
+                // The original's fault: order 36 runs on into order 67
+                // with 0 (`0x6752da`), so a colony target there wants
+                // ships again (docs/original-bugs.md).
+                if let Some(e) = self.empire_mut(id) {
+                    let targets = e.colony_targets.iter_mut();
+                    for t in targets.filter(|t| t.at() == (*star, *orbit)) {
+                        t.sent = 0;
+                    }
+                }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::SetColonyTarget { star, orbit, on }
+                | Command::SetOutpostTarget { star, orbit, on },
+            ) => {
+                if !crate::colonize::planet_exists(&self.galaxy.systems, *star, *orbit) {
+                    return Err(Rejection::Invalid(format!(
+                        "no planet at orbit {orbit} of star {}",
+                        star.0
+                    )));
+                }
+                let list = match command {
+                    Command::SetColonyTarget { .. } => List::Colony,
+                    _ => List::Outpost,
+                };
+                if *on {
+                    self.add_target(id, list, (*star, *orbit));
+                } else {
+                    let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                    e.targets_mut(list).retain(|t| t.at() != (*star, *orbit));
+                }
                 Ok(())
             }
             (
@@ -4810,6 +5513,32 @@ impl GameState {
                     return Err(Rejection::NotAllowed);
                 }
                 planet.name = name.to_owned();
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetStarName { star, name }) => {
+                // Order 98, sent by the star system screen's RENAME
+                // (`0x490660`): by an empire with a planet there, and no
+                // two stars have the same name.
+                let name = name.trim();
+                let chars = name.chars().count();
+                if chars == 0
+                    || chars > crate::system::MAX_PLANET_NAME
+                    || name.chars().any(char::is_control)
+                    || self.galaxy.names.iter().any(|n| n == name)
+                {
+                    return Err(Rejection::Invalid(format!(
+                        "star names are 1 to {} printable characters, each star's its own",
+                        crate::system::MAX_PLANET_NAME
+                    )));
+                }
+                let at = star.0 as usize;
+                let system = self.galaxy.systems.get(at).and_then(Option::as_ref);
+                if !system.is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(id))) {
+                    return Err(Rejection::NotAllowed);
+                }
+                let slot = self.galaxy.names.get_mut(at);
+                let slot = slot.ok_or_else(|| Rejection::Invalid(format!("no star {at}")))?;
+                *slot = name.to_owned();
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetDevelopmentPlan { class, slot, plan }) => {
@@ -5270,6 +5999,41 @@ impl GameState {
             }
             (
                 Issuer::Empire(id),
+                Command::ScrapBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                    on,
+                },
+            ) => {
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                let items = match queue {
+                    0 => &mut planet.ship_queue,
+                    1 => &mut planet.planet_queue,
+                    2 => &mut planet.improvement_queue,
+                    _ => return Err(Rejection::Invalid(format!("no build queue {queue}"))),
+                };
+                let item = items
+                    .get_mut(usize::from(*at))
+                    .ok_or_else(|| Rejection::Invalid(format!("no item {at} in that queue")))?;
+                item.scrap = *on;
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
                 Command::RemoveBuild {
                     star,
                     orbit,
@@ -5374,22 +6138,15 @@ impl GameState {
                 // 1000).
                 self.own_planet_mut(id, *star, *orbit)?.tax_rate =
                     Fixed::from_int(i64::from(*rate)).div_int(1000);
-                // The empire's AI keeps it, which holds the viceroy back
-                // (`0x61ce10`; the viceroy's own changes are not orders
-                // here, so every order 4 is a person's).
-                if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
-                    let ability = e.ruler.as_ref().map(|r| r.ability);
-                    crate::government::keep_tax_order(
-                        &mut e.kept_taxes,
-                        crate::government::KeptTax {
-                            star: *star,
-                            orbit: *orbit,
-                            rate: i64::from(*rate),
-                            weight: crate::government::kept_tax_weight(ability),
-                            turns: crate::government::KEPT_TAX_TURNS,
-                        },
-                    );
-                }
+                // The viceroy's own changes are not orders here, so every
+                // order 4 is a person's.
+                self.keep_order(
+                    id,
+                    (*star, *orbit),
+                    None,
+                    i64::from(*rate),
+                    crate::government::KEPT_TAX_TURNS,
+                );
                 Ok(())
             }
             (
@@ -5406,6 +6163,30 @@ impl GameState {
                 if !crate::demolition::mark(planet, *region, *slot, *on) {
                     return Err(Rejection::Invalid(format!(
                         "no area in slot {slot} of region {region}"
+                    )));
+                }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::MarkBuilding {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    id: building,
+                    on,
+                },
+            ) => {
+                let planet = self.own_planet_mut(id, *star, *orbit)?;
+                let at = crate::demolition::Condemned {
+                    region: *region,
+                    slot: *slot,
+                    id: *building,
+                };
+                if !crate::demolition::mark_building(planet, at, *on) {
+                    return Err(Rejection::Invalid(format!(
+                        "no building {building} there to mark or let stand"
                     )));
                 }
                 Ok(())
@@ -5613,10 +6394,14 @@ impl GameState {
                         units,
                         breaking: false,
                         kind: army.level,
+                        formed: None,
                         fought: false,
                         name: force_name(&army.name),
                     });
                 }
+                use crate::reports::{kind, Report, Value};
+                let told = Report::new(id, kind::TASK_FORCE_FORMED).value1(Value::Star(*star));
+                self.reports.push(told);
                 Ok(())
             }
             (Issuer::Empire(id), Command::Redesign { mission }) => {
@@ -5631,6 +6416,7 @@ impl GameState {
                 if usize::from(*mission) >= rows.len() {
                     return Err(Rejection::Invalid(format!("no mission {mission}")));
                 }
+                let in_use = self.designs_in_use(id);
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 crate::designer::redesign(
                     design,
@@ -5639,12 +6425,44 @@ impl GameState {
                     &fleet.weapons,
                     empire,
                     *mission,
+                    &in_use,
                 );
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::KeepPosts { new, sent }) => {
+                let bad = || Rejection::Invalid("no such garrison list entry".into());
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let mut lists = empire.posts.clone();
+                for (list, post) in new {
+                    let list = lists.get_mut(usize::from(*list)).ok_or_else(bad)?;
+                    list.push(post.clone());
+                }
+                for (list, at, more) in sent {
+                    let list = lists.get_mut(usize::from(*list));
+                    let post = list.and_then(|l| l.get_mut(*at as usize));
+                    let post = post.ok_or_else(bad)?;
+                    post.troops = post.troops.saturating_add(i64::from(*more));
+                }
+                empire.posts = lists;
                 Ok(())
             }
             (Issuer::Empire(id), Command::ForgetRefits) => {
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 empire.tech.refits.clear();
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::DropOldBuilds) => {
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let old: Vec<bool> = empire.designs.iter().map(|d| d.obsolete).collect();
+                self.drop_builds(id, |d| old.get(usize::from(d)) == Some(&true), false);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::ClearDesignBuilds { design, started }) => {
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                if usize::from(*design) >= empire.designs.len() {
+                    return Err(Rejection::Invalid(format!("no design {design}")));
+                }
+                self.drop_builds(id, |d| d == *design, *started);
                 Ok(())
             }
             (Issuer::Empire(id), Command::DeleteDesign { design }) => {
@@ -5720,10 +6538,18 @@ impl GameState {
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
-                if tf.blocked {
-                    return Ok(());
+                // The military notes the ships as sent whether or not the
+                // task force can take the order (`0x626ad0`).
+                let blocked = tf.blocked;
+                let index = task_force.0 as usize;
+                if !blocked {
+                    self.end_settling(index);
+                    self.fleets.task_forces[index].colonize = Some((*star, *orbit));
                 }
-                tf.colonize = Some((*star, *orbit));
+                if self.governs(id) {
+                    let pods = self.pods_aboard(&self.fleets.task_forces[index]);
+                    self.cover_target(id, (*star, *orbit), pods);
+                }
                 Ok(())
             }
             (
@@ -5774,7 +6600,7 @@ impl GameState {
                     crate::ground::place_force(planet, *star, force, &mut self.ground);
                 }
                 let regroup = self.regroup_table();
-                self.fleets.disband(index, |s| regroup.reserve(s));
+                self.disband_told(index, &regroup);
                 Ok(())
             }
             (
@@ -5819,6 +6645,7 @@ impl GameState {
                         units,
                         breaking: false,
                         kind: *level,
+                        formed: None,
                         fought: false,
                         name: String::new(),
                     });
@@ -5876,6 +6703,25 @@ impl GameState {
                 let tf = &mut self.fleets.task_forces[new.0 as usize];
                 tf.colonize = *target;
                 tf.route = route.clone();
+                if let (true, Some(at)) = (self.governs(id), *target) {
+                    let pods = self.pods_aboard(&self.fleets.task_forces[new.0 as usize]);
+                    self.cover_target(id, at, pods);
+                }
+                // Sent by the person's ministry, not by the person.
+                if let (true, Some((star, orbit))) = (self.advising, *target) {
+                    use crate::reports::{kind, Report, Value};
+                    let outpost = self.fleets.ships.get(ship.0 as usize).is_some_and(|s| {
+                        let design = designs.get(usize::from(s.design));
+                        design.is_some_and(|d| d.colony_pods == 0)
+                    });
+                    let kind = if outpost {
+                        kind::OUTPOST_TF_CHRISTENED
+                    } else {
+                        kind::COLONY_TF_CHRISTENED
+                    };
+                    let at = Value::Planet { star, orbit };
+                    self.reports.push(Report::new(id, kind).value1(at));
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::SettleInSystem { ship, orbit }) => {
@@ -5903,6 +6749,15 @@ impl GameState {
                     return Err(Rejection::Invalid("no such planet in its system".into()));
                 }
                 s.settle = *orbit;
+                let (star, design) = (s.star, usize::from(s.design));
+                if let Some(orbit) = orbit {
+                    let pods = designs.get(design);
+                    let pods = pods.map_or((0, 0), |d| (d.colony_pods, d.outpost_pods));
+                    let at = (star, *orbit);
+                    if !(self.governs(id) && self.cover_target(id, at, pods)) {
+                        self.ask_settling(id, star, *orbit);
+                    }
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::DisbandTaskForce { task_force }) => {
@@ -5915,6 +6770,13 @@ impl GameState {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
                 tf.disbanding = true;
+                // By the person's ministry, once it has failed twice.
+                if self.advising && tf.colonize.is_some() && tf.landings >= 2 {
+                    use crate::reports::{kind, Report, Value};
+                    let at = Value::Star(tf.star);
+                    let told = Report::new(id, kind::COLONY_TF_DISBANDED).value1(at);
+                    self.reports.push(told);
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::KeepTaskForce { task_force }) => {
@@ -5940,6 +6802,9 @@ impl GameState {
                     })?;
                 tf.duty = None;
                 tf.route.clear();
+                // Settling a planet is such an order too (kind 1).
+                self.end_settling(task_force.0 as usize);
+                self.fleets.task_forces[task_force.0 as usize].colonize = None;
                 Ok(())
             }
             (Issuer::Empire(id), Command::ScrapTaskForce { task_force, on }) => {
@@ -5977,7 +6842,20 @@ impl GameState {
                 }
                 Ok(())
             }
-            (Issuer::Empire(id), Command::BreakUpForce { star, orbit, force }) => {
+            (Issuer::Empire(id), Command::DismissLeader { place }) => {
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                // What it did ends with the next look at the entourage, as
+                // the turn starts. It is not hired again.
+                let at = e.entourage.get_mut(usize::from(*place));
+                at.and_then(Option::take)
+                    .ok_or_else(|| Rejection::Invalid(format!("no leader in place {place}")))?;
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                order @ (Command::BreakUpForce { star, orbit, force }
+                | Command::KeepForce { star, orbit, force }),
+            ) => {
                 let f = self
                     .galaxy
                     .systems
@@ -5992,7 +6870,7 @@ impl GameState {
                             star.0
                         ))
                     })?;
-                f.breaking = true;
+                f.breaking = matches!(order, Command::BreakUpForce { .. });
                 Ok(())
             }
             (
@@ -6035,10 +6913,18 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    formed: None,
                     fought: false,
                     name: force_name(name),
                 };
                 crate::ground::place_force(planet, *star, force, &mut self.ground);
+                let at = crate::reports::Value::Planet {
+                    star: *star,
+                    orbit: *orbit,
+                };
+                let kind = crate::reports::kind::GROUND_FORCE_FORMED;
+                let told = crate::reports::Report::new(id, kind).value1(at);
+                self.reports.push(told);
                 Ok(())
             }
             (Issuer::Empire(id), Command::AddWaypoint { task_force, star }) => {
@@ -6456,8 +7342,15 @@ impl EventHost<'_> {
 
     /// Have an empire know a technology at once, as one stolen or given to
     /// it is (`0x55d3c0` with state 3): its project is made if there is
-    /// none, then completed.
-    fn learn_at_once(&mut self, empire: EmpireId, app: usize, rng: &mut GameRng) -> Option<usize> {
+    /// none, then completed. With `tell` the empire hears of it as of a
+    /// project of its own.
+    fn learn_at_once(
+        &mut self,
+        empire: EmpireId,
+        app: usize,
+        tell: bool,
+        rng: &mut GameRng,
+    ) -> Option<usize> {
         let research = &self.rules.research;
         let scores = self.scores(self.state.empire(empire)?);
         let e = self.state.empire_mut(empire)?;
@@ -6466,8 +7359,10 @@ impl EventHost<'_> {
             crate::projects::make_available(research, &mut e.tech, app, rng);
         }
         let told = crate::projects::complete_now(research, &mut e.tech, app, &scores)?;
-        let report = told.report(research, empire, app);
-        self.state.reports.extend(report);
+        if tell {
+            let report = told.report(research, empire, app);
+            self.state.reports.extend(report);
+        }
         if let Some(k) = self.artifact(app) {
             self.state.antarans.hold(empire, k);
         }
@@ -6613,6 +7508,10 @@ impl crate::spies::Host for EventHost<'_> {
         }
     }
 
+    fn capital(&self, empire: EmpireId) -> Option<(moo3_core::StarId, u8)> {
+        crate::events::Host::capital(self, empire)
+    }
+
     fn reach(&self, empire: EmpireId) -> Vec<usize> {
         crate::events::Host::reach(self, empire, 1)
     }
@@ -6627,7 +7526,8 @@ impl crate::spies::Host for EventHost<'_> {
     /// allowance of 5), 2 balls each and 3 when the thief is shown it
     /// (state 1). The New Orions' Antaran technologies cannot be stolen.
     /// The thief's project is opened if it has none (`0x55d3c0` state 2)
-    /// and finished at once (`0x55fdf0`); an Antaran technology also
+    /// and finished at once (`0x55fdf0`), without the report of a finished
+    /// project (the flag at `0x681618` is off: the mission tells); an Antaran technology also
     /// makes the thief one of its artifact's holders (`0x464ba0`).
     fn steal(&mut self, victim: EmpireId, thief: EmpireId, rng: &mut GameRng) -> Option<usize> {
         use crate::projects::{state, status_with};
@@ -6654,7 +7554,7 @@ impl crate::spies::Host for EventHost<'_> {
         if victim == NEW_ORIONS && self.artifact(app).is_some() {
             return None;
         }
-        self.learn_at_once(thief, app, rng)
+        self.learn_at_once(thief, app, false, rng)
     }
 
     fn tech_id(&self, app: usize) -> Option<String> {
@@ -6706,6 +7606,17 @@ impl crate::events::Host for EventHost<'_> {
     fn sabotage(&mut self, empire: EmpireId, app: usize) {
         if let Some(e) = self.state.empire_mut(empire) {
             crate::projects::sabotage(&mut e.tech, app);
+            // It is told with the turns it needed before.
+            let id = self.rules.research.applications.get(app);
+            let project = e.tech.apps.get(app).and_then(|a| a.project);
+            if let (Some(id), Some(p)) = (id, project) {
+                use crate::reports::{kind, Report, Value};
+                let mut told = Report::new(empire, kind::TECH_OVERRUN_UNKNOWN)
+                    .value1(Value::Tech(id.id.clone()))
+                    .value2(Value::Number(p.turns_left()));
+                told.value3 = Some(Value::Number(p.rate));
+                self.state.reports.push(told);
+            }
         }
     }
 
@@ -7010,7 +7921,13 @@ mod spy_tests {
             state: &mut s,
             rules: &rules,
         };
+        let told = host.state.reports.len();
         let app = crate::spies::Host::steal(&mut host, victim, thief, &mut rng).unwrap();
+        assert_eq!(
+            host.state.reports.len(),
+            told,
+            "the mission tells, not the project"
+        );
         assert!(known(&s, thief, app), "the thief knows what it stole");
         assert_eq!((0..n).filter(|&i| known(&s, thief, i)).count(), before + 1);
         // Nothing is left to steal from an empire whose every
@@ -7092,6 +8009,13 @@ mod spy_tests {
             rating: [3, 3],
             battleground: [1, 1],
             species: [0, 1],
+            forces: Vec::new(),
+            holders: Vec::new(),
+            turns: 0,
+            before: Default::default(),
+            after: Default::default(),
+            ordered: [false; 2],
+            person: true,
             value: 1000,
             rng: GameRng::new(4),
         };
@@ -7300,6 +8224,7 @@ mod smackdown_tests {
             blocked: false,
             fresh,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         };
         let first = s.fleets.task_forces.len() as u32;
@@ -7330,5 +8255,109 @@ mod smackdown_tests {
         s.fleets.task_forces[first as usize].disbanding = false;
         s.apply(Issuer::Empire(orions), &aim(false)).unwrap();
         assert!(!s.fleets.task_forces[first as usize].disbanding);
+    }
+
+    /// CLEAR AI ORDERS leaves a task force with no order 73, one to settle
+    /// a planet (kind 1) included, and no route (`0x44bf10`).
+    #[test]
+    fn a_cleared_task_force_has_no_order_left() {
+        let mut s = GameState::with_empires(
+            3,
+            &GalaxyConfig::default(),
+            &[EmpireSetup {
+                name: "E".into(),
+                controller: Controller::Human,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            }],
+        );
+        let me = s.empires[1].id;
+        let id = moo3_core::TaskForceId(s.fleets.task_forces.len() as u32);
+        let star = moo3_core::StarId;
+        s.fleets.task_forces.push(crate::fleet::TaskForce {
+            id,
+            owner: me,
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: star(0),
+            rings: Default::default(),
+            travel: None,
+            route: vec![star(1)],
+            colonize: Some((star(1), 2)),
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            expedition: false,
+            duty: None,
+            last_star: None,
+            blocked: false,
+            fresh: false,
+            strike_orbit: None,
+            landings: 0,
+            troops: Vec::new(),
+        });
+        s.apply(Issuer::Empire(me), &Command::ClearDuty { task_force: id })
+            .unwrap();
+        let t = &s.fleets.task_forces[id.0 as usize];
+        assert!(t.colonize.is_none() && t.route.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The original's steps draw one after another on one stream, begun
+    /// afresh each turn from the saved seeds.
+    #[test]
+    fn a_turns_steps_share_dice_that_start_the_same_every_time() {
+        let step = |s: &mut GameState, rolls: usize| -> Vec<u64> {
+            let mut dice = s.take_dice();
+            let out = (0..rolls).map(|_| dice.next_u64()).collect();
+            s.keep_dice(dice);
+            out
+        };
+        let game = GameState::new(5, &GalaxyConfig::default());
+        let (mut a, mut again, mut other) = (game.clone(), game.clone(), game.clone());
+        // The same steps give the same rolls after a reload.
+        let first = step(&mut a, 2);
+        assert_eq!(first, step(&mut again, 2));
+        let second = step(&mut a, 2);
+        assert_eq!(second, step(&mut again, 2));
+        assert_ne!(first, second, "a later step goes on, it does not repeat");
+        // One roll more in an earlier step shifts the later step's.
+        assert_eq!(step(&mut other, 3)[..2], first[..]);
+        assert_eq!(step(&mut other, 1)[0], second[1]);
+        // Another turn has other dice.
+        let mut later = game.clone();
+        later.turn += 1;
+        assert_ne!(step(&mut later, 2), first);
+    }
+
+    #[test]
+    fn a_step_inside_another_does_not_repeat_its_dice() {
+        let mut s = GameState::new(5, &GalaxyConfig::default());
+        let mut outer = s.take_dice();
+        let mut inner = s.take_dice();
+        assert_ne!(outer.clone().next_u64(), inner.next_u64());
+        s.keep_dice(inner);
+        let mut next = s.take_dice();
+        assert_ne!(outer.next_u64(), next.next_u64());
+        s.keep_dice(next);
+        let goes_on = outer.clone().next_u64();
+        s.keep_dice(outer);
+        assert_eq!(s.take_dice().next_u64(), goes_on);
+    }
+
+    #[test]
+    fn no_dice_are_kept_between_turns() {
+        let mut s = GameState::new(5, &GalaxyConfig::default());
+        assert!(s.dice.is_none());
+        s.advance_turn();
+        assert!(s.dice.is_none());
     }
 }

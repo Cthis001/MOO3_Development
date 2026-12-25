@@ -8,14 +8,17 @@
 //! Not ported: the ministries' requests that pin an item in a band (the
 //! port's ministries make none, and with none every band is open; a
 //! person's adviser reads them every turn, `0x61e6d0`'s type 2 branch,
-//! and after turn 1 still sends the person's own sliders) and the robots
-//! (item 5).
+//! but after turn 1 it sends the person's own sliders whatever they say)
+//! and the robots (item 5).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x620010: tAIEmpire slot 12: the military's band.
 // - 0x678050: The finance adviser's income.
 // - 0x678120: The finance adviser's expenses.
+// - 0x6773c0: Figures the finance adviser reads.
+// - 0x677b70: Figures the finance adviser reads.
+// - 0x678c00: Figures the finance adviser reads.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

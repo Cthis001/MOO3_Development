@@ -173,13 +173,13 @@ In the port the record is not kept but worked out from the technologies
 known (`research::Research::gear`, `ground::equipment`), so neither saves
 nor the state hash changed.
 
-## Landing troops (pass 27, partial)
+## Landing troops (pass 27; the handler is in pass 39)
 
 Troops land through an event, `tLandGroundForceEvent` (vtable
 `0x9000d8`, `0x14` bytes): `0x49b7e0`, a task force method, posts one
 with the task force's id (`+0x5c`, `+4`) and the planet's id
 (`0x692170`) when the task force carries ground forces (`+0x94` not 0)
-and the planet has a map position. Two places post it:
+and the planet has an owner (`+0x14`). Two places post it:
 
 * the battle report after space combat (`0x43f3f8`, a "land troops"
   button, `BTRTROP2`), for task forces of kind 1 at the battle that
@@ -189,9 +189,7 @@ and the planet has a map position. Two places post it:
   busy (`+0x75`).
 
 Planets with landed troops of another empire then take part in the
-ground combat set-up of the turn (step 10). How the event moves the
-units (its handler) and how troops get aboard a transport (task force
-`+0x94`) are not decoded. Fleet mission kinds other than 1 (settle)
+ground combat set-up of the turn (step 10). Fleet mission kinds other than 1 (settle)
 are not used by `0x49c6c0`, so invasion is not a fleet mission.
 
 ## The ground combat data set (pass 28)
@@ -392,8 +390,11 @@ Ported as `ground::battle_stat` and `BattleSide`.
 ## The battlefield (pass 35)
 
 `0x59e7d0(stat)` is a unit's stat where it fights: its base stat
-(`0x59e690`) plus four rows, when it is in a battle. (Outside one it
-adds a value from its owner instead; not decoded.)
+(`0x59e690`) plus four rows, when it is in a battle. Outside one it adds the
+ability of the leader over its force instead, to every figure alike: the
+force's `+8` (`0x59d7a4`) is its sector's second job (`tSector` slot 77,
+`+0x68`, kind `0x1d`, so the Diplomatic ability table; `0x6c2700`). Only the
+planet screen shows it (`ground::sector_leader`, `ground::force_stat`).
 
 `gcRaceModifiers.txt` loads (`0x58e2c0`) into three tables,
 `RaceModifiers0` to `RaceModifiers2` (`0x9c2a20`, `0x9c2a28`,
@@ -551,11 +552,11 @@ against a given foe follow the original's foe argument: the shooter's
 the target's `Evade`, `Armor` and `Hits` against the shooter, and
 everything else against the unit itself.
 
-Not modelled yet: the original reseeds the battle's stream from the
-planet's seed table and again from the defender's order bytes; the
-port takes one stream from the caller. Which empire's species a side
-uses (`0x594df0`) and the planet's rating for it (`+0x5c`) come from the
-caller too.
+The original seeds the battle's stream from the planet's entry in the
+seed table and again from the defender's order bytes. Every turn fills
+that table with new bytes (`0x4ae660`, from `0x4d2390`), so each battle
+of each turn has a stream of its own; the port gives it one
+(`state.rng(GROUND, n)`), and nothing else depends on which (9.17).
 
 ## Bombardment (pass 38)
 
@@ -704,11 +705,45 @@ step: each listed planet with a colony and another empire's forces has
 one battle (the owner's forces and militia against the last other
 empire's), regions change hands with those unrest states, survivors
 keep their wounds, a beaten side loses its forces there, and a conquest
-gives the planet to the attacker. Until regions carry their own owner
-the port keeps the region owners on the list entry (`Siege::held`). The
-planet's rating for a species is taken to be its climate class
-(`population::climate_class`, 0 to 7, less 2 in the battlefield
-table), a working guess.
+gives the planet to the attacker. The planet's rating for a species is its
+climate class (`0x6b1430` over `0x6ca7d0`;
+`population::climate_class`, 0 to 7, less 2 in the battlefield table).
+
+### Whose region is it (9.17)
+
+* **Every region of an owned planet has an owner, the empty ones too.** A new
+  owner takes them all (planet slot `0x228`, `0x693c90`). In 84 of the
+  original's saves, 15,264 regions on owned planets, no region is
+  nobody's, 4,202 of them empty. So an invader has to win every
+  region. The port counted an empty region as nobody's, and a colony with one
+  settled region fell to the first region lost.
+* **Militia** rise only in the defender's own regions (slot 100).
+* **A conquered planet settles down.** A region taken in battle is Subjugated
+  (5), which the unrest step leaves alone. The planet itself changes hands at
+  the ownership check (`0x69c8b0`): when one other empire has every region, the
+  old owner loses it (`0x6a2c40`) and the new one takes it (empire slot `0x168`,
+  `0x6761d0`, then `0x693c90`), and `0x6bca90` turns a Subjugated region of the
+  owner's to Unrest2. The port left it Subjugated for good.
+* **A unit fights by its own species** in the `Environment` row (unit `+0x34`,
+  `0x59e86b`), not its empire's. The radio report asks for the side's
+  (`+0xcc`).
+* Nothing new is built in a region an invader holds (`0x651800`, `0x64f7d0`).
+
+Ported on the region itself (`Region::holder`, `held_by`), loaded from the
+original's saves too. The port gives a conquered planet over in the ground
+combat step, not at the later check of the same turn.
+
+**What such a region earns.** The planet's sums take every region: none of
+them asks whose it is (region slot 25 is asked only by the scrapping step
+`0x6a4580`, the growth spill `0x6b6340`, the claims `0x6ad7d0` and the
+scanners). A region's modifiers are its own, its people's and then the
+planet's and its owner's (`0x6c0160`), never the invader's. So it counts as
+the owner's, under the Subjugated penalties, as in the port. The invader's
+own technologies count in two places, which the port gives the owner's: the
+climate class in what the region can hold (`0x6bccc0` asks slot 15 for the
+region's empire, whose `TFormRin` and moons' share that is) and how far its
+farms reach (`0x6c04e0`, `BioHRing`). Both are a class or two for the few turns
+until the planet falls or is won back.
 
 ## Forming forces and the unit pool (pass 41)
 
@@ -738,12 +773,18 @@ the empire's sector (`tSector`, dispatcher `0x6c41b0`):
 Breaking a force up (`0x59d920`) sends every unit still in the fight
 back to the pool with a regroup count of 5 (`0x59f8d0`) and reports
 "GroundForceDisband" to its owner. Each empire turn (slot 44,
-`0x6736f0`) counts every pool unit's regroup down by one. Nothing ties a
+`0x6736f0`) takes one off every pool unit's wait near its start
+(`0x59f8b0`) and one more near its end, where the units train
+(`0x59e560`). So the wait goes 5, 3, 1, 0 (original bug 146), and a unit
+recruited by that turn's planets (`0x6b5010`) trains on the same turn, once:
+the pool's loop near the turn's end (`0x6738fb`) is the only call that
+trains pool units, so a new unit is a recruit with 5 points until the next
+turn makes it a regular. Nothing ties a
 pool unit to a place: a unit can join a force anywhere.
 
 Ported: `Empire::troop_pool`, `Trooper::regroup`,
 `ground::return_to_pool`, `disband_force`, `take_from_pool` and
-`regroup_pool` (run in the galaxy's aging step), and two orders that
+`regroup_pool` and `train_pool` (run in the galaxy's aging step), and two orders that
 each make a force and fill it from the pool (the player picks the units
 on the ground force screen, see `ui-layouts.md`): `LoadTroops` (aboard one of
 the issuer's task forces) and `GarrisonTroops` (on one of its
@@ -843,6 +884,11 @@ points at the end of each turn, and its level follows from them (0, 10,
 | In a force (sector slot 44, `0x6c2fc0`, over `0x59db60`) | 3 | 3 | 0 |
 | In a force that fought (`+0x44`, set after a battle by `0x59ddd0`) | 9 | 9 | 9 |
 
+Units are paid for and made before the empires' turns, so a new one learns
+at once: every new unit in the original's saves has 5 points. (From PR 549 to
+2026-12-24 the port trained them twice, so no recruits were ever seen
+waiting; `original.rs` checks new units in every pair of saves now.)
+
 **Healing.** `0x59e560` also takes a turn off the wait and clears the
 unit's wounds. It would heal one wound only for a force on a planet whose
 colony has a mark at `+0x200` (planet slot 313, `0x6a56d0`). The mark's
@@ -860,7 +906,8 @@ region's people), `recruits`, `Trooper::train` and `train_force`
 units in from saves, and `original::ground_forces`, which brings in
 the forces in saves (below). The unit a
 building project can make (`0x651f90`, `GrndInfo`) and the labour robot
-(`0x651c10`) are left out too.
+(`0x651c10`) never come up in the shipped game (economy-turn.md, "Ordering a
+building").
 
 ## Ordering a bombardment (pass 43)
 
@@ -950,9 +997,99 @@ owner and the attacker hear of the first bombardment of the turn only.
 * the New Orions' own branch (their punishment, [`ai.md`](ai.md)) also
   runs with their orders each turn, not only after a battle;
 * the port's landing and bombardment from the star system screen, ordered before
-  the turn, stay;
-* the ground phase's scheduler page (`grdEntry`) is not built: ground
-  battles open one after another.
+  the turn, stay.
+
+## The ground combat phase (plan 9.61)
+
+After the bombardment phase the scheduler lists the turn's ground battles
+the player is in (`0x486a30`), one row each (`grdEntry`, filled by
+`0x487020`): the planet, AI Control or Control Combat, and for both sides the
+empire, its number of units and its army strength. The player's side is on the left,
+whichever it is. An empire no person leads (player state above 2) is left to
+the computer from the start.
+
+A battle's entry is `0x74` bytes (`0x59c270`, `0x59c6c0`):
+
+| At | What |
+|---|---|
+| `+0x10`, `+0x11` | the defender, the attacker gave orders |
+| `+0x18`, `+0x19` | their participation modes |
+| `+0x1c`, `+0x20` | the attacker's strength and units before the battle |
+| `+0x3c`, `+0x40` | the defender's |
+| `+0x5c`, `+0x60` | the attacker's strength and units after it |
+| `+0x64`, `+0x68` | the defender's |
+| `+0x6c` | the result: 2 conquered, 1, 0, -1, -2 repulsed |
+
+The strengths are weighed on a Surface battleground of Plain terrain
+(`0x596480`), wherever the battle is fought. Once a battle is over the row's numbers
+read "after / before", and its badge VICTORY, DEFEAT, GAINED GROUND, STALEMATE
+or LOST GROUND (`SCHVICTR`, `SCHDFEAT`, `SCHGRD0` to `2`), from the player's side.
+
+COMMIT on Control Combat opens GROUND COMBAT: PHASE 2 (`0x442d60`). READY
+(`0x441970`) takes the plan and the weapons and stops the music; its sounds are in
+"The planet under fire" below. After the battle the window loses its other tab, its
+list is headed `GRCBTLIF` "BATTLE INFORMATION:" and READY says `CMNDONE` "DONE".
+
+NEXT PHASE ends the phase with `SCHWAIT2`, asking `CEDEALL` first when a battle
+is left. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
+bug 134), and is greyed once every battle is over.
+
+**In the port** (`moo3_client::invasion`) the turn is played before the page
+shows, with the plans the computer draws, so a row on AI Control is over at
+COMMIT. READY's orders (`GroundPlan`, `GroundWeapons`) play the turn again.
+`GroundRecord` keeps what the page and the window show: the forces and the
+regions' holders before the battle, both sides' numbers before and after, and which
+side gave orders. The orders were asked for before the turn until now; the original
+has no such window, so that is gone.
+
+## The planet under fire (plan 9.16)
+
+ORBITAL ATTACK (`0x442050`) and GROUND COMBAT: PHASE 2 (`0x442d60`) both have
+the planet in `PlntDspR`, 181 pixels across (node `0x4f4960`, drawn by
+`0x4f53b0`, ticked by `0x4f4eb0`). Its surface turns by a pixel of the map every tenth of a second,
+without clouds, and is never darker than 10 of 32. Over it lies a layer as big as
+the map, which turns with it and takes no shade; a pixel of it is as solid as
+the stronger of its red and blue.
+
+**Explosions (`0x4f3420`, 12 ticks a second).** An attack sets how many a second
+and for how long:
+
+| Attack | A second | Seconds |
+|---|---|---|
+| BOMBARD, UNLOAD (`0x43e2e0`) | sqrt(strength) x 0.5 + 1; one more above level 2 | 2; 3 above level 2 |
+| DESTROY PLANET (`0x4f4e80`) | 50 | 4 |
+| READY in PHASE 2 (`0x441dfc`) | 3 | 20 |
+
+The pictures go by the number a second: up to 3 `SmallBombA`; 4 to 7 a fifth
+`LargeBombA`; 8 and 9 two fifths, of which 30% `Nuke`; from 10 on half, of
+which half `Nuke`. Each lands on the side that shows, in two tries, and moves a frame a
+tick (`0x4f2eb0`): its pixels that are not black replace the layer's. Nothing
+wipes the layer, so a faint scorch of the last frames stays. A planet being
+destroyed reddens for three seconds, then turns into `PIANSSFire3` as the red
+fades in the last. The mercator map beside it shows nothing of this.
+
+**The numbers (`0x43e400`)** fall once a second by a third of what the attack
+takes, bars and percentages with them, and the losses reach the report only
+when all three have arrived. The rest of the screen does not wait.
+
+**Sounds** (`EnglishSound.mob`, `EnglishSound/GroundCombat/`). A press on ORBITAL
+ATTACK stops the music and fades the last sound over a second.
+
+| Order | Sound |
+|---|---|
+| BOMBARD | `Bombardment_SM` |
+| UNLOAD | `Bombardment-LG` |
+| LAND TROOPS, LAND ALL TROOPS | `dropTroops` |
+| DESTROY PLANET | `destroyPlanet` at three quarters, `sbe_PhaseBeam` over and over under it |
+| READY, no special weapon | `CombatAll` or `CombatLaser`, over and over |
+| READY, special weapons | one of `CombatNuclear`, `CombatChemical`, `CombatBio` that is allowed, and one of the two plain ones at half volume |
+
+A battle's sounds fade over half a second when its report is done (`0x43ff70`); DONE on
+ORBITAL ATTACK fades them over a second (`0x43fa20`).
+
+**In the port:** `siege_globe.rs` (the planet), `orbital::Count` (the numbers),
+`Mixer::play_scene` (the sounds). The turn is played again before the explosions
+start, so on a slow turn they come a little after the press.
 
 ## Destroying a planet (pass 187)
 
@@ -983,7 +1120,8 @@ troops and bombarding"): its first task force with such a ship.
 2. The owner loses the planet (`0x6a2c40`): its capital and so perhaps
    the empire, its queues, one planet and the planet's value as a war
    loss. Every force there but the destroyer's breaks up into its
-   empire's pool.
+   empire's pool, as on any planet that leaves its owner
+   ([breakaway.md](breakaway.md), "The forces there").
 3. What is left is counted as a loss and removed: the colony's buildings,
    the destroyer's own forces, and in each region (slot 73, `0x6c1810`)
    the buildings, areas, people and specials. The region belongs to
@@ -1147,18 +1285,16 @@ another name when they play (`radio::voice`). The rest stay as written.
 
 The port records each ground battle in the turn's report
 (`ground::GroundRecord`, with a copy of the battle's stream once it is
-over) and picks the lines with `radio::report`. After the turn, each
-ground battle the player fought opens its window again
-(`ground_window::Window::after`). The lines fill the pre-battle list's
-place one by one, each with its voice, and READY closes the window.
+over) and picks the lines with `radio::report`. A battle the player led
+in its window (see "The ground combat phase") plays them there once it is
+fought (`ground_window::Window::fought`). The lines fill the pre-battle list's
+place one by one, each with its voice, and DONE closes the window.
 Port choices:
 
 * The original rolls after collateral damage and before the turn goes
   on; the port's copy of the stream is taken at that point, so a
   report draws the same lines however often it is shown, and each
   player's from the same point.
-* The window stays open once the report is over, where the original
-  goes on to the next battle.
 * The voices play at the interface sounds' volume.
 * The capture is drawn in the turn (`moo3_sim::radio::capture`, from
   `GameState::capture_technologies` after the ground battles), for any

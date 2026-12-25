@@ -10,6 +10,8 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x6b7100: Migration over every system of an empire.
 // - 0x6b7270: Who leaves a planet and how many.
+// - 0x67cab0: Migration of the local player's empire: the port plans it for each person.
+// - 0x6da020: A region leaves a system's list when nobody owns it.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::rules::MigrationTables;
@@ -31,6 +33,8 @@ pub(crate) struct Cx<'a> {
     /// built, by star and orbit: one settled since still has those lists
     /// ([`PlanetLists::new`]).
     pub fresh: &'a [(StarId, u8)],
+    /// Those of them where nobody lived ([`PlanetLists::bare`]).
+    pub bare: &'a [(StarId, u8)],
 }
 
 type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
@@ -47,7 +51,9 @@ impl<'a> Cx<'a> {
 pub fn people_of(info: &RaceInfo<'_>) -> People {
     People {
         species: u8::try_from(info.race.species).unwrap_or(u8::MAX),
-        race: u8::try_from(info.race.race).unwrap_or(u8::MAX),
+        race: info
+            .people_race
+            .unwrap_or_else(|| u8::try_from(info.race.race).unwrap_or(u8::MAX)),
     }
 }
 
@@ -168,12 +174,15 @@ impl<'a> Site<'a> {
         } else {
             cx.empire(asker)
         };
-        let lists = PlanetLists::new(
+        let mut lists = PlanetLists::new(
             cx.rules,
             planet,
             reader.as_ref().map(|(i, fx)| (i, *fx)),
             cx.fresh.contains(&(star, planet.orbit)),
         );
+        if cx.bare.contains(&(star, planet.orbit)) {
+            lists = lists.bare();
+        }
         Self {
             lists,
             own: owner.as_ref().map(|(i, _)| people_of(i)),
@@ -181,6 +190,17 @@ impl<'a> Site<'a> {
             terms: Vec::new(),
             empty: None,
             pulls: None,
+        }
+    }
+
+    /// `planet` as `holder` reads it for a region it holds there: its own
+    /// planet, or one nobody owns.
+    fn held(cx: &Cx<'a>, star: StarId, planet: &Planet, holder: EmpireId) -> Self {
+        let owner = cx.empire(Some(holder));
+        Self {
+            own: owner.as_ref().map(|(i, _)| people_of(i)),
+            owner,
+            ..Self::new(cx, star, planet, Some(holder))
         }
     }
 
@@ -377,12 +397,12 @@ fn spill_weight<'a>(
 /// The growth spill (`0x6b6340`), star by star right after the star's
 /// planets have grown (`0x6b6180`, from star slot 62).
 ///
-/// Every region of an owned planet is asked how much of its people
-/// leave ([`spill_amount`]). Then each of those lots draws one of the
+/// Every region an empire holds, on its own planets and on those nobody
+/// owns yet, is asked how much of its people leave ([`spill_amount`]). Then each of those lots draws one of the
 /// planet's other regions by [`spill_weight`] times the planet's
 /// `mImmgrat` multipliers and moves there: the region is theirs from
 /// then on. This is how a new colony's people spread over its planet.
-/// Regions of a planet nobody owns have no owner and send no one.
+/// Natives nobody rules have no owner and send no one.
 ///
 /// `growth` is [`crate::homeworld::grow`]'s; `rng_for` gives each star
 /// its own rolls.
@@ -400,25 +420,34 @@ pub(crate) fn spill(
         let star = StarId(s as u32);
         let first = flat;
         flat += system.planets.len();
-        if system.planets.iter().all(|p| p.owner.is_none()) {
+        let holder = |p: &Planet, r: &Region| p.owner.or(r.holder);
+        let held = |p: &Planet| p.body.regions.iter().any(|r| holder(p, r).is_some());
+        if !system.planets.iter().any(held) {
             continue;
         }
         let mut rng = rng_for(star);
-        let mut sites: Vec<Option<Site<'_>>> = system
-            .planets
-            .iter()
-            .map(|p| p.owner.is_some().then(|| Site::new(cx, star, p, None)))
-            .collect();
+        // Each planet as each empire with regions there reads it, with the
+        // empire's `GrowPush`.
+        let mut sites: Vec<(usize, EmpireId, Site<'_>, i64)> = Vec::new();
         let mut lots = Vec::new();
         for (pi, planet) in system.planets.iter().enumerate() {
-            let Some(site) = sites.get_mut(pi).and_then(Option::as_mut) else {
-                continue;
-            };
-            let Some((info, effects)) = site.owner else {
-                continue;
-            };
-            let grow_push = info.modifiers(effects).add(Tag::new("GrowPush")).trunc();
             for (ri, region) in planet.body.regions.iter().enumerate() {
+                let Some(e) = holder(planet, region) else {
+                    continue;
+                };
+                let at = match sites.iter().position(|x| (x.0, x.1) == (pi, e)) {
+                    Some(at) => at,
+                    None => {
+                        let site = Site::held(cx, star, planet, e);
+                        let Some((info, effects)) = site.owner else {
+                            continue;
+                        };
+                        let push = info.modifiers(effects).add(Tag::new("GrowPush"));
+                        sites.push((pi, e, site, push.trunc()));
+                        sites.len() - 1
+                    }
+                };
+                let (_, _, site, grow_push) = &mut sites[at];
                 let Some(who) = site.living(planet, ri) else {
                     continue;
                 };
@@ -437,10 +466,10 @@ pub(crate) fn spill(
                     region.population,
                     limit,
                     who.species,
-                    grow_push,
+                    *grow_push,
                 );
                 if amount > Fixed::ZERO {
-                    lots.push((pi, ri, who, amount));
+                    lots.push((at, ri, who, amount));
                 }
             }
         }
@@ -449,10 +478,9 @@ pub(crate) fn spill(
             .iter()
             .map(|p| vec![None; p.body.regions.len()])
             .collect();
-        for (pi, ri, who, amount) in lots {
-            let Some(site) = sites.get_mut(pi).and_then(Option::as_mut) else {
-                continue;
-            };
+        for (at, ri, who, amount) in lots {
+            let (pi, e, site, _) = &mut sites[at];
+            let (pi, e) = (*pi, *e);
             let planet = &system.planets[pi];
             let immigration = site.lists.chain().mul(Tag::new("mImmgrat"));
             if immigration == Fixed::ZERO {
@@ -478,10 +506,14 @@ pub(crate) fn spill(
                 (sum > roll).then_some(j)
             });
             if let Some(j) = to {
-                let own = site.own;
-                let regions = &mut system.planets[pi].body.regions;
+                let planet = &mut system.planets[pi];
+                let own = site.own.filter(|_| planet.owner.is_some());
+                let regions = &mut planet.body.regions;
                 add(&mut regions[ri], -amount);
                 arrive(&mut regions[j], who, own, amount);
+                if planet.owner.is_none() && regions[j].population > Fixed::ZERO {
+                    regions[j].holder = Some(e);
+                }
             }
         }
     }
@@ -556,7 +588,7 @@ type Known = (People, EmpireId, (i64, i64));
 
 /// Each planet's growth and arrivals this turn (colony `+0x1d8` and
 /// `+0x1e0`), by planet in the systems' order.
-struct Flows {
+struct Flows<'a> {
     /// Each star's first planet.
     first: Vec<usize>,
     growth: Vec<Fixed>,
@@ -564,6 +596,33 @@ struct Flows {
     /// What does not change while people move: by planet, for a people
     /// and an asking empire, [`pull_base`]'s answer.
     base: Vec<Vec<Known>>,
+    /// Nor does this: by planet, how it reads to its owner (`None`) or to
+    /// an empire asking about one nobody owns. No list, limit or food
+    /// share looks at who lives where.
+    sites: Vec<Vec<(Option<EmpireId>, Site<'a>)>>,
+}
+
+impl<'a> Flows<'a> {
+    /// [`Site::new`] for the planet numbered `at`, made once.
+    fn site(
+        &mut self,
+        cx: &Cx<'a>,
+        at: usize,
+        star: StarId,
+        planet: &Planet,
+        asker: EmpireId,
+    ) -> &mut Site<'a> {
+        let reader = planet.owner.is_none().then_some(asker);
+        let sites = &mut self.sites[at];
+        let i = match sites.iter().position(|(r, _)| *r == reader) {
+            Some(i) => i,
+            None => {
+                sites.push((reader, Site::new(cx, star, planet, Some(asker))));
+                sites.len() - 1
+            }
+        };
+        &mut sites[i].1
+    }
 }
 
 /// `0x6b7fb0`: how strongly a region pulls migrants of `who`.
@@ -636,20 +695,18 @@ fn share() -> Fixed {
 /// `0x6b8390`: the region of a planet that migrants of `who` move to,
 /// drawn by [`region_pull`] among those that pull at all; never the one
 /// they leave (`from`, when it is on this planet).
-fn pick_region(
-    cx: &Cx<'_>,
-    star: StarId,
+fn pick_region<'a>(
+    cx: &Cx<'a>,
+    site: &mut Site<'a>,
     planet: &Planet,
     from: Option<usize>,
     who: People,
-    asker: EmpireId,
     rng: &mut GameRng,
 ) -> Option<usize> {
-    let mut site = Site::new(cx, star, planet, Some(asker));
     let list: Vec<(usize, i64)> = (0..planet.body.regions.len())
         .filter(|&j| Some(j) != from)
         .filter_map(|j| {
-            let w = region_pull(cx, &mut site, planet, j, who);
+            let w = region_pull(cx, site, planet, j, who);
             (w > 0).then_some((j, w))
         })
         .collect();
@@ -661,15 +718,8 @@ fn pick_region(
 /// (below 4, below 6, worse), rows 9 to 11 by how the gravity suits
 /// them, and row 7 for each person the planet could hold; and the
 /// planet's `mImmgrat` multipliers, truncated.
-fn pull_base(
-    cx: &Cx<'_>,
-    star: StarId,
-    planet: &Planet,
-    who: People,
-    asker: EmpireId,
-) -> (i64, i64) {
+fn pull_base<'a>(cx: &Cx<'a>, site: &mut Site<'a>, planet: &Planet, who: People) -> (i64, i64) {
     let pp = cx.tables.planet_pull.map(i64::from);
-    let mut site = Site::new(cx, star, planet, Some(asker));
     let immigration = site.lists.chain().mul(Tag::new("mImmgrat")).trunc();
     let gravity = site.info(cx, who).map(|i| i.gravity);
     let Some(terms) = site.terms(cx, planet, who) else {
@@ -699,20 +749,63 @@ fn pull_base(
     (score, immigration)
 }
 
+/// The species that eats others.
+const ITHKUL: u8 = 5;
+
+/// Whether the Ithkul can feed on a people: its `FoodVal` is above 0
+/// (`0x6cadb0`), and it is not one of the machines past the race table's
+/// species (22 on).
+fn edible(rules: &RaceRules, who: People) -> bool {
+    let worth = |i: RaceInfo<'_>| i.race.food_value.unwrap_or(0.0) > 0.0;
+    who.species < 22 && rules.people(who).is_some_and(worth)
+}
+
+/// How many regions of a planet hold people like `who`, by species and by
+/// race, given who lives in each; `None` when there is no room, every
+/// region being another people's. For the Ithkul the first counts the
+/// regions of peoples they can eat too, and not those of their own race.
+fn alike(
+    live: impl Iterator<Item = Option<People>>,
+    who: People,
+    edible: impl Fn(People) -> bool,
+) -> Option<(i64, i64)> {
+    let (mut species, mut race, mut hosts, mut room) = (0, 0, 0, false);
+    for people in live {
+        match people {
+            Some(p) if p.species == who.species => {
+                species += 1;
+                if p.race == who.race {
+                    race += 1;
+                    room = true;
+                }
+            }
+            Some(p) if who.species == ITHKUL && edible(p) => hosts += 1,
+            Some(_) => {}
+            None => room = true,
+        }
+    }
+    if who.species == ITHKUL {
+        species += hosts - race;
+    }
+    room.then_some((species, race))
+}
+
 /// `0x6b7b50`: how strongly a planet pulls migrants of `who`, who are
 /// `asker`'s and `jumps` lanes away.
 ///
-/// A planet that has already taken more than its cap this turn is out
-/// (-999). `PushPullPlanet` row 0 counts for each jump, then
+/// A planet struck in the last few turns ([`crate::classes::Standing::struck`])
+/// or destroyed is out (-999), and so is one that has already taken more
+/// than its cap this turn. `PushPullPlanet` row 0 counts for each jump, then
 /// [`pull_base`]. On a planet with people, row 4 counts for each region
-/// of the migrants' species and row 5 for each of their own race; with
+/// of the migrants' species and row 5 for each of their own race (for the
+/// Ithkul, row 4 counts the regions of [`edible`] peoples too); with
 /// no region of their own people and none empty, the planet is out. Row
 /// 8 is for a planet the empire made a migration target. The whole is
 /// multiplied by the planet's `mImmgrat`.
 #[allow(clippy::too_many_arguments)]
-fn planet_pull(
-    cx: &Cx<'_>,
-    flows: &mut Flows,
+fn planet_pull<'a>(
+    cx: &Cx<'a>,
+    flows: &mut Flows<'a>,
     at: usize,
     star: StarId,
     planet: &Planet,
@@ -725,7 +818,8 @@ fn planet_pull(
     let [least, multiple] = t.misc[4];
     let arrived = flows.arrived[at];
     let mut score = 0;
-    if arrived > least && arrived > flows.growth[at] * multiple {
+    let struck = planet.standing.struck != 0 || planet.body.destroyed;
+    if struck || arrived > least && arrived > flows.growth[at] * multiple {
         score = -999;
     }
     score += pp[0] * i64::from(jumps);
@@ -739,7 +833,7 @@ fn planet_pull(
     let (base, immigration) = match known {
         Some(b) => b,
         None => {
-            let b = pull_base(cx, star, planet, who, asker);
+            let b = pull_base(cx, flows.site(cx, at, star, planet, asker), planet, who);
             flows.base[at].push((who, asker, b));
             b
         }
@@ -748,30 +842,10 @@ fn planet_pull(
     let regions = &planet.body.regions;
     if regions.iter().any(|r| r.population > Fixed::ZERO) {
         let own = cx.empire(planet.owner).map(|(i, _)| people_of(&i));
-        let (mut species, mut race, mut room) = (0, 0, false);
-        for r in regions {
-            match living(r, own) {
-                Some(p) if p.species == who.species => {
-                    species += 1;
-                    if p.race == who.race {
-                        race += 1;
-                        room = true;
-                    }
-                }
-                Some(_) => {}
-                None => room = true,
-            }
-        }
-        // Species 5 counts differently: regions of its own race do not
-        // count as its species', and regions of certain other races do
-        // (`0x6cadb0`; that part is not ported).
-        if who.species == 5 {
-            species -= race;
-        }
-        if !room {
-            score = -999;
-        } else {
-            score += pp[4] * species + pp[5] * race;
+        let live = regions.iter().map(|r| living(r, own));
+        match alike(live, who, |p| edible(cx.rules, p)) {
+            None => score = -999,
+            Some((species, race)) => score += pp[4] * species + pp[5] * race,
         }
     }
     if targeted(planet, asker) {
@@ -931,6 +1005,18 @@ pub(crate) fn crowding(
     owner: (&RaceInfo<'_>, &[Entry]),
     fresh: bool,
 ) -> Crowding {
+    crowding_for(rules, planet, owner, fresh, None)
+}
+
+/// [`crowding`] with the empty regions' limit that of the `asked` people
+/// (planet slot 171's species), or of the planet's main people.
+pub(crate) fn crowding_for(
+    rules: &RaceRules,
+    planet: &Planet,
+    owner: (&RaceInfo<'_>, &[Entry]),
+    fresh: bool,
+    asked: Option<People>,
+) -> Crowding {
     let lists = PlanetLists::new(rules, planet, Some(owner), fresh);
     let own = people_of(owner.0);
     let mut known: Vec<(People, Vec<Fixed>)> = Vec::new();
@@ -951,7 +1037,7 @@ pub(crate) fn crowding(
     };
     let mut fill = Fixed::ZERO;
     let mut limit = Fixed::ZERO;
-    let main = main_people(&planet.body.regions, Some(own));
+    let main = asked.or_else(|| main_people(&planet.body.regions, Some(own)));
     for (i, region) in planet.body.regions.iter().enumerate() {
         let here = living(region, Some(own));
         let Some(who) = here.or(main) else {
@@ -972,6 +1058,53 @@ pub(crate) fn crowding(
         },
         limit,
     }
+}
+
+/// The most people the planets list says a planet nobody owns could hold,
+/// for an empire of race `viewer` (`0x4cbc60`, planet slot `0x2ac`
+/// `0x698ed0`): its regions with people hold what those people's limit is,
+/// the rest what the `asked` people could live in, or without them the
+/// planet's main people, or the viewer's own where nobody lives. The first
+/// is a figure the original remembers from working out growth
+/// (`0x6bc420`, region `+0xa0`) and does not save, so while `remembered`
+/// is not set every region goes by the `asked` people. The planet's own figure leaves out the `MaxPop` values
+/// the viewer's empire has (`0x698f60` adds them for the Guardian's
+/// planets only); its moons' shares count them.
+pub(crate) fn room(
+    rules: &RaceRules,
+    planet: &Planet,
+    viewer: (&RaceInfo<'_>, &[Entry]),
+    asked: Option<People>,
+    remembered: bool,
+) -> Fixed {
+    let own = people_of(viewer.0);
+    let main = asked
+        .or_else(|| main_people(&planet.body.regions, None))
+        .unwrap_or(own);
+    let max_pop = [Tag::new("MaxPop"), Tag::new("MnMaxPop")];
+    let effects = viewer.1.iter().filter(|e| !max_pop.contains(&e.tag));
+    let without: Vec<Entry> = effects.copied().collect();
+    let bare = Planet {
+        moons: Vec::new(),
+        ..planet.clone()
+    };
+    let total = |planet: &Planet, effects: &[Entry]| {
+        let lists = PlanetLists::new(rules, planet, Some((viewer.0, effects)), false);
+        let limit = |(i, region): (usize, &Region)| {
+            let lives = living(region, None).filter(|_| remembered);
+            let who = lives.unwrap_or(main);
+            let info = if who == own {
+                Some(*viewer.0)
+            } else {
+                rules.people(who)
+            };
+            let terms = lists.terms(&rules.population, planet, &info?);
+            terms.limits.get(i).copied()
+        };
+        let regions = planet.body.regions.iter().enumerate();
+        regions.filter_map(limit).fold(Fixed::ZERO, |a, x| a + x)
+    };
+    total(&bare, &without) + total(planet, viewer.1) - total(&bare, viewer.1)
 }
 
 /// Planet slot 144 (`0x693a30`) for a planet the asker owns: it may be
@@ -1044,10 +1177,10 @@ struct Lot {
 /// A region of a planet nobody owns that takes people is their empire's
 /// ([`Region::holder`]); the planet follows at the next ownership check
 /// ([`claimant`]).
-fn place(
-    cx: &Cx<'_>,
+fn place<'a>(
+    cx: &Cx<'a>,
     systems: &mut [Option<StarSystem>],
-    flows: &mut Flows,
+    flows: &mut Flows<'a>,
     reach: &[Option<u8>],
     lot: &Lot,
     rng: &mut GameRng,
@@ -1095,7 +1228,9 @@ fn place(
                     .and_then(|sys| sys.planets.get(p));
                 let from = ((s, p) == home).then_some(lot.region);
                 let region = planet.and_then(|planet| {
-                    pick_region(cx, StarId(s as u32), planet, from, lot.who, lot.owner, rng)
+                    let at = flows.first[s] + p;
+                    let site = flows.site(cx, at, StarId(s as u32), planet, lot.owner);
+                    pick_region(cx, site, planet, from, lot.who, rng)
                 });
                 match region {
                     Some(r) => found = Some((s, p, r)),
@@ -1112,8 +1247,9 @@ fn place(
                 .and_then(|sys| sys.planets.get(lot.planet))
                 .and_then(|planet| {
                     let star = StarId(lot.star as u32);
-                    let from = Some(lot.region);
-                    pick_region(cx, star, planet, from, lot.who, lot.owner, rng)
+                    let at = flows.first[lot.star] + lot.planet;
+                    let site = flows.site(cx, at, star, planet, lot.owner);
+                    pick_region(cx, site, planet, Some(lot.region), lot.who, rng)
                 })
                 .map(|r| (lot.star, lot.planet, r))
         };
@@ -1170,18 +1306,46 @@ pub(crate) struct Map<'a> {
     pub lanes: &'a [Lane],
     pub fog: &'a Fog,
     pub fleets: &'a Fleets,
+    /// Each empire's systems and its planets there, by slot, in the order
+    /// it gained them ([`walk_order`]).
+    pub orders: &'a [Vec<(StarId, Vec<u8>)>],
+}
+
+/// The order the original goes through an empire's systems (empire slot
+/// 182, `0x6763d0`) and its planets in each (`0x6b5080`): its own lists,
+/// so the order it gained them. `systems` is every system it has or had
+/// planets in ([`crate::Empire::systems`]) and `held` those with planets
+/// now ([`crate::GameState::planet_order`]). A system without planets
+/// stays, for the regions the empire may hold on planets nobody owns.
+pub(crate) fn walk_order(
+    systems: &[StarId],
+    held: Vec<(StarId, Vec<u8>)>,
+) -> Vec<(StarId, Vec<u8>)> {
+    let lost = |s: &&StarId| !held.iter().any(|(star, _)| star == *s);
+    let mut out: Vec<_> = systems
+        .iter()
+        .filter(lost)
+        .map(|&star| (star, Vec::new()))
+        .collect();
+    out.extend(held);
+    // Stable: systems newer than the list stay last, as they were gained.
+    out.sort_by_key(|(star, _)| systems.iter().position(|s| s == star).unwrap_or(usize::MAX));
+    out
 }
 
 /// One turn of migration (`0x6b7000`, after every star's turn).
 ///
-/// Empire by empire in slot order, system by system, every region of
-/// the empire's planets there rolls 1 to 100 against its
+/// Empire by empire in slot order, system by system and planet by planet
+/// in the order the empire gained them ([`walk_order`]), every region of
+/// the empire's planets rolls 1 to 100 against its
 /// [`push_score`]. When the score is higher, the [`eligible`] share of
-/// its people leave as one lot ([`place`]).
+/// its people leave as one lot ([`place`]). The order matters: a planet
+/// takes only so many people a turn ([`arrival_cap`]), so the oldest
+/// systems fill the best planets and the lots of the newest colonies
+/// mostly find them full and stay home.
 ///
-/// The original also runs the regions an empire holds on planets nobody
-/// owns. The port leaves them out: they hold less than one unit of people
-/// between them, or the planet would have an owner.
+/// In each system the regions it holds on planets nobody owns come after
+/// those of its own planets (`0x6b7100`).
 ///
 /// Returns the planets that took people from another planet, by star
 /// and orbit, with how many: the turn's reports name those an empire
@@ -1210,6 +1374,7 @@ pub(crate) fn migrate(
             .collect(),
         arrived: vec![Fixed::ZERO; count],
         base: vec![Vec::new(); count],
+        sites: (0..count).map(|_| Vec::new()).collect(),
     };
     let emigrate = Tag::new("mEmigrat");
     for e in 0..cx.empires.len().min(32) {
@@ -1218,17 +1383,32 @@ pub(crate) fn migrate(
             continue;
         }
         let planets = || systems.iter().flatten().flat_map(|s| &s.planets);
-        if !planets().any(|p| p.owner == Some(owner)) {
+        if !planets().any(|p| p.owner == Some(owner) || holds_region(p, owner)) {
             continue;
         }
         let targets = planets().filter(|p| targeted(p, owner)).count() as i64;
-        for s in 0..systems.len() {
-            let held: Vec<usize> = systems[s]
-                .iter()
-                .flat_map(|sys| sys.planets.iter().enumerate())
-                .filter(|(_, p)| p.owner == Some(owner))
-                .map(|(i, _)| i)
-                .collect();
+        let known = map.orders.get(e).map_or(&[][..], Vec::as_slice);
+        let newer = (0..systems.len()).filter(|&s| !known.iter().any(|(k, _)| k.0 as usize == s));
+        let walk = known
+            .iter()
+            .map(|(star, orbits)| (star.0 as usize, orbits.as_slice()))
+            .chain(newer.map(|s| (s, &[][..])));
+        for (s, orbits) in walk {
+            if s >= systems.len() {
+                continue;
+            }
+            let of = |mine: fn(&Planet, EmpireId) -> bool| {
+                let system = systems[s].iter();
+                let planets = system.flat_map(|sys| sys.planets.iter().enumerate());
+                planets.filter(move |(_, p)| mine(p, owner)).map(|(i, _)| i)
+            };
+            let mut held: Vec<usize> = of(|p, e| p.owner == Some(e)).collect();
+            held.sort_by_key(|&i| {
+                let orbit = systems[s].as_ref().map(|sys| sys.planets[i].orbit);
+                let at = orbits.iter().position(|o| Some(*o) == orbit);
+                at.unwrap_or(usize::MAX)
+            });
+            held.extend(of(|p, e| p.owner.is_none() && holds_region(p, e)));
             if held.is_empty() {
                 continue;
             }
@@ -1238,7 +1418,7 @@ pub(crate) fn migrate(
                 let Some(planet) = systems[s].as_ref().and_then(|sys| sys.planets.get(p)) else {
                     continue;
                 };
-                let mut site = Site::new(cx, star, planet, None);
+                let mut site = Site::held(cx, star, planet, owner);
                 for r in 0..planet.body.regions.len() {
                     let Some(planet) = systems[s].as_ref().and_then(|sys| sys.planets.get(p))
                     else {
@@ -1247,6 +1427,9 @@ pub(crate) fn migrate(
                     let Some(region) = planet.body.regions.get(r) else {
                         break;
                     };
+                    if planet.owner.or(region.holder) != Some(owner) {
+                        continue;
+                    }
                     let Some(who) = site.living(planet, r) else {
                         continue;
                     };
@@ -1271,7 +1454,7 @@ pub(crate) fn migrate(
                         continue;
                     };
                     let abroad = site.info(cx, who).map_or(true, |info| {
-                        site.lists.region_mul(&info, region, emigrate) != Fixed::ZERO
+                        site.lists.region_mul(&info, r, emigrate) != Fixed::ZERO
                     });
                     let lot = Lot {
                         star: s,
@@ -1326,6 +1509,35 @@ mod tests {
     }
 
     #[test]
+    fn migrants_leave_the_oldest_systems_first() {
+        use super::{walk_order, StarId};
+        // Star 21 was gained first, then 25, 10 and 2; 25 has no planet
+        // of the empire any more, and 7 and 4 are too new for the list.
+        let systems = [21, 25, 10, 2].map(StarId);
+        let held = [
+            (10, vec![6, 4, 5, 2]),
+            (7, vec![1]),
+            (21, vec![3, 1]),
+            (2, vec![4]),
+            (4, vec![2]),
+        ];
+        let held = held.map(|(s, o)| (StarId(s), o)).to_vec();
+        let order: Vec<_> = walk_order(&systems, held)
+            .into_iter()
+            .map(|(s, orbits)| (s.0, orbits))
+            .collect();
+        let expected = [
+            (21, vec![3, 1]),
+            (25, vec![]),
+            (10, vec![6, 4, 5, 2]),
+            (2, vec![4]),
+            (7, vec![1]),
+            (4, vec![2]),
+        ];
+        assert_eq!(order, expected);
+    }
+
+    #[test]
     fn people_stay_who_they_are_when_a_planet_changes_hands() {
         use super::{rename, Fixed, People, Region};
         let who = |species| Some(People { species, race: 1 });
@@ -1341,6 +1553,8 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -1361,6 +1575,21 @@ mod tests {
         assert_eq!(names(&r), [who(4), who(5), who(11), None]);
         rename(&mut r, None, who(4));
         assert_eq!(names(&r), [None, who(5), who(11), None]);
+    }
+
+    #[test]
+    fn the_ithkul_count_the_regions_of_those_they_can_eat() {
+        let who = |species, race| Some(People { species, race });
+        let meat = |p: People| p.species != 9;
+        // Own race, own species, food, no food, nobody.
+        let live = [who(5, 1), who(5, 2), who(3, 1), who(9, 1), None];
+        let at = |w: Option<People>| alike(live.into_iter(), w.unwrap(), meat);
+        assert_eq!(at(who(5, 1)), Some((2, 1)));
+        assert_eq!(at(who(3, 1)), Some((1, 1)));
+        assert_eq!(at(who(3, 2)), Some((1, 0)));
+        // Other peoples everywhere leave no room.
+        let full = [who(9, 1), who(3, 1)].into_iter();
+        assert_eq!(alike(full, who(5, 1).unwrap(), meat), None);
     }
 
     use super::*;

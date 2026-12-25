@@ -6,6 +6,31 @@
 //! Technologies, planets (pass 183, "Planets as items") and promised
 //! pronouncements (pass 184, "Promises as items") are ported.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5b3410: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b3450: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b9570: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b95c0: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5b9b90: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5baa90: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bb170: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bcb30: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bcc30: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bd240: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+// - 0x5bd550: Items of a message: whether two are the same, what they are worth to each side, and
+//   handing them over.
+
 use moo3_core::rng::GameRng;
 use moo3_core::{EmpireId, Fixed, StarId};
 
@@ -55,6 +80,60 @@ pub struct HandOver {
     pub from: EmpireId,
     pub to: EmpireId,
     pub items: Vec<Item>,
+    /// Whether they earn the giver lasting goodwill ([`warm`]): a gift's
+    /// and a demand's do, an exchange's and a counter-offer's do not.
+    pub goodwill: bool,
+}
+
+/// Something `from` gives `to` warms the taker's view of the giver for
+/// good (`0x5b3410` for a planet, `0x5b3450` for a technology). The
+/// original does it just before the thing changes hands, and does not ask
+/// whether it then does: a planet the giver has lost since and a
+/// technology the taker knows by now count as well.
+pub(crate) fn warm(
+    state: &mut GameState,
+    rules: &ResearchRules,
+    from: EmpireId,
+    to: EmpireId,
+    goods: Goods,
+) {
+    let view = |state: &mut GameState, warm: &dyn Fn(&mut d::Side)| {
+        if let Some(r) = state.diplomacy.relation_mut(to, from) {
+            let i = usize::from(r.empires.0 != to);
+            warm(&mut r.sides[i]);
+        }
+    };
+    match goods {
+        Goods::Planet { star, orbit } => {
+            let system = state.galaxy.systems.get(star.0 as usize);
+            let planets = system.and_then(|s| s.as_ref()).map(|s| &s.planets);
+            let planet = planets.and_then(|l| l.iter().find(|p| p.orbit == orbit));
+            let Some(planet) = planet else {
+                return;
+            };
+            let regions = &planet.body.regions;
+            let people = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
+            let count = regions.len();
+            view(state, &|s| s.planet_given(people, count));
+        }
+        Goods::Tech(app) => {
+            let app = usize::from(app);
+            let Some(e) = state.empire(to) else {
+                return;
+            };
+            let first = rules.applications.get(app).and_then(|a| a.requires.first());
+            let field = first
+                .and_then(|r| r.field)
+                .and_then(|f| e.tech.fields.get(f));
+            let need = e.tech.apps.get(app).map(|a| a.first_level);
+            let short = match (field, need) {
+                (Some(f), Some(need)) => i32::from(need) - i32::from(f.level),
+                _ => 0,
+            };
+            view(state, &|s| s.technology_given(short));
+        }
+        Goods::Promise { .. } => {}
+    }
 }
 
 /// What a message's items of one side are worth to its sender (0) or its
@@ -115,9 +194,12 @@ fn worth(
 /// message from `sender`, one of the two, with the weight each has when a
 /// computer empire draws one (`0x5b9cb0`): 5 for every technology the
 /// giver knows when it is the sender's to give, 10 when it is asked for,
-/// and then more for one that helps the sender's research goal. With
+/// and then more for one that helps the sender's research goal. They come
+/// in the order of the original's map (`0x55bfe0`, [`map_key`]). With
 /// `lead`, only those whose first field the giver is at least that many
 /// levels past.
+///
+/// [`map_key`]: crate::research::map_key
 pub fn technologies(
     state: &GameState,
     giver: EmpireId,
@@ -149,10 +231,11 @@ pub fn technologies(
     let known = all.clone().filter(|&i| knows(&g.tech, i)).count() as i64;
     let goal = t.research_goal;
     let mut out = Vec::new();
-    for i in all {
-        if !knows(&g.tech, i) || knows(&t.tech, i) {
-            continue;
-        }
+    let mut order: Vec<usize> = all
+        .filter(|&i| knows(&g.tech, i) && !knows(&t.tech, i))
+        .collect();
+    order.sort_by_key(|&i| crate::research::map_key(&research.applications[i].id));
+    for i in order {
         let Some((give, take)) = worth(research, i, &g.tech, &t.tech) else {
             continue;
         };
@@ -183,7 +266,8 @@ pub fn technologies(
 
 /// The planets `giver` could hand to `taker`, as items of a message from
 /// `sender`, one of the two (`0x5b9630`): all but its capital, and of the
-/// sender's own, none with a region in revolt.
+/// sender's own, none with a region in revolt. They come as the empire
+/// lists them (slot 181, `0x6763b0`; [`GameState::planet_order`]).
 ///
 /// The weight a computer empire draws one by: the fewer regions and the
 /// higher the value the more, but none above 200 nor where most people
@@ -211,9 +295,11 @@ pub fn planets(
     let own = own.map(|i| crate::migration::people_of(&i));
     let whole = |v: i64| v.clamp(0, i64::from(i32::MAX)) as i32;
     let mut out = Vec::new();
-    for (star, system) in state.galaxy.systems.iter().enumerate() {
-        let at = StarId(star as u32);
-        for p in system.iter().flat_map(|s| &s.planets) {
+    for (at, orbits) in state.planet_order(giver) {
+        let star = at.0 as usize;
+        let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+        let find = |o: &u8| system?.planets.iter().find(|p| p.orbit == *o);
+        for p in orbits.iter().filter_map(find) {
             let capital = g.home == Some(at) && g.capital == Some(p.orbit);
             if p.owner != Some(giver) || capital {
                 continue;
@@ -710,6 +796,38 @@ pub fn message(
         pick(state, to, from, from, asks)?,
     ];
     Ok(m)
+}
+
+/// A planet given is worth to its taker what it is when the gift is read,
+/// not when it was sent: `0x5bce20` asks the message for its worth again
+/// (slot 26) before it reckons the points.
+pub fn revalue_gifts(state: &mut GameState) {
+    let mut now = Vec::new();
+    for (r, relation) in state.diplomacy.relations.iter().enumerate() {
+        for (s, side) in relation.sides.iter().enumerate() {
+            for (m, message) in side.inbox.iter().enumerate() {
+                if message.kind != d::GIFT || message.status != d::status::NEW {
+                    continue;
+                }
+                for (i, item) in message.items[0].iter().enumerate() {
+                    let Goods::Planet { star, orbit } = item.goods else {
+                        continue;
+                    };
+                    let star = star.0 as usize;
+                    let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+                    let planet = system.and_then(|s| s.planets.iter().find(|p| p.orbit == orbit));
+                    if let Some(p) = planet {
+                        let worth = crate::planet_value::worth_to(state, star, p, message.to);
+                        let worth = worth.round().clamp(0, i64::from(i32::MAX)) as i32;
+                        now.push(((r, s, m, i), worth));
+                    }
+                }
+            }
+        }
+    }
+    for ((r, s, m, i), worth) in now {
+        state.diplomacy.relations[r].sides[s].inbox[m].items[0][i].worth[1] = worth;
+    }
 }
 
 /// Goods are worth nothing to an empire that has them by the time the

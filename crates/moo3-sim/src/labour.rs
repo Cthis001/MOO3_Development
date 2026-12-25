@@ -10,6 +10,16 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x6699d0: Area slot 1: each labourer's survival check.
 // - 0x669d80: Area slot 10: frees every labourer when the area has no owner.
+// - 0x669c90: How many labourers an area wants, or how its spare ones go.
+// - 0x669e50: How many labourers an area wants, or how its spare ones go.
+// - 0x669fb0: How many labourers an area wants, or how its spare ones go.
+// - 0x66abf0: How many labourers an area wants, or how its spare ones go.
+// - 0x66b4d0: How many labourers an area wants, or how its spare ones go.
+// - 0x66cae0: How many labourers an area wants, or how its spare ones go.
+// - 0x66dd60: How many labourers an area wants, or how its spare ones go.
+// - 0x66e270: How many labourers an area wants, or how its spare ones go.
+// - 0x66ec80: How many labourers an area wants, or how its spare ones go.
+// - 0x6741f0: How many labourers an area wants, or how its spare ones go.
 
 use moo3_core::{Fixed, GameRng, StateHasher};
 use moo3_data::rules::LabourRules;
@@ -103,10 +113,9 @@ pub fn allowed(gov: &moo3_data::rules::GovernmentTables, species: i64, governmen
 /// What the empire's step reads about its owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Owner {
-    /// The race within its species (empire `+0x81`).
-    pub race: u8,
-    pub species: u8,
-    /// Setting 3 is 0: see [`allowed`].
+    /// Its own people (empire `+0x80`, `+0x81`).
+    pub people: crate::system::People,
+    /// Setting 3 is 0: see [`allowed`] and `Empire::no_labourers`.
     pub allowed: bool,
     /// Empire `+0x204`.
     pub slave_oppression: i64,
@@ -131,36 +140,26 @@ fn len(list: &[Labourer]) -> i64 {
     i64::try_from(list.len()).unwrap_or(i64::MAX)
 }
 
-/// The step's start: the empire's own labourers (`0x673550`), then each
-/// area's (area slot 1), each may be lost; an area then lets go of any
-/// above its room (area slot 17). Planets that lost their area let theirs
-/// go too.
-fn expire(
+/// A region's turn at the end of the turn, before its people grow (region
+/// slot 78, `0x6bcc40`, by way of slot 80, `0x6bd4c0`): each labourer in
+/// its areas may be lost, then an area lets go of any above its room (area
+/// slots 1 and 17). `slave_oppression` is the holder's; a region nobody
+/// holds, or one that lost the area, lets its labourers go. `capacity` is
+/// its two general areas', without the labourers' bonus.
+pub fn expire(
     rules: &LabourRules,
-    owner: &Owner,
-    pool: &mut Vec<Labourer>,
-    planets: &mut [(&mut Planet, Facts)],
+    slave_oppression: Option<i64>,
+    region: &mut crate::system::Region,
+    capacity: [Fixed; 2],
     rng: &mut GameRng,
 ) {
-    let o = owner.slave_oppression;
-    pool.retain(|_| survives(rules, o, rng));
-    for (planet, facts) in planets.iter_mut() {
-        for (r, region) in planet.body.regions.iter_mut().enumerate() {
-            for slot in 0..3 {
-                let list = &mut region.labourers[slot];
-                if list.is_empty() {
-                    continue;
-                }
-                let cap = match (slot, region.areas.0[slot]) {
-                    (0 | 1, Some(_)) => facts.capacity.get(r).map_or(Fixed::ZERO, |c| c[slot]),
-                    _ => {
-                        list.clear();
-                        continue;
-                    }
-                };
+    for (slot, list) in region.labourers.iter_mut().enumerate() {
+        match (slave_oppression, capacity.get(slot), region.areas.0[slot]) {
+            (Some(o), Some(&cap), Some(_)) => {
                 list.retain(|_| survives(rules, o, rng));
                 list.truncate(usize::try_from(room(cap)).unwrap_or(0));
             }
+            _ => list.clear(),
         }
     }
 }
@@ -170,8 +169,9 @@ fn expire(
 /// of random kinds. Then each FLU generator among its regions' specials
 /// (`SpFLUGen`, found or not) gives `Domestic Special` labourers
 /// (truncated) of its race and kind, after a roll below that number that
-/// is not used, unless its race number is the owner's: only the number
-/// within the species is compared (see `docs/original-bugs.md`).
+/// is not used. The original leaves out a generator of the owner's race
+/// number, but an empire's number is its slot plus 4 (`0x6cb3a0`) and a
+/// generator's a row of the race table, so that never happens.
 fn recruit(
     rules: &LabourRules,
     owner: &Owner,
@@ -188,12 +188,20 @@ fn recruit(
             .sum();
         if people > 4 && rng.range_i64(0, 100) < people {
             let n = rng.range_i64(0, rules.domestic_aliens.round());
+            // The planet's first people (planet slot `0x2a8`).
+            let who = planet
+                .body
+                .regions
+                .iter()
+                .find(|r| r.population > Fixed::ZERO)
+                .and_then(|r| r.people)
+                .unwrap_or(owner.people);
             for _ in 0..n {
                 let kind = u8::try_from(rng.range_i64(0, KINDS as i64)).unwrap_or(0);
                 out.push(Labourer {
                     kind,
-                    race: owner.race,
-                    species: owner.species,
+                    race: who.race,
+                    species: who.species,
                 });
             }
         }
@@ -212,14 +220,12 @@ fn recruit(
                 }
                 let n = rules.domestic_special.trunc();
                 let _ = rng.range_i64(0, n);
-                if race as u8 != owner.race {
-                    for _ in 0..n.max(0) {
-                        out.push(Labourer {
-                            kind: value as u8,
-                            race: race as u8,
-                            species: species as u8,
-                        });
-                    }
+                for _ in 0..n.max(0) {
+                    out.push(Labourer {
+                        kind: value as u8,
+                        race: race as u8,
+                        species: species as u8,
+                    });
                 }
             }
         }
@@ -386,6 +392,19 @@ fn hand_out(
     }
 }
 
+/// Emancipation (`0x67d320`): an empire's own labourers and those on its
+/// `planets` are let go. `PopulationPerEmancipatedFlu` is 0 in the shipped
+/// data, so they join nobody.
+pub fn free<'a>(pool: &mut Vec<Labourer>, planets: impl Iterator<Item = &'a mut Planet>) {
+    pool.clear();
+    for planet in planets {
+        planet.labourers.clear();
+        for region in &mut planet.body.regions {
+            region.labourers = Default::default();
+        }
+    }
+}
+
 /// One empire's forced labour step. `pool` is the empire's own list;
 /// `planets` its planets in order, with what the step reads about each.
 pub fn empire_turn(
@@ -396,20 +415,13 @@ pub fn empire_turn(
     rng: &mut GameRng,
 ) {
     if !owner.allowed {
-        // Emancipation (`0x67d320`): `PopulationPerEmancipatedFlu` is 0
-        // in the shipped data, so they simply go.
-        pool.clear();
-        for (planet, _) in planets.iter_mut() {
-            planet.labourers.clear();
-            for region in &mut planet.body.regions {
-                for list in &mut region.labourers {
-                    list.clear();
-                }
-            }
-        }
+        // A planet taken since is freed as well (`0x6bcb28`).
+        free(pool, planets.iter_mut().map(|(p, _)| &mut **p));
         return;
     }
-    expire(rules, owner, pool, planets, rng);
+    // The empire's own labourers may be lost here (`0x673550`); an area's
+    // are at the end of the turn ([`expire`]).
+    pool.retain(|_| survives(rules, owner.slave_oppression, rng));
     let new = recruit(rules, owner, planets, rng);
     let mut want: Vec<[i64; KINDS]> = planets.iter().map(|(p, f)| wants(p, f)).collect();
     let mut lists: [Vec<(usize, i64)>; KINDS] = Default::default();
@@ -472,6 +484,8 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -481,6 +495,8 @@ mod tests {
     fn planet(regions: Vec<Region>) -> Planet {
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -496,6 +512,7 @@ mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions,
@@ -530,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn flu_generators_give_labourers_of_other_races() {
+    fn flu_generators_give_labourers_of_their_race() {
         use crate::specials::{construct, Class, Extra};
         let flu = |race: i64| {
             let mut s = construct(Class::FluGenerator, &[], &mut GameRng::new(1));
@@ -542,24 +559,28 @@ mod tests {
             s
         };
         let mut r = region([None, None, None], 0);
-        // The owner's race number, whatever the species, gives none.
         r.specials = vec![flu(1), flu(0)];
         let mut p = planet(vec![r]);
         let owner = Owner {
-            race: 1,
-            species: 2,
+            people: crate::system::People {
+                species: 2,
+                race: 1,
+            },
             allowed: true,
             slave_oppression: 0,
         };
         let list = vec![(&mut p, Facts::default())];
         let new = recruit(&rules(), &owner, &list, &mut GameRng::new(5));
-        assert_eq!(new.len(), 9);
-        assert!(new.iter().all(|l| *l
-            == Labourer {
+        assert_eq!(new.len(), 18);
+        for (i, l) in new.iter().enumerate() {
+            let race = if i < 9 { 1 } else { 0 };
+            let want = Labourer {
                 kind: 4,
-                race: 0,
-                species: 9
-            }));
+                race,
+                species: 9,
+            };
+            assert_eq!(*l, want);
+        }
     }
 
     #[test]
@@ -643,8 +664,10 @@ mod tests {
         ]);
         let mut b = planet(vec![region([None, None, None], 0)]);
         let owner = Owner {
-            race: 1,
-            species: 2,
+            people: crate::system::People {
+                species: 2,
+                race: 1,
+            },
             allowed: true,
             slave_oppression: 0,
         };
@@ -663,6 +686,9 @@ mod tests {
                 (&mut b, Facts::default()),
             ];
             empire_turn(&rules(), &owner, &mut pool, &mut list, &mut rng);
+            for (region, &c) in a.body.regions.iter_mut().zip(&cap) {
+                expire(&rules(), Some(0), region, c, &mut rng);
+            }
         }
         let r = &a.body.regions;
         assert!(r[0].labourers[0].len() <= 3);
@@ -677,6 +703,22 @@ mod tests {
         assert!(a.labourers.is_empty());
         assert!(pool.iter().all(|x| x.kind == ECONOMY));
         assert!(b.body.regions[0].labourers.iter().all(Vec::is_empty));
+
+        // An area whose room shrank, and a region nobody holds.
+        let mut region = a.body.regions[0].clone();
+        region.labourers[0] = vec![
+            Labourer {
+                kind: 1,
+                race: 1,
+                species: 2,
+            };
+            3
+        ];
+        expire(&rules(), Some(-4), &mut region, [f(2), f(0)], &mut rng);
+        assert_eq!(region.labourers[0].len(), 2);
+        assert!(region.labourers[1].is_empty());
+        expire(&rules(), None, &mut region, [f(2), f(2)], &mut rng);
+        assert!(region.labourers.iter().all(Vec::is_empty));
 
         // Emancipation clears everything.
         let mut list = vec![(&mut a, Facts::default())];

@@ -10,7 +10,14 @@ of a design is in [`ship-designs.md`](ship-designs.md). Ported so far in
 Every 16 turns a computer empire runs `0x6378a0`: when the game's turn
 counter is a multiple of 16 and the slot is not a person's, after the
 border policies (`0x6378f0`). It calls `0x637da0` and then the empire's
-slot `0x110` (`0x6b59c0`, not traced).
+slot `0x110` (`0x6b59c0`). The turn is counted from 1, so the port's test is
+`(turn + 1) % 16 == 0`.
+
+Slot `0x110` (plan 9.36) clears out what the redesign replaced. `0x6a9510`
+takes ships of outdated designs that nobody has worked on out of the first
+three places of each military queue (`Command::DropOldBuilds`). Then every
+design still in use is marked (`0x678ff0`: ships `0x6a95d0`, queues `0x6c3250`
+and `0x6dc380`), and `0x6790d0` deletes the outdated ones without a mark.
 
 Ported in pass 83: `ai.rs` `redesign`, `designer::redesign`, and the
 orders `Redesign` (tag 39) and `ForgetRefits` (tag 40).
@@ -21,8 +28,18 @@ list of the empire's AI military (`0x62d040`) through `0x6382f0`, when
 the empire has one. The port keeps it on `Research::refits`, as the
 group of missions each class marks (the same class or group twice
 changes nothing), for every empire. Technologies known at game start go
-through the same code, so the port redesigns on turn 0; whether the
-original's AI military exists by then is not checked.
+through the same code.
+
+**At game setup** (`tEmpire` slot 76, `0x672d40`) every empire that is not a
+person's designs its ships for missions 0 to 9 in that order (`0x6380d0`,
+mode 0), whatever it learned: a computer empire's own 45 designs, by mission,
+come before its 8 starting ones in the turn 1 save. This leaves the list of
+learned parts alone: in the saves of turns 1 and 5 every empire's list still
+marks carriers, indirect fire and defence, everything, armour, then beams.
+So **on turn 16 each computer empire redesigns for every mission**, in the
+order 4, 5, 3, 0, 1, 2, 6 to 9. The port emptied the list at setup until
+2026-12-24, so its computers kept their first designs until they learned
+something for the mission.
 
 `0x637da0` walks the technologies the empire learned since the last
 time (AI empire `+0x274` count, `+0x278` items, 8-byte class tags). Each

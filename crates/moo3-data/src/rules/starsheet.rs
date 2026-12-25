@@ -6,6 +6,10 @@
 //! original's own decimal rules, so generation is bit-exact on every
 //! machine.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x404030: Reads the star sheet's constants.
+
 use std::collections::BTreeMap;
 
 use moo3_core::Fixed;

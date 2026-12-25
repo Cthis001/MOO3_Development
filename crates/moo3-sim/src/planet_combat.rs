@@ -349,6 +349,7 @@ mod tests {
             weapon: None,
             id: id.into(),
             keep: false,
+            hidden: false,
             antaran_x: false,
             requires: Vec::new(),
             effects: Vec::new(),
@@ -372,6 +373,7 @@ mod tests {
         let mut apps = apps;
         apps.sort_by_key(|a| crate::research::map_key(&a.id));
         ResearchRules {
+            keys: Default::default(),
             schools: Vec::new(),
             fields: Vec::new(),
             applications: apps,

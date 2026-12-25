@@ -11,8 +11,17 @@
 // - 0x6c31b0: Sector slot 30: troop room of its task forces' ships (TrpCap) plus the system's.
 // - 0x6c32f0: Sector slot 99: registers each of its task forces at the place it is (deep space, a
 //   star and its neighbours, a lane); the port keeps the place on the task force.
+// - 0x49a260: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x49ca90: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x677030: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x67c8a0: A task force's ships, speed, cost, or the design's index in its empire.
+// - 0x49e410: A task force: its owner, class, size and mission.
+// - 0x5a1660: A task force: its owner, class, size and mission.
+// - 0x5a1890: A task force: its owner, class, size and mission.
+// - 0x5a1900: A task force: its owner, class, size and mission.
 
 use crate::combat::WeaponRow;
+use crate::targets::List;
 use moo3_core::{EmpireId, Fixed, GameRng, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
 use moo3_data::rules::GameRules;
@@ -81,7 +90,8 @@ pub struct Design {
     /// Deleted by its empire (order 52): it can no longer be built.
     pub deleted: bool,
     /// Replaced by a computer empire's new designs (order 53; design
-    /// `+0xba`): it can still be built, but the AI no longer picks it.
+    /// `+0xba`) while a ship or a queue used it: it can still be built, but
+    /// the AI no longer picks it.
     pub obsolete: bool,
     /// What its ships fight with. Derived from the design data, so not
     /// part of the state hash.
@@ -361,6 +371,8 @@ pub struct Hull {
     /// Its index in [`Fleets::ships`].
     pub ship: usize,
     pub orbital: bool,
+    /// An orbital's planet ([`Ship::orbit`]).
+    pub orbit: Option<u8>,
     /// What it costs a turn, before it is rounded.
     pub upkeep: Fixed,
 }
@@ -372,8 +384,7 @@ pub type Garrisons = std::collections::BTreeMap<(u32, EmpireId), Vec<Hull>>;
 /// star: half their price times the rate for ships in service
 /// (`0x4626b0`). The planets pay it, not the empire
 /// (`0x6a9780`): a planet for its orbitals and an empire's main planet in
-/// a system for the system ships. The port does not keep which planet an
-/// orbital is at, so the main planet pays for all of them.
+/// a system for the system ships.
 pub fn garrison_upkeep(
     rates: &[Fixed; 10],
     empires: &[crate::empire::Empire],
@@ -392,6 +403,7 @@ pub fn garrison_upkeep(
         out.entry((s.star.0, s.owner)).or_default().push(Hull {
             ship,
             orbital: d.kind == HullKind::Orbital,
+            orbit: s.orbit,
             upkeep: (d.cost * rates[upkeep::SHIPS_IN_SERVICE]).div_int(2),
         });
     }
@@ -502,6 +514,40 @@ pub struct Ship {
     /// own system of the planet it is to settle at the end of the turn
     /// (system `+0x12c`, a map by ship; order `0x41`).
     pub settle: Option<u8>,
+    /// For an orbital, the orbit of the planet it was built at and stays
+    /// at (planet `+0x15c`'s list). `None` for every other hull, and for an
+    /// orbital whose planet is not known, which counts at all of its
+    /// owner's there.
+    pub orbit: Option<u8>,
+    /// The people aboard, when not its owner's own (`+0xa` the race,
+    /// `+0xb` the species): the most numerous of the planet that built it
+    /// (`0x666e50`, `0x4622e0`). They are who a colony or outpost ship
+    /// settles.
+    pub people: Option<crate::system::People>,
+}
+
+impl Ship {
+    /// Whether an orbital is at the planet in `orbit` of `star`.
+    pub fn guards(&self, star: StarId, orbit: u8) -> bool {
+        self.star == star && self.orbit.map_or(true, |o| o == orbit)
+    }
+}
+
+/// A figure added up over the orbitals at each planet.
+#[derive(Debug, Clone, Default)]
+pub struct Stations(std::collections::BTreeMap<(EmpireId, StarId, Option<u8>), i64>);
+
+impl Stations {
+    pub fn add(&mut self, ship: &Ship, n: i64) {
+        let key = (ship.owner, ship.star, ship.orbit);
+        *self.0.entry(key).or_insert(0) += n;
+    }
+
+    /// `owner`'s at the planet in `orbit` of `star`.
+    pub fn at(&self, owner: EmpireId, star: StarId, orbit: u8) -> i64 {
+        let of = |o| self.0.get(&(owner, star, o)).copied().unwrap_or(0);
+        of(Some(orbit)) + of(None)
+    }
 }
 
 /// The turns a ship waits after its task force disbands (`0x462490`):
@@ -549,6 +595,15 @@ impl StableHash for Ship {
         if let Some(orbit) = self.settle {
             h.u8(0x53);
             h.u8(orbit);
+        }
+        if let Some(orbit) = self.orbit {
+            h.u8(0x54);
+            h.u8(orbit);
+        }
+        if let Some(p) = self.people {
+            h.u8(0x55);
+            h.u8(p.species);
+            h.u8(p.race);
         }
     }
 }
@@ -642,6 +697,11 @@ pub struct TaskForce {
     /// The planet a New Orions strike force was sent at, by its orbit
     /// (order 73 `+0x24`); `None` for any other.
     pub strike_orbit: Option<u8>,
+    /// How often it has tried to settle its planet while a ministry sends
+    /// it (`+0x6c`, `0x49aef0`; not in a save): after the first failure it
+    /// tries another planet of the star, after the second it is disbanded
+    /// (`0x65b200`).
+    pub landings: u8,
 }
 
 /// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
@@ -662,6 +722,9 @@ pub mod duty {
     /// Explore a star: the sector admiral's scouts (`0x65a0b0`). The
     /// military leaves these alone.
     pub const EXPLORE: u8 = 0;
+    /// Guard the system it is in: a settling task force left with only
+    /// ships without pods (`0x49aef0`).
+    pub const GUARD: u8 = 2;
     /// The military counts it free, as one with no order (`0x62e3b0`).
     /// What sets it is not traced; no sample holds one.
     pub const FREE: u8 = 4;
@@ -742,6 +805,10 @@ impl StableHash for TaskForce {
         }
         if self.scrapping {
             h.u8(0x58);
+        }
+        if self.landings > 0 {
+            h.u8(0x4e);
+            h.u8(self.landings);
         }
     }
 }
@@ -862,6 +929,27 @@ impl Fleets {
             destroyed += 1;
         }
         destroyed
+    }
+
+    /// Take the dead ships out of every task force's rings (`0x499b10`)
+    /// and give the task forces on the map that have none left (`+0x75`,
+    /// `0x49bb90`).
+    pub(crate) fn drop_dead_ships(&mut self) -> Vec<usize> {
+        let ships = &self.ships;
+        let lives = |s: &ShipId| ships.get(s.0 as usize).is_some_and(|s| !s.gone);
+        let mut empty = Vec::new();
+        for (i, tf) in self.task_forces.iter_mut().enumerate() {
+            if !tf.active() {
+                continue;
+            }
+            tf.rings.core.retain(lives);
+            tf.rings.escorts.retain(lives);
+            tf.rings.pickets.retain(lives);
+            if tf.rings.is_empty() {
+                empty.push(i);
+            }
+        }
+        empty
     }
 
     /// Drop the ground units a task force has no room for (`0x49ba50`),
@@ -1305,20 +1393,24 @@ pub fn give_starting_ships(
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
+                orbit: empire.capital.filter(|_| design.kind == HullKind::Orbital),
             });
         }
     }
 }
 
 /// The ships a finished queue item makes (`0x666e70`): `count` ships of
-/// the design at `star`. System and orbital ships stay where they were
+/// the design at `star`, an orbital at the planet in `orbit`. System and orbital ships stay where they were
 /// built; star ships join the empire's reserve, which is at no star
 /// (`+0x29c`, `0x673140`), and the port's caller gives its home star.
+/// `people` is [`Ship::people`].
 pub fn launch(
     fleets: &mut Fleets,
     owner: EmpireId,
-    star: StarId,
+    (star, orbit): (StarId, Option<u8>),
     item: &crate::shipyard::BuildItem,
+    people: Option<crate::system::People>,
 ) {
     for _ in 0..item.count.max(1) {
         fleets.ships.push(Ship {
@@ -1330,6 +1422,8 @@ pub fn launch(
             gone: false,
             regroup: 0,
             settle: None,
+            orbit,
+            people,
         });
     }
 }
@@ -1385,6 +1479,17 @@ pub fn free_system_settlers(
     designs: &[Design],
     star: StarId,
 ) -> Vec<ShipId> {
+    free_system_ships(fleets, owner, designs, star, List::Colony)
+}
+
+/// The same for the pods `list` wants.
+pub(crate) fn free_system_ships(
+    fleets: &Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+    list: List,
+) -> Vec<ShipId> {
     fleets
         .ships
         .iter()
@@ -1392,14 +1497,14 @@ pub fn free_system_settlers(
         .filter(|s| {
             designs
                 .get(usize::from(s.design))
-                .is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
+                .is_some_and(|d| d.kind == HullKind::System && list.pods(d) > 0)
         })
         .map(|s| s.id)
         .collect()
 }
 
 /// Form a transport task force (mission 5) of `owner` at `star` that can
-/// carry `troops` units ([`build_transport`]), named after its number.
+/// carry `troops` units ([`build_transport`]), with a made name.
 /// `None` if the free ships cannot form it.
 pub fn form_transport(
     rules: &TaskForceRules,
@@ -1418,8 +1523,8 @@ pub fn form_transport(
 
 /// Form a task force of `mission` and `size` at `star` from `owner`'s free
 /// starships, in ship order ([`build`]). A task force without a name
-/// is called "Task Force" and its number. `None` when the free ships
-/// cannot make it.
+/// gets a made one ([`made_name`]). `None` when the free ships cannot
+/// make it.
 #[allow(clippy::too_many_arguments)]
 pub fn form_task_force(
     rules: &TaskForceRules,
@@ -1576,8 +1681,9 @@ pub fn form_chosen(
 
 /// Make a colony task force (mission 6, the smallest size) of `owner`
 /// from one free colony ship at `star` (the military AI's `0x6274c0`:
-/// `0x5a2100(0, 6, 0)` with the ship it took). `None` if the ship is not
-/// a free colony starship of `owner` or cannot form one alone.
+/// `0x5a2100(0, 6, 0)` with the ship it took), or an outpost task force
+/// (mission 7, `0x627e30`) from an outpost ship. `None` if the ship is not
+/// a free starship of `owner` with either pods or cannot form one alone.
 pub fn form_colony_task_force(
     rules: &TaskForceRules,
     fleets: &mut Fleets,
@@ -1587,10 +1693,14 @@ pub fn form_colony_task_force(
     star: StarId,
 ) -> Option<TaskForceId> {
     let s = fleets.ships.get(ship.0 as usize)?;
-    let colony = designs
-        .get(usize::from(s.design))
-        .is_some_and(|d| d.kind == HullKind::Star && d.colony_pods > 0);
-    if s.owner != owner || s.gone || s.task_force.is_some() || !colony {
+    let design = designs.get(usize::from(s.design));
+    let design = design.filter(|d| d.kind == HullKind::Star)?;
+    let mission = match (design.colony_pods > 0, design.outpost_pods > 0) {
+        (true, _) => COLONY_TASK_FORCE,
+        (_, true) => OUTPOST_TASK_FORCE,
+        _ => return None,
+    };
+    if s.owner != owner || s.gone || s.task_force.is_some() {
         return None;
     }
     let mut pool = vec![ship];
@@ -1599,19 +1709,12 @@ pub fn form_colony_task_force(
         designs,
         &fleets.ships,
         &mut pool,
-        COLONY_TASK_FORCE,
+        mission,
         0,
         SIZE_SETTINGS,
     )?;
     Some(push_task_force(
-        fleets,
-        owner,
-        star,
-        COLONY_TASK_FORCE,
-        0,
-        0,
-        None,
-        rings,
+        fleets, owner, star, mission, 0, 0, None, rings,
     ))
 }
 
@@ -1620,6 +1723,31 @@ pub const TRANSPORT_TASK_FORCE: u8 = 5;
 
 /// The `TaskForceRules.txt` mission of colony task forces.
 pub const COLONY_TASK_FORCE: u8 = 6;
+
+/// The `TaskForceRules.txt` mission of outpost task forces.
+pub const OUTPOST_TASK_FORCE: u8 = 7;
+
+/// The short words of the missions in a task force's name, by mission.
+const MISSION_WORDS: [&str; 8] = [
+    "Long", "Short", "I.F.", "Carr", "Recon", "Trans", "Col", "Out",
+];
+
+/// The short words of the sizes, by size.
+const SIZE_WORDS: [&str; 6] = ["Det", "Squad", "Flot", "Wave", "Pack", "Armad"];
+
+/// The name a task force gets when nobody types one (`0x5a37b0`): how many
+/// places its empire's list has before it joins ([`Fleets::places_of`]),
+/// `*` if it is a stealth one, its mission and its size: "15  Col Det". The
+/// list's empty places are taken first, so several can share a number. The
+/// words are always the English ones: names are part of the game's state,
+/// which has to be the same on every machine.
+fn made_name(places: u32, mission: u8, size: u8, stealth: u8) -> String {
+    let star = if stealth != 0 { "*" } else { "" };
+    let word = |words: &[&'static str], i: u8| words.get(usize::from(i)).copied().unwrap_or("");
+    let mission = word(&MISSION_WORDS, mission);
+    let size = word(&SIZE_WORDS, size);
+    format!("{places} {star} {mission} {size}")
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn push_task_force(
@@ -1633,6 +1761,7 @@ pub(crate) fn push_task_force(
     rings: Rings,
 ) -> TaskForceId {
     let id = TaskForceId(fleets.task_forces.len() as u32);
+    let places = fleets.places_of(owner);
     for s in rings
         .core
         .iter()
@@ -1646,7 +1775,7 @@ pub(crate) fn push_task_force(
     fleets.task_forces.push(TaskForce {
         id,
         owner,
-        name: name.unwrap_or_else(|| format!("Task Force {}", id.0 + 1)),
+        name: name.unwrap_or_else(|| made_name(places, mission, size, stealth)),
         mission,
         size,
         stealth,
@@ -1664,6 +1793,7 @@ pub(crate) fn push_task_force(
         blocked: false,
         fresh: true,
         strike_orbit: None,
+        landings: 0,
         troops: Vec::new(),
     });
     fleets.make_places(owner);
@@ -1696,6 +1826,39 @@ mod tests {
         assert_eq!(fleets.places_of(EmpireId(2)), 0);
     }
 
+    /// The number in a made name is the list's length before the task force
+    /// joins it, so those that fill empty places share it.
+    #[test]
+    fn a_made_name_is_the_lists_length_the_mission_and_the_size() {
+        let mut fleets = Fleets::default();
+        let me = EmpireId(1);
+        // As the turn-200 save has it: 15 places. Here 13 are taken.
+        for _ in 0..13 {
+            let named = Some(String::from("Old"));
+            push_task_force(&mut fleets, me, StarId(0), 0, 0, 0, named, Rings::default());
+        }
+        fleets.places.insert(me, 15);
+        let mut make = |mission, size, stealth| {
+            let rings = Rings::default();
+            let id = push_task_force(
+                &mut fleets,
+                me,
+                StarId(0),
+                mission,
+                size,
+                stealth,
+                None,
+                rings,
+            );
+            fleets.task_forces[id.0 as usize].name.clone()
+        };
+        assert_eq!(make(COLONY_TASK_FORCE, 0, 0), "15  Col Det");
+        assert_eq!(make(TRANSPORT_TASK_FORCE, 5, 0), "15  Trans Armad");
+        // Both places are taken now, so this one lengthens the list.
+        assert_eq!(make(OUTPOST_TASK_FORCE, 0, 0), "15  Out Det");
+        assert_eq!(make(2, 2, 1), "16 * I.F. Flot");
+    }
+
     /// Opening an original save lists every task force, those made since
     /// their military's last orders twice.
     #[test]
@@ -1721,6 +1884,7 @@ mod tests {
             blocked: false,
             fresh,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         };
         let mut fleets = Fleets {
@@ -1845,6 +2009,8 @@ mod tests {
                 gone: false,
                 regroup: 0,
                 settle: None,
+                people: None,
+                orbit: None,
             })
             .collect()
     }
@@ -2087,6 +2253,7 @@ mod tests {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         }
     }
@@ -2186,12 +2353,14 @@ mod tests {
                 blocked: false,
                 fresh: true,
                 strike_orbit: None,
+                landings: 0,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),
                         units: vec![Trooper::default(); 3],
                         breaking: false,
                         kind: 0,
+                        formed: None,
                         fought: false,
                         name: String::new(),
                     },
@@ -2200,6 +2369,7 @@ mod tests {
                         units: vec![Trooper::default(); 4],
                         breaking: false,
                         kind: 0,
+                        formed: None,
                         fought: false,
                         name: String::new(),
                     },

@@ -35,7 +35,8 @@ Mine 0, Bio 1, Com 2, Manu 3, Mick 4, Econ 5, Gov 6, Hapy 7, Sci 8.
 
 `tRoboticFLU` (`0x928180`, constructor `0x682c90`) comes only from
 `FLUBot` items, through AI planet slot `0x54` (`0x651c10`). The one
-shipped `FLUBot` item, ComBots, becomes a ground unit instead, and the
+shipped `FLUBot` item, ComBots, would become a ground unit instead, but no
+queue ever offers it (economy-turn.md, "Ordering a building"), and the
 other "Bots" items are area buildings. So robots never exist in a shipped
 game and are not ported (their survival `0x682d90`, upkeep and lottery
 are noted above only).
@@ -52,8 +53,14 @@ Labourers live in three places:
 It runs only when empire setting 3 (`+0x1fc`, "no slaves") is 0. The
 setting is 1 when the empire's `SlaveOppress` value for its species and
 government is -1; the shipped table has none, so every empire may hold
-labourers. When it changes to 1, `0x67d320` frees them all, which adds
-`PopulationPerEmancipatedFLU` people each: none.
+labourers. After the start only the player changes it, with the Empire
+screen's Allowed and Disallowed (order 22 with setting 3, `0x678d80`); a new
+government leaves it, and no computer empire sends it. When it changes to 1,
+`0x67d320` frees them all, which adds `PopulationPerEmancipatedFLU` people
+each: none. A region taken by an empire that forbids it is freed as well
+(`0x6bcb28`). The setting also counts, as 1 point at most, in how the two
+empires' governments take to each other (`0x5b1da0`). In the port:
+`Empire::no_labourers`, `labour::free`.
 
 Just before, `0x673550` runs each of the empire's own labourers' survival
 check (slot 5) and deletes those that fail (counted at `+0x624`).
@@ -67,13 +74,19 @@ check (slot 5) and deletes those that fail (counted at `+0x624`).
    class is `SpFLUGen` (special slot `0x30`), found or not: a roll in
    `[0, trunc(Domestic Special))` whose answer is dropped, then that many
    labourers (9) of the special's kind (`+0x48`, slot `0x6c`), species
-   (`+0x40`) and race (`+0x44`), unless the special's race number is the
-   empire's (empire `+0x81`). Only the number within the species is
-   compared, so a Human empire (race 0) gets none from any race-0
-   generator, Bulrathi or Klackon alike (bug 19 in
-   [original-bugs.md](../original-bugs.md)). The port's
-   `labour::recruit` does both; the port's labourers take the owner's
-   race and species, as its planets hold one race.
+   (`+0x40`) and race (`+0x44`). The step leaves out a generator
+   whose race number is the empire's (empire `+0x81`), but the two are never
+   the same: `0x6cb3a0` gives each empire's own race record the empire's
+   slot plus 4 (the autosaves hold 4 for the New Orions, 5 for the person,
+   28 and up for computers), and a generator's race is a row of the race
+   table, 0 to 3. So every generator gives its labourers. Until 2026-12-24
+   the port compared the race table's number instead, and an empire of race
+   0 got nothing from most generators: on turns 196 to 200 of the KLACKON
+   game the computers' areas took on 252 labourers where the original's took
+   on 506 (counted by area). Now their
+   labourers are within about 1% of the saves (4 to 7% short before; plan
+   9.65). The first kind of labourer is of the planet's first people
+   (planet slot `0x2a8`). The port's `labour::recruit` does both.
 2. **Wants** (planet slot `0x4c8`, `0x6a3ab0`). Each planet fills a want
    per kind, organic and robotic:
    * kind 7: half its regions, rounded, less the labourers it has, when
@@ -123,9 +136,20 @@ Organic survival (`0x682c10`): the labourer stays when `ExpireChance +
 OppressFactor × slave oppression` (empire slot `0x198`, `+0x204`) is
 below a roll in `[0, 100)`.
 
-The caller of area slot 1 was not found. The port runs it for the
-empire's areas at the start of the step, after the empire's own list.
+**When (plan 9.45).** Region slot 80 (`0x6bd4c0`) runs area slot 1 on the
+region's three areas (slot 10 first when nobody holds the region). Region
+slot 78 (`0x6bcc40`) calls it, in each star's turn at the end of the turn:
+after the specials' countdown, before the region's people grow. So a
+labourer works at least the turn it comes in. The port ran the check at the
+start of the next turn's step until then; now `GameState::lose_labourers`
+does it here. The empire's own list is still checked at the step's start.
 Kind 7 labourers on the planet's list are never checked.
+
+**Comparing losses between games.** Games played on from one save share one
+stream of dice, shifted by the orders, so the same low roll can take the same
+labourer in several of them. Achird I's government area lost one of two in 5
+of 6 games on turn 201 for that reason and by luck; its room is 2.0, not near
+1.5 ([plan](../plans/9.8-forced-labourer-loss.md)).
 
 ## What they do
 

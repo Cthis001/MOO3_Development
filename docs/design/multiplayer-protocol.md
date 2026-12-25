@@ -60,12 +60,14 @@ part of 3.1 and 3.2.
 
 ### Random number streams
 
-The game state holds one master seed. Each subsystem draws from its own
-stream derived from `(master seed, turn, subsystem id, object id)`, for
-example combat in system 17 on turn 40 gets its own generator. Adding a
-draw in one place then cannot shift the numbers used anywhere else. The
-original approached the same goal with its 3,072-byte per-turn random table
-indexed by combat id.
+The game state holds one master seed. As in the original, most steps of a
+turn draw one after another on one stream derived from `(master seed,
+turn)`, so an order that adds a roll shifts the later ones (plan 9.91);
+every machine has the same orders and so the same rolls. Computer players,
+battles, growth and migration draw from streams of their own derived from
+`(master seed, turn, subsystem id, object id)`, for example combat in system
+17 on turn 40. The original starts those from its 3,072-byte per-turn random
+table.
 
 The state hash (below) includes the master seed and the turn, so a stream
 mismatch shows up as a desync, not as silent drift.
@@ -272,10 +274,8 @@ every battle (each runs the whole turn), as in any lockstep game.
     between turns (while its player thinks). The host reads each player
     with a 15 s limit (`Seat::silence`), during a turn and between turns,
     and drops one it hears nothing from for that long, as if the
-    connection had closed. A player who has already committed and waits
-    for the others is not counted as silent: their commit is in hand.
-    Guests do not time the host out, since a host waiting on another
-    player sends nothing.
+    connection had closed. A player who has committed goes on sending
+    heartbeats while they wait.
   * Host migration (client `net::Successor`, 6.6). The start message's
     people carry the address the host saw each player at (the IP alone;
     the host's own is empty). When a guest's connection to the host
@@ -294,14 +294,25 @@ every battle (each runs the whole turn), as in any lockstep game.
     host goes before the hash check (`client_turn_heard`), so a turn is
     never played twice. A player left alone hosts with no seats and
     plays on.
-  * Limits: a host lost while sending one turn's orders, after some
-    players had them and before others did, leaves them a turn apart,
-    and their next turn fails; players behind NAT cannot host one
-    another; a new host does not keep a door for players who drop to
-    rejoin; and guests do not time out a host that goes quiet without
-    closing its connection.
-  * Not yet: the AI writing a dropped empire's orders for the turn it
-    dropped in (needs the AI, 5.x).
+  * Catching up (9.33): with `PlayerJoined` each player sends the new
+    host the last turn it played (`TurnOrders`, with the turn its game is
+    at), and the new host answers with the latest anyone has. A player
+    whom the old host left without the last orders plays those.
+  * A new host opens a door as the first one had, with the game so far,
+    so players who drop can still come back. One left alone tries for 3 s
+    to open it and plays on either way.
+  * A guest gives up a host that has said nothing for 60 s
+    (`turn::HOST_SILENCE`). The host sends heartbeats while it waits for
+    commits and while battles are fought.
+  * The host passes each `Commit` on as it comes, and `PlayerLeft` and
+    `PlayerJoined` when someone leaves or returns (`turn::News`), so every
+    window can show who has ended the turn and who is gone.
+  * The system's `SetController` orders are carried out before anything
+    else in a turn (`GameState::apply_orders`): the computer orders for a
+    dropped empire in that same turn, and a returning player's first
+    orders are taken.
+  * Limit: players behind two home routers cannot host one another
+    directly; in a relay room (9.66) they can.
 
 ## Running a turn and the soak (4.10)
 
@@ -486,8 +497,9 @@ commit hashes and TCP connections:
 
 ## Later
 
-* ~~Internet relay and NAT traversal to replace GameSpy (4.9).~~ Built:
-  see "Internet play (4.9)" above. UDP hole punching, so players behind
+* ~~Internet relay and NAT traversal (4.9).~~ Built: see "Internet play
+  (4.9)" above. Room codes in the game, and invites through Discord or
+  Steam: [internet-play.md](internet-play.md). UDP hole punching, so players behind
   NAT can connect directly without the relay copying their bytes, is
   left for later.
 * Host-authoritative mode for anti-cheat (send each player only what they

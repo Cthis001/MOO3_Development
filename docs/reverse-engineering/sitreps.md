@@ -32,7 +32,13 @@ filters use.
 1, event 2, red 3, else 4), with the type, the class and its category.
 The report is filed (`0x5879a0`) as a `0x80`-byte entry on the list at
 `+0x44`/`+0x48`: the name, two numbers, four strings and a flag (`+0x78`).
-The report is also kept on a second list whether or not it has a row.
+A report is not filed when that priority's list already holds one of the same
+name with the same finished text: three colony ships that land on one planet
+make one line, as `ColonyShipLanded` has one wording (QA 134). A row with
+several wordings can still repeat when the picks differ. The port does this as
+it writes the list out (`sitrep::file`).
+The report is also kept on a second list whether or not it has a row (who reads
+that one is not traced).
 The text is one of the row's three, picked with C `rand()` (`0x7bc1f0`)
 by the statement generator: `tSitrepReporter` slot 8 (`0x5cc4c0`) picks
 the `%REPORT` column as `rand() % (columns - 4) + 4` (the row's seven
@@ -99,8 +105,10 @@ planet's specials) are dropped. They are not part of the state hash.
   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for both).
   `OutpostShipLanded` and `ColonyFailedGuardianPlanet` have no row
   ([original-bugs.md](../original-bugs.md), 22), so the port raises
-  neither. The port's outposts own their planet, so a colony or outpost
-  sent to one fails without a report.
+  neither. An outpost ship that finds an outpost on the planet
+  (`+0x1a8` set) tells `OwnedOutpostExists` with the planet and the empire
+  that holds the outpost's region, or `UnownedOutpostExists` when nobody
+  does any more; each such ship tells.
 * **Space battles** (`tCombatResultsForPlayer` slot 11, `0x468970`): each
   side is told whether it attacked or defended a planet or fought over
   a system, and whether it won, lost or neither (`SBAttackWon`,
@@ -111,8 +119,10 @@ planet's specials) are dropped. They are not part of the state hash.
   missions called it off). The
   port takes the planet from the turn report's schedule (`Came::Fought` or
   `Came::Won` with a planet, `GameState::assault`); a planet nothing
-  defended gives the two `Defenseless` reports. It counts ships for the
-  casualties (`reports::battle`).
+  defended gives the two `Defenseless` reports, the second to its owner
+  only: the owner's allies hear nothing. The value of a ship is its
+  design's hull points; the casualties are the empire's own
+  (`BattleRecord::casualties`).
 * **Antaran expeditions** (`0x464160`): each turn's outcome but nothing
   (`AntaranExp1` to `AntaranExp9`).
 * **Contact** (`0x5bd720`): a new record gives `FirstContact`, contact
@@ -198,11 +208,14 @@ planet's specials) are dropped. They are not part of the state hash.
   it the victim's artifacts (`0x464fc0`, not the New Orions'). The port
   runs this for ground conquest and for a planet breaking away to an
   heir (`0x6a2c40` with the heir; a planet that founds a new empire, or
-  is lost to no one, goes through it with `0xff` and kills no one). When an empire dies of anything but
-  resigning (`0x4ae1b0`), every empire in contact with it hears
-  `EmpireDied` too, so the conqueror and the others hear it twice, as in
-  the original. The slot also keeps the planet's loss reason at
-  `+0x88`, which is the death reason `0x4ae1b0` gets.
+  is lost to no one, goes through it with `0xff` and kills no one). The
+  slot also keeps the planet's loss reason at `+0x88`, which is the death
+  reason `0x4ae1b0` gets when the last planet is gone. That death tells
+  every empire in contact `EmpireDied` unless its reason is 0, which is
+  both resigning and a conquered capital: a conquest is told once, by
+  slot 86, while an empire whose capital revolted to an heir is told of
+  twice, as in the original. (Until plan 9.20 the port recorded one
+  reason for all of these and told a conquest twice.)
 
 * **Research** (`0x55cf00`): a field that completes a level tells its
   empire `TechTheoreticalComplete`, with the field and the level it
@@ -236,14 +249,58 @@ planet's specials) are dropped. They are not part of the state hash.
   planet in the bombardment phase. With the destroy flag the reports are
   `TheyDestroyed` and `WeDestroyed` (ported in pass 187,
   [ground-combat.md](ground-combat.md)).
-* Not yet: `TaskForceDisband` and `GroundForceDisband` give the turns
-  the units wait in the delay box (`0x49a340`, `0x499b90`; the wait is
-  ported since pass 140, the reports are not). `TaskForceFormed` comes from an AI command
-  (`0x61d170`, type `0x2f`) not matched to the port's orders yet.
+* **Forces** (9.10): a task force disbanded into the reserve tells
+  `TaskForceDisband` (`0x49c460`) with the longest wait of its ships, its
+  name and its ships; a ground force broken up, on a planet, aboard or
+  after a lost battle, `GroundForceDisband` (`0x59d920`) with the same for
+  its units. So does every force on a planet that leaves its owner, by gift,
+  revolt, bankruptcy, conquest or for want of people, but the heir's or
+  conqueror's own ([breakaway.md](breakaway.md), "The forces there"). That
+  is all a giver hears of a planet given away. One formed on a planet tells `GroundForceFormed` (`0x591970`),
+  and a colony or outpost ship sent by a person's own ministry
+  `ColonyTFChristened` or `OutpostTFChristened` (`0x6274c0`, `0x627e30`).
+* **Leaders** (9.10): `EntourageLeader` (`0x673340`) and `LeaderDied`
+  (`0x68e800`) with the name, made up from the row's species and race when
+  the leader is hired (`0x640030`).
+* **Scandals** (9.10): one of the three worst levels tells its target
+  `CitizenFearT` (`0x689ed0`) with its capital.
+* **Sabotage** (9.10): `0x55fd80` posts `TechOverrunRaceUnknown`, which has
+  no `ReportType` row, so nothing shows.
+  A task force formed by hand tells `TaskForceFormed` with its star: order
+  47 carries a flag (`+0x30`) that every ministry sets and only CREATE TASK
+  FORCE leaves 0 (`0x5a27d0`, its callers; `0x61d170`), so saves of
+  auto-played games have none. A colony task force the person's own
+  ministry gives up on tells `ColonyTFDisbanded` with the star (`0x65b200`;
+  see [ai.md](ai.md), "Scouting").
 
-Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
-it set; it may be off while the galaxy is made, in which case the
-home systems' finds are not reported.
+The home systems' finds are not reported (2026-12-24). The report list
+is shut as a game is made (`0x587990` at the start of `0x4c62d0`, open again
+by `0x587980` at its end), and while it is shut `0x587b30` adds nothing.
+Not known: what `[0x9d8d94] +0x8c`, which the specials' reports also need, is.
+
+## When it opens by itself
+
+As the galaxy map comes up, `0x450220` counts the reports that the list would
+show (`0x5880b0`: red, events, yellow and green, each through the filters of
+`0x5881b0`; events pass always). Only when there is one, and the option
+`checkSitrepEveryTurn` (`0x97a060`) is on, does it set the flag `0x958450`.
+`0x4516b0` then acts on it once:
+
+* an election that waits for the player's vote opens the foreign office at
+  the senate instead ([ui-layouts.md](ui-layouts.md));
+* else it presses the SitRep button, except on turn 1 with the Master's
+  notes on;
+* the button (`0x44dd80`) opens the screen, or, while a Master's note is up,
+  marks the report as waiting (`0x4ee2a0(1)`): the note's CLOSE opens it
+  ([masters-notes.md](masters-notes.md)).
+
+So a turn with nothing to show stays on the map, and no report waits behind
+its note. The port does the same (`sitrep::opens`, `Hud::turn_done`). The
+lines it adds of its own (`Item::own`: a refused order, a debt) are listed but do not open the screen, since the original
+tells none of them. When a turn is played again with orders in its battle
+and the news comes or goes with it, the screen follows. Left: after a load
+the original opens a saved SitRep too; the port shows it only when its button
+is pressed.
 
 ## In the client
 
@@ -254,9 +311,8 @@ its string, a technology by its name, a species by its race name and an
 empire by its name. The client picks the text by the turn and the
 report's place instead of `rand()`, so a report reads the same each time
 the screen is drawn. Green, yellow and red show as such; events show
-yellow. What the sim does not report yet is still found by comparing
-the state before and after the turn (refused orders, planets won and
-lost some other way, task forces arrived, research levels, debt).
+yellow. Refused orders and a treasury in debt are added by the client
+itself.
 
 ### "You have pending Diplomacy messages." (8.4)
 
@@ -297,15 +353,14 @@ built. The port does the same (from the captures; not traced in the exe).
 Every report the sim raises is written from its `ReportType` row's own
 `wStrings` texts (`crates/moo3-data/examples/sitrep_ls.rs` prints all 291
 rows with their three texts). The client picks one of the three by the
-turn and the report's place, not by `rand()`. The client's own lines,
-from comparing the state before and after a turn, have no row in the
-original, which tells none of them:
+turn and the report's place, not by `rand()`. The client's own lines have
+no row in the original, which tells none of them:
 
 | Port line | Original |
 |---|---|
 | "An order was refused: ..." | none (the original refuses orders as they are given) |
-| "X is now ours", "X has been lost" | none; a colony landing is `NewColony`, a planet lost for want of people `LostPlanetPopDown`, a revolt `RevoltPlanetLeft` (all raised by the sim already) |
-| "<task force> arrived at X" | none |
+| "X is now ours", "X has been lost" (gone since the KLACKON gift of Voross IV) | none; a colony landing is `NewColony`, a planet lost for want of people `LostPlanetPopDown`, a revolt `RevoltPlanetLeft` (all raised by the sim already) |
+| "<task force> arrived at X" (gone with them) | none |
 | "The treasury is in debt: N AU" | none; `EmpireBankrupt` warns with fewer than 11 turns of money left |
 | "Field reached level N" | `TechTheoreticalComplete` (SITRF008); the line is dropped as it told the same thing twice |
 
@@ -316,7 +371,7 @@ Lines seen in the original, with their rows, all raised by the port:
 population falling `LostPlanetPopDown` (LOSTPL01 to 03), a planet's
 defence lost `SBDefendLost` (SBATTL01 to 03), a planet bombarded
 `TheyBombarded` (SCTHBMB1), technologies stolen `StealTechT` (StlTch01 to
-03).
+03) and, for the thief, `StealTechS` (STEAL01 to 03).
 
 Four shipped lines hold a second `\*KEY` (`SPY66`, `SPY70`, `SCIBDRC2`,
 `Event069`). The original shows `SPY71`'s text alone, so the string reader
@@ -343,5 +398,5 @@ times, so they always read the same.
 ## Still to report
 
 The senate's members, leaders, the delay box's disbands, and the rest of
-the 291. A battle where no ship has a weapon still tells nothing in the
-port; the original lets its time run out and says `SBDraw`.
+the 291. (A battle where no ship has a weapon lasts until its time runs out
+and says `SBDraw`, as in the original, since 2026-12-24.)

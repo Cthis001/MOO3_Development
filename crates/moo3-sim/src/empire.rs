@@ -4,6 +4,7 @@ use moo3_core::{EmpireId, Fixed, StableHash, StarId, StateHasher};
 
 use crate::government::TaxRates;
 use crate::start::StartPreference;
+use crate::targets::{List, Target};
 
 /// Most empires a game can hold, as in the original (32 slots).
 pub const MAX_EMPIRES: usize = 32;
@@ -125,6 +126,8 @@ impl Controller {
 /// How an empire is set up at the start of a game.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmpireSetup {
+    /// Empty for a computer empire the game names after its race's people
+    /// ([`crate::names::NameRules::empire`]).
     pub name: String,
     pub controller: Controller,
     pub start: StartPreference,
@@ -152,6 +155,10 @@ pub struct Empire {
     /// The capital's orbit at `home` (empire `+0x84`): the homeworld, until
     /// the capital check moves it (see [`crate::capital`]).
     pub capital: Option<u8>,
+    /// Why its last capital left it (`+0x88`, [`crate::breakaway::reason`]):
+    /// what it dies of when its last planet goes. Not hashed: it only
+    /// tells a death's reason, which is.
+    pub capital_lost: u8,
     /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
     /// Its flag (player `+0x1c`, 1 to [`FLAGS`]) and colour (player
@@ -167,6 +174,11 @@ pub struct Empire {
     pub oppression: i64,
     /// Slave oppression (empire `+0x204`), which feeds research overruns.
     pub slave_oppression: i64,
+    /// Forced labour is forbidden (empire `+0x1fc`, order 22 with setting
+    /// 3): the empire takes no labourers and holds none. Every empire
+    /// starts with it allowed, for no species or government of the shipped
+    /// table forbids it.
+    pub no_labourers: bool,
     /// The war footing (empire `+0x14c`, set by order 22 with setting 0):
     /// 0 peace and prosperity, 1 peace through strength, 2 limited war,
     /// 3 total war, 4 holy war. It starts at 0.
@@ -175,6 +187,10 @@ pub struct Empire {
     /// [`SPENDING`], [`BALANCED`] (every empire starts here, `0x671c10`)
     /// or [`SAVINGS`].
     pub spending_policy: u8,
+    /// The regional zoning policy (empire `+0x208`): [`ZONING_SPECIALIZED`],
+    /// [`ZONING_NATURAL`] (every empire starts here) or [`ZONING_BALANCED`].
+    /// The planets' governors read it ([`crate::governor`]).
+    pub zoning: u8,
     /// Press freedom (empire `+0x20c`, order 22 with setting 2): Free (0)
     /// to Banned (5), which scandals read. The constructor leaves it at 0;
     /// the starting government sets [`START_PRESS`].
@@ -189,6 +205,22 @@ pub struct Empire {
     /// each empire has its own. Off at the start. Computer empires do
     /// not read it.
     pub auto_colonize: bool,
+    /// The military AI's garrison lists (`+0x2b0`, `+0x2bc`, `+0x2c8`):
+    /// the unrest list with the margin, the unrest list, the threats. They
+    /// only ever grow ([`crate::military_ai::garrison`]). Not in saved
+    /// games of the original, which starts them afresh on loading.
+    pub posts: [Vec<crate::military_ai::Post>; 3],
+    /// Planets its AI has sent a system colony ship to (its
+    /// `tColonyRequest`s with state 2, set by order 34). It sends no other
+    /// ship there until the planet has had an owner, even when the ship
+    /// was lost or the colony died out (plan 9.72). A task force's own
+    /// planet is not kept here: its request is taken only while it goes.
+    pub settling: Vec<(StarId, u8)>,
+    /// The planets the empire wants a colony on, and those it wants an
+    /// outpost on, in the order they were put there (the military's
+    /// `+0x1dc` and `+0x1e8`; see [`crate::targets`]).
+    pub colony_targets: Vec<Target>,
+    pub outpost_targets: Vec<Target>,
     /// The New Orions' military only: the empire they mean to punish (the
     /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
     pub smackdown: Option<EmpireId>,
@@ -247,6 +279,12 @@ pub struct Empire {
     /// its last turn (`+0x39c`, see [`crate::trade_stars::note_near`]), in
     /// star order.
     pub near_stars: Vec<moo3_core::StarId>,
+    /// Its border and threatened stars, and the other empires' systems met
+    /// inside its border (`+0x37c`, `+0x36c`, `+0x38c`; see
+    /// [`crate::frontier`]), in star order.
+    pub border_stars: Vec<moo3_core::StarId>,
+    pub threatened_stars: Vec<moo3_core::StarId>,
+    pub met_stars: Vec<moo3_core::StarId>,
     /// The Heavy Foot of Government (`+0x28`): what the empire's size
     /// multiplies its building prices, upkeep and spies' pay by
     /// ([`crate::upkeep::heavy_foot`]), 1 for a small one. Worked out at
@@ -294,14 +332,13 @@ pub struct Empire {
     pub ledger: Ledger,
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought, and after the diplomacy step what the senate's trade and
-    /// research agreements added.
+    /// research agreements added. The next turn's step after the orders
+    /// (`0x55cf00`) spends them.
     pub research: i64,
-    /// What the diplomacy step added to [`Empire::research`] (slot 307):
-    /// the original spends `+0x110` in the next turn's step after the
-    /// orders (`0x55cf00`), so these points reach the fields; the port
-    /// spends a turn's points in its own turn, so it adds them to the
-    /// next turn's.
-    pub research_carry: i64,
+    /// What the diplomacy step added to [`Empire::research`] this turn
+    /// (`+0x13c`, slot 307), which the estimate of the next turn's points
+    /// counts again.
+    pub research_brought: i64,
     /// Progress in the fields of study.
     pub tech: crate::research::Research,
     /// Ship designs, by the index ships use.
@@ -327,9 +364,9 @@ pub struct Empire {
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
     pub deputy: Option<crate::leaders::PlainLeader>,
-    /// A person's planet tax orders its AI keeps for a while, which hold
-    /// the viceroy back ([`crate::government::KeptTax`]).
-    pub kept_taxes: Vec<crate::government::KeptTax>,
+    /// A person's orders for planets' taxes and spending shares its AI
+    /// keeps for a while, which hold the viceroy back ([`crate::government::KeptOrder`]).
+    pub kept_orders: Vec<crate::government::KeptOrder>,
     /// The plain leaders in the empire's other jobs: its home
     /// ministries, intelligence office, military and territorial
     /// administration.
@@ -346,6 +383,13 @@ pub struct Empire {
 pub const SPENDING: u8 = 0;
 pub const BALANCED: u8 = 1;
 pub const SAVINGS: u8 = 2;
+
+/// The regional zoning policies (the empire screen's Regional Zoning):
+/// planets do more of what they do most, what they need, or a little of
+/// everything.
+pub const ZONING_SPECIALIZED: u8 = 0;
+pub const ZONING_NATURAL: u8 = 1;
+pub const ZONING_BALANCED: u8 = 2;
 
 /// The budget's big items that have sliders (the original keeps ten:
 /// 4 to 9 are other costs, intelligence is 8).
@@ -441,6 +485,14 @@ pub struct Ledger {
 }
 
 impl Empire {
+    /// Its colony targets or its outpost targets.
+    pub(crate) fn targets_mut(&mut self, list: List) -> &mut Vec<Target> {
+        match list {
+            List::Colony => &mut self.colony_targets,
+            List::Outpost => &mut self.outpost_targets,
+        }
+    }
+
     /// A new empire as the original's constructor leaves it (`0x6714a0`):
     /// a balanced spending policy, the starting budget shares, five turns
     /// since its government changed, and nothing else.
@@ -464,13 +516,19 @@ impl Empire {
             taxes: TaxRates::default(),
             oppression: 0,
             slave_oppression: 0,
+            no_labourers: false,
             war_footing: 0,
             spending_policy: BALANCED,
+            zoning: ZONING_NATURAL,
             press: 0,
             fight: None,
             auto_colonize: false,
             smackdown: None,
             smackdowns: 0,
+            posts: Default::default(),
+            settling: Vec::new(),
+            colony_targets: Vec::new(),
+            outpost_targets: Vec::new(),
             research_requests: Vec::new(),
             research_goal: Default::default(),
             budget_shares: START_SHARES,
@@ -484,10 +542,14 @@ impl Empire {
             systems: Vec::new(),
             shared_stars: Vec::new(),
             near_stars: Vec::new(),
+            border_stars: Vec::new(),
+            threatened_stars: Vec::new(),
+            met_stars: Vec::new(),
             heavy_foot: Fixed::ONE,
             asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
             capital: None,
+            capital_lost: 0,
             other_series: false,
             bankrupt: false,
             rate_adjust: [moo3_core::Fixed::ZERO; 2],
@@ -498,7 +560,7 @@ impl Empire {
             holdings: Vec::new(),
             ledger: Default::default(),
             research: 0,
-            research_carry: 0,
+            research_brought: 0,
             tech: Default::default(),
             designs: Vec::new(),
             entourage: Default::default(),
@@ -509,7 +571,7 @@ impl Empire {
             labourers: Vec::new(),
             ruler: None,
             deputy: None,
-            kept_taxes: Vec::new(),
+            kept_orders: Vec::new(),
             jobs: crate::leaders::Jobs::default(),
             troop_pool: Vec::new(),
         }
@@ -573,7 +635,13 @@ impl StableHash for Empire {
             h.u32(s.0);
         }
         // Only stars noted are hashed, so games without them hash as before.
-        for (code, set) in [(0x4e, &self.shared_stars), (0x6e, &self.near_stars)] {
+        for (code, set) in [
+            (0x4e, &self.shared_stars),
+            (0x6e, &self.near_stars),
+            (0x37, &self.border_stars),
+            (0x36, &self.threatened_stars),
+            (0x38, &self.met_stars),
+        ] {
             if !set.is_empty() {
                 h.u8(code);
                 h.u32(set.len() as u32);
@@ -591,6 +659,15 @@ impl StableHash for Empire {
             h.u8(0x50);
             h.u8(self.press);
         }
+        // Only forbidden labour is hashed, so games hash as before.
+        if self.no_labourers {
+            h.u8(0x4c);
+        }
+        // Only a zoning that is not natural is hashed, so games hash as before.
+        if self.zoning != ZONING_NATURAL {
+            h.u8(0x5a);
+            h.u8(self.zoning);
+        }
         // Only a chosen enemy is hashed, so games hash as before.
         if let Some(f) = self.fight {
             h.u8(0x46);
@@ -603,6 +680,28 @@ impl StableHash for Empire {
         if let Some(t) = self.smackdown {
             h.u8(0x53);
             h.value(&t);
+        }
+        // Only entries are hashed, so games without garrisons hash as before.
+        for (i, list) in self.posts.iter().enumerate() {
+            if !list.is_empty() {
+                h.u8(0x60 + i as u8);
+                h.u32(list.len() as u32);
+                list.iter().for_each(|p| h.value(p));
+            }
+        }
+        if !self.settling.is_empty() {
+            h.u8(0x63);
+            h.u32(self.settling.len() as u32);
+            for (star, orbit) in &self.settling {
+                h.value(star);
+                h.u8(*orbit);
+            }
+        }
+        for (code, list) in [(0x54, &self.colony_targets), (0x55, &self.outpost_targets)] {
+            if !list.is_empty() {
+                h.u8(code);
+                h.value(list);
+            }
         }
         if self.smackdowns != 0 {
             h.u8(0x73);
@@ -657,7 +756,7 @@ impl StableHash for Empire {
             h.bytes(orbits);
         }
         h.i64(self.research);
-        h.i64(self.research_carry);
+        h.i64(self.research_brought);
         h.value(&self.tech);
         h.value(&self.designs);
         for place in &self.entourage {
@@ -688,10 +787,10 @@ impl StableHash for Empire {
         if !self.jobs.is_empty() {
             h.value(&self.jobs);
         }
-        // Likewise only when a person has kept a tax order.
-        if !self.kept_taxes.is_empty() {
-            h.u32(self.kept_taxes.len() as u32);
-            for k in &self.kept_taxes {
+        // Likewise only when a person's orders are kept.
+        if !self.kept_orders.is_empty() {
+            h.u32(self.kept_orders.len() as u32);
+            for k in &self.kept_orders {
                 h.value(k);
             }
         }

@@ -9,6 +9,16 @@
 //! one of the artifacts nobody has yet, which opens its Antaran technology
 //! (`AntarX01` to `AntarX05`) to the empire.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x464970: Who holds which Antaran artifact.
+// - 0x4649b0: Who holds which Antaran artifact.
+// - 0x464a50: Who holds which Antaran artifact.
+// - 0x49b940: The Antarans' and Guardian's forces and travel.
+// - 0x49cbc0: The Antarans' and Guardian's forces and travel.
+// - 0x49e090: The Antarans' and Guardian's forces and travel.
+// - 0x5a6e10: The Antarans' and Guardian's forces and travel.
+
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher, TaskForceId};
 use moo3_data::rules::AntaranRules;
 
@@ -105,6 +115,14 @@ impl Antarans {
         };
         *c = true;
         self.hold(empire, artifact)
+    }
+
+    /// `0x464da0`: an artifact taken but held by nobody is free again, as
+    /// when the Antaran X keeping it goes.
+    pub fn release(&mut self, artifact: usize) {
+        if self.holders.get(artifact).is_some_and(Vec::is_empty) {
+            self.claimed[artifact] = false;
+        }
     }
 
     /// `0x464ac0`: `empire` is added to the artifact's holders, once,

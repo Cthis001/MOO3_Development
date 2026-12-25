@@ -28,6 +28,15 @@
 //! Structural damage (a table that never ends, a table with no headings) is
 //! an error.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6f6180: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f61f0: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f6270: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f62f0: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f6350: Finds a table, row, column or cell of a spreadsheet by name.
+// - 0x6f6430: Finds a table, row, column or cell of a spreadsheet by name.
+
 use std::fmt;
 
 use crate::error::{DataError, Result};
@@ -62,6 +71,11 @@ pub struct Table {
     /// Column headings, not counting the row-heading column.
     pub columns: Vec<String>,
     pub rows: Vec<Row>,
+    /// The `RowHeadingsStart` line has text after that word. The original
+    /// stops reading at the word (`0x6f5670`), so its data reader
+    /// (`0x6f5980`) takes the rest of the line for a first row with empty
+    /// cells; `rows` leaves that one out.
+    pub text_after_row_headings: bool,
     /// 1-based line number of the `TableStart` line.
     pub line: usize,
 }
@@ -298,6 +312,7 @@ impl Parser {
                             name,
                             columns: Vec::new(),
                             rows: Vec::new(),
+                            text_after_row_headings: false,
                             line: line_no,
                         });
                         state = State::WantColumns;
@@ -322,6 +337,9 @@ impl Parser {
                 State::WantRows => {
                     if head != "RowHeadingsStart" {
                         return Err(self.error(line_no, "expected RowHeadingsStart"));
+                    }
+                    if let Some(t) = current.as_mut() {
+                        t.text_after_row_headings = cells[1..].iter().any(|c| !c.is_empty());
                     }
                     state = State::InRows;
                 }

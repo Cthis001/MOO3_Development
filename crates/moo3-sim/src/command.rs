@@ -422,10 +422,30 @@ pub enum Command {
     /// Forget the kinds of ship part learned since the last redesign
     /// (order 33, `0x6383a0`).
     ForgetRefits,
+    /// Take the issuer's outdated ships out of its military queues
+    /// (`0x6a9510`, which sends an order 61 for each): of the first three
+    /// items of each queue, those nothing was put into yet.
+    DropOldBuilds,
+    /// Take the ships of one design out of all the issuer's military
+    /// queues (empire slot 69, `0x6a9430`): of the first three items of
+    /// each queue, those nothing was put into yet go; with `started` the
+    /// others are marked to be scrapped.
+    ClearDesignBuilds { design: u16, started: bool },
+    /// The military AI's garrison lists as its turn leaves them (no order
+    /// in the original, which writes its own lists): the entries it added,
+    /// each with its list, then the troops sent, as the list, the entry and
+    /// what its count rises by. See [`crate::military_ai::garrison`].
+    KeepPosts {
+        new: Vec<(u8, crate::military_ai::Post)>,
+        sent: Vec<(u8, u32, u32)>,
+    },
     /// Mark one of the issuer's forces on the planet at `orbit` of `star`
     /// (by its place in the planet's list of forces) to break up at the
     /// end of the turn, its units going back to the pool (order 78).
     BreakUpForce { star: StarId, orbit: u8, force: u16 },
+    /// Take order 78's mark off such a force (order 78 with 0,
+    /// `0x59d870`: the planet screen's Cancel Disband).
+    KeepForce { star: StarId, orbit: u8, force: u16 },
     /// Mark one of the issuer's task forces to be disbanded at the end of
     /// the turn, its ships going back to the empire (order 79).
     DisbandTaskForce { task_force: TaskForceId },
@@ -450,6 +470,10 @@ pub enum Command {
     /// `+0x2ac`), 75 for a system ship or orbital (`tSystemImp` `+0xa4`),
     /// each setting a byte by the ship's place in its list.
     ScrapShips { ships: Vec<ShipId>, on: bool },
+    /// Dismiss the leader in place `place` (0 to 3) of the issuer's
+    /// entourage: the LEADERS tab's DISMISS SELECTED LEADER (order 14 to
+    /// the leader's job, `0x443cb0` and `0x68f9b0`).
+    DismissLeader { place: u8 },
     /// Make a colony task force of one of the issuer's free colony ships
     /// (the military AI's colony step, `0x6274c0`) at `star`, a system it
     /// gathers its fleets at (`None` for its home), and with a `target`
@@ -540,6 +564,14 @@ pub enum Command {
     /// Set the issuer's press freedom, Free (0) to Banned (5) (order 22
     /// with setting 2, empire `+0x20c`).
     SetPressFreedom { level: u8 },
+    /// Set the issuer's regional zoning policy: 0 specialized, 1 natural,
+    /// 2 balanced (empire `+0x208`), which its planets' governors follow
+    /// when they choose areas ([`crate::governor`]).
+    SetZoning { policy: u8 },
+    /// Allow or forbid forced labour in the issuer's empire (order 22 with
+    /// setting 3, empire `+0x1fc`). Forbidding it lets every labourer go at
+    /// once ([`crate::labour::free`]).
+    SetForcedLabour { allowed: bool },
     /// Form a task force of `mission` and `size` from the issuer's free
     /// starships at `star` and send it on an Antaran expedition at once
     /// (the AI's `0x62d0a0`: the task force builder, then order 86).
@@ -561,6 +593,13 @@ pub enum Command {
     /// player's governors). The original asks nothing about the planet,
     /// so neither does the port. See [`crate::migration`].
     SetMigrationTarget { star: StarId, orbit: u8, on: bool },
+    /// Put a planet on the issuer's list of colony targets, or take it off
+    /// (orders 66 and 68, the Planets tab's Send Colony Ship): the military
+    /// sends colony ships there. See [`crate::targets`].
+    SetColonyTarget { star: StarId, orbit: u8, on: bool },
+    /// The same for the outpost targets (orders 69 and 71, Send Outpost
+    /// Ship).
+    SetOutpostTarget { star: StarId, orbit: u8, on: bool },
     /// Take item `at` (from 0) out of one of a planet's build queues
     /// (order 61 with the place and nothing to add, `0x666c00`): queue 0
     /// is the military one, 1 the planetary one and 2 the improvements.
@@ -570,6 +609,20 @@ pub enum Command {
         orbit: u8,
         queue: u8,
         at: u8,
+    },
+    /// Mark item `at` of one of a planet's build queues to be scrapped, or
+    /// take the mark off: the planet screen's SCRAP ITEM and UNSCRAP ITEM
+    /// for an item points went into (`0x5750e0`), and REMOVE THIS ITEM for
+    /// an improvement (`0x57ffe0`). The original keeps the mark on the
+    /// screen's side and, as the turn is sent, takes out what is marked
+    /// (`0x584a80`, `0x6677b0`: order 61); here the items go once all the
+    /// empire's orders are carried out.
+    ScrapBuild {
+        star: StarId,
+        orbit: u8,
+        queue: u8,
+        at: u8,
+        on: bool,
     },
     /// Move item `from` of one of a planet's build queues to place `to`
     /// (order 61's move, `0x6673a0`). Only the first three places can be
@@ -610,6 +663,18 @@ pub enum Command {
     /// Make the military queue of the issuer's planet repeat what it
     /// finishes, or stop it (order 102, case `0x66`, the queue's `+0x18`).
     SetRepeat { star: StarId, orbit: u8, on: bool },
+    /// Mark a building `id` of the issuer's planet to be pulled down, or
+    /// take the mark off one: in the area in `slot` of `region` (order 25),
+    /// among the region's own (order 26, `slot` 0xff) or the planet's
+    /// (order 27, `region` 0xff too). See [`crate::demolition`].
+    MarkBuilding {
+        star: StarId,
+        orbit: u8,
+        region: u8,
+        slot: u8,
+        id: crate::modifiers::Tag,
+        on: bool,
+    },
     /// Mark the area in `slot` (0 and 1 general, 2 the spaceport) of
     /// region `region` of the issuer's planet to be pulled down, or take
     /// the mark off (order 2, case 2; see [`crate::demolition`]).
@@ -676,6 +741,9 @@ pub enum Command {
         orbit: u8,
         name: String,
     },
+    /// Name a star with a planet of the issuer's (order 98, RENAME on the
+    /// star system screen, `0x490660`).
+    SetStarName { star: StarId, name: String },
     /// Put a development plan (`DevelopmentPlans`' `Type_ID`) in one of
     /// a classification's three slots, or empty the slot with none (order
     /// 45, `0x671130` and `0x671110`).
@@ -741,7 +809,11 @@ impl Command {
             Self::FormTransport { .. } => 38,
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
+            Self::DropOldBuilds => 104,
+            Self::ClearDesignBuilds { .. } => 128,
+            Self::MarkBuilding { .. } => 105,
             Self::BreakUpForce { .. } => 41,
+            Self::KeepForce { .. } => 130,
             Self::DisbandTaskForce { .. } => 42,
             Self::FormColonyTaskForce {
                 star: None,
@@ -768,6 +840,8 @@ impl Command {
             Self::SpyOperations { .. } => 59,
             Self::SpyRisk { .. } => 60,
             Self::SetPressFreedom { .. } => 61,
+            Self::SetZoning { .. } => 125,
+            Self::SetForcedLabour { .. } => 129,
             Self::FormExpedition { .. } => 62,
             Self::AddCasusBelli { .. } => 63,
             Self::SetFightTarget { .. } => 64,
@@ -802,12 +876,18 @@ impl Command {
             Self::ScrapTaskForce { .. } => 93,
             Self::ScrapShips { .. } => 120,
             Self::IgnoreLaw { .. } => 121,
+            Self::DismissLeader { .. } => 123,
+            Self::ScrapBuild { .. } => 124,
+            Self::SetColonyTarget { .. } => 126,
+            Self::SetOutpostTarget { .. } => 127,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
             Self::TributeBudget { .. } => 96,
             Self::TakePart { .. } => 97,
             Self::SetPlanetName { .. } => 98,
+            Self::SetStarName { .. } => 122,
             Self::OrbitalAttack { .. } => 99,
+            Self::KeepPosts { .. } => 106,
         }
     }
 }
@@ -990,6 +1070,8 @@ impl CommandBuffer {
                 }
                 Command::SpyFocus { focus } => w.push(*focus),
                 Command::SetPressFreedom { level } => w.push(*level),
+                Command::SetZoning { policy } => w.push(*policy),
+                Command::SetForcedLabour { allowed } => w.push(u8::from(*allowed)),
                 Command::AddCasusBelli { toward, value } => {
                     w.extend(toward.0.to_le_bytes());
                     w.extend(value.to_le_bytes());
@@ -998,7 +1080,9 @@ impl CommandBuffer {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
                 Command::SetAutoColonize { on } => w.push(u8::from(*on)),
-                Command::SetMigrationTarget { star, orbit, on } => {
+                Command::SetMigrationTarget { star, orbit, on }
+                | Command::SetColonyTarget { star, orbit, on }
+                | Command::SetOutpostTarget { star, orbit, on } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.push(u8::from(*on));
@@ -1054,6 +1138,19 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, *region, *slot, u8::from(*on)]);
                 }
+                Command::MarkBuilding {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    id,
+                    on,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *region, *slot]);
+                    w.extend(id.0);
+                    w.push(u8::from(*on));
+                }
                 Command::ReplaceArea {
                     star,
                     orbit,
@@ -1097,6 +1194,10 @@ impl CommandBuffer {
                 Command::SetPlanetName { star, orbit, name } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
+                    put_string(&mut w, name);
+                }
+                Command::SetStarName { star, name } => {
+                    w.extend(star.0.to_le_bytes());
                     put_string(&mut w, name);
                 }
                 Command::SetDevelopmentPlan { class, slot, plan } => {
@@ -1147,8 +1248,31 @@ impl CommandBuffer {
                     w.push(*category);
                     w.extend(share.to_le_bytes());
                 }
-                Command::ForgetRefits => {}
-                Command::BreakUpForce { star, orbit, force } => {
+                Command::ForgetRefits | Command::DropOldBuilds => {}
+                Command::ClearDesignBuilds { design, started } => {
+                    w.extend(design.to_le_bytes());
+                    w.push(u8::from(*started));
+                }
+                Command::KeepPosts { new, sent } => {
+                    w.extend((new.len() as u32).to_le_bytes());
+                    for (list, p) in new {
+                        w.push(*list);
+                        w.extend(p.star.0.to_le_bytes());
+                        w.push(p.orbit);
+                        w.push(p.level);
+                        w.extend(p.want.raw().to_le_bytes());
+                        w.extend(p.troops.to_le_bytes());
+                        w.extend(p.shield.to_le_bytes());
+                    }
+                    w.extend((sent.len() as u32).to_le_bytes());
+                    for (list, at, more) in sent {
+                        w.push(*list);
+                        w.extend(at.to_le_bytes());
+                        w.extend(more.to_le_bytes());
+                    }
+                }
+                Command::BreakUpForce { star, orbit, force }
+                | Command::KeepForce { star, orbit, force } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.extend(force.to_le_bytes());
@@ -1285,6 +1409,17 @@ impl CommandBuffer {
                     let ships: Vec<u32> = ships.iter().map(|s| s.0).collect();
                     put_units(&mut w, &ships);
                     w.push(u8::from(*on));
+                }
+                Command::DismissLeader { place } => w.push(*place),
+                Command::ScrapBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                    on,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *queue, *at, u8::from(*on)]);
                 }
                 Command::FormColonyTaskForce {
                     ship,
@@ -1593,6 +1728,56 @@ impl CommandBuffer {
                 31 => Command::SplitResearch { points: r.u32()? },
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
+                104 => Command::DropOldBuilds,
+                128 => Command::ClearDesignBuilds {
+                    design: r.u16()?,
+                    started: r.u8()? != 0,
+                },
+                105 => Command::MarkBuilding {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    region: r.u8()?,
+                    slot: r.u8()?,
+                    id: {
+                        let mut t = [0u8; 8];
+                        for b in &mut t {
+                            *b = r.u8()?;
+                        }
+                        crate::modifiers::Tag(t)
+                    },
+                    on: r.u8()? != 0,
+                },
+                106 => {
+                    // Checked first, so a bad count allocates nothing.
+                    let n = r.u32()? as usize;
+                    if n > r.remaining() / 31 {
+                        return Err(r.err(format!("{n} posts do not fit in the buffer")));
+                    }
+                    let mut new = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        let list = r.u8()?;
+                        new.push((
+                            list,
+                            crate::military_ai::Post {
+                                star: StarId(r.u32()?),
+                                orbit: r.u8()?,
+                                level: r.u8()?,
+                                want: moo3_core::Fixed::from_raw(r.i64()?),
+                                troops: r.i64()?,
+                                shield: r.i64()?,
+                            },
+                        ));
+                    }
+                    let n = r.u32()? as usize;
+                    if n > r.remaining() / 9 {
+                        return Err(r.err(format!("{n} posts do not fit in the buffer")));
+                    }
+                    let mut sent = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        sent.push((r.u8()?, r.u32()?, r.u32()?));
+                    }
+                    Command::KeepPosts { new, sent }
+                }
                 44 => Command::SetWarFooting { level: r.u8()? },
                 47 => Command::SetGovernment {
                     government: r.u8()?,
@@ -1616,6 +1801,10 @@ impl CommandBuffer {
                 },
                 57 => Command::SpyFocus { focus: r.u8()? },
                 61 => Command::SetPressFreedom { level: r.u8()? },
+                125 => Command::SetZoning { policy: r.u8()? },
+                129 => Command::SetForcedLabour {
+                    allowed: r.u8()? != 0,
+                },
                 63 => Command::AddCasusBelli {
                     toward: EmpireId(r.u32()?),
                     value: r.u32()? as i32,
@@ -1648,6 +1837,10 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     name: r.string()?,
                 },
+                122 => Command::SetStarName {
+                    star: StarId(r.u32()?),
+                    name: r.string()?,
+                },
                 83 => Command::SetDevelopmentPlan {
                     class: r.u8()?,
                     slot: r.u8()?,
@@ -1659,6 +1852,16 @@ impl CommandBuffer {
                 },
                 69 => Command::SetAutoColonize { on: r.u8()? != 0 },
                 70 => Command::SetMigrationTarget {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                126 => Command::SetColonyTarget {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                127 => Command::SetOutpostTarget {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
@@ -1880,9 +2083,22 @@ impl CommandBuffer {
                     ships: r.units()?.into_iter().map(ShipId).collect(),
                     on: r.u8()? != 0,
                 },
+                123 => Command::DismissLeader { place: r.u8()? },
+                124 => Command::ScrapBuild {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    queue: r.u8()?,
+                    at: r.u8()?,
+                    on: r.u8()? != 0,
+                },
                 93 => Command::ScrapTaskForce {
                     task_force: TaskForceId(r.u32()?),
                     on: r.u8()? != 0,
+                },
+                130 => Command::KeepForce {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    force: r.u16()?,
                 },
                 41 => Command::BreakUpForce {
                     star: StarId(r.u32()?),
@@ -2506,7 +2722,31 @@ mod tests {
         })
         .push(Command::Redesign { mission: 4 })
         .push(Command::ForgetRefits)
+        .push(Command::DropOldBuilds)
+        .push(Command::ClearDesignBuilds {
+            design: 513,
+            started: true,
+        })
+        .push(Command::KeepPosts {
+            new: vec![(
+                2,
+                crate::military_ai::Post {
+                    star: StarId(9),
+                    orbit: 3,
+                    level: 1,
+                    want: moo3_core::Fixed::from_int(40),
+                    troops: 6,
+                    shield: 11,
+                },
+            )],
+            sent: vec![(2, 0, 9)],
+        })
         .push(Command::BreakUpForce {
+            star: StarId(3),
+            orbit: 2,
+            force: 1,
+        })
+        .push(Command::KeepForce {
             star: StarId(3),
             orbit: 2,
             force: 1,
@@ -2526,6 +2766,14 @@ mod tests {
         })
         .push(Command::ScrapShips {
             ships: vec![ShipId(70_000), ShipId(3)],
+            on: true,
+        })
+        .push(Command::DismissLeader { place: 2 })
+        .push(Command::ScrapBuild {
+            star: StarId(78),
+            orbit: 4,
+            queue: 1,
+            at: 2,
             on: true,
         })
         .push(Command::FormColonyTaskForce {
@@ -2618,6 +2866,8 @@ mod tests {
             risk: 2,
         })
         .push(Command::SetPressFreedom { level: 4 })
+        .push(Command::SetZoning { policy: 2 })
+        .push(Command::SetForcedLabour { allowed: false })
         .push(Command::FormExpedition {
             star: StarId(5),
             mission: 1,
@@ -2656,6 +2906,10 @@ mod tests {
             orbit: 2,
             name: "New Terra".into(),
         })
+        .push(Command::SetStarName {
+            star: StarId(79),
+            name: "New Sol".into(),
+        })
         .push(Command::SetDevelopmentPlan {
             class: 5,
             slot: 2,
@@ -2680,6 +2934,16 @@ mod tests {
             star: StarId(77),
             orbit: 3,
             on: true,
+        })
+        .push(Command::SetColonyTarget {
+            star: StarId(300),
+            orbit: 4,
+            on: true,
+        })
+        .push(Command::SetOutpostTarget {
+            star: StarId(301),
+            orbit: 5,
+            on: false,
         })
         .push(Command::RemoveBuild {
             star: StarId(78),
@@ -2712,6 +2976,14 @@ mod tests {
             orbit: 1,
             region: 2,
             slot: 1,
+            on: true,
+        })
+        .push(Command::MarkBuilding {
+            star: StarId(82),
+            orbit: 1,
+            region: 2,
+            slot: 0xff,
+            id: crate::modifiers::Tag::new("SoilEnrc"),
             on: true,
         })
         .push(Command::ReplaceArea {

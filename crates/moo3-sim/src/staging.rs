@@ -135,6 +135,7 @@ pub fn stage_battle(
         return Err(format!("empire {} has no warship task forces", attacker.0));
     }
     for &id in &chosen {
+        state.end_settling(id.0 as usize);
         let tf = &mut state.fleets.task_forces[id.0 as usize];
         if tf.star != star {
             tf.last_star = Some(tf.star);
@@ -182,6 +183,7 @@ pub fn stage_battle(
             units: vec![Trooper::default(); TROOPS],
             breaking: false,
             kind: 0,
+            formed: None,
             fought: false,
             name: String::new(),
         }];
@@ -326,6 +328,8 @@ fn escort(
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
+            orbit: None,
         });
         group.push(id);
         if group.len() == per || added == count {

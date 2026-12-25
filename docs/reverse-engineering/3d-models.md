@@ -126,7 +126,9 @@ turns it 10 degrees a second. Two slips are kept, rows 70 and 71 in
 
 Layouts with the hook: the shipyards (new design and design pictures),
 reserves, the planet's space forces panel and the task force screen. The
-port shows the new design tab's so far (`View::models`).
+port shows the new design tab's, the space forces panel's and the task
+force screen's (`View::models`). That is all of them: the exe never names
+the reserves screen's layout, a screen the original dropped (plan 11.3).
 
 ## In the space battle
 
@@ -134,4 +136,60 @@ port shows the new design tab's so far (`View::models`).
 code, with light and scale by the kind of object. Ported with plan 6.5:
 the battle view draws the ships and fighters as models, at each
 family's scale and four times that (`moo3-client/src/battle_view.rs`).
-The debris (`0x5abac0`) is not drawn yet.
+The debris is drawn since plan 9.15, and the Guardian and New Orions with
+their own files (`combat-and-columns.md`, "How a ship goes").
+
+# Orbital stations (`.QSM`)
+
+Orbital designs are shown with textured triangle models, not voxels: 26
+files in `Graphics.mob`, `Graphics/Space Combat/QSMs/`, their textures in
+`Orbital Textures/` beside them. Read by `0x4f7950`, ported as
+`moo3-data/src/qsm.rs` and `moo3-client/src/station.rs` (plan 9.14).
+
+## The file
+
+Big-endian, no header:
+
+| What | Size |
+|---|---|
+| corners: `u16` count, then place, normal and texture place, 8 `f32` | 32 each |
+| flat faces: `u16` count, then first corner and first triangle with their counts (not used by any screen) | 8 each |
+| triangles: `u16` count, then the way it faces (3 `f32`), 3 corners (`u16`), texture (`u8`) | 19 each |
+| textures: `u8` count, then a name ending in a zero and an `f32` | |
+
+Texture 0 is the built-in `NoTexture`, so the file's first is 1. Most
+files give a count far above the names they have (43 against 8) and go on
+into memory rubbish; no triangle uses those. The human stations hold
+normals that are not numbers. The port reads them as no direction, so such
+a corner gets the least light.
+
+## Which model (`0x523630`)
+
+By the design's race family (`+0x68`) and model number (`+0x6c`, 1 to 7,
+the hull's place in the size box halved, plus one, as the ships'):
+
+| Number | Families 0 to 7 | New Orions (19) |
+|---|---|---|
+| 1, 2 | `Shp<Family>Doom` | `ShpOriSta2` |
+| 3 | `Shp<Family>Sta1` | `ShpOriSta2` |
+| 4, 5 | `Shp<Family>Sta1` | `ShpOriSta1` |
+| 6, 7 | `Shp<Family>Sta2` | `ShpOriSta1` |
+
+So the smallest stations, the starting Defense Base among them, get the
+model called `Doom`.
+
+## The turning station (`tQSMDisplay`, `0x4f6670`)
+
+`0x5118f0` sets the same for every station: tilt 10.8 and turn 0.5 a
+second, both in radians, 0.009 pixels a unit, light from the right
+`(1, 0, 0)`. A corner goes to `Rx(tilt) * Rz(turn)`, flat (no
+perspective), the larger depth the nearer. Its light is 0.99 times how far
+it faces the light, and at least 0.55; 0.7 for the Ichthytosians' family
+(4) and 0.8 for families 1, 5 and 7.
+
+Used by the shipyards (`0x517720`, when the design's style is `Orbital`)
+and the planet's space forces panel (`0x57af0f`, `OrbtQSMR`). There, the
+line of all the stations shows the large icon instead
+(`<Family>OrbitalIcon_LG`, `0x57b2d4`), and the line of system ships
+`<Family>SysShip` (`0x588ed0`). The fish family's station icon is spelt
+`IthOrbitalIcon`.

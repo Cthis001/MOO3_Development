@@ -5,6 +5,43 @@ Saves are `SaveGameFiles\*.gam`; autosaves are
 turn by default). The port reads them in `moo3_data::gam`; the
 `gam_ls` example prints what it reads.
 
+## The autosave (`0x4b1390`)
+
+Traced 2026-12-24.
+
+* **When.** Step 15 of a turn, after the turn number went up
+  ([turn-and-multiplayer.md](turn-and-multiplayer.md)), and once as a new
+  game is made, for turn 1 (`tGameStateMakeGame` slot 4, `0x4c68e0`, after
+  the galaxy's first ageing). Loading writes none.
+* **Who.** It does not ask whether the game is a network one: every machine
+  writes its own.
+* **How often.** `AutoSaveHistory\history.dat` holds three numbers with
+  commas: the last turn saved, how many turns apart, how many to keep.
+  `0x4b0140` makes the folder and the file (`0, 1, 5`) when missing. No
+  screen changes them. `0x4b0410` reads them; with fewer than three
+  numbers, or an interval of 0, there is no autosave. Otherwise a turn is
+  saved when it divides by the interval.
+* **What is cleared.** After writing, the file's first number becomes this
+  turn, and `0x4b1190` deletes each autosave whose number is above it, or at
+  or below it less interval times kept. So five are kept, and the first
+  autosave of a new game (turn 1), or of an older save played on, deletes
+  the later ones of the game before.
+* **In the lists.** SAVE GAME and LOAD GAME both list `SaveGameFiles\*.gam`
+  first, then the autosaves (`0x4b0ba0`). A network game's load takes
+  autosaves too, by the prefix `AutoSaveHistory:` (`0x4a97b0`).
+
+**In the port** (`moo3_client::saves::autosave`): the same, in the port's
+saves folder, as `AutoSaveHistory/AutoSave_00010.moo3save` with a
+`history.dat` of the same form. A save is the game's record with the
+Master's notes seen. It is written after a turn played here, over the
+network or by auto-run; a turn played again from the scheduler or a battle
+overwrites it. Staged battles and games with no record have none. A failure
+is printed and play goes on. Runs with no window (`--screenshot`) write
+none unless `--menu` or `MOO3_SAVE_DIR` is given. LOAD GAME and the
+multi-player RESUME GAME list them as `AutoSaveHistory:AutoSave_00010`,
+after the player's own saves; SAVE GAME leaves them out, unlike the
+original, since a save there goes to the player's own folder.
+
 ## Sections
 
 `0x4b0630` builds the file in memory twice (once to measure it) through
@@ -55,14 +92,45 @@ a section in order needs every class it holds.
 
 ## The header (`0x4b1860`)
 
-After the version byte: two integers (1 and 1), a string (empty), six
+After the version byte: two integers (the turn, then 1), a string (empty), six
 settings copied to globals on load by `0x4b19b0` (`600, -1, 20`, two
-bytes `1, 0`, `-1` in the samples; the second byte is the game's
-difficulty, `0x9c7100`, 0 in every sample; the rest are not traced), the ship style (`Classic_01`) and the
+bytes `1, 0`, `-1` in the samples), the ship style (`Classic_01`) and the
 language (`English`), then a byte count of players and for each
 (`0x602ce0`): a version byte, a byte (1), the race's tag (`RACE0000` for
 Humans, `RACE1001` for the Eoladi), the race's name and the empire's
 name. The New Orions are not listed.
+
+The six settings, all traced now (plan 9.34):
+
+| Header | Global | What it is | In the port |
+|---|---|---|---|
+| `+0x20` | `0x97a030` | seconds for each space combat, -1 no limit | loaded |
+| `+0x24` | `0x97a034` | the combat scheduler's time limit, -1 for none; the Options screen's own setting (`0x455b10`), which the save carries along | the player's own Options setting stays |
+| `+0x28` | `0x9c7124` | minutes for each turn | not used, see below |
+| `+0x2c` | `0x9c7128` | no turn limit | not used, see below |
+| `+0x2d` | `0x9c7100` | difficulty | loaded |
+| `+0x30` | `0x97a038` | combats allowed per turn, -1 no limit | loaded |
+
+The original turns the turn limit off itself after loading a game that is not
+a network game (`0x4bdbd1`), so the two turn settings never count in a
+loaded single-player game, and the port plays an original save only that way.
+
+LOAD GAME lists `SaveGameFiles` and `AutoSaveHistory` (`0x4b0ba0`), not
+`LanGame`: a LAN game's saves can be opened only for another network game. The port
+opens one alone with `--load SAVE --slot N`, `N` being the person's
+empire (1 for the first, which is the default); the other people's empires get
+no orders.
+
+**Left out on purpose** (plan 9.34):
+
+* a relation side's war losses this turn (`+0x74` to `+0x8c`): saves hold them (up
+  to 4 sides in the long game's), but step 4 of the next turn clears them
+  (`0x4ac0a0`, `0x5bebf0`) before anything reads them again;
+* the relations' modifier logs (`+0x68`, `+0x160`): only added to
+  (`0x5b4b50`, `0x5b1fa0`); no reader was found.
+
+The New Orions' punishment mark (their military's `+0x27c`, the last byte
+of `tAIMilitary`) loads into `Empire::smackdown`. It is 0 in all the samples.
 
 ## The game state (`0x602950`)
 
@@ -240,7 +308,9 @@ other races in slots 24 to 31 and a guardian in slot 32. Its parts:
     (`0x614ad0`) and the operations (`0x614f60`);
   * the Antaran expeditions it has out (`0x5cf790`): the task force with
     its ships, phase, finds, whether it has brought an artifact, countdown,
-    the star it left and the empire's slot;
+    the star it left and the empire's slot. They are on no sector's list,
+    so a ground force's reference to the task force it is aboard (an index
+    in the sector's list) never counts them;
   * two population lists;
   * the ground units waiting in its pool (`0x606020`): a name, then
     type, level and experience (`+0x24` to `+0x28`), turns to wait

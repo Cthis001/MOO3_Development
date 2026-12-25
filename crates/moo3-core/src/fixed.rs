@@ -10,6 +10,29 @@
 //! Where the original's helpers turn out to round differently, the method is
 //! changed here, in one place.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6f4110: Fixed-point arithmetic.
+// - 0x6f41e0: Fixed-point arithmetic.
+// - 0x6f4310: Fixed-point arithmetic.
+// - 0x6f4380: Fixed-point arithmetic.
+// - 0x6f43d0: Fixed-point arithmetic.
+// - 0x6f4410: Fixed-point arithmetic.
+// - 0x6f4450: Fixed-point arithmetic.
+// - 0x6f4490: Fixed-point arithmetic.
+// - 0x6f44b0: Fixed-point arithmetic.
+// - 0x6f4560: Fixed-point arithmetic.
+// - 0x6f48c0: Fixed-point arithmetic.
+// - 0x6f48e0: Fixed-point arithmetic.
+// - 0x6f4900: Fixed-point arithmetic.
+// - 0x6f4930: Fixed-point arithmetic.
+// - 0x6f4960: Fixed-point arithmetic.
+// - 0x6f4980: Fixed-point arithmetic.
+// - 0x6f4a70: Fixed-point arithmetic.
+// - 0x6f4ac0: Fixed-point arithmetic.
+// - 0x6f4b10: Fixed-point arithmetic.
+// - 0x6f4c70: Fixed-point arithmetic.
+
 use std::fmt;
 use std::ops::{Add, AddAssign, Mul, Neg, Sub, SubAssign};
 

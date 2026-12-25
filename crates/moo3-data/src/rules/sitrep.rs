@@ -10,6 +10,11 @@
 //! (`SitrepFilters.txt`, `SitrepUrgencyValues`) and its `Class` the filter
 //! group. The text is picked with C `rand()`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5cc360: Picks a report's or a message's row and column: text, priority, class.
+// - 0x5cd470: Picks a report's or a message's row and column: text, priority, class.
+
 use super::{Ctx, RuleSet};
 use crate::error::Result;
 

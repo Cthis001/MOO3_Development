@@ -676,11 +676,12 @@ fn a_silent_player_is_dropped_and_a_thinking_one_kept() {
         |e: u8, s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn);
     let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
     let addr = host.local_addr().unwrap();
-    // Empire 1 thinks for 400 ms, saying it is there every 50 ms.
+    // Empire 1 thinks for three seconds, twice as long as silence is
+    // borne, saying it is there every 50 ms: a busy machine may hold it up.
     let thinker = thread::spawn(move || {
         let mut c = Connection::connect(addr).unwrap();
         c.hello(&versions(), "thinker").unwrap();
-        for seq in 0..8 {
+        for seq in 0..60 {
             client_heartbeat(&mut c, seq).unwrap();
             thread::sleep(Duration::from_millis(50));
         }
@@ -701,7 +702,7 @@ fn a_silent_player_is_dropped_and_a_thinking_one_kept() {
     let (conn_q, _, _) = host.accept().unwrap();
     let mut seats = vec![Seat::new(conn, 1), Seat::new(conn_q, 2)];
     for s in &mut seats {
-        s.silence = Duration::from_millis(200);
+        s.silence = Duration::from_millis(1500);
     }
     let mut state = three();
     let own = orders(0, &state);

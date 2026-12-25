@@ -3,9 +3,13 @@
 //! The sim raises the original's reports as its systems run
 //! ([`moo3_sim::reports`]); each is written out here from its
 //! `ReportType` row's texts (`Sitrep.txt`), the values put in for
-//! `%Value1%`, `%Value2%`, `%subject%`, `%race1%` and `%race2%`. What the
-//! sim does not report yet is found by comparing the state before and
-//! after the turn.
+//! `%Value1%`, `%Value2%`, `%subject%`, `%race1%` and `%race2%`. Refused
+//! orders and a treasury in debt are lines of the port's own.
+
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x587500: Leader names as links, and which of a report's texts is shown.
+// - 0x7bc1f0: Leader names as links, and which of a report's texts is shown.
 
 use moo3_core::EmpireId;
 use moo3_data::rules::sitrep::{Priority, ReportType};
@@ -38,6 +42,9 @@ pub struct Item {
     pub icon: String,
     /// The links in the text.
     pub links: Vec<Span>,
+    /// A line of the port's own, which the original does not tell: it does
+    /// not bring the SitRep up ([`opens`]).
+    pub own: bool,
 }
 
 /// A link of a report: the name in the text that shows it, and where a
@@ -219,8 +226,8 @@ fn leads(state: &GameState, names: &Names, kind: &str, id: &str, name: &str) -> 
         }
         "Leaders" => Some(Link::Leaders),
         "Spies" => {
-            let ids = state.races.as_ref().map_or(0, |r| r.spies.name_ids.len());
-            let shown = |n: &i64| crate::personnel::operative_name(state, Some(&names.strings), *n);
+            let ids = state.races.as_ref().map_or(0, |r| r.spies.name_texts.len());
+            let shown = |n: &i64| crate::personnel::operative_name(state, *n);
             (0..ids as i64)
                 .find(|n| shown(n).trim() == name)
                 .map(Link::Spy)
@@ -294,6 +301,13 @@ pub fn passes(item: &Item, filters: u16) -> bool {
     filters & colour != 0 && (group == 0 || filters & group != 0)
 }
 
+/// Whether the turn's reports bring the SitRep up by themselves
+/// (`0x450220`): it counts those that pass the filters (`0x5880b0`) and
+/// stays on the map when there are none.
+pub fn opens(items: &[Item], filters: u16) -> bool {
+    items.iter().any(|i| !i.own && passes(i, filters))
+}
+
 /// The item template each colour is drawn from (`0x457190`).
 pub fn template(s: Severity) -> &'static str {
     match s {
@@ -306,6 +320,16 @@ pub fn template(s: Severity) -> &'static str {
 
 /// The gap between the listed reports (`ReprtLst`'s `AUTOSTCK`).
 pub const ITEM_GAP: f32 = 5.0;
+
+/// The listed reports' heights with the gap under each but the last
+/// (`0x457190`): the list ends at its last report.
+pub fn stacked(mut heights: Vec<f32>) -> Vec<f32> {
+    let gaps = heights.len().saturating_sub(1);
+    for h in &mut heights[..gaps] {
+        *h += ITEM_GAP;
+    }
+    heights
+}
 
 /// The header texts (`0x457690`): `SITRGCYC` with the galactic cycle to
 /// one place (`%s %.1f`), and `SITRGTRN` with the turn (`%s %d`).
@@ -403,7 +427,7 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
             crate::main_screen::bill_title(state, &names.strings, *id, *target)
         }
         Value::Number(n) => n.to_string(),
-        Value::Spy(n) => crate::personnel::operative_name(state, Some(&names.strings), *n),
+        Value::Spy(n) => crate::personnel::operative_name(state, *n),
         Value::Text(name) | Value::Leader(name) => name.clone(),
         Value::Area(code) => crate::main_screen::area_name(names, u8::try_from(*code).unwrap_or(0)),
         Value::Units { kind, count } => {
@@ -548,6 +572,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
             class,
             icon,
             links: Vec::new(),
+            own: false,
         };
     };
     let value = |v: &Option<Value>| {
@@ -575,6 +600,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
         class,
         icon,
         links: written.links,
+        own: false,
     }
 }
 
@@ -585,6 +611,18 @@ fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
         .get(star.0 as usize)
         .cloned()
         .unwrap_or_else(|| format!("Star {}", star.0))
+}
+
+/// Add `kind`'s line to the list, unless one of the same kind and priority
+/// already reads the same (`0x5879a0`): three colony ships that land on one
+/// planet tell it once. `kinds` holds the kind of each line in `out`.
+fn file<'a>(out: &mut Vec<Item>, kinds: &mut Vec<&'a str>, kind: &'a str, item: Item) {
+    let same =
+        |(k, i): (&&str, &Item)| *k == kind && i.severity == item.severity && i.text == item.text;
+    if !kinds.iter().zip(out.iter()).any(same) {
+        kinds.push(kind);
+        out.push(item);
+    }
 }
 
 /// The reports an original save kept for its player (`SITREPSV`), as the
@@ -604,56 +642,52 @@ pub fn from_save(
         let to = |kind: &str, id: &str, name: &str| leads(state, names, kind, id, name);
         read_links(text, &to).trimmed()
     };
-    let mut out: Vec<Item> = items
-        .iter()
-        .enumerate()
-        .map(|(i, saved)| {
-            let kind = names.reports.get(saved.kind.trim());
-            let severity = severity(kind.and_then(|k| k.priority));
-            let class = kind.map_or(0, |k| k.class);
-            let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
-            let written = match kind.filter(|k| !k.texts.is_empty()) {
-                Some(k) => {
-                    let pick = (state.turn as usize).wrapping_add(i) % k.texts.len();
-                    let keys = ["%subject%", "%value1%", "%value2%", "%value3%"];
-                    let mut values: Vec<_> = keys
-                        .into_iter()
-                        .zip(saved.texts.iter().map(|t| read(t)))
-                        .collect();
-                    values.push(("%race1%", Written::default()));
-                    values.push(("%race2%", Written::default()));
-                    fill(read(&k.texts[pick]), &values)
-                }
-                None => Written::plain(saved.kind.clone()),
-            };
-            Item {
-                severity,
-                text: written.text,
-                class,
-                icon,
-                links: written.links,
+    let (mut out, mut kinds) = (Vec::new(), Vec::new());
+    for (i, saved) in items.iter().enumerate() {
+        let kind = names.reports.get(saved.kind.trim());
+        let severity = severity(kind.and_then(|k| k.priority));
+        let class = kind.map_or(0, |k| k.class);
+        let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
+        let written = match kind.filter(|k| !k.texts.is_empty()) {
+            Some(k) => {
+                let pick = (state.turn as usize).wrapping_add(i) % k.texts.len();
+                let keys = ["%subject%", "%value1%", "%value2%", "%value3%"];
+                let mut values: Vec<_> = keys
+                    .into_iter()
+                    .zip(saved.texts.iter().map(|t| read(t)))
+                    .collect();
+                values.push(("%race1%", Written::default()));
+                values.push(("%race2%", Written::default()));
+                fill(read(&k.texts[pick]), &values)
             }
-        })
-        .collect();
+            None => Written::plain(saved.kind.clone()),
+        };
+        let item = Item {
+            severity,
+            text: written.text,
+            class,
+            icon,
+            links: written.links,
+            own: false,
+        };
+        file(&mut out, &mut kinds, saved.kind.trim(), item);
+    }
     out.sort_by_key(|i| i.severity);
     out
 }
 
-/// What the turn `report` ran told `player`: the sim's reports, then
-/// what changed between `before` and `after` that it does not report yet
-/// (refused orders, planets gained and lost some other way, task forces
-/// that arrived and a treasury in debt). These have no `ReportType` row
-/// in the original, which tells none of them. Red
+/// What the turn `report` ran told `player`: the sim's reports, then two
+/// kinds of line of the port's own, refused orders and a treasury in debt
+/// (`after` is the state the turn left). These have no `ReportType` row
+/// in the original, which tells neither. Red
 /// first, then events, yellow and green.
 pub fn changes(
-    before: &GameState,
     after: &GameState,
     report: &TurnReport,
     player: EmpireId,
     names: &Names,
 ) -> Vec<Item> {
-    let mut out = Vec::new();
-    let mut told = std::collections::BTreeSet::new();
+    let (mut out, mut kinds) = (Vec::new(), Vec::new());
     for (i, r) in report.reports.iter().enumerate() {
         if r.empire != player {
             continue;
@@ -663,18 +697,8 @@ pub fn changes(
         if !names.reports.is_empty() && !names.reports.contains_key(&r.kind) {
             continue;
         }
-        // What was built on a planet, its unrest or a battle for it does
-        // not say that it changed hands.
-        let aside = r.kind == kind::CONSTRUCTION_COMPLETE
-            || r.kind == kind::MILT_CONSTRUCTION_COMPLETE
-            || r.kind.starts_with("Unrest")
-            || r.kind.starts_with("SB")
-            || r.kind.ends_with("PlanetDefenseless");
-        if let (Some(Value::Planet { star, orbit }), false) = (&r.value1, aside) {
-            told.insert((star.0 as usize, *orbit));
-        }
         let pick = (report.turn as usize).wrapping_add(i);
-        out.push(write(after, names, r, pick));
+        file(&mut out, &mut kinds, &r.kind, write(after, names, r, pick));
     }
     let mut add = |severity, text: String| {
         out.push(Item {
@@ -683,6 +707,7 @@ pub fn changes(
             class: 0,
             icon: String::new(),
             links: Vec::new(),
+            own: true,
         })
     };
     for r in &report.rejected {
@@ -693,39 +718,9 @@ pub fn changes(
             );
         }
     }
-    let systems = before.galaxy.systems.iter().zip(&after.galaxy.systems);
-    for (star, (a, b)) in systems.enumerate() {
-        let (Some(a), Some(b)) = (a, b) else { continue };
-        for (index, (p, q)) in a.planets.iter().zip(&b.planets).enumerate() {
-            if told.contains(&(star, q.orbit)) {
-                continue;
-            }
-            let name = || planet_name(after, star, index);
-            if p.owner != Some(player) && q.owner == Some(player) {
-                add(Severity::Green, format!("{} is now ours", name()));
-            } else if p.owner == Some(player) && q.owner != Some(player) {
-                add(Severity::Red, format!("{} has been lost", name()));
-            }
-        }
-    }
-    for (t, u) in before
-        .fleets
-        .task_forces
-        .iter()
-        .zip(&after.fleets.task_forces)
-    {
-        if u.owner == player && u.active() && t.travel.is_some() && u.travel.is_none() {
-            let at = star_name(after, u.star);
-            add(Severity::Green, format!("{} arrived at {at}", u.name));
-        }
-    }
-    let empires = (
-        before.empires.get(player.0 as usize),
-        after.empires.get(player.0 as usize),
-    );
     // A field's new level is the sim's `TechTheoreticalComplete` report
     // (SITRF008), so it is not told twice here.
-    if let (Some(_), Some(f)) = empires {
+    if let Some(f) = after.empires.get(player.0 as usize) {
         if f.treasury < 0 {
             add(
                 Severity::Yellow,
@@ -766,6 +761,8 @@ mod tests {
     fn planet(owner: Option<EmpireId>) -> Planet {
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -781,6 +778,7 @@ mod tests {
                 atmosphere: 0,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: Vec::new(),
@@ -807,11 +805,20 @@ mod tests {
     }
 
     #[test]
-    fn reports_planets_won_and_lost_and_debt_worst_first() {
+    fn planets_won_and_lost_have_no_line_of_their_own() {
         let me = EmpireId(1);
-        let mut before = GameState::new(3, &GalaxyConfig::default());
+        let setup = moo3_sim::EmpireSetup {
+            name: "E".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let mut before = GameState::with_empires(3, &GalaxyConfig::default(), &[setup]);
         before.galaxy.systems = vec![Some(StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -831,19 +838,15 @@ mod tests {
             s.planets[0].owner = Some(me);
             s.planets[1].owner = None;
         }
-        // Something finished on a planet does not hide that it was lost.
+        after.empires[1].treasury = -40;
         let mut report = report;
-        let lost = Value::Planet {
-            star: moo3_core::StarId(0),
-            orbit: 1,
-        };
-        report
-            .reports
-            .push(Report::new(me, kind::CONSTRUCTION_COMPLETE).value1(lost));
-        let items = changes(&before, &after, &report, me, &Names::default());
-        let texts: Vec<_> = items.iter().map(|i| i.text.as_str()).collect();
-        assert!(texts.contains(&"Alpha I is now ours"), "{texts:?}");
-        assert!(texts.contains(&"Alpha II has been lost"), "{texts:?}");
+        report.reports = vec![Report::new(me, kind::CONSTRUCTION_COMPLETE)];
+        let items = changes(&after, &report, me, &Names::default());
+        // The original tells of neither planet.
+        let own = items.iter().filter(|i| i.own);
+        let own: Vec<_> = own.map(|i| i.text.as_str()).collect();
+        assert_eq!(own, ["The treasury is in debt: -40 AU"]);
+        assert_eq!(items.len(), 2, "{items:?}");
         assert!(items.windows(2).all(|w| w[0].severity <= w[1].severity));
         assert_eq!(table(&[]).rows.len(), 1);
     }
@@ -856,6 +859,7 @@ mod tests {
             class,
             icon: String::new(),
             links: Vec::new(),
+            own: false,
         };
         let migrate = item(Severity::Yellow, class_of("Migrate"));
         assert!(passes(&migrate, ALL_FILTERS));
@@ -890,6 +894,7 @@ mod tests {
         let mut state = GameState::new(3, &GalaxyConfig::default());
         state.galaxy.systems = vec![Some(StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -938,9 +943,56 @@ mod tests {
         // One with no row is not in the turn's list.
         let mut turn = state.clone().advance_turn();
         turn.reports = vec![Report::new(me, "Found"), r];
-        let list = changes(&state, &state, &turn, me, &names);
+        let list = changes(&state, &turn, me, &names);
         assert_eq!(list.len(), 1, "{list:?}");
         assert_ne!(list[0].text, "Unknown");
+    }
+
+    /// Three colony ships landing on one planet make one line (QA 134): a
+    /// report is not listed again while one of its name reads the same. Those
+    /// that read otherwise stay, and so does another kind's.
+    #[test]
+    fn the_same_report_is_listed_once() {
+        let me = EmpireId(1);
+        let state = GameState::new(3, &GalaxyConfig::default());
+        let mut names = Names::default();
+        for kind in ["Landed", "Other"] {
+            names.reports.insert(
+                kind.into(),
+                Kind {
+                    priority: Some(Priority::Green),
+                    texts: vec!["Landed at %value1%.".into()],
+                    ..Kind::default()
+                },
+            );
+        }
+        let told = |kind: &str, n| Report::new(me, kind).value1(Value::Number(n));
+        let mut turn = state.clone().advance_turn();
+        turn.reports = vec![
+            told("Landed", 1),
+            told("Landed", 1),
+            told("Landed", 2),
+            told("Other", 1),
+            told("Landed", 1),
+        ];
+        let texts = |list: Vec<Item>| list.into_iter().map(|i| i.text).collect::<Vec<_>>();
+        let want = ["Landed at 1.", "Landed at 2.", "Landed at 1."];
+        assert_eq!(texts(changes(&state, &turn, me, &names)), want);
+        // A loaded save's reports are posted again the same way.
+        let saved = |kind: &str, n: &str| moo3_data::gam::small::SitRepItem {
+            kind: kind.into(),
+            field_08: 0,
+            field_10: 0,
+            texts: [String::new(), n.into(), String::new(), String::new()],
+            field_last: 0,
+        };
+        let items = [
+            saved("Landed", "1"),
+            saved("Landed", "1"),
+            saved("Landed", "2"),
+            saved("Other", "1"),
+        ];
+        assert_eq!(texts(from_save(&state, &names, &items)), want);
     }
 
     /// `PendingMessages` links to the DIPLOMACY tab, in the turn's list and
@@ -960,7 +1012,7 @@ mod tests {
         );
         let mut turn = state.clone().advance_turn();
         turn.reports = vec![Report::new(me, kind::PENDING_MESSAGES)];
-        let list = changes(&state, &state, &turn, me, &names);
+        let list = changes(&state, &turn, me, &names);
         let saved = moo3_data::gam::small::SitRepItem {
             kind: kind::PENDING_MESSAGES.into(),
             field_08: 0,
@@ -1060,6 +1112,27 @@ mod tests {
             (&got[1].text[planet.at.clone()], &planet.to),
             ("Urna III", &None)
         );
+    }
+
+    /// Turn 204 of the original's KLACKON game: a red report and three
+    /// events in a box 402 high. The third event is cut at its foot, and at
+    /// the end the last report ends with the box.
+    #[test]
+    fn the_list_is_cut_at_its_box_and_stops_at_its_last_report() {
+        use crate::scroll_bar::{showing, Bar, Fit};
+        let rows = stacked(vec![77.0, 112.0, 112.0, 112.0]);
+        assert_eq!(rows, [82.0, 117.0, 117.0, 112.0]);
+        assert!(stacked(Vec::new()).is_empty());
+        let fit = Fit {
+            room: 402.0,
+            tall: rows.iter().sum(),
+        };
+        assert!(!fit.fits());
+        let top = showing(&rows, Bar::default().above(fit), fit.room);
+        assert_eq!(top, [(0, 0.0), (1, 82.0), (2, 199.0), (3, 316.0)]);
+        let end = Bar::default().step(1000, fit).above(fit);
+        let last = showing(&rows, end, fit.room).pop().unwrap();
+        assert_eq!((last.0, last.1 + 112.0), (3, fit.room));
     }
 
     /// Each value is a link where the original makes one, and leads where
@@ -1237,7 +1310,7 @@ mod tests {
                 .map(|t| {
                     turn.turn = t;
                     turn.reports = vec![r.clone()];
-                    changes(&state, &state, &turn, me, &names)[0].text.clone()
+                    changes(&state, &turn, me, &names)[0].text.clone()
                 })
                 .collect();
             assert!(told.iter().any(|t| t.contains(line)), "{line}: {told:?}");

@@ -12,6 +12,12 @@
 // - 0x6c4a20: Special slot 23: all its modifier tags.
 // - 0x6c4b10: Special slot 8: a planet special's effect on its region.
 // - 0x6c4d30: Special slot 9: a planet special's Effect each turn.
+// - 0x43c9a0: What a planet special does when found, taken or used up.
+// - 0x6c5ed0: What a planet special does when found, taken or used up.
+// - 0x6c5f00: What a planet special does when found, taken or used up.
+// - 0x6c5f60: What a planet special does when found, taken or used up.
+// - 0x6c5fe0: What a planet special does when found, taken or used up.
+// - 0x6ca8f0: What a planet special does when found, taken or used up.
 
 use std::sync::Arc;
 
@@ -620,6 +626,15 @@ pub fn place(
         }
     }
     *artifacts = maker.artifacts;
+}
+
+/// The artifact of the first Antaran X among `specials` (region slot
+/// `+0x130`).
+pub(crate) fn antaran_x(specials: &[Special]) -> Option<u8> {
+    specials.iter().find_map(|s| match s.extra {
+        Extra::AntaranX(k) => Some(k),
+        _ => None,
+    })
 }
 
 /// An effect as a modifier entry; a comparison (`<`, `>`) is none.
@@ -1354,12 +1369,16 @@ pub(crate) mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
         };
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -1375,6 +1394,7 @@ pub(crate) mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 50,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: vec![region; regions],
@@ -1808,6 +1828,7 @@ pub(crate) mod tests {
     pub(crate) fn system(planet: Planet) -> Option<StarSystem> {
         Some(StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: crate::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),

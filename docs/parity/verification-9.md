@@ -15,13 +15,13 @@ rule. **BLOCKED** = cannot be tested until a stated feature exists.
 | 9.2 | Blockades | Covered since | None in the port before; 80 of 101 now the same a turn later |
 | 9.3 | Planet governor, build choices | Mostly covered since | Areas and most buildings within about 10% after 30 turns; still too many ships queued |
 | 9.4 | Settling, scouting, defence | Mostly ported | 9.63 was the main cause; then the reserve, fill, passes and defence below |
-| 9.6 | Peoples and migration | Gap | Over one turn, 88% of regions hold the same people as the save |
+| 9.6 | Peoples and migration | Mostly fixed | Over 70 single turns owned planets gain as many people as in the saves (1,576.0 units); planets nobody owns 1% fewer |
 | 9.7 | Economy details | Partly checked | Only the building counts: 99.3% of planets the same after a turn |
 | 9.10 | Reports never posted | Partly covered | Most of the row was done by PR 487; what is left is listed below |
 | 9.11 | Spy risk | Covered since | Risk right for 5,544 of 5,571 pairs; it was 4,627, and 0 of the 944 above 0 |
 | 9.35 | Power ranking | Covered since | From a save the power is exact for 738 of 744 empires; after one turn the place is right 548 of 655 times (it was 179) |
-| 9.36 | Ships and task forces | Partly checked | Old designs pile up: 1.2 to 1.6 times the original's |
-| 9.38 | Unread spreadsheets | Partly checked | 10 of the 14 file names are not in `moo3.exe` |
+| 9.36 | Ships and task forces | Covered since | Old designs piled up; fixed, now within 1.5% of the original's a turn on. The row's other parts are in or needed nothing |
+| 9.38 | Unread spreadsheets | Checked | No gap: 10 of the 14 file names are not in `moo3.exe`, and nothing in a game uses the other three the port does not read |
 
 Not looked at yet: every other open row of section 9, and all of its Screen and
 Assets rows, which need both games on the desktop.
@@ -184,8 +184,37 @@ categories, garrisons, attack targets, the New Orions' strike, system
 defence ships, spies (talents, skills, missions, blame) and where migrants
 go (which also keeps only entries of a fifth of the largest).
 
-Still off: planetary shields (4 / 16), `MoblCent` (7 / 15), task forces
-(9.4).
+**Local defence** (2026-12-24). Items the computers added over single
+turns from the original's saves of turns 70 to 99, original / port:
+
+| | Original | Before | Now |
+|---|---|---|---|
+| Planetary shields | 13 | 3 | 19 |
+| Missile bases | 13 | 27 | 12 |
+| Beam bases | 47 | 38 | 48 |
+| Space bases | 61 | 55 | 71 |
+| Orbital ships | 26 | 10 | 25 |
+| System warships | 100 | 66 | 94 |
+| Deployment centres | 25 | 20 | 22 |
+
+Three causes: the choice of the building (original bug 161), the
+threatened stars ([`ai.md`](../reverse-engineering/ai.md), "Border and
+threatened stars"), and which colonies count as the least defended fifth
+(the newest, not those with the highest star numbers).
+
+**Whom computers attack.** Only systems on the enemy's own list of
+threatened stars (`0x631e10`); all 53 attacks the original started in
+turns 50 to 99 are. The port took any system. It now starts 60 in the same
+single turns.
+
+**Research goals (2026-12-24).** The governors' requests to research were
+missing, so a computer empire never had a research goal in the port. Over 132
+draws (14 saves, one turn on) the original has none in 85, factory efficiency in
+27 and other tags in 20; the port now has 82, 38 and 12. A ticket in the draw
+was also twice as heavy for empires that know any technology; in the original
+that is for holders of an Antaran artifact. Rule:
+[`planet-governor.md`](../reverse-engineering/planet-governor.md), "Asking for
+research".
 
 ## 9.4 Settling, scouting and defence
 
@@ -218,6 +247,15 @@ Defence forms on the same 12 turns, for the same empires, as the original, and
 for the same system all but once (one more system on turn 94). An earlier count of
 the original's left out task forces with a name already in use, so its figures
 (21 colony forces, 17 scouts, 9 defence) were too low.
+
+**Attacks, 2026-12-24.** New task forces on attack duty over the same 30 single
+turns: the original 34 with 184 ships, the port 41 with 257 before and 35 with
+232 now. All 18 of the original's troop transports are now sent on the same turn,
+to the same star, with as many ships and units. Three causes: the troops wanted
+were short by the units aboard transports on their way, not by their room; ships
+still regrouping were counted as able to carry; and stars never explored were left
+out though their owner was met. The warships' targets, missions and sizes are
+drawn, so they differ.
 
 After 70+30, with the expeditions now read counted on both sides: task forces
 124/112, ships in them 318/337, ships in the reserve
@@ -289,10 +327,42 @@ of the 11,701 that have people in the original. Which part is migration, landing
 growth was not split. Buildings on the planet: the same count on 40,003 of
 40,296 planets.
 
+### 9.6 after the fixes
+
+Seventy single turns, saves 30 to 100, change of people in units:
+
+| Planets | Port before | Port now | Original |
+|---|---|---|---|
+| Owned | 1,548 | 1,576.0 | 1,576.0 |
+| Nobody's | 290.5 | 246.5 | 248.6 |
+
+Causes: the Residential Metroplex, Mass Vertical Urbanization and the four
+ecology buildings did nothing; an abandoned planet's people never starved;
+computers called people to footholds in systems where they own nothing;
+migrants went to planets just struck. Empty planets settled only in the port
+fell from 194 to 147 planet-turns (the original settles 106, 38 of them by
+no empire). The largest left was one planet, star 15 orbit 5, on 34
+turns: the port's computer landed a colony ship there each turn. That was not
+migration but row 9.72's planet choice, and is fixed too (124 planet-turns now).
+
+### 9.72 The list of planets to settle
+
+In 71 saves each computer's list (`tColonyRequest`, military `+0x1d0`) holds
+exactly the planets the port calls open: 49,059 entries, none missing on either
+side. Of them 1,226 are marked taken (state 2); on 449 of those no ship is on
+the way any more. Those are planets a system colony ship was sent to, and no
+other ship follows. A task force frees its planet when it lands (`0x49aef0`),
+and another may be sent (14 times in these saves).
+
 ## 9.36 Designs
 
 Computer empires' designs: 802/494, 906/655, 1,073/789 (30+30, 60+30, 70+30).
 The original drops unused ones after a redesign.
+
+Ported. Played one turn on from a save, the computers' designs are now, port
+and original: 473/474 (turn 33), 544/549 (49), 646/655 (65), 779/784 (81),
+913/920 (97). Before the redesign clears a queue, a few more ships of outdated
+designs wait in the port's queues (5/3, 15/14, 23/23, 16/14, 37/34).
 
 ## 9.38 Spreadsheets no code reads
 
@@ -301,5 +371,49 @@ Searched `moo3.exe` for each name. Found as file names: `IntelligenceSpending`,
 Not found as file names: `IntelligenceParameters`, `Disinformation`,
 `MoleNames`, `CollateralDamage`, `Roadblocks`, `Effects`, `PlanetLabels`,
 `shipVisualInfo`, `StmtInput`, `CheatCodes`. Those are probably unused by the
-original too, unless a name is put together while it runs. Still to do: what the
-exe does with `IntelligenceSpending`, `LeaderBonus` and `PlanetImages`.
+original too, unless a name is put together while it runs.
+
+The three the original loads and the port does not:
+
+* `IntelligenceSpending` (`tFunnelTables`, `0x688d00`): what a point of
+  disinformation or covert operations costs. Only screens turn money into those
+  points ([`spies.md`](../reverse-engineering/spies.md), pass 139).
+* `LeaderBonus` (`0x691710`): four tables. `LeaderStats` (`0x95d660`) and
+  `LeaderStatMults` (`0x95e7e8`) are named nowhere but in the loader and in the
+  code that makes and frees them. `StyleChangeUp` and `StyleChangeDown` are read
+  by `0x6919b0`, which only leader slot 36 (`0x68ef60`, a change of luck) calls.
+  No caller of that slot was found; a leader ages through slot 27, which leaves
+  the style alone.
+* `PlanetImages` (`0x58c890`): test pictures ("TestSurface1") for the
+  developers' planet test (`tGameStatePlanetTest`). Making a game loads them
+  into `0x9c0008` too, but only the loader looks anything up there.
+
+"No caller found" is from reading the disassembly for the table's address and
+the slot's offset; a call through a computed address would not show.
+
+## 9.42 Unclassified functions
+
+`tools/re/link_functions.py` climbs from each function to the first classed code
+that reaches it. All 2,267 link up; the list is
+[`function-links.tsv`](function-links.tsv) (`linked` "beside" means nothing
+reaches it, so the areas are its neighbours' in the exe).
+
+| Used by | Functions | KB |
+|---|---:|---:|
+| Screens, files and the network only | 945 | 174 |
+| Those and rule areas | 745 | 119 |
+| Rule areas only | 577 | 100 |
+
+The 784 that touch the game's state or serve only rule areas were read in part,
+and in full where they looked like rules; the other 1,483 were skimmed. Nearly all
+are lists, trees, sorting, texts, windows and order messages. The rules among them
+are ported:
+
+* `0x6a07b0`, `0x6a0ba0`: a planet's pollution, before and after building.
+* `0x6cd7b0`: a new spy's training time with `SpyTime`.
+* `0x6a3530`: does a planet lie within the harvest ring (`BioHRing`)?
+* `0x699060`: buildings that no longer have a place go.
+* `0x677bd0`: a share in thousandths of the money there is.
+* `0x549ac0` to `0x54a300`: a task force's nine other ways to choose a target
+  (nearest, weakest and so on). The original always takes the first way
+  (`0x546dbc`), so they never run.

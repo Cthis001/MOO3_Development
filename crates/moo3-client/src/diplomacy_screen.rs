@@ -9,6 +9,21 @@
 //! Nothing here changes the game: a click gives back a [`Command`], and
 //! what has been sent this turn is read from the orders queued.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5cae60: Puts together an ambassador's words from the text tables.
+// - 0x5cb590: Puts together an ambassador's words from the text tables.
+// - 0x5cb620: Puts together an ambassador's words from the text tables.
+// - 0x5cc8b0: Puts together an ambassador's words from the text tables.
+// - 0x5cca70: Puts together an ambassador's words from the text tables.
+// - 0x5ccc90: Puts together an ambassador's words from the text tables.
+// - 0x5ccd10: Puts together an ambassador's words from the text tables.
+// - 0x5ccfb0: Puts together an ambassador's words from the text tables.
+// - 0x5cd020: Puts together an ambassador's words from the text tables.
+// - 0x5cd090: Puts together an ambassador's words from the text tables.
+// - 0x5cd230: Puts together an ambassador's words from the text tables.
+// - 0x5cd700: Puts together an ambassador's words from the text tables.
+
 use std::collections::{BTreeSet, HashMap};
 
 use moo3_core::EmpireId;
@@ -19,11 +34,14 @@ use moo3_sim::offers::{offers, Category, Offer};
 use moo3_sim::{Command, GameState};
 
 use crate::ambassador::{self, Dice, People};
-use crate::image::{Image, Placed};
+use crate::clips::Viewed;
+use crate::dropdown::{self, Dropdown};
+use crate::image::Placed;
 use crate::main_screen::{
     planet_name, race_code, relation_colour, relation_level, shown_empire, Names, RACE_CODES,
 };
 use crate::screen::{self, Area, Painter, TextStyle, View};
+use crate::scroll_bar::{self, Bar};
 
 /// The in-box, and the panel both kinds of exchange are laid out in.
 pub const INBOX: &str = "FO_Diplomacy_MsgInbox_panel";
@@ -47,11 +65,9 @@ pub const ADD: [&str; 2] = ["MyAddTrR", "ThAddTrR"];
 /// three chosen items' boxes: a side each.
 const TRADE_LIST: [&str; 2] = ["MyTrdRct", "ThTrdRct"];
 const TRADE_ROWS: [&str; 2] = ["MyTrdLst", "ThTrdLst"];
-const TRADE_THUMB: [&str; 2] = ["MyTrdShk", "ThTrdShk"];
 const CHOSEN: [&str; 2] = ["MyTrdItm", "ThTrdItm"];
 const TYPE_LIST: &str = "MsgTrRct";
 const TYPE_ROWS: &str = "MTypeLst";
-const TYPE_THUMB: &str = "MsgTrShk";
 
 /// The rows' templates: layout and rect.
 const TYPE_HEADER: (&str, &str) = ("FO_Diplomacy_MsgTypeHeader_Template", "MTypHTmp");
@@ -69,8 +85,6 @@ const BRANCH: f32 = 14.0;
 /// The arrows before a tree's headers: white for the kinds, black for the
 /// goods.
 const ARROWS: [&str; 2] = ["but_turndownarrow2", "but_turndownarrow"];
-/// A scroll bar's width.
-const BAR: f32 = 15.0;
 
 /// The middle emphasis, `State` (or `Formal`), which every message starts
 /// at.
@@ -135,6 +149,17 @@ const AMBASSADORS: [&str; 17] = [
     "antaran",
 ];
 
+/// Which of [`AMBASSADORS`] an empire's is.
+fn ambassador_of(state: &GameState, them: EmpireId) -> Option<usize> {
+    let code = race_code(state, them)?;
+    RACE_CODES.iter().position(|r| *r == code)
+}
+
+fn still_of(ambassador: usize) -> Option<String> {
+    let name = AMBASSADORS.get(ambassador)?;
+    Some(format!("pic_dip_{name}00"))
+}
+
 /// What the screen reads to draw itself and to take a click.
 #[derive(Clone, Copy)]
 pub struct Game<'a> {
@@ -176,7 +201,7 @@ pub enum Pick {
 }
 
 /// The message or answer being put together.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Draft {
     row: Option<Row>,
     emphasis: u8,
@@ -191,8 +216,8 @@ struct Draft {
     returned: [Vec<Goods>; 2],
     /// ITEMS BEING TRADED is open.
     traded: bool,
-    /// The first row shown of the list on the left and of each side's.
-    scroll: [usize; 3],
+    /// How far the list on the left and each side's are scrolled.
+    scroll: [Bar; 3],
 }
 
 impl Default for Draft {
@@ -207,13 +232,13 @@ impl Default for Draft {
             folded_items: Default::default(),
             returned: Default::default(),
             traded: false,
-            scroll: [0; 3],
+            scroll: [Bar::default(); 3],
         }
     }
 }
 
 /// The DIPLOMACY tab: which panel shows, about whom, and what is picked.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Exchange {
     pub panel: Panel,
     pub them: Option<EmpireId>,
@@ -507,26 +532,11 @@ impl Game<'_> {
         }
     }
 
-    /// Whether the player may know `goods` are there to ask for: a planet
-    /// only once its surface has been seen.
-    fn seen(&self, me: EmpireId, goods: Goods) -> bool {
-        let Goods::Planet { star, orbit } = goods else {
-            return true;
-        };
-        let system = self.state.galaxy.systems.get(star.0 as usize);
-        system.and_then(Option::as_ref).is_some_and(|s| {
-            s.planets.iter().any(|p| {
-                p.orbit == orbit && moo3_sim::fog::scan(p, me) >= moo3_sim::fog::Scan::Surface
-            })
-        })
-    }
-
-    /// How many ships are in an empire's task forces.
+    /// How many ships are in an empire's task forces (`0x4319d0`), those
+    /// away on an Antaran expedition left out: the original keeps them in
+    /// a list of their own (empire `+0x274`).
     fn strength(&self, id: EmpireId) -> usize {
-        let ships = self.state.fleets.ships.iter();
-        ships
-            .filter(|s| s.owner == id && !s.gone && s.task_force.is_some())
-            .count()
+        ships_in_service(self.state, id)
     }
 
     fn worlds(&self, id: EmpireId) -> usize {
@@ -536,19 +546,16 @@ impl Game<'_> {
     }
 }
 
-/// The rows of a list that show in `room` from the `first`-th, the last
-/// perhaps in part, and where each starts.
-pub(crate) fn shown(heights: &[f32], first: usize, room: f32) -> Vec<(usize, f32)> {
-    let mut y = 0.0;
-    let mut out = Vec::new();
-    for (i, h) in heights.iter().enumerate().skip(first) {
-        if y >= room {
-            break;
-        }
-        out.push((i, y));
-        y += h;
-    }
-    out
+fn ships_in_service(state: &GameState, id: EmpireId) -> usize {
+    let forces = &state.fleets.task_forces;
+    let home = |t: &moo3_core::TaskForceId| {
+        let t = forces.get(t.0 as usize);
+        t.is_some_and(|t| !t.expedition)
+    };
+    let ships = state.fleets.ships.iter();
+    ships
+        .filter(|s| s.owner == id && !s.gone && s.task_force.as_ref().is_some_and(home))
+        .count()
 }
 
 /// Sets how far apart a list's rows are: `gap` under every row of a
@@ -563,30 +570,35 @@ fn spaced<T>(mut lines: Vec<Line<T>>, gap: f32) -> Vec<Line<T>> {
     lines
 }
 
-/// Cuts what of a picture is below `bottom`; `None` when nothing is left.
-pub(crate) fn cut(mut p: Placed, bottom: f32) -> Option<Placed> {
-    let over = p.at[1] + p.size[1] - bottom;
-    if over <= 0.0 {
-        return Some(p);
+/// How far apart the rows of the list in the box `name` are, a name of more
+/// than one line making its row taller (`0x72bb00`): only the painter knows
+/// how words wrap, so a click goes by the rows last drawn.
+fn heights<T>(name: &str, lines: &[Line<T>]) -> Vec<f32> {
+    let kept = scroll_bar::kept(name);
+    if kept.len() == lines.len() {
+        return kept;
     }
-    let keep = (p.size[1] - over) / p.size[1];
-    let rows = (p.image.height as f32 * keep).floor();
-    if rows < 1.0 {
-        return None;
-    }
-    p.size[1] *= rows / p.image.height as f32;
-    p.image = p.image.crop(0, 0, p.image.width, rows as u32);
-    Some(p)
+    lines.iter().map(|l| l.pitch).collect()
 }
 
-/// The furthest a list scrolls: its first row when its last just fits.
-pub(crate) fn furthest(heights: &[f32], room: f32) -> usize {
-    let mut below = 0.0;
-    let fit = heights.iter().rev().take_while(|h| {
-        below += **h;
-        below <= room
-    });
-    heights.len() - fit.count().max(1).min(heights.len())
+/// Works out [`heights`] and keeps them.
+fn measure<T>(
+    name: &'static str,
+    lines: &[Line<T>],
+    layouts: &Layouts,
+    paint: &mut dyn Painter,
+) -> Vec<f32> {
+    let mut high = |l: &Line<T>| {
+        let asked = layouts
+            .get(&l.template.0.to_ascii_lowercase())
+            .map_or(0.0, |t| {
+                screen::asked_height(t, l.template.1, &l.words, paint)
+            });
+        l.pitch + (asked - l.size[1]).max(0.0)
+    };
+    let rows: Vec<f32> = lines.iter().map(&mut high).collect();
+    scroll_bar::keep(name, rows.clone());
+    rows
 }
 
 fn root<'a>(layouts: &'a Layouts, name: &str) -> Option<(&'a Layout, &'a Node)> {
@@ -622,29 +634,23 @@ struct Line<T> {
 
 /// What a click on a list hit.
 enum Hit<T> {
-    /// The scroll bar moved the list to this row.
-    Scroll(usize),
+    /// The scroll bar was pressed.
+    Scroll(Bar),
     /// A header's arrow.
     Fold(T),
     Row(T),
     Nothing,
 }
 
-fn list_hit<T: Copy>(lines: &[Line<T>], first: usize, area: &Area, q: [f32; 2]) -> Hit<T> {
-    let heights: Vec<f32> = lines.iter().map(|l| l.pitch).collect();
-    let last = furthest(&heights, area.size[1]);
-    let first = first.min(last);
-    let rows = shown(&heights, first, area.size[1]);
+fn list_hit<T: Copy>(lines: &[Line<T>], bar: Bar, area: &Area, q: [f32; 2]) -> Hit<T> {
+    let heights = heights(&area.name, lines);
+    let fit = scroll_bar::fit(area, &heights);
     let p = [q[0] - area.at[0], q[1] - area.at[1]];
-    if p[0] >= area.size[0] - BAR {
-        let whole = lines.len() - last;
-        let by = screen::bar_step(p[1], area.size[1], first, lines.len(), whole);
-        return Hit::Scroll(first.saturating_add_signed(by).min(last));
+    if scroll_bar::over(area, q) {
+        return Hit::Scroll(bar.press(p[1], fit));
     }
-    let row = rows
-        .iter()
-        .find(|(i, y)| p[1] >= *y && p[1] < y + heights[*i]);
-    let Some(line) = row.map(|(i, _)| &lines[*i]) else {
+    let row = scroll_bar::row_at(&heights, p[1] + bar.above(fit));
+    let Some(line) = row.map(|i| &lines[i]) else {
         return Hit::Nothing;
     };
     if p[0] >= line.x {
@@ -770,7 +776,8 @@ impl Exchange {
     }
 
     /// The goods a side of the trade pane lists, by category: what is
-    /// there to give or ask for, less what is chosen.
+    /// there to give or ask for, less what is chosen. Their planets are all
+    /// listed, seen or not, as the original does (`0x430850`).
     fn stock(&self, game: &Game, side: usize) -> Vec<(usize, Vec<Goods>)> {
         let open = self.sides(game).is_some_and(|s| s[side]);
         let Some((me, them)) = self.pair(game).filter(|_| open) else {
@@ -787,7 +794,7 @@ impl Exchange {
         let mut all: Vec<Goods> = moo3_sim::exchange::all_goods(game.state, giver, taker, sender)
             .into_iter()
             .map(|(i, _)| i.goods)
-            .filter(|&g| (side == 0 || game.seen(me, g)) && !chosen[side].contains(&g))
+            .filter(|g| !chosen[side].contains(g))
             .collect();
         // Stable: those never taken off keep their order.
         let back = &self.draft.returned[side];
@@ -939,7 +946,7 @@ impl Exchange {
         self.draft.returned = Default::default();
         self.draft.pick = [None; 2];
         self.draft.folded_items = Default::default();
-        self.draft.scroll[1..].fill(0);
+        self.draft.scroll[1..].fill(Bar::default());
         self.draft.traded = false;
     }
 
@@ -1078,6 +1085,23 @@ impl Exchange {
         spaced(out, 0.0)
     }
 
+    /// The message being viewed, for its ambassador's clips.
+    pub fn viewed(&self, game: &Game) -> Option<Viewed> {
+        if self.panel != Panel::Incoming {
+            return None;
+        }
+        let (_, them) = self.pair(game)?;
+        let (index, m) = self.message(game)?;
+        let race = ambassador_of(game.state, them)?;
+        Some(Viewed {
+            message: (game.state.turn, them.0, index),
+            race,
+            still: still_of(race)?,
+            emphasis: m.emphasis,
+            seed: ambassador::seed(game.state.turn, index, m),
+        })
+    }
+
     /// Whether the trade pane shows, over the ambassador.
     fn trading(&self, game: &Game) -> bool {
         self.sides(game).is_some() || self.draft.traded
@@ -1167,10 +1191,8 @@ impl Exchange {
             v.texts.insert(rect.into(), words);
         }
         // Their ambassador.
-        let at = race_code(game.state, them).and_then(|c| RACE_CODES.iter().position(|r| *r == c));
-        if let Some(name) = at.and_then(|i| AMBASSADORS.get(i)) {
-            v.pictures
-                .insert("MsgMoveR".into(), format!("pic_dip_{name}00"));
+        if let Some(still) = ambassador_of(game.state, them).and_then(still_of) {
+            v.pictures.insert("MsgMoveR".into(), still);
         }
         self.message_view(game, (me, them), &mut v);
         self.trade_view(game, (me, them), &chosen, &mut v);
@@ -1301,31 +1323,15 @@ impl Exchange {
                 Vec::new()
             }
         });
-        let mut thumb = |name: &str, heights: Vec<f32>, first: usize, area: Option<&Area>| {
-            let room = area.map_or(0.0, |a| a.size[1]);
-            let all: f32 = heights.iter().sum();
-            if all <= room {
-                view.still.push(name.into());
-                return;
-            }
-            let first = first.min(furthest(&heights, room));
-            let above: f32 = heights[..first].iter().sum();
-            view.thumbs.insert(name.into(), [above / all, room / all]);
-        };
-        let high = |l: &[Line<Pick>]| l.iter().map(|l| l.pitch).collect::<Vec<_>>();
-        thumb(
-            TYPE_THUMB,
-            types.iter().map(|l| l.pitch).collect(),
-            x.draft.scroll[0],
-            named(&areas, TYPE_LIST),
-        );
+        let mut rows = vec![(TYPE_LIST, measure(TYPE_LIST, &types, layouts, paint))];
         for s in 0..2 {
-            thumb(
-                TRADE_THUMB[s],
-                high(&items[s]),
-                x.draft.scroll[s + 1],
-                named(&areas, TRADE_LIST[s]),
-            );
+            let list = TRADE_LIST[s];
+            rows.push((list, measure(list, &items[s], layouts, paint)));
+        }
+        for ((list, rows), bar) in rows.iter().zip(x.draft.scroll) {
+            if let Some(area) = named(&areas, list) {
+                bar.show(panel, list, scroll_bar::fit(area, rows), &mut view);
+            }
         }
         out.extend(screen::lay_out(panel, at, &view, paint));
         if let Some(area) = named(&areas, TYPE_LIST) {
@@ -1337,8 +1343,8 @@ impl Exchange {
         }
         for s in 0..2 {
             if let Some(area) = named(&areas, TRADE_LIST[s]) {
-                let first = x.draft.scroll[s + 1];
-                draw_list(&items[s], first, area, layouts, paint, &mut out);
+                let bar = x.draft.scroll[s + 1];
+                draw_list(&items[s], bar, area, layouts, paint, &mut out);
             }
         }
         // Both flags beside the emphasis are the other empire's
@@ -1357,7 +1363,9 @@ impl Exchange {
             }
         }
         if x.draft.menu {
-            out.extend(x.menu_pieces(game, panel, &areas, paint));
+            if let Some(list) = x.menu_list(game, &areas) {
+                out.extend(list.pictures(paint));
+            }
         }
         out
     }
@@ -1367,59 +1375,23 @@ impl Exchange {
         self.draft.menu
     }
 
-    /// Where the open emphasis list's rows go: under its box, over
-    /// whatever is there.
-    fn menu_rows(areas: &[Area]) -> Vec<([f32; 2], [f32; 2])> {
-        let Some(b) = named(areas, EMPHASIS) else {
-            return Vec::new();
-        };
-        let [w, h] = b.size;
-        (1..=NEW_EMPHASIS.len())
-            .map(|i| ([b.at[0], b.at[1] + h * i as f32], [w, h]))
-            .collect()
+    /// Closes the emphasis list; whether it was down.
+    pub fn close_list(&mut self) -> bool {
+        std::mem::take(&mut self.draft.menu)
     }
 
-    fn menu_pieces(
-        &self,
-        game: &Game,
-        panel: &Layout,
-        areas: &[Area],
-        paint: &mut dyn Painter,
-    ) -> Vec<Placed> {
-        let mut out = Vec::new();
+    /// The open emphasis list, under its box.
+    fn menu_list(&self, game: &Game, areas: &[Area]) -> Option<Dropdown> {
+        let b = named(areas, EMPHASIS)?;
         let (list, english) = if self.panel == Panel::Incoming {
             ("RPEMP", &REPLY_EMPHASIS)
         } else {
             ("PREMP", &NEW_EMPHASIS)
         };
-        let Some(style) = style_of(panel, EMPHASIS, 0) else {
-            return out;
-        };
-        // A row is the sixth of the seven frames of the box's picture: a
-        // fill with a black edge.
-        let fill = paint.picture("pulldn_menu").and_then(|p| {
-            let h = p.height / 7;
-            let dot = p.crop(5, 5 * h + h / 2, 1, 1);
-            dot.rgba.get(..4)?.try_into().ok()
-        });
-        let k = paint.scale();
-        for (i, (at, size)) in Self::menu_rows(areas).into_iter().enumerate() {
-            out.push(plain([0, 0, 0, 255], at, size));
-            out.push(plain(
-                fill.unwrap_or([70, 138, 182, 255]),
-                [at[0] + 1.0, at[1] + 1.0],
-                [size[0] - 2.0, size[1] - 2.0],
-            ));
-            if let Some(image) = paint.text(&game.listed(list, i, english), &style) {
-                let s = [image.width as f32 / k, image.height as f32 / k];
-                out.push(Placed {
-                    image,
-                    at: [at[0] + style.inset, at[1] + (size[1] - s[1]) / 2.0],
-                    size: s,
-                });
-            }
-        }
-        out
+        let line = |i| dropdown::Item::from(game.listed(list, i, english));
+        let items = (0..NEW_EMPHASIS.len()).map(line).collect();
+        let picked = usize::from(self.draft.emphasis);
+        Some(Dropdown::open(b.at, b.size, items, picked))
     }
 
     /// Takes a click at `q` (in the layout's pixels), `None` when it is
@@ -1431,6 +1403,7 @@ impl Exchange {
         at: [f32; 2],
         q: [f32; 2],
         double: bool,
+        right: bool,
     ) -> Option<Click> {
         *self = self.now(game);
         if self.panel == Panel::Inbox {
@@ -1443,10 +1416,9 @@ impl Exchange {
         // The open drop-down takes the click: a row picks, anything else
         // closes it.
         if std::mem::take(&mut self.draft.menu) {
-            let inside =
-                |(a, s): &([f32; 2], [f32; 2])| (0..2).all(|i| q[i] >= a[i] && q[i] < a[i] + s[i]);
-            if let Some(i) = Self::menu_rows(&areas).iter().position(inside) {
-                screen::set_pressed(screen::LIST_PICK);
+            screen::set_pressed(dropdown::CLOSE);
+            let list = self.menu_list(game, &areas);
+            if let Some(i) = list.and_then(|l| l.line_at(q)) {
                 self.draft.emphasis = u8::try_from(i).unwrap_or(MIDDLE);
             }
             return Some(click);
@@ -1466,7 +1438,7 @@ impl Exchange {
                 return Some(click);
             }
             Some(EMPHASIS) => {
-                self.draft.menu = !greyed(EMPHASIS);
+                self.draft.menu = !right && !greyed(EMPHASIS);
                 return Some(click);
             }
             Some(b @ (PREVIOUS | NEXT)) => {
@@ -1603,16 +1575,13 @@ impl Exchange {
         let Some((i, area)) = (0..3).find_map(|i| Some((i, over(lists[i])?))) else {
             return false;
         };
-        let heights: Vec<f32> = if i == 0 {
-            let lines = self.type_lines(game, layouts);
-            lines.iter().map(|l| l.pitch).collect()
+        let heights = if i == 0 {
+            heights(lists[i], &self.type_lines(game, layouts))
         } else {
-            let lines = self.item_lines(game, layouts, i - 1);
-            lines.iter().map(|l| l.pitch).collect()
+            heights(lists[i], &self.item_lines(game, layouts, i - 1))
         };
-        let last = furthest(&heights, area.size[1]);
-        let now = self.draft.scroll[i].min(last);
-        self.draft.scroll[i] = now.saturating_add_signed(by).min(last);
+        let fit = scroll_bar::fit(area, &heights);
+        self.draft.scroll[i] = self.draft.scroll[i].step(by, fit);
         true
     }
 }
@@ -1621,13 +1590,6 @@ fn fold<T: Ord>(folded: &mut BTreeSet<T>, what: T) {
     if !folded.remove(&what) {
         folded.insert(what);
     }
-}
-
-/// A rect of one colour.
-fn plain(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
-    let mut image = Image::new(1, 1);
-    image.rgba = rgba.to_vec();
-    Placed { image, at, size }
 }
 
 /// How the `n`-th text of a rect is drawn.
@@ -1642,7 +1604,7 @@ fn style_of(layout: &Layout, rect: &str, n: usize) -> Option<TextStyle> {
 }
 
 /// An empire's flag (`pflagNN_g`) in its colour, in the middle of a box.
-fn flag(
+pub(crate) fn flag(
     state: &GameState,
     id: EmpireId,
     at: [f32; 2],
@@ -1668,19 +1630,19 @@ fn flag(
 /// Draws the rows of a list that show in `area`.
 fn draw_list<T>(
     lines: &[Line<T>],
-    first: usize,
+    bar: Bar,
     area: &Area,
     layouts: &Layouts,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
 ) {
-    let heights: Vec<f32> = lines.iter().map(|l| l.pitch).collect();
-    let first = first.min(furthest(&heights, area.size[1]));
+    let heights = heights(&area.name, lines);
+    let above = bar.above(scroll_bar::fit(area, &heights));
     let goods = lines.first().is_some_and(|l| l.template == ITEM_HEADER);
     let arrow = paint.picture(ARROWS[usize::from(goods)]);
     let arrow = arrow.filter(|a| a.width > 1);
     let mut rows = Vec::new();
-    for (i, y) in shown(&heights, first, area.size[1]) {
+    for (i, y) in scroll_bar::showing(&heights, above, area.size[1]) {
         let line = &lines[i];
         let at = [area.at[0] + line.x, area.at[1] + y];
         let Some((layout, node)) = root(layouts, line.template.0) else {
@@ -1691,7 +1653,14 @@ fn draw_list<T>(
         v.hide.push(format!("@-{INDENT},0"));
         v.texts.insert(name.into(), String::new());
         if line.picked {
+            // Its light ground is as tall as the row.
+            let taller = heights[i] - line.pitch;
+            if taller > 0.0 {
+                let size = [line.size[0], line.size[1] + taller];
+                v.sizes.insert(name.into(), size);
+            }
             rows.extend(screen::lay_out_node_at(layout, node, at, &v, paint));
+            v.sizes.clear();
         }
         v.texts.insert(name.into(), line.words.clone());
         v.fades.insert(name.into(), 0.0);
@@ -1711,8 +1680,7 @@ fn draw_list<T>(
             rows.push(Placed::at(frame, [at[0] - INDENT, at[1] + drop]));
         }
     }
-    let bottom = area.at[1] + area.size[1];
-    out.extend(rows.into_iter().filter_map(|p| cut(p, bottom)));
+    out.extend(scroll_bar::within(rows, area));
 }
 
 /// One empire's box in the in-box (`0x4355a0` clones `DipEmprR` for each
@@ -1952,10 +1920,42 @@ impl Exchange {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moo3_core::StarId;
     use moo3_sim::diplomacy::Party;
 
     const ME: EmpireId = EmpireId(1);
     const THEM: EmpireId = EmpireId(2);
+
+    /// MILITARY STRENGTH counts the ships in task forces, but not those
+    /// away on an Antaran expedition, nor the reserve.
+    #[test]
+    fn military_strength_leaves_out_expeditions() {
+        use moo3_core::{ShipId, TaskForceId};
+        let mut s = GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        for i in 0..2 {
+            let mut t = crate::orders::tests::force(THEM, StarId(0));
+            t.id = TaskForceId(i);
+            t.expedition = i == 1;
+            s.fleets.task_forces.push(t);
+        }
+        for task_force in [Some(0), Some(0), Some(1), None] {
+            s.fleets.ships.push(moo3_sim::fleet::Ship {
+                id: ShipId(s.fleets.ships.len() as u32),
+                owner: THEM,
+                design: 0,
+                star: StarId(0),
+                task_force: task_force.map(TaskForceId),
+                gone: false,
+                regroup: 0,
+                settle: None,
+                people: None,
+                orbit: None,
+            });
+        }
+        assert_eq!(ships_in_service(&s, THEM), 2);
+        assert_eq!(ships_in_service(&s, ME), 0);
+    }
 
     /// A game with the install's rules, empires 1 and 2 in contact, and
     /// the install's layouts.
@@ -2069,9 +2069,13 @@ mod tests {
         }
 
         fn press(&mut self, q: [f32; 2], double: bool) {
+            self.press_with(q, double, false);
+        }
+
+        fn press_with(&mut self, q: [f32; 2], double: bool, right: bool) {
             let mut x = self.x.clone();
             let c = x
-                .click(&self.game(), self.layouts, [0.0; 2], q, double)
+                .click(&self.game(), self.layouts, [0.0; 2], q, double, right)
                 .expect("a click on the panel");
             self.x = x;
             self.queued.extend(c.order);
@@ -2093,10 +2097,16 @@ mod tests {
         fn row(&mut self, row: Row, double: bool) {
             let lines = self.x.type_lines(&self.game(), self.layouts);
             let i = lines.iter().position(|l| l.row == row).expect("the row");
-            let heights: Vec<f32> = lines.iter().map(|l| l.pitch).collect();
+            let heights = heights(TYPE_LIST, &lines);
             let area = named(&self.areas(), TYPE_LIST).unwrap().clone();
-            self.x.draft.scroll[0] = i.min(furthest(&heights, area.size[1]));
-            let y: f32 = heights[self.x.draft.scroll[0]..i].iter().sum();
+            let fit = scroll_bar::fit(&area, &heights);
+            let mut bar = Bar::default();
+            let top: f32 = heights[..i].iter().sum();
+            while top + 10.0 - bar.above(fit) > area.size[1] {
+                bar = bar.step(1, fit);
+            }
+            self.x.draft.scroll[0] = bar;
+            let y = top - bar.above(fit);
             let q = [area.at[0] + lines[i].x + 5.0, area.at[1] + y + 3.0];
             self.press(q, double);
         }
@@ -2133,16 +2143,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_scroll_until_their_last_row_fits() {
-        let heights = [10.0; 7];
-        assert_eq!(shown(&heights, 0, 35.0).len(), 4);
-        assert_eq!(furthest(&heights, 35.0), 4);
-        assert_eq!(shown(&heights, 4, 35.0), [(4, 0.0), (5, 10.0), (6, 20.0)]);
-        let words = Placed::at(Image::new(4, 10), [0.0, 30.0]);
-        assert_eq!(cut(words.clone(), 35.0).unwrap().size, [4.0, 5.0]);
-        assert_eq!(cut(words, 30.0), None);
-        assert_eq!(furthest(&heights, 100.0), 0);
-        assert_eq!(furthest(&[], 100.0), 0);
+    fn boxes_are_found() {
         assert_eq!(box_at([10.0, 10.0], [100.0, 20.0]), Some(1));
         assert_eq!(box_at([10.0, 10.0], [97.0, 20.0]), None);
         assert_eq!(box_at([10.0, 10.0], [20.0, 90.0]), Some(8));
@@ -2175,9 +2176,18 @@ mod tests {
         // A kind, said another way, and sent.
         desk.offer(d::THREAT, false);
         assert!(!desk.greyed(SEND));
+        // The right button opens no list.
+        let on = named(&desk.areas(), EMPHASIS).unwrap().at;
+        desk.press_with([on[0] + 2.0, on[1] + 2.0], false, true);
+        assert!(!desk.x.menu_open());
         desk.button(EMPHASIS);
-        let at = Exchange::menu_rows(&desk.areas())[6].0;
-        desk.press([at[0] + 3.0, at[1] + 3.0], false);
+        assert!(desk.x.close_list() && !desk.x.close_list());
+        assert_eq!(desk.x.panel, Panel::New);
+        desk.button(EMPHASIS);
+        let list = desk.x.menu_list(&desk.game(), &desk.areas()).unwrap();
+        assert_eq!(list.items.len(), 7);
+        let at = [list.at[0] + 3.0, list.at[1] + list.size[1] * 6.0 + 3.0];
+        desk.press(at, false);
         desk.button(SEND);
         let sent = Command::SendMessage {
             to: THEM,
@@ -2277,6 +2287,52 @@ mod tests {
         assert!(desk.greyed(ADD[0]) && desk.greyed(SEND));
         let queued = desk.queued;
         play(&mut state, queued);
+    }
+
+    /// What they have is listed whether the player has seen it or not, in
+    /// the order the empire keeps its planets.
+    #[test]
+    fn planets_never_seen_are_listed() {
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        let theirs = |s: &GameState| -> Vec<(StarId, u8)> {
+            s.planet_order(THEM)
+                .into_iter()
+                .flat_map(|(star, orbits)| orbits.into_iter().map(move |o| (star, o)))
+                .collect()
+        };
+        let held = theirs(&state).len();
+        for p in state.galaxy.systems.iter_mut().flatten().rev() {
+            for p in p.planets.iter_mut().filter(|p| p.owner.is_none()).take(1) {
+                p.owner = Some(THEM);
+            }
+        }
+        let e = state.empires.iter().find(|e| e.id == THEM).unwrap();
+        let seat = (e.home.unwrap(), e.capital.unwrap());
+        let mut want = theirs(&state);
+        assert!(want.len() > held);
+        want.retain(|p| *p != seat);
+        let unseen = |&(star, orbit): &(StarId, u8)| {
+            let system = state.galaxy.systems[star.0 as usize].as_ref().unwrap();
+            let p = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+            moo3_sim::fog::scan(p, ME) < moo3_sim::fog::Scan::Surface
+        };
+        assert!(want.iter().any(unseen));
+        let mut desk = Desk::new(&state, &layouts);
+        desk.pick(false);
+        desk.button(NEW_EXCHANGE);
+        desk.offer(d::DEMAND, false);
+        let stock = desk.x.stock(&desk.game(), 1);
+        let shown: Vec<_> = stock[0]
+            .1
+            .iter()
+            .map(|g| match *g {
+                Goods::Planet { star, orbit } => (star, orbit),
+                g => panic!("{g:?}"),
+            })
+            .collect();
+        assert_eq!(shown, want);
     }
 
     #[test]

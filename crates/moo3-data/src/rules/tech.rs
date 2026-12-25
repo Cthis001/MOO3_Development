@@ -1,6 +1,13 @@
 //! `TechTables.txt`: research schools, fields and applications (the
 //! individual technologies).
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5553e0: Reads the schools, fields, classes and applications.
+// - 0x555690: Reads the schools, fields, classes and applications.
+// - 0x556160: Reads the schools, fields, classes and applications.
+// - 0x556a00: Reads the schools, fields, classes and applications.
+
 use moo3_core::Fixed;
 
 use super::{Ctx, RuleSet};

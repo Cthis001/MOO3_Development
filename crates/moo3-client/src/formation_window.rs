@@ -249,8 +249,12 @@ pub struct Window {
     pub star: usize,
     pub goes: Goes,
     formation: Formation,
-    /// The force's units, by their places in the empire's pool.
+    /// The force's units, by their places in the empire's pool, in the
+    /// order they joined it.
     units: Vec<u32>,
+    /// The units taken out of the force by hand, in the order they left:
+    /// they are the last of the reserves.
+    returned: Vec<u32>,
     shown: Shown,
     species: Option<usize>,
     /// The unit last clicked, by its place in the pool.
@@ -308,6 +312,7 @@ impl Window {
             goes,
             formation: Formation::default(),
             units: Vec::new(),
+            returned: Vec::new(),
             shown: Shown::All,
             species: None,
             picked: None,
@@ -321,7 +326,9 @@ impl Window {
         w
     }
 
+    /// AUTO-BUILD (`0x592840`), from the pool as it lies.
     fn fill(&mut self, game: Game<'_>) {
+        self.returned.clear();
         let Some(rules) = game.rules() else {
             return;
         };
@@ -330,11 +337,15 @@ impl Window {
     }
 
     /// The waiting units that are in neither this force nor one ordered
-    /// already, as the menus narrow them.
+    /// already, as the menus narrow them: in the pool's order, then those
+    /// taken out of the force. No list has militia in it (`0x591ea0`,
+    /// `0x592250`).
     fn waiting(&self, game: Game<'_>) -> Vec<u32> {
         let taken = queued_units(game.queued);
         let pool = (0u32..).zip(game.pool());
-        pool.filter_map(|(i, t)| Some((i, t.as_ref()?)))
+        let mut all: Vec<u32> = pool
+            .filter_map(|(i, t)| Some((i, t.as_ref()?)))
+            .filter(|(_, t)| t.rows.kind != ground::unit::MILITIA)
             .filter(|(i, _)| !taken.contains(i) && !self.units.contains(i))
             .filter(|(_, t)| match self.shown {
                 Shown::All => t.regroup == 0,
@@ -343,7 +354,11 @@ impl Window {
             })
             .filter(|(_, t)| self.species.is_none_or(|s| s == t.rows.species))
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        // (Those that never left the pool have no place here, so they stay
+        // first, in order.)
+        all.sort_by_key(|i| self.returned.iter().position(|r| r == i));
+        all
     }
 
     /// The name the force starts with, and gets again with another type or
@@ -365,20 +380,30 @@ impl Window {
         self.typing
     }
 
+    /// A press beside the window ends it, the name kept as typed.
+    pub fn stop_typing(&mut self) {
+        self.typing = false;
+    }
+
+    /// Whether one of its lists is open: it takes the next click, wherever
+    /// that is.
+    pub fn list_down(&self) -> bool {
+        self.menu.is_some()
+    }
+
     /// A key while it is; Enter or Escape (`None`) ends it.
     pub fn key(&mut self, key: Option<&Key>) {
         self.typing = key.is_some_and(|k| self.name.key(k));
     }
 
     /// A list's lines: under each quality that has units, those units in
-    /// the pool's order.
+    /// the list's own order (`0x591ea0`), not the pool's.
     fn lines(&self, game: Game<'_>, list: usize) -> Vec<Line> {
-        let mut units = if list == FORCE {
+        let units = if list == FORCE {
             self.units.clone()
         } else {
             self.waiting(game)
         };
-        units.sort_unstable();
         let level = |i: &u32| game.unit(*i).map(|t| t.rows.level);
         let mut out = Vec::new();
         let levels = units.iter().filter_map(level).max().map_or(0, |l| l + 1);
@@ -393,16 +418,34 @@ impl Window {
         out
     }
 
-    /// Adds a waiting unit to the force, or takes one out of it.
+    /// Adds a waiting unit at the end of the force (`0x591070`).
     fn add(&mut self, game: Game<'_>, unit: u32) {
         let ready = game.unit(unit).is_some_and(|t| t.regroup == 0);
         if ready && self.waiting(game).contains(&unit) {
             self.units.push(unit);
+            self.returned.retain(|&i| i != unit);
         }
     }
 
+    /// Takes a unit out of the force, to the end of the reserves
+    /// (`0x5910e0`).
     fn remove(&mut self, unit: u32) {
-        self.units.retain(|&i| i != unit);
+        if let Some(i) = self.units.iter().position(|&i| i == unit) {
+            self.units.remove(i);
+            self.returned.push(unit);
+        }
+    }
+
+    /// CLEAR (`0x591160`): every unit waits again, in the pool's order.
+    fn clear(&mut self) {
+        self.units.clear();
+        self.returned.clear();
+    }
+
+    /// The unit types the reserves' menu lists: all but militia, whose line
+    /// the original hides (`0x4b4540`).
+    fn reserve_kinds() -> impl Iterator<Item = usize> {
+        (0..ground::unit::COUNT).filter(|&k| k != ground::unit::MILITIA)
     }
 
     /// The mouse wheel at `p`: its list, `by` lines on.
@@ -445,14 +488,16 @@ impl Window {
                 (rows.map(|q| named("UnitLevels", q)).collect(), f.quality)
             }
             Menu::ShownKind => {
-                let kinds = ground::unit::COUNT;
                 let mut all = vec![game.word("TFALLRSV", "All Reserves")];
-                all.extend((0..kinds).map(|k| named("UnitTypes", k)));
+                all.extend(Window::reserve_kinds().map(|k| named("UnitTypes", k)));
+                let last = all.len();
                 all.push(game.word("TFDLAYBX", "Delay Box"));
                 let now = match self.shown {
                     Shown::All => 0,
-                    Shown::Kind(k) => k + 1,
-                    Shown::Delayed => kinds + 1,
+                    Shown::Kind(k) => Window::reserve_kinds()
+                        .position(|a| a == k)
+                        .map_or(0, |i| i + 1),
+                    Shown::Delayed => last,
                 };
                 (all, now)
             }
@@ -477,11 +522,6 @@ impl Window {
         Some(Dropdown::open(at, size, items, picked))
     }
 
-    /// Escape with a list open closes it. Whether one was.
-    pub fn escape(&mut self) -> bool {
-        self.menu.take().is_some()
-    }
-
     fn choose(&mut self, game: Game<'_>, menu: Menu, i: usize) {
         let f = &mut self.formation;
         match menu {
@@ -489,10 +529,11 @@ impl Window {
             Menu::Level => f.level = i,
             Menu::Quality => f.quality = i,
             Menu::ShownKind => {
-                self.shown = match i {
-                    0 => Shown::All,
-                    k if k <= ground::unit::COUNT => Shown::Kind(k - 1),
-                    _ => Shown::Delayed,
+                self.shown = match i.checked_sub(1) {
+                    None => Shown::All,
+                    Some(i) => Window::reserve_kinds()
+                        .nth(i)
+                        .map_or(Shown::Delayed, Shown::Kind),
                 };
             }
             Menu::ShownSpecies => {
@@ -566,9 +607,17 @@ impl Window {
             .collect()
     }
 
-    /// A click at `p` on the screen's `areas`. `moves` for a double click,
-    /// or a right one: on a unit it moves it at once.
-    pub fn click(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], moves: bool) -> Answer {
+    /// A click at `p` on the screen's `areas`, with the `right` button or
+    /// `double`: either moves a unit at once.
+    pub fn click(
+        &mut self,
+        game: Game<'_>,
+        areas: &[Area],
+        p: [f32; 2],
+        double: bool,
+        right: bool,
+    ) -> Answer {
+        let moves = double || right;
         if self.menu.is_some() {
             // Any click closes the list; one on a line picks it.
             let line = self.menu(game, areas).and_then(|l| l.line_at(p));
@@ -619,14 +668,17 @@ impl Window {
             hit.name == *rect && hit.at == [panel[0] + place[0], panel[1] + place[1]]
         });
         if let Some((menu, ..)) = menu {
-            self.menu = Some(*menu);
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(*menu);
+            }
             return Answer::Stay;
         }
         match hit.name.as_str() {
             CANCEL => return Answer::Close,
             ACCEPT => return self.accept(game).unwrap_or(Answer::Stay),
             AUTO_BUILD => self.fill(game),
-            CLEAR => self.units.clear(),
+            CLEAR => self.clear(),
             ADD => {
                 if let Some(unit) = self.picked {
                     self.add(game, unit);
@@ -872,6 +924,166 @@ mod tests {
         [a.at[0] + 5.0, a.at[1] + 5.0]
     }
 
+    /// A game with made-up ground tables, so that no install is needed: the
+    /// eleven unit types are named `T0` to `T10`, those from psy-ops on
+    /// support, and a division is `division` units.
+    fn made_up_game(division: i64) -> GameState {
+        use moo3_data::rules::ground::{FormationSize, GroundRow, GroundTable};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let g = moo3_data::RuleSet::from_dir(&dir).unwrap();
+        let mut rules = moo3_sim::RaceRules::new(&g.game_rules().unwrap(), 2);
+        let table = |name: &str, letter: &str, rows: usize| GroundTable {
+            name: name.into(),
+            rows: (0..rows)
+                .map(|i| {
+                    let mut row = GroundRow {
+                        name: format!("{letter}{i}"),
+                        ..Default::default()
+                    };
+                    if i >= unit::PSYOPS {
+                        row.stats[stat::CLASS] = 10.0;
+                    }
+                    row
+                })
+                .collect(),
+        };
+        std::sync::Arc::get_mut(&mut rules).unwrap().ground = GroundRules {
+            tables: vec![
+                table("UnitTypes", "T", unit::COUNT),
+                table("UnitLevels", "L", 6),
+                table("SpeciesModifier", "S", 2),
+            ],
+            formations: (0..6)
+                .map(|q| FormationSize {
+                    level: format!("L{q}"),
+                    division,
+                    corps: 2 * division,
+                    army: 3 * division,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let config = moo3_sim::GalaxyConfig {
+            star_count: 10,
+            races: Some(rules),
+            ..Default::default()
+        };
+        let setup = moo3_sim::EmpireSetup {
+            name: "E0".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        GameState::with_empires(5, &config, &[setup])
+    }
+
+    fn units_of(lines: &[Line]) -> Vec<u32> {
+        let unit = |l: &Line| match l {
+            Line::Unit(u) => Some(*u),
+            Line::Quality(_) => None,
+        };
+        lines.iter().filter_map(unit).collect()
+    }
+
+    /// The reserves' types leave militia out (`0x4b4540`), each line shows
+    /// its own type, and no list has a militia unit (`0x591ea0`,
+    /// `0x592250`).
+    #[test]
+    fn the_reserves_menu_has_no_militia() {
+        // No division can be made, so every unit waits.
+        let mut state = made_up_game(100);
+        state.empires[1].troop_pool = (0..unit::COUNT).map(|k| Some(soldier(k, 0))).collect();
+        state.empires[1].troop_pool.extend([
+            Some(Trooper {
+                regroup: 3,
+                ..soldier(unit::MILITIA, 0)
+            }),
+            Some(Trooper {
+                regroup: 3,
+                ..soldier(unit::HACKER, 0)
+            }),
+        ]);
+        let strings = Strings::default();
+        let game = Game {
+            state: &state,
+            viewer: EmpireId(1),
+            queued: &[],
+            strings: &strings,
+        };
+        let mut w = Window::open(game, 0, Goes::Planet(0));
+        assert!(w.units.is_empty());
+        let (all, now) = w.choices(game, Menu::ShownKind);
+        let expected = [
+            "All Reserves",
+            "T0",
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+            "T6",
+            "T7",
+            "T8",
+            "T9",
+            "T10",
+            "Delay Box",
+        ];
+        assert_eq!((&all[..], now), (&expected.map(String::from)[..], 0));
+        for (i, name) in expected.iter().enumerate() {
+            w.choose(game, Menu::ShownKind, i);
+            assert_eq!(w.choices(game, Menu::ShownKind).1, i, "{name}");
+            let shown = units_of(&w.lines(game, WAITING));
+            let right: Vec<u32> = match name.strip_prefix('T') {
+                Some(kind) => vec![kind.parse().unwrap()],
+                None if i == 0 => vec![0, 1, 2, 3, 4, 6, 7, 8, 9, 10],
+                None => vec![12],
+            };
+            assert_eq!(shown, right, "{name}");
+        }
+    }
+
+    /// The force lists its units as they joined it (`0x591070`), and a unit
+    /// taken out goes to the end of the reserves (`0x5910e0`) until
+    /// AUTO-BUILD or CLEAR reads the pool again (`0x592420`).
+    #[test]
+    fn the_lists_keep_the_order_units_moved_in() {
+        let mut state = made_up_game(2);
+        let (centre, infantry) = (unit::COMMAND_CENTER, unit::INFANTRY);
+        let kinds = [centre, infantry, unit::ARMOR, infantry, unit::ARMOR];
+        state.empires[1].troop_pool = kinds.map(|k| Some(soldier(k, 0))).to_vec();
+        let strings = Strings::default();
+        let game = Game {
+            state: &state,
+            viewer: EmpireId(1),
+            queued: &[],
+            strings: &strings,
+        };
+        let mut w = Window::open(game, 0, Goes::Planet(0));
+        let lists = |w: &Window| [FORCE, WAITING].map(|l| units_of(&w.lines(game, l)));
+        // Infantry, infantry, then the command center, first in the pool.
+        assert_eq!(lists(&w), [vec![1, 3, 0], vec![2, 4]]);
+        // One out and in again is the force's last.
+        w.remove(1);
+        assert_eq!(lists(&w), [vec![3, 0], vec![2, 4, 1]]);
+        w.add(game, 1);
+        assert_eq!(lists(&w), [vec![3, 0, 1], vec![2, 4]]);
+        // Units taken out wait in the order they left. One that is not in
+        // the force stays where it is.
+        w.remove(3);
+        w.remove(0);
+        w.remove(2);
+        assert_eq!(lists(&w), [vec![1], vec![2, 4, 3, 0]]);
+        // AUTO-BUILD and CLEAR start from the pool's order.
+        let all = areas();
+        w.click(game, &all, middle(AUTO_BUILD), false, false);
+        assert_eq!(lists(&w), [vec![1, 3, 0], vec![2, 4]]);
+        w.remove(1);
+        w.click(game, &all, middle(CLEAR), false, false);
+        assert_eq!(lists(&w), [vec![], vec![0, 1, 2, 3, 4]]);
+    }
+
     #[test]
     fn the_screen_forms_a_force_for_a_planet() {
         let Some(mut state) = crate::orders::tests::real_game() else {
@@ -903,8 +1115,11 @@ mod tests {
         // It opens on a division, filled.
         assert!(!w.units.is_empty() && w.units.len() < corps);
         assert!(w.name.text.ends_with(" Division"), "{}", w.name.text);
-        let press = |w: &mut Window, p, right| w.click(game, &all, p, right);
-        // TYPE opens its list; a click off it closes it, nothing picked.
+        let press = |w: &mut Window, p, right| w.click(game, &all, p, false, right);
+        // TYPE opens its list, with the left button alone; a click off it
+        // closes it, nothing picked.
+        press(&mut w, [67.0, 35.0], true);
+        assert!(w.menu(game, &all).is_none());
         press(&mut w, [67.0, 35.0], false);
         let list = w.menu(game, &all).unwrap();
         assert_eq!((list.at, list.items.len()), ([62.0, 45.0], 5));
@@ -976,10 +1191,10 @@ mod tests {
         let pieces = w.pieces(game, &all);
         assert!(pieces.last().unwrap().view.texts["unitName"].ends_with("(3)"));
         let unit = [310.0, 256.0];
-        assert_eq!(w.click(game, &all, unit, true), Answer::Stay);
+        assert_eq!(w.click(game, &all, unit, true, false), Answer::Stay);
         assert_eq!(w.units.len(), 1);
         let cancel = middle(CANCEL);
-        assert_eq!(w.click(game, &all, cancel, false), Answer::Close);
+        assert_eq!(w.click(game, &all, cancel, false, false), Answer::Close);
     }
 
     #[test]
@@ -1003,7 +1218,7 @@ mod tests {
         assert!(!w.units.is_empty());
         let kept: Vec<bool> = w.rules(game).iter().map(|r| r.1).collect();
         assert_eq!(kept, [true; 4]);
-        let accept = w.click(game, &areas(), middle(ACCEPT), false);
+        let accept = w.click(game, &areas(), middle(ACCEPT), false, false);
         let army = Army {
             units: w.units.clone(),
             level: 0,

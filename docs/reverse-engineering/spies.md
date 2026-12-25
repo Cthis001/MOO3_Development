@@ -36,7 +36,10 @@ The block at `*(0x9d8d94 + 0x70)` holds them, loaded by position.
   `SpyRingMods`, `CompCivSpyMod` (two rows, Offensive and Defensive, of
   25 columns, at `+0x108`: the leaders' spy skills, read by `0x6d2390`
   and `0x6d23c0`; `SpyRules::leader_mods`) and the press mods.
-* `SpyNames.txt` (`0x6d1ac0`): `OperativeNames`; `+0x120` is the count.
+* `SpyNames.txt` (`0x6d1ac0`): `OperativeNames`; `+0x120` is the count, 1,087. The sheet has
+  1,086 names: its `RowHeadingsStart` line carries a comment, and the reader (`0x6f5670`,
+  `0x6f5980`) takes the rest of that line for row 0, which has no name ("No Name"). Achilles
+  is row 1.
 
 The die rows, in order: insertion, papers, fingered, evasion, captured,
 squeezed, imprisoned, escape, mission (`Blunt Instrument`), extraction,
@@ -54,7 +57,8 @@ secret police search, scandal attribution.
 | `+0x1c` | luck, never below 0 when changed by the dice (`0x6cd080`); read with `SpLuck` (`0x6ccba0`) |
 | `+0x20` | loyalty; read with `SpLoyal`, at most 100 (`0x6ccb00`) |
 | `+0x24`, `+0x28` | skill count, up to three skills |
-| `+0x4c` | name row |
+| `+0x34` | name text |
+| `+0x4c` | name row, from 0, where row 0 is "No Name" |
 | `+0x50` | how fingered it is; read with `SpyFingr` (`0x6ccdc0`) |
 | `+0x54` | training cost, before `SpyCost` |
 | `+0x58` | status: 0 bench, 2 inserted this turn, 3 in the field, 4 in prison |
@@ -92,11 +96,15 @@ A new spy (`0x6cd6d0`): experience `[0, 11)`, cloak `[1, 11)`, dagger
 `[1, 11)`, luck `[21, 31)` plus its training time, loyalty from
 `SpyDefaults`. Cloak, then dagger, may move by one (the weighted list with
 10, 70 and 20 balls for down, none and up, its "squared" byte cleared,
-with the 0.2 threshold, which all three pass). Then the skills (`0x6cd290`): a draw
+with no threshold). Then the skills (`0x6cd290`): a draw
 of 0, 1 or 2 from the same 10, 70, 20, then that many skills
 from balls per skill (`ByMission`, plus the circle's `ByCircle` row,
 merged by skill), each drawn skill taken out. Last a name not used by
-another spy of the office (a roll, then the next free name).
+another spy of the office (`0x6d1e90`: a roll `[0, 1087)`, then the next free row, back to 0
+after the last). The text of the sheet's own column is copied to the spy (`+0x34`) and saved
+with it, and every screen and SitRep link shows that copy (`0x445b50`). The strings file has
+other words for 18 rows ("Collins" for "Corinthian"), which the original never shows. Checked
+on the spies of 78 saves.
 
 Orders (office slot 1, `0x689c40`): `0x2a` recruits a circle, paying its
 cost first (a full line keeps the money); `0x2b` cancels a recruit,
@@ -193,7 +201,9 @@ cloak plus dagger, 10 when the target's risk is 0 (else -5), luck,
 loyalty, 10 for Fully Indoctrinated, 5 for Old School, less the target's
 pressure (as above), plus the edge; and the saving roll (`0x68a420`), the
 `SpySavingRolls` die under luck, half of cloak plus dagger, the skill
-bonuses, less the pressure, plus the edge.
+bonuses, less the pressure, plus the edge. Both compare without
+sign (`0x68a3fd`, `0x68a594`), so a sum below 0 always passes
+(`docs/original-bugs.md`).
 
 The outcomes chain into each other; the port's `Dice` follows each table:
 insertion (slot 44) and extraction (41) lead to evasion (40), papers (45)
@@ -223,8 +233,9 @@ the target (`+0x20`, `+0x24`), the event class (`+0x2c`), the turns
 (`+0x30`, a byte) and the text the effect reads (`+0x34`).
 
 **The draw** (`0x6cfc70`): every row of the spy's circle goes in a
-lottery (the generic weighted list with the `"0.2"` threshold, as for
-skills) with its balls times the black or blue openness, rounded down. A
+lottery (the generic weighted list; the `"0.2"` threshold is set and then
+cleared, `0x6cfce1` to `0x6cfcf0`, as for talents and skills, so few balls
+never leave a row out) with its balls times the black or blue openness, rounded down. A
 drawn row of class `NA` (none in the shipped table) is no mission.
 
 **The effect** is a random event's, made by the row's class
@@ -275,12 +286,20 @@ dropped when the victim is the New Orions and it is one of `AntarX01` to
 `AntarX05`. The thief's project for it is made if missing (`0x55d3c0`
 state 2) and finished at once (`0x55fdf0`); an Antaran technology also
 adds the thief to its artifact's holders (`0x464ba0`) and checks the
-Antaran win (`0x464dd0`). With the first-turn flag and the local player
-as the victim, `StealTechT` goes to the victim with the technology and
-the victim's name, and only then are the globals `0x9c6060`/`0x9c6064`
-set to it. `0x6cc5e0` posts `StealTechS` to the thief only when the
-local player is the thief and the globals are set, so the thief never
-hears of its theft (see `docs/original-bugs.md`).
+Antaran win (`0x464dd0`). The project is finished with its announce flag
+off (`0x681618`), so the thief gets no `TechProjectComplete`. Then, with
+the first-turn flag, the local player is compared with the victim
+(`0x681701`): the victim's machine posts `StealTechT` with the technology
+and the victim's name; any other sets the globals `0x9c6060`/`0x9c6064`
+to the technology instead (`0x681840`). `0x6cc5e0` then posts `StealTechS`
+with the technology and the victim's name (`0x6cc762`) when the local
+player is the thief and the globals are set, and clears them after each
+mission (`0x6cc9b7`). So both sides hear of a theft, and nobody of one
+that found nothing to take. (Pass 136 read the compare the wrong way
+round and had the thief never hear; corrected 2026-12-24.)
+
+With the shipped table StealTech is 80 of the Science circle's 250 balls,
+so about a third of a science spy's successful missions are thefts.
 
 **Buildings (pass 142).** `EvBldDes` (`tDestroyBuildingEffect`, slot 4
 `0x6800a0`) has an area kind as its number (`+0xc`, the mission's text:
@@ -331,8 +350,8 @@ no room for (`0x49ba50`). Ported (pass 141) as
 event host implements (`GameState`'s `EventHost`). Research sabotage
 (`EvResSab`) picks among the target's projects within reach with an
 allowance of one and raises the pick's cost by half, as the random event
-does. Theft follows `0x680e00`, and the victim's report is posted to the
-victim.
+does. Theft follows `0x680e00`; `StealTechT` is posted to the victim and
+`StealTechS` to the thief.
 
 Then, after the reports and the lasting entry, the scandal (below).
 
@@ -396,13 +415,13 @@ the last row of the press table.
 3. **Political fallout** (slot 63): a faction roll (dropped), then an
    unrest roll plus the unrest mod; for Significant, Big and Major that
    becomes `EvEmpMod` `MdUnrest-=` on the target with the report
-   `CitizenFearT` (slot 59). An empire effect posts no report, and its
-   modifier goes on the list the ageing step empties.
+   `CitizenFearT` (slot 59, with the target's capital: 13 in 70 turns of
+   the saves). Its modifier goes on the list the ageing step empties.
 4. **Attribution** (slot 56): the `SpyDieRolls` scandal row, with the
    spy's modifier (slot 4) and the owner's press mod when there is a
    target. Outcomes 0 to 4 are certainties 0 to 4, 6 is 5 (blame shifted),
    5 and anything past the table mean no attribution. Then slot 61: a
-   lottery (weights as they are, the `"0.2"` threshold) over the certainty's
+   lottery (weights as they are; the `"0.2"` threshold is cleared, `0x68d0c7`) over the certainty's
    three columns. Rightly accused stores the owner but falls through to
    the exit that blames nobody; a known enemy is a second lottery over
    every other empire (living or not) the target has no record with, at

@@ -8,10 +8,13 @@
 // - 0x67c6c0: Empire slot 204: the first star of a lane route the empire knows.
 // - 0x67c770: Empire slot 203: a lane route for the empire.
 
-use moo3_core::{Fixed, StableHash, StarId, StateHasher};
+use std::collections::BTreeMap;
+
+use moo3_core::{EmpireId, Fixed, StableHash, StarId, StateHasher};
 use moo3_data::rules::star_lane::WarpSpeedMultipliers;
 
-use crate::fleet::{Design, Fleets, Ship, TaskForce};
+use crate::diplomacy::Diplomacy;
+use crate::fleet::{Design, Fleets, HullKind, Ship, TaskForce};
 use crate::galaxy::Galaxy;
 
 /// `StarLane.txt` `WarpSpeedMultipliers`, read as the original reads them
@@ -183,12 +186,31 @@ pub fn advance(
 /// with its task force. A task force that got away from a battle may be
 /// given orders again once it has been through here (`0x49c8b0` clears
 /// `+0x2c` every time).
+///
+/// At a star on its way it stops only for another empire's task force or
+/// system ship there, and not under a treaty with that empire (`0x4020a0`,
+/// `0x5be1d0`). Planets do not stop it.
 pub fn move_fleets(
     fleets: &mut Fleets,
     designs: &[&[Design]],
     costs: &TravelCosts,
     galaxy: &Galaxy,
+    diplomacy: &Diplomacy,
 ) {
+    // Whose system ships and how many of whose task forces are at each star.
+    let mut there: BTreeMap<StarId, BTreeMap<EmpireId, u32>> = BTreeMap::new();
+    for s in fleets.ships.iter().filter(|s| !s.gone) {
+        let design = designs.get(s.owner.0 as usize);
+        let design = design.and_then(|d| d.get(usize::from(s.design)));
+        if design.is_some_and(|d| d.kind == HullKind::System) {
+            *there.entry(s.star).or_default().entry(s.owner).or_default() += 1;
+        }
+    }
+    for t in &fleets.task_forces {
+        if t.active() && t.travel.is_none() {
+            *there.entry(t.star).or_default().entry(t.owner).or_default() += 1;
+        }
+    }
     for i in 0..fleets.task_forces.len() {
         if !fleets.task_forces[i].active() {
             continue;
@@ -198,28 +220,24 @@ pub fn move_fleets(
             continue;
         };
         let speed = speed(designs, &fleets.ships, &fleets.task_forces[i]);
-        let (before, rest) = fleets.task_forces.split_at_mut(i);
-        let Some((tf, after)) = rest.split_first_mut() else {
-            break;
-        };
-        let others = before.iter().chain(after.iter());
-        let fleets_at: Vec<StarId> = others
-            .filter(|o| o.owner != owner && o.travel.is_none() && o.active())
-            .map(|o| o.star)
-            .collect();
+        let tf = &mut fleets.task_forces[i];
+        let from = tf.travel.is_none().then_some(tf.star);
         let stops_at = |star: StarId| {
-            fleets_at.contains(&star)
-                || galaxy
-                    .systems
-                    .get(star.0 as usize)
-                    .and_then(|s| s.as_ref())
-                    .is_some_and(|s| {
-                        s.planets
-                            .iter()
-                            .any(|p| p.owner.is_some_and(|o| o != owner))
-                    })
+            there.get(&star).is_some_and(|all| {
+                all.iter()
+                    .any(|(&e, &n)| n > 0 && !diplomacy.in_treaty(owner, e))
+            })
         };
         advance(tf, speed, costs, galaxy, stops_at);
+        let to = tf.travel.is_none().then_some(tf.star);
+        if from != to {
+            if let Some(n) = from.and_then(|s| there.get_mut(&s)?.get_mut(&owner)) {
+                *n -= 1;
+            }
+            if let Some(star) = to {
+                *there.entry(star).or_default().entry(owner).or_default() += 1;
+            }
+        }
         tf.blocked = false;
         let star = tf.star;
         for s in tf
@@ -237,12 +255,13 @@ pub fn move_fleets(
 }
 
 /// The stars a task force of `empire` goes through from `from` to `to`
-/// (not counting `from`): the cheapest lanes the empire knows (one end
-/// explored), as its computer player routes its own (`settling::route`).
-/// With no such way (the far end is past stars it has not explored), the
-/// cheapest lanes of all; then the fewest links with off-road ones; with
-/// none at all, `to` alone: the task force goes straight there. Reads the state only, so a client may
-/// plan with it and send the result as waypoint orders.
+/// (not counting `from`), as the star map plans a person's (`0x44d290`):
+/// the cheapest lanes the empire knows (one end explored), on only from
+/// stars it may pass ([`crate::settling::Map::passes`]), the first
+/// included. With no such way, the cheapest of all it knows: any star may
+/// be passed, and leaving the lanes, or going by one it does not know,
+/// costs the off-road price ([`way_any`]). Reads the state only, so a
+/// client may plan with it and send the result as waypoint orders.
 pub fn path(
     state: &crate::GameState,
     empire: moo3_core::EmpireId,
@@ -252,7 +271,8 @@ pub fn path(
     if from == to {
         return Vec::new();
     }
-    let links = crate::settling::links(&state.galaxy, &state.travel_costs());
+    let costs = state.travel_costs();
+    let links = crate::settling::links(&state.galaxy, &costs);
     let map = crate::settling::Map {
         systems: &state.galaxy.systems,
         links: &links,
@@ -261,11 +281,209 @@ pub fn path(
         home: state.empire(empire).and_then(|e| e.home),
     };
     let (a, b) = (from.0 as usize, to.0 as usize);
-    crate::settling::route(&map, empire, a, b)
-        .filter(|p| !p.is_empty())
-        .or_else(|| crate::settling::any_route(&links, a, b))
-        .or_else(|| fewest_links(&crate::settling::neighbours(&state.galaxy), a, b))
-        .unwrap_or_else(|| vec![to])
+    let n = state.galaxy.stars.len();
+    if a >= n || b >= n {
+        return vec![to];
+    }
+    // The start gets no exemption: the original's tree marks it as its own
+    // way in, and spares only a star with none (`0x6d2e70`, `0x6d3150`).
+    let by_lane = map
+        .passes(empire, a)
+        .then(|| crate::settling::route(&map, empire, a, b))
+        .flatten();
+    by_lane.filter(|p| !p.is_empty()).unwrap_or_else(|| {
+        let knows = |s: usize| state.fog.is_explored(empire, StarId(s as u32));
+        way_any(&state.galaxy, &costs, &knows, a, b, Fixed::ONE).1
+    })
+}
+
+/// How far each star is from one, in turns, with leaving the lanes allowed
+/// (`0x6d3520` without flag 8), and the star before it on that way.
+///
+/// With `knows` (an empire and its map) only the lanes and wormholes it
+/// knows count as such: another lane costs what leaving the lanes costs,
+/// another wormhole is no way at all. Without, every one counts (flag 4).
+struct Spread {
+    turns: Vec<Option<Fixed>>,
+    before: Vec<Option<usize>>,
+}
+
+/// What a straight way off the lanes costs (`0x6dd620`).
+fn straight(costs: &TravelCosts, galaxy: &Galaxy, a: usize, b: usize) -> Fixed {
+    distance(galaxy, StarId(a as u32), StarId(b as u32))
+        .map_or(Fixed::ZERO, |d| costs.scaled(d, costs.offroad))
+}
+
+fn spread(
+    galaxy: &Galaxy,
+    costs: &TravelCosts,
+    knows: Option<&dyn Fn(usize) -> bool>,
+    from: usize,
+    speed: Fixed,
+) -> Spread {
+    let n = galaxy.stars.len();
+    let in_turns = |c: Fixed| c.checked_div(speed).unwrap_or(Fixed::ZERO);
+    // Each star's links: the other end, and the cost when it goes along a
+    // lane or wormhole.
+    let mut links: Vec<Vec<(usize, Option<Fixed>)>> = vec![Vec::new(); n];
+    let mut add = |a: StarId, b: StarId, road: bool| {
+        let cost = road.then(|| leg_cost(costs, galaxy, a, b)).flatten();
+        let (a, b) = (a.0 as usize, b.0 as usize);
+        if a < n && b < n {
+            links[a].push((b, cost));
+            links[b].push((a, cost));
+        }
+    };
+    let known = |a: StarId, b: StarId| knows.map_or(true, |k| k(a.0 as usize) || k(b.0 as usize));
+    for l in &galaxy.lanes {
+        add(l.from, l.to, known(l.from, l.to));
+    }
+    for w in galaxy.wormholes.iter().filter(|w| known(w.a, w.b)) {
+        add(w.a, w.b, true);
+    }
+    for l in &galaxy.offroad {
+        add(l.from, l.to, false);
+    }
+    let mut out = Spread {
+        turns: vec![None; n],
+        before: vec![None; n],
+    };
+    let mut off = vec![false; n];
+    let mut heap = std::collections::BinaryHeap::new();
+    if from < n {
+        out.turns[from] = Some(Fixed::ZERO);
+        out.before[from] = Some(from);
+        heap.push(std::cmp::Reverse((Fixed::ZERO, from)));
+    }
+    while let Some(std::cmp::Reverse((so_far, s))) = heap.pop() {
+        if out.turns[s] != Some(so_far) {
+            continue;
+        }
+        for &(m, road) in &links[s] {
+            // A second leg off the lanes is measured from where the first
+            // began, on top of the first (`0x6d2e70`).
+            let start = if off[s] {
+                out.before[s].unwrap_or(s)
+            } else {
+                s
+            };
+            let leg = road.unwrap_or_else(|| straight(costs, galaxy, start, m));
+            let c = so_far + in_turns(leg);
+            if out.turns[m].map_or(true, |t| c < t) {
+                out.turns[m] = Some(c);
+                out.before[m] = Some(start);
+                off[m] = road.is_none();
+                heap.push(std::cmp::Reverse((c, m)));
+            }
+        }
+    }
+    out
+}
+
+/// The cheapest way from `from` to `to` by what an empire knows, on the
+/// lanes or off them, whoever is on it (`0x6d3f40` without flags 2 and 8):
+/// what it costs in turns at `speed`, and its stars after `from`.
+fn way_any(
+    galaxy: &Galaxy,
+    costs: &TravelCosts,
+    knows: &dyn Fn(usize) -> bool,
+    from: usize,
+    to: usize,
+    speed: Fixed,
+) -> (Fixed, Vec<StarId>) {
+    if from == to {
+        return (Fixed::ZERO, Vec::new());
+    }
+    let by_links = spread(galaxy, costs, Some(knows), from, speed);
+    let in_turns = |c: Fixed| c.checked_div(speed).unwrap_or(Fixed::ZERO);
+    let direct = in_turns(straight(costs, galaxy, from, to));
+    // The stars after `from` up to `at`, by the links.
+    let up_to = |mut at: usize| {
+        let mut out = Vec::new();
+        while at != from {
+            out.push(StarId(at as u32));
+            match by_links.before[at] {
+                Some(b) => at = b,
+                None => break,
+            }
+        }
+        out.reverse();
+        out
+    };
+    match by_links.turns.get(to).copied().flatten() {
+        Some(t) if t < direct => (t, up_to(to)),
+        // Where links do no better than the straight way, links and then
+        // a straight last leg may (`0x6d32a0`).
+        _ => {
+            let last = (0..galaxy.stars.len())
+                .filter(|&k| k != to)
+                .filter_map(|k| {
+                    let t = by_links.turns[k]? + in_turns(straight(costs, galaxy, k, to));
+                    Some((t, k))
+                })
+                .min();
+            match last {
+                Some((t, k)) if t < direct => {
+                    let mut way = up_to(k);
+                    way.push(StarId(to as u32));
+                    (t, way)
+                }
+                _ => (direct, vec![StarId(to as u32)]),
+            }
+        }
+    }
+}
+
+/// The turns a task force at `from` takes to `to` by the cheapest way it
+/// knows, on the lanes or off them (`0x49e090`, `0x6d4050`), rounded up.
+fn turns_any_way(
+    galaxy: &Galaxy,
+    costs: &TravelCosts,
+    knows: &dyn Fn(usize) -> bool,
+    from: usize,
+    to: usize,
+    speed: Fixed,
+) -> i64 {
+    crate::projects::ceil(way_any(galaxy, costs, knows, from, to, speed).0)
+}
+
+/// How many turns an Antaran expedition from `from` is on its way
+/// (`0x463110`): to the nearest black hole, or to the star farthest from
+/// Orion (star 0) when that is sooner. Which hole is nearest and which
+/// star farthest go by every lane there is; the turns by those the empire
+/// knows. A star no lane leads to is a thousand million away, so black
+/// holes, which have none, are "nearest" by their number, and the farthest
+/// star is the last without lanes.
+pub(crate) fn expedition_turns(
+    galaxy: &Galaxy,
+    costs: &TravelCosts,
+    knows: &dyn Fn(usize) -> bool,
+    from: StarId,
+    speed: Fixed,
+) -> i64 {
+    let by_turns = |s: Spread| {
+        let mut list: Vec<(Fixed, usize)> = s
+            .turns
+            .iter()
+            .enumerate()
+            .map(|(k, t)| (t.unwrap_or(Fixed::from_int(1_000_000_000)), k))
+            .collect();
+        list.sort_unstable();
+        list
+    };
+    let from = from.0 as usize;
+    let hundred = Fixed::from_int(100);
+    let far = by_turns(spread(galaxy, costs, None, 0, hundred));
+    let near = by_turns(spread(galaxy, costs, None, from, hundred));
+    let hole = near
+        .iter()
+        .map(|&(_, k)| k)
+        .find(|&k| galaxy.stars[k].kind == crate::galaxy::StarKind::BlackHole);
+    let goals = hole.into_iter().chain(far.last().map(|&(_, k)| k));
+    goals
+        .map(|k| turns_any_way(galaxy, costs, knows, from, k, speed))
+        .min()
+        .unwrap_or(1)
 }
 
 /// The stars from `from` to `to` (not `from`) along the fewest `links`.
@@ -376,6 +594,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_expedition_heads_for_a_black_hole() {
+        let mut g = galaxy();
+        for (i, y, kind) in [(4, 20, StarKind::BlackHole), (5, 900, StarKind::Normal)] {
+            g.stars.push(Star {
+                id: StarId(i),
+                position: Vec2::from_ints(3, y),
+                height: Fixed::ZERO,
+                kind,
+            });
+        }
+        // At 70 a turn the lanes take a seventh of the length in turns,
+        // leaving them the length: 11 by lane and 10 more off it.
+        let turns = |knows: &dyn Fn(usize) -> bool, from| {
+            expedition_turns(&g, &costs(), knows, StarId(from), Fixed::from_int(70))
+        };
+        assert_eq!(turns(&|_| true, 0), 12);
+        // Straight there when it knows no lane.
+        assert_eq!(turns(&|_| false, 0), 21);
+        assert_eq!(turns(&|_| true, 4), 0);
+    }
+
+    #[test]
+    fn the_second_try_takes_what_is_known_and_leaves_the_lanes() {
+        // Off the lanes costs 7 times the length, so the lanes 0-1-2 win
+        // (11 against 73) when known; star 3 is by the wormhole or, that
+        // not known, straight from wherever it comes cheapest.
+        let g = galaxy();
+        let way = |knows: &dyn Fn(usize) -> bool, to| {
+            way_any(&g, &costs(), knows, 0, to, Fixed::ONE)
+                .1
+                .iter()
+                .map(|s| s.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(way(&|_| true, 2), [1, 2]);
+        assert_eq!(way(&|_| true, 3), [1, 2, 3]);
+        assert_eq!(way(&|_| false, 2), [2]);
+        assert_eq!(way(&|s| s == 0, 2), [1, 2]);
+        assert_eq!(way(&|s| s == 0, 3), [1, 3]);
+    }
+
     fn task_force(route: &[u32]) -> TaskForce {
         TaskForce {
             id: TaskForceId(0),
@@ -398,6 +658,7 @@ mod tests {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         }
     }
@@ -492,6 +753,8 @@ mod tests {
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
+            orbit: None,
         };
         let ships = [ship(0, 0), ship(1, 1), ship(2, 2)];
         let mut tf = task_force(&[]);

@@ -112,7 +112,8 @@ pub struct DiplomacyRules {
     pub moral_outrage: Vec<[Vec<Modifier>; 3]>,
     /// `DeclareWarChecks`: `Goaded` to `MeansWarCount`.
     pub war_checks: Vec<WarCheck>,
-    /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
+    /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`. All 0 with
+    /// the shipped file, whose table has no column.
     pub emphasis: [i64; 7],
     /// `MinTradeAmt`: what a computer empire gives in an exchange, in
     /// percent of what it asks for, by the relation's band.
@@ -308,7 +309,12 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
         };
         d.third_party = (0..t.rows.len()).map(row).collect();
     }
-    if let Some(t) = sheet.table("EmphasisModifiers") {
+    // These two have their column's heading on the `RowHeadingsStart` line,
+    // so to the original's reader (`0x6f5670`) they have no columns and no
+    // cell of them is found (`0x6f63b0`): all stays 0, and how an offer is
+    // worded never counts.
+    let filled = |name| sheet.table(name).filter(|t| !t.columns.is_empty());
+    if let Some(t) = filled("EmphasisModifiers") {
         for (row, v) in d.emphasis.iter_mut().enumerate() {
             *v = cell(t, 0, row);
         }
@@ -333,7 +339,7 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
             };
         }
     }
-    if let Some(t) = sheet.table("MissedByModifier") {
+    if let Some(t) = filled("MissedByModifier") {
         for (row, v) in d.missed_by.iter_mut().enumerate() {
             *v = crate::sheet::parse_number(text(t, 0, row)).unwrap_or(0.0);
         }
@@ -428,6 +434,29 @@ mod tests {
         assert_eq!(d.species[1][0], 2);
         assert_eq!(d.species[20][20], 0);
         assert_eq!((d.pre_lapse, d.post_lapse), (4, 5));
+    }
+
+    /// A table whose headings stand on the `RowHeadingsStart` line has no
+    /// columns to the original's reader, so no cell of it is ever found.
+    #[test]
+    fn a_table_without_column_headings_gives_nothing() {
+        let read = |columns: &str, rows: &str| {
+            let table = |name: &str, first: &str| {
+                format!(
+                    "TableStart\t{name}\nColumnHeadingsStart\t{columns}\n\
+                     RowHeadingsStart\t{rows}\nA\t{first}\nB\t3\nTableEnd\n"
+                )
+            };
+            let text = table("EmphasisModifiers", "60") + &table("MissedByModifier", "0.5");
+            let mut set = RuleSet::default();
+            set.insert(Spreadsheet::parse_str(FOREIGN_FILE, &text).unwrap());
+            let d = load(&set).unwrap();
+            (d.emphasis, d.missed_by)
+        };
+        assert_eq!(read("", "Value"), ([0; 7], [0.0; 7]));
+        let (emphasis, missed_by) = read("Value", "");
+        assert_eq!((emphasis[0], emphasis[1]), (60, 3));
+        assert_eq!((missed_by[0], missed_by[1]), (0.5, 3.0));
     }
 
     #[test]

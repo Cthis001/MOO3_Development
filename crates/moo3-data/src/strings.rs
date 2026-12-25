@@ -72,6 +72,9 @@ impl StringTable {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Strings {
     tables: BTreeMap<String, StringTable>,
+    /// Keys in capitals, with the first file that has each and the key as
+    /// written there.
+    capitals: BTreeMap<String, (String, String)>,
 }
 
 impl Strings {
@@ -102,7 +105,24 @@ impl Strings {
             .rsplit_once('.')
             .map_or(table.name.as_str(), |(s, _)| s)
             .to_ascii_lowercase();
-        self.tables.insert(stem, table);
+        // A file read again: what it held may be another's now.
+        let again = self.tables.insert(stem.clone(), table).is_some();
+        if again {
+            self.capitals.clear();
+        }
+        let read = self.tables.iter().filter(|(f, _)| again || **f == stem);
+        for (file, table) in read {
+            for key in table.strings.keys() {
+                let at = self.capitals.entry(key.to_ascii_uppercase());
+                let here = || (file.clone(), key.clone());
+                at.and_modify(|first| {
+                    if *file < first.0 {
+                        *first = here();
+                    }
+                })
+                .or_insert_with(here);
+            }
+        }
     }
 
     /// A file by name, with or without `.txt`, ignoring case.
@@ -125,9 +145,16 @@ impl Strings {
     }
 
     /// Look a key up in every file, in file-name order. Keys are meant to
-    /// be unique across files; the first match wins.
+    /// be unique across files; the first match wins. Case does not matter,
+    /// as in the original (`0x6e8490` puts the key in capitals): the tech
+    /// sheet's `TBWrpD03` is `TBWRPD03` in the strings. A key written just
+    /// as asked for comes before one that differs in case.
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.tables.values().find_map(|t| t.get(key))
+        let exact = self.tables.values().find_map(|t| t.get(key));
+        exact.or_else(|| {
+            let (file, key) = self.capitals.get(&key.to_ascii_uppercase())?;
+            self.tables.get(file)?.get(key)
+        })
     }
 
     /// A list by name, from any file.
@@ -402,6 +429,31 @@ mod tests {
         assert_eq!(t.get("BBB"), Some("two\nmore"));
         assert_eq!(t.get("DDD"), Some("y"));
         assert_eq!(t.get("CCC"), Some("x"));
+    }
+
+    #[test]
+    fn a_key_is_found_whatever_its_case() {
+        // The tech sheet's `TBWrpD03` is `TBWRPD03` in `wsTechnology.txt`;
+        // the original's lookup (`0x6e8490`) ignores case.
+        let mut all = Strings::default();
+        all.insert(StringTable::parse_str(
+            "wsB.txt",
+            "\\*TBWRPD03 drives\n\\*Both B",
+        ));
+        all.insert(StringTable::parse_str(
+            "wsA.txt",
+            "\\*BOTH A\n\\*TBArmr01 armour",
+        ));
+        assert_eq!(all.get("TBWrpD03"), Some("drives"));
+        assert_eq!(all.get("tbarmr01"), Some("armour"));
+        // A key written just so comes first, then the first file's.
+        assert_eq!(all.get("Both"), Some("B"));
+        assert_eq!(all.get("BOTH"), Some("A"));
+        assert_eq!(all.get("both"), Some("A"));
+        // A file read again replaces what it held.
+        all.insert(StringTable::parse_str("wsB.txt", "\\*Both B"));
+        assert_eq!(all.get("TBWrpD03"), None);
+        assert_eq!(all.get("none"), None);
     }
 
     #[test]

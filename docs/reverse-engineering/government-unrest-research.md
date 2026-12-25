@@ -104,6 +104,12 @@ regions' new states. Starvation unrest is ported too (see Starvation below), and
 two Harvester causes (11 and 12; see
 [`economy-turn.md`](economy-turn.md), "Harvesters feeding").
 
+The planet screen's UNREST tab (`0x57d4b0`) counts planet slot 178
+(`0x699ae0`) instead: the scores of the regions with people added up, at
+least 0, "across" the number of those regions. Its factors are the first four
+causes of slot 176 whose tag is not an unrest state's (`0x90fca0`). In the
+port: `government::unrest_count`.
+
 ### The revolt (`0x6be950`, row 9.8)
 
 `0x6be950` is the tail of region slot 3 (`0x6be820`), which takes a
@@ -334,6 +340,11 @@ battles (counting them as the turn began put the long game's gross,
 taxes and treasury further off: 89, 108 and 41 of 654 against 91, 110
 and 42). The sum of each empire's regions' unrest matches the next save
 for 126 of the 654 empire turns, against 60 without piracy.
+
+* Shields and bases finished this turn count as well: Tarsin IV's fighter
+  base of turn 200 to 201 took its 3 unrest off the system at once. With it,
+  2087 of 2260 planets of turns 200 to 205 have the save's unrest (2052
+  before; [plan](../plans/9.8-unrest-turn-202.md)).
 
 **In the port**: `crate::piracy`, applied with the planet's unrest.
 
@@ -597,6 +608,12 @@ ImpeSeat: system MdUnrest -= (Sector + Empire)[lv] x eff x govmod,
 The area keeps the unrest it took off at `+0x40` and the infrastructure it
 added at `+0x48`.
 
+Every step rounds down, so the order counts: the `GovEff` multipliers take the
+infrastructure first, and the base and adds take that (`0x66bdce`,
+`0x66bde3`). Until 2026-12-24 the port took the base first, which left
+`gTaxColl` one or two raw units high and some planets' tax 1 AU over the
+save's (Achird 1, 3 and 5 of KLACKON's turn 200).
+
 **In the port** (`moo3_sim::gov_areas`, run from the economy turn before
 any planet's turn): `Region::infrastructure` holds region `+0x40`,
 imported from saves, and the ledger multiplies by it. Pushes go to the
@@ -624,7 +641,9 @@ gives and takes any. On turns 196 to 200 of the KLACKON game and the
 install's early saves, regions whose infrastructure is within 0.01 of the
 save went from 10,577 of 12,617 to 11,340 with the slave oppression and
 11,776 with the earlier labourers too (`tests/original.rs`,
-`saved_infrastructure_goes_by_last_turns_labourers`).
+`saved_infrastructure_goes_by_last_turns_labourers`). On the saves of turns 1
+to 10 alone, 905 of 998 do: some home planets come out 0.01 short in every
+region at once, on some turns and not on others. The cause is not known.
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 
@@ -719,13 +738,27 @@ and so on, weights 28 and 30) never match a planet. Where slot 15 is
 called was not found; the port ages the records at the start of each
 turn's orders, which the saves cannot tell apart.
 
-**In the port**: `empire.kept_taxes` (`government::KeptTax`), kept by
+**In the port**: `empire.kept_orders` (`government::KeptOrder`), kept by
 `SetPlanetTax` from a person and aged in `apply_orders`, and
 `government::kept_step` into `viceroy_rate` (tests
 `a_kept_tax_order_holds_the_viceroy_back`, `real_viceroy_switch`). Saves
 from the original bring no records in. Because the rate is
 stored as `n / 1000` truncated to 1/65536, it reads back one lower the
 next turn, so the rate climbs by 9 thousandths a turn after the first.
+
+**When a person's viceroys run** (QA, 2026-12-24;
+[plan](../plans/econ-ai-same-turn.md)): with the rest of the person's own AI
+player, as their turn opens (`0x4ac4b0`; `ai.md`, "When the AI runs"). Their
+screens show the new rate for the whole turn, while the autosave, written from
+the snapshot before it, holds the old one. On the KLACKON game Achird II to IV
+are restless on turn 202: the screen says 17%, `AutoSave_00202` 18.9% and
+`AutoSave_00203` 17.9%. A computer's viceroys run in step 2 of the turn. The
+port does the same: `homeworld::run_viceroys` from `GameState::open_turn` for
+people, `homeworld::produce` for computers (test
+`a_persons_viceroy_answers_as_the_turn_opens`). The order the person gives in
+the turn comes after the viceroy's and wins. Where in the AI player's run the
+planet's money is counted against the new rate was not traced; the port moves
+the rates last.
 
 Planet slot 241 is the viceroy switch (planet `+0x178`, order 72; see
 [`planet-governor.md`](planet-governor.md), "The viceroy switch"). Every

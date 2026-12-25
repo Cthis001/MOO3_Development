@@ -27,8 +27,9 @@ a count, and the species and race it is for.
 | `Systship` | the home system's list |
 | anything else (`Starship`) | the empire's free ships (`+0x29c`), for task forces |
 
-A flag at `0x97a10c` (0 in a new game; who sets it is not traced) can
-stop ships for some empires. The port gives every empire its ships.
+A flag at `0x97a10c` can keep these ships from every player but slot 1.
+It starts at 0 and nothing in the exe writes it (only `0x672f3b` and
+`0x67308c` read it), so every empire gets its ships, as in the port.
 
 The shipped rows for every empire make 8 designs and 6 ships: 1 colony
 ship and 2 scouts (star ships), and 3 Hawk Defense system ships.
@@ -55,7 +56,8 @@ The builder starts from the empire's free star ships at a place
 (`0x5a11c0`). With the size's numbers `min`, `max`, `pickets`,
 `escorts`, `mission`, and the empire's two size settings `a` and `b`
 (empire `+0x210` and `+0x211`, each capped at 4; the starting government sets
-both to 4, `0x685140`, so a task force fills to `MaxShip`):
+both to 4, `0x685140`, and nothing else writes them, so a task force
+always fills to `MaxShip`):
 
 ```text
 span        = (max - min) * a / 4
@@ -129,6 +131,41 @@ Transport task forces (mission 5) take another path (`0x5a3190`, pass
 Ported as `fleet::build_transport`; `fleet::build` still gives `None`
 for mission 5.
 
+## Names and empty task forces
+
+Read in the original's code (2026-12-24); QA saw both in play on turns 200 to
+207 of a KLACKON game.
+
+**A made name (`0x5a37b0`)** is "15  Col Det": how many places the empire's
+first sector has for task forces (`+0x70`) before this one joins, a space, `*`
+for a stealth one, a space, and the short words of its mission and size. Setting
+the size, mission or stealth writes it (`0x5a1660`, `0x5a1760`, `0x5a1890`), so
+does starting a builder without an army (`0x5a11c0(.., 1)`). All that computer
+empires and the viceroy form goes through `0x5a2100` and is named so, right
+before it is made: colony (`0x6274c0`), outpost (`0x627e30`), scouts
+(`0x659fd0`), the military's (`0x62f240`), attack transports (`0x631b20`), the
+New Orions' strikes (`0x638630`) and Antaran expeditions (`0x62d0a0`). New ones
+take empty places first, so several can share a number. Other names
+(`0x5a1900`) come from the SHIP TASK FORCE screen and the starting rows; a
+garrison gets its own on landing. The port: `fleet::made_name`, always with the
+English words, because names are in the state every machine must agree on.
+
+**One with no ship left** goes in sector slot 70 (`0x6c3060`): for each task
+force `0x49cb30` takes the dead ships out of its rings (`0x49bb90`,
+`0x499b10`), and when all three are empty (`+0x75`) ends its order
+(`0x49bfa0`), deletes it and leaves its place empty. Every empire runs it just
+before the space battles (turn step 8) and in its own turn after the landings
+(step 14, `0x6736f0`), and a spy's sabotage at once. So one lost in battle is
+there through the bombardment and the ground battles and gone in the next turn.
+No report tells of it. The port: `GameState::clear_lost_task_forces`, at the
+same two points.
+
+**Not ported.** Losing its last colony or outpost ship, or its last transport,
+ends a task force that has an order even if other ships live (`0x4998c0`,
+`0x49a340`): they go to the reserve, and the troops still alive to the pool.
+The port does so for sabotage (`Fleets::destroy_drawn`) but not after a space
+battle, where the escorts stay a task force and the troops are lost.
+
 ## Starting task forces (`0x6383b0`)
 
 `StartingTaskForces` rows give a name, mission, size, stealth and count.
@@ -184,12 +221,12 @@ to 30 parsecs takes 3 or 4 turns.
 2. On a lane (`tWarpLanePosition` slot 2, `0x402620`): it goes its speed
    further. Short of the end, its place is interpolated along the lane.
 3. Reaching the star (`0x4020a0`), it stops there if another empire has a
-   task force or a planet in the system (unless `0x5be1d0`, a diplomatic
-   test not yet traced, says that empire does not count). Otherwise what
-   is left of its move carries it on along the route the same turn.
+   task force or a system ship there (system slots 83 and 87), unless a
+   treaty is in force between the two (`0x5be1d0`). Planets do not stop it.
+   Otherwise what is left of its move carries it on along the route the same
+   turn.
 
-The port treats every other empire as stopping a task force, and moves
-task forces in id order.
+The port does the same (plan 9.36), and moves task forces in id order.
 
 ## Colonizing
 
@@ -254,13 +291,34 @@ turn. Otherwise every ship in the three rings, in order:
 - with colony pods (`0x4627c0`): fails if the planet is owned by now;
   otherwise picks a region (`0x6ad900`) and adds
   `StartingPopulation[climate class][ColonyShip] x pods` there
-  (`MilitaryAI.txt`, read by `0x686be0`; the class is the race's
-  `0x6ca800` class for the planet). The ship is used up.
+  (`MilitaryAI.txt`, read by `0x686be0`; the class is the `0x6ca800`
+  class for the planet of the people aboard, who are the ones put down:
+  below). The ship is used up. The people are
+  put down for the empire, but the planet stays without an owner until
+  the ownership check (`0x69c8b0`) finds a whole unit of them there, the
+  same turn on a good planet; on a poor one (0.35 to 0.8 a pod) it takes
+  a second pod or growth, and further pods land beside the first. Before
+  row 9.72 the port gave the planet at once, so such colonies were founded
+  and lost again within a few turns.
 - with outpost pods (`0x462bc0`): fails if the planet is owned or has
   its outpost already (planet `+0x1a8`); otherwise marks that region as
   the outpost and settles it with `StartingPopulation[class][OutpostShip]`
-  (`0x6ad690`), whatever the pod count. The ship is used up.
+  (`0x6ad690`), whatever the pod count. The ship is used up. The planet
+  stays unowned: the empire only holds the region, just as after a colony
+  pod, and the ownership check gives it the planet once a whole unit of its
+  people lives there. The mark (`+0x1a8`) is never cleared, so a planet
+  takes one outpost ever, even after that one's people are gone. Planet
+  slot `0x254` (`0x6ad7d0`) gives the holder of the marked region, and
+  slot `0x25c` (`0x6ad800`) every empire with people on an unowned planet
+  (the port's `Planet::outpost_of` and `Planet::settlers`, row 9.49). It
+  is saved with the planet.
 - with neither, it is noted.
+
+**The people aboard.** Every ship has a race (`+0xa`) and a species
+(`+0xb`), the last two bytes of its entry in a save. A built ship takes the
+most numerous people of the planet that built it (`0x666e50`, planet slot
+170, then `0x4622e0`), a starting ship its empire's own (`0x673140`). The
+port: `Ship::people`, empty for the owner's own.
 
 A region is picked (`0x6ad900`) among those not owned by another empire
 and not holding another race, whose population for the race is below its
@@ -275,11 +333,12 @@ A population under 0.0008 is cleared (`0x6be030`).
 Afterwards, if only ships without pods were there to note and no pod ship
 failed, the commonest ship mission in the core ring (transports aside)
 picks a garrison kind (`LRSS_Garrison` for 0 and 2, `SRSS` 1, `IF` 3,
-`Carrier` 4, `Recon` 6), and the task force guards the system (kind 2).
+`Carrier` 4, `Recon` 6). That becomes the task force's name (`+0x08`) and
+its mission (`+0x60`, 0 to 4 in the order `LRSS`, `SRSS`, `IF`, `Carrier`,
+`Recon`), and it guards the system (order 73 kind 2, `0x49bf50`).
 Otherwise its mission ends (`0x49a340`): the ships go back to the empire
-and the task force is marked finished (`+0x75`). The port records the
-garrison case by clearing the order and keeping the task force; guarding
-is not ported yet.
+and the task force is marked finished (`+0x75`). The port does the same
+(plan 9.36).
 
 ## Shipyards
 
@@ -456,10 +515,6 @@ it.
 
 - How the design screen totals a design (the nine cached totals); the
   simulation does not need it, since orders carry them.
-- Whether the planet's own owner byte (`+0x14`) is set by the first pod
-  that lands or later; the port sets the owner at once, so a second
-  colony ship in the same task force fails.
-- The run-time flag at `0x97a10c` (0 in a new game).
-- What `0x5be1d0` tests, and what the order 64 flag at `tFlotilla`
+- What the order 64 flag at `tFlotilla`
   `+0x2c` blocks.
 - Colonizing, combat on arrival, and the shipyards that build new ships.

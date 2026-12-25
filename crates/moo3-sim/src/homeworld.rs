@@ -2,6 +2,10 @@
 //! growth each turn (plan item 3.5). See
 //! `docs/reverse-engineering/population.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x676580: SpcePort modifier above 0: the Space Port area may be built.
+
 use std::sync::Arc;
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
@@ -15,8 +19,8 @@ use moo3_data::rules::{GameRules, SpeciesHabitability};
 
 use crate::economy::{BaseValues, Conditions, Context, Local, Species};
 use crate::government::{
-    empire_taxes, oppression_unrest, planet_taxes, planet_unrest, starvation_unrest, system_taxes,
-    tags as unrest_tags, tax_unrest, update_unrest, viceroy_rate, TaxRates,
+    empire_taxes, planet_taxes, planet_unrest, system_taxes, tags as unrest_tags, tax_unrest,
+    update_unrest, viceroy_rate, TaxRates,
 };
 use crate::modifiers::{Combine, Entry, Modifiers, Tag};
 use crate::population::{
@@ -40,6 +44,8 @@ pub struct RaceRules {
     /// People moving between regions and planets (`Population.txt`),
     /// when the rules have it.
     pub migration: Option<moo3_data::rules::MigrationTables>,
+    /// The pictures planets are drawn with (`terrainmaps.txt`).
+    pub planet_pictures: Option<moo3_data::rules::PlanetPictures>,
     /// 0 (easiest) to 4; picks the block of homeworld templates.
     pub difficulty: usize,
     /// Smallest planet a homeworld replaces (`HomeworldSelection`).
@@ -125,6 +131,7 @@ impl RaceRules {
             homeworlds: rules.homeworlds.clone(),
             population: rules.population.clone(),
             migration: rules.migration.clone(),
+            planet_pictures: rules.planet_pictures.clone(),
             difficulty: difficulty.min(4),
             min_homeworld_size: rules.start.min_homeworld_size.clamp(0, 12) as u8,
             ideal_values: rules.start.ideal_planet,
@@ -207,9 +214,13 @@ impl RaceRules {
         self.info(&self.races[index], series)
     }
 
-    /// The rules of a people that is not an empire's own, such as
-    /// natives: its row of the race table.
+    /// The rules of a people wherever it lives: its row of the race table,
+    /// or for the people of an empire changed with CUSTOMIZE its picks
+    /// ([`CustomRace::people`]).
     pub fn people(&self, people: crate::system::People) -> Option<RaceInfo<'_>> {
+        if let Some(c) = self.custom.iter().find(|c| c.people() == people) {
+            return self.custom_info(c);
+        }
         let race = self
             .races
             .iter()
@@ -221,7 +232,7 @@ impl RaceRules {
     /// CUSTOMIZE, otherwise its race choice's.
     pub fn race_for(&self, empire: EmpireId, choice: u8) -> Option<RaceInfo<'_>> {
         match self.custom.iter().find(|c| c.empire == empire) {
-            Some(c) => self.info(&c.race, c.series),
+            Some(c) => self.custom_info(c),
             None => self.race(choice),
         }
     }
@@ -291,6 +302,7 @@ impl RaceRules {
         out.creativity.clear();
         let mut series = None;
         let mut senate = 0;
+        let mut homeworld = [None; 2];
         for (t, &pick) in self.picks.tables.iter().zip(picks) {
             for (i, option) in t.options.iter().enumerate() {
                 let taken = if t.checkbox {
@@ -309,6 +321,8 @@ impl RaceRules {
                     match m.tag.as_str() {
                         "_GSeries" => series = u8::try_from(v).ok(),
                         "_Senate" => senate = v,
+                        "_PMine" => homeworld[0] = u8::try_from(v).ok(),
+                        "_BioD" => homeworld[1] = u8::try_from(v).ok(),
                         _ => {}
                     }
                 }
@@ -326,6 +340,14 @@ impl RaceRules {
                 2 => crate::start::StartPreference::Inner,
                 _ => crate::start::StartPreference::Either,
             },
+            homeworld,
+        })
+    }
+
+    fn custom_info<'a>(&'a self, c: &'a CustomRace) -> Option<RaceInfo<'a>> {
+        Some(RaceInfo {
+            people_race: Some(c.people().race),
+            ..self.info(&c.race, c.series)?
         })
     }
 
@@ -346,6 +368,7 @@ impl RaceRules {
             lifestyle: Lifestyle::from_environ(race.environment),
             gravity,
             series,
+            people_race: None,
         })
     }
 }
@@ -357,6 +380,23 @@ pub struct CustomRace {
     pub race: Race,
     /// The government series picked (`_GSeries`).
     pub series: Option<u8>,
+    /// The homeworld's minerals and biodiversity picked
+    /// ([`CustomPicks::homeworld`]).
+    pub homeworld: [Option<u8>; 2],
+}
+
+impl CustomRace {
+    /// Its people, apart from any other empire's of the race. The original
+    /// numbers every player's own race record by the player's slot plus 4
+    /// (`0x6cb3a0`), so its picks go wherever its people do. The port does
+    /// so for races with picks of their own; without them, two empires of
+    /// one race are one people.
+    pub fn people(&self) -> People {
+        People {
+            species: u8::try_from(self.race.species).unwrap_or(u8::MAX),
+            race: u8::try_from(self.empire.0 + 4).unwrap_or(u8::MAX),
+        }
+    }
 }
 
 /// What a race's picks make of it ([`RaceRules::customised`]).
@@ -367,6 +407,10 @@ pub struct CustomPicks {
     /// Where the empire starts, by its Orion Senate pick (`_Senate`: 0
     /// either, 1 not a member, 2 a member).
     pub start: crate::start::StartPreference,
+    /// Its homeworld's minerals and biodiversity (`_PMine` and `_BioD`,
+    /// race record `+6` and `+7`), which take the place of the template's
+    /// (`0x4106b0`).
+    pub homeworld: [Option<u8>; 2],
 }
 
 /// Why a race's picks were refused.
@@ -394,6 +438,9 @@ pub struct RaceInfo<'a> {
     /// Government series the race starts in (see
     /// [`GovernmentTables::race_series`]).
     pub series: Option<u8>,
+    /// What its people go by, when that is not its race's number
+    /// ([`CustomRace::people`]).
+    pub people_race: Option<u8>,
 }
 
 impl RaceInfo<'_> {
@@ -435,19 +482,26 @@ impl RaceInfo<'_> {
     /// region's own list. On an owned planet the planet's own figure is
     /// scaled by the region's ecosystem (region slot 85, `0x6c0040`,
     /// which only an empire's planets run, adds it as a `MaxPop`
-    /// multiplier); and the region's own specials' `MaxPop` entries
-    /// count ([`crate::specials::region_effects`]).
+    /// multiplier); and the `MaxPop` entries of the region's own specials
+    /// and buildings count ([`crate::planet_buildings::region_list`]).
     pub fn region_limits(
         &self,
-        tables: &PopulationTables,
+        rules: &RaceRules,
         planet: &Planet,
         mods: &Modifiers,
     ) -> Vec<Fixed> {
-        self.region_limits_as(tables, planet, mods, planet.owner.is_some())
+        let lists = region_lists(rules, planet);
+        self.region_limits_as(
+            &rules.population,
+            planet,
+            mods,
+            &lists,
+            planet.owner.is_some(),
+        )
     }
 
-    /// [`RaceInfo::region_limits`] with the regions' lists as they were
-    /// built for a planet that was `owned` or not. The lists are built
+    /// [`RaceInfo::region_limits`] with the regions' own `lists` as they
+    /// were built for a planet that was `owned` or not. The lists are built
     /// before the turn's colony ships land, so on the turn a planet is
     /// settled its regions still have an unowned planet's lists: no
     /// ecosystem scaling, and its specials twice
@@ -457,6 +511,7 @@ impl RaceInfo<'_> {
         tables: &PopulationTables,
         planet: &Planet,
         mods: &Modifiers,
+        lists: &[Modifiers],
         owned: bool,
     ) -> Vec<Fixed> {
         let max_pop = Tag::new("MaxPop");
@@ -481,15 +536,16 @@ impl RaceInfo<'_> {
             .body
             .regions
             .iter()
-            .map(|r| {
-                let own = Modifiers(crate::specials::region_effects(r));
+            .zip(lists)
+            .map(|(r, own)| {
                 let mut caps = base;
                 for _ in 0..copies {
                     caps.max_pop += own.add(max_pop);
                     caps.max_pop_mult = caps.max_pop_mult * own.mul(max_pop);
                 }
                 if owned {
-                    caps.max_pop_mult = caps.max_pop_mult * ecosystem_mult(tables, r.ecosystem);
+                    caps.max_pop_mult =
+                        caps.max_pop_mult * ecosystem_mult(tables, r.listed_ecosystem());
                 }
                 planet_share(
                     tables,
@@ -682,14 +738,16 @@ pub(crate) struct Seat<'a> {
 /// difficulty, drawn at random, then the planet, `0x4106b0`, and its
 /// moons), then swap that system to the empire's starting star
 /// ([`swap_systems`]). An empire with no starting star keeps the system
-/// where it was found. Orion's star is then named "Orion". Returns each
-/// empire's home star.
+/// where it was found. Orion's star is then named "Orion". The planet
+/// replaced goes with its specials (`0x410b10`); an Antaran X on it lets
+/// its artifact go (`0x6c5f60`). Returns each empire's home star.
 pub(crate) fn place_homeworlds(
     rules: &RaceRules,
     sheet: &StarSheet,
     galaxy: &mut crate::galaxy::Galaxy,
     seats: &[Seat<'_>],
     first: Option<&crate::research::Research>,
+    artifacts: &mut crate::antarans::Antarans,
     seed: u64,
 ) -> Vec<Option<StarId>> {
     let mut homes = Vec::with_capacity(seats.len());
@@ -725,10 +783,18 @@ pub(crate) fn place_homeworlds(
             seed,
             &[0, crate::state::streams::GALAXY, 3, u64::from(id.0)],
         );
-        let template = &templates[rng.range_i64(0, templates.len() as i64) as usize];
+        let mut template = templates[rng.range_i64(0, templates.len() as i64) as usize].clone();
+        let custom = rules.custom.iter().find(|c| c.empire == id);
+        let [minerals, biodiversity] = custom.map_or([None; 2], |c| c.homeworld);
+        if let Some(m) = minerals.filter(|&m| m < 6) {
+            template.minerals = i64::from(m);
+        }
+        if let Some(b) = biodiversity.filter(|&b| b < 5) {
+            template.biodiversity = i64::from(b);
+        }
         let orbit = orbit.unwrap_or_else(|| homeworld_orbit(rules, &info, system));
         let mut planet = Planet::homeworld(
-            template,
+            &template,
             HomeworldSpecies {
                 habitability: info.habitability,
                 gravity: info.gravity,
@@ -746,7 +812,12 @@ pub(crate) fn place_homeworlds(
         ) {
             add_home_buildings(&rules.research, research, b, &mut planet);
         }
-        system.place_homeworld(sheet, planet);
+        let old = system.place_homeworld(sheet, planet);
+        let mut lost = old.iter().flat_map(|p| &p.body.regions);
+        // The first region with one (planet slot 344, `0x693e50`).
+        if let Some(k) = lost.find_map(|r| crate::specials::antaran_x(&r.specials)) {
+            artifacts.release(usize::from(k));
+        }
         let home = match seat.start {
             Some(start) => {
                 swap_systems(galaxy, at, start.0 as usize);
@@ -827,7 +898,8 @@ impl GrowthTerms {
         tables: &PopulationTables,
         planet: &Planet,
         info: &RaceInfo<'_>,
-        mods: &Modifiers,
+        (mods, growth): (&Modifiers, &Modifiers),
+        lists: &[Modifiers],
         owned: bool,
     ) -> Self {
         let food = crate::economy::food_share(
@@ -842,13 +914,13 @@ impl GrowthTerms {
             "mPopGrow"
         });
         Self {
-            limits: info.region_limits_as(tables, planet, mods, owned),
+            limits: info.region_limits_as(tables, planet, mods, lists, owned),
             class: climate_class(tables, &planet.body, info.habitability),
             food,
             tag,
             modifiers: GrowthModifiers {
-                mult: mods.mul(tag),
-                add: mods.add(tag),
+                mult: growth.mul(tag),
+                add: growth.add(tag),
             },
         }
     }
@@ -860,9 +932,8 @@ impl GrowthTerms {
     }
 
     /// The modifiers for one region: the planet's with the region's own
-    /// list (its specials that reach no further), `copies` times.
-    fn modifiers(&self, region: &crate::system::Region, copies: usize) -> GrowthModifiers {
-        let own = Modifiers(crate::specials::region_effects(region));
+    /// `own` list, `copies` times.
+    fn modifiers(&self, own: &Modifiers, copies: usize) -> GrowthModifiers {
         let mut m = self.modifiers;
         for _ in 0..copies {
             m.mult = m.mult * own.mul(self.tag);
@@ -872,16 +943,24 @@ impl GrowthTerms {
     }
 }
 
+/// Each region's own list ([`crate::planet_buildings::region_list`]).
+fn region_lists(rules: &RaceRules, planet: &Planet) -> Vec<Modifiers> {
+    let regions = planet.body.regions.iter();
+    regions
+        .map(|r| crate::planet_buildings::region_list(&rules.research, r))
+        .collect()
+}
+
 /// The modifier lists a planet's regions answer from, as the turn built
 /// them (`0x4ac140`, at the start of ageing).
 pub(crate) struct PlanetLists {
     /// What every people here reads after its own race's modifiers: the
     /// asking empire's technologies, then the planet's own list.
     chain: Modifiers,
-    /// The asking empire's people and their picks. An empire's race is a
-    /// record of its own (`0x4adaf0`: the race's row with the picks put
-    /// on it), so the picks go with its people, not with its planets.
-    own: Option<(People, Vec<Entry>)>,
+    /// How many of the chain's first entries are the asking empire's.
+    asker: usize,
+    /// Each region's own list, once.
+    regions: Vec<Modifiers>,
     /// How many times the planet's specials are on its lists
     /// ([`crate::specials::copies`]).
     pub(crate) copies: usize,
@@ -904,12 +983,10 @@ impl PlanetLists {
         let owned = planet.owner.is_some() && !fresh;
         let copies = if owned { 1 } else { 2 };
         let mut chain: Vec<Entry> = Vec::new();
-        let mut own = None;
-        if let Some((info, effects)) = asker {
-            let picks = info.race.picks.iter().filter_map(Entry::from_data);
-            own = Some((crate::migration::people_of(info), picks.collect()));
+        if let Some((_, effects)) = asker {
             chain.extend_from_slice(effects);
         }
+        let asker = chain.len();
         chain.extend_from_slice(&planet.event_effects);
         for _ in 0..copies {
             chain.extend(crate::specials::planet_effects(planet));
@@ -919,21 +996,25 @@ impl PlanetLists {
         }
         Self {
             chain: Modifiers(chain),
-            own,
+            asker,
+            regions: region_lists(rules, planet),
             copies,
             owned,
         }
     }
 
+    /// The lists of a planet nobody had settled when they were built: it
+    /// has no colony record (`+0x15c`) until the ownership check makes one
+    /// (`0x6923c0`), and without it planet slot 46 (`0x6a1f20`) leaves the
+    /// planet's own list out. The regions' lists still count.
+    pub(crate) fn bare(mut self) -> Self {
+        self.chain.0.truncate(self.asker);
+        self
+    }
+
     /// The row of modifiers `info`'s people bring (`0x6cab60`).
     fn row(&self, info: &RaceInfo<'_>) -> Modifiers {
-        let race = info.race.modifiers.iter().filter_map(Entry::from_data);
-        let who = crate::migration::people_of(info);
-        let picks = self.own.iter().filter(|(p, _)| *p == who);
-        Modifiers(
-            race.chain(picks.flat_map(|(_, l)| l.iter().copied()))
-                .collect(),
-        )
+        Modifiers(people_row(info))
     }
 
     /// The planet's chain: its own list and its reader's.
@@ -944,13 +1025,19 @@ impl PlanetLists {
     /// The product of a tag's multipliers on a region's whole chain
     /// (region slot 41, `0x6c0160`): its people's own race row, the
     /// region's own list and the planet's chain.
-    pub(crate) fn region_mul(&self, info: &RaceInfo<'_>, region: &Region, tag: Tag) -> Fixed {
+    pub(crate) fn region_mul(&self, info: &RaceInfo<'_>, region: usize, tag: Tag) -> Fixed {
         let race = self.row(info);
-        let own = Modifiers(crate::specials::region_effects(region));
-        (0..self.copies).fold(race.mul(tag) * self.chain.mul(tag), |a, _| a * own.mul(tag))
+        let own = self
+            .regions
+            .get(region)
+            .map_or(Fixed::ONE, |own| own.mul(tag));
+        (0..self.copies).fold(race.mul(tag) * self.chain.mul(tag), |a, _| a * own)
     }
 
-    /// What `info`'s people read here.
+    /// What `info`'s people read here. On a planet nobody owns the asking
+    /// empire's technologies count for the limit (`0x6bc420` asks for the
+    /// region's holder) but not for how fast people grow, which only
+    /// reads the planet's own chain.
     pub(crate) fn terms(
         &self,
         tables: &PopulationTables,
@@ -959,7 +1046,17 @@ impl PlanetLists {
     ) -> GrowthTerms {
         let mut mods = self.row(info);
         mods.0.extend_from_slice(&self.chain.0);
-        GrowthTerms::new(tables, planet, info, &mods, self.owned)
+        let mut growth = self.row(info);
+        let from = if self.owned { 0 } else { self.asker };
+        growth.0.extend_from_slice(&self.chain.0[from..]);
+        GrowthTerms::new(
+            tables,
+            planet,
+            info,
+            (&mods, &growth),
+            &self.regions,
+            self.owned,
+        )
     }
 
     /// What each region holds when asked for no species, as an empty
@@ -978,20 +1075,30 @@ impl PlanetLists {
             .body
             .regions
             .iter()
-            .map(|r| {
-                let own = Modifiers(crate::specials::region_effects(r));
+            .zip(&self.regions)
+            .map(|(r, own)| {
                 let mut caps = base;
                 for _ in 0..self.copies {
                     caps.max_pop += own.add(max_pop);
                     caps.max_pop_mult = caps.max_pop_mult * own.mul(max_pop);
                 }
                 if self.owned {
-                    caps.max_pop_mult = caps.max_pop_mult * ecosystem_mult(tables, r.ecosystem);
+                    caps.max_pop_mult =
+                        caps.max_pop_mult * ecosystem_mult(tables, r.listed_ecosystem());
                 }
                 crate::population::empty_limit(tables, &planet.body, &planet.moons, caps)
             })
             .collect()
     }
+}
+
+/// A planet as one empire (or nobody) reads it, for [`grow`].
+struct Asker<'a> {
+    lists: PlanetLists,
+    /// The empire's own race.
+    own: Option<RaceInfo<'a>>,
+    /// What each people here reads, as they are met.
+    terms: Vec<(People, Option<GrowthTerms>)>,
 }
 
 /// One turn of population growth on every planet with people
@@ -1010,7 +1117,10 @@ impl PlanetLists {
 /// count twice ([`crate::specials::copies`]). So do those of a planet
 /// settled this turn (`fresh`, by star and orbit): the colony ships land
 /// before growth, after the turn's lists were built
-/// ([`PlanetLists::new`]).
+/// ([`PlanetLists::new`]). There a region's limit counts the technologies
+/// of the empire that holds the region (`+0x8`), its growth rate does not
+/// ([`PlanetLists::terms`]). One where nobody lived either (`bare`) does
+/// not read its own list ([`PlanetLists::bare`]).
 ///
 /// Returns each region's change, planet by planet in the systems' order,
 /// for [`apply_growth`].
@@ -1019,6 +1129,7 @@ pub(crate) fn grow(
     systems: &[Option<StarSystem>],
     empires: &[(u8, &[Entry])],
     fresh: &[(moo3_core::StarId, u8)],
+    bare: &[(moo3_core::StarId, u8)],
 ) -> Vec<Vec<Fixed>> {
     let tables = &rules.population;
     let mut out = Vec::new();
@@ -1036,31 +1147,55 @@ pub(crate) fn grow(
         if owner.is_none() && planet.body.regions.iter().all(|r| r.others().is_none()) {
             continue;
         }
-        let lists = PlanetLists::new(
-            rules,
-            planet,
-            owner.as_ref().map(|(i, fx)| (i, *fx)),
-            fresh.contains(&(star, planet.orbit)),
-        );
-        let copies = lists.copies;
-        let terms = |info: &RaceInfo<'_>| lists.terms(tables, planet, info);
-        let own = owner.as_ref().map(|(info, _)| terms(info));
-        let mut others: Vec<(crate::system::People, Option<GrowthTerms>)> = Vec::new();
+        // The planet as its owner reads it or, when nobody owns it, as the
+        // empire that holds each region does.
+        let fresh = fresh.contains(&(star, planet.orbit));
+        let bare = bare.contains(&(star, planet.orbit));
+        let mut askers: Vec<(Option<EmpireId>, Asker<'_>)> = Vec::new();
         let mut deltas = Vec::new();
         for (i, region) in planet.body.regions.iter().enumerate() {
-            let t = match region.others() {
-                None => own.as_ref(),
-                Some(people) => {
-                    let at = match others.iter().position(|(p, _)| *p == people) {
-                        Some(at) => at,
-                        None => {
-                            others.push((people, rules.people(people).map(|i| terms(&i))));
-                            others.len() - 1
-                        }
-                    };
-                    others[at].1.as_ref()
+            let holder = planet.owner.or(region.holder);
+            let at = match askers.iter().position(|(e, _)| *e == holder) {
+                Some(at) => at,
+                None => {
+                    let who = holder
+                        .and_then(|o| Some((o, empires.get(o.0 as usize)?)))
+                        .and_then(|(o, &(c, fx))| rules.race_for(o, c).map(|i| (i, fx)));
+                    let read = who.as_ref().map(|(i, fx)| (i, *fx));
+                    let mut lists = PlanetLists::new(rules, planet, read, fresh);
+                    if bare {
+                        lists = lists.bare();
+                    }
+                    askers.push((
+                        holder,
+                        Asker {
+                            lists,
+                            own: who.map(|(i, _)| i),
+                            terms: Vec::new(),
+                        },
+                    ));
+                    askers.len() - 1
                 }
             };
+            let asker = &mut askers[at].1;
+            let me = asker.own.as_ref().map(crate::migration::people_of);
+            // On a planet nobody owns every region names its people.
+            let people = region.others().or(me.filter(|_| owner.is_some()));
+            let at = people.map(|people| {
+                let known = asker.terms.iter().position(|(p, _)| *p == people);
+                known.unwrap_or_else(|| {
+                    let info = if Some(people) == me {
+                        asker.own
+                    } else {
+                        rules.people(people)
+                    };
+                    let terms = info.map(|i| asker.lists.terms(tables, planet, &i));
+                    asker.terms.push((people, terms));
+                    asker.terms.len() - 1
+                })
+            });
+            let lists = &asker.lists;
+            let t = at.and_then(|at| asker.terms[at].1.as_ref());
             deltas.push(t.map_or(Fixed::ZERO, |t| {
                 growth(
                     tables,
@@ -1069,7 +1204,7 @@ pub(crate) fn grow(
                     t.class,
                     region.ecosystem,
                     t.food,
-                    t.modifiers(region, copies),
+                    t.modifiers(&lists.regions[i], lists.copies),
                 )
                 .delta
             }));
@@ -1113,11 +1248,11 @@ fn species_of(info: &RaceInfo<'_>, tables: &PopulationTables, planet: &Planet) -
     }
 }
 
-/// The row of modifiers a people that is no empire's brings (`0x6cab60`):
-/// its race's, without picks.
-fn plain_row(info: &RaceInfo<'_>) -> Vec<Entry> {
-    let row = info.race.modifiers.iter();
-    row.filter_map(Entry::from_data).collect()
+/// The row of modifiers a people brings wherever it lives (`0x6cab60`),
+/// its race's picks on it: every empire's race is a record of its own
+/// with them (`0x4adaf0`), and natives' races have none.
+fn people_row(info: &RaceInfo<'_>) -> Vec<Entry> {
+    info.modifiers(&[]).0
 }
 
 /// Who lives in each region of a planet the race `info` owns, where it is
@@ -1147,7 +1282,7 @@ pub(crate) fn locals(
         let mut species = species_of(&people, tables, planet);
         let mut row = Vec::new();
         if here.is_some() {
-            row = plain_row(&people);
+            row = people_row(&people);
         } else {
             species.mine_family = -1;
         }
@@ -1173,7 +1308,8 @@ pub(crate) struct AreaSites {
     pub farms_reach: bool,
     /// What one fully staffed factory would make here.
     pub factory: Fixed,
-    /// A region with fertility above 7, and one with minerals above 3.
+    /// A region with room for an area and fertility above 7, and one with
+    /// room and minerals above 3.
     pub lush: bool,
     pub rich: bool,
     /// The planet's climate class for its owner's race.
@@ -1194,7 +1330,7 @@ pub(crate) fn area_sites(
     planet: &Planet,
 ) -> AreaSites {
     let tables = &rules.population;
-    let limits = info.region_limits(tables, planet, mods);
+    let limits = info.region_limits(rules, planet, mods);
     let spaceport = Tag::new("SpcePort");
     let spaceports = mods
         .level(spaceport)
@@ -1230,6 +1366,7 @@ pub(crate) fn area_sites(
             let (food, minerals) =
                 crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
             crate::improvements::RegionFacts {
+                taken: !r.held_by(planet.owner),
                 population: r.population,
                 max_population: limits.get(i).copied().unwrap_or(Fixed::ZERO),
                 food,
@@ -1249,7 +1386,10 @@ pub(crate) fn area_sites(
             terraform.estimate(&planet.body),
         )
     });
-    let any = |f: &dyn Fn(&crate::system::Region) -> bool| planet.body.regions.iter().any(f);
+    let any = |f: &dyn Fn(&crate::system::Region) -> bool| {
+        let room = |r: &&crate::system::Region| r.areas.0[..2].iter().any(Option::is_none);
+        planet.body.regions.iter().filter(room).any(f)
+    };
     AreaSites {
         regions,
         lush: any(&|r| crate::economy::fertility(&cx, r) > 7),
@@ -1282,7 +1422,7 @@ pub(crate) fn colony_regions(
     planet: &Planet,
 ) -> (Vec<ColonyRegion>, Fixed) {
     let tables = &rules.population;
-    let limits = info.region_limits(tables, planet, mods);
+    let limits = info.region_limits(rules, planet, mods);
     let cx = Context {
         dea: &rules.dea,
         base: &rules.base_values,
@@ -1314,19 +1454,29 @@ pub(crate) fn colony_regions(
 
 /// Put finished economy areas into `planet`'s regions (`0x651f90`, then
 /// `0x6517e0`): each goes where [`crate::improvements::pick_region`]
-/// says, or is lost when no region takes it.
+/// says, or is lost when no region takes it. True when a system seat was
+/// among them: the planet is then its system's main one
+/// ([`crate::system::set_main`]).
 fn place_areas(
     rules: &RaceRules,
     info: &RaceInfo<'_>,
     mods: &Modifiers,
     planet: &mut Planet,
     items: &[crate::shipyard::BuildItem],
-) {
+) -> bool {
+    let mut seated = false;
     for item in items {
         if let Some((tech, code)) = item.building {
             if let Some(a) = crate::planet_buildings::rule(&rules.research, tech) {
                 let sites = area_sites(rules, info, mods, planet);
-                crate::planet_buildings::finish(a, code, planet, &rules.placement, &sites.regions);
+                let stands = crate::planet_buildings::finish(
+                    a,
+                    code,
+                    planet,
+                    &rules.placement,
+                    &sites.regions,
+                );
+                seated |= stands && tech == crate::planet_buildings::SYSTEM_SEAT;
             }
             continue;
         }
@@ -1360,6 +1510,7 @@ fn place_areas(
             crate::zoning::mark_built(planet, kind.code(), item.governor, item.region);
         }
     }
+    seated
 }
 
 /// What the economy turn needs to know about each empire, by slot.
@@ -1373,16 +1524,18 @@ pub(crate) struct EmpireEconomy<'a> {
     pub oppression: i64,
     /// Its slave oppression (`+0x204`), for its forced labourers.
     pub slave_oppression: i64,
+    /// What it set aside for its planets' military queues (budget item 1).
+    pub military_grants: i64,
     /// What its known technologies give it.
     pub effects: &'a [Entry],
     /// Its systems and planets in the order it gained them.
     pub holdings: &'a crate::sharing::Holdings,
-    /// The person's tax orders its AI keeps, which hold the viceroy back
-    /// ([`crate::government::KeptTax`]).
-    pub kept_taxes: &'a [crate::government::KeptTax],
-    /// What it pays for its planets' military queues this turn
-    /// ([`crate::military_grants`]).
-    pub military_grants: i64,
+    /// The person's orders its AI keeps, which hold the viceroy back
+    /// ([`crate::government::KeptOrder`]).
+    pub kept_orders: &'a [crate::government::KeptOrder],
+    /// Its viceroys have set this turn's tax rates already, as a person's
+    /// do when their turn opens ([`run_viceroys`]).
+    pub viceroys_ran: bool,
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -1416,6 +1569,209 @@ pub fn own_modifiers(state: &crate::GameState, planet: &Planet) -> Modifiers {
         .race_for(e.id, e.race)
         .map(|info| planet_modifiers(&info, rules, &e.effects(), planet))
         .unwrap_or_default()
+}
+
+/// Every owned planet's modifiers as they stand, with what the government
+/// areas push now, by star and place in its system (empty for the rest).
+/// Only the systems `wanted` picks are worked out, and only their areas
+/// push.
+fn standing_modifiers(
+    state: &crate::GameState,
+    wanted: impl Fn(usize, &StarSystem) -> bool,
+) -> Vec<Vec<Modifiers>> {
+    let Some(rules) = state.races.as_deref() else {
+        return Vec::new();
+    };
+    let effects: Vec<_> = state.empires.iter().map(|e| e.effects()).collect();
+    let economies: Vec<_> = state
+        .empires
+        .iter()
+        .zip(&effects)
+        .map(|(e, fx)| EmpireEconomy {
+            id: e.id,
+            race: e.race,
+            government: e.government,
+            taxes: e.taxes,
+            oppression: e.oppression,
+            slave_oppression: e.slave_oppression,
+            effects: fx,
+            holdings: &e.holdings,
+            kept_orders: &e.kept_orders,
+            viceroys_ran: false,
+            military_grants: 0,
+        })
+        .collect();
+    // The areas store each region's infrastructure, so on a copy.
+    let mut systems: Vec<Option<StarSystem>> = state
+        .galaxy
+        .systems
+        .iter()
+        .enumerate()
+        .map(|(star, s)| s.as_ref().filter(|s| wanted(star, s)).cloned())
+        .collect();
+    let links = Links::new(&state.galaxy);
+    let pushed = push_areas(
+        rules,
+        &mut systems,
+        &links,
+        &economies,
+        &FreshAreas::new(),
+        Some(state.areas_counted()),
+    );
+    let mut out: Vec<Vec<Modifiers>> = systems
+        .iter()
+        .map(|s| vec![Modifiers::default(); s.as_ref().map_or(0, |s| s.planets.len())])
+        .collect();
+    for (star, s) in systems.iter().enumerate() {
+        for (i, p, _, e, info) in owned_planets(rules, s.as_ref(), &economies) {
+            let mut mods = planet_modifiers(&info, rules, e.effects, p);
+            mods.0.extend_from_slice(&pushed.planets[star][i]);
+            out[star][i] = mods;
+        }
+    }
+    out
+}
+
+/// The tax a planet would collect as things stand, which its screen shows
+/// as Tax Income (planet slot `0x2dc`, `0x69d930`): its own at its rate
+/// and, where it collects for its system, the system's (`0x6da4c0`).
+/// `planet.budget.income` is what it did collect last turn.
+pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64 {
+    let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+    let place = |s: &StarSystem| s.planets.iter().position(|p| p.orbit == planet.orbit);
+    let Some((system, index)) = system.and_then(|s| Some((s, place(s)?))) else {
+        return 0;
+    };
+    let Some(empire) = planet.owner.and_then(|o| state.empire(o)) else {
+        return 0;
+    };
+    // What reaches its tax: its own system's areas and those that hold the
+    // empire's seat, wherever they are.
+    let all = standing_modifiers(state, |at, s| {
+        let mut held = s.planets.iter().filter(|p| p.owner == planet.owner);
+        at == star || held.any(crate::gov_areas::holds_the_seat)
+    });
+    let Some(mods) = all.get(star).and_then(|s| s.get(index)) else {
+        return 0;
+    };
+    let l = &planet.economy;
+    let own = planet_taxes(l.gross_product, l.trade, planet.tax_rate, mods);
+    if crate::system::collects(system, empire.id, star as u32, &empire.holdings) != Some(index) {
+        return own;
+    }
+    let held = system.planets.iter().filter(|p| p.owner == planet.owner);
+    let (product, trade) = held.fold((0, 0), |(g, t), p| {
+        (g + p.economy.gross_product, t + p.economy.trade)
+    });
+    own + system_taxes(product, trade, empire.taxes.system, mods)
+}
+
+/// The AU that would finish terraforming the planet, rounded up (planet
+/// slot `0x1e8`).
+pub(crate) fn to_terraform(state: &crate::GameState, planet: &Planet) -> i64 {
+    let owner = planet.owner.and_then(|o| state.empire(o));
+    let (Some(rules), Some(e)) = (state.races.as_deref(), owner) else {
+        return 0;
+    };
+    let Some(info) = rules.race_for(e.id, e.race) else {
+        return 0;
+    };
+    let mods = own_modifiers(state, planet);
+    let t = terraform_of(rules, &info, &mods, planet);
+    crate::projects::ceil(t.to_finish(&planet.body)).max(0)
+}
+
+/// Works out what a loaded planet's clean-up costs. The original works it
+/// out from the planet's figures each time it asks (`0x6a0ba0`), so its
+/// save has no price; the port keeps the turn's.
+pub(crate) fn price_clean_up(state: &mut crate::GameState) {
+    let Some(rules) = state.races.clone() else {
+        return;
+    };
+    let mut systems = std::mem::take(&mut state.galaxy.systems);
+    let planets = systems.iter_mut().flatten().flat_map(|s| &mut s.planets);
+    for p in planets.filter(|p| p.owner.is_some()) {
+        let mods = own_modifiers(state, p);
+        let budget = &mut p.budget;
+        budget
+            .pollution
+            .refresh(&p.economy, &rules.base_values, &mods);
+    }
+    state.galaxy.systems = systems;
+}
+
+/// Works out what raises unrest on a loaded game's planets. The original
+/// asks each region as its screen opens (planet slot `0x2c0`, `0x6997f0`)
+/// and saves none of it; the port keeps what the turn found
+/// ([`produce`]), so a loaded game takes it from the state as it stands.
+pub(crate) fn find_unrest_causes(state: &mut crate::GameState) {
+    let Some(rules) = state.races.clone() else {
+        return;
+    };
+    let gov = &rules.government;
+    let piracy = crate::piracy::piracy(state);
+    let all = standing_modifiers(state, |_, _| true);
+    let mut systems = std::mem::take(&mut state.galaxy.systems);
+    for (star, s) in systems.iter_mut().enumerate() {
+        for (index, planet) in s.iter_mut().flat_map(|s| &mut s.planets).enumerate() {
+            let Some(e) = planet.owner.and_then(|o| state.empire(o)) else {
+                continue;
+            };
+            let Some(info) = rules.race_for(e.id, e.race) else {
+                continue;
+            };
+            let Some(mods) = all.get(star).and_then(|s| s.get(index)) else {
+                continue;
+            };
+            let mut causes = crate::government::Causes::default();
+            let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
+            if let Some((Combine::Add, v)) = tax_unrest(gov, e.government, rate) {
+                // The list has it twice, as in the turn.
+                causes.everywhere.push(("HighTax", v + v));
+            }
+            let pirates = piracy.iter().find(|&&(o, s, _)| o == e.id && s == star);
+            let pirates = pirates.and_then(|p| crate::piracy::unrest(&gov.unrest_bad, p.2));
+            if let Some(v) = pirates {
+                causes.everywhere.push(("Piracy", v));
+            }
+            let locals = locals(&rules, &info, planet);
+            let own = species_of(&info, &rules.population, planet);
+            for (i, region) in planet.body.regions.iter().enumerate() {
+                if region.population <= Fixed::ZERO {
+                    continue;
+                }
+                let local = locals.get(i).and_then(Option::as_ref);
+                let people = local.map_or(own, |l| l.species);
+                let mut m = crate::planet_buildings::region_modifiers(
+                    &rules.research,
+                    region,
+                    mods,
+                    rules.state_mods.get(usize::from(region.unrest_state)),
+                )
+                .unwrap_or_else(|| mods.clone());
+                if let Some(l) = local {
+                    m = l.swap(&m);
+                }
+                causes.region();
+                causes.of_region(
+                    gov,
+                    region
+                        .others()
+                        .and_then(|p| rules.people(p))
+                        .unwrap_or(info),
+                    crate::economy::food_share(
+                        &planet.economy,
+                        people.bio_food,
+                        people.mineral_food,
+                    ),
+                    (people.family, e.government, e.oppression),
+                    &mut m,
+                );
+            }
+            planet.unrest_causes = causes.sorted();
+        }
+    }
+    state.galaxy.systems = systems;
 }
 
 /// What a planet of `empire` adds up for one tag, over the race, the
@@ -1472,6 +1828,77 @@ pub struct RegionFigures {
     pub areas: [crate::economy::AreaMakes; 3],
 }
 
+/// What a planet's areas work under, with last turn's figures.
+fn working_conditions(
+    rules: &RaceRules,
+    e: &crate::empire::Empire,
+    planet: &Planet,
+    rate: Fixed,
+) -> Conditions {
+    Conditions {
+        tax_rate: rate,
+        slave_oppression: e.slave_oppression,
+        colony_factor: crate::economy::working_factor(&rules.dea, &rules.research, planet, rate),
+        pollution_factor: planet.budget.pollution.output_factor(),
+        ..Conditions::default()
+    }
+}
+
+/// How far a planet's jobs were filled last turn, or are now when it has
+/// had no turn yet.
+fn last_staffing(rules: &RaceRules, planet: &Planet) -> Fixed {
+    match planet.economy.staffing {
+        s if s > Fixed::ZERO => s,
+        _ => crate::economy::planet_staffing(&rules.dea, &rules.research, planet).2,
+    }
+}
+
+/// The farms and mines on an owned planet, for the governor's scrapping
+/// ([`crate::governor::scrap`]), by region and slot.
+pub(crate) fn food_and_mineral_areas(
+    rules: &RaceRules,
+    e: &crate::empire::Empire,
+    planet: &Planet,
+) -> Vec<crate::governor::Producer> {
+    use crate::economy::AreaKind;
+    let Some(info) = rules.race_for(e.id, e.race) else {
+        return Vec::new();
+    };
+    let mods = planet_modifiers(&info, rules, &e.effects(), planet);
+    let locals = locals(rules, &info, planet);
+    let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
+    let mut cx = planet_context(rules, &info, planet, &mods, &locals);
+    cx.conditions = working_conditions(rules, e, planet, rate);
+    let staffing = last_staffing(rules, planet);
+    let mut out = Vec::new();
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        for (slot, kind) in region.areas.0[..2].iter().enumerate() {
+            let Some(kind @ (AreaKind::Farm | AreaKind::Mine)) = *kind else {
+                continue;
+            };
+            let made = crate::economy::area_makes(&cx, planet, (i, region), slot, staffing).made;
+            let (yields, fertility, minerals) = cx.in_area(region, i, slot, |cx| {
+                let f = crate::economy::fertility(cx, region);
+                (
+                    crate::economy::farm_base(cx, f, region.terrain),
+                    f,
+                    crate::economy::mineral_level(cx, planet, region),
+                )
+            });
+            out.push(crate::governor::Producer {
+                region: i,
+                slot,
+                kind,
+                made,
+                yields,
+                fertility,
+                minerals,
+            });
+        }
+    }
+    out
+}
+
 /// Every region's [`RegionFigures`] on an owned planet; empty without
 /// rules or an owner.
 pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFigures> {
@@ -1490,17 +1917,8 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
     let locals = locals(rules, &info, planet);
     let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
     let mut cx = planet_context(rules, &info, planet, &mods, &locals);
-    cx.conditions = Conditions {
-        tax_rate: rate,
-        slave_oppression: e.slave_oppression,
-        colony_factor: crate::economy::working_factor(&rules.dea, &rules.research, planet, rate),
-        pollution_factor: planet.budget.pollution.output_factor(),
-        ..Conditions::default()
-    };
-    let staffing = match planet.economy.staffing {
-        s if s > Fixed::ZERO => s,
-        _ => crate::economy::planet_staffing(&rules.dea, &rules.research, planet).2,
-    };
+    cx.conditions = working_conditions(rules, e, planet, rate);
+    let staffing = last_staffing(rules, planet);
     let regions = &planet.body.regions;
     let areas = |kind: AreaKind| {
         let all = regions.iter().flat_map(|r| r.areas.0.iter());
@@ -1519,7 +1937,7 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
         own.filter(|e| e.op == Combine::Sub)
             .fold(Fixed::ZERO, |a, e| a + e.value)
     };
-    let gov = crate::gov_areas::unrest_and_tax_pushes(&cx, planet, &same, govmod(1));
+    let gov = crate::gov_areas::unrest_and_tax_pushes(&cx, planet, &same, govmod(1), 1);
     let share = |kind| crate::gov_areas::sharing(&cx, planet, &same, kind);
     let army = share(AreaKind::Military);
     let army = crate::gov_areas::military_pushes(&cx, planet, &same, govmod(2), army);
@@ -1550,7 +1968,7 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
             terms.class,
             region.ecosystem,
             terms.food,
-            terms.modifiers(region, lists.copies),
+            terms.modifiers(&lists.regions[i], lists.copies),
         );
         let (mining, farming) = crate::economy::region_rates(&cx, planet, region, &lists_own);
         let mut areas_make = [AreaMakes::default(); 3];
@@ -1766,7 +2184,7 @@ fn government_areas(
 ) -> AreaLists {
     let now = labourers(systems);
     set_labourers(systems, stood);
-    let lists = push_areas(rules, systems, links, empires, fresh);
+    let lists = push_areas(rules, systems, links, empires, fresh, None);
     set_labourers(systems, &now);
     lists
 }
@@ -1797,7 +2215,9 @@ fn push_areas(
     links: &Links,
     empires: &[EmpireEconomy<'_>],
     fresh: &FreshAreas,
+    standing: Option<usize>,
 ) -> AreaLists {
+    let counted = standing.unwrap_or(1);
     use crate::gov_areas::{
         count, infrastructure, infrastructure_pushes, military_pushes, recreation_pushes, sharing,
         unrest_and_tax_pushes, Sharing, CALMING,
@@ -1861,9 +2281,12 @@ fn push_areas(
                 let mods = planet_modifiers(&info, rules, e.effects, p);
                 let locals = locals(rules, &info, p);
                 let mut cx = planet_context(rules, &info, p, &mods, &locals);
-                cx.conditions.colony_factor = crate::economy::planet_factor(p);
+                cx.conditions.colony_factor = match standing {
+                    Some(_) => crate::economy::standing_factor(p),
+                    None => crate::economy::planet_factor(p),
+                };
                 cx.conditions.slave_oppression = e.slave_oppression;
-                pushes.push((star, i, o, infrastructure_pushes(&cx, p)));
+                pushes.push((star, i, o, infrastructure_pushes(&cx, p, counted)));
             }
         }
     }
@@ -1929,7 +2352,7 @@ fn push_areas(
             let locals = locals(rules, &info, p);
             let mut cx = planet_context(rules, &info, p, &mods, &locals);
             cx.conditions.slave_oppression = e.slave_oppression;
-            let mut out = unrest_and_tax_pushes(&cx, p, staffing, govmod(1));
+            let mut out = unrest_and_tax_pushes(&cx, p, staffing, govmod(1), counted);
             let [military, recreation] = CALMING;
             out.extend(military_pushes(&cx, p, staffing, govmod(2), n(military)));
             out.extend(recreation_pushes(&cx, p, staffing, n(recreation)));
@@ -2054,9 +2477,15 @@ pub(crate) struct EmpireIncome {
     /// and `+0x118`), for the empire's additional research.
     pub research_tiers: [i64; crate::spending::TIERS],
     pub research_capacity: Fixed,
-    /// Ship queue items finished this turn, with the star they were built
-    /// at.
-    pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
+    /// Ship queue items finished this turn, with the star and the orbit of
+    /// the planet they were built at, and the people aboard
+    /// ([`crate::fleet::Ship::people`]).
+    pub built: Vec<(
+        moo3_core::StarId,
+        u8,
+        crate::shipyard::BuildItem,
+        Option<People>,
+    )>,
     /// Every queue item finished this turn, for its report: the planet's
     /// star and orbit, the item, and whether the military queue made it.
     pub finished: Vec<(moo3_core::StarId, u8, crate::shipyard::BuildItem, bool)>,
@@ -2085,8 +2514,8 @@ pub(crate) struct EmpireIncome {
 
 /// The ability of the leader in a planet's job (kinds `0x7`, `0x15` and
 /// `0x17`, all of class 6): the planet's AI, which a person's planets
-/// have too, fills it with a plain leader on its first turn (`0x6524b0`).
-/// The port works it out from the empire as it is now and keeps none.
+/// have too, fills it with a plain leader on its first turn (`0x6524b0`)
+/// and he stays ([`Planet::leader`]), whatever the government becomes.
 fn planet_leader(
     rules: &RaceRules,
     info: &crate::homeworld::RaceInfo<'_>,
@@ -2190,33 +2619,69 @@ pub(crate) struct TurnFacts<'a> {
     pub built_guard: &'a dyn Fn(moo3_core::EmpireId, &crate::shipyard::BuildItem) -> i64,
 }
 
-/// How the planet's terraforming stands with `mods`.
+/// How the planet's terraforming stands with `mods`, the owner's, for the
+/// people with the most there (planet slot `0x2a8`).
 pub(crate) fn terraform_of<'a>(
     rules: &'a RaceRules,
     info: &RaceInfo<'a>,
     mods: &Modifiers,
     planet: &Planet,
 ) -> crate::terraform::Terraform<'a> {
+    let own = crate::migration::people_of(info);
+    let most = crate::migration::main_people(&planet.body.regions, Some(own));
+    let theirs = most.filter(|&p| p != own).and_then(|p| rules.people(p));
     crate::terraform::Terraform::new(
         &rules.population.terraform,
         &rules.population,
-        info.habitability,
+        theirs.map_or(info.habitability, |i| i.habitability),
         mods,
         planet.body.regions.len(),
     )
 }
 
-/// The system ships a planet pays for: all of its owner's at the star
-/// when it is the main planet there.
-fn hulls_of<'a>(
-    garrisons: &'a crate::fleet::Garrisons,
+/// Takes the buildings with no place any more out of the planetary and
+/// improvement queues and finds others theirs again (`0x64ba60`, run by the
+/// planet's AI over the improvement queue, and with the viceroy on over the
+/// planetary one). The areas are checked as the queue reaches them
+/// ([`crate::zoning::recheck`]).
+fn check_queues(rules: &RaceRules, info: &RaceInfo<'_>, mods: &Modifiers, planet: &mut Planet) {
+    for planetary in [false, true] {
+        if planetary && planet.viceroy_off {
+            continue;
+        }
+        let items = match planetary {
+            true => std::mem::take(&mut planet.planet_queue),
+            false => std::mem::take(&mut planet.improvement_queue),
+        };
+        let kept = crate::planet_buildings::keep_placed(
+            &rules.research,
+            planet,
+            &rules.placement,
+            &|| area_sites(rules, info, mods, planet).regions,
+            items,
+        );
+        match planetary {
+            true => planet.planet_queue = kept,
+            false => planet.improvement_queue = kept,
+        }
+    }
+}
+
+/// The hulls a planet pays for: its orbitals, and all of its owner's
+/// system ships at the star when it is the main planet there.
+fn hulls_of(
+    garrisons: &crate::fleet::Garrisons,
     (star, owner): (usize, moo3_core::EmpireId),
     planet: &Planet,
-) -> &'a [crate::fleet::Hull] {
-    garrisons
-        .get(&(star as u32, owner))
-        .filter(|_| planet.budget.collects_for == Some(owner))
-        .map_or(&[][..], |h| &h[..])
+) -> Vec<crate::fleet::Hull> {
+    let main = planet.budget.collects_for == Some(owner);
+    let here = garrisons.get(&(star as u32, owner)).into_iter().flatten();
+    here.filter(|h| match h.orbit.filter(|_| h.orbital) {
+        Some(orbit) => orbit == planet.orbit,
+        None => main,
+    })
+    .copied()
+    .collect()
 }
 
 /// Work out what a planet pays to clean up its pollution and to keep up
@@ -2339,6 +2804,9 @@ fn spend_budgets(
         turn.stood,
         &FreshAreas::new(),
     );
+    let mut granted: Vec<Vec<_>> = empires.iter().map(|_| Vec::new()).collect();
+    // The planets that finish a system seat.
+    let mut seated = Vec::new();
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -2347,8 +2815,6 @@ fn spend_budgets(
                 .map(move |(j, p)| (i, j, p))
         })
     });
-    // Planets the military grants may help, by star and place.
-    let mut wanting = std::collections::BTreeMap::new();
     for (star, index, planet) in planets {
         let Some((slot, empire)) = planet
             .owner
@@ -2369,6 +2835,13 @@ fn spend_budgets(
         let level = |tag: &str| {
             usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0)
         };
+        let leader = match planet.leader {
+            Some((e, ability)) if e == empire.id => ability,
+            _ => planet_leader(rules, &info, empire),
+        };
+        planet.leader = Some((empire.id, leader));
+        // The governor's look over the queues (`0x64ba60`).
+        check_queues(rules, &info, &mods, planet);
         let terraform = terraform_of(rules, &info, &mods, planet);
         let clearing = refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
         let hulls = hulls_of(turn.garrisons, (star, empire.id), planet);
@@ -2403,12 +2876,12 @@ fn spend_budgets(
                 rate: building_rate * mods.mul(crate::upkeep::MAINTENANCE),
                 base_cost: &rules.dea.base_cost,
                 research: &rules.research,
-                leader: i64::from(planet_leader(rules, &info, empire)),
+                leader: i64::from(leader),
             },
             planet,
             &planet.budget.upkeep.clone(),
             money,
-            hulls,
+            &hulls,
             rng,
         );
         income[slot].scrapped_ships.extend(gone.ships);
@@ -2416,8 +2889,11 @@ fn spend_budgets(
             let at = (moo3_core::StarId(star as u32), planet.orbit, category);
             income[slot].scrapped.push(at);
         }
-        // As it stands before this turn's clean-up.
-        let pollution = planet.budget.pollution;
+        // The clean-up allowance and price for the empire's military
+        // grants, as they stand before the planet pays for its own. The
+        // allowance is taken once the building is known.
+        let before = planet.budget.pollution;
+        let factor = before.factor();
         let bought = crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,
@@ -2440,6 +2916,7 @@ fn spend_budgets(
                 clearing,
             },
         );
+        let free = before.allowance(bought.building, planet.economy.pollution_absorbed);
         planet.budget.balance = planet.budget.balance.saturating_add(paid_back);
         // The gift goes to the empire (slots 185 and 294), less what is
         // lost on the way.
@@ -2451,7 +2928,20 @@ fn spend_budgets(
         }
         // Then terraforming (`0x69c4f6` on): upkeep, and category 4. A
         // new climate class may wipe out specials (slot 329).
-        let (spent, changed) = terraform.turn(&mut planet.body, bought.terraform);
+        // The original rolls a new picture on the turn's own dice; these
+        // are apart, so that a picture changes nothing else.
+        let mut dice = None;
+        let (number, orbit) = (planet.variant, u64::from(planet.orbit));
+        let (spent, changed) =
+            terraform.turn(&mut planet.body, bought.terraform, &mut |body, old| {
+                let Some(pictures) = &rules.planet_pictures else {
+                    return;
+                };
+                let dice = dice.get_or_insert_with(|| {
+                    GameRng::stream(rng.branch().next_u64(), &[star as u64, orbit])
+                });
+                crate::terraform::repaint(pictures, body, old, number, dice);
+            });
         if changed {
             crate::specials::terraform_survival(planet, rng);
         }
@@ -2471,29 +2961,13 @@ fn spend_budgets(
         let mut done = Vec::new();
         let here = moo3_core::StarId(star as u32);
         for item in crate::shipyard::progress(&mut planet.ship_queue, bought.military_points) {
-            done.extend(military_done(
+            done.extend(military_item(
                 rules,
-                &info,
-                here,
-                planet,
+                info,
+                (here, planet),
                 item,
                 &mut income[slot],
             ));
-        }
-        let industry = planet.economy.industry.trunc();
-        if empire.military_grants > 0 && industry > 0 && !planet.ship_queue.is_empty() {
-            let mut room = bought.build_tiers.map(|sold| industry - sold);
-            if bought.building != 0 {
-                room[crate::spending::TIERS - 1] = i64::from(i32::MAX);
-            }
-            let site = crate::military_grants::Site {
-                queue: Vec::new(),
-                industry,
-                absorb: pollution.absorbs(bought.building),
-                factor: pollution.factor(),
-                room,
-            };
-            wanting.insert((star, index), site);
         }
         let defences = done.len();
         done.extend(crate::shipyard::progress(
@@ -2515,49 +2989,122 @@ fn spend_budgets(
         let told = done[defences..].iter().cloned();
         let told = told.map(|item| (here, planet.orbit, item, false));
         income[slot].finished.extend(told);
-        place_areas(rules, &info, &mods, planet, &done);
+        if place_areas(rules, &info, &mods, planet, &done) {
+            seated.push((star, index));
+        }
+        // What is still to build is listed for the empire's military
+        // grants.
+        let industry = planet.economy.industry.trunc();
+        if empire.military_grants > 0 && !planet.ship_queue.is_empty() && industry > 0 {
+            let mut room = bought.build_tiers.map(|sold| industry - sold);
+            if bought.building != 0 {
+                room[crate::spending::TIERS - 1] = i64::from(i32::MAX);
+            }
+            let site = crate::military_grants::Site {
+                industry,
+                free,
+                factor,
+                room,
+                ..Default::default()
+            };
+            granted[slot].push(((star, index), mods, site));
+        }
     }
-    for (slot, empire) in empires.iter().enumerate() {
-        income[slot].grants_left = empire.military_grants;
-        if empire.military_grants > 0 {
-            spend_grants(
-                rules,
-                systems,
-                empire,
-                &government,
-                &mut wanting,
-                &mut income[slot],
-                rng,
-            );
+    for ((slot, empire), mut sites) in empires.iter().enumerate().zip(granted) {
+        // In the order the empire gained its planets (`0x69be90` is called
+        // so); planets of one industry keep it.
+        sites.sort_by_key(|((star, index), ..)| {
+            let system = empire.holdings.iter().position(|h| h.0 as usize == *star);
+            let orbit = systems[*star]
+                .as_ref()
+                .and_then(|s| s.planets.get(*index))
+                .map(|p| p.orbit);
+            let place = system.and_then(|i| {
+                let held = &empire.holdings[i].1;
+                held.iter().position(|o| Some(*o) == orbit)
+            });
+            (system.unwrap_or(usize::MAX), place.unwrap_or(usize::MAX))
+        });
+        let Some(info) = rules.race_for(empire.id, empire.race) else {
+            continue;
+        };
+        let level = info
+            .modifiers(empire.effects)
+            .add(crate::modifiers::Tag::new("OverProd"))
+            .round();
+        let (places, mut sites): (Vec<_>, Vec<_>) = sites
+            .into_iter()
+            .map(|(at, mods, site)| ((at, mods), site))
+            .unzip();
+        for ((at, _), site) in places.iter().zip(&mut sites) {
+            if let Some(p) = planet_at(systems, *at) {
+                site.queue = std::mem::take(&mut p.ship_queue);
+            }
+        }
+        income[slot].grants_left = crate::military_grants::spend(
+            &rules.dea.overdrive_production,
+            usize::try_from(level).unwrap_or(0),
+            &mut sites,
+            empire.military_grants,
+            rng,
+        );
+        for ((at, mods), site) in places.into_iter().zip(sites) {
+            let Some(planet) = planet_at(systems, at) else {
+                continue;
+            };
+            planet.ship_queue = site.queue;
+            let here = moo3_core::StarId(at.0 as u32);
+            let mut done = Vec::new();
+            for item in site.done {
+                done.extend(military_item(
+                    rules,
+                    info,
+                    (here, planet),
+                    item,
+                    &mut income[slot],
+                ));
+            }
+            if place_areas(rules, &info, &mods, planet, &done) {
+                seated.push(at);
+            }
+        }
+    }
+    for (star, index) in seated {
+        if let Some(system) = systems.get_mut(star).and_then(Option::as_mut) {
+            crate::system::set_main(system, index);
         }
     }
 }
 
-/// What an item its military queue finished brings: ships and ground
-/// units go to `income`, a building is returned to be placed.
-fn military_done(
+fn planet_at(
+    systems: &mut [Option<StarSystem>],
+    (star, index): (usize, usize),
+) -> Option<&mut Planet> {
+    systems.get_mut(star)?.as_mut()?.planets.get_mut(index)
+}
+
+/// What a finished item of a planet's military queue does: ships and
+/// ground units are told to the empire, and a building is handed back to
+/// be placed.
+fn military_item(
     rules: &RaceRules,
-    info: &RaceInfo<'_>,
-    star: moo3_core::StarId,
-    planet: &Planet,
+    info: RaceInfo<'_>,
+    (here, planet): (moo3_core::StarId, &Planet),
     item: crate::shipyard::BuildItem,
     income: &mut EmpireIncome,
 ) -> Option<crate::shipyard::BuildItem> {
-    let told = (star, planet.orbit, item.clone(), true);
+    let told = (here, planet.orbit, item.clone(), true);
     income.finished.push(told);
     if planet.repeat {
-        income.repeats.extend(crate::shipyard::repeat(
-            &item,
-            star.0 as usize,
-            planet.orbit,
-        ));
+        let again = crate::shipyard::repeat(&item, here.0 as usize, planet.orbit);
+        income.repeats.extend(again);
     }
+    let me = crate::migration::people_of(&info);
+    let who = crate::migration::main_people(&planet.body.regions, Some(me));
     if item.troop {
-        let me = crate::migration::people_of(info);
-        let who = crate::migration::main_people(&planet.body.regions, Some(me));
         let people = match who {
             Some(p) if p != me => rules.people(p),
-            Some(_) => Some(*info),
+            Some(_) => Some(info),
             None => None,
         };
         income
@@ -2566,79 +3113,61 @@ fn military_done(
     } else if item.building.is_some() {
         return Some(item);
     } else {
-        income.built.push((star, item));
+        // The planet's main people crew it (`0x666e50`).
+        let crew = who.filter(|&p| p != me);
+        income.built.push((here, planet.orbit, item, crew));
     }
     None
 }
 
-fn planet_mut(
-    systems: &mut [Option<StarSystem>],
-    (star, index): (usize, usize),
-) -> Option<&mut Planet> {
-    let system = systems.get_mut(star)?.as_mut()?;
-    system.planets.get_mut(index)
+/// The viceroy of one planet sets its tax rate (`0x6436d0`). A planet with
+/// its viceroy off keeps its rate (planet slot 241).
+fn run_viceroy(
+    gov: &moo3_data::rules::government::GovernmentTables,
+    government: u8,
+    taxes: &TaxRates,
+    kept: &[crate::government::KeptOrder],
+    star: usize,
+    planet: &mut Planet,
+) {
+    if planet.viceroy_off {
+        return;
+    }
+    let rate = viceroy_rate(
+        gov,
+        government,
+        taxes,
+        planet.tax_rate,
+        planet_unrest(&planet.body.regions).trunc(),
+        crate::government::kept_step(kept, moo3_core::StarId(star as u32), planet.orbit),
+    );
+    // An order only when the rate changes (order 4).
+    if rate != (planet.tax_rate * Fixed::from_int(1000)).trunc() {
+        planet.tax_rate = Fixed::from_int(rate).div_int(1000);
+    }
 }
 
-/// An empire's military grants go to its planets' military queues, once
-/// all of them have spent their own money ([`crate::military_grants`]).
-fn spend_grants(
+/// The viceroys of a person's planets, as their turn opens: the original
+/// runs the person's own AI player then (`0x4ac4b0`), so its screens show
+/// the new rates at once. A computer's run with the turn ([`produce`]).
+pub(crate) fn run_viceroys(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    empire: &EmpireEconomy<'_>,
-    government: &AreaLists,
-    wanting: &mut std::collections::BTreeMap<(usize, usize), crate::military_grants::Site>,
-    income: &mut EmpireIncome,
-    rng: &mut GameRng,
+    e: &crate::empire::Empire,
 ) {
-    let Some(info) = rules.race_for(empire.id, empire.race) else {
-        return;
-    };
-    // In the order the empire gained its planets.
-    let mut places = Vec::new();
-    let mut sites = Vec::new();
-    for (star, orbits) in empire.holdings {
-        let star = *star as usize;
-        let Some(system) = systems.get_mut(star).and_then(Option::as_mut) else {
-            continue;
-        };
-        for orbit in orbits {
-            let mine = |p: &Planet| p.orbit == *orbit && p.owner == Some(empire.id);
-            let Some(index) = system.planets.iter().position(mine) else {
-                continue;
-            };
-            if let Some(mut site) = wanting.remove(&(star, index)) {
-                site.queue = std::mem::take(&mut system.planets[index].ship_queue);
-                places.push((star, index));
-                sites.push(site);
+    for (star, system) in systems.iter_mut().enumerate() {
+        for planet in system.iter_mut().flat_map(|s| &mut s.planets) {
+            let race = rules.race_for(e.id, e.race);
+            if planet.owner == Some(e.id) && race.is_some() {
+                run_viceroy(
+                    &rules.government,
+                    e.government,
+                    &e.taxes,
+                    &e.kept_orders,
+                    star,
+                    planet,
+                );
             }
-        }
-    }
-    // The empire's own price level (slot 213, `0x6773c0`).
-    let level = info.modifiers(empire.effects);
-    let level = level.add(crate::modifiers::Tag::new("OverProd")).round();
-    let level = usize::try_from(level).unwrap_or(0);
-    let table = &rules.dea.overdrive_production;
-    let prices = std::array::from_fn(|t| crate::spending::tier_price(table, t, level));
-    let (left, done) =
-        crate::military_grants::spend(empire.military_grants, &prices, &mut sites, rng);
-    income.grants_left = left;
-    for (&at, site) in places.iter().zip(sites) {
-        if let Some(planet) = planet_mut(systems, at) {
-            planet.ship_queue = site.queue;
-        }
-    }
-    for (site, item) in done {
-        let at = places[site];
-        let Some(planet) = planet_mut(systems, at) else {
-            continue;
-        };
-        let star = moo3_core::StarId(at.0 as u32);
-        if let Some(item) = military_done(rules, &info, star, planet, item, income) {
-            let mut mods = planet_modifiers(&info, rules, empire.effects, planet);
-            if let Some(extra) = government.planets.get(at.0).and_then(|s| s.get(at.1)) {
-                mods.0.extend_from_slice(extra);
-            }
-            place_areas(rules, &info, &mods, planet, &[item]);
         }
     }
 }
@@ -2650,6 +3179,7 @@ fn spend_grants(
 /// industry runs and it raises taxes for itself and the empire. Returns each
 /// empire's income, by slot. The modifiers so far are the race's own, its
 /// known technologies' effects, unrest and the unrest states' effects.
+/// Unrest rolls on the turn's shared dice (`0x6864d0`), the rest on `rng`.
 pub(crate) fn produce(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
@@ -2657,7 +3187,7 @@ pub(crate) fn produce(
     empires: &[EmpireEconomy<'_>],
     calmed: &[(moo3_core::StarId, u8, Fixed)],
     turn: &TurnFacts<'_>,
-    rng: &mut GameRng,
+    (rng, shared): (&mut GameRng, &mut GameRng),
 ) -> Vec<EmpireIncome> {
     let tables = &rules.population;
     let mut income = vec![EmpireIncome::default(); empires.len()];
@@ -2667,15 +3197,22 @@ pub(crate) fn produce(
     let mut ports = Vec::new();
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
     let before = all_areas(systems);
+    let unguarded = crate::piracy::planet_guards(&rules.research, systems);
     spend_budgets(rules, systems, links, empires, turn, &mut income, rng);
     let fresh: FreshAreas = all_areas(systems)
         .difference(&before)
         .map(|&(star, i, r, slot, _)| (star, i, r, slot))
         .collect();
-    // Ships just finished guard their systems against piracy already.
+    // Ships just finished guard their systems against piracy already, and
+    // so do shields and bases.
     let mut piracy = turn.piracy.to_vec();
+    let guarded = crate::piracy::planet_guards(&rules.research, systems);
+    for (who, star, left) in &mut piracy {
+        let of = |g: &crate::piracy::Guards| g.get(&(*who, *star)).copied().unwrap_or_default();
+        *left -= of(&guarded) - of(&unguarded);
+    }
     for (e, got) in empires.iter().zip(&income) {
-        for (star, item) in &got.built {
+        for (star, _, item, _) in &got.built {
             let guard = (turn.built_guard)(e.id, item);
             if let Some(entry) = piracy
                 .iter_mut()
@@ -2714,25 +3251,16 @@ pub(crate) fn produce(
         // The figures the orders read count what was just finished.
         refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
         let gov = &rules.government;
-        // No one gives orders while a game is made, and a planet with its
-        // viceroy off keeps its rate (`0x6436d0` checks planet slot 241).
-        if !turn.opening && !planet.viceroy_off {
-            let rate = viceroy_rate(
+        // No one gives orders while a game is made.
+        if !turn.opening && !empire.viceroys_ran {
+            run_viceroy(
                 gov,
                 empire.government,
                 &empire.taxes,
-                planet.tax_rate,
-                planet_unrest(&planet.body.regions).trunc(),
-                crate::government::kept_step(
-                    empire.kept_taxes,
-                    moo3_core::StarId(star as u32),
-                    planet.orbit,
-                ),
+                empire.kept_orders,
+                star,
+                planet,
             );
-            // An order only when the rate changes (order 4).
-            if rate != (planet.tax_rate * Fixed::from_int(1000)).trunc() {
-                planet.tax_rate = Fixed::from_int(rate).div_int(1000);
-            }
         }
         let total_rate = planet.tax_rate + empire.taxes.system + empire.taxes.empire;
         // Spaceports (their slot 33, with the planet's staffing) count
@@ -2815,36 +3343,19 @@ pub(crate) fn produce(
             }
             if region.population > Fixed::ZERO {
                 causes.region();
-                // The race's own restlessness, under its name.
                 let who = region
                     .others()
                     .and_then(|p| rules.people(p))
                     .unwrap_or(info);
-                let own = who.modifiers(&[]).raising(unrest_tags::UNREST);
-                causes.add(&who.race.name, own);
                 let food = crate::economy::food_share(
                     &planet.economy,
                     people.bio_food,
                     people.mineral_food,
                 );
-                if let Some(v) = starvation_unrest(gov, food) {
-                    m.push(unrest_tags::UNREST, Combine::Add, v);
-                    causes.add("Starve", v);
-                }
-                if let Some((op, v)) =
-                    oppression_unrest(gov, people.family, empire.government, empire.oppression, &m)
-                {
-                    m.push(unrest_tags::UNREST, op, v);
-                    // Below 0 either way when it calms them.
-                    let raises = Modifiers(vec![Entry {
-                        tag: unrest_tags::UNREST,
-                        op,
-                        value: v,
-                    }]);
-                    causes.add("OppBad", raises.raising(unrest_tags::UNREST));
-                }
+                let oppressed = (people.family, empire.government, empire.oppression);
+                causes.of_region(gov, who, food, oppressed, &mut m);
             }
-            update_unrest(gov, region, &m, rng);
+            update_unrest(gov, region, &m, shared);
             // A region in revolt wrecks what is around it (`0x6be950`),
             // before the next region's unrest is worked out.
             if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
@@ -2852,7 +3363,7 @@ pub(crate) fn produce(
                     .get(i)
                     .copied()
                     .unwrap_or(Fixed::ONE);
-                wrecked += crate::government::revolt(&rules.research, planet, i, max, rng);
+                wrecked += crate::government::revolt(&rules.research, planet, i, max, shared);
             }
         }
         planet.unrest_causes = causes.sorted();
@@ -2885,6 +3396,7 @@ pub(crate) fn produce(
             },
         };
         planet.economy = crate::economy::planet_ledger(&work.context(rules), planet, &meal);
+        planet.economy.factor = work.conditions.colony_factor;
         // Local travel pays into the planet's goods (slot 29, `0x66f280`).
         planet.economy.au += commuters;
         let pollution = &mut planet.budget.pollution;
@@ -2955,7 +3467,9 @@ pub(crate) fn produce(
         let Some(&(product, trade)) = by_system.get(&(work.star, work.slot)) else {
             continue;
         };
-        if crate::system::collector(system, empire.id) != Some(work.index) {
+        if crate::system::collector(system, empire.id, work.star as u32, empire.holdings)
+            != Some(work.index)
+        {
             continue;
         }
         let tax = system_taxes(product, trade, empire.taxes.system, &work.mods);
@@ -2982,6 +3496,82 @@ pub(crate) fn produce(
 #[cfg(test)]
 mod tests {
 
+    /// Each planet pays for its own orbitals, the main one for the system
+    /// ships and for an orbital at no known planet.
+    #[test]
+    fn each_planet_pays_for_its_own_orbitals() {
+        let me = moo3_core::EmpireId(1);
+        let hull = |ship, orbital, orbit| crate::fleet::Hull {
+            ship,
+            orbital,
+            orbit,
+            upkeep: Fixed::ONE,
+        };
+        let hulls = vec![
+            hull(0, true, Some(1)),
+            hull(1, true, Some(3)),
+            hull(2, false, None),
+            hull(3, true, None),
+        ];
+        let garrisons = crate::fleet::Garrisons::from([((5, me), hulls)]);
+        let mut p = crate::planet_buildings::tests::planet(Vec::new());
+        let ships = |p: &Planet, star| -> Vec<usize> {
+            let paid = hulls_of(&garrisons, (star, me), p);
+            paid.iter().map(|h| h.ship).collect()
+        };
+        assert_eq!(ships(&p, 5), [0]);
+        p.budget.collects_for = Some(me);
+        assert_eq!(ships(&p, 5), [0, 2, 3]);
+        p.orbit = 3;
+        assert_eq!(ships(&p, 5), [1, 2, 3]);
+        assert!(ships(&p, 6).is_empty());
+    }
+
+    /// A planet is terraformed for the most numerous people on it, not for
+    /// its owner's (planet slot `0x2a8`).
+    #[test]
+    fn terraforming_suits_the_most_numerous_people() {
+        let Some(install) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+        let rules = RaceRules::new(&g, 2);
+        let own = rules.race(0).unwrap();
+        let other = (1..16)
+            .filter_map(|i| rules.race(i))
+            .find(|r| r.race.species != own.race.species)
+            .unwrap();
+        let rings = crate::terraform::tags::RINGS;
+        let known = rules.research.applications.iter();
+        let effects: Vec<_> = known
+            .flat_map(|a| a.effects.iter().filter(|e| e.tag == rings).copied())
+            .collect();
+        let mods = own.modifiers(&effects);
+        let region = crate::planet_buildings::tests::region;
+        let regions = (0..4).map(|_| region([None; 3], 3)).collect();
+        let mut p = crate::planet_buildings::tests::planet(regions);
+        p.body.temperature_index = 90;
+        let made_for = |i: &RaceInfo<'_>, p: &Planet| {
+            crate::terraform::Terraform::new(
+                &rules.population.terraform,
+                &rules.population,
+                i.habitability,
+                &mods,
+                4,
+            )
+            .to_finish(&p.body)
+        };
+        let now = |p: &Planet| terraform_of(&rules, &own, &mods, p).to_finish(&p.body);
+        assert_ne!(made_for(&own, &p), made_for(&other, &p));
+        assert_eq!(now(&p), made_for(&own, &p));
+        let theirs = crate::migration::people_of(&other);
+        for r in &mut p.body.regions[..3] {
+            r.people = Some(theirs);
+        }
+        assert_eq!(now(&p), made_for(&other, &p));
+    }
+
     #[test]
     fn to_int_up_is_the_originals_rounding() {
         let f = |n: i64, d: i64| Fixed::from_ratio(n, d).unwrap();
@@ -3005,6 +3595,7 @@ mod tests {
             weapon: None,
             id: id.into(),
             keep: false,
+            hidden: false,
             antaran_x: false,
             requires: vec![Requirement {
                 field: Some(0),
@@ -3059,6 +3650,8 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            eco_raised: 0,
+            eco_new: 0,
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
             marked: Default::default(),
@@ -3066,6 +3659,8 @@ mod tests {
         let [a, b] = areas;
         Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -3081,6 +3676,7 @@ mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: vec![region(a), region(b)],

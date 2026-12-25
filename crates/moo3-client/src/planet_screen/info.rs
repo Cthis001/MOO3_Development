@@ -226,9 +226,18 @@ impl PlanetScreen {
             return Some(l);
         };
         l.view = content.view;
+        // They wait while the larger ECONOMICS is open.
+        if let Some((_, points)) = self.points.filter(|(t, _)| *t == g.state.turn) {
+            for (row, n) in ["ProdPtsR", "RsrcPtsR"].iter().zip(points) {
+                l.text(&format!("{row}/EUINRect@121,0"), n.to_string());
+            }
+        }
         l.hide(&["DEACnTmp", "PlntImgR", "PStrcDst", "BtnMaskR", "EnvrMaps"]);
-        if !self.listed || self.panel.is_some() {
-            l.hide(&[ms::PLANET_BACK, ms::PLANET_PREVIOUS, ms::PLANET_NEXT]);
+        if self.opener.over_system() || self.panel.is_some() {
+            l.hide(&[ms::PLANET_BACK]);
+        }
+        if !self.opener.steps() || self.panel.is_some() {
+            l.hide(&[ms::PLANET_PREVIOUS, ms::PLANET_NEXT]);
         }
         // The name, in the middle of the space over the double line.
         if let Some(a) = l.area("PlntStat") {
@@ -257,7 +266,8 @@ impl PlanetScreen {
             let words = class_name(g, class_now(g, k));
             l.text(CLASS_BOXES[usize::from(k)], words);
         }
-        for s in row_spots(g).iter().filter(|s| s.own) {
+        let row = self.opener.over_system().then(|| row_spots(g));
+        for s in row.iter().flatten().filter(|s| s.own) {
             // Small planets are easier to hit than they look.
             let grown = (16.0 - s.size).max(0.0) / 2.0;
             let at = s.at.map(|v| v - grown);
@@ -321,10 +331,10 @@ impl PlanetScreen {
 
     pub(super) fn classes<'a>(&self, g: &Game<'a>) -> Option<Vec<Layer<'a>>> {
         let me = g.state.empire(g.me()?)?;
-        let corner = [341.0, 202.0];
+        let corner = [341.0, 201.0];
         let back = Layer::seated(g, "Planet_Classifications_background", corner)?;
         let mut l = Layer::seated(g, "Planet_Classifications", corner)?;
-        let head = Layer::seated(g, "Planet_Classifications_panel2", [384.0, 202.0])?;
+        let head = Layer::seated(g, "Planet_Classifications_panel2", [384.0, 201.0])?;
         let plans = dev_plans::shown(&me.plans, g.queued);
         let (row, node) = template(g, "PlanetClassification_Policy_Template")?;
         for (k, name) in ["PCls1Scr", "PCls2Scr"].into_iter().enumerate() {
@@ -393,10 +403,13 @@ impl PlanetScreen {
         l.text("FLUsCntR#2", units.to_string());
         // The port has no robotic workers.
         l.text("RbtsCntR#2", "0");
-        let employed = share(planet.economy.employed, total) * 100.0;
-        let idle = share(planet.economy.idle, total) * 100.0;
-        l.text("Unemploy/@20,8#2", format!("{idle:.0}%"));
-        l.text("Unemploy/@180,8#2", format!("{employed:.0}%"));
+        // The idle are a share already. The original adds a half and then
+        // rounds, so both come out rounded up (`0x57d7f5`).
+        let percent = |part: f64| format!("{:.0}%", part * 100.0 + 0.5);
+        let idle = planet.economy.idle.to_f64();
+        l.text("Unemploy/@20,8#2", percent(idle));
+        let employed = f64::from(share(planet.economy.employed, total));
+        l.text("Unemploy/@180,8#2", percent(employed));
         l.hide(&["PopuChng"]);
         let name = if self.unrest {
             "Planet_DemographicsUnrest_Panel"
@@ -406,14 +419,13 @@ impl PlanetScreen {
         l.view.open = Some(name.into());
         let mut tab = Layer::seated(g, name, l.area("DemogDst")?.at)?;
         if self.unrest {
-            let points = planet.unrest_causes.iter();
-            let points = points.fold(0.0, |a, (_, v)| a + v.to_f64());
+            let (points, peopled) = moo3_sim::government::unrest_count(regions);
             let count = g.fill(
                 "URSTCNTF",
                 "%unrestCount% across %numRegions% regions",
                 &[
-                    ("unrestCount", format!("{points:.1}")),
-                    ("numRegions", regions.len().to_string()),
+                    ("unrestCount", format!("{:.1}", points.to_f64())),
+                    ("numRegions", peopled.to_string()),
                 ],
             );
             tab.text("UnrstCtR/EUINRect@76,0", count);
@@ -468,8 +480,13 @@ pub(super) fn income<'a>(l: &mut Layer<'a>, planet: &Planet, large: bool) {
 
 /// A people's name.
 pub(super) fn people_name(g: &Game, who: People) -> String {
-    crate::system_screen::race_name(g.names, who.species.into(), who.race.into())
-        .unwrap_or_else(|| "People".into())
+    let rules = g.state.races.as_deref();
+    let key = rules
+        .and_then(|r| r.people(who))
+        .map_or((who.species.into(), who.race.into()), |i| {
+            (i.race.species, i.race.race)
+        });
+    crate::system_screen::race_name(g.names, key.0, key.1).unwrap_or_else(|| "People".into())
 }
 
 /// The viewer's own people.

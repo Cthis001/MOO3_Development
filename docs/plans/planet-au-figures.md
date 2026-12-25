@@ -104,3 +104,19 @@ Then the build queues, against the saves:
 | Research | 33 | 43 |
 | Unrest money | 56 | 57 |
 | Region unrest | 35 | 41 |
+
+## Part 4: the computers' products (2026-12-24)
+
+Two causes, both in the port's rules rather than its sums:
+
+* Forced labour generators gave most empires nothing (`forced-labour.md`).
+* Research ran after production, on the turn's own points (`research.md`,
+  "When"). The one odd turn (197 to 198, one empire 8.5% low) was a
+  technology whose effect counted a turn late.
+
+| Turn | Computers' products before | Now |
+|---|---|---|
+| 196 to 197 | 0.9942 | 0.9976 |
+| 197 to 198 | 0.9859 | 0.9979 |
+| 198 to 199 | 0.9934 | 0.9983 |
+| 199 to 200 | 0.9949 | 0.9987 |

@@ -133,13 +133,7 @@ pub fn place(
             ..
         }) = antaran_x
         {
-            let k = usize::from(k);
-            if k < crate::antarans::ARTIFACTS
-                && artifacts.claimed[k]
-                && artifacts.holders[k].is_empty()
-            {
-                artifacts.claimed[k] = false;
-            }
+            artifacts.release(usize::from(k));
         }
         planet.specials.clear();
         planet.specials.push(Special {
@@ -166,6 +160,8 @@ pub fn place(
             gone: false,
             regroup: 0,
             settle: None,
+            people: None,
+            orbit: None,
         });
     }
 }
@@ -411,6 +407,7 @@ mod tests {
             blocked: false,
             fresh: true,
             strike_orbit: None,
+            landings: 0,
             troops: Vec::new(),
         }
     }
@@ -447,6 +444,7 @@ mod tests {
                 units: vec![Default::default()],
                 breaking: false,
                 kind: 0,
+                formed: None,
                 fought: false,
                 name: String::new(),
             });

@@ -12,6 +12,9 @@
 // docs/parity/function-verdicts.tsv):
 // - 0x55b580: Opens a school's fields.
 // - 0x55d250: The research total subtracted at the start (slider reset).
+// - 0x55b510: Level cost, field points, or a school's share of a field.
+// - 0x55d310: Level cost, field points, or a school's share of a field.
+// - 0x560e30: Level cost, field points, or a school's share of a field.
 
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::research::ResearchTables;
@@ -57,7 +60,7 @@ impl FieldRule {
 }
 
 /// Schools and fields in the order the original keeps them: its maps are
-/// keyed by the id right-aligned in 8 bytes and compare the last four bytes
+/// keyed by the id right-aligned in 8 bytes and compare its last letter
 /// first (`0x45bf70`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResearchRules {
@@ -75,7 +78,24 @@ pub struct ResearchRules {
     /// What the planet governor's goals start at, by war footing
     /// (`Modifiers.txt`; [`crate::governor::Goals::start`]).
     pub priorities: std::collections::BTreeMap<crate::modifiers::Tag, [i64; 5]>,
+    /// The technologies' map keys, side by side for looking them up.
+    pub keys: AppKeys,
 }
+
+/// Every technology's [`map_key`] as a number that sorts the same way,
+/// worked out at the first look-up. A turn asks for a building's
+/// technology many thousands of times. It is no rule of its own, so any
+/// two are equal.
+#[derive(Debug, Clone, Default)]
+pub struct AppKeys(std::sync::OnceLock<Vec<u64>>);
+
+impl PartialEq for AppKeys {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for AppKeys {}
 
 /// The last value a technology's own tags give `tag` (`0x664a70` walks
 /// them and keeps the last).
@@ -129,19 +149,43 @@ fn own_gear(a: &moo3_data::rules::tech::TechApplication) -> crate::ground::Gear 
     }
 }
 
-/// The original's map order for an id.
-pub(crate) fn map_key(id: &str) -> [u8; 8] {
+/// What sorts ids as the original's maps do (`0x45bf70`, `0x45bff0`): their
+/// first eight letters sit right-aligned in eight bytes, which compare as
+/// one little-endian number, so from the last letter back.
+pub fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
     let b = &b[..b.len().min(8)];
-    let mut padded = [b' '; 8];
-    padded[8 - b.len()..].copy_from_slice(b);
-    let mut key = [0u8; 8];
-    key[..4].copy_from_slice(&padded[4..]);
-    key[4..].copy_from_slice(&padded[..4]);
+    let mut key = [b' '; 8];
+    for (to, from) in key.iter_mut().zip(b.iter().rev()) {
+        *to = *from;
+    }
     key
 }
 
 impl ResearchRules {
+    /// The schools in the original's map order (EB, MC, EN, BS, PS, SS): the
+    /// order its screen lists them in, and its sliders give and take in.
+    pub fn school_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.schools.len()).collect();
+        order.sort_by_key(|&k| map_key(&self.schools[k].id));
+        order
+    }
+
+    /// The technology whose [`map_key`] is `key`.
+    pub(crate) fn application(&self, key: [u8; 8]) -> Option<&AppRule> {
+        let apps = &self.applications;
+        let keys = self.keys.0.get_or_init(|| {
+            let keys = apps.iter().map(|a| u64::from_be_bytes(map_key(&a.id)));
+            keys.collect()
+        });
+        if keys.len() != apps.len() {
+            // The technologies were changed since.
+            let i = apps.binary_search_by_key(&key, |a| map_key(&a.id)).ok()?;
+            return apps.get(i);
+        }
+        apps.get(keys.binary_search(&u64::from_be_bytes(key)).ok()?)
+    }
+
     pub fn new(tree: &TechTree, tables: &ResearchTables, scale: &ModifierScale) -> Self {
         let mut schools: Vec<SchoolRule> = tree
             .schools
@@ -173,6 +217,7 @@ impl ResearchRules {
                 id: a.type_id.clone(),
                 class: a.class.trim().to_owned(),
                 keep: a.sort_tags.iter().any(|t| t == "KEEPTHIS"),
+                hidden: a.sort_tags.iter().any(|t| t == "HIDETHIS"),
                 antaran_x: matches!(
                     a.type_id.as_str(),
                     "AntarX01" | "AntarX02" | "AntarX03" | "AntarX04" | "AntarX05"
@@ -234,6 +279,7 @@ impl ResearchRules {
         applications.sort_by_key(|a| map_key(&a.id));
         applications.dedup_by(|a, b| map_key(&a.id) == map_key(&b.id));
         Self {
+            keys: AppKeys::default(),
             schools,
             fields,
             applications,
@@ -473,7 +519,7 @@ fn split(total: i64, sliders: &[u8], skip: &[bool], all_if_none: bool) -> Vec<i6
 /// they leave, and the difference is spread one point at a time over the
 /// unlocked others in order (taking only from those above 0); whatever
 /// cannot be spread goes back to slider `i`.
-fn set_slider(sliders: &mut [u8], locked: &[bool], i: usize, v: u8) {
+fn set_slider(sliders: &mut [u8], locked: &[bool], order: &[usize], i: usize, v: u8) {
     let total = i64::from(SLIDER_TOTAL);
     let (mut fixed, mut free) = (0i64, 0i64);
     for (s, &l) in sliders.iter().zip(locked) {
@@ -497,7 +543,7 @@ fn set_slider(sliders: &mut [u8], locked: &[bool], i: usize, v: u8) {
     let mut diff = total - fixed - free;
     while diff != 0 {
         let mut left = diff;
-        for j in 0..vals.len() {
+        for &j in order {
             if left == 0 {
                 break;
             }
@@ -657,7 +703,7 @@ impl Research {
         };
         if let Some((i, v)) = changed {
             let locked: Vec<bool> = self.schools.iter().map(|s| s.locked).collect();
-            set_slider(&mut sliders, &locked, i, v);
+            set_slider(&mut sliders, &locked, &rules.school_order(), i, v);
         }
         for (s, &v) in self.schools.iter_mut().zip(&sliders) {
             s.slider = if share(total, v) == Fixed::ZERO && total != 0 {
@@ -701,6 +747,15 @@ impl Research {
         self.allocate_with(rules, total, false, Some((school, slider)));
     }
 
+    /// Moves `school`'s share to `to` in `shares` (by
+    /// [`ResearchRules::schools`]), the others making room: what the
+    /// original's screen does to its own copy of the sliders (`0x58c5f0`
+    /// from `0x458440`).
+    pub fn move_share(&self, rules: &ResearchRules, shares: &mut [u8], school: usize, to: u8) {
+        let locked: Vec<bool> = self.schools.iter().map(|s| s.locked).collect();
+        set_slider(shares, &locked, &rules.school_order(), school, to);
+    }
+
     /// A person's field slider order (order 58, `0x55c240` then
     /// `0x55c350`), the same way within the field's school.
     pub fn set_field_slider(&mut self, rules: &ResearchRules, field: usize, slider: u8, raw: bool) {
@@ -742,7 +797,8 @@ impl Research {
         let locked: Vec<bool> = members.iter().map(|&i| self.fields[i].locked).collect();
         let at = changed.and_then(|(f, v)| members.iter().position(|&m| m == f).map(|k| (k, v)));
         if let Some((k, v)) = at {
-            set_slider(&mut sliders, &locked, k, v);
+            let order: Vec<usize> = (0..members.len()).collect();
+            set_slider(&mut sliders, &locked, &order, k, v);
         }
         let skip: Vec<bool> = locked
             .iter()
@@ -812,11 +868,18 @@ mod tests {
     }
 
     #[test]
-    fn map_order_compares_the_last_four_bytes_first() {
-        // "   Antar" keys on "ntar", "   Ecnmy" on "cnmy".
-        assert!(map_key("Ecnmy") < map_key("Antar"));
-        assert!(map_key("BS") < map_key("EB"));
-        assert!(map_key("thCm") > map_key("Const"));
+    fn map_key_compares_from_the_last_letter_back() {
+        // The saves keep the schools and the fields in this order.
+        let ids = ["EB", "MC", "EN", "BS", "PS", "SS"];
+        assert!(ids.is_sorted_by_key(|id| map_key(id)));
+        let ids = ["SocSc", "BioSc", "Energ", "MthCm", "Const", "Ecnmy"];
+        assert!(ids.is_sorted_by_key(|id| map_key(id)));
+        // As the original lists them (`0x55bfe0`), and its saves.
+        let ids = ["Beam10", "AFBeam10", "APBeam10", "CnBeam10", "AFMass10"];
+        assert!(ids.is_sorted_by_key(|id| map_key(id)));
+        assert!(map_key("AFMass10") < map_key("Beam10M1"));
+        // Eight letters count.
+        assert_eq!(map_key("CloneCplx"), map_key("CloneCpl"));
     }
 
     #[test]
@@ -901,19 +964,45 @@ mod tests {
     #[test]
     fn setting_a_slider_moves_the_unlocked_others() {
         let mut s = vec![17, 17, 17, 17, 16, 16];
-        set_slider(&mut s, &[false; 6], 0, 50);
+        set_slider(&mut s, &[false; 6], &[0, 1, 2, 3, 4, 5], 0, 50);
         assert_eq!(s, vec![50, 10, 10, 10, 10, 10]);
         // Locked ones keep theirs, and cap the new value.
         let mut s = vec![20, 20, 60];
-        set_slider(&mut s, &[false, false, true], 0, 70);
+        set_slider(&mut s, &[false, false, true], &[0, 1, 2], 0, 70);
         assert_eq!(s, vec![40, 0, 60]);
         // Nowhere to take from: the rest goes back to the one set.
         let mut s = vec![60, 0, 40];
-        set_slider(&mut s, &[false, false, true], 1, 0);
+        set_slider(&mut s, &[false, false, true], &[0, 1, 2], 1, 0);
         assert_eq!(s, vec![60, 0, 40]);
         let mut s = vec![100, 0];
-        set_slider(&mut s, &[false, false], 0, 0);
+        set_slider(&mut s, &[false, false], &[0, 1], 0, 0);
         assert_eq!(s, vec![0, 100]);
+        // The first in the order gives the odd point.
+        let mut s = vec![20, 40, 40];
+        set_slider(&mut s, &[false; 3], &[2, 1, 0], 0, 21);
+        assert_eq!(s, vec![21, 40, 39]);
+    }
+
+    #[test]
+    fn schools_make_room_in_the_original_lists_order() {
+        // The sim keeps its schools in another order (BS before EB).
+        let ids = ["BS", "EB", "EN", "MC", "PS", "SS"];
+        let r = ResearchRules {
+            schools: ids.map(|id| SchoolRule { id: id.into() }).to_vec(),
+            ..Default::default()
+        };
+        assert_eq!(r.school_order(), [1, 3, 2, 0, 4, 5]);
+        let mut res = Research::new(&r);
+        // QA's game: Economics 17 and Mathematics 14 went to 20 and 11.
+        let mut shares = [10, 17, 14, 14, 25, 20];
+        for to in 18..=20 {
+            res.move_share(&r, &mut shares, 1, to);
+        }
+        assert_eq!(shares, [10, 20, 14, 11, 25, 20]);
+        // With Mathematics locked the next in the list, Energy, gives.
+        res.schools[3].locked = true;
+        res.move_share(&r, &mut shares, 1, 21);
+        assert_eq!(shares, [10, 21, 13, 11, 25, 20]);
     }
 
     #[test]

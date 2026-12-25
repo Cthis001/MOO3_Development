@@ -8,6 +8,14 @@
 //! and the planet scans on each [`Planet`]. See
 //! `docs/reverse-engineering/fog-of-war.md`.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x67c900: Marks a system seen or a scout's target.
+// - 0x4623a0: Scan strengths by range, and which ships a scan shows.
+// - 0x686830: Scan strengths by range, and which ships a scan shows.
+// - 0x686950: Scan strengths by range, and which ships a scan shows.
+// - 0x6d5480: Scan strengths by range, and which ships a scan shows.
+
 use crate::galaxy::Galaxy;
 use crate::system::Planet;
 use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
@@ -101,6 +109,15 @@ pub struct Fog {
     pub lanes: Vec<[u32; 2]>,
     /// The same for off-road links (`Galaxy::offroad` order).
     pub offroad: Vec<[u32; 2]>,
+    /// By lane, then by wormhole: the empires whose lane leads only to
+    /// their own systems and dead ends (`+0x10`), and those for whom it
+    /// does so without meeting another empire (`+0x14`). Kept by
+    /// [`crate::frontier::update`]; empty until it first runs.
+    pub enclosed: Vec<u32>,
+    pub clear: Vec<u32>,
+    /// The stars explored since [`crate::frontier::update`] last ran;
+    /// empty between steps, so not hashed.
+    pub news: Vec<(EmpireId, StarId)>,
     /// What specials found since the game last paid them out give, and to
     /// whom ([`crate::specials::reward`]); empty between steps, so not
     /// hashed.
@@ -120,6 +137,15 @@ impl StableHash for Fog {
                 h.u32(*b);
             }
         }
+        // Games without a mark hash as before.
+        for (code, list) in [(0x10, &self.enclosed), (0x14, &self.clear)] {
+            if list.iter().any(|&v| v != 0) {
+                h.u8(code);
+                for v in list {
+                    h.u32(*v);
+                }
+            }
+        }
     }
 }
 
@@ -128,12 +154,29 @@ fn bit(empire: EmpireId) -> Option<u32> {
 }
 
 impl Fog {
+    /// Nothing is explored by `empire` any more.
+    pub fn forget(&mut self, empire: EmpireId) {
+        let Some(b) = bit(empire) else {
+            return;
+        };
+        let lanes = self.lanes.iter_mut().chain(&mut self.offroad).flatten();
+        let marks = self.enclosed.iter_mut().chain(&mut self.clear);
+        for v in self.explored.iter_mut().chain(lanes).chain(marks) {
+            *v &= !b;
+        }
+        self.found.retain(|f| f.0 != empire);
+        self.news.retain(|n| n.0 != empire);
+    }
+
     /// Nothing explored yet.
     pub fn new(galaxy: &Galaxy) -> Self {
         Self {
             explored: vec![0; galaxy.stars.len()],
             lanes: vec![[0; 2]; galaxy.lanes.len()],
             offroad: vec![[0; 2]; galaxy.offroad.len()],
+            enclosed: Vec::new(),
+            clear: Vec::new(),
+            news: Vec::new(),
             found: Vec::new(),
         }
     }
@@ -152,6 +195,11 @@ impl Fog {
         bit(empire).is_some_and(|b| self.lanes.get(lane).is_some_and(|l| l[0] & b != 0))
     }
 
+    /// Whether `empire` has explored both ends of a lane (lane slot 6).
+    pub fn knows_whole_lane(&self, empire: EmpireId, lane: usize) -> bool {
+        bit(empire).is_some_and(|b| self.lanes.get(lane).is_some_and(|l| l[1] & b != 0))
+    }
+
     /// Explore a system for `empire` (star slot 52, `0x6d7070`): the star
     /// is explored once; each planet there gets at least a surface scan
     /// (planet slot 168, `0x698200`), and each lane from the star counts
@@ -166,6 +214,7 @@ impl Fog {
             return false;
         }
         *v |= b;
+        self.news.push((empire, star));
         if let Some(Some(system)) = galaxy.systems.get_mut(star.0 as usize) {
             for p in &mut system.planets {
                 for e in raise(p, empire, Scan::Surface, star) {
@@ -205,8 +254,12 @@ impl Fog {
     }
 
     /// Owners see their planets in full and have explored their systems
-    /// (what a planet does when it changes hands, around `0x69d8b8`).
-    pub fn claim_owned(&mut self, galaxy: &mut Galaxy) {
+    /// (what a planet does when it changes hands, around `0x69d8b8`), and
+    /// so has whoever holds a region, an outpost's too, which leaves its
+    /// planet unowned (`0x6bcb82`, where a region changes hands; the
+    /// star's list of who is there does the same, `0x6d786c`). Returns the
+    /// owners and the systems new to them.
+    pub fn claim_owned(&mut self, galaxy: &mut Galaxy) -> Vec<(EmpireId, StarId)> {
         let mut claims = Vec::new();
         for (i, system) in galaxy.systems.iter_mut().enumerate() {
             let Some(system) = system else { continue };
@@ -219,11 +272,13 @@ impl Fog {
                         }
                     }
                 }
+                for holder in p.body.regions.iter().filter_map(|r| r.holder) {
+                    claims.push((holder, StarId(i as u32)));
+                }
             }
         }
-        for (owner, star) in claims {
-            self.explore(galaxy, owner, star);
-        }
+        claims.retain(|&(owner, star)| self.explore(galaxy, owner, star));
+        claims
     }
 
     /// The end-of-turn star pass (star slot 62, `0x6d4bf0`, run for every
@@ -238,7 +293,8 @@ impl Fog {
         let present: Vec<(EmpireId, StarId)> = fleets
             .task_forces
             .iter()
-            .filter(|t| t.active() && t.travel.is_none())
+            // Not one just out of a lost battle (`+0x2c`, `0x6d4d0c`).
+            .filter(|t| t.active() && t.travel.is_none() && !t.blocked)
             .map(|t| (t.owner, t.star))
             .collect();
         let mut new = Vec::new();

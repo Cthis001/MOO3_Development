@@ -10,6 +10,10 @@
 //! values turned into `Option`, and an error naming the file, table, row
 //! and column when the data does not fit.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6b0d50: Which terrain and cloud pictures a planet or moon gets.
+
 pub mod ai_tables;
 pub mod antarans;
 pub mod combat;
@@ -211,6 +215,7 @@ impl RuleSet {
             placement,
             planet_ai,
             development_plans: plans::load(self),
+            planet_pictures: PlanetPictures::load(self),
         })
     }
 }
@@ -293,6 +298,8 @@ pub struct GameRules {
     pub power: PowerRules,
     /// Where the AI puts new economy areas (`AITables.txt`).
     pub placement: PlacementWeights,
+    /// The pictures planets are drawn with (`terrainmaps.txt`).
+    pub planet_pictures: Option<PlanetPictures>,
     /// The planet governor's values (`AIPlanet.txt`).
     pub planet_ai: PlanetAiValues,
     /// Development plans for planet classifications
@@ -396,10 +403,9 @@ impl Ctx<'_> {
     }
 }
 
-/// Which picture each planet's surface has (`terrainmaps.txt`): a kind by
-/// the planet's climate, and that kind's pictures.
+/// The pictures of a kind of climate, a table of kinds and one of files.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PlanetPictures {
+struct ClimateMaps {
     /// The highest temperature index and atmosphere of each step.
     warmth: Vec<i64>,
     air: Vec<i64>,
@@ -407,6 +413,68 @@ pub struct PlanetPictures {
     kinds: Vec<Vec<String>>,
     columns: Vec<String>,
     files: Vec<Vec<String>>,
+}
+
+impl ClimateMaps {
+    fn load(sheet: &Spreadsheet, maps: &str, files: &str) -> Option<ClimateMaps> {
+        let (maps, files) = (sheet.table(maps)?, sheet.table(files)?);
+        Some(ClimateMaps {
+            warmth: maps.columns.iter().map(|c| step(c)).collect(),
+            air: maps.rows.iter().map(|r| step(&r.key)).collect(),
+            kinds: maps.rows.iter().map(|r| r.cells.clone()).collect(),
+            columns: files.columns.clone(),
+            files: files.rows.iter().map(|r| r.cells.clone()).collect(),
+        })
+    }
+
+    /// The picture in row `number` of the files for a climate's kind
+    /// (`0x6b0e60`).
+    fn pick(&self, climate: [i64; 2], number: usize) -> Option<&str> {
+        let [warmth, air] = self.cell(climate);
+        let kind = self.kinds.get(air)?.get(warmth)?.trim();
+        let column = self.columns.iter().position(|c| c.trim() == kind)?;
+        let row = self.files.get(number % self.files.len().max(1))?;
+        row.get(column).map(|s| s.trim())
+    }
+
+    /// Where a climate is in the table of kinds: for each of the two, the
+    /// first step that is not below it, else the last.
+    fn cell(&self, [warmth, air]: [i64; 2]) -> [usize; 2] {
+        [
+            climate_step(&self.warmth, warmth),
+            climate_step(&self.air, air),
+        ]
+    }
+
+    /// The picture a planet gets when its climate goes from `old` to `new`
+    /// (`0x6b0e60`): none, so it keeps its own, when both are in one cell.
+    /// `die(n)` rolls in `0..n`.
+    fn roll(
+        &self,
+        old: [i64; 2],
+        new: [i64; 2],
+        die: &mut dyn FnMut(usize) -> usize,
+    ) -> Option<&str> {
+        // The original does not clamp an old climate past the last step, so
+        // it always rolls from one. No climate is that far out.
+        if self.cell(old) == self.cell(new) {
+            return None;
+        }
+        self.pick(new, die(self.files.len()))
+    }
+}
+
+fn step(s: &str) -> i64 {
+    s.trim().parse().unwrap_or(i64::MAX)
+}
+
+/// Which pictures each planet has (`terrainmaps.txt`): its surface and the
+/// clouds over it, each a kind by the planet's climate and one of that
+/// kind's pictures.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanetPictures {
+    surface: ClimateMaps,
+    clouds: Option<ClimateMaps>,
     /// `PlanetType`: its own steps, and the type (an entry of the string
     /// list `PLTYP`) by `[air][warmth]`.
     type_warmth: Vec<i64>,
@@ -417,33 +485,56 @@ pub struct PlanetPictures {
 impl PlanetPictures {
     pub fn load(rules: &RuleSet) -> Option<PlanetPictures> {
         let sheet = rules.sheet("terrainmaps")?;
-        let (maps, files) = (sheet.table("TerrainMaps")?, sheet.table("TerrainFiles")?);
         let types = sheet.table("PlanetType");
-        let number = |s: &String| s.trim().parse::<i64>().unwrap_or(i64::MAX);
         Some(PlanetPictures {
-            type_warmth: types.map_or_else(Vec::new, |t| t.columns.iter().map(number).collect()),
-            type_air: types.map_or_else(Vec::new, |t| {
-                t.rows.iter().map(|r| number(&r.key)).collect()
-            }),
+            type_warmth: types
+                .map_or_else(Vec::new, |t| t.columns.iter().map(|c| step(c)).collect()),
+            type_air: types
+                .map_or_else(Vec::new, |t| t.rows.iter().map(|r| step(&r.key)).collect()),
             types: types.map_or_else(Vec::new, |t| {
                 t.rows.iter().map(|r| r.cells.clone()).collect()
             }),
-            warmth: maps.columns.iter().map(number).collect(),
-            air: maps.rows.iter().map(|r| number(&r.key)).collect(),
-            kinds: maps.rows.iter().map(|r| r.cells.clone()).collect(),
-            columns: files.columns.clone(),
-            files: files.rows.iter().map(|r| r.cells.clone()).collect(),
+            surface: ClimateMaps::load(sheet, "TerrainMaps", "TerrainFiles")?,
+            clouds: ClimateMaps::load(sheet, "AtmosphereMaps", "AtmosphereFiles"),
         })
     }
 
-    /// The picture for a climate (`0x6b1040`: the first step that is not
-    /// below it, else the last) and the planet's own number.
-    pub fn pick(&self, warmth: i64, air: i64, variant: usize) -> Option<&str> {
-        let row = self.kinds.get(climate_step(&self.air, air))?;
-        let kind = row.get(climate_step(&self.warmth, warmth))?.trim();
-        let column = self.columns.iter().position(|c| c.trim() == kind)?;
-        let row = self.files.get(variant % self.files.len().max(1))?;
-        row.get(column).map(|s| s.trim())
+    /// The surface a planet has (`kept`), whatever its climate is now
+    /// (`0x48e3b0`); without one, its climate's and its number's.
+    pub fn pick<'a>(
+        &'a self,
+        climate: [i64; 2],
+        number: usize,
+        kept: Option<&'a str>,
+    ) -> Option<&'a str> {
+        kept.or_else(|| self.surface.pick(climate, number))
+    }
+
+    /// The clouds over it in the same way, `None` when it has none (`x`).
+    pub fn clouds<'a>(
+        &'a self,
+        climate: [i64; 2],
+        number: usize,
+        kept: Option<&'a str>,
+    ) -> Option<&'a str> {
+        let name = kept.or_else(|| self.clouds.as_ref()?.pick(climate, number))?;
+        (name != "x").then_some(name)
+    }
+
+    /// The new surface and clouds of a planet whose climate goes from
+    /// `old` to `new` (`0x6b0d50`), each `None` when it keeps its own.
+    /// `die(n)` rolls in `0..n`, for the surface first.
+    pub fn roll(
+        &self,
+        old: [i64; 2],
+        new: [i64; 2],
+        die: &mut dyn FnMut(usize) -> usize,
+    ) -> [Option<&str>; 2] {
+        let surface = self.surface.roll(old, new, die);
+        [
+            surface,
+            self.clouds.as_ref().and_then(|c| c.roll(old, new, die)),
+        ]
     }
 
     /// The type of a climate (body slot 5, `0x6b1040`), as an entry of
@@ -482,4 +573,47 @@ pub fn player_colours(rules: &RuleSet) -> Vec<[u8; 3]> {
             [c(0), c(1), c(2)]
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_planet_keeps_its_picture_until_its_climate_changes_cell() {
+        let words = |w: &[&str]| w.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let maps = ClimateMaps {
+            warmth: vec![32, 100],
+            air: vec![120],
+            kinds: vec![words(&["1", "2"])],
+            columns: words(&["1", "2"]),
+            files: vec![words(&["Ice1", "x"]), words(&["Ice2", "Red2"])],
+        };
+        let pictures = PlanetPictures {
+            surface: maps.clone(),
+            clouds: Some(maps),
+            ..PlanetPictures::default()
+        };
+        assert_eq!(pictures.pick([20, 50], 2, None), Some("Ice1"));
+        assert_eq!(pictures.pick([20, 50], 2, Some("Ice2")), Some("Ice2"));
+        // Its own is drawn whatever the climate is now.
+        assert_eq!(pictures.pick([80, 50], 1, Some("Ice2")), Some("Ice2"));
+        assert_eq!(pictures.clouds([80, 50], 0, None), None);
+        assert_eq!(pictures.clouds([20, 50], 0, Some("x")), None);
+        assert_eq!(pictures.clouds([80, 50], 0, Some("Red2")), Some("Red2"));
+        // Rolled for each, the surface first, when the cell changes.
+        let mut rolls = vec![0, 1];
+        let mut die = |n: usize| {
+            assert_eq!(n, 2);
+            rolls.pop().unwrap()
+        };
+        assert_eq!(pictures.roll([32, 50], [31, 9], &mut die), [None, None]);
+        assert_eq!(
+            pictures.roll([32, 50], [33, 50], &mut die),
+            [Some("Red2"), Some("x")]
+        );
+        assert!(rolls.is_empty());
+    }
 }

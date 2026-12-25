@@ -29,13 +29,13 @@ pub use discovery::{discover, parse_address, Beacon, Found, GameInfo};
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
-pub use save::{LoadError, SaveGame, SavedTurn};
+pub use save::{LastTurn, LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{
-    client_heartbeat, client_listen, client_say, client_turn, client_turn_fought,
-    client_turn_heard, client_turn_played, dropped, heartbeat_due, host_heartbeat, host_listen,
-    host_say, host_turn, host_turn_fought, host_turn_heard, host_turn_played, Heard, Played,
-    TurnError,
+    client_heartbeat, client_listen, client_listen_news, client_say, client_turn,
+    client_turn_fought, client_turn_heard, client_turn_played, dropped, heartbeat_due,
+    host_heartbeat, host_listen, host_listen_news, host_say, host_turn, host_turn_fought,
+    host_turn_heard, host_turn_played, Heard, News, Played, TurnError,
 };
 
 /// Wire format version; both ends must match. 2 added the events,
@@ -48,8 +48,15 @@ pub use turn::{
 /// takes part in a battle; 13 the order that names a planet; 14 the
 /// bombardment phase's order; 15 the order for a task force put together
 /// by hand; 16 the order that scraps single ships;
-/// 17 the order to ignore a senate law.
-pub const PROTOCOL: u16 = 17;
+/// 17 the order to ignore a senate law; 18 commits passed on as they come,
+/// the news of who left or came back, the last turn's orders to a new host,
+/// and the order that dismisses a leader; 19 the order that sets the
+/// regional zoning; 20 the orders for colony and outpost targets; 21 the
+/// order that takes a design's ships out of the build queues and the one that
+/// forbids forced labour; 22 a person's viceroys set the tax rates as the turn
+/// opens, so an older build falls out of step; 23 migrants leave an
+/// empire's systems in the order it gained them, the same way.
+pub const PROTOCOL: u16 = 23;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

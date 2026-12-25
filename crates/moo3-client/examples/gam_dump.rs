@@ -49,14 +49,13 @@ fn main() -> Result<(), String> {
     let mut names = main_screen::Names::from_tech(&tree).with_strings(&strings);
     moo3_client::sitrep::load_names(&mut names, &types, &strings);
     if flag("--turn") {
-        let before = state.clone();
         let turn = state.advance_turn();
         println!("turn {} played", turn.turn + 1);
         for r in turn.reports.iter().filter(|r| Some(r.empire) == person) {
             println!("report {} {:?} {:?}", r.kind, r.value1, r.value2);
         }
         let items = person.map_or_else(Vec::new, |me| {
-            moo3_client::sitrep::changes(&before, &state, &turn, me, &names)
+            moo3_client::sitrep::changes(&state, &turn, me, &names)
         });
         for i in items {
             println!("{:?}: {}", i.severity, i.text);

@@ -17,8 +17,10 @@
 //!
 //! Everything here reads the game's state; `main.rs` draws it.
 
-use crate::main_screen::{planet_name, Names, ScreenContent, Table};
+use crate::main_screen::{planet_name, Names, ScreenContent};
+use crate::setup::TextField;
 use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
+use moo3_sim::targets::List;
 use moo3_sim::{Command, GameState};
 
 /// The map's rect (`StarDspR` of `MainUI_Screen`): the system screen's
@@ -58,12 +60,28 @@ pub const DISBAND: &str = "DsbndTFR";
 pub const SEND_COLONY: &str = "CColonyR";
 pub const SEND_OUTPOST: &str = "COutpstR";
 pub const SET_MIGRATION: &str = "SetMigrR";
+/// What the buttons that need a planet ask for when none is picked
+/// (`0x58a7f0`), and its text.
+pub const PROMPT: &str = "SystemForces_SelectionPrompt_Text";
+pub const PROMPT_TEXT: &str = "TFrcMsgR";
+/// The buttons that ask for a planet, with what they ask. SET MIGRATION's
+/// question (`SYSSLCT3`) is never seen: it is grey while none is picked.
+const NEED_PLANET: [(&str, &str, &str); 2] = [
+    (SEND_COLONY, "SYSSLCT0", "SELECT A PLANET TO COLONIZE"),
+    (
+        SEND_OUTPOST,
+        "SYSSLCT1",
+        "SELECT A PLANET TO CREATE AN OUTPOST ON",
+    ),
+];
 /// The list's box and the picked force's details.
 pub const FORCE_LIST: &str = "TFrcsRct";
 pub const FORCE_INFO: &str = "TFrcInfR";
 /// An entry of the list is 79 by 79, two to a row (`0x58a290` adds a
 /// row's height every second entry).
 pub const FORCE_STEP: f32 = 79.0;
+/// The forces list's scroll bar thumb.
+pub const FORCE_THUMB: &str = "TFrcsShk";
 pub const FORCE_ICON: &str = "TFrcIcnR";
 
 /// What a greyed button's words look like (the original greys a disabled
@@ -116,22 +134,107 @@ pub struct SystemView {
     pub forces: bool,
     pub others: bool,
     pub picked: Option<Force>,
+    /// The first row its forces list shows.
+    pub first: usize,
+    /// The star's new name, while its RENAME box is open.
+    pub rename: Option<TextField>,
+    /// The FORCES button that waits for a planet to be picked
+    /// (`0x9e361c`).
+    pub asks: Option<&'static str>,
+    /// SEND COLONY and SEND OUTPOST as the planet picked before left them:
+    /// a click on the star does not set them anew (`0x490db0`).
+    pub kept: Option<[(String, bool); 2]>,
 }
 
 impl SystemView {
+    /// A press on MY FORCES' `button`: the order it gives. One that needs
+    /// a planet waits for one when none is picked.
+    pub fn press_force_button(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+        button: &str,
+    ) -> Option<Command> {
+        let b = force_buttons(state, viewer, names, self, queued);
+        let lit = |n: &str| {
+            if n == SEND_COLONY {
+                b.colony.1
+            } else {
+                b.outpost.1
+            }
+        };
+        let needs = NEED_PLANET.iter().find(|n| n.0 == button);
+        self.asks = needs
+            .filter(|n| self.planet.is_none() && lit(n.0))
+            .map(|n| n.0);
+        button_order(state, viewer, names, self, queued, button)
+    }
+
+    /// Picks the planet a button waits for, which it then does. `None`
+    /// when no button waits.
+    pub fn answer(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+        orbit: u8,
+    ) -> Option<Option<Command>> {
+        let button = self.asks.take()?;
+        self.planet = Some(orbit);
+        Some(button_order(state, viewer, names, self, queued, button))
+    }
+
+    /// Shows FORCES or SURVEY. FORCES is laid anew each time it opens
+    /// (`0x58b6e0`, `0x58b060`).
+    pub fn show_forces(&mut self, on: bool) {
+        if on && !self.forces {
+            self.kept = None;
+        }
+        self.forces = on;
+        if !on {
+            self.asks = None;
+        }
+    }
+
+    /// A click on the star (`0x490db0`): no planet is picked, and FORCES'
+    /// SEND COLONY and SEND OUTPOST stay as they are.
+    pub fn pick_star(
+        &mut self,
+        state: &GameState,
+        viewer: Option<EmpireId>,
+        names: &Names,
+        queued: &[Command],
+    ) {
+        if self.forces && self.planet.is_some() {
+            let b = force_buttons(state, viewer, names, self, queued);
+            self.kept = Some([b.colony, b.outpost]);
+        }
+        (self.planet, self.asks) = (None, None);
+    }
+
+    /// The words over the map while a button waits for a planet.
+    pub fn prompt(&self, names: &Names) -> Option<String> {
+        let button = self.asks.filter(|_| self.forces)?;
+        let (_, key, plain) = NEED_PLANET.iter().find(|n| n.0 == button)?;
+        Some(word(names, key, plain))
+    }
+
     /// The screen as a double click opens it: on SURVEY (`0x58bcd0`), with
-    /// the viewer's first planet in the system picked
+    /// the viewer's main planet in the system picked
     /// (`tSysViewSurveyMode_v12`, `0x491f80`: the empire's presence's
-    /// `+0x1c`), or none.
+    /// `+0x1c`), or none. That is the first it gained there, until it loses
+    /// it or finishes a system seat on another ([`collects`]).
+    ///
+    /// [`collects`]: moo3_sim::system::collects
     pub fn open(state: &GameState, star: usize, viewer: Option<EmpireId>) -> SystemView {
         let planet = viewer.and_then(|v| {
             let system = state.galaxy.systems.get(star)?.as_ref()?;
-            system
-                .planets
-                .iter()
-                .filter(|p| p.owner == Some(v))
-                .map(|p| p.orbit)
-                .min()
+            let held = &state.empire(v)?.holdings;
+            let at = moo3_sim::system::collects(system, v, star as u32, held)?;
+            system.planets.get(at).map(|p| p.orbit)
         });
         SystemView {
             star,
@@ -139,6 +242,10 @@ impl SystemView {
             forces: false,
             others: false,
             picked: None,
+            first: 0,
+            rename: None,
+            asks: None,
+            kept: None,
         }
     }
 }
@@ -183,9 +290,27 @@ pub struct OrbitSpot {
     pub diameter: f32,
     pub name: String,
     /// Its holder as the viewer knows it, for the ring's and the name's
-    /// colour.
+    /// colour: its owner, or on a planet nobody owns the one empire with
+    /// people there, or the viewer if it is one of several.
     pub owner: Option<EmpireId>,
+    /// Several empires have people there, none of them the viewer: drawn
+    /// in the contested grey.
+    pub contested: bool,
     pub size: u8,
+    /// Its moons, by their places in its list, with their centres and
+    /// widths.
+    pub moons: Vec<(usize, [f32; 2], f32)>,
+}
+
+/// The colour of a planet's ring and name (`0x492190`): its holder's, grey
+/// where it is contested, or white (the map's colour 6, `0x769680`).
+pub fn orbit_colour(state: &GameState, s: &OrbitSpot) -> [u8; 3] {
+    let c = match s.owner {
+        Some(o) => crate::scene::empire_color(state, o),
+        None if s.contested => crate::scene::CONTESTED,
+        None => crate::scene::UNHELD,
+    };
+    [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 /// The ring picture's name for ring `n` (`orbitring%02d`).
@@ -193,27 +318,71 @@ pub fn ring_picture(n: usize) -> String {
     format!("orbitring{n:02}")
 }
 
-/// The picked planet's marker (`0x48fb00`): small under size 4, medium
-/// under 8, else large.
-pub fn target_picture(size: u8) -> &'static str {
-    match size {
-        0..=3 => "target_sysSML0001",
-        4..=7 => "target_sysMED0001",
-        _ => "target_sysLRG0001",
-    }
+/// The picked planet's ring (`0x48fb00`), small under size 4, medium
+/// under 8, else large, after `seconds`: 15 pictures, 0.03 s each.
+pub fn target_picture(size: u8, seconds: f32) -> String {
+    let size = match size {
+        0..=3 => "SML",
+        4..=7 => "MED",
+        _ => "LRG",
+    };
+    let frame = (seconds.max(0.0) / 0.03) as usize % 15 + 1;
+    format!("target_sys{size}{frame:04}")
 }
 
-/// How wide a planet of `size` (1 to 12 regions) is drawn.
+/// How wide a planet or moon of `size` (1 to 12 regions) is drawn
+/// (`0x48e720`, `0x48e930`).
 pub fn planet_diameter(size: u8) -> f32 {
-    14.0 + 3.0 * f32::from(size.min(12))
+    const WIDE: [u8; 12] = [8, 10, 13, 17, 22, 28, 35, 44, 55, 69, 79, 83];
+    let wide = usize::from(size).checked_sub(1).and_then(|i| WIDE.get(i));
+    f32::from(*wide.unwrap_or(&8))
 }
 
-/// The angle down from the map's top edge each planet is drawn at: the
-/// original puts every planet at the camera's angle (`0x492190`, `fpatan`
-/// of the camera's place), so they lie on one line out from the star.
-/// This angle keeps the eighth orbit's planet above the tab bar and clear
-/// of the SURVEY tab's panels.
-pub const PLANET_ANGLE: f32 = 0.58;
+/// The angle down from the map's top edge each planet is drawn at
+/// (`0x492190`, `fpatan` of the map rect's height and width), so they lie
+/// on its diagonal.
+fn planet_angle() -> f32 {
+    AREA_SIZE[1].atan2(AREA_SIZE[0])
+}
+
+/// Where the moons of a planet on a ring of radius `r` go (`0x492190`):
+/// each is centred on the ring, at the first place up from the map's
+/// diagonal, or past the top edge down from it, that is clear of the
+/// planet, `wide` across, and of the moons before it. Centres, from the
+/// star.
+fn moon_places(r: f32, wide: f32, moons: &[f32]) -> Vec<[f32; 2]> {
+    let point = |y: f32| {
+        let (sin, cos) = y.atan2(AREA_SIZE[0]).sin_cos();
+        [r * cos, r * sin]
+    };
+    // A rect's corner and size; the original makes each 4 taller.
+    let rect = |c: [f32; 2], d: f32| ([c[0] - d / 2.0, c[1] - d / 2.0], [d, d + 4.0]);
+    let mut taken = vec![rect(point(AREA_SIZE[1]), wide)];
+    let mut down = false;
+    let mut out = Vec::new();
+    for &d in moons {
+        let mut y = AREA_SIZE[1];
+        let mut at = point(y);
+        for _ in 0..5000 {
+            y += if down { 1.0 } else { -1.0 };
+            at = point(y);
+            let (c, size) = rect(at, d);
+            let clear = taken
+                .iter()
+                .all(|(o, big)| (0..2).any(|k| c[k] >= o[k] + big[k] || o[k] >= c[k] + size[k]));
+            if clear {
+                break;
+            }
+            if !down && c[1] < 0.0 {
+                down = true;
+                y = AREA_SIZE[1];
+            }
+        }
+        taken.push(rect(at, d));
+        out.push(at);
+    }
+    out
+}
 
 /// Ring `n`'s radius on the screen: the original's `0x33 + 0x5f * n`
 /// (`0x492190`), which is also how far the arc of picture
@@ -232,7 +401,7 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
     if !explored {
         return Vec::new();
     }
-    let (sin, cos) = PLANET_ANGLE.sin_cos();
+    let (sin, cos) = planet_angle().sin_cos();
     system
         .planets
         .iter()
@@ -241,18 +410,49 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
         .map(|(index, p)| {
             let ring = usize::from(p.orbit).clamp(1, 8);
             let r = ring_radius(ring);
+            // Who has people on a planet nobody owns, once the viewer has
+            // seen its surface.
+            let seen =
+                viewer.is_none_or(|v| moo3_sim::fog::scan(p, v) >= moo3_sim::fog::Scan::Surface);
+            let settlers = if seen { p.settlers() } else { Vec::new() };
+            let ours = viewer.filter(|v| settlers.contains(v));
+            let holder = match settlers.as_slice() {
+                [one] => Some(*one),
+                _ => ours,
+            };
+            let diameter = planet_diameter(p.body.size);
+            let there = p.moons.iter().enumerate().filter(|(_, m)| !m.destroyed);
+            let wide: Vec<(usize, f32)> =
+                there.map(|(i, m)| (i, planet_diameter(m.size))).collect();
+            let sizes: Vec<f32> = wide.iter().map(|m| m.1).collect();
+            let moons = wide.iter().zip(moon_places(r, diameter, &sizes));
             OrbitSpot {
                 orbit: p.orbit,
                 ring,
                 centre: [STAR_AT[0] + r * cos, STAR_AT[1] + r * sin],
-                diameter: planet_diameter(p.body.size),
-                name: planet_name(state, star, index),
-                owner: seen_owner(p, viewer),
+                diameter,
+                name: crate::scene::held_words(
+                    &planet_name(state, star, index),
+                    settlers.len() > 1 && ours.is_some(),
+                    !settlers.is_empty(),
+                ),
+                owner: seen_owner(p, viewer).or(holder),
+                contested: settlers.len() > 1 && ours.is_none(),
                 size: p.body.size,
+                moons: moons
+                    .map(|(&(i, d), [x, y])| (i, [STAR_AT[0] + x, STAR_AT[1] + y], d))
+                    .collect(),
             }
         })
         .collect()
 }
+
+/// The star panel's RENAME button, and the box it opens over the panel
+/// with its two buttons.
+pub const RENAME: &str = "RnmeStrR";
+pub const RENAME_BOX: &str = "SystemSurvey_RenameObject";
+pub const RENAME_ACCEPT: &str = "AccNameR";
+pub const RENAME_CANCEL: &str = "CanNameR";
 
 /// The planet under `q`, if any.
 pub fn planet_under(spots: &[OrbitSpot], q: [f32; 2]) -> Option<u8> {
@@ -265,9 +465,107 @@ pub fn planet_under(spots: &[OrbitSpot], q: [f32; 2]) -> Option<u8> {
         .map(|s| s.orbit)
 }
 
-/// Whether `q` is on the star (`SunButnR`), in the map's corner.
+/// Whether `q` is on the star (`SunButnR`, 128 by 128), in the map's
+/// corner.
 pub fn on_star(q: [f32; 2]) -> bool {
-    (q[0] - STAR_AT[0]).hypot(q[1] - STAR_AT[1]) <= 45.0
+    (0..2).all(|k| (1.0..129.0).contains(&(q[k] - STAR_AT[k])))
+}
+
+/// The star's picture (`0x491780`), 256 by 256, by its colour.
+pub fn sun_picture(spectral: &str) -> &'static str {
+    match spectral.trim().chars().next() {
+        Some('O') => "PurpleWhiteSun",
+        Some('B') => "BlueWhiteSun",
+        Some('A') => "WhiteSun",
+        Some('F') => "YellowWhiteSun",
+        Some('K') => "OrangeSun",
+        Some('M') => "RedSun",
+        _ => "YellowSun",
+    }
+}
+
+/// A mark beside a planet in the orbit view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrbitMark {
+    Picture(&'static str),
+    /// The empire's flag, in its colour.
+    Flag(EmpireId),
+}
+
+/// The marks left of a planet, from the top down (`0x48de80`): it has a
+/// special, it is a seat of the viewer's government, a colony or outpost
+/// ship of theirs is sent there or the planet is on that list of targets, and it is their migration target.
+pub fn orbit_marks(
+    state: &GameState,
+    star: usize,
+    orbit: u8,
+    viewer: Option<EmpireId>,
+    queued: &[Command],
+) -> Vec<OrbitMark> {
+    let mut out = Vec::new();
+    let Some((_, p)) = planet_at(state, star, orbit) else {
+        return out;
+    };
+    if named_specials(p).next().is_some() {
+        out.push(OrbitMark::Picture("Icon_PlanSpec"));
+    }
+    let Some(me) = viewer else {
+        return out;
+    };
+    let regions = p.body.regions.iter();
+    let mut built = regions
+        .flat_map(|r| r.buildings.iter().chain(r.area_buildings.iter().flatten()))
+        .chain(&p.buildings);
+    let seat = |t: &moo3_sim::modifiers::Tag| {
+        *t == moo3_sim::governor::goal::SYST_SEAT || *t == moo3_sim::governor::goal::IMPE_SEAT
+    };
+    if p.owner == Some(me) && built.any(seat) {
+        out.push(OrbitMark::Flag(me));
+    }
+    let [colony, outpost] = crate::main_screen::settlers_sent(state, star, orbit, me, queued);
+    let listed = |list| crate::main_screen::targeted(state, me, list, (star, orbit), queued);
+    if colony || listed(List::Colony) {
+        out.push(OrbitMark::Picture("ico_sys_colshipSent"));
+    }
+    if outpost || listed(List::Outpost) {
+        out.push(OrbitMark::Picture("ico_sys_outshipSent"));
+    }
+    if crate::main_screen::migration_target(p, star, me, queued) {
+        out.push(OrbitMark::Picture("ico_sys_policset"));
+    }
+    out
+}
+
+/// The star's name with a RENAME ordered this turn.
+pub fn star_name(state: &GameState, star: usize, queued: &[Command]) -> String {
+    let ordered = queued.iter().rev().find_map(|c| match c {
+        Command::SetStarName { star: s, name } if s.0 as usize == star => Some(name),
+        _ => None,
+    });
+    let name = ordered.or_else(|| state.galaxy.names.get(star));
+    name.cloned().unwrap_or_default()
+}
+
+/// The order an accepted name gives (`0x490660`): its first letter is made
+/// a capital. None for an empty name or another star's, which leave the
+/// box open.
+pub fn rename_order(
+    state: &GameState,
+    star: usize,
+    typed: &str,
+    queued: &[Command],
+) -> Option<Command> {
+    let typed = typed.trim();
+    let mut name = typed.to_owned();
+    if let Some((i, c)) = typed.char_indices().find(|(_, c)| c.is_ascii_alphabetic()) {
+        name.replace_range(i..=i, &c.to_ascii_uppercase().to_string());
+    }
+    let taken = (0..state.galaxy.names.len()).any(|i| star_name(state, i, queued) == name);
+    let known = state.galaxy.names.contains(&name);
+    (!name.is_empty() && !taken && !known).then(|| Command::SetStarName {
+        star: star_id(star),
+        name,
+    })
 }
 
 fn word(names: &Names, key: &str, or: &str) -> String {
@@ -327,9 +625,12 @@ pub fn survey_content(
     viewer: Option<EmpireId>,
     names: &Names,
     view: &SystemView,
+    queued: &[Command],
+    network: bool,
 ) -> Option<(&'static str, ScreenContent)> {
     let Some(orbit) = view.planet else {
-        return Some((SUN_INFO, sun_content(state, view.star)?));
+        let c = star_content(state, viewer, names, view, queued, network)?;
+        return Some((SUN_INFO, c));
     };
     let (index, p) = planet_at(state, view.star, orbit)?;
     let owner = seen_owner(p, viewer);
@@ -368,9 +669,13 @@ pub fn survey_content(
     // Population: now and at most for the player's race, each times 1000
     // (`0x48ea50`: `fx_mul_int(.., 1000)` and rounded).
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
-    let most = rules.zip(info.as_ref()).map_or(0.0, |(r, i)| {
-        i.limit(&r.population, p).to_f64() * b.regions.len() as f64
-    });
+    let most = rules
+        .zip(info.as_ref())
+        .zip(viewer)
+        .map_or(0.0, |((r, i), v)| {
+            let limits = i.region_limits(r, p, &state.empire_modifiers(v));
+            limits.iter().map(|l| l.to_f64()).sum()
+        });
     let population = if owner.is_none() && people <= 0.0 && most <= 0.0 {
         unknown(names)
     } else {
@@ -390,9 +695,10 @@ pub fn survey_content(
         list_word(names, "MINER", usize::from(b.minerals))
             .unwrap_or_else(|| b.minerals.to_string()),
     );
-    // Gross income, the player's own planets only; `None` at nothing.
+    // Gross income, the player's own planets only: what it makes and its
+    // trade (planet slots `0x94` and `0x98`); `None` at nothing.
     let income = if mine {
-        let n = p.budget.income;
+        let n = p.economy.gross_product + p.economy.trade;
         if n > 0 {
             n.to_string()
         } else {
@@ -402,7 +708,7 @@ pub fn survey_content(
         unknown(names)
     };
     t.insert("GrosIncR#2".into(), income);
-    t.insert("PlntSzeR#2".into(), b.size.to_string());
+    t.insert("PlntSzeR#2".into(), crate::main_screen::size_words(p));
     t.insert(
         "PlntGrvR#2".into(),
         list_word(names, "PlGrv", usize::from(b.gravity)).unwrap_or_else(|| b.gravity.to_string()),
@@ -410,13 +716,21 @@ pub fn survey_content(
     // The gravity's colour as the planets screen's: how well the
     // player's race works there.
     if let (Some(r), Some(i)) = (rules, info.as_ref()) {
-        let colour = gravity_colour(r, b.gravity, i.gravity);
+        // Its green is the darker one (`0x48ea50`).
+        let colour = match gravity_colour(r, b.gravity, i.gravity) {
+            [0, 255, 0] => [0, 123, 0],
+            other => other,
+        };
         c.view.colours.insert("PlntGrvR#2".into(), colour);
     }
     let t = &mut c.view.texts;
-    let fertility = rules
-        .zip(class)
-        .and_then(|(r, cl)| fertility_word(r, p, cl, names));
+    // On the player's own planets the empty regions go by the people most
+    // of it are, elsewhere by the player's (`0x48ea50`).
+    let asked = dominant(state, p)
+        .filter(|_| mine)
+        .map(|((species, _), _)| species)
+        .or(info.as_ref().map(|i| i.race.species));
+    let fertility = asked.and_then(|s| fertility_word(state, p, s, names));
     t.insert(
         "AvgFertR#2".into(),
         fertility.unwrap_or_else(|| unknown(names)),
@@ -444,7 +758,11 @@ pub fn dominant(state: &GameState, p: &moo3_sim::system::Planet) -> Option<((i64
         }
         // A region's own people, or its holder's race.
         let key = match r.people {
-            Some(people) => (i64::from(people.species), i64::from(people.race)),
+            Some(people) => rules
+                .people(people)
+                .map_or((i64::from(people.species), i64::from(people.race)), |i| {
+                    (i.race.species, i.race.race)
+                }),
             None => {
                 let e = p.owner.and_then(|o| state.empire(o))?;
                 let race = rules.race_for(e.id, e.race)?.race;
@@ -486,23 +804,85 @@ pub fn gravity_colour(rules: &moo3_sim::RaceRules, gravity: u8, race: u8) -> [u8
     }
 }
 
-/// A planet's average fertility for a race of climate class `class`: the
-/// `PLFRT` word for its regions' levels, averaged and rounded.
-pub fn fertility_word(
-    rules: &moo3_sim::RaceRules,
+/// A planet's climate class for `species`, 0 (Paradise) to 7.
+pub fn class_for(state: &GameState, p: &moo3_sim::system::Planet, species: i64) -> Option<u8> {
+    let rules = state.races.as_deref()?;
+    let ideal = rules.habitability.iter().find(|h| h.species == species)?;
+    Some(moo3_sim::population::climate_class(
+        &rules.population,
+        &p.body,
+        ideal,
+    ))
+}
+
+/// The species living in each region (region `+0x18`): its own people, or
+/// its holder's where the port names none; nobody in an empty one.
+fn region_species(state: &GameState, p: &moo3_sim::system::Planet) -> Vec<Option<i64>> {
+    let holders = p
+        .owner
+        .and_then(|o| state.empire(o))
+        .and_then(|e| state.races.as_deref()?.race_for(e.id, e.race))
+        .map(|i| i.race.species);
+    let regions = p.body.regions.iter();
+    regions
+        .map(|r| match r.people {
+            _ if r.population <= moo3_core::Fixed::ZERO => None,
+            Some(who) => Some(i64::from(who.species)),
+            None => holders,
+        })
+        .collect()
+}
+
+/// The average the original gives of its regions' levels: the lower half
+/// of them (the middle one too), rounded, a half up.
+fn lower_half(mut levels: Vec<usize>) -> usize {
+    levels.sort_unstable();
+    levels.truncate(levels.len().div_ceil(2));
+    let n = levels.len().max(1);
+    (2 * levels.iter().sum::<usize>() + n) / (2 * n)
+}
+
+/// A planet's average fertility for `species` (slot 26 of its body,
+/// `0x6aed90`). A region someone lives in goes by its own people, so
+/// `species` counts for the empty ones only (`0x6bc3c0`).
+pub fn average_fertility(
+    state: &GameState,
     p: &moo3_sim::system::Planet,
-    class: u8,
+    species: i64,
+) -> Option<usize> {
+    let rules = state.races.as_deref()?;
+    let asked = class_for(state, p, species)?;
+    let levels = p.body.regions.iter().zip(region_species(state, p));
+    let levels = levels.map(|(g, living)| {
+        let class = living.and_then(|s| class_for(state, p, s));
+        let class = class.unwrap_or(asked);
+        moo3_sim::economy::fertility_level(&rules.population, g.ecosystem, class)
+    });
+    Some(lower_half(levels.collect()))
+}
+
+/// A planet's average mineral rating (slot 28 of its body, `0x6aef00`):
+/// its rating as each region's people find it on that region's terrain.
+pub fn average_minerals(state: &GameState, p: &moo3_sim::system::Planet) -> usize {
+    let raw = p.body.minerals;
+    let Some(rules) = state.races.as_deref() else {
+        return usize::from(raw);
+    };
+    let levels = p.body.regions.iter().zip(region_species(state, p));
+    let levels = levels.map(|(g, living)| {
+        moo3_sim::economy::mineral_rating(&rules.dea, raw, living.unwrap_or(-1), g.terrain)
+    });
+    lower_half(levels.collect())
+}
+
+/// The `PLFRT` word for a planet's [`average_fertility`].
+pub fn fertility_word(
+    state: &GameState,
+    p: &moo3_sim::system::Planet,
+    species: i64,
     names: &Names,
 ) -> Option<String> {
-    let levels: Vec<usize> = p
-        .body
-        .regions
-        .iter()
-        .map(|g| moo3_sim::economy::fertility_level(&rules.population, g.ecosystem, class))
-        .collect();
-    let sum: usize = levels.iter().sum();
-    let avg = (sum as f64 / levels.len().max(1) as f64).round() as usize;
-    list_word(names, "PLFRT", avg)
+    list_word(names, "PLFRT", average_fertility(state, p, species)?)
 }
 
 /// Shipyard capacity: the largest hull (`TAHULL%02d` of the capacity
@@ -516,15 +896,26 @@ pub fn shipyard_word(state: &GameState, p: &moo3_sim::system::Planet, names: &Na
     }
 }
 
+/// The specials whose names the planet keeps (`+0x138`, two at most, its
+/// regions' first): one that has lost its name (a found splinter colony) or
+/// is being removed is not among them, but a ruin run dry is (`0x693ee0`
+/// is not called for it).
+pub fn named_specials(
+    p: &moo3_sim::system::Planet,
+) -> impl Iterator<Item = &moo3_sim::specials::Special> {
+    use moo3_sim::specials::{name_tag, Class};
+    let regional = p.body.regions.iter().flat_map(|r| r.specials.iter());
+    regional
+        .chain(&p.specials)
+        .filter(|s| s.name != name_tag(""))
+        .filter(|s| s.flags[1] == 0 || s.class == Class::Ruins)
+}
+
 /// A planet's specials by their words, the first two (`0x48ea50`), or
 /// `None`.
 pub fn specials(p: &moo3_sim::system::Planet, names: &Names) -> String {
     let mut out: Vec<String> = Vec::new();
-    let all = p
-        .specials
-        .iter()
-        .chain(p.body.regions.iter().flat_map(|r| r.specials.iter()));
-    for s in all {
+    for s in named_specials(p) {
         let key = s.name.to_string();
         let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
         let name = names.strings.get(key).unwrap_or(key).to_owned();
@@ -542,127 +933,73 @@ pub fn specials(p: &moo3_sim::system::Planet, names: &Names) -> String {
     }
 }
 
-/// The star's panel (`SystemLevel_SunInfo_Panel`): its class,
-/// temperature, size, mass and age.
-pub fn sun_content(state: &GameState, star: usize) -> Option<ScreenContent> {
-    let system = state.galaxy.systems.get(star)?.as_ref()?;
-    let s = &system.star;
-    let mut c = ScreenContent::default();
-    c.view.top.push("PlntInfo".into());
-    // RENAME is not wired.
-    c.view.hide.push("RnmeStrR".into());
-    let t = &mut c.view.texts;
-    t.insert(
-        "PlntInfo".into(),
-        state.galaxy.names.get(star).cloned().unwrap_or_default(),
-    );
-    t.insert(
-        "SunClssR#2".into(),
-        format!("{}{}", s.spectral.trim(), s.luminosity_class.trim()),
-    );
-    t.insert("SunTempR#2".into(), format!("{} K", s.temperature));
-    t.insert("SunSizeR#2".into(), format!("{:.2}", s.radius.to_f64()));
-    t.insert("SunMassR#2".into(), format!("{:.2}", s.mass.to_f64()));
-    t.insert("SunAge_R#2".into(), s.age.to_string());
-    Some(c)
-}
-
-/// The economics panel's funding boxes, by spending category 1 to 6
-/// (`0x58bee0` loops 1 to 6 over two tables the game fills at start-up;
-/// the order here follows the categories: military, planetary, economic
-/// development, terraforming, research, and debt reduction or savings).
-pub const FUNDING_BOXES: [&str; 6] = [
-    "MiltFndR", "PlntFndR", "EconFndR", "EnvrFndR", "RschFndR", "DebtFndR",
-];
-
-/// What the economics panel shows of the player's own planet (`0x58bee0`,
-/// `0x576ac0`, `0x577250`): its name, the bank at the turn's start and
-/// what is left at its end, the first item of each build queue with its
-/// turns, and the planet's funding shares. Another's planet has none.
-pub fn economics_content(
+/// The star's panel (`SystemLevel_SunInfo_Panel`, `0x490db0`): its class,
+/// temperature, size, mass and age, and RENAME. Both tabs show it while no
+/// planet is picked; `None` with one.
+pub fn star_content(
     state: &GameState,
     viewer: Option<EmpireId>,
     names: &Names,
     view: &SystemView,
     queued: &[Command],
+    network: bool,
 ) -> Option<ScreenContent> {
-    let me = viewer?;
-    let (index, p) = planet_at(state, view.star, view.planet?)?;
-    if p.owner != Some(me) {
+    if view.planet.is_some() {
         return None;
     }
+    let system = state.galaxy.systems.get(view.star)?.as_ref()?;
+    let s = &system.star;
     let mut c = ScreenContent::default();
     let t = &mut c.view.texts;
-    t.insert("PlntNmeR".into(), planet_name(state, view.star, index));
-    // Ending bank is the start plus tax income and grants, less the
-    // planet's costs (`0x576ac0`). The port's balance is already the
-    // turn's end (it is the planet screen's ENDING BANK), so the start is
-    // worked back from it.
-    let b = &p.budget;
-    let costs: i64 = b.upkeep.iter().sum();
-    t.insert(
-        "StrBankR#2".into(),
-        (b.balance - b.income - b.granted + costs).to_string(),
+    t.insert("PlntInfo".into(), star_name(state, view.star, queued));
+    t.insert("SunClssR#2".into(), crate::main_screen::star_class(s));
+    let mut figure = |rect: &str, key: &str, plain: &str, name: &str, value: String| {
+        t.insert(rect.into(), word(names, key, plain).replace(name, &value));
+    };
+    figure(
+        "SunTempR#2",
+        "SUNTMP_D",
+        "%solarTemp% deg K",
+        "%solarTemp%",
+        s.temperature.to_string(),
     );
-    t.insert("EndBankR#2".into(), b.balance.to_string());
-    for (k, rect) in FUNDING_BOXES.iter().enumerate() {
-        let share = crate::main_screen::spending_share(p, view.star, k + 1, queued);
-        t.insert((*rect).into(), format!("{}%", (u32::from(share) + 5) / 10));
+    figure(
+        "SunSizeR#2",
+        "SUNSZE_D",
+        "%solarRadius:0.1% Solar Radii",
+        "%solarRadius:0.1%",
+        format!("{:.1}", s.radius.to_f64()),
+    );
+    figure(
+        "SunMassR#2",
+        "SUNMSS_D",
+        "%solarMass:0.1% Solar Masses",
+        "%solarMass:0.1%",
+        format!("{:.1}", s.mass.to_f64()),
+    );
+    figure(
+        "SunAge_R#2",
+        "SUNAGE_D",
+        "%starAge% Million Years",
+        "%starAge%",
+        s.age.to_string(),
+    );
+    // `0x491374`: not in a network game, and only with a planet there.
+    let mine = |p: &moo3_sim::system::Planet| viewer.is_some() && p.owner == viewer;
+    if network || !system.planets.iter().any(mine) {
+        c.view.hide.push(RENAME.into());
+    } else if view.rename.is_some() {
+        c.view.buttons.insert(RENAME.into(), 3);
     }
-    // The queues' first items' turns (`BLDQTURN`); empty with none.
-    let turns = |queue: &[moo3_sim::shipyard::BuildItem]| {
-        queue.first().map_or_else(String::new, |it| {
-            word(names, "BLDQTURN", "%turnsLeft% /pturns")
-                .replace("%turnsLeft%", &it.turns.max(1).to_string())
-        })
-    };
-    t.insert("MltTurnR".into(), turns(&p.ship_queue));
-    t.insert("PltTurnR".into(), turns(&p.planet_queue));
-    // The items' pictures are not drawn: each queue's first item is named
-    // in its box instead, and the scrapped marks stay hidden.
-    for queue in ["MiltBldQ", "PlntBldQ"] {
-        for k in 1..=3 {
-            c.view
-                .pictures
-                .insert(format!("{queue}/BldItem{k}"), String::new());
-        }
-    }
-    let designs = state.empire(me).map(|e| &e.designs);
-    let name_of = |it: &moo3_sim::shipyard::BuildItem| {
-        if let Some((tag, _)) = it.building {
-            return tag.to_string().trim().to_owned();
-        }
-        let name = designs
-            .and_then(|d| d.get(usize::from(it.design)))
-            .map_or_else(|| "Unit".to_owned(), |d| d.name.clone());
-        if it.count > 1 {
-            format!("{} x{}", name, it.count)
-        } else {
-            name
-        }
-    };
-    let mut military = Table::new("MiltBldQ", &[0], &[""]);
-    let mut planetary = Table::new("PlntBldQ", &[0], &[""]);
-    military.rows.clear();
-    planetary.rows.clear();
-    if let Some(it) = p.ship_queue.first() {
-        military.rows.push(vec![name_of(it)]);
-    }
-    if let Some(it) = p.planet_queue.first() {
-        planetary.rows.push(vec![name_of(it)]);
-    }
-    c.tables.push(military);
-    c.tables.push(planetary);
-    // The sliders' arrows, Planet Econ AI and the queue buttons are not
-    // wired.
-    c.view.hide.push("BuildAIR".into());
     Some(c)
 }
 
 /// The forces at the star the FORCES tab lists (`0x58b060`,
 /// `0x58b430`): the viewer's own, or everyone else's, task forces first,
-/// then ships in no task force. Task forces on their way through are not
-/// at the star.
+/// then the system's own ships (`tSystemImp` slots `0x6dc4b0`, `0x6dc4d0`),
+/// each on its own. The orbitals are their planets' and the reserve is the
+/// empire's: neither is here. Task forces on their way through are not at
+/// the star.
 pub fn forces(
     state: &GameState,
     star: usize,
@@ -689,6 +1026,10 @@ pub fn forces(
             .iter()
             .filter(|s| !s.gone && s.star == at && s.task_force.is_none() && whose(s.owner))
             .filter(|s| !moo3_sim::battle::in_reserve(state, s))
+            .filter(|s| {
+                let design = state.design(s.owner, s.design);
+                design.is_none_or(|d| d.kind != moo3_sim::fleet::HullKind::Orbital)
+            })
             .map(|s| Force::Ship(s.id)),
     );
     out
@@ -713,19 +1054,38 @@ pub fn others_here(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
     planets || !forces(state, star, viewer, true).is_empty()
 }
 
-/// Whether the viewer has a planet or ships at the star: GO TO TASK FORCE
-/// CREATION and CREATE GROUND TRANSPORT are greyed without (`0x58b6e0`).
-pub fn present(state: &GameState, star: usize, viewer: Option<EmpireId>) -> bool {
-    let Some(v) = viewer else {
-        return false;
-    };
-    let planet = state
-        .galaxy
-        .systems
-        .get(star)
-        .and_then(Option::as_ref)
-        .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(v)));
-    planet || !forces(state, star, viewer, false).is_empty()
+/// Whether GO TO TASK FORCE CREATION and CREATE GROUND TRANSPORT can be
+/// pressed (`0x58b6e0`): where the viewer's forces gather, as on the star's
+/// panel ([`crate::main_screen::gathers`]). Planets or ships there are not
+/// enough.
+pub fn makes_forces(state: &GameState, star: usize, viewer: Option<EmpireId>) -> bool {
+    viewer.is_some_and(|v| crate::main_screen::gathers(state, star, v))
+}
+
+/// Whether the viewer may open the star's system with a double click on the
+/// map (`0x567c00`, star slot `0xcc`): only one it has explored. The SitRep's
+/// links do not ask.
+pub fn enters(state: &GameState, star: StarId, viewer: Option<EmpireId>) -> bool {
+    viewer.is_none_or(|v| state.fog.is_explored(v, star))
+}
+
+/// SEND COLONY and SEND OUTPOST as FORCES lays them with no planet picked
+/// (`0x58b060`): lit where there are planets, SEND COLONY only with no
+/// hostile empire's force there.
+fn settling_unpicked(state: &GameState, star: usize, me: EmpireId) -> [bool; 2] {
+    let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+    let planets = system.is_some_and(|s| !s.planets.is_empty());
+    let hostile = forces(state, star, Some(me), true).iter().any(|f| {
+        let owner = match f {
+            Force::TaskForce(id) => {
+                let mut all = state.fleets.task_forces.iter();
+                all.find(|t| t.id == *id).map(|t| t.owner)
+            }
+            Force::Ship(id) => state.fleets.ships.get(id.0 as usize).map(|s| s.owner),
+        };
+        owner.is_some_and(|o| state.diplomacy.hostile(me, o))
+    });
+    [planets && !hostile, planets]
 }
 
 /// A force's two pictures (`0x58a290`): its formation, by its holder's
@@ -766,16 +1126,18 @@ pub fn force_pictures(state: &GameState, force: Force) -> Option<(String, &'stat
 }
 
 /// The mark over a force in the list (`0x58a160`): the player's task
-/// force that is to break up, or one sent to settle a planet.
+/// force that is to break up, one sent to settle a planet, or a
+/// system ship to be scrapped.
 pub fn force_mark(state: &GameState, force: Force, queued: &[Command]) -> Option<&'static str> {
-    let Force::TaskForce(id) = force else {
-        return None;
+    let id = match force {
+        Force::TaskForce(id) => id,
+        Force::Ship(id) => {
+            let marks = crate::main_screen::scrap_marks(queued);
+            return marks.contains(&id).then_some("pic_tfdisbanded");
+        }
     };
     let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
-    let ordered = queued
-        .iter()
-        .any(|c| matches!(c, Command::DisbandTaskForce { task_force } if *task_force == id));
-    if t.disbanding || ordered {
+    if crate::main_screen::fleet_marks(state, id, queued).0 {
         return Some("pic_tfdisbanded");
     }
     let settling = t.colonize.is_some()
@@ -806,7 +1168,13 @@ pub fn force_details(
         Force::TaskForce(id) => {
             let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
             let mission = list_word(names, "TFRCM", usize::from(t.mission)).unwrap_or_default();
-            let to = t.route.last().copied().or(t.colonize.map(|c| c.0));
+            // On its last lane the route is empty: the lane's end counts.
+            let to = t
+                .route
+                .last()
+                .copied()
+                .or(t.travel.as_ref().map(|l| l.to))
+                .or(t.colonize.map(|c| c.0));
             let text = word(
                 names,
                 "SYSTFDET",
@@ -858,11 +1226,110 @@ pub struct ForceButtons {
     pub migration: (String, bool),
 }
 
+/// What SEND COLONY or SEND OUTPOST does with a planet (`0x58a7f0`).
+struct SettleButton {
+    /// The picked force goes itself, rather than the planet onto a list.
+    itself: bool,
+    /// It is sent there already, or the planet is on the list.
+    sent: bool,
+    order: Option<Command>,
+}
+
+/// A picked task force or system ship of the viewer's with the right pods is
+/// sent to the planet, a ship called back when it was; otherwise the planet
+/// goes on the viewer's list of targets, or off it. The port has no order
+/// that calls a task force back.
+fn settle_button(
+    state: &GameState,
+    me: EmpireId,
+    view: &SystemView,
+    list: List,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> SettleButton {
+    let carries = |id: ShipId| {
+        let s = state.fleets.ships.get(id.0 as usize);
+        let s = s.filter(|s| s.owner == me && !s.gone);
+        let design = s.and_then(|s| state.empire(me)?.designs.get(usize::from(s.design)));
+        design.is_some_and(|d| match list {
+            List::Colony => d.colony_pods > 0,
+            List::Outpost => d.outpost_pods > 0,
+        })
+    };
+    let at = star_id(star);
+    match view.picked {
+        Some(Force::TaskForce(id)) => {
+            let mut all = state.fleets.task_forces.iter();
+            let mine = all.find(|t| t.id == id && t.owner == me && t.active());
+            let mine = mine.filter(|t| {
+                let rings = t.rings.core.iter().chain(&t.rings.escorts);
+                rings.chain(&t.rings.pickets).any(|&s| carries(s))
+            });
+            if let Some(t) = mine {
+                let ordered = queued.iter().rev().find_map(|c| match c {
+                    Command::Colonize {
+                        task_force,
+                        star,
+                        orbit,
+                    } if *task_force == id => Some((*star, *orbit)),
+                    _ => None,
+                });
+                let sent = ordered.or(t.colonize) == Some((at, orbit));
+                let order = Command::Colonize {
+                    task_force: id,
+                    star: at,
+                    orbit,
+                };
+                return SettleButton {
+                    itself: true,
+                    sent,
+                    order: (!sent).then_some(order),
+                };
+            }
+        }
+        Some(Force::Ship(ship)) if carries(ship) => {
+            let ordered = queued.iter().rev().find_map(|c| match c {
+                Command::SettleInSystem { ship: s, orbit } if *s == ship => Some(*orbit),
+                _ => None,
+            });
+            let now = state.fleets.ships.get(ship.0 as usize);
+            let now = ordered.or(now.map(|s| s.settle)).flatten();
+            let sent = now == Some(orbit);
+            return SettleButton {
+                itself: true,
+                sent,
+                order: Some(Command::SettleInSystem {
+                    ship,
+                    orbit: (!sent).then_some(orbit),
+                }),
+            };
+        }
+        _ => {}
+    }
+    SettleButton {
+        itself: false,
+        sent: crate::main_screen::targeted(state, me, list, (star, orbit), queued),
+        order: Some(crate::main_screen::target_order(
+            state,
+            me,
+            list,
+            (star, orbit),
+            queued,
+        )),
+    }
+}
+
 /// The buttons' state: DISBAND SELECTED TASK FORCE needs one of the
-/// viewer's task forces picked and not yet to break up; SEND COLONY and
-/// SEND OUTPOST a picked planet that is not the viewer's (each says
-/// CANCEL ... once one is on its way, `0x625240`); SET MIGRATION a planet
+/// viewer's task forces or system ships picked, and pressed again takes the
+/// order back (`0x58a8ae`); SEND COLONY and
+/// SEND OUTPOST a picked planet that is not the viewer's, and SEND OUTPOST
+/// one with no outpost on it either (`0x589100`). Each says CANCEL ... when
+/// the planet is on the viewer's list of such targets (`0x625240`,
+/// `0x626170`), and CREATE ... when the picked force carries the pods and
+/// would be sent itself; SET MIGRATION a planet
 /// the viewer may make a migration target (CANCEL MIGRATION once it is).
+/// With no planet picked the first two stay as the last planet left them
+/// ([`SystemView::kept`]), or are as FORCES opens.
 pub fn force_buttons(
     state: &GameState,
     viewer: Option<EmpireId>,
@@ -871,13 +1338,13 @@ pub fn force_buttons(
     queued: &[Command],
 ) -> ForceButtons {
     let disband = match (view.picked, viewer) {
-        (Some(f @ Force::TaskForce(id)), Some(v)) => {
-            state
-                .fleets
-                .task_forces
-                .iter()
-                .any(|t| t.id == id && t.owner == v)
-                && force_mark(state, f, queued) != Some("pic_tfdisbanded")
+        (Some(Force::TaskForce(id)), Some(v)) => {
+            let mut all = state.fleets.task_forces.iter();
+            all.any(|t| t.id == id && t.owner == v)
+        }
+        (Some(Force::Ship(id)), Some(v)) => {
+            let mut all = state.fleets.ships.iter();
+            all.any(|s| s.id == id && s.owner == v)
         }
         _ => false,
     };
@@ -887,15 +1354,29 @@ pub fn force_buttons(
         (word(names, "SYSSDOUT", "SEND OUTPOST"), false),
         (word(names, "SYSMIGRT", "SET MIGRATION"), false),
     );
+    if let (None, Some(me)) = (view.planet, viewer) {
+        // They ask for the planet. SET MIGRATION is always grey.
+        if let Some([c, o]) = &view.kept {
+            (colony, outpost) = (c.clone(), o.clone());
+        } else {
+            [colony.1, outpost.1] = settling_unpicked(state, view.star, me);
+        }
+    }
     if let (Some((_, p)), Some(v)) = (planet, viewer) {
         let mine = p.owner == Some(v);
-        let sent = crate::main_screen::settling(state, view.star, p.orbit, v, queued);
-        if sent {
-            colony.0 = word(names, "SYSCNCLY", "CANCEL COLONY");
-            outpost.0 = word(names, "SYSCNOUT", "CANCEL OUTPOST");
-        }
-        colony.1 = !mine && !sent;
-        outpost.1 = !mine && !sent;
+        let at = (view.star, p.orbit);
+        let button = |list| settle_button(state, v, view, list, at, queued);
+        let words = |b: &SettleButton, cancel, create, send: String| match b {
+            b if b.sent => word(names, cancel, send.replace("SEND", "CANCEL").as_str()),
+            b if b.itself => word(names, create, send.replace("SEND", "CREATE").as_str()),
+            _ => send,
+        };
+        let b = button(List::Colony);
+        colony.0 = words(&b, "SYSCNCLY", "SYSCOLON", colony.0);
+        colony.1 = !mine && b.order.is_some();
+        let b = button(List::Outpost);
+        outpost.0 = words(&b, "SYSCNOUT", "SYSOUTPS", outpost.0);
+        outpost.1 = !mine && b.order.is_some() && p.outpost_of().is_none();
         let at = star_id(view.star);
         if state.may_target(at, p.orbit, v) {
             migration.1 = true;
@@ -925,14 +1406,21 @@ pub fn button_order(
     let b = force_buttons(state, viewer, names, view, queued);
     match button {
         DISBAND if b.disband => match view.picked? {
-            Force::TaskForce(task_force) => Some(Command::DisbandTaskForce { task_force }),
-            Force::Ship(_) => None,
+            Force::TaskForce(id) => {
+                Some(crate::main_screen::fleet_button_order(state, id, 0, queued))
+            }
+            Force::Ship(id) => Some(Command::ScrapShips {
+                ships: vec![id],
+                on: !crate::main_screen::scrap_marks(queued).contains(&id),
+            }),
         },
         SEND_COLONY | SEND_OUTPOST => {
             let k = usize::from(button == SEND_OUTPOST);
             let on = if k == 0 { b.colony.1 } else { b.outpost.1 };
             let orbit = view.planet?;
-            on.then(|| crate::main_screen::planet_order(state, me, k, (view.star, orbit), queued))
+            let list = [List::Colony, List::Outpost][k];
+            let at = (view.star, orbit);
+            on.then(|| settle_button(state, me, view, list, at, queued).order)
                 .flatten()
         }
         SET_MIGRATION if b.migration.1 => {
@@ -948,8 +1436,28 @@ pub fn button_order(
     }
 }
 
+/// What the first MY FORCES button says of the picked force
+/// (`0x589b60`): a task force is disbanded, a system ship scrapped, and a
+/// marked one let off.
+fn disband_words(
+    state: &GameState,
+    names: &Names,
+    picked: Option<Force>,
+    queued: &[Command],
+) -> String {
+    let marked = picked.and_then(|f| force_mark(state, f, queued)) == Some("pic_tfdisbanded");
+    let (key, plain) = match (picked, marked) {
+        (Some(Force::Ship(_)), false) => ("SYSSHSCR", "SCRAP SELECTED SYSTEM SHIP"),
+        (Some(Force::Ship(_)), true) => ("SYSSHUSC", "CANCEL SYSTEM SHIP SCRAP"),
+        (_, true) => ("SYSREBND", "CANCEL TASK FORCE DISBAND"),
+        _ => ("SYSDSBND", "DISBAND SELECTED TASK FORCE"),
+    };
+    word(names, key, plain)
+}
+
 /// The forces panel's texts: the title, the picked force's details and
-/// the buttons' words, greyed where they cannot be pressed.
+/// the buttons' words. One that cannot be pressed has its strip's fourth
+/// picture and grey words (`0x734790`).
 pub fn forces_content(
     state: &GameState,
     viewer: Option<EmpireId>,
@@ -969,11 +1477,11 @@ pub fn forces_content(
         word(names, "SYSTFRCS", "TASK FORCES - %systemName%").replace("%systemName%", &name),
     );
     if !others_here(state, view.star, viewer) {
-        panel.view.colours.insert(OTHER_TAB.into(), GREYED);
+        panel.view.buttons.insert(OTHER_TAB.into(), 3);
     }
-    if !present(state, view.star, viewer) {
-        panel.view.colours.insert(TO_CREATION.into(), GREYED);
-        panel.view.colours.insert(GROUND_TRANSPORT.into(), GREYED);
+    if !makes_forces(state, view.star, viewer) {
+        panel.view.buttons.insert(TO_CREATION.into(), 3);
+        panel.view.buttons.insert(GROUND_TRANSPORT.into(), 3);
     }
     let mut list = ScreenContent::default();
     let details = view
@@ -986,15 +1494,12 @@ pub fn forces_content(
         let mut set = |rect: &str, (words, on): (String, bool)| {
             list.view.texts.insert(rect.into(), words);
             if !on {
-                list.view.colours.insert(rect.into(), GREYED);
+                list.view.buttons.insert(rect.into(), 3);
             }
         };
         set(
             DISBAND,
-            (
-                word(names, "SYSDSBND", "DISBAND SELECTED TASK FORCE"),
-                b.disband,
-            ),
+            (disband_words(state, names, view.picked, queued), b.disband),
         );
         set(SEND_COLONY, b.colony);
         set(SEND_OUTPOST, b.outpost);
@@ -1027,23 +1532,27 @@ pub fn planet_forces_content(
     for (rect, n) in ["MslBaseR", "BemBaseR", "FgtBaseR"].into_iter().zip(bases) {
         t.insert(format!("{rect}#2"), n.to_string());
     }
-    // Orbitals: the holder's ships with orbital hulls at the star.
-    let orbitals = p.owner.map_or(0, |o| {
-        let designs = state.empire(o).map(|e| &e.designs);
-        state
-            .fleets
-            .ships
-            .iter()
-            .filter(|s| !s.gone && s.owner == o && s.star == star_id(view.star))
-            .filter(|s| {
-                designs
-                    .and_then(|d| d.get(usize::from(s.design)))
-                    .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
-            })
-            .count()
-    });
+    // Orbitals: the holder's ships with orbital hulls at the planet.
+    let orbitals = orbitals_at(state, p.owner, (view.star, p.orbit)).len();
     t.insert("OrbitalR#2".into(), orbitals.to_string());
     Some(c)
+}
+
+/// An empire's orbitals at a planet: its ships on an orbital hull there.
+pub fn orbitals_at(
+    state: &GameState,
+    owner: Option<EmpireId>,
+    (star, orbit): (usize, u8),
+) -> Vec<moo3_core::ShipId> {
+    let ships = state.fleets.ships.iter();
+    ships
+        .filter(|s| !s.gone && Some(s.owner) == owner && s.guards(star_id(star), orbit))
+        .filter(|s| {
+            let design = state.design(s.owner, s.design);
+            design.is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
+        })
+        .map(|s| s.id)
+        .collect()
 }
 
 /// A planet's missile, beam and fighter bases, by their buildings' names
@@ -1067,29 +1576,85 @@ pub fn base_counts(p: &moo3_sim::system::Planet) -> [usize; 3] {
     ]
 }
 
-/// Where entry `k` of a forces list goes, from the list's corner: two to
-/// a row.
-pub fn force_entry_at(list: [f32; 2], k: usize) -> [f32; 2] {
-    [
-        list[0] + (k % 2) as f32 * 80.0,
-        list[1] + (k / 2) as f32 * FORCE_STEP,
-    ]
+/// A forces list in its box: two entries to a row, scrolled a row at a
+/// time. A row at the box's edge shows as much as fits.
+#[derive(Debug, Clone, Copy)]
+pub struct ForceRows {
+    /// The box's corner and size, its scroll bar with it.
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// How many entries, and the first row asked for.
+    pub n: usize,
+    pub first: usize,
 }
 
-/// Which entry of a forces list `q` is on, if any.
-pub fn force_entry_under(list: [f32; 2], size: [f32; 2], n: usize, q: [f32; 2]) -> Option<usize> {
-    if q[0] < list[0] || q[1] < list[1] || q[0] >= list[0] + size[0] || q[1] >= list[1] + size[1] {
-        return None;
+impl ForceRows {
+    fn tall(&self) -> f32 {
+        self.n.div_ceil(2) as f32 * FORCE_STEP
     }
-    let col = ((q[0] - list[0]) / 80.0) as usize;
-    let row = ((q[1] - list[1]) / FORCE_STEP) as usize;
-    let k = row * 2 + col.min(1);
-    (k < n).then_some(k)
-}
 
-/// How many list entries fit in the box (whole rows only).
-pub fn forces_shown(size: [f32; 2]) -> usize {
-    ((size[1] / FORCE_STEP).floor() as usize).max(1) * 2
+    /// The furthest row the list scrolls to.
+    pub fn last(&self) -> usize {
+        ((self.tall() - self.size[1]).max(0.0) / FORCE_STEP).ceil() as usize
+    }
+
+    /// How far up the list is moved: its last row stops at the box's foot.
+    fn offset(&self) -> f32 {
+        (self.first as f32 * FORCE_STEP).min((self.tall() - self.size[1]).max(0.0))
+    }
+
+    /// The box's far corner, the scroll bar left out.
+    pub fn end(&self) -> [f32; 2] {
+        let bar = crate::screen::SCROLL_ARROW;
+        [self.at[0] + self.size[0] - bar, self.at[1] + self.size[1]]
+    }
+
+    /// Where entry `k` goes.
+    pub fn entry_at(&self, k: usize) -> [f32; 2] {
+        [
+            self.at[0] + (k % 2) as f32 * 80.0,
+            self.at[1] + (k / 2) as f32 * FORCE_STEP - self.offset(),
+        ]
+    }
+
+    /// Which entry `q` is on, if any.
+    pub fn under(&self, q: [f32; 2]) -> Option<usize> {
+        let end = self.end();
+        if q[0] < self.at[0] || q[1] < self.at[1] || q[0] >= end[0] || q[1] >= end[1] {
+            return None;
+        }
+        let col = ((q[0] - self.at[0]) / 80.0) as usize;
+        let row = ((q[1] - self.at[1] + self.offset()) / FORCE_STEP) as usize;
+        let k = row * 2 + col.min(1);
+        (k < self.n).then_some(k)
+    }
+
+    /// The first row after moving by `by`.
+    pub fn moved(&self, by: isize) -> usize {
+        let last = self.last();
+        self.first.min(last).saturating_add_signed(by).min(last)
+    }
+
+    /// The first row after a press on the scroll bar; none off it.
+    pub fn bar_pressed(&self, q: [f32; 2]) -> Option<usize> {
+        let end = self.end();
+        let on = q[0] >= end[0]
+            && q[0] < self.at[0] + self.size[0]
+            && q[1] >= self.at[1]
+            && q[1] < end[1];
+        let rows = self.n.div_ceil(2);
+        let shown = ((self.size[1] / FORCE_STEP).round() as usize).min(rows);
+        let step =
+            || crate::screen::bar_step(q[1] - self.at[1], self.size[1], self.first, rows, shown);
+        on.then(|| self.moved(step()))
+    }
+
+    /// Where the thumb starts and how long it is, as parts of its track;
+    /// none when the whole list shows.
+    pub fn thumb(&self) -> Option<[f32; 2]> {
+        let tall = self.tall();
+        (self.last() > 0).then(|| [self.offset() / tall, self.size[1] / tall])
+    }
 }
 
 /// `image`'s colours multiplied by `c`: a ring in its holder's colour.
@@ -1121,6 +1686,134 @@ pub fn cropped(image: crate::image::Image, w: u32, h: u32) -> crate::image::Imag
 mod tests {
     use super::*;
 
+    /// Three empires and star 0 with planets, by orbit: 1 held by empire 1
+    /// (or no one), 2 nobody's, 3 empire 2's.
+    fn three_planets(mine: bool) -> GameState {
+        use crate::main_screen::tests::planet;
+        let mut s = crate::orders::tests::game();
+        let me = mine.then_some(EmpireId(1));
+        let f = |n, d| moo3_core::Fixed::from_ratio(n, d).unwrap();
+        s.galaxy.systems[0] = Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
+            old_claims: Vec::new(),
+            star: moo3_sim::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "M".into(),
+                temperature: 2300,
+                luminosity: moo3_core::Fixed::ONE,
+                mass: f(14, 100),
+                radius: f(983, 100),
+                first_orbit: 1,
+                age: 14100,
+            },
+            planets: vec![planet(1, me), planet(2, None), planet(3, Some(EmpireId(2)))],
+        });
+        s.fleets.task_forces.clear();
+        s.fleets.ships.clear();
+        s
+    }
+
+    /// QA at Drakka, Tarsin, Hapi and Alahain-B: with no planet picked SEND
+    /// COLONY and SEND OUTPOST are as the last planet left them, or as
+    /// FORCES opens; SET MIGRATION is grey.
+    #[test]
+    fn the_star_leaves_the_forces_buttons_as_they_are() {
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let lit = |s: &GameState, v: &SystemView| {
+            let b = force_buttons(s, me, &names, v, &[]);
+            [b.colony.1, b.outpost.1, b.migration.1]
+        };
+        let s = three_planets(true);
+        let mut v = SystemView::open(&s, 0, me);
+        assert_eq!(v.planet, Some(1));
+        v.show_forces(true);
+        v.pick_star(&s, me, &names, &[]);
+        assert_eq!(lit(&s, &v), [false; 3], "after one's own");
+        // A grey button asks for nothing.
+        assert_eq!(v.press_force_button(&s, me, &names, &[], SEND_COLONY), None);
+        assert_eq!(v.asks, None);
+        // The star again changes nothing; SURVEY and back lays them anew.
+        v.pick_star(&s, me, &names, &[]);
+        assert_eq!(lit(&s, &v), [false; 3]);
+        v.show_forces(false);
+        v.show_forces(true);
+        assert_eq!(lit(&s, &v), [true, true, false]);
+
+        // A planet on the list keeps its CANCEL COLONY, which then asks.
+        v.planet = Some(2);
+        let sent = v.press_force_button(&s, me, &names, &[], SEND_COLONY);
+        let queued = [sent.expect("a free planet")];
+        v.pick_star(&s, me, &names, &queued);
+        let b = force_buttons(&s, me, &names, &v, &queued);
+        assert_eq!(b.colony, ("CANCEL COLONY".into(), true));
+        assert_eq!(b.outpost, ("SEND OUTPOST".into(), true));
+        v.press_force_button(&s, me, &names, &queued, SEND_OUTPOST);
+        assert_eq!(v.asks, Some(SEND_OUTPOST));
+
+        // None of one's own: nothing is picked as it opens. A hostile
+        // empire's force there greys SEND COLONY alone.
+        let mut s = three_planets(false);
+        let mut v = SystemView::open(&s, 0, me);
+        assert_eq!(v.planet, None);
+        v.show_forces(true);
+        assert_eq!(lit(&s, &v), [true, true, false]);
+        let foe = crate::orders::tests::force(EmpireId(2), StarId(0));
+        s.fleets.task_forces.push(foe);
+        assert!(s.diplomacy.hostile(EmpireId(1), EmpireId(2)));
+        assert_eq!(lit(&s, &v), [false, true, false]);
+    }
+
+    /// CREATE GROUND TRANSPORT and GO TO TASK FORCE CREATION need the
+    /// capital or a Mobilization Center at the star, not planets or ships.
+    #[test]
+    fn forces_are_made_where_they_gather() {
+        let mut s = three_planets(true);
+        let me = EmpireId(1);
+        s.fleets
+            .task_forces
+            .push(crate::orders::tests::force(me, StarId(0)));
+        for e in &mut s.empires {
+            (e.home, e.capital) = (None, None);
+        }
+        let names = Names::default();
+        let v = SystemView::open(&s, 0, Some(me));
+        let grey = |s: &GameState| {
+            let (panel, _) = forces_content(s, Some(me), &names, &v, &[]);
+            [TO_CREATION, GROUND_TRANSPORT].map(|b| panel.view.buttons.get(b) == Some(&3))
+        };
+        assert_eq!(grey(&s), [true; 2]);
+        let system = s.galaxy.systems[0].as_mut().unwrap();
+        let centre = moo3_sim::modifiers::Tag::new("MoblCent");
+        system.planets[0].buildings.push(centre);
+        assert_eq!(grey(&s), [false; 2]);
+    }
+
+    /// The star's box as QA saw the original's at Alahain-B.
+    #[test]
+    fn the_stars_box_has_its_class_and_units() {
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let s = three_planets(true);
+        let mut v = SystemView::open(&s, 0, me);
+        let shown = |v: &SystemView, network| star_content(&s, me, &names, v, &[], network);
+        assert!(shown(&v, false).is_none(), "a planet is picked");
+        v.planet = None;
+        let c = shown(&v, false).unwrap();
+        for (rect, words) in [
+            ("SunClssR#2", "M8 V (Red Dwarf)"),
+            ("SunTempR#2", "2300 deg K"),
+            ("SunSizeR#2", "9.8 Solar Radii"),
+            ("SunMassR#2", "0.1 Solar Masses"),
+            ("SunAge_R#2", "14100 Million Years"),
+        ] {
+            assert_eq!(c.view.texts[rect], words);
+        }
+        // RENAME goes away in a network game.
+        assert!(c.view.hide.is_empty());
+        assert_eq!(shown(&v, true).unwrap().view.hide, [RENAME]);
+    }
+
     /// A game started from the install's rules, or none without one.
     fn state() -> Option<GameState> {
         let s = crate::orders::tests::real_game();
@@ -1128,6 +1821,16 @@ mod tests {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
         }
         s
+    }
+
+    /// Half the regions rounded up, the poorest ones, a half rounded up.
+    #[test]
+    fn ratings_average_the_poorer_half_of_the_regions() {
+        // Alsafi II's minerals, 2 on five regions: 3, 2, 1, 3, 1.
+        assert_eq!(lower_half(vec![3, 2, 1, 3, 1]), 1);
+        assert_eq!(lower_half(vec![4, 1, 2, 9]), 2);
+        assert_eq!(lower_half(vec![6]), 6);
+        assert_eq!(lower_half(Vec::new()), 0);
     }
 
     #[test]
@@ -1202,6 +1905,153 @@ mod tests {
         );
     }
 
+    /// The original opens on the empire's main planet in the system
+    /// (`0x491f80`), here its first there, not its innermost.
+    #[test]
+    fn opens_on_the_main_planet_on_the_turn_200_save() {
+        let Some((s, me, _)) = crate::main_screen::tests::turn_200() else {
+            return;
+        };
+        let opens = |name: &str| {
+            let star = s.galaxy.names.iter().position(|n| n == name).unwrap();
+            let orbit = SystemView::open(&s, star, Some(me)).planet.unwrap();
+            let (i, _) = planet_at(&s, star, orbit).unwrap();
+            crate::main_screen::planet_name(&s, star, i)
+        };
+        assert_eq!(
+            ["Drakka", "Tania"].map(opens),
+            ["Drakka V".to_owned(), "Tania IV".to_owned()]
+        );
+    }
+
+    /// A planet nobody has people on is white (`0x492190`, the map's
+    /// colour 6), not the grey of a contested one.
+    #[test]
+    fn an_unheld_planets_ring_is_white() {
+        let Some(s) = state() else {
+            return;
+        };
+        let (me, star) = home(&s);
+        let mut spot = orbit_spots(&s, star, Some(me)).remove(0);
+        (spot.owner, spot.contested) = (None, false);
+        assert_eq!(orbit_colour(&s, &spot), [255; 3]);
+        spot.contested = true;
+        assert_eq!(orbit_colour(&s, &spot), [123; 3]);
+    }
+
+    /// The save's Achird V has a splinter colony already found: its name
+    /// is gone, and so are the mark and the word.
+    #[test]
+    fn specials_without_a_name_do_not_show() {
+        use moo3_sim::specials::{name_tag, Class, Extra, Special};
+        let Some(mut s) = state() else {
+            return;
+        };
+        let (me, star) = home(&s);
+        let orbit = SystemView::open(&s, star, Some(me)).planet.unwrap();
+        let special = |name: &str, removed: u8| Special {
+            class: Class::Generic,
+            name: name_tag(name),
+            description: name_tag(""),
+            guard: 0,
+            durable: 50,
+            outreach: 0,
+            effect: Vec::new(),
+            discover: Vec::new(),
+            flags: [1, removed],
+            extra: Extra::None,
+        };
+        let names = Names::default();
+        let mut shown = |regional: Option<Special>, own: Vec<Special>| {
+            let system = s.galaxy.systems[star].as_mut().unwrap();
+            let p = system.planets.iter_mut().find(|p| p.orbit == orbit);
+            let p = p.unwrap();
+            for r in &mut p.body.regions {
+                r.specials.clear();
+            }
+            p.body.regions[0].specials.extend(regional);
+            p.specials = own;
+            let words = specials(p, &names);
+            let marks = orbit_marks(&s, star, orbit, Some(me), &[]);
+            (marks.contains(&OrbitMark::Picture("Icon_PlanSpec")), words)
+        };
+        let nothing = (false, none(&names));
+        assert_eq!(shown(None, vec![]), nothing);
+        assert_eq!(shown(None, vec![special("", 0)]), nothing);
+        // One paid off this turn is forgotten at once.
+        assert_eq!(shown(Some(special("spVolc", 1)), vec![]), nothing);
+        let volcano = (true, "spVolc".to_owned());
+        assert_eq!(
+            shown(Some(special("spVolc", 0)), vec![special("", 0)]),
+            volcano
+        );
+        // A region's comes before the planet's own.
+        assert_eq!(
+            shown(Some(special("spVolc", 0)), vec![special("spBtlDm", 0)]).1,
+            "spVolc,/pspBtlDm"
+        );
+        // A ruin run dry keeps its name.
+        let mut ruin = special("spRuin4", 1);
+        ruin.class = Class::Ruins;
+        assert_eq!(shown(Some(ruin), vec![]), (true, "spRuin4".to_owned()));
+    }
+
+    #[test]
+    fn moons_keep_clear_on_their_planets_ring() {
+        let r = ring_radius(3);
+        let wide = [22.0, 10.0, 10.0, 13.0];
+        let at = moon_places(r, wide[0], &wide[1..]);
+        let (sin, cos) = planet_angle().sin_cos();
+        let mut all = vec![[r * cos, r * sin]];
+        all.extend(&at);
+        for (i, a) in all.iter().enumerate() {
+            assert!((a[0].hypot(a[1]) - r).abs() < 0.01);
+            for (j, b) in all.iter().enumerate().skip(i + 1) {
+                let room = (wide[i] + wide[j]) / 2.0;
+                let clear = |k: usize| (a[k] - b[k]).abs() >= room;
+                assert!(clear(0) || clear(1), "{i} {j}");
+            }
+        }
+        // Up the ring first.
+        assert!(at[0][1] < all[0][1]);
+        // Many moons run past the top edge and on below the planet.
+        let many = moon_places(ring_radius(1), 83.0, &[40.0; 4]);
+        assert!(many.iter().any(|m| m[1] > ring_radius(1) * sin));
+    }
+
+    #[test]
+    fn a_star_is_renamed_from_its_panel() {
+        let Some(s) = state() else {
+            return;
+        };
+        let (me, star) = home(&s);
+        let named = |typed: &str| rename_order(&s, star, typed, &[]);
+        let order = named(" new sol ").unwrap();
+        assert_eq!(
+            order,
+            Command::SetStarName {
+                star: star_id(star),
+                name: "New sol".into()
+            }
+        );
+        assert_eq!(star_name(&s, star, &[order]), "New sol");
+        assert_eq!(named("  "), None);
+        assert_eq!(named(&s.galaxy.names[star]), None);
+        // Only with a planet there, and in no network game.
+        let names = Names::default();
+        let hidden = |star, network| {
+            let mut view = SystemView::open(&s, star, Some(me));
+            view.planet = None;
+            let (_, c) = survey_content(&s, Some(me), &names, &view, &[], network).unwrap();
+            c.view.hide.iter().any(|h| h == RENAME)
+        };
+        assert!(!hidden(star, false));
+        assert!(hidden(star, true));
+        let theirs = s.empires.iter().filter(|e| e.alive && e.id != me);
+        let other = theirs.filter_map(|e| e.home).find(|h| h.0 as usize != star);
+        assert!(hidden(other.unwrap().0 as usize, false));
+    }
+
     #[test]
     fn planets_lie_on_their_rings_and_take_clicks() {
         let Some(s) = state() else {
@@ -1233,7 +2083,7 @@ mod tests {
         let (me, star) = home(&s);
         let names = Names::default();
         let v = SystemView::open(&s, star, Some(me));
-        let (layout, c) = survey_content(&s, Some(me), &names, &v).unwrap();
+        let (layout, c) = survey_content(&s, Some(me), &names, &v, &[], false).unwrap();
         assert_eq!(layout, PLANET_INFO);
         let t = &c.view.texts;
         for k in [
@@ -1255,40 +2105,31 @@ mod tests {
         assert!(t["PopulatR#2"].contains(" / "));
         // The star's own panel with nothing picked.
         let sun = SystemView { planet: None, ..v };
-        let (layout, c) = survey_content(&s, Some(me), &names, &sun).unwrap();
+        let (layout, c) = survey_content(&s, Some(me), &names, &sun, &[], false).unwrap();
         assert_eq!(layout, SUN_INFO);
-        assert!(c.view.texts["SunTempR#2"].ends_with(" K"));
+        assert!(c.view.texts["SunTempR#2"].ends_with(" deg K"));
     }
 
     #[test]
-    fn economics_only_for_the_players_planet() {
-        let Some(s) = state() else {
-            return;
-        };
-        let (me, star) = home(&s);
-        let names = Names::default();
-        let v = SystemView::open(&s, star, Some(me));
-        let c = economics_content(&s, Some(me), &names, &v, &[]).unwrap();
-        for k in FUNDING_BOXES {
-            assert!(c.view.texts[k].ends_with('%'));
-        }
-        assert!(c.view.texts.contains_key("StrBankR#2"));
-        assert!(c.view.texts.contains_key("EndBankR#2"));
-        let none = SystemView {
-            planet: None,
-            ..v.clone()
-        };
-        assert!(economics_content(&s, Some(me), &names, &none, &[]).is_none());
-        // Another's planet: no economics.
-        let (other, _) = (
-            s.empires
-                .iter()
-                .find(|e| e.alive && e.id.0 > 0 && e.id != me)
-                .unwrap()
-                .id,
-            0,
-        );
-        assert!(economics_content(&s, Some(other), &names, &v, &[]).is_none());
+    fn a_force_on_its_last_lane_names_the_lanes_end() {
+        let mut s = crate::orders::tests::game();
+        let me = EmpireId(1);
+        let mut t = crate::orders::tests::force(me, StarId(0));
+        t.travel = Some(moo3_sim::travel::Leg {
+            to: StarId(1),
+            progress: moo3_core::Fixed::from_int(2),
+            total: moo3_core::Fixed::from_int(4),
+        });
+        s.fleets.task_forces = vec![t];
+        s.galaxy.names = ["Drakka", "Keoan", "Pinell"].map(String::from).to_vec();
+        let force = Force::TaskForce(moo3_core::TaskForceId(0));
+        let details =
+            |s: &GameState, who| force_details(s, Some(who), &Names::default(), force).unwrap();
+        assert!(details(&s, me).ends_with(&s.galaxy.names[1]));
+        // Another's is not known, and a route goes on to its last star.
+        assert!(details(&s, EmpireId(0)).ends_with("Unknown"));
+        s.fleets.task_forces[0].route = vec![StarId(2)];
+        assert!(details(&s, me).ends_with(&s.galaxy.names[2]));
     }
 
     #[test]
@@ -1304,6 +2145,13 @@ mod tests {
         assert!(theirs.iter().all(|f| !mine.contains(f)));
         let mut v = SystemView::open(&s, star, Some(me));
         v.forces = true;
+        // The first button's words go by what is picked and marked
+        // (`0x589b60`).
+        let says = |v: &SystemView, q: &[Command]| {
+            let list = forces_content(&s, Some(me), &names, v, q).1;
+            list.view.texts[DISBAND].clone()
+        };
+        assert_eq!(says(&v, &[]), "DISBAND SELECTED TASK FORCE");
         // Nothing picked: DISBAND is greyed and gives no order.
         assert_eq!(button_order(&s, Some(me), &names, &v, &[], DISBAND), None);
         let tf = mine.iter().find_map(|f| match f {
@@ -1323,10 +2171,29 @@ mod tests {
             );
             assert_eq!(
                 button_order(&s, Some(me), &names, &v, &queued, DISBAND),
-                None
+                Some(Command::KeepTaskForce { task_force: id }),
+                "the second press takes it back"
             );
+            assert_eq!(says(&v, &[]), "DISBAND SELECTED TASK FORCE");
+            assert_eq!(says(&v, &queued), "CANCEL TASK FORCE DISBAND");
             let details = force_details(&s, Some(me), &names, Force::TaskForce(id)).unwrap();
             assert!(details.starts_with("Name: "));
+        }
+        // A system ship is marked to be scrapped, and unmarked.
+        if let Some(f @ Force::Ship(id)) = mine.iter().find(|f| matches!(f, Force::Ship(_))) {
+            v.picked = Some(*f);
+            let order = |q: &[Command]| button_order(&s, Some(me), &names, &v, q, DISBAND);
+            let scraps = |on| {
+                let ships = vec![*id];
+                Some(Command::ScrapShips { ships, on })
+            };
+            assert_eq!(order(&[]), scraps(true));
+            let queued = [scraps(true).unwrap()];
+            assert_eq!(force_mark(&s, *f, &queued), Some("pic_tfdisbanded"));
+            assert_eq!(order(&queued), scraps(false));
+            assert_eq!(says(&v, &[]), "SCRAP SELECTED SYSTEM SHIP");
+            assert_eq!(says(&v, &queued), "CANCEL SYSTEM SHIP SCRAP");
+            v.picked = None;
         }
         for f in &mine {
             assert!(force_pictures(&s, *f).is_some());
@@ -1338,12 +2205,51 @@ mod tests {
             button_order(&s, Some(me), &names, &v, &[], SEND_COLONY),
             None
         );
+        // With none picked SEND COLONY asks for one, and the next picked
+        // gets the order; the player's own gets none.
+        let mut asking = SystemView {
+            planet: None,
+            ..v.clone()
+        };
+        assert!(force_buttons(&s, Some(me), &names, &asking, &[]).colony.1);
+        let press =
+            |v: &mut SystemView| v.press_force_button(&s, Some(me), &names, &[], SEND_COLONY);
+        assert_eq!(press(&mut asking), None);
+        let words = asking.prompt(&names).unwrap();
+        assert!(words.contains("COLONIZE"), "{words}");
+        let own = v.planet.unwrap();
+        let answer = asking.answer(&s, Some(me), &names, &[], own);
+        assert_eq!((answer, asking.planet), (Some(None), Some(own)));
+        assert_eq!(asking.prompt(&names), None);
+        let system = s.galaxy.systems[star].as_ref().unwrap();
+        let free = system.planets.iter().find(|p| p.owner.is_none());
+        if let Some(free) = free.map(|p| p.orbit) {
+            asking.planet = None;
+            press(&mut asking);
+            let order = asking.answer(&s, Some(me), &names, &[], free).unwrap();
+            assert!(order.is_some(), "a planet nobody owns");
+        }
         let (panel, list) = forces_content(&s, Some(me), &names, &v, &[]);
         assert_eq!(
             panel.view.texts["TFSystmR"],
             format!("TASK FORCES - {}", s.galaxy.names[star])
         );
-        assert_eq!(list.view.colours.get(SEND_COLONY), Some(&GREYED));
+        // Their greyed picture and words.
+        for b in [SEND_COLONY, SEND_OUTPOST] {
+            assert_eq!(list.view.buttons.get(b), Some(&3), "{b}");
+        }
+        // Orbitals are their planet's, not the system's (`0x6dc4b0`).
+        let mut s = s;
+        let ship = mine.iter().find_map(|f| match f {
+            Force::Ship(id) => Some(*id),
+            Force::TaskForce(_) => None,
+        });
+        if let Some(id) = ship {
+            let one = s.fleets.ships[id.0 as usize].clone();
+            let empire = s.empires.iter_mut().find(|e| e.id == me).unwrap();
+            empire.designs[usize::from(one.design)].kind = moo3_sim::fleet::HullKind::Orbital;
+            assert!(!forces(&s, star, Some(me), false).contains(&Force::Ship(id)));
+        }
     }
 
     #[test]
@@ -1367,19 +2273,28 @@ mod tests {
 
     #[test]
     fn list_entries_go_two_to_a_row() {
-        assert_eq!(force_entry_at([10.0, 20.0], 0), [10.0, 20.0]);
-        assert_eq!(force_entry_at([10.0, 20.0], 3), [90.0, 99.0]);
+        let list = |n, first| ForceRows {
+            at: [10.0, 20.0],
+            size: [174.0, 155.0],
+            n,
+            first,
+        };
+        assert_eq!(list(4, 0).entry_at(0), [10.0, 20.0]);
+        assert_eq!(list(4, 0).entry_at(3), [90.0, 99.0]);
+        assert_eq!(list(4, 0).under([95.0, 100.0]), Some(3));
+        assert_eq!(list(3, 0).under([95.0, 100.0]), None);
+        assert_eq!((list(2, 0).last(), list(2, 0).thumb()), (0, None));
+        // Two rows are three pixels taller than the box.
+        assert_eq!((list(4, 0).last(), list(4, 9).moved(0)), (1, 1));
+        assert_eq!(list(4, 1).entry_at(2), [10.0, 96.0]);
+        assert_eq!(list(14, 0).thumb(), Some([0.0, 155.0 / 553.0]));
+        assert_eq!(target_picture(3, 0.0), "target_sysSML0001");
+        assert_eq!(target_picture(4, 0.1), "target_sysMED0004");
+        assert_eq!(target_picture(9, 0.46), "target_sysLRG0001");
         assert_eq!(
-            force_entry_under([10.0, 20.0], [159.0, 200.0], 4, [95.0, 100.0]),
-            Some(3)
+            [0, 1, 5, 12, 13].map(planet_diameter),
+            [8.0, 8.0, 22.0, 83.0, 8.0]
         );
-        assert_eq!(
-            force_entry_under([10.0, 20.0], [159.0, 200.0], 3, [95.0, 100.0]),
-            None
-        );
-        assert_eq!(forces_shown([174.0, 216.0]), 4);
-        assert_eq!(target_picture(3), "target_sysSML0001");
-        assert_eq!(target_picture(9), "target_sysLRG0001");
         assert_eq!(ring_picture(3), "orbitring03");
     }
 }

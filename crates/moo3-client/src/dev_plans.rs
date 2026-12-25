@@ -3,9 +3,7 @@
 //! `0x42d579` fills the ADD NEW PLAN drop-downs, `0x42cb34` is ADD PLAN,
 //! and `0x42c280` writes the CURRENT PLANS table.
 //!
-//! The drop-downs step through their lists here, as the government box on
-//! the POLICIES tab does: a click goes to the next entry, a right click to
-//! the one before.
+//! The drop-downs' lists are [`list`]'s, and [`pick`] takes a line of one.
 
 use moo3_core::EmpireId;
 use moo3_data::strings::Strings;
@@ -32,6 +30,9 @@ pub const ADD: &str = "AddPlanR";
 pub const CLEAR_SELECTED: &str = "ClrSelcR";
 pub const CLEAR_ROW: &str = "ClrRowR";
 pub const CLEAR_ALL: &str = "ClrAllR";
+/// LOAD and SAVE, which open the plan files' panels.
+pub const LOAD: &str = "LoadPlnR";
+pub const SAVE: &str = "SavePlnR";
 /// The table's cells: a classification, then its three plans.
 pub const CELLS: [&str; 4] = ["PlntClsR", "PltPol1R", "PltPol2R", "PltPol3R"];
 /// Where each cell column sits in `GridsBox`, and each row.
@@ -51,7 +52,7 @@ const PICKED: [u8; 3] = [0, 0, 170];
 pub struct Picks {
     /// The classification in the first box, 1 (All Planets) to 35.
     pub class: u8,
-    /// The plan in the second box, by its place in `DevelopmentPlans`.
+    /// The plan in the second box, by its place in its list.
     pub plan: usize,
     /// The slot in the third: Primary, Secondary or Tertiary.
     pub slot: u8,
@@ -77,6 +78,80 @@ pub fn shown(plans: &Plans, queued: &[Command]) -> Plans {
     for c in queued {
         if let Command::SetDevelopmentPlan { class, slot, plan } = c {
             out.set(*class, usize::from(*slot), *plan);
+        }
+    }
+    out
+}
+
+/// A plan file (`0x42d110`, in `DevPlans`), all of it with the highest
+/// byte first: how many classifications, then each one's number and its
+/// three plans as the original holds a tag, a number of eight letters
+/// whose last letter is the highest (0 for an empty slot).
+pub fn encode(plans: &Plans) -> Vec<u8> {
+    let mut out = (plans.0.len() as u32).to_be_bytes().to_vec();
+    for (class, slots) in &plans.0 {
+        out.extend(u32::from(*class).to_be_bytes());
+        for slot in slots {
+            let tag = slot.map_or(0, |t| u64::from_le_bytes(t.0));
+            out.extend(tag.to_be_bytes());
+        }
+    }
+    out
+}
+
+/// Reads a plan file (`0x42cea0`); `None` when it is not one. A
+/// classification the game does not have is left out.
+pub fn decode(bytes: &[u8]) -> Option<Plans> {
+    let (count, rest) = bytes.split_first_chunk::<4>()?;
+    let count = u32::from_be_bytes(*count) as usize;
+    if rest.len() != count.checked_mul(28)? {
+        return None;
+    }
+    let mut plans = Plans::default();
+    for row in rest.chunks_exact(28) {
+        let (class, slots) = row.split_first_chunk::<4>()?;
+        let class = u8::try_from(u32::from_be_bytes(*class)).unwrap_or(0);
+        if !(1..=LAST_CLASS).contains(&class) {
+            continue;
+        }
+        for (slot, tag) in slots.chunks_exact(8).enumerate() {
+            let tag = u64::from_be_bytes(tag.try_into().ok()?);
+            let tag = (tag != 0).then(|| Tag(tag.to_le_bytes()));
+            plans.set(class, slot, tag);
+        }
+    }
+    Some(plans)
+}
+
+pub fn write(path: &std::path::Path, plans: &Plans) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(path, encode(plans))
+}
+
+/// The orders that turn the table as shown into `file`'s: loading clears
+/// every plan first. A plan the rules do not have is left empty.
+pub fn load(state: &GameState, now: &Plans, file: &Plans) -> Vec<Command> {
+    let known = |t: &Tag| {
+        state.races.as_ref().is_some_and(|r| {
+            let plans = &r.development_plans.plans;
+            plans.iter().any(|p| Tag::new(&p.id) == *t)
+        })
+    };
+    let mut out = Vec::new();
+    for class in 1..=LAST_CLASS {
+        let old = now.of(class).copied().unwrap_or_default();
+        let new = file.of(class).copied().unwrap_or_default();
+        for (slot, (old, new)) in old.into_iter().zip(new).enumerate() {
+            let plan = new.filter(known);
+            if plan != old {
+                out.push(Command::SetDevelopmentPlan {
+                    class,
+                    slot: slot as u8,
+                    plan,
+                });
+            }
         }
     }
     out
@@ -118,7 +193,16 @@ pub(crate) fn plan_name(state: &GameState, strings: Option<&Strings>, tag: Tag) 
     }
 }
 
+/// The plans in the order the original lists them. `0x42d579` walks a map
+/// (`0x97a3dc`) sorted by the plan's tag, held as a number whose last
+/// letter is the highest: they go by their tags read backwards.
 fn plan_ids(state: &GameState) -> Vec<String> {
+    let mut ids = rules_plan_ids(state);
+    ids.sort_by(|a, b| a.bytes().rev().cmp(b.bytes().rev()));
+    ids
+}
+
+fn rules_plan_ids(state: &GameState) -> Vec<String> {
     state
         .races
         .as_ref()
@@ -130,6 +214,47 @@ fn plan_ids(state: &GameState) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn slot_name(strings: Option<&Strings>, slot: u8) -> String {
+    strings
+        .and_then(|s| s.list("PLNGR"))
+        .and_then(|l| l.get(usize::from(slot)))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The list of the drop-down `rect`, and the line its box shows.
+pub fn list(
+    rect: &str,
+    state: &GameState,
+    strings: Option<&Strings>,
+    picks: &Picks,
+) -> Option<(Vec<String>, usize)> {
+    Some(match rect {
+        CLASS_BOX => {
+            let lines = (1..=LAST_CLASS).map(|c| class_name(strings, c)).collect();
+            (lines, usize::from(picks.class.saturating_sub(1)))
+        }
+        PLAN_BOX => {
+            let name = |id: &String| plan_name(state, strings, Tag::new(id));
+            (plan_ids(state).iter().map(name).collect(), picks.plan)
+        }
+        SLOT_BOX => {
+            let lines = (0..3).map(|s| slot_name(strings, s)).collect();
+            (lines, usize::from(picks.slot))
+        }
+        _ => return None,
+    })
+}
+
+/// Line `line` of the drop-down `rect` was picked.
+pub fn pick(rect: &str, line: usize, picks: &mut Picks) {
+    match rect {
+        CLASS_BOX => picks.class = u8::try_from(line + 1).unwrap_or(ALL_PLANETS),
+        PLAN_BOX => picks.plan = line,
+        _ => picks.slot = u8::try_from(line).unwrap_or(0),
+    }
 }
 
 fn empire_plans(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> Option<Plans> {
@@ -152,12 +277,8 @@ pub fn view(
         v.texts
             .insert(PLAN_BOX.into(), plan_name(state, strings, Tag::new(id)));
     }
-    let slot = strings
-        .and_then(|s| s.list("PLNGR"))
-        .and_then(|l| l.get(usize::from(picks.slot)))
-        .cloned()
-        .unwrap_or_default();
-    v.texts.insert(SLOT_BOX.into(), slot);
+    v.texts
+        .insert(SLOT_BOX.into(), slot_name(strings, picks.slot));
     let Some(plans) = empire_plans(state, player, queued) else {
         return v;
     };
@@ -194,38 +315,16 @@ pub fn cell_at(name: &str, y: f32, box_y: f32, scale: f32) -> Option<(usize, usi
 pub fn click(
     rect: &str,
     cell: Option<(usize, usize)>,
-    right: bool,
     state: &GameState,
     player: Option<EmpireId>,
     queued: &[Command],
     picks: &mut Picks,
 ) -> Vec<Command> {
-    let step = |now: usize, n: usize| {
-        let n = n.max(1);
-        if right {
-            (now + n - 1) % n
-        } else {
-            (now + 1) % n
-        }
-    };
     let Some(plans) = empire_plans(state, player, queued) else {
         return Vec::new();
     };
     let table = rows(&plans);
     match rect {
-        CLASS_BOX => {
-            let n = usize::from(LAST_CLASS);
-            picks.class = step(usize::from(picks.class) - 1, n) as u8 + 1;
-            Vec::new()
-        }
-        PLAN_BOX => {
-            picks.plan = step(picks.plan, plan_ids(state).len());
-            Vec::new()
-        }
-        SLOT_BOX => {
-            picks.slot = step(usize::from(picks.slot), 3) as u8;
-            Vec::new()
-        }
         ADD => {
             let ids = plan_ids(state);
             let Some(id) = ids.get(picks.plan) else {
@@ -327,6 +426,77 @@ mod tests {
         assert_eq!(r[0].0, 1);
         assert_eq!(r[0].1[2], Some(Tag::new("PlanRes")));
         assert_eq!(r[1].0, 5);
+    }
+
+    #[test]
+    fn plan_files_read_back_and_loading_replaces_the_table() {
+        let mut plans = Plans::default();
+        plans.set(5, 0, Some(Tag::new("PlanMine")));
+        let bytes = encode(&plans);
+        assert_eq!(bytes[..8], [0, 0, 0, 1, 0, 0, 0, 5]);
+        assert_eq!(&bytes[8..16], b"eniMnalP");
+        assert_eq!(bytes.len(), 4 + 28);
+        assert_eq!(decode(&bytes), Some(plans.clone()));
+        assert_eq!(decode(&bytes[..20]), None);
+        assert_eq!(decode(&[]), None);
+        // Class 0 and classes past the last are left out.
+        let mut odd = bytes.clone();
+        odd[7] = 0;
+        assert_eq!(decode(&odd), Some(Plans::default()));
+
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let rules = &state.races.as_ref().unwrap().development_plans.plans;
+        let tag = |i: usize| Some(Tag::new(&rules[i].id));
+        let (mut now, mut file) = (Plans::default(), Plans::default());
+        now.set(1, 0, tag(0));
+        now.set(2, 1, tag(1));
+        file.set(2, 1, tag(1));
+        file.set(2, 2, tag(2));
+        file.set(3, 0, Some(Tag::new("NoSuchPl")));
+        let orders = load(&state, &now, &file);
+        assert_eq!(orders.len(), 2, "one cleared, one set: {orders:?}");
+        let after = shown(&now, &orders);
+        assert_eq!(rows(&after), [(2, [None, tag(1), tag(2)])]);
+    }
+
+    #[test]
+    fn the_boxes_list_their_choices_in_the_originals_order() {
+        let mut picks = Picks::default();
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let ids = plan_ids(&state);
+        assert_eq!(
+            ids,
+            [
+                "PlanRec", "PlanTrad", "PlanMine", "PlanPDef", "PlanMil", "PlanMorl", "PlanFarm",
+                "PlanTfrm", "PlanInfr", "PlanRes", "PlanManu", "PlanGov"
+            ]
+        );
+        let lines = |rect, picks: &Picks| list(rect, &state, None, picks).unwrap();
+        assert_eq!(lines(CLASS_BOX, &picks).0.len(), 35);
+        assert_eq!(lines(SLOT_BOX, &picks).0.len(), 3);
+        assert_eq!(list(ADD, &state, None, &picks), None);
+        // The lines picked are what the boxes show and ADD PLAN adds.
+        pick(CLASS_BOX, 34, &mut picks);
+        pick(PLAN_BOX, 11, &mut picks);
+        pick(SLOT_BOX, 2, &mut picks);
+        for (rect, line) in [(CLASS_BOX, 34), (PLAN_BOX, 11), (SLOT_BOX, 2)] {
+            assert_eq!(lines(rect, &picks).1, line);
+        }
+        let me = Some(EmpireId(1));
+        assert_eq!(
+            click(ADD, None, &state, me, &[], &mut picks),
+            [Command::SetDevelopmentPlan {
+                class: 35,
+                slot: 2,
+                plan: Some(Tag::new("PlanGov")),
+            }]
+        );
     }
 
     #[test]

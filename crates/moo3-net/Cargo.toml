@@ -11,5 +11,9 @@ repository.workspace = true
 moo3-core.workspace = true
 moo3-sim.workspace = true
 
+[dev-dependencies]
+# The test fixtures' rules.
+moo3-data.workspace = true
+
 [lints]
 workspace = true

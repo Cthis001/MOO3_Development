@@ -50,10 +50,14 @@ multiplier at `+0x48`, exponent base at `+0x50`, school at `+0x30`,
 dependencies at `+0x3c`/`+0x40`), applications at `+0x3fc`.
 
 All these maps are keyed by the 8-byte id, right-aligned with spaces
-(`"   Antar"`), and compare the last four bytes first, then the first four
-(`0x45bf70`). So the schools run BS, EB, EN, MC, PS, SS and the fields
-Ecnmy, BioSc, Energ, Antar, SocSc, Const, MthCm. That order decides who
-gets the spare points of a split and who fills first.
+(`"   Antar"`), and compare as one little-endian number (`0x45bf70`), so the
+last letter counts most. The schools run EB, MC, EN, BS, PS, SS and the
+fields SocSc, BioSc, Energ, MthCm, Antar, Const, Ecnmy. That order decides
+who gets the spare points of a split, who fills first, and the order of
+every walk over the technologies. A save of turn 1 holds all 516
+technologies in it, and `BscSysMd` before `SWLEMMod` on all ten homeworlds.
+`research::map_key` is this order (until 2026-12-24 the rules compared each
+half from its first letter, which put the schools at BS, EB, EN, MC).
 
 School item: `+00` id, `+08` locked (bit 0), `+09` slider, `+0c` points a
 turn.
@@ -139,6 +143,18 @@ runs the AI):
 4. Antaran techs `AntarX01` to `AntarX05` all known wins the game
    (`0x464dd0`); then new fields and projects open (`0x55b6a0`,
    `0x55ba30`).
+
+**When (plan 9.65).** The points are last turn's: slot 77 (`0x673a20`) sets
+them in the ageing, the diplomacy step adds to them, and this step spends
+them before anything else in the empire's update (`0x4ac530`, just before
+slot 78), after the modifier lists are filled again. The ageing comes
+later, so a technology finished here already counts in the same turn's
+production. The port ran the step after production, on that turn's own
+points, until 2026-12-24; now `GameState::spend_research` does it here.
+One turn on from the saves the fields' points add up to exactly the
+original's on 42 of 44 empire turns (turns 196 to 200 of the KLACKON game)
+and 115 of 142 (turns 66 to 79 of the long game, one pair of which is not a
+turn apart); the rest are the dice of overruns and their bonus.
 
 ## Each empire's tech tree (`0x55a720`, at game start)
 
@@ -367,7 +383,9 @@ school, `+1c` for a field) and split nothing.
   * Locked sliders keep their values, and the new value is capped at what
     they leave.
   * The difference is spread one point at a time over the other unlocked
-    sliders in order, taking only from those above 0.
+    sliders in order, taking only from those above 0. Every round, and
+    every call, starts at the first; schools go in the map's order (EB, MC,
+    EN, BS, PS, SS).
   * Whatever cannot be spread goes back to the slider being set.
 * The points are split again as in "Splitting the points".
   * A school order splits the points the schools already had (`0x55d310`
@@ -376,7 +394,35 @@ school, `+1c` for a field) and split nothing.
   * A field order splits its school's allocation.
   * The slider that was set gets none of the spare points.
 
-Nothing in the orders sets a lock, so the locks stay off in our port.
+Nothing in the orders sets a lock, so a game started in our port has none;
+those in an original save are read and kept.
+
+**The RESEARCH tab's sliders** (read 2026-12-24 for QA's 140 per cent):
+
+* Opening the screen (`0x45b860`) copies the sliders and locks into a slider
+  helper at `0x9e38bc`. Everything on the tab works on that copy and
+  `0x458180` draws all six lines from it.
+* **Arrows** (`0x458440`): the current value plus the button's own (-1 or +1 in
+  the layout), kept in 0 to 100, through `0x58c5f0`. Ctrl and Shift change
+  nothing. It steps on the press, again after 1.0 s, then once a frame (the
+  layout's repeat gap is 0.0). The arrows are off only while the empire's
+  research points (`+0x110`) are 0; a locked school's own still work.
+* So seven single presses up on EB from the even start take all seven points
+  from MC: 24, 10, 17, 17, 16, 16.
+* **Thumb** (`0x458320`): on release, `trunc((left + 7) / 74 x 100)`. A press on
+  the track moves it 5 pixels towards the pointer, again after 0.5 s and then
+  every 0.1 s. Neither is ported.
+* **Lock** (`0x458560`): toggled in the copy and written straight to the
+  school's `+08`, without an order and without a limit on how many. No order
+  carries it, so other machines of a network game would not hear of it.
+  Clicking it does nothing in the port yet.
+* **Closing** (`0x45bae0`) sends order 57 for all six schools in list order,
+  flag 0, changed or not. Each rebalances the others again, so the game can
+  keep other shares than the tab showed (original-bugs.md).
+
+The port does the same (`main_screen::move_school`, `school_orders`), but sends
+the six orders only when an arrow was pressed, and also when the turn ends with
+the screen open. It takes a frame as 33 ms.
 
 Our port accepts funding orders only for projects being researched (state
 2). The original funds whatever project it finds, but its screen only

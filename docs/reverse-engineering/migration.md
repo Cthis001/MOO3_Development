@@ -25,9 +25,10 @@ The ageing step (`0x4ac190`) runs in this order:
    turn (`tSector` slot 44).
 4. The treasury (slot 77).
 5. Every star's turn (`0x403a10`, star slot 62, `0x6d4bf0`): each
-   planet's specials tick, growth and ownership check (planet slot 358),
-   then **the growth spill**, then task forces explore.
-6. **Migration** (`0x6b6260`).
+   planet's specials tick and growth (planet slot 358), then **the growth
+   spill**, then task forces explore.
+6. **Migration** (`0x6b6260`), then every star's slot 63 (`0x403a50`,
+   `0x6d4df0`): its planets' **ownership check** (slot 360, `0x69c8b0`).
 7. Diplomacy and the rest.
 8. The local player's empire (slot 223, `0x67cab0`) posts
    `TargetedMigration` for each of its migration targets that took
@@ -47,7 +48,8 @@ Two things follow, and both show in the saves:
 
 The port had growth before the economy and a new colony growing a turn
 late. Since pass 164 `GameState::age_galaxy` follows the order above:
-economy, landing, growth, the ownership check, the spill, migration.
+economy, landing, growth, the spill, migration. The ownership check stood
+before the spill until 2026-12-24 (plan `original-save-tests.md`).
 
 ## Tables
 
@@ -142,7 +144,7 @@ last row when none is), times the region's people.
 
 The lot travels between planets when the region's `mEmigrat` product is
 not 0. It is then cut into `round(amount)` equal parts when it is above
-one unit; otherwise it moves in one piece, and only within its planet.
+one unit; otherwise it moves in one piece.
 
 For each part:
 
@@ -185,8 +187,9 @@ of the planet:
 | 8 | the planet is a migration target of the migrants' empire |
 | 9, 10, 11 | gravity efficiency in eighths: 7 or more, 6, 5 or less |
 
-The pull is −999 when the planet is marked uninhabitable, when it has
-already taken more than both arrival limits, or when it has people and
+The pull is −999 when the planet was struck in the last few turns or is
+destroyed (body slot 8, planet `+0x78`: the countdown a bombardment sets,
+−1 when destroyed; plan 9.6), when it has already taken more than both arrival limits, or when it has people and
 no region that is empty or holds the migrants' own people. A sum below
 −500 after the jumps ends the count early.
 
@@ -246,17 +249,16 @@ migration from `ECONOMY, 7`.
 Left out, each said in the code:
 
 - **Blockades** stop the walk as in the original (plan 9.2, `economy-turn.md`).
-- **The uninhabitable mark** on a body (`+0x18`).
-- **Species 5's hosts** (`0x6cadb0`) in the planet pull's count of like
-  regions.
 - **`PushPullRegion` rows 11 and 12**, 0 as shipped.
 - **Wormholes.** The walk follows the port's star lanes. Whether the
   original's list of a star's lanes also holds its wormhole was not
   checked.
-- **What loose regions send.** An empire can hold regions on a planet
-  nobody owns (pass 179, below). The original lets those regions push
-  and spill their people too. They hold under one unit between them, so
-  the port leaves that out.
+
+**What loose regions send (9.72).** An empire can hold regions on a planet
+nobody owns (pass 179, below). Those regions spill and push their people
+too: `0x6b68d0` asks for the region's own empire, and `0x6b7100` runs the
+empire's loose regions after its planets in each system. The port does the
+same.
 
 The planet's limit (slot 171) adds up what each region holds of its own
 people, or of the planet's main people where it is empty (corrected in
@@ -299,8 +301,9 @@ can only be taken back while the planet is still under the line.
   line stay unmarked. The list is the regions the empire holds on planets
   nobody owns (system slot 81, `0x6da020`, takes a region off it), and
   such a planet passes the check. So a computer player calls more people
-  to every planet where it has a foothold. Ported in pass 180
-  (`ai::mark_held`).
+  to every planet where it has a foothold, in a system where it owns a
+  planet: no other system has this AI, and in 71 autosaves no foothold
+  elsewhere is marked (plan 9.6). Ported in pass 180 (`ai::mark_held`).
 - The planet's governor (`0x644c70`), on a planet with people: without a
   mark, it sets one when the planet has more jobs than people, or people
   under a quarter of its limit. With a mark, it takes it off when there
@@ -308,7 +311,7 @@ can only be taken back while the planet is still under the line.
 
 **Marks are dropped**
 
-- at the ownership check (`0x69c8b0`), after growth: an owned planet
+- at the ownership check (`0x69c8b0`), after migration: an owned planet
   whose average fill is over 0.75 loses every empire's mark; an unowned
   planet that gains an owner keeps only the new owner's;
 - when a planet leaves its owner (`0x6a2c40`) for any reason but its
@@ -366,9 +369,10 @@ nobody owns yet: the next section.
 
 Each region has an owner of its own (`+8`), also on a planet nobody owns.
 Migrants who settle there hold their region for their empire. The planet
-itself waits for the ownership check (`0x69c8b0`), which each star's turn
-runs after its planets have grown and before anyone migrates. So a planet
-that migrants reach changes hands a turn later at the earliest.
+itself waits for the ownership check (`0x69c8b0`), which runs once
+everyone has migrated (star slot 63). So a planet that a whole unit of
+migrants reaches changes hands the same turn, and no save has an unowned
+planet with that many of an empire's people.
 
 For an unowned planet with one unit of people or more:
 
@@ -391,3 +395,55 @@ the planet at once to whoever arrived first, with however few people.
 Colony ships and splinter colonies still give the planet as they land,
 which is the same turn as the check. The port does not weigh them against
 another empire's people who are already there.
+
+## The order systems send in (QA 144)
+
+`0x6b7000` takes the empires in slot order and asks each for its systems
+(empire slot 182, `0x6763d0`, then `0x6b50d0`): the empire's own list, in the
+order it gained them. `0x6b7100` takes each system's planets in that system's
+list order too (`0x6b715a`, slot 52, `0x6b5080`).
+
+It matters because a planet takes only `max(5 x growth, 0.05)` people a turn.
+The oldest systems send first and fill the best planets; the lots of a new
+colony draw the same planets, find them full and stay home (the piece is lost,
+[`original-bugs.md`](../original-bugs.md), row 39). The port went through the
+stars by number until 2026-12-25, so a new colony at a low-numbered star sent
+before the homeworld. In the KLACKON game of turn 200 Drakka is star 10, fifth
+in the empire's list and second by number, after Solocka.
+
+`migration::walk_order` gives the order, from `Empire::systems` and
+`GameState::planet_order`.
+
+## Whether migrants come to a new colony (QA 135, 144)
+
+QA saw Drakka I grow from 1068 to 1739 people in three turns in the port, and
+from 1067 to 1134 in the original. Growth is the same in both, about 2 percent
+a turn; the rest is people arriving. With one region settled the
+colony's pull is 163 to 228, and the draw leaves out whatever is under a fifth
+of the best planet's, about 166 here. So most games send nobody, and one early
+arrival, which settles another region and adds about 80, brings more.
+
+These figures are from before the order above was corrected:
+
+* 32 games of the port from the turn 200 save, with other dice: nobody comes by
+  turn 205 in 20 of them (1068, 1090, 1112, 1135). One has arrivals on all
+  three turns, as QA's.
+* One turn from each original save, planets under three units of people: over
+  246 planet turns of the computers people arrive on 151 in the port and 144
+  in the original (19.8 and 18.2 units).
+
+With the order corrected, 33 games each for four choices of marks at Tarsin
+(III; IV; II and IV; II to IV): nobody leaves Drakka I in any of the 132, and
+someone has come by turn 205 in 5, 9, 10 and 6 of 33. Before, with II to IV
+marked, it sent people in 31 of 32. The original had no arrivals in 8 games;
+at the port's rate that comes about 1 time in 9, so it settles nothing. On the
+saves the people arriving on small planets are nearer the original's than
+before (install 10321 against 10241, was 10508; long game 9028 against 8333,
+was 9495).
+
+A migration mark near three quarters full goes the same way: Tarsin II fills
+0.7492 of its room at the check of the turn ending on 201, and its mark goes a
+turn earlier when a little more people arrive (turn 201 in 15 of 32 games,
+turn 202 in 16, turn 203 in one).
+
+Measured with `crates/moo3-sim/tests/new_colony.rs`.

@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use super::*;
+use moo3_core::Fixed;
 use moo3_sim::{CommandBuffer, Issuer};
 
 const ME: EmpireId = EmpireId(1);
@@ -31,21 +32,25 @@ fn desk() -> Option<(GameState, (usize, u8), Layouts)> {
 struct Desk<'a> {
     screen: PlanetScreen,
     state: &'a GameState,
+    me: EmpireId,
     at: (usize, u8),
     layouts: &'a Layouts,
     names: Names,
     orders: Vec<Command>,
+    shift: bool,
 }
 
 impl<'a> Desk<'a> {
     fn new(state: &'a GameState, at: (usize, u8), layouts: &'a Layouts) -> Desk<'a> {
         Desk {
-            screen: PlanetScreen::open(true),
+            screen: PlanetScreen::open(Opener::List),
             state,
+            me: ME,
             at,
             layouts,
             names: Names::default(),
             orders: Vec::new(),
+            shift: false,
         }
     }
 
@@ -53,23 +58,81 @@ impl<'a> Desk<'a> {
         Game {
             state: self.state,
             names: &self.names,
-            player: Some(ME),
+            player: Some(self.me),
             star: self.at.0,
             orbit: self.at.1,
             queued: &self.orders,
             layouts: self.layouts,
             pictures: None,
+            shift: self.shift,
         }
     }
 
     fn press_at(&mut self, at: [f32; 2], size: [f32; 2]) -> Done {
+        self.press_twice(at, size, false)
+    }
+
+    /// Presses the middle of a rect, `double` as the second of two.
+    fn press_twice(&mut self, at: [f32; 2], size: [f32; 2], double: bool) -> Done {
         let q = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let mut screen = self.screen.clone();
-        let done = screen.press(&self.game(), q, false).unwrap();
+        let done = screen.press(&self.game(), q, false, double).unwrap();
         self.screen = screen;
-        if let Done::Order(c) = &done {
-            self.orders.push(c.clone());
+        self.give(&done);
+        done
+    }
+
+    /// The orders as the click leaves them.
+    fn give(&mut self, done: &Done) {
+        match done {
+            Done::Order(c) => self.orders.push(c.clone()),
+            Done::Instead(old, new) => {
+                for old in old {
+                    let at = self.orders.iter().rposition(|c| c == old).unwrap();
+                    self.orders.remove(at);
+                }
+                self.orders.extend(new.iter().cloned());
+            }
+            _ => {}
         }
+    }
+
+    /// Presses what `from` picks and lets go over what `to` picks.
+    fn drag(&mut self, from: impl Fn(Act) -> bool, to: impl Fn(Act) -> bool) -> Done {
+        let layers = self.screen.layers(&self.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| to(*act)).unwrap();
+        self.row(from);
+        let q = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
+        let mut screen = self.screen.clone();
+        let done = screen.drop(&self.game(), q).unwrap();
+        self.screen = screen;
+        self.give(&done);
+        done
+    }
+
+    /// Presses the slider of `category` on its thumb and lets go `by`
+    /// pixels across.
+    fn slide(&mut self, category: usize, by: f32) -> Done {
+        let g = self.game();
+        let layers = self.screen.layers(&g);
+        let (name, ..) = ms::FUNDING.iter().find(|f| f.1 == category).unwrap();
+        let bar = layers[1].area(name).unwrap();
+        let p = g.planet().unwrap();
+        let share = ms::spending_share(p, g.star, category, g.queued);
+        // The arrows at its ends lie over the thumb.
+        let along = (bar.size[0] * f32::from(share) / 1000.0).round();
+        let x = bar.at[0] + along.clamp(2.0, bar.size[0] - 2.0);
+        let y = bar.at[1] + 10.0;
+        let mut screen = self.screen.clone();
+        let done = screen.press(&g, [x, y], false, false).unwrap();
+        self.screen = screen;
+        self.give(&done);
+        let mut screen = self.screen.clone();
+        screen.drag(&self.game(), [x + by, y]);
+        let done = screen.drop(&self.game(), [x + by, y]).unwrap();
+        self.screen = screen;
+        self.give(&done);
         done
     }
 
@@ -94,6 +157,25 @@ impl<'a> Desk<'a> {
         let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
         let &(_, at, size) = spots.find(|(act, ..)| of(*act)).unwrap();
         self.press_at(at, size)
+    }
+
+    fn press_group_arrow(&mut self) {
+        self.row(|a| matches!(a, Act::Branch(_)));
+    }
+
+    /// A double click on the build queue's entry `k`: what its two
+    /// presses do.
+    fn double(&mut self, k: u8) -> [Done; 2] {
+        let layers = self.screen.layers(&self.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| *act == Act::Entry(k)).unwrap();
+        [false, true].map(|second| self.press_twice(at, size, second))
+    }
+
+    /// The names in the open build queue.
+    fn entries(&self) -> [String; 3] {
+        let view = self.view(2);
+        ms::BUILD_ENTRIES.map(|e| view.texts[e].clone())
     }
 
     fn view(&self, layer: usize) -> View {
@@ -198,6 +280,24 @@ fn the_infrastructure_panel_zones_changes_and_removes_areas() {
         d.press(ms::REMOVE_STRUCTURE),
         Done::Order(Command::MarkArea { on: false, .. })
     ));
+    // A building is marked, and let stand, the same way.
+    d.orders.clear();
+    d.row(|a| matches!(a, Act::Structure(structures::Line::Building(..))));
+    assert!(grey(&d, ms::ADD_TO_REGION) && !grey(&d, ms::REMOVE_STRUCTURE));
+    for wanted in [true, false, true] {
+        let done = d.press(ms::REMOVE_STRUCTURE);
+        assert!(matches!(done, Done::Order(Command::MarkBuilding { on, .. }) if on == wanted));
+    }
+    let count = |s: &GameState| {
+        let p = ms::planet_at(s, at.0, at.1).unwrap();
+        let regions = p.body.regions.iter();
+        let there = regions.map(|r| {
+            let areas = r.area_buildings.iter().map(Vec::len).sum::<usize>();
+            r.buildings.len() + areas
+        });
+        p.buildings.len() + there.sum::<usize>()
+    };
+    assert_eq!(count(&play(&state, d.orders.clone())), count(&state) - 1);
     // A region with room takes an area, which shows at once and can be
     // taken back.
     d.orders.clear();
@@ -250,7 +350,10 @@ fn the_build_list_orders_moves_and_scraps() {
     assert_eq!(d.view(2).checks[ms::REPEAT_LOCK], !on);
     // An offer's arrow opens its numbers; five of it is one entry.
     d.row(|a| matches!(a, Act::Branch(_)));
-    let five = d.acts().into_iter().find(|a| matches!(a, Act::Build(_, 5)));
+    let five = d
+        .acts()
+        .into_iter()
+        .find(|a| matches!(a, Act::Number(_, 5)));
     d.row(|a| Some(a) == five);
     assert!(matches!(
         d.press(ms::BUILD_ITEM),
@@ -260,9 +363,8 @@ fn the_build_list_orders_moves_and_scraps() {
     d.row(|a| matches!(a, Act::Build(_, 1)));
     d.press(ms::BUILD_ITEM);
     // The second goes to the front, then out of the queue.
-    d.row(|a| a == Act::Entry(1));
     assert!(matches!(
-        d.row(|a| a == Act::Entry(0)),
+        d.drag(|a| a == Act::Entry(1), |a| a == Act::Entry(0)),
         Done::Order(Command::MoveBuild { from: 1, to: 0, .. })
     ));
     assert!(d.view(2).texts["BldItem1"].ends_with(" x 5"));
@@ -273,6 +375,27 @@ fn the_build_list_orders_moves_and_scraps() {
     ));
     assert!(d.view(2).texts["BldItem1"].is_empty());
     play(&state, d.orders.clone());
+    // One with points in it is only marked, and the mark comes off again.
+    let mut begun = state.clone();
+    let mut item = moo3_sim::shipyard::BuildItem::new(0, 1, Fixed::ONE, Fixed::ZERO, Fixed::ONE);
+    (item.cost, item.progress) = (999_999, 1);
+    let home = begun.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue.push(item);
+    let mut e = Desk::new(&begun, at, &layouts);
+    e.screen = d.screen.clone();
+    e.row(|a| a == Act::Entry(0));
+    for on in [true, false, true] {
+        let word = ["UNSCRAP ITEM", "SCRAP ITEM"][usize::from(on)];
+        assert_eq!(e.view(2).texts[ms::BUILD_ITEM], word);
+        assert_eq!(e.view(2).colours.contains_key("BldItem0"), !on);
+        let done = e.press(ms::BUILD_ITEM);
+        assert!(matches!(done, Done::Order(Command::ScrapBuild { at: 0, on: o, .. }) if o == on));
+    }
+    let after = play(&begun, e.orders.clone());
+    let home = after.galaxy.systems[at.0].as_ref().unwrap();
+    let p = home.planets.iter().find(|p| p.orbit == at.1).unwrap();
+    assert!(p.ship_queue.iter().all(|i| i.cost != 999_999));
     // The queue holds three.
     for _ in 0..2 {
         d.row(|a| matches!(a, Act::Build(_, 1)));
@@ -285,6 +408,259 @@ fn the_build_list_orders_moves_and_scraps() {
     assert_eq!(d.screen.panel, Some(Panel::Economics));
 }
 
+/// The player's home planet with `designs` in its military queue.
+fn queue_of_ships(state: &mut GameState, at: (usize, u8), designs: &[u16]) {
+    let items = designs.iter().map(|&d| state.ship_item(ME, d, 1).unwrap());
+    let items: Vec<_> = items.collect();
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue = items;
+}
+
+#[test]
+fn a_double_click_takes_an_entry_out() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[0, 1, 2]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let [a, b, c] = d.entries();
+    let [first, second] = d.double(1);
+    assert_eq!(first, Done::Stay, "one click only picks");
+    assert!(matches!(
+        second,
+        Done::Order(Command::RemoveBuild {
+            queue: 0,
+            at: 1,
+            ..
+        })
+    ));
+    assert_eq!(d.entries(), [a.clone(), c.clone(), String::new()]);
+    assert_eq!(d.screen.entry, None);
+    play(&state, d.orders.clone());
+
+    // Another entry being picked makes no difference.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    d.row(|a| a == Act::Entry(0));
+    let [first, second] = d.double(2);
+    assert_eq!(first, Done::Stay);
+    assert!(matches!(
+        second,
+        Done::Order(Command::RemoveBuild { at: 2, .. })
+    ));
+    assert_eq!(d.entries(), [a, b, String::new()]);
+    play(&state, d.orders);
+
+    // A second press that comes after one elsewhere is only a click.
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    d.press(ms::REPEAT_LOCK);
+    let layers = d.screen.layers(&d.game());
+    let mut spots = layers.iter().flat_map(|l| &l.spots);
+    let &(_, spot, size) = spots.find(|(act, ..)| *act == Act::Entry(0)).unwrap();
+    assert_eq!(d.press_twice(spot, size, true), Done::Stay);
+    assert_eq!(d.screen.entry, Some(0));
+
+    // A right click does nothing, not even pick; with Shift down it takes
+    // the entry out at once (`0x575a80`).
+    let q = [spot[0] + size[0] / 2.0, spot[1] + size[1] / 2.0];
+    d.screen.entry = None;
+    let mut screen = d.screen.clone();
+    assert_eq!(screen.press(&d.game(), q, true, false), Some(Done::Stay));
+    assert_eq!(screen.entry, None);
+    d.shift = true;
+    assert!(matches!(
+        screen.press(&d.game(), q, true, false),
+        Some(Done::Order(Command::RemoveBuild { at: 0, .. }))
+    ));
+}
+
+/// A group's own line and the numbers under it are picked apart, though
+/// both a group and its first number build one (`0x575d60`, `0x5756d0`).
+#[test]
+fn a_group_is_picked_apart_from_its_numbers() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let lit = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let rows = layers[2].parts.iter().filter_map(|p| match &p.what {
+            Extra::Row { view, .. } => view.fades.get("BldQItmR"),
+            _ => None,
+        });
+        let lit = rows.enumerate().filter(|(_, f)| **f == 1.0);
+        lit.map(|(i, _)| i).collect::<Vec<_>>()
+    };
+    let group = |a: Act| matches!(a, Act::Build(economics::Choice::Item(_), _));
+    d.row(|a| matches!(a, Act::Build(..)));
+    d.row(group);
+    let at = lit(&d);
+    assert_eq!(at.len(), 1);
+    // Its numbers open under it, and it stays the one that is lit.
+    d.press_group_arrow();
+    assert_eq!(lit(&d), at);
+    d.row(group);
+    assert_eq!(lit(&d), at);
+    d.row(|a| matches!(a, Act::Number(_, 1)));
+    assert_eq!(lit(&d), [at[0] + 1]);
+    // Either builds one.
+    for of in [group as fn(Act) -> bool, |a| matches!(a, Act::Number(_, 1))] {
+        d.row(of);
+        assert!(matches!(
+            d.press(ms::BUILD_ITEM),
+            Done::Order(Command::BuildShips { count: 1, .. })
+                | Done::Order(Command::RecruitTroops { count: 1, .. })
+        ));
+    }
+    play(&state, d.orders);
+}
+
+#[test]
+fn a_double_click_builds_an_available_item() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let twice = |d: &mut Desk, of: &dyn Fn(Act) -> bool| {
+        let layers = d.screen.layers(&d.game());
+        let mut spots = layers.iter().rev().flat_map(|l| &l.spots);
+        let &(_, at, size) = spots.find(|(act, ..)| of(*act)).unwrap();
+        [false, true].map(|second| d.press_twice(at, size, second))
+    };
+    // A ship's own line opens its numbers, and folds them again.
+    let own = |a: Act| matches!(a, Act::Build(economics::Choice::Item(_), _));
+    assert_eq!(twice(&mut d, &own), [Done::Stay, Done::Stay]);
+    assert_eq!(d.screen.opened.len(), 1);
+    // A number of them is built.
+    let [first, second] = twice(&mut d, &|a| matches!(a, Act::Number(_, 5)));
+    assert_eq!(first, Done::Stay, "one click only picks");
+    assert!(matches!(
+        second,
+        Done::Order(Command::BuildShips { count: 5, .. } | Command::RecruitTroops { count: 5, .. })
+    ));
+    twice(&mut d, &own);
+    assert!(d.screen.opened.is_empty());
+    play(&state, d.orders);
+}
+
+#[test]
+fn a_double_click_marks_an_entry_with_points_in_it() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[0]);
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.ship_queue[0].progress = 1;
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    for want in [true, false] {
+        d.screen.entry = None;
+        let [_, second] = d.double(0);
+        assert!(matches!(second, Done::Order(Command::ScrapBuild { at: 0, on, .. }) if on == want));
+        assert_eq!(d.view(2).colours.contains_key("BldItem0"), want);
+        assert_eq!(d.screen.entry, Some(0), "it stays picked");
+    }
+}
+
+#[test]
+fn the_build_list_drops_what_the_planet_has_or_builds() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let home = state.galaxy.systems[at.0].as_mut().unwrap();
+    let p = home.planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.planet_queue.clear();
+    let had = p.buildings.clone();
+    let mut d = Desk::new(&state, at, &layouts);
+    let buildings = |d: &Desk| -> Vec<_> {
+        let of = |a| match a {
+            Act::Build(economics::Choice::Building(tag), 1) => Some(tag),
+            _ => None,
+        };
+        d.acts().into_iter().filter_map(of).collect()
+    };
+    d.screen.show_queue(0);
+    let offered = buildings(&d);
+    let first = *offered.first().expect("a homeworld can build something");
+    assert!(offered.iter().all(|b| !had.contains(b)), "{offered:?}");
+    // One ordered is no longer there to order again, nor picked.
+    d.row(|a| matches!(a, Act::Build(economics::Choice::Building(t), 1) if t == first));
+    let done = d.press(ms::BUILD_ITEM);
+    assert!(matches!(done, Done::Order(Command::BuildBuilding { tech, .. }) if tech == first));
+    assert!(!buildings(&d).contains(&first));
+    assert_eq!(d.press(ms::BUILD_ITEM), Done::Stay);
+    // Taken out of the queue it can be ordered again.
+    d.double(0);
+    assert_eq!(buildings(&d), offered);
+    play(&state, d.orders.clone());
+}
+
+#[test]
+fn ground_units_have_the_originals_names_and_words() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let install = moo3_data::Install::from_env().unwrap().unwrap();
+    let tree = moo3_data::rules::tech::load(&install.rules().unwrap()).unwrap();
+    let strings = install.strings("English").unwrap();
+    let mut d = Desk::new(&state, at, &layouts);
+    d.names = Names::from_tech(&tree).with_strings(&strings);
+    use moo3_sim::ground::unit;
+    for (kind, name) in [
+        (unit::INFANTRY, "Infantry"),
+        (unit::MARINE, "Marine"),
+        (unit::MOBILE, "Mobile"),
+        (unit::COMMAND_CENTER, "Command Center"),
+        (unit::MAGAZINE, "Magazine"),
+    ] {
+        assert_eq!(ms::unit_name(&d.names, kind).as_deref(), Some(name));
+        let id = moo3_sim::ground::UNIT_TECH[kind].unwrap();
+        assert!(!d.names.tech_texts[id].is_empty(), "{name}");
+    }
+    d.screen.show_queue(0);
+    // In the order of the original's technology map, as its list for
+    // Achird I on the turn-200 save has them.
+    let mut order = [
+        "AutoAssm", "ComCntr", "Infantry", "Magazine", "Mobile", "SpcMarin",
+    ];
+    order.sort_by_key(|id| ms::map_key(id));
+    let seen = [
+        "Mobile", "Magazine", "AutoAssm", "SpcMarin", "ComCntr", "Infantry",
+    ];
+    assert_eq!(order, seen);
+    let ids = moo3_sim::ground::UNIT_TECH;
+    let kinds = d.acts().into_iter().filter_map(|a| match a {
+        Act::Build(economics::Choice::Item(ms::BuildPick::Troop(k)), 1) => ids[usize::from(k)],
+        _ => None,
+    });
+    let listed: Vec<_> = kinds.collect();
+    let original = ["Mobile", "Magazine", "SpcMarin", "ComCntr", "Infantry"];
+    let known = original.iter().filter(|id| listed.contains(id));
+    assert!(
+        known.eq(listed.iter().filter(|id| original.contains(id))),
+        "{listed:?}"
+    );
+    let unit = |a: Act| {
+        matches!(
+            a,
+            Act::Build(economics::Choice::Item(ms::BuildPick::Troop(_)), 1)
+        )
+    };
+    d.row(unit);
+    let view = d.view(2);
+    assert!(!view.texts[TEXT_LIST].is_empty(), "its description");
+}
+
 #[test]
 fn the_economics_panel_sets_funding_and_the_gift() {
     let Some((state, at, layouts)) = desk() else {
@@ -295,14 +671,60 @@ fn the_economics_panel_sets_funding_and_the_gift() {
     let on = d.view(1).checks["GiftEmpR"];
     d.press("GiftEmpR");
     assert_eq!(d.view(1).checks["GiftEmpR"], !on);
-    // The research bar's right end is all of the budget.
-    let research = moo3_sim::spending::RESEARCH as u8;
-    d.row(|a| a == Act::Share(research, 1000));
+    // The bar's right end is all of the budget, and the others give what
+    // is not left over. Taken further it gives nothing new.
+    let research = moo3_sim::spending::RESEARCH;
+    let given = d.orders.len();
+    d.slide(research, 80.0);
     assert_eq!(d.view(1).texts["RschFndR"], "100%");
+    assert_eq!(d.view(1).texts["MiltFndR"], "0%");
+    let of = |c: &&Command| matches!(c, Command::SetSpendingShare { category: 5, .. });
+    assert_eq!(d.orders.iter().filter(of).count(), 1);
+    d.slide(research, 5.0);
+    assert_eq!(d.orders.iter().filter(of).count(), 1);
+    // Dragged again, the bar's order takes the place of the last.
+    d.slide(research, -30.0);
+    assert_eq!(d.view(1).texts["RschFndR"], "60%");
+    assert_eq!(d.orders.iter().filter(of).count(), 1);
+    assert!(d.orders.len() > given);
     d.row(|a| a == Act::Funding(2, false));
-    assert_eq!(d.view(1).texts["RschFndR"], "95%");
+    assert_eq!(d.view(1).texts["RschFndR"], "59%");
     d.press("RBtnR002");
     assert!(!d.view(1).texts["RschFndR"].contains('%'));
+    play(&state, d.orders);
+}
+
+#[test]
+fn the_system_screens_economics_panel_says_and_does_what_the_planets_does() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    let g = d.game();
+    let panel = system_panel(&g, crate::system_screen::ECONOMICS, [0.0; 2]).unwrap();
+    let words = panel.words();
+    assert!(words["StrBankR#2"].ends_with(" AU"), "{words:?}");
+    let percent = |r: &str| words[r].trim_end_matches('%').parse::<i64>().unwrap();
+    let all = [
+        "MiltFndR", "PlntFndR", "EconFndR", "EnvrFndR", "RschFndR", "DebtFndR",
+    ];
+    let sum: i64 = all.iter().map(|r| percent(r)).sum();
+    assert!((90..=101).contains(&sum), "{words:?}");
+    // The arrows open the queues, and the box gives the viceroy's order.
+    let layout = layouts[&crate::system_screen::ECONOMICS.to_ascii_lowercase()].clone();
+    let areas = crate::screen::areas(&layout, [0.0; 2], &View::default());
+    let middle = |name: &str| {
+        let a = areas.iter().find(|a| a.name == name).unwrap();
+        [a.at[0] + a.size[0] / 2.0, a.at[1] + a.size[1] / 2.0]
+    };
+    for (name, which) in [("ToMiltQR", 0), ("ToPlntQR", 1)] {
+        let press = panel.press(&g, middle(name));
+        assert!(matches!(press, Some(SystemPress::Queue(q)) if q == which));
+    }
+    let Some(SystemPress::Order(order)) = panel.press(&g, middle(ms::ECON_AI)) else {
+        panic!("no order");
+    };
+    d.orders.push(order);
     play(&state, d.orders);
 }
 
@@ -318,6 +740,7 @@ fn a_ground_force_is_listed_and_broken_up() {
         units: unit.into_iter().collect(),
         breaking: false,
         kind: 0,
+        formed: None,
         fought: false,
         name: String::new(),
     };
@@ -327,17 +750,47 @@ fn a_ground_force_is_listed_and_broken_up() {
     p.troops.push(force);
     let mut d = Desk::new(&state, at, &layouts);
     d.press("ToMlInf2");
+    // More... is for a unit alone (`0x57a6f0`).
+    let more = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let mut areas = layers.iter().flat_map(Layer::areas);
+        areas.any(|a| a.name == "MreGFDtR")
+    };
+    let pool = &state.empire(ME).unwrap().troop_pool;
+    if pool.iter().any(Option::is_some) {
+        d.row(|a| matches!(a, Act::Force(ForcePick::Unit(..))));
+        assert!(more(&d));
+    }
     d.row(|a| matches!(a, Act::Force(ForcePick::Ground(_))));
+    assert!(!more(&d));
     assert!(matches!(
         d.press(ms::DISBAND_SELECTED),
         Done::Order(Command::BreakUpForce { .. })
     ));
-    play(&state, d.orders);
+    let word = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let mut texts = layers.iter().rev().map(|l| &l.view.texts);
+        texts.find_map(|t| t.get(ms::DISBAND_SELECTED).cloned())
+    };
+    assert_eq!(word(&d).as_deref(), Some("Cancel Disband"));
+    let broken = play(&state, d.orders.clone());
+    // Pressed again it stays as it was.
+    assert!(matches!(
+        d.press(ms::DISBAND_SELECTED),
+        Done::Order(Command::KeepForce { .. })
+    ));
+    assert_eq!(word(&d).as_deref(), Some("Disband Selected"));
+    let kept = play(&state, d.orders);
+    let forces = |s: &GameState| {
+        let home = s.galaxy.systems[at.0].as_ref().unwrap();
+        let p = home.planets.iter().find(|p| p.orbit == at.1).unwrap();
+        p.troops.iter().filter(|f| f.empire == ME).count()
+    };
+    assert_eq!((forces(&broken), forces(&kept)), (0, 1));
 }
 
 #[test]
 fn the_rules_behind_the_panels_agree_with_the_planet() {
-    use moo3_core::Fixed;
     use moo3_sim::spending;
     let Some((mut state, at, _)) = desk() else {
         return;
@@ -380,4 +833,524 @@ fn the_rules_behind_the_panels_agree_with_the_planet() {
     own.buildings.clear();
     let own = own.clone();
     assert_eq!(moo3_sim::battle::planet_shield(&state, &own), None);
+}
+
+/// Only the star system view lies behind the screen with its planets; Back
+/// shows from everywhere else, the arrows from the list and the key
+/// (`0x573ea8`).
+#[test]
+fn what_opened_the_screen_says_what_shows() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    // Another planet of the viewer's, for the row to lead to.
+    let planets = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let mut other = planets.iter().find(|p| p.orbit == at.1).unwrap().clone();
+    other.orbit = (0..10)
+        .find(|o| planets.iter().all(|p| p.orbit != *o))
+        .unwrap();
+    planets.push(other);
+    let mut d = Desk::new(&state, at, &layouts);
+    assert_eq!(Opener::List.back(), Some(ms::PLANETS_FRAME));
+    assert_eq!(Opener::Sitrep.back(), Some(ms::SITREP));
+    assert_eq!(Opener::Key.back(), None);
+    for (opener, row, back, arrows) in [
+        (Opener::System, true, false, false),
+        (Opener::List, false, true, true),
+        (Opener::Sitrep, false, true, false),
+        (Opener::Key, false, true, true),
+    ] {
+        d.screen = PlanetScreen::open(opener);
+        let planets = d.acts().iter().any(|a| matches!(a, Act::Planet(_)));
+        assert_eq!(planets, row, "{opener:?}");
+        let layers = d.screen.layers(&d.game());
+        let names: Vec<String> = layers
+            .iter()
+            .flat_map(Layer::areas)
+            .map(|a| a.name)
+            .collect();
+        let has = |name: &str| names.iter().any(|n| n == name);
+        assert_eq!(has(ms::PLANET_BACK), back, "{opener:?}");
+        assert_eq!(has(ms::PLANET_PREVIOUS), arrows, "{opener:?}");
+        assert_eq!(has(ms::PLANET_NEXT), arrows, "{opener:?}");
+    }
+}
+
+/// The planets list greys each order button by its own test (`0x4cbe50`).
+#[test]
+fn the_planets_list_greys_each_order_by_its_own_test() {
+    let Some((mut state, at, _)) = desk() else {
+        return;
+    };
+    let shows = |s: &GameState, b| ms::planet_order_shows(s, ME, b, at, &[]);
+    // The empire's own planet: nothing to settle; its home is full, so
+    // no target, until it has room.
+    assert_eq!([0, 1].map(|b| shows(&state, b)), [None, None]);
+    let own = |s: &mut GameState, of: &dyn Fn(&mut Planet)| {
+        let planets = &mut s.galaxy.systems[at.0].as_mut().unwrap().planets;
+        of(planets.iter_mut().find(|p| p.orbit == at.1).unwrap());
+    };
+    own(&mut state, &|p| {
+        for r in &mut p.body.regions {
+            r.population = Fixed::ONE;
+        }
+    });
+    assert_eq!(shows(&state, 2), Some(false));
+    own(&mut state, &|p| p.migration_targets = 1 << ME.0);
+    assert_eq!(shows(&state, 2), Some(true));
+    // Nobody's planet: both ships may go, but no outpost ship to the
+    // viewer's own outpost.
+    own(&mut state, &|p| {
+        p.owner = None;
+        for r in &mut p.body.regions {
+            r.holder = None;
+        }
+    });
+    let all = [0, 1, 2].map(|b| shows(&state, b));
+    assert_eq!(all, [Some(false), Some(false), None]);
+    own(&mut state, &|p| {
+        p.outpost = Some(0);
+        p.body.regions[0].holder = Some(ME);
+    });
+    assert_eq!([0, 1].map(|b| shows(&state, b)), [Some(false), None]);
+}
+
+/// `0x728c60`: a larger panel's foot is where the small one's was, and its
+/// heading is 22 above its top.
+#[test]
+fn the_larger_panels_stand_on_the_small_ones_feet() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    for (opener, small, large, heading) in [
+        ("ToMlInf2", "PlntMtry", "MilInfo2", "ToMlInf1"),
+        ("ToPltCl2", "PlntClss", "PltClsP2", "ToPltCl1"),
+        ("ToDmInf2", "PlntDemg", "DemInfo2", "ToDmInf1"),
+        ("ToPlEnv2", "PlntEnvr", "PlntEnv2", "ToPlEnv1"),
+    ] {
+        let mut d = Desk::new(&state, at, &layouts);
+        let area = |d: &Desk, name: &str| {
+            let layers = d.screen.layers(&d.game());
+            let mut all = layers.iter().rev().flat_map(Layer::areas);
+            all.find(|a| a.name == name).unwrap()
+        };
+        let small = area(&d, small);
+        d.press(opener);
+        let large = area(&d, large);
+        assert_eq!(
+            [large.at[0], large.at[1] + large.size[1]],
+            [small.at[0], small.at[1] + small.size[1]],
+            "{opener}"
+        );
+        let heading = area(&d, heading).at;
+        assert_eq!(heading, [large.at[0], large.at[1] - 22.0], "{opener}");
+    }
+}
+
+/// `0x57b860` picks the first task force at the star, whoever's, and
+/// nothing where only orbitals or system ships are.
+#[test]
+fn space_opens_on_the_first_task_force() {
+    let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+    let star = StarId(3);
+    assert_eq!(military::first_task_force(&state, star), None);
+    let force = |id, owner, at| moo3_sim::fleet::TaskForce {
+        id: moo3_core::TaskForceId(id),
+        owner: EmpireId(owner),
+        star: at,
+        ..blank_force()
+    };
+    let mut gone = force(1, 1, star);
+    gone.disbanded = true;
+    state.fleets.task_forces = vec![
+        gone,
+        force(2, 1, StarId(4)),
+        force(3, 2, star),
+        force(4, 1, star),
+    ];
+    let first = military::first_task_force(&state, star);
+    assert_eq!(first, Some(ForcePick::Task(moo3_core::TaskForceId(3))));
+}
+
+fn blank_force() -> moo3_sim::fleet::TaskForce {
+    moo3_sim::fleet::TaskForce {
+        id: moo3_core::TaskForceId(0),
+        owner: ME,
+        name: String::new(),
+        mission: 0,
+        size: 0,
+        stealth: 0,
+        star: StarId(0),
+        rings: Default::default(),
+        travel: None,
+        route: Vec::new(),
+        colonize: None,
+        disbanded: false,
+        disbanding: false,
+        scrapping: false,
+        troops: Vec::new(),
+        expedition: false,
+        duty: None,
+        last_star: None,
+        blocked: false,
+        fresh: false,
+        strike_orbit: None,
+        landings: Default::default(),
+    }
+}
+
+/// What QA read off the original's MILITARY INFO of Achird I on the
+/// turn-200 KLACKON save, SPACE picked.
+#[test]
+fn space_matches_the_original_on_the_turn_200_save() {
+    let Some((state, me, names)) = ms::tests::turn_200() else {
+        return;
+    };
+    let Some((_, _, layouts)) = desk() else {
+        return;
+    };
+    let star = (0..state.galaxy.systems.len())
+        .find(|s| ms::planet_name(&state, *s, 0).starts_with("Achird "))
+        .unwrap();
+    let planets = &state.galaxy.systems[star].as_ref().unwrap().planets;
+    let g = Game {
+        state: &state,
+        names: &names,
+        player: Some(me),
+        star,
+        orbit: planets[0].orbit,
+        queued: &[],
+        layouts: &layouts,
+        pictures: None,
+        shift: false,
+    };
+    assert_eq!(ms::planet_name(&state, star, 0), "Achird I");
+    let mut screen = PlanetScreen::open(Opener::List);
+    let press = |screen: &mut PlanetScreen, name: &str| {
+        let layers = screen.layers(&g);
+        let mut all = layers.iter().rev().flat_map(Layer::areas);
+        let a = all.find(|a| a.name == name).unwrap();
+        let q = [a.at[0] + a.size[0] / 2.0, a.at[1] + a.size[1] / 2.0];
+        screen.press(&g, q, false, false)
+    };
+    press(&mut screen, "ToMlInf2");
+    // The heading stands just over the panel: 22 above its top.
+    let tops = |name: &str| {
+        let layers = screen.layers(&g);
+        let mut all = layers.iter().rev().flat_map(Layer::areas);
+        all.find(|a| a.name == name).unwrap().at[1]
+    };
+    assert_eq!([tops("ToMlInf1"), tops("MiltInfo")], [32.0, 54.0]);
+    press(&mut screen, "ToSpcFrR");
+    let rows = |screen: &PlanetScreen| {
+        let layers = screen.layers(&g);
+        let mut lit = Vec::new();
+        for part in layers.iter().flat_map(|l| &l.parts) {
+            if let Extra::Row { view, .. } = &part.what {
+                if view.fades.get("TFrcsTmp") == Some(&1.0) {
+                    lit.push(view.texts["TFrcsTmp/@35,2"].clone());
+                }
+            }
+        }
+        lit
+    };
+    // The save spells it with two spaces.
+    let name = "10  I.F. Det";
+    assert_eq!(rows(&screen), [name]);
+    let layers = screen.layers(&g);
+    let forces = layers
+        .iter()
+        .find(|l| l.view.texts.contains_key("TFrcNmeR/EUINRect@43,0"))
+        .unwrap();
+    let words = ["TFrcNmeR", "NumPcktR", "NumEsctR", "NumCoreR", "TFrcDstR"]
+        .map(|r| forces.view.texts[&format!("{r}/EUINRect@43,0")].as_str());
+    assert_eq!(words, [name, "0", "0", "1", "None"]);
+    assert!(!forces.view.pictures["ShipVoxR"].is_empty());
+    assert!(!forces.view.buttons.contains_key(ms::DISBAND_SELECTED));
+    // A second click on a row leaves it picked (`0x700430`).
+    let &(act, ..) = forces
+        .spots
+        .iter()
+        .find(|(act, ..)| matches!(act, Act::Force(ForcePick::Ship(_))))
+        .unwrap();
+    for _ in 0..2 {
+        screen.act(&g, act, false, None);
+        assert!(rows(&screen).is_empty());
+    }
+    assert!(matches!(
+        press(&mut screen, ms::DISBAND_SELECTED),
+        Some(Done::Stay)
+    ));
+}
+
+/// Achird I on the turn-200 KLACKON save, on its larger ECONOMICS panel;
+/// `None` without the save.
+fn achird(run: impl FnOnce(&mut Desk)) {
+    let (Some((state, me, names)), Some((_, _, layouts))) = (ms::tests::turn_200(), desk()) else {
+        return;
+    };
+    let star = (0..state.galaxy.systems.len())
+        .find(|s| ms::planet_name(&state, *s, 0).starts_with("Achird "))
+        .unwrap();
+    let orbit = state.galaxy.systems[star].as_ref().unwrap().planets[0].orbit;
+    let mut d = Desk::new(&state, (star, orbit), &layouts);
+    d.me = me;
+    d.names = names;
+    d.press("ToPF2Btn");
+    run(&mut d);
+}
+
+/// Production, Pollution, Expenses, Ending Bank and the planet's
+/// Production Points.
+fn money(d: &Desk) -> [String; 5] {
+    let g = d.game();
+    let info =
+        ms::planet_info_content(g.state, g.player, g.names, g.star, g.orbit, g.queued).unwrap();
+    let panel = d.view(1).texts;
+    let said = |at: &str| panel[&format!("RevnuRct/@{at}#2")].clone();
+    let points = info.view.texts["ProdPtsR/EUINRect@121,0"].clone();
+    [
+        said("17,108"),
+        said("17,136"),
+        said("39,171"),
+        said("16,210"),
+        points,
+    ]
+}
+
+/// Production Points as the orders leave them.
+fn money_points(d: &Desk) -> String {
+    let p = economics::ordered(&d.game()).unwrap();
+    moo3_sim::spending::planet_spending(d.state, &p)
+        .1
+        .to_string()
+}
+
+/// The shares the orders set.
+fn shares_of(orders: &[Command]) -> Vec<(u8, u16)> {
+    let share = |c: &Command| match c {
+        Command::SetSpendingShare {
+            category, share, ..
+        } => Some((*category, *share)),
+        _ => None,
+    };
+    orders.iter().filter_map(share).collect()
+}
+
+/// The figures of Achird I in QA's pictures of the original on turn 200:
+/// as the save has it, and with the military slider in the middle.
+const BEFORE: [&str; 5] = ["2681 AU", "3034 AU", "6870 AU", "108.4k AU", "1583"];
+const AFTER: [&str; 5] = ["26959 AU", "32125 AU", "60.2k AU", "55.0k AU", "4421"];
+
+/// An ordered share counts in the planet's figures before the turn is
+/// played, in both panels and on the star system screen.
+#[test]
+fn an_ordered_share_changes_the_figures_on_turn_200() {
+    achird(|d| {
+        assert_eq!(money(d), BEFORE);
+        let (star, orbit) = (d.game().star_id(), d.at.1);
+        d.orders.push(Command::SetSpendingShare {
+            star,
+            orbit,
+            category: 1,
+            share: 512,
+        });
+        assert_eq!(money(d), AFTER);
+        let g = d.game();
+        let panel = system_panel(&g, crate::system_screen::ECONOMICS, [0.0; 2]).unwrap();
+        assert_eq!(panel.words()["EndBankR#2"], AFTER[3]);
+    });
+}
+
+/// QA's figures of the original, before and after the military slider is
+/// dragged to the middle: 35 pixels.
+#[test]
+fn a_dragged_slider_changes_the_figures_as_the_originals_on_turn_200() {
+    achird(|d| {
+        assert_eq!(money(d), BEFORE);
+        // 45 thousandths, which the original writes as 4%.
+        assert_eq!(d.view(1).texts["MiltFndR"], "4%");
+        d.slide(1, 35.0);
+        assert_eq!(shares_of(&d.orders), [(1, 512)]);
+        assert_eq!(d.view(1).texts["MiltFndR"], "51%");
+        assert_eq!(money(d), AFTER);
+        // Back again, the first figures; within a thousandth nothing is
+        // left to order.
+        d.slide(1, -35.0);
+        assert_eq!(money(d), BEFORE);
+        assert!(d.orders.is_empty(), "{:?}", d.orders);
+    });
+}
+
+/// The slider's arrows go a hundredth of the budget (`0x577bf0`), or an
+/// AU while the panel shows AU.
+#[test]
+fn the_sliders_arrows_step_a_percent_or_an_au_on_turn_200() {
+    achird(|d| {
+        for percent in [5, 6, 7, 6, 5, 4] {
+            let now: i32 = d.view(1).texts["MiltFndR"]
+                .trim_end_matches('%')
+                .parse()
+                .unwrap();
+            d.row(|a| a == Act::Funding(3, percent > now));
+            assert_eq!(d.view(1).texts["MiltFndR"], format!("{percent}%"));
+        }
+        d.press("RBtnR002");
+        let au = |d: &Desk| {
+            let g = d.game();
+            let p = economics::ordered(&g).unwrap();
+            d.screen.funds(&g, &p).money[1]
+        };
+        let now = au(d);
+        for n in 1..=3 {
+            d.row(|a| a == Act::Funding(3, true));
+            assert_eq!(au(d), now + n);
+        }
+        assert_eq!(d.view(1).texts["MiltFndR"], "5k AU");
+    });
+}
+
+/// Production and Research Points stand as they were while the larger
+/// ECONOMICS is open, and are worked out again as it closes (`0x5782c0`).
+#[test]
+fn the_points_wait_until_economics_is_folded_on_turn_200() {
+    achird(|d| {
+        let points = |d: &Desk| {
+            let t = d.view(0).texts;
+            ["ProdPtsR", "RsrcPtsR"].map(|r| t[&format!("{r}/EUINRect@121,0")].clone())
+        };
+        let before = points(d);
+        assert_eq!(before[0], BEFORE[4]);
+        d.slide(1, 35.0);
+        d.slide(5, 10.0);
+        assert_eq!(points(d), before, "while it is open");
+        assert_ne!(money(d)[0], BEFORE[0], "its own figures follow");
+        // Another panel folds it as well.
+        d.screen.show(Some(Panel::Military));
+        let after = points(d);
+        assert!(after[0] != before[0] && after[1] != before[1]);
+        assert_eq!(after[0], money_points(d));
+        // Opened again, it holds the new ones.
+        d.screen.show(Some(Panel::Economics));
+        d.slide(1, -20.0);
+        assert_eq!(points(d), after);
+        d.screen.show(None);
+        assert_ne!(points(d), after);
+        assert_eq!(points(d)[0], money_points(d));
+    });
+}
+
+/// The AU view is the player's until they change it (`0x958fd0`): on
+/// another planet, and on the screen opened again.
+#[test]
+fn the_au_view_is_kept_when_the_screen_opens_again() {
+    let mut screen = PlanetScreen::open(Opener::List);
+    screen.by_money = true;
+    screen.moved();
+    assert!(screen.by_money);
+    let shows = crate::sitrep::Shows::Queue(1);
+    let again = PlanetScreen::open_at(Opener::System, shows).viewed_as(&screen);
+    assert!(again.by_money);
+    assert_eq!((again.opener, again.queue), (Opener::System, Some(1)));
+    assert!(
+        !PlanetScreen::open(Opener::List)
+            .viewed_as(&PlanetScreen::default())
+            .by_money
+    );
+}
+
+/// QA's figures of the original's held bar, the pointer at 235,353 and the
+/// slider at 4%: 11% after a click, 44% after a second, and 71%, where the
+/// thumb is under the pointer, from a second and a half on. The port's
+/// passes here are 200 ms apart, as on QA's software-drawn copy.
+#[test]
+fn a_held_bar_moves_as_the_originals_on_turn_200() {
+    use std::time::{Duration, Instant};
+    let ms = Duration::from_millis;
+    achird(|d| {
+        let opened = d.screen.clone();
+        for (held, percent) in [(150, "11%"), (1000, "44%"), (1500, "71%"), (3000, "71%")] {
+            d.screen = opened.clone();
+            d.orders.clear();
+            let q = [235.0, 353.0];
+            let mut screen = d.screen.clone();
+            let done = screen.press(&d.game(), q, false, false).unwrap();
+            d.screen = screen;
+            d.give(&done);
+            let start = Instant::now();
+            let mut next = start + ms(d.screen.repeats(true).unwrap());
+            let step = ms(d.screen.repeats(false).unwrap());
+            // The last pass is as the button is let go.
+            for at in (200..held).step_by(200).chain([held]) {
+                let (due, then) = steps_due(next, start + ms(at), step);
+                next = then;
+                for _ in 0..due {
+                    let mut screen = d.screen.clone();
+                    let done = screen.again(&d.game(), q);
+                    d.screen = screen;
+                    d.give(&done);
+                }
+            }
+            assert_eq!(d.view(1).texts["MiltFndR"], percent, "{held} ms");
+        }
+    });
+}
+
+/// A share ordered on the sliders is the planet's own once the turn is
+/// played, and the turn spends by it.
+#[test]
+fn an_ordered_share_is_spent_and_kept_when_the_turn_is_played() {
+    achird(|d| {
+        let played = |commands: Vec<Command>| {
+            let mut state = d.state.clone();
+            let r = state.advance(&[CommandBuffer {
+                issuer: Issuer::Empire(d.me),
+                turn: state.turn,
+                commands,
+            }]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            state
+        };
+        let share = |s: &GameState| ms::planet_at(s, d.at.0, d.at.1).unwrap().budget.shares[1];
+        let military = |s: &GameState| {
+            let p = ms::planet_at(s, d.at.0, d.at.1).unwrap();
+            moo3_sim::spending::funding(s, p, &p.budget.shares).money[1]
+        };
+        let without = played(Vec::new());
+        let mut desk = Desk::new(d.state, d.at, d.layouts);
+        desk.me = d.me;
+        desk.press("ToPF2Btn");
+        desk.slide(moo3_sim::spending::MILITARY, 35.0);
+        let with = played(desk.orders);
+        assert_eq!(share(&with), 512);
+        assert!(share(&without) < 100);
+        assert!(military(&with) > 5 * military(&without));
+        // The original opens turn 201 with 55.5k in the bank and 3777
+        // Production Points.
+        let mut after = Desk::new(&with, d.at, d.layouts);
+        after.me = d.me;
+        after.press("ToPF2Btn");
+        assert_eq!(after.view(1).texts["RevnuRct/@16,194#2"], "55.5k AU");
+        assert_eq!(money(&after)[4], "3778");
+    });
+}
+
+/// The Planets list's turns left go by the shares ordered.
+#[test]
+fn the_planets_list_counts_turns_by_an_ordered_share() {
+    achird(|d| {
+        let first = |d: &Desk, queued: &[Command]| {
+            let mut line = ms::planet_line(d.state, d.me, &d.names, d.at, [0, 0]).unwrap();
+            ms::order_planet_line(&mut line, d.state, &d.names, queued);
+            line.details_view.texts["@7,22"].clone()
+        };
+        let turns = |words: String| {
+            let n = words.rsplit(", ").next().unwrap().split(' ').next();
+            n.unwrap().parse::<i64>().unwrap()
+        };
+        let before = turns(first(d, &[]));
+        d.slide(moo3_sim::spending::MILITARY, 35.0);
+        let after = turns(first(d, &d.orders));
+        assert!(after < before, "{before} then {after}");
+    });
 }

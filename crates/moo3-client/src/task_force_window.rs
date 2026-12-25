@@ -95,7 +95,7 @@ const MISSIONS: [[&str; 4]; 8] = [
     ["TASKOUTP", "Outpost", "TSKNOUTP", "Out"],
 ];
 /// The ship missions (`MissionShipRules`).
-const SHIP_MISSIONS: [[&str; 2]; 10] = [
+pub(crate) const SHIP_MISSIONS: [[&str; 2]; 10] = [
     ["SHPMLRSS", "Long Range Attack"],
     ["SHPMSRSS", "Short Range Attack"],
     ["SHPMPLDS", "Planet Destroyer"],
@@ -810,6 +810,22 @@ impl Window {
         self.typing && self.error.is_none()
     }
 
+    /// A press beside the window ends it, the name kept as typed.
+    pub fn stop_typing(&mut self) {
+        self.typing = false;
+    }
+
+    /// Whether one of its lists, or the box over it, is open: it takes the
+    /// next click, wherever that is.
+    pub fn list_down(&self) -> bool {
+        self.menu.is_some() || self.asks()
+    }
+
+    /// Whether the box saying why a ship cannot join is up.
+    pub fn asks(&self) -> bool {
+        self.error.is_some()
+    }
+
     /// A key while it is. Enter presses ACCEPT (`0x4dee80`); Escape
     /// (`None`) ends the typing.
     pub fn key(&mut self, game: Game<'_>, key: Option<&Key>, held: Held) -> Answer {
@@ -824,10 +840,10 @@ impl Window {
         Answer::Stay
     }
 
-    /// Escape while no name is typed: closes the box over the screen, or an
-    /// open list. Whether there was one.
+    /// Escape while no name is typed: closes the box over the screen.
+    /// Whether there was one.
     pub fn escape(&mut self) -> bool {
-        self.error.take().is_some() || self.menu.take().is_some()
+        self.error.take().is_some()
     }
 
     fn span(&self) -> Span {
@@ -846,6 +862,18 @@ impl Window {
             high(&list[s.first..s.first + s.shown]),
             high(list),
         ]
+    }
+
+    /// How many lines are over the point `high` pixels down the list, the
+    /// one it is in counted when it is past its middle.
+    fn lines_to(&self, high: isize) -> usize {
+        let mut top = 0.0;
+        let over = |line: &&Line| {
+            let tall = line.layout().1;
+            top += tall;
+            top - tall / 2.0 <= high as f32
+        };
+        self.drawn.list.iter().take_while(over).count()
     }
 
     fn scroll(&mut self, by: isize) {
@@ -945,9 +973,16 @@ impl Window {
                 // The thumb goes by the lines' heights.
                 let [above, seen, all] = self.heights().map(|h| h as usize);
                 let y = p[1] - area.at[1];
+                let dragged = crate::thumb::held().is_some();
                 let by = screen::bar_step(y, area.size[1], above, all, seen);
                 let page = shown.shown.max(1) as isize;
-                self.scroll(if by.abs() > 1 { by.signum() * page } else { by });
+                self.scroll(if dragged {
+                    self.lines_to(above as isize + by) as isize - shown.first as isize
+                } else if by.abs() > 1 {
+                    by.signum() * page
+                } else {
+                    by
+                });
                 return Answer::Stay;
             }
             let mut y = area.at[1] + LIST_AT[1];
@@ -999,7 +1034,10 @@ impl Window {
             hit.name == MENU_BOX && hit.at == [panel[0] + place[0], panel[1] + place[1]]
         });
         if let Some((menu, ..)) = menu {
-            self.menu = Some(menu);
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(menu);
+            }
             return Answer::Stay;
         }
         match hit.name.as_str() {
@@ -1202,7 +1240,7 @@ fn sort_pool(game: Game<'_>, pool: &mut [ShipId]) {
 
 /// The original's own sort (`0x5a4650`), which does not keep the order of
 /// equals: ships of one speed come out mixed, and the list shows them so.
-fn quick_sort<T>(mut v: &mut [T], less: &dyn Fn(&T, &T) -> bool, turn: &mut isize) {
+pub(crate) fn quick_sort<T>(mut v: &mut [T], less: &dyn Fn(&T, &T) -> bool, turn: &mut isize) {
     let step = |turn: &mut isize| {
         let now = *turn;
         *turn = if now >= 4 { -4 } else { now + 1 };
@@ -1494,18 +1532,20 @@ mod tests {
         w.click(game, &areas(), p, false, false, Held::default())
     }
 
-    /// Picks line `i` of the dropdown.
+    /// Picks line `i` of the dropdown, scrolling to it where it does not show.
     fn pick(w: &mut Window, game: Game<'_>, menu: Menu, i: usize) {
         let all = areas();
         let (_, panel, [x, y]) = MENUS.into_iter().find(|m| m.0 == menu).unwrap();
         let p = all.iter().find(|a| a.name == panel).unwrap().at;
         press(w, game, [p[0] + x + 5.0, p[1] + y + 5.0]);
-        let list = w.menu(game, &all).unwrap();
-        press(
-            w,
-            game,
-            [list.at[0] + 5.0, list.at[1] + 17.0 * i as f32 + 5.0],
-        );
+        let mut list = w.menu(game, &all).unwrap();
+        if i >= crate::dropdown::SHOWN {
+            list.pictures(&mut crate::dropdown::tests::Fake);
+            assert!(crate::dropdown::wheel(i as isize));
+            list = w.menu(game, &all).unwrap();
+        }
+        let row = (i - list.first) as f32;
+        press(w, game, [list.at[0] + 5.0, list.at[1] + 17.0 * row + 5.0]);
         assert_eq!(w.menu, None);
     }
 

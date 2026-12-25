@@ -26,12 +26,16 @@ use crate::screen::{self, Align, Area, Painter, TextStyle, View};
 use crate::setup::{Key, TextField};
 
 mod economics;
+mod funds;
 mod info;
 mod military;
 mod structures;
+
+pub use economics::{system_panel, SystemPanel, SystemPress};
 #[cfg(test)]
 mod tests;
 
+pub use funds::steps_due;
 pub use info::{row_spots, RowSpot};
 pub use military::ForcePick;
 pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES};
@@ -60,6 +64,8 @@ pub struct Game<'a> {
     pub queued: &'a [Command],
     pub layouts: &'a Layouts,
     pub pictures: Option<&'a PlanetPictures>,
+    /// Whether a Shift key is down.
+    pub shift: bool,
 }
 
 impl<'a> Game<'a> {
@@ -158,13 +164,17 @@ enum Act {
     Structure(structures::Line),
     /// An offer of the open build list, and how many.
     Build(economics::Choice, u8),
+    /// A number in an available item's branch.
+    Number(economics::Choice, u8),
     /// The arrow of an offer's branch of numbers.
     Branch(economics::Choice),
     /// An entry of the open build queue.
     Entry(u8),
+    /// The arrow of a funding slider: up or down.
     Funding(usize, bool),
-    /// A spending category's share, set on its bar.
-    Share(u8, u16),
+    /// A spending category's bar, and the thumb on it.
+    Bar(u8),
+    Thumb(u8),
 }
 
 /// Something drawn over a layer's layout.
@@ -462,10 +472,16 @@ fn fill(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
 pub enum Done {
     Stay,
     Order(Command),
+    /// The second orders in place of the first, given before.
+    Instead(Vec<Command>, Vec<Command>),
     /// Back... to the planets list.
     Back,
     /// Another planet.
     To(usize, u8),
+    /// The next or previous planet, in the order of what opened the screen.
+    Next {
+        back: bool,
+    },
     /// GO TO GROUND FORCE CREATION.
     Form,
 }
@@ -476,12 +492,50 @@ impl From<Option<Command>> for Done {
     }
 }
 
+/// What opened the screen (`0x9d9268`, set by `0x5714e0`). It says what
+/// lies behind the screen, and where Back... goes (`0x5717c7`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Opener {
+    /// The star system view (0). The screen lies over that view, zoomed to
+    /// the star and the system's planets (`0x493c50`).
+    #[default]
+    System,
+    /// The planets list (1 and 2).
+    List,
+    /// A SitRep link (5).
+    Sitrep,
+    /// The key for the last planet (6, `0x571d80`).
+    Key,
+}
+
+impl Opener {
+    /// Whether the star system view is behind the screen. Behind the
+    /// others is the galaxy map, darkened (`0x571c00`, `0x44b160`).
+    pub fn over_system(self) -> bool {
+        self == Opener::System
+    }
+
+    /// The screen Back... opens, none for the map (`0x5717c7`; the key's
+    /// is `0x452f70`).
+    pub fn back(self) -> Option<&'static str> {
+        match self {
+            Opener::List => Some(ms::PLANETS_FRAME),
+            Opener::Sitrep => Some(ms::SITREP),
+            Opener::System | Opener::Key => None,
+        }
+    }
+
+    /// Whether the arrows to the next and previous planets show
+    /// (`0x573ea8`).
+    fn steps(self) -> bool {
+        matches!(self, Opener::List | Opener::Key)
+    }
+}
+
 /// How the screen is set.
 #[derive(Debug, Clone, Default)]
 pub struct PlanetScreen {
-    /// It was opened from the planets list, so Back... and the arrows to
-    /// the next and previous planets show (`0x572b30`).
-    pub listed: bool,
+    pub opener: Opener,
     panel: Option<Panel>,
     rename: Option<TextField>,
     menu: Option<Menu>,
@@ -501,9 +555,19 @@ pub struct PlanetScreen {
     /// The ITEMIZED BUILD LIST open: 0 the military queue, 1 the
     /// planetary one.
     queue: Option<u8>,
+    /// The picked offer and how many; [`economics::GROUP`] is its own line,
+    /// not one of the numbers under it.
     build: Option<(economics::Choice, u8)>,
     /// The picked entry of the open queue.
     entry: Option<u8>,
+    /// The entry or offer the last press was on, for a double click.
+    clicked: Option<Act>,
+    held: Option<funds::Held>,
+    /// The funding sliders, once one was moved.
+    funds: Option<funds::Funds>,
+    /// Production and Research Points as they were when the larger
+    /// ECONOMICS opened, and the turn.
+    points: Option<(u32, [i64; 2])>,
     /// The offers whose branch of numbers is open.
     opened: Vec<economics::Choice>,
     /// PLANETARY INFRASTRUCTURE's picked offer and line.
@@ -515,34 +579,59 @@ pub struct PlanetScreen {
 
 impl PlanetScreen {
     /// The screen as it opens.
-    pub fn open(listed: bool) -> PlanetScreen {
+    pub fn open(opener: Opener) -> PlanetScreen {
         PlanetScreen {
-            listed,
+            opener,
             ..Default::default()
         }
     }
 
-    /// The screen as a SitRep link to a planet opens it (`0x90fb78`, read
-    /// at `0x572405`): on PLANETARY INFRASTRUCTURE, on a build queue, or
-    /// with no panel open.
-    pub fn open_at(shows: crate::sitrep::Shows) -> PlanetScreen {
+    /// The screen as a SitRep link to a planet, or the system view's
+    /// buttons to its build queues, open it (`0x90fb78`, read at
+    /// `0x572405`): on PLANETARY INFRASTRUCTURE, on a build queue, or with
+    /// no panel open.
+    pub fn open_at(opener: Opener, shows: crate::sitrep::Shows) -> PlanetScreen {
         use crate::sitrep::Shows;
-        let mut screen = PlanetScreen::open(false);
+        let mut screen = PlanetScreen::open(opener);
         match shows {
             Shows::Planet => {}
             Shows::Infrastructure => screen.panel = Some(Panel::Structures),
-            Shows::Queue(k) => {
-                screen.panel = Some(Panel::Economics);
-                screen.queue = Some(k);
-            }
+            Shows::Queue(k) => screen.show_queue(k),
         }
         screen
     }
 
+    /// The same, with FUNDING LEVELS as on the screen `before` it. The
+    /// original keeps that choice (`0x958fd0`) until the program ends:
+    /// neither a new planet nor a loaded game sets it.
+    pub fn viewed_as(self, before: &PlanetScreen) -> PlanetScreen {
+        PlanetScreen {
+            by_money: before.by_money,
+            ..self
+        }
+    }
+
+    /// Whether FUNDING LEVELS shows AU.
+    pub fn in_au(&self) -> bool {
+        self.by_money
+    }
+
+    /// Shows FUNDING LEVELS in AU, or as shares.
+    pub fn show_au(&mut self, on: bool) {
+        self.by_money = on;
+    }
+
+    /// Opens the build list of a queue: 0 the military one, 1 the
+    /// planetary one.
+    pub fn show_queue(&mut self, which: u8) {
+        self.panel = Some(Panel::Economics);
+        self.queue = Some(which);
+    }
+
     /// Forgets what was picked, for another planet; the open panel stays.
-    fn moved(&mut self) {
+    pub fn moved(&mut self) {
         *self = PlanetScreen {
-            listed: self.listed,
+            opener: self.opener,
             panel: self.panel,
             unrest: self.unrest,
             by_money: self.by_money,
@@ -666,8 +755,17 @@ impl PlanetScreen {
         Some(Dropdown::open(a.at, a.size, items, picked))
     }
 
-    /// A click at `q`. `None` when it is on nothing of the screen's.
-    pub fn press(&mut self, g: &Game, q: [f32; 2], right: bool) -> Option<Done> {
+    /// Closes the open list; whether one was.
+    pub fn close_list(&mut self) -> bool {
+        self.menu.take().is_some()
+    }
+
+    /// A click at `q`, `double` for the second of a double click. `None`
+    /// when it is on nothing of the screen's.
+    pub fn press(&mut self, g: &Game, q: [f32; 2], right: bool, double: bool) -> Option<Done> {
+        let last = self.clicked.take().filter(|_| double && !right);
+        self.held = None;
+        self.keep_points(g);
         let layers = self.layers(g);
         if self.menu.is_some() {
             // Any click closes an open list; one on an item takes it.
@@ -702,7 +800,19 @@ impl PlanetScreen {
                 .find(|(_, at, size)| inside(q, *at, *size));
             if let Some(&(act, ..)) = spot {
                 screen::set_pressed(screen::LIST_PICK);
-                return Some(self.act(g, act));
+                let done = match act {
+                    // The sliders take the left button alone.
+                    Act::Bar(_) | Act::Thumb(_) | Act::Funding(..) if right => Done::Stay,
+                    Act::Bar(k) => self.press_bar(g, usize::from(k), q),
+                    Act::Thumb(k) => self.take_thumb(g, usize::from(k), q),
+                    _ => self.act(g, act, right, last),
+                };
+                if let Act::Entry(k) = act {
+                    if !right && last.is_none() && self.entry == Some(k) {
+                        self.held = Some(funds::Held::Entry(k));
+                    }
+                }
+                return Some(done);
             }
             let areas = l.areas();
             if let Some(a) = screen::hit(&areas, q) {
@@ -725,6 +835,49 @@ impl PlanetScreen {
             }
         }
         None
+    }
+
+    /// The pointer at `q` with the left button held: whether something of
+    /// the screen's is held. A slider's thumb goes with it.
+    pub fn drag(&mut self, g: &Game, q: [f32; 2]) -> bool {
+        self.drag_thumb(g, q);
+        self.held.is_some()
+    }
+
+    /// The left button let go at `q`: what was dragged there does. `None`
+    /// when nothing was held.
+    pub fn drop(&mut self, g: &Game, q: [f32; 2]) -> Option<Done> {
+        self.drag(g, q);
+        let from = match self.held.take()? {
+            funds::Held::Entry(k) => k,
+            funds::Held::Thumb {
+                category,
+                from,
+                now,
+                ..
+            } => return Some(self.drop_thumb(g, category, from != now, now)),
+            funds::Held::Bar { .. } | funds::Held::Arrow(..) => return Some(Done::Stay),
+        };
+        // An entry goes to the place of the one it is dropped on.
+        let layers = self.layers(g);
+        let to = layers.iter().flat_map(|l| &l.spots).find_map(|s| match *s {
+            (Act::Entry(k), at, size) if inside(q, at, size) => Some(k),
+            _ => None,
+        });
+        Some(match (to, self.queue) {
+            (Some(to), Some(queue)) if to != from => {
+                self.entry = None;
+                self.clicked = None;
+                Done::Order(Command::MoveBuild {
+                    star: g.star_id(),
+                    orbit: g.orbit,
+                    queue,
+                    from,
+                    to,
+                })
+            }
+            _ => Done::Stay,
+        })
     }
 
     /// The wheel over a scrolling box, `by` rows down.
@@ -767,15 +920,14 @@ impl PlanetScreen {
         Done::Stay
     }
 
-    fn act(&mut self, g: &Game, act: Act) -> Done {
+    fn act(&mut self, g: &Game, act: Act, right: bool, last: Option<Act>) -> Done {
         match act {
             Act::Planet(orbit) => {
                 self.moved();
                 return Done::To(g.star, orbit);
             }
-            Act::Force(f) => {
-                self.force = (self.force != Some(f)).then_some(f);
-            }
+            // A click on the picked row leaves it picked (`0x700430`).
+            Act::Force(f) => self.force = Some(f),
             Act::Fold(f) => match self.folded.iter().position(|o| *o == f) {
                 Some(i) => drop(self.folded.remove(i)),
                 None => self.folded.push(f),
@@ -784,13 +936,25 @@ impl PlanetScreen {
                 self.line = Some(line);
                 self.scroll.remove(TEXT_LIST);
             }
-            Act::Build(c, count) => self.pick_build(c, count),
-            Act::Branch(c) => self.branch_of(c),
-            Act::Share(category, share) => return self.share(g, category, share),
-            Act::Entry(k) => return self.entry(g, k),
-            Act::Funding(k, up) => {
-                return ms::funding_order(g.state, g.at(), k, up, g.queued).into();
+            Act::Build(c, count) | Act::Number(c, count) => {
+                let line = matches!(act, Act::Build(..));
+                self.pick_build(c, if line { economics::GROUP } else { count });
+                // The second press of a double click builds it, or opens or
+                // folds the branch on the line that has one (`0x5756d0`).
+                if last == Some(act) {
+                    match (act, c) {
+                        (Act::Build(..), economics::Choice::Item(_)) => self.branch_of(c),
+                        _ => return self.build_or_scrap(g),
+                    }
+                } else if !right {
+                    self.clicked = Some(act);
+                }
             }
+            Act::Branch(c) => self.branch_of(c),
+            // Where on them the press was matters: `press` does these.
+            Act::Bar(_) | Act::Thumb(_) => {}
+            Act::Entry(k) => return self.entry(g, k, right, last),
+            Act::Funding(k, up) => return self.press_arrow(g, k, up),
         }
         Done::Stay
     }
@@ -813,18 +977,19 @@ impl PlanetScreen {
             return Some(Done::Stay);
         }
         if let Some(k) = info::CLASS_BOXES.iter().position(|b| *b == name) {
-            self.menu = Some(Menu::Class(k as u8));
+            // The box takes the left button alone.
+            if !right {
+                self.menu = Some(Menu::Class(k as u8));
+            }
             return Some(Done::Stay);
         }
         let done = match name {
             ms::PLANET_BACK => Done::Back,
             ms::PLANET_PREVIOUS | ms::PLANET_NEXT => {
-                let back = name == ms::PLANET_PREVIOUS;
-                let next = g
-                    .me()
-                    .and_then(|me| ms::step_planet(g.state, me, g.at(), back));
                 self.moved();
-                next.map_or(Done::Stay, |(s, o)| Done::To(s, o))
+                Done::Next {
+                    back: name == ms::PLANET_PREVIOUS,
+                }
             }
             "RnmePltR" => {
                 if self.rename.is_none() {
@@ -850,7 +1015,9 @@ impl PlanetScreen {
     fn panel_button(&mut self, g: &Game, a: &Area, right: bool) -> Option<Done> {
         match self.panel? {
             Panel::Environment => (a.name == "EUINRect" && a.size[1] == 17.0).then(|| {
-                self.menu = Some(Menu::Species);
+                if !right {
+                    self.menu = Some(Menu::Species);
+                }
                 Done::Stay
             }),
             Panel::Demographics => {

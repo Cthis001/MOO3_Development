@@ -260,6 +260,8 @@ fn planet_unrest() {
         loaded.push((path.parent().map(Path::to_path_buf), file, state));
     }
     let (mut exact, mut of, mut taxes, mut gap) = (0u32, 0u32, 0u32, 0i64);
+    // The regions' infrastructure (to a thousandth) goes by the same areas.
+    let mut built = 0u32;
     for pair in loaded.windows(2) {
         let (dir, file, a) = &pair[0];
         let (next_dir, next_file, b) = &pair[1];
@@ -301,7 +303,13 @@ fn planet_unrest() {
                 exact += u32::from(u(p) == u(q));
                 taxes += u32::from(t(p) == t(q));
                 gap += (u(p) - u(q)).abs();
-                if u(p) != u(q) || t(p) != t(q) {
+                let infra = |p: &moo3_sim::system::Planet| {
+                    let first = p.body.regions.first().map(|r| r.infrastructure);
+                    first.unwrap_or_default().to_f64()
+                };
+                let same = (infra(p) - infra(q)).abs() < 0.001;
+                built += u32::from(same);
+                if u(p) != u(q) || t(p) != t(q) || !same {
                     let regions = |p: &moo3_sim::system::Planet| -> Vec<String> {
                         p.body
                             .regions
@@ -310,13 +318,15 @@ fn planet_unrest() {
                             .collect()
                     };
                     println!(
-                        "  star {si} orbit {} owner {:?}: unrest {}/{} tax {}/{} regions {:?} / {:?}",
+                        "  star {si} orbit {} owner {:?}: unrest {}/{} tax {}/{} infrastructure {:.3}/{:.3} regions {:?} / {:?}",
                         p.orbit,
                         p.owner,
                         u(p),
                         u(q),
                         t(p),
                         t(q),
+                        infra(p),
+                        infra(q),
                         regions(p),
                         regions(q)
                     );
@@ -324,7 +334,7 @@ fn planet_unrest() {
             }
         }
     }
-    println!("planet unrest exact {exact} of {of} (gap {gap}), tax rates exact {taxes} of {of}");
+    println!("planet unrest exact {exact} of {of} (gap {gap}), tax rates exact {taxes}, infrastructure {built} of {of}");
 }
 
 /// The sizes of the trade agreements proposed in a turn against what the
@@ -576,4 +586,339 @@ fn planet_money() {
             });
         }
     });
+}
+
+/// What spies do in a turn, over many dice: the `SpyMissions` rows, and
+/// for each save how often each mission's reports come in one turn with
+/// `MOO3_SPY_SEEDS` seeds (40), then how many technologies each empire in
+/// it loses over ten turns with a quarter as many. Run as the probe above,
+/// with `spy_missions` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_missions() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let seeds = std::env::var("MOO3_SPY_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(40u64);
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let spies = &config.races.as_ref().unwrap().spies;
+    println!("openness {:?}", spies.activity.map(|a| a.to_f64()));
+    for m in &spies.missions {
+        println!(
+            "{} circle {} ops {} balls {} {} {:?} turns {} -> {} / {}",
+            m.id, m.circle, m.ops, m.balls, m.class, m.modifiers, m.turns, m.source, m.target
+        );
+    }
+    let told: std::collections::BTreeSet<&str> = spies
+        .missions
+        .iter()
+        .flat_map(|m| [m.source.as_str(), m.target.as_str()])
+        .filter(|s| !s.is_empty())
+        .collect();
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let start = GameState::from_original(&data, &file, &config).unwrap();
+        println!("\n{file}");
+        for (i, o) in start.spies.offices.iter().enumerate() {
+            for s in o.spies.iter().flatten().filter(|s| s.status != 0) {
+                println!(
+                    "  empire {i} spy in {:?}: circle {} status {} dagger {} cloak {} edge {:?}",
+                    s.target,
+                    s.circle,
+                    s.status,
+                    s.dagger,
+                    s.cloak,
+                    s.target.map(|t| o.advantage[t.0 as usize])
+                );
+            }
+        }
+        let mut kinds: BTreeMap<String, u32> = BTreeMap::new();
+        for seed in 0..seeds {
+            let mut played = start.clone();
+            played.seed = seed + 1;
+            for r in &played.advance(&[]).reports {
+                if told.contains(r.kind.as_str()) {
+                    *kinds
+                        .entry(format!("{} to {}", r.kind, r.empire.0))
+                        .or_default() += 1;
+                }
+            }
+        }
+        println!("  one turn, {seeds} seeds: {kinds:#?}");
+        // Ten turns: thefts by victim, and per turn the spies (home, in the
+        // field, in prison) and those in the field in the save's person.
+        let person = start
+            .empires
+            .iter()
+            .find(|e| e.controller != moo3_sim::Controller::Ai)
+            .map(|e| e.id);
+        // The save's own dice, as a person who loads it and gives no orders.
+        let mut own = start.clone();
+        for _ in 0..15 {
+            let report = own.advance(&[]);
+            for r in report
+                .reports
+                .iter()
+                .filter(|r| told.contains(r.kind.as_str()))
+            {
+                if Some(r.empire) == person {
+                    println!(
+                        "  own dice, turn {}: {} {:?}",
+                        report.turn, r.kind, r.value1
+                    );
+                }
+            }
+        }
+        let games = seeds / 4;
+        let mut stolen: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut spies = [[0u32; 4]; 10];
+        for seed in 0..games {
+            let mut played = start.clone();
+            played.seed = seed + 1;
+            for turn in &mut spies {
+                for r in &played.advance(&[]).reports {
+                    if r.kind == "StealTechT" {
+                        *stolen.entry(r.empire.0).or_default() += 1;
+                    }
+                }
+                for s in played.spies.offices.iter().flat_map(|o| &o.spies) {
+                    let Some(s) = s else { continue };
+                    turn[match s.status {
+                        0 => 0,
+                        4 => 2,
+                        _ => 1,
+                    }] += 1;
+                    turn[3] += u32::from(!matches!(s.status, 0 | 4) && s.target == person);
+                }
+            }
+        }
+        println!("  ten turns, {games} seeds: thefts by victim {stolen:?}");
+        for (i, t) in spies.iter().enumerate() {
+            let mean = t.map(|n| f64::from(n) / games.max(1) as f64);
+            println!(
+                "    after {} turns: home, field, prison, in person {mean:.2?}",
+                i + 1
+            );
+        }
+    }
+}
+
+/// Each spy one turn on from each save, over `MOO3_SPY_SEEDS` seeds (100):
+/// whom the computers send theirs to, what becomes of the spies in the
+/// save's person, and how many technologies it loses in the turn. To set
+/// against what the original's next save has. Run as the probe above, with
+/// `spy_moves` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_moves() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let seeds = std::env::var("MOO3_SPY_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100u64);
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    type Counts = BTreeMap<String, u32>;
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = saves
+            .iter()
+            .map(|path| {
+                let config = &config;
+                scope.spawn(move || {
+                    let data = std::fs::read(path).unwrap();
+                    let file = path.display().to_string();
+                    let start = GameState::from_original(&data, &file, config).unwrap();
+                    let person = start
+                        .empires
+                        .iter()
+                        .find(|e| e.controller != moo3_sim::Controller::Ai)
+                        .map(|e| e.id);
+                    let mut counts = Counts::new();
+                    let mut count = |line: String| *counts.entry(line).or_default() += 1;
+                    for seed in 0..seeds {
+                        let mut played = start.clone();
+                        played.seed = seed + 1;
+                        let report = played.advance(&[]);
+                        let stolen = report
+                            .reports
+                            .iter()
+                            .filter(|r| r.kind == "StealTechT" && Some(r.empire) == person)
+                            .count();
+                        count(format!("thefts from the person: {stolen}"));
+                        for (i, o) in start.spies.offices.iter().enumerate() {
+                            for (k, s) in o.spies.iter().enumerate() {
+                                let Some(s) = s else { continue };
+                                let name = format!("empire {i} spy {k} circle {}", s.circle);
+                                let now = played.spies.offices[i].spies[k].as_ref();
+                                let now = now.filter(|n| n.name == s.name);
+                                if s.status != 0 && s.target == person {
+                                    let to = now.map_or(-1, |n| i32::from(n.status));
+                                    count(format!("{name} in the person, {} -> {to}", s.status));
+                                } else if s.status == 0 && Some(s.owner) != person {
+                                    match now {
+                                        Some(n) if n.target != s.target => count(format!(
+                                            "{name} sent to {:?}, now {}",
+                                            n.target, n.status
+                                        )),
+                                        Some(_) => {}
+                                        None => count(format!("{name} gone")),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    (file, counts)
+                })
+            })
+            .collect();
+        for run in runs {
+            let (file, counts) = run.join().unwrap();
+            println!("\n{file}, {seeds} seeds: status -1 gone, 0 home, 3 field, 4 prison");
+            for (line, n) in counts {
+                println!("  {n:4} {line}");
+            }
+        }
+    });
+}
+
+/// What becomes of every computer empire's spies in a turn, pooled over
+/// all pairs of saves a turn apart: how often the original's next save has
+/// each fate, against how often the port gives it over `MOO3_SPY_SEEDS`
+/// seeds (50). Also the mean change of the luck, loyalty and `fingered` of
+/// spies who stay in the field or in prison. Run as the probe above, with
+/// `spy_fates` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_fates() {
+    use moo3_sim::spies::Spy;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let seeds = std::env::var("MOO3_SPY_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(50u64);
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let load = |path: &PathBuf| {
+        let data = std::fs::read(path).unwrap();
+        GameState::from_original(&data, &path.display().to_string(), &config).unwrap()
+    };
+    let word = |status: u8| match status {
+        0 => "home",
+        4 => "prison",
+        _ => "field",
+    };
+    // A spy's place now, and whether it was sent somewhere this turn.
+    let fate = |was: &Spy, now: Option<&Spy>| -> String {
+        let now = now.filter(|n| n.name == was.name && n.cost == was.cost);
+        match (word(was.status), now) {
+            ("home", Some(n)) if n.target == was.target && n.status == 0 => "home stays".into(),
+            ("home", Some(n)) => format!("sent, then {}", word(n.status)),
+            ("home", None) => "home, then gone".into(),
+            (from, Some(n)) => format!("{from} to {}", word(n.status)),
+            (from, None) => format!("{from} to gone"),
+        }
+    };
+    // Per fate: the original's count and the port's mean; per figure of
+    // those who stay: sums and counts of both.
+    let mut fates: BTreeMap<String, (u32, f64)> = BTreeMap::new();
+    let mut figures: BTreeMap<String, [f64; 4]> = BTreeMap::new();
+    let mut pairs = 0;
+    for pair in saves.windows(2) {
+        if pair[0].parent() != pair[1].parent() {
+            continue;
+        }
+        let (a, b) = (load(&pair[0]), load(&pair[1]));
+        let later = a.empires.len() == b.empires.len()
+            && a.empires
+                .iter()
+                .zip(&b.empires)
+                .all(|(x, y)| y.government_turns == x.government_turns + 1);
+        if !later || a.galaxy.stars != b.galaxy.stars {
+            continue;
+        }
+        pairs += 1;
+        let mut tell = |next: &GameState, original: bool, share: f64| {
+            for (i, o) in a.spies.offices.iter().enumerate() {
+                if a.empires.get(i).map(|e| e.controller) != Some(moo3_sim::Controller::Ai) {
+                    continue;
+                }
+                for (k, s) in o.spies.iter().enumerate() {
+                    let Some(s) = s else { continue };
+                    let now = next.spies.offices[i].spies.get(k).and_then(Option::as_ref);
+                    let f = fates.entry(fate(s, now)).or_default();
+                    if original {
+                        f.0 += 1;
+                    } else {
+                        f.1 += share;
+                    }
+                    let Some(n) = now.filter(|n| n.name == s.name && n.status == s.status) else {
+                        continue;
+                    };
+                    let place = word(s.status);
+                    for (what, change) in [
+                        ("luck", n.luck - s.luck),
+                        ("loyalty", n.loyalty - s.loyalty),
+                        ("fingered", n.fingered - s.fingered),
+                        ("exposed", i64::from(n.exposed) - i64::from(s.exposed)),
+                    ] {
+                        let f = figures.entry(format!("{place}, {what}")).or_default();
+                        let at = if original { 0 } else { 2 };
+                        f[at] += change as f64 * share;
+                        f[at + 1] += share;
+                    }
+                }
+            }
+        };
+        tell(&b, true, 1.0);
+        for seed in 0..seeds {
+            let mut played = a.clone();
+            played.seed = seed + 1;
+            played.advance(&[]);
+            tell(&played, false, 1.0 / seeds as f64);
+        }
+    }
+    println!("{pairs} pairs of saves, {seeds} seeds");
+    for (what, (original, port)) in fates {
+        println!("  {what}: original {original}, port {port:.1}");
+    }
+    for (what, [a, n, b, m]) in figures {
+        println!(
+            "  staying in {what}: original {:+.2} ({n:.0}), port {:+.2} ({m:.0})",
+            a / n.max(1.0),
+            b / m.max(1.0)
+        );
+    }
 }

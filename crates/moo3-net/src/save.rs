@@ -39,8 +39,22 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// "another build or other rules". Version 15 added the order to ignore a
 /// law of the senate (`Command::IgnoreLaw`). That build also counts the
 /// laws' years and who ignores them in the state's hash, so older saves
-/// stop at their first turn the same way.
-pub(crate) const VERSION: u16 = 15;
+/// stop at their first turn the same way. Version 16 added the orders that
+/// keep a governor's posts and pull down or mark buildings (104 to 106), the
+/// one that names a star (122) and the one that dismisses a leader (123).
+/// Version 17 added the order that sets the regional zoning (125). That build
+/// also reads the policy from an original save, so an older save of a game
+/// begun from one that is not Natural stops at its first turn. It rounds what
+/// government areas give in the original's order and prices a loaded original
+/// save's clean-up before its first turn too, so older saves can stop at a turn.
+/// Version 18 added the orders for colony and outpost targets (126, 127).
+/// Version 19 added the order that takes a design's ships out of the build
+/// queues (128) and the one that forbids forced labour (129).
+/// Later builds also count the goodwill of a given planet in the state's
+/// hash, so older saves stop at their first turn as version 14's do.
+/// A gift takes its `CRLarges` off the receiver since, so an older save in
+/// which one was sent stops at that turn.
+pub(crate) const VERSION: u16 = 19;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +80,13 @@ pub struct SaveGame {
 pub struct SavedTurn {
     pub orders: Vec<CommandBuffer>,
     pub hash: u64,
+}
+
+/// The last turn of a save: the state before it, and its report.
+#[derive(Debug, Clone)]
+pub struct LastTurn {
+    pub before: GameState,
+    pub report: moo3_sim::TurnReport,
 }
 
 /// Why a save did not load.
@@ -128,8 +149,19 @@ impl SaveGame {
         &self,
         build: impl FnOnce(&StartGame) -> GameState,
     ) -> Result<GameState, LoadError> {
+        self.replay_to_last(build).map(|(state, _)| state)
+    }
+
+    /// [`Self::replay`], and the last turn played: the state before it and
+    /// what it did, for the reports a loaded game opens with.
+    pub fn replay_to_last(
+        &self,
+        build: impl FnOnce(&StartGame) -> GameState,
+    ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         let mut state = build(&self.start);
-        for t in &self.turns {
+        let mut last = None;
+        for (i, t) in self.turns.iter().enumerate() {
+            let before = (i + 1 == self.turns.len()).then(|| state.clone());
             let report = state.advance(&t.orders);
             if report.hash.full != t.hash {
                 return Err(LoadError::Diverged {
@@ -138,8 +170,9 @@ impl SaveGame {
                     got: report.hash.full,
                 });
             }
+            last = before.map(|before| LastTurn { before, report });
         }
-        Ok(state)
+        Ok((state, last))
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -295,6 +328,13 @@ mod tests {
         assert_eq!(loaded.state_hash(), state.state_hash());
         assert_eq!((loaded.empires[1].flag, loaded.empires[1].colour), (7, 31));
         assert_eq!(loaded.turn, 4);
+        // Its last turn comes with it, but a save of none has none.
+        let (_, last) = back.replay_to_last(build).unwrap();
+        let last = last.unwrap();
+        assert_eq!(last.before.turn, 3);
+        assert_eq!(last.report.hash.full, save.turns[3].hash);
+        let new = SaveGame::new([1; 32], [2; 32], start());
+        assert!(new.replay_to_last(build).unwrap().1.is_none());
         // A save from other rules stops at the first turn that differs.
         let mut other = save.clone();
         other.turns[2].hash ^= 1;
@@ -305,6 +345,59 @@ mod tests {
         for cut in [0, 8, 10, bytes.len() - 1] {
             assert!(SaveGame::decode(&bytes[..cut]).is_err());
         }
+    }
+
+    #[test]
+    fn colony_and_outpost_targets_come_back_with_the_game() {
+        let build = |s: &StartGame| {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../moo3-data/tests/fixtures/spreadsheets");
+            let rules = moo3_data::RuleSet::from_dir(&dir).unwrap();
+            let c = GalaxyConfig {
+                star_count: 20,
+                systems: Some(std::sync::Arc::new(rules.game_rules().unwrap().stars)),
+                ..GalaxyConfig::default()
+            };
+            GameState::with_empires(s.seed, &c, &s.empires)
+        };
+        let mut state = build(&start());
+        let systems = state.galaxy.systems.iter().enumerate();
+        let free: Vec<_> = systems
+            .flat_map(|(star, s)| {
+                s.iter()
+                    .flat_map(move |s| s.planets.iter().map(move |p| (star, p)))
+            })
+            .filter(|(_, p)| p.owner.is_none())
+            .map(|(star, p)| (moo3_core::StarId(star as u32), p.orbit))
+            .take(3)
+            .collect();
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        let orders = |turn: usize| {
+            let (star, orbit) = free[turn];
+            let on = true;
+            match turn {
+                1 => Command::SetOutpostTarget { star, orbit, on },
+                _ => Command::SetColonyTarget { star, orbit, on },
+            }
+        };
+        for turn in 0..3 {
+            let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(1)), state.turn);
+            b.push(orders(turn));
+            let orders = vec![b];
+            let r = state.advance(&orders);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            save.record(&orders, r.hash.full);
+        }
+        let back = SaveGame::decode(&save.encode()).unwrap();
+        let loaded = back.replay(build).unwrap();
+        let (now, then) = (&loaded.empires[1], &state.empires[1]);
+        assert_eq!(
+            (now.colony_targets.len(), now.outpost_targets.len()),
+            (2, 1)
+        );
+        assert_eq!(now.colony_targets, then.colony_targets);
+        assert_eq!(now.outpost_targets, then.outpost_targets);
+        assert_eq!(loaded.state_hash(), state.state_hash());
     }
 
     #[test]

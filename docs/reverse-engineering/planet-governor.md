@@ -27,7 +27,7 @@ style below are rows of `AIPlanet.txt`'s `PlanetAIValues` table, read by
    (`tAIPlanet +0x30`, 3 × 3 integers) are cleared.
 4. When planet slot `0x3c4` is set (planet `+0x178`), `0x643e30` scraps
    farms and mines the planet no longer needs (`ScrpFPct`, `ScrpFAmt`,
-   `KeepFPct` and the mineral rows).
+   `KeepFPct` and the mineral rows; see "Scrapping farms and mines").
 5. The improvement queue (planet slot `0x470`, colony `+0x50`) is
    checked: `0x64ba60` drops items whose place is gone (an area whose
    region has no room asks `0x6517e0` for another; see
@@ -35,8 +35,9 @@ style below are rows of `AIPlanet.txt`'s `PlanetAIValues` table, read by
    then `0x643280` may add one item to it.
 6. With slot `0x3c4` set, the same is done for the queue of planet slot
    `0x474`, then `0x64c910` (terraforming, keyed `TFormValtAIEmpire`).
-7. `0x643190` and `0x64f240` finish (request bookkeeping and the
-   empire's planet-defence value).
+7. `0x643190` asks research for the goals nothing serves ("Asking for
+   research" below) and `0x64f240` keeps the empire's planet-defence
+   value.
 
 ## Scoring (`0x644c70`)
 
@@ -58,12 +59,14 @@ scores nothing.
   area kind the tag is set to 0 (so what the table and the development
   plans gave it is lost, original-bugs row 110), gains `PlayDEAI` when the player asked
   for that kind, or loses `PlayDEAD` when the player asked for another.
+  A request counts while its place is open (state 0) and has a kind. In
+  the port (2026-12-24): `zoning::asked`, `PlanetFacts::asked`.
   It loses `DEARedNB` per area of that kind in the queue
   (`0x6676a0(kind, 2)`), and every kind loses `DEARedAB` when any area is
   queued.
 * **Food.** Queued farms add their region's food potential (`0x66b0c0`),
   queued mines their mineral potential, queued factories their
-  `0x648a90` value. When no farm exists and no region has any food
+  `0x648a90` value. When no region with room for an area has any food
   potential, ` DEAFarm` loses `PlayDEAD`; the same for mines. The food
   ratio is `r = max(slot 0x3fc(queued food), k)`, where slot `0x3fc`
   (`0x6a21c0`) is `(extra + balance + D) / D` with `D = max(1, needed)`.
@@ -94,9 +97,15 @@ scores nothing.
   `(20 − that) × 10`; then ` DEAManu` gains `FrstFact` with no factory,
   else `ManufCap` gains `d × FactCap`. Otherwise, with factories,
   `ManufEff` gains `(the mineral value + |d|) × FactEff`. ` DEAManu` gains `d × ManDEA`. When
-  the planet's average factory efficiency (`0x643050`: the list of slot
+  the planet's usual build yield (`0x643050`: the list of slot
   `0x484` less its largest and smallest, over 3) is under 1, `ManufEff`
-  and `OverProd` gain `(1 − it) × FactEff`. `ManuConv` gains `FactCons`,
+  and `OverProd` gain `(1 − it) × FactEff`, rounded. The list (planet
+  `+0x180`, newest first in the save) holds what an AU of building money
+  bought in each of the last five turns, 1 when none was spent
+  (`0x69b440`, from slot 45). The smallest starts at 100, so a planet
+  with no list yet counts as -33. In the port `Budget::yields`: one turn
+  on from four of the long game's saves, 236 of 421 planets' newest entry
+  is the same as the original's and another 150 are within 0.05. `ManuConv` gains `FactCons`,
   `ManuConB` `BioCons`; with factories, `ManuCapB` gains
   `(food ratio − (1 − k)) × FactCap` and `CraftsMa` the food and mineral
   values.
@@ -138,11 +147,13 @@ scores nothing.
 * **Military.** The system's military areas (system slot `0x17c`) plus
   the planet's: none, `  DEAMil` gains `SysMlDEA`; one, `SysMilD2`.
   Planet slot `0x460` above 124: `MilUni`.
-* **Zones** (level 0 or 2). Over farms, mines, factories and research
-  (codes 1 to 4), the most and fewest built. At level 0, with fewest <
-  most and most > 1, one of the kinds with the most (a draw on the game
-  stream, `rng(1, n)`) gains `SpecZone`. At level 2, with fewest < most,
-  one with the fewest gains `(most − fewest) × BalZone`.
+* **Zones** (`0x648354` to `0x64867e`, level 0 or 2). Over farms, mines,
+  factories and research (codes 1 to 4), the most and fewest built or
+  queued. At level 0, with fewest < most and most > 1, one of the kinds
+  with the most gains `SpecZone` (50). At level 2, with fewest < most, one
+  with the fewest gains `(most − fewest) × BalZone` (50). Either draws the
+  kind on the game stream (`rng(1, n + 1)`, upper end left out), also from
+  a list of one.
 * **Seats.** The system and imperial seat values (`0x64a330`,
   `0x64a7a0`) above 0 add candidate items `SystSeat`/`ImpeSeat` and, with
   no government area, add to `  DEAGov`.
@@ -210,7 +221,7 @@ from the front, so both end up with the weight the new item's place had
 `crates/moo3-sim/src/governor.rs` scores the goals the eight areas
 serve, prices each area the planet has room for (an area whose kind no
 region would take, by [`economy-turn.md`](economy-turn.md)'s region
-score, or that the queued areas already fill, is left out), draws a goal
+score, or that `zoning::offered` turns down, is left out), draws a goal
 and an area, and places it among the improvement queue's first three
 standings. `crate::ai` orders it with `BuildArea`, which now names the
 queue place (`at`). One area at most per planet and turn, as in the
@@ -225,11 +236,10 @@ goals at all (it used to count toward the average there).
 
 Differences:
 
-* Not scored: zones (the empire's level, setting 4, `+0x208`, is taken as
-  1, where every empire starts and no computer moves it), the planet's
-  average factory efficiency (its last five turns' figures, planet
-  `+0x180`, are not kept; at most 5 points on `ManufEff` and `OverProd`
-  once a planet has five turns behind it), and a person's requests.
+* Not scored: a person's requests.
+* The level is the empire's regional zoning (`Empire::zoning`,
+  `governor::zone`, `PlanetFacts::specialized`); see
+  [`ui-layouts.md`](ui-layouts.md), "Empire policies".
 * The draw uses the empire's AI stream, not the game stream.
 * A queued farm or mine counts the best region's yield; the original's
   queued area already has a region, and the port places areas when they
@@ -320,11 +330,17 @@ and every share becomes 0. So does a budget under 1 (or under 1 after
 pollution clean-up, slot 244). An income under 1000 also asks the empire
 for `1000 - income` (`0x64c780`, an AI command of type 20).
 
-**Requests.** `0x61b720(owner, 6, planet)` gathers the ministries'
-requests for this planet. Each has a category, a share (capped at 1000)
-and a priority `p`; it sets that category's band to `share x B / 1000`
-(at most `B`), widened by `10(10 - p)` thousandths either way. A band
-holds its amount (`0x61bb00`, unsigned). When categories 1 to 5 all have
+**Requests.** `0x61b720(owner, 6, planet)` gathers the orders a person
+gave for this planet's shares (order 6) that the empire's AI still keeps:
+12 turns each, one per category
+([`orders-espionage-aging.md`](orders-espionage-aging.md), "Kept orders").
+Each has a category, a share (capped at 1000)
+and a weight `p`, rounded up; it sets that category's band to `share x B /
+1000` (at most `B`), widened by `10(10 - p)` thousandths either way. With a
+weight of 10 or more, so for about the first ten turns with a good ruler,
+the share does not move at all. A band
+holds its amount (`0x61bb00`, unsigned). The amounts of categories 1 to 6
+start at their bands' middles, 0 without one. When categories 1 to 5 all have
 bands of no width, the amounts are those and the split is done (cut, if
 they pass `B`, by `0x64f140`: in the order 4, 5, 2, 1, 3, down to each
 band's floor, then to nothing).
@@ -357,7 +373,8 @@ most 100. As shares, `lo' = lo + (hi - lo) / 4` (at least 0.05) and
 `hi' = lo + 3(hi - lo) / 4`; `S x lo'` and `S x hi'`, truncated, less
 category 1's fixed amount (slot 251 with category 1, `0x64d870`: the
 planet's military upkeep, colony `+0xa0`), at least 0, make the band
-(created, or narrowed if a request set one). The port left the upkeep
+(created; or, if a person's order set one, that one narrowed to
+where they overlap, or to its nearest end where they do not). The port left the upkeep
 out until pass 212; with it, the New Orions' capital splits its money as
 in autosaves 8 to 10 to within a thousandth. `a[1]` starts at the band's
 floor. If the amounts now equal `B` the split is done; above `B` they
@@ -425,10 +442,39 @@ the split after them, ordering the shares that change. Since pass 170 it
 works on the queues with this turn's new items in them, counts last
 turn's grants (planet `+0x3c`) in the target's income, and sends the
 money asked of the empire (`Command::AskMoney`, tag 72; see "Asking for
-money"). Left out: the ministries' requests (the port has none for
-planets, so only the military's band exists) and the research building
-requests. The race for
+money"). A person's kept shares are
+`spending_ai::Request`s from `government::kept_shares` (`KeptOrder`, tests
+`a_persons_shares_hold_the_split`, `real_kept_shares_hold_the_viceroy`);
+a computer empire's planets have none. Until 2026-12-24 the viceroy moved
+a person's shares the next turn. The race for
 terraforming's class test is the owner's.
+
+### Asking for research (`0x643190`)
+
+Both steps file requests with the empire's research ministry (`0x61b680`),
+which draws its goal from them the same turn, after every ministry's slot
+9 ([`ai.md`](ai.md), "The research goal").
+
+* **Research money past the capacity** (end of `0x64c910`): with money `a`
+  and capacity `c`, `ReseaCap` and `ReseaEff` are asked for at
+  `min(1000, (a - c) x 10 / c)`, or 1000 when `c` is 0.
+* **Goals hardly served** (`0x643190`): while the queues are filled, each
+  candidate item counts once for every goal it serves. A goal with a count
+  below 2 and a priority above 1 is asked for at `priority / (count + 1)`.
+  The priority is read as unsigned, so a goal below 0 asks at about 4
+  billion ([bug 162](../original-bugs.md)). `PlayDEAD` makes one of ` DEAFarm`
+  and ` DEAMine` on every planet where no region with room for an area
+  (slot `0x7c`) could grow food or mine; farms and mines already there make
+  no difference (`0x645a6d`).
+
+The jump lanes between the capital and the planet come off the weight. The
+job has no leader, so no bonus.
+
+**Against the saves** (one turn from each of 14 of the long game's, 132
+empires' draws): the original has no goal but a weight in 85, the port in
+82; `ManufEff` in 27 against 38; no other tag in more than 5. Before, the
+port never had a goal. The New Orions' weight is the same number in 10 of
+the 14 (58,040,080 and the like) and within 14 in two more.
 
 ### Short queues and empty governors (pass 217)
 
@@ -565,14 +611,37 @@ The main planet is set to the first of the system's planets when the old
 one leaves (`tSystemImp` slot 15, `0x6d9d00`) and moved by slot 14
 (`0x6d9d30`).
 
+It is set to the first planet the empire gains there (slot 74, `0x6d9d60`).
+Slot 14's caller is planet slot 262 (`0x6a26e0`, a building added): a
+finished `SystSeat` makes the planet its system's main one (an `ImpeSeat`
+its empire's capital, by the empire's slot 14). Slot 14 also has the old
+main planet give up its `SystSeat` and `System` buildings for their cost
+(planet slot 320, `0x6a53e0`). It is the same field that names whom the
+system's tax goes to, so a save says it: on the turn-200 save it is the
+planet with the seat in all 97 systems with one.
+
+**Which areas** (`0x665b60`, case 2). Kinds 2 to 7, and farms when slot
+`0x450` (`0x6a3530`) allows, while some region has a general slot free
+(planet slot `0x438`, region slot `0x7c`: two, less those built in and
+those planned for it and not yet built) and fewer areas are queued (slot
+`0x428`) than twice the regions less those built (slot `0x48c`). Else only
+the kinds with an open place the owner asked for (slot `0x380`). So a place
+the governor planned and lost (`docs/original-bugs.md`) stops it offering
+areas there, and it takes a building instead. Offering them all the same,
+the port drew a Mine on Achird VI each turn and queued nothing.
+
 **In the port** (`governor::system_seat`, `imperial_seat`, `SeatFacts`,
 the `ImpeSeat` and `SystSeat` goals; `planet_buildings::has`,
-`allowance`, `regions_with`, `BuildingRule::special`; the filters in
-`ai::governor_pick`). The main planet is the one with a seat, else the
-first in orbit order (the port keeps no order of settling), and the
-capital the home system's planet with the imperial seat, else its first.
-Kind-5 buildings (slot 226) are not counted; room for an area is any
-region with a general slot free.
+`allowance`, `regions_with`, `BuildingRule::special`; the whole filter is
+`planet_buildings::takes`, which the governor, the local defence and the
+planet screen's build list share; `zoning::offered` for the areas). The main
+planet is the one the system's tax goes to (`ai::main_planet`,
+`system::collects`, `system::set_main`): the one the save names, else the first
+in the empire's holdings. The old one keeps its seat and `System` buildings
+when it moves (slot 320 is not ported). The
+capital is the home system's planet with the imperial seat, else its first.
+Kind-5 buildings (slot 226) are not counted; a seat's room for an area is
+any region with a general slot free.
 
 ## Classifications and development plans (5.10)
 
@@ -634,6 +703,9 @@ has both cleared. Nothing in the turn sets `+0x7a`.
 **On a border** (slot `0x538`, `0x6a6320`): the planet's star (system
 `+0x60`, a `tStar`) keeps a list of the empires with a system there
 (`+0x130`, one `tSystemImp` each, added by its constructor `0x6d9700`).
+An empire gets one with its first planet there (`0x6761d0`) and with its
+first *region*: its people settled on a planet nobody owns, or regions it
+took on another's (`0x6bcc08`, `0x69cd84`).
 More than one there, or at a star one link away (the star's `+0x48`:
 lanes, off-road links and wormholes) more than one or one that is not the
 planet's owner, is a border.
@@ -660,12 +732,13 @@ the turn already finds new owners (`new_rates`). `Plans` on each empire
 (imported from `field_1d8`), orders 23/24 as `SetPlanetClass` and 45 as
 `SetDevelopmentPlan`, and `governor::score_from` starts from the plans'
 goals. Against the long game's
-autosaves 30 to 40 the classes match for 487 of 533 colonies. Most of the
-rest are Frontier where the port says Secondary: the port counts the
-empires owning planets at a star, and the original's star lists hold
-more (often another empire's task force is at the star, which suggests a
-fleet's sector adds a `tSystemImp`; not traced). A few are Starving or
-New where the original has the other, from the port's food figures.
+autosaves 30 to 40 the classes match for 487 of 533 colonies, counting the
+empires with planets at a star. Counting those with a region too (plan 9.4),
+the saves of turns 30 to 100, ten turns apart, match for 758 of 828, with
+Frontier differing for 28. Of 46 systems there without a planet of their
+empire 38 have a region of it; 9 of those are planets just settled, with
+nobody on them yet, which the import leaves out. The other 8 are not
+explained.
 
 ## The viceroy switch (5.10)
 
@@ -695,5 +768,36 @@ the switch from the rate's low byte
 **In the port:** `Planet::viceroy_off`, `Command::SetViceroy` (tag 89,
 order 72) and `Command::SetPlanetTax` (tag 90, order 4). The tax viceroy
 (`homeworld`), the governor (`ai::planets`), the build step (`ai::ships`)
-and local defence check it; the save import reads `+0x178`. The farm and
-mine scrapping of `0x643e30` is not ported for any planet.
+and local defence check it; the save import reads `+0x178`.
+
+## Scrapping farms and mines
+
+`0x643e30` runs with the viceroy on, unless the owner's side of the system
+is blockaded (`tSystemImp` slot `0x1c4`). It looks at the farms, then the
+mines, and marks one of each at most (order 2, "Pulling areas down" in
+[`economy-turn.md`](economy-turn.md)).
+
+It goes on only with plenty of the good: the ratio (planet slots `0x3fc`
+and `0x3f8` with nothing extra, at least 0) above `ScrpFPct` or `ScrpMPct`
+percent (200, 150), the balance above `ScrpFAmt` or `ScrpMAmt` (75 both),
+and slot `0x404` or `0x410` (balance plus needs above what is made) false.
+
+* **Farms** may go from regions whose fertility gives an efficiency of 5 or
+  less (`0x6695e0`), when they made less last turn (area slot 26, `+0x40`)
+  than `KeepFPct` (30) percent of the food balance.
+* **Mines** may go from regions with a mineral level below 3, when they made
+  less than `KeepMPct` (50) percent of the *food* balance (`+0x170`; the
+  mineral one is `+0x178`): [`original-bugs.md`](../original-bugs.md), 154.
+
+Each starts at minus its output, rounded; double that when the region is good
+for the other thing (minerals above 3 for a farm, fertility above 7 for a
+mine). With `low` the lowest of them, at most 0, each then weighs
+`its own - low + 1` and keeping them all weighs `2 x (1 - low)`. One is drawn
+with squared weights and a floor of a fifth of the average, so the least
+productive is the likeliest and most turns nothing goes.
+
+**In the port:** `governor::scrap`, `homeworld::food_and_mineral_areas` and
+`ai::scrap_areas`. It is rare. In turns 30 to 99 of the long game no planet
+of the original's shows such a mark on plenty of food and minerals, and the
+port gives none. The turn 200 save has 327 farms and 1,777 mines, none
+marked; the port marks two mines in the six turns after it.

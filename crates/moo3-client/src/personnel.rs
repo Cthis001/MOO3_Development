@@ -9,11 +9,16 @@
 //! clicks in the original sends them, so the client does not either.
 
 use moo3_core::EmpireId;
-use moo3_data::layout::{Layout, Tag, Value};
 use moo3_sim::spies::{order, status, Spy};
 use moo3_sim::{Command, GameState};
 
-use crate::main_screen::{shown_empire, ScreenContent, Table};
+use moo3_data::layout::Layout;
+
+use crate::diplomacy_screen::flag;
+use crate::dropdown::{Dropdown, Item};
+use crate::image::Placed;
+use crate::main_screen::{shown_empire, ScreenContent};
+use crate::screen::{self, Area, Painter, View};
 
 /// The screen with the LEADERS tab open, and as the original lays it out
 /// with the ESPIONAGE tab open. The Personnel button opens the tab last
@@ -55,6 +60,108 @@ pub const CANCEL: &str = "espRCanc";
 /// The leaders tab's list of the High Council.
 pub const COUNCIL: &str = "leaInfSR";
 
+/// The leaders tab's button (the original gives it no name of its own),
+/// and the text on the picked leader with its box's size.
+pub const DISMISS: &str = "EUINRect@69,2";
+const DISMISS_SIZE: [f32; 2] = [246.0, 40.0];
+const ABOUT_SIZE: [f32; 2] = [317.0, 83.0];
+const ABOUT: &str = "SR000000";
+const ABOUT_BAR: &str = "SH000000";
+/// AGENT INSERTION's tab, on the spy list.
+const INSERTION_TAB: &str = "espRApAI";
+
+/// The screen's lists, each drawn a row at a time from a layout of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum List {
+    /// The High Council's cards, two in a row (`0x444290`).
+    Council,
+    /// The spies in training (`0x445680`).
+    Training,
+    /// The empires that hold agents, and those one can be put into
+    /// (`0x446000`).
+    Agents,
+    Insert,
+    /// Every spy (`0x445990`).
+    Spies,
+}
+
+/// Where a list goes, and what its rows are drawn from.
+struct Parts {
+    /// The rect the rows go in, and the box round it with its scroll bar.
+    rows: &'static str,
+    frame: &'static str,
+    /// The row's layout, and the rect in it that is lit when picked.
+    template: &'static str,
+    lit: &'static str,
+}
+
+impl List {
+    /// The lists in the panel laid out by `layout`.
+    fn within(layout: &str) -> &'static [List] {
+        match layout {
+            SCREEN => &[List::Council],
+            ESPIONAGE_SCREEN => &[List::Training, List::Agents],
+            SPIES_TAB => &[List::Spies],
+            INSERTION => &[List::Insert],
+            _ => &[],
+        }
+    }
+
+    fn parts(self) -> Parts {
+        let (rows, frame, template, lit) = match self {
+            List::Council => (COUNCIL, "leaScrHd", "Leader_Record", "leaRecoR"),
+            List::Training => (TRAINING, "espRCTAS", "Leaders_Esp_Train", "espRInfo"),
+            List::Agents => (AGENTS, "espRNIAS", "Leaders_Esp_Empire", "espEmpRc"),
+            List::Insert => (INSERT_LIST, "espRRmAS", "Leaders_Esp_Empire", "espEmpRc"),
+            List::Spies => (SPIES, "espRLisS", "Leaders_Esp_ListItem", "espLstIt"),
+        };
+        Parts {
+            rows,
+            frame,
+            template,
+            lit,
+        }
+    }
+
+    /// Where row `n` of those shown goes, for rows of `size`. The
+    /// council's cards stand two abreast (`AUTOSTCK`, 9 and 13 apart).
+    fn offset(self, n: usize, size: [f32; 2]) -> [f32; 2] {
+        match self {
+            List::Council => {
+                let step = [size[0] + 9.0, size[1] + 13.0];
+                [(n % 2) as f32 * step[0], (n / 2) as f32 * step[1]]
+            }
+            _ => [0.0, n as f32 * size[1]],
+        }
+    }
+}
+
+/// What a press on a list hit: a row of it, or its scroll bar, which moves
+/// it by so many rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed {
+    Row(List, usize),
+    Bar(List, isize),
+}
+
+/// What a press does to the orders of this turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Act {
+    Queue(Command),
+    /// Takes the order back.
+    Withdraw(Command),
+}
+
+/// What the screen shows: the game, whose office it is, and the orders
+/// queued this turn.
+#[derive(Clone, Copy)]
+pub struct Office<'a> {
+    pub state: &'a GameState,
+    pub player: Option<EmpireId>,
+    pub queued: &'a [Command],
+    pub strings: Option<&'a moo3_data::Strings>,
+}
+
 /// What the screen has picked; it lasts while the game runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Picks {
@@ -64,14 +171,23 @@ pub struct Picks {
     pub spy_list: bool,
     /// AGENT INSERTION is open over the spy list.
     pub inserting: bool,
+    /// RECRUIT THIS SPY TYPE or DELETE SELECTED was pressed since the tab
+    /// opened, so the first has been checked: until then it is lit on a
+    /// full line too (`0x445140` runs before the screen is up).
+    pub checked: bool,
     /// The circle to recruit, 1 to 6 (0 reads as 1).
     pub circle: u8,
-    /// The picked row of the training line, of the leaders, of the
-    /// agents in the field, of the spies and of the insertion list.
-    pub training: Option<usize>,
+    /// The circles' drop-down list is open.
+    pub menu: bool,
+    /// The first row shown of each list, by [`List`], and the first line
+    /// of the text on the leader.
+    first: [usize; 5],
+    about: usize,
+    /// The picked row of the training line (the last when past it), of
+    /// the leaders, of the agents in the field, of the spies and of the
+    /// insertion list.
+    pub training: usize,
     pub leader: usize,
-    /// The first line shown of what the picked leader does.
-    pub leader_scroll: usize,
     pub field: Option<EmpireId>,
     pub spy: Option<u16>,
     pub insert_to: Option<EmpireId>,
@@ -87,6 +203,15 @@ impl Picks {
         }
     }
 
+    /// Opens the LEADERS tab, on its first leader (`0x444ef0`).
+    pub fn open_leaders(&mut self) {
+        self.espionage = false;
+        self.checked = false;
+        self.leader = 0;
+        self.about = 0;
+        self.first[List::Council as usize] = 0;
+    }
+
     pub fn circle(&self) -> u8 {
         self.circle.clamp(1, LAST_CIRCLE)
     }
@@ -95,17 +220,6 @@ impl Picks {
 /// The circles a person can recruit: Military to Scientific (circle 0,
 /// none, is "NOT an option").
 pub const LAST_CIRCLE: u8 = 6;
-
-/// The next circle in the box, round, backwards with `back`.
-pub fn next_circle(now: u8, back: bool) -> u8 {
-    let now = now.clamp(1, LAST_CIRCLE);
-    match (now, back) {
-        (LAST_CIRCLE, false) => 1,
-        (1, true) => LAST_CIRCLE,
-        (c, false) => c + 1,
-        (c, true) => c - 1,
-    }
-}
 
 /// A string by key, or the key itself.
 fn word(strings: Option<&moo3_data::Strings>, key: &str) -> String {
@@ -122,13 +236,12 @@ pub fn circle_name(strings: Option<&moo3_data::Strings>, circle: u8) -> String {
 }
 
 /// The name of `OperativeNames` row `n`, as the situation reports give it.
-pub fn operative_name(state: &GameState, strings: Option<&moo3_data::Strings>, n: i64) -> String {
-    let ids = state.races.as_ref().map(|r| &r.spies.name_ids);
+pub fn operative_name(state: &GameState, n: i64) -> String {
+    let names = state.races.as_ref().map(|r| &r.spies.name_texts);
     usize::try_from(n)
         .ok()
-        .and_then(|i| ids?.get(i))
-        .and_then(|id| strings?.get(id.trim()))
-        .map_or_else(|| format!("Operative {}", n + 1), |s| s.trim().to_owned())
+        .and_then(|i| names?.get(i).cloned())
+        .unwrap_or_else(|| format!("Operative {}", n + 1))
 }
 
 fn empire_name(state: &GameState, id: EmpireId) -> String {
@@ -138,12 +251,13 @@ fn empire_name(state: &GameState, id: EmpireId) -> String {
         .unwrap_or_else(|| format!("Empire {}", id.0))
 }
 
-/// The other living empires, in empire order.
+/// The empires a spy can be put into (`0x446000` with 1): every one the
+/// viewer has met, the New Orions too, in empire order.
 fn others(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
     state
         .empires
         .iter()
-        .filter(|e| e.alive && e.id != me && e.id != moo3_sim::empire::NEW_ORIONS)
+        .filter(|e| e.alive && e.id != me)
         .filter(|e| {
             // Only empires the player has met: on the first turn the
             // original's list is empty.
@@ -187,9 +301,13 @@ fn own_spies(state: &GameState, me: EmpireId) -> Vec<(u16, &Spy)> {
         .unwrap_or_default()
 }
 
-/// Spies abroad: inserted, in the field or in prison.
-fn abroad(spy: &Spy) -> bool {
-    spy.status != status::BENCH
+/// The spies as LIST OF SPIES has them (`0x448e30`): those abroad, then
+/// those at home, each from the office's last to its first.
+fn listed_spies(state: &GameState, me: EmpireId) -> Vec<(u16, &Spy)> {
+    let mut spies = own_spies(state, me);
+    spies.reverse();
+    spies.sort_by_key(|(_, s)| s.status == status::BENCH);
+    spies
 }
 
 /// Spies the lists count as infiltrated: inserted this turn or in the
@@ -244,238 +362,671 @@ fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) 
     }
 }
 
-/// The LEADERS tab: how many the High Council holds, and what the picked
-/// leader does. The council holds the leaders an empire hires; its ruler
-/// and deputy are not among them. The rest of the tab is written into its
-/// layout by [`leader_details`].
-pub fn leaders_content(
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: &Picks,
-    strings: Option<&moo3_data::Strings>,
-) -> ScreenContent {
-    let mut c = ScreenContent::default();
-    if shown_empire(state, player)
-        .and_then(|id| state.empire(id))
-        .is_none()
-    {
-        return c;
-    }
-    let council = council(state, player);
-    let v = &mut c.view;
-    let header = if council.is_empty() {
-        word(strings, "LDRSPHCO")
-    } else {
-        word(strings, "LDRSCOUN").replace("%value%", &council.len().to_string())
-    };
-    v.texts.insert("_leftbox//@15,13".into(), header);
-    if council.is_empty() {
-        // DISMISS SELECTED LEADER is greyed (`0x4470f0`).
-        v.buttons.insert("EUINRect@69,2".into(), 3);
-    }
-    let words = council.get(picks.leader).map(|(l, r)| {
-        // The description names the leader (`0x738360`).
-        word(strings, r.description.trim()).replace("%Value1%", l.name.trim())
-    });
-    v.texts
-        .insert(LEADER_WORDS.into(), words.unwrap_or_default());
-    v.scroll.insert(LEADER_WORDS.into(), picks.leader_scroll);
-    c
+/// The slot of the player's spy called by row `name` of `OperativeNames`,
+/// as a SitRep link to one gives it (`0x5876b0`).
+pub fn spy_named(state: &GameState, player: Option<EmpireId>, name: i64) -> Option<u16> {
+    let me = shown_empire(state, player)?;
+    let mut spies = own_spies(state, me).into_iter();
+    spies.find(|(_, s)| s.name == name).map(|(slot, _)| slot)
 }
 
-/// What a leader does, a scrolling text, and its box in [`LEADER_BOX`].
-pub const LEADER_WORDS: &str = "SR000000";
-pub const LEADER_BOX: &str = "leaRSLeI";
-pub const WORDS_BOX: ([f32; 2], [f32; 2]) = ([12.0, 252.0], [317.0, 83.0]);
-
-/// The layout of one leader in the council's list.
-pub const RECORD: &str = "Leader_Record";
-/// One leader's box, and how far apart the list sets them, two to a row
-/// (`leaInfSR`'s `AUTOSTCK`: across first, 13 and 9 between, `0x711f30`).
-const RECORD_SIZE: [f32; 2] = [165.0, 154.0];
-const RECORD_STEP: [f32; 2] = [165.0 + 13.0, 154.0 + 9.0];
-
-/// Where the council's leader `i` goes in its list.
-pub fn record_at(i: usize) -> [f32; 2] {
-    [
-        (i % 2) as f32 * RECORD_STEP[0],
-        (i / 2) as f32 * RECORD_STEP[1],
-    ]
+/// A leader of the High Council.
+struct Councillor<'a> {
+    place: u8,
+    name: &'a str,
+    rule: &'a moo3_sim::leaders::EntourageRule,
+    /// Told to go this turn.
+    dismissed: bool,
 }
 
-/// The leader of a council of `count` at `q` in its list.
-pub fn record_under(q: [f32; 2], count: usize) -> Option<usize> {
-    (0..count).find(|&i| {
-        let at = record_at(i);
-        (0..2).all(|k| (at[k]..at[k] + RECORD_SIZE[k]).contains(&q[k]))
-    })
-}
-
-/// The leaders of the player's High Council (`0x443b40`: the four
-/// entourage places, in order), each with its row of the leader table.
-pub fn council(
-    state: &GameState,
-    player: Option<EmpireId>,
-) -> Vec<(
-    &moo3_sim::leaders::Entourage,
-    &moo3_sim::leaders::EntourageRule,
-)> {
-    let empire = shown_empire(state, player).and_then(|id| state.empire(id));
-    let (Some(e), Some(rules)) = (empire, state.races.as_deref()) else {
-        return Vec::new();
-    };
-    let row = |l: &moo3_sim::leaders::Entourage| rules.leaders.entourage.get(usize::from(l.leader));
-    let there = e.entourage.iter().flatten();
-    there.filter_map(|l| Some((l, row(l)?))).collect()
-}
-
-/// A layout with what the game writes into its hooks, by the hooks' names,
-/// as the original finds them: a picture's or a tile's file, or a text's
-/// words. An empty file shows nothing.
-fn filled(layout: &Layout, set: &[(String, String)]) -> Layout {
-    let mut out = layout.clone();
-    for n in &mut out.nodes {
-        let name = n.name.text();
-        let Some((_, to)) = set.iter().find(|(hook, _)| *hook == name) else {
-            continue;
-        };
-        for v in &mut n.values {
-            match v {
-                Value::Str(s) => s.clone_from(to),
-                Value::WStr(s) => s.clone_from(to),
-                // The words' string id, else they would be looked up.
-                Value::Tag(t) => *t = Tag::default(),
-                _ => {}
-            }
-        }
-    }
-    out
-}
-
-/// One leader of the council's list (`0x444290`): the small portrait and
-/// icons and the name, the picked one's box lighter (`0x444130`).
-pub fn leader_record(
-    layout: &Layout,
-    leader: &moo3_sim::leaders::Entourage,
-    rule: &moo3_sim::leaders::EntourageRule,
-    picked: bool,
-) -> Layout {
-    let tile = if picked {
-        "c4iii_wb_1pb"
-    } else {
-        "c4vii_wb_1pb"
-    };
-    let mut set = vec![
-        ("leaRecIB".to_owned(), tile.to_owned()),
-        ("leaRePic".to_owned(), sized(&rule.picture, "SML")),
-        ("leaReNam".to_owned(), leader.name.trim().to_owned()),
-    ];
-    for (i, (icon, _)) in rule.icons.iter().enumerate() {
-        set.push((format!("leaReIc{i}"), sized(icon, "sm")));
-    }
-    filled(layout, &set)
-}
-
-/// SELECTED LEADER INFO (`0x4444f0`) written into the screen: the large
-/// portrait, the name, and each bonus's icon and words. A bonus the leader
-/// does not have has no box, and with nobody picked all are blank.
-pub fn leader_details(
-    screen: &Layout,
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: &Picks,
-    strings: Option<&moo3_data::Strings>,
-) -> Layout {
-    let council = council(state, player);
-    let picked = council.get(picks.leader);
-    let of = |f: &dyn Fn(&moo3_sim::leaders::EntourageRule) -> String| {
-        picked.map(|(_, r)| f(r)).unwrap_or_default()
-    };
-    let name = picked.map(|(l, _)| l.name.trim().to_owned());
-    let mut set = vec![
-        ("leaInfPi".to_owned(), of(&|r| sized(&r.picture, "LRG"))),
-        ("leaInfNa".to_owned(), name.unwrap_or_default()),
-    ];
-    for i in 0..3 {
-        // No words: "0" or nothing in the sheet.
-        let key = of(&|r| r.icons[i].1.trim().to_owned());
-        let has = !key.is_empty() && key != "0";
-        let words = if has {
-            word(strings, &key)
-        } else {
-            String::new()
-        };
-        let tile = if has { "c4black_wb_2pb" } else { "" };
-        set.push((format!("leaInfD{i}"), words));
-        set.push((format!("leaInfB{i}"), tile.to_owned()));
-        set.push((format!("leaInfI{i}"), of(&|r| sized(&r.icons[i].0, "lg"))));
-    }
-    filled(screen, &set)
-}
-
-/// A picture's file: its name in the sheet and its size, or none.
-fn sized(name: &str, size: &str) -> String {
-    let name = name.trim();
-    if name.is_empty() {
+/// A picture's name in the rules (`HumLeader01_`) with its size's ending;
+/// none for a sign the leader does not have.
+fn sized(picture: &str, ending: &str) -> String {
+    if picture.is_empty() {
         String::new()
     } else {
-        format!("{name}{size}")
+        format!("{picture}{ending}")
     }
 }
 
-/// The training line: the office's recruits, then those queued this turn
-/// (not in the line until the turn ends), less those taken out.
-fn training_rows(
-    state: &GameState,
-    me: EmpireId,
-    queued: &[Command],
-    strings: Option<&moo3_data::Strings>,
-) -> Vec<(Option<u8>, Vec<String>)> {
-    let mut rows = Vec::new();
-    let cancelled: Vec<u8> = queued
-        .iter()
-        .filter_map(|c| match c {
-            Command::CancelRecruit { index } => Some(*index),
-            _ => None,
-        })
-        .collect();
-    let spy_cost = state.races.as_deref().map(|r| r.spies.clone());
-    if let Some(o) = state.spies.office(me) {
-        for (i, r) in o.queue.iter().enumerate() {
-            let (Some(r), Ok(index)) = (r, u8::try_from(i)) else {
+/// A spy in training, or one taken on this turn.
+struct Trainee {
+    circle: u8,
+    /// What is left to pay.
+    cost: i64,
+    left: i64,
+    /// Its place in the office's line; none for one taken on this turn.
+    index: Option<u8>,
+    /// Told to go this turn.
+    cancelled: bool,
+}
+
+impl<'a> Office<'a> {
+    fn me(&self) -> Option<EmpireId> {
+        shown_empire(self.state, self.player)
+    }
+
+    fn word(&self, key: &str) -> String {
+        word(self.strings, key)
+    }
+
+    /// The High Council: the leaders the empire has hired, not its ruler
+    /// and deputy (`0x443b40`).
+    fn council(&self) -> Vec<Councillor<'a>> {
+        let state = self.state;
+        let e = self.me().and_then(|me| state.empire(me));
+        let (Some(e), Some(races)) = (e, state.races.as_deref()) else {
+            return Vec::new();
+        };
+        let places = (0u8..).zip(&e.entourage);
+        let hired = places.filter_map(|(place, l)| {
+            let l = l.as_ref()?;
+            let gone = Command::DismissLeader { place };
+            Some(Councillor {
+                place,
+                name: &l.name,
+                rule: races.leaders.entourage.get(usize::from(l.leader))?,
+                dismissed: self.queued.contains(&gone),
+            })
+        });
+        hired.collect()
+    }
+
+    /// The training line: the office's recruits, those told to go too, then
+    /// those taken on this turn.
+    fn trainees(&self) -> Vec<Trainee> {
+        let Some(me) = self.me() else {
+            return Vec::new();
+        };
+        let line = self.state.spies.office(me).map(|o| &o.queue[..]);
+        let line = line.unwrap_or_default().iter().enumerate();
+        let mut out: Vec<_> = line
+            .filter_map(|(i, r)| {
+                let r = r.as_ref()?;
+                let index = u8::try_from(i).ok()?;
+                Some(Trainee {
+                    circle: r.circle,
+                    // `0x6cd8c0`.
+                    cost: if r.time > 0 {
+                        r.cost * r.left / r.time
+                    } else {
+                        0
+                    },
+                    left: r.left,
+                    index: Some(index),
+                    cancelled: self.queued.contains(&Command::CancelRecruit { index }),
+                })
+            })
+            .collect();
+        out.extend(self.queued.iter().filter_map(|c| {
+            let &Command::RecruitSpy { circle } = c else {
+                return None;
+            };
+            // The bare cost, as those already in line (no `SpyCost`).
+            let recruit = self.state.spy_recruit(me, circle);
+            Some(Trainee {
+                circle,
+                cost: recruit.as_ref().map_or(0, |r| r.cost),
+                left: recruit.map_or(0, |r| r.left),
+                index: None,
+                cancelled: false,
+            })
+        }));
+        out
+    }
+
+    /// Whether the office can take on another recruit (`0x446610`).
+    fn room(&self, trainees: usize) -> bool {
+        let places = self.me().map_or(0, |me| self.state.spy_places(me));
+        i64::try_from(trainees).is_ok_and(|n| n < places)
+    }
+
+    /// The agents in `them` and their orders this turn.
+    fn agents_there(&self, them: EmpireId) -> Vec<(u16, u8)> {
+        let Some(me) = self.me() else {
+            return Vec::new();
+        };
+        own_spies(self.state, me)
+            .into_iter()
+            .filter(|(_, s)| infiltrated(s) && s.target == Some(them))
+            .map(|(slot, s)| (slot, spy_order(s, slot, self.queued).0))
+            .collect()
+    }
+
+    /// Whether the agents in `them` are told to come home: one is enough
+    /// (`0x446800`).
+    fn recalled(&self, them: EmpireId) -> bool {
+        let agents = self.agents_there(them);
+        agents.iter().any(|(_, order)| *order == order::EXTRACT)
+    }
+
+    /// The picked row of a list, while it has one.
+    fn picked(&self, picks: &Picks, list: List) -> Option<usize> {
+        let count = self.count(list);
+        match list {
+            List::Council => Some(picks.leader.min(count.checked_sub(1)?)),
+            List::Training => Some(picks.training.min(count.checked_sub(1)?)),
+            List::Agents => {
+                let field = picks.field?;
+                let all = fields(self.state, self.me()?);
+                all.iter().position(|(e, _)| *e == field)
+            }
+            List::Insert => {
+                let to = picks.insert_to?;
+                others(self.state, self.me()?).iter().position(|e| *e == to)
+            }
+            List::Spies => {
+                let spy = picked_spy(self.state, self.player, picks)?;
+                let all = listed_spies(self.state, self.me()?);
+                all.iter().position(|(slot, _)| *slot == spy)
+            }
+        }
+    }
+
+    fn count(&self, list: List) -> usize {
+        let Some(me) = self.me() else {
+            return 0;
+        };
+        match list {
+            List::Council => self.council().len(),
+            List::Training => self.trainees().len(),
+            List::Agents => fields(self.state, me).len(),
+            List::Insert => others(self.state, me).len(),
+            List::Spies => own_spies(self.state, me).len(),
+        }
+    }
+
+    /// The rows of a list: what each puts in its template.
+    fn rows(&self, picks: &Picks, list: List) -> Vec<View> {
+        let Some(me) = self.me() else {
+            return Vec::new();
+        };
+        let picked = self.picked(picks, list);
+        let lit = list.parts().lit;
+        let mut rows: Vec<View> = match list {
+            List::Council => {
+                let all = self.council();
+                let all = all.iter().enumerate();
+                all.map(|(i, l)| card(l, picked == Some(i))).collect()
+            }
+            List::Training => self.training_rows(),
+            List::Agents => {
+                let all = fields(self.state, me).into_iter();
+                all.map(|(e, n)| self.empire_row(e, n)).collect()
+            }
+            List::Insert => {
+                let spies = own_spies(self.state, me);
+                let all = others(self.state, me).into_iter();
+                all.map(|e| self.empire_row(e, agents_in(&spies, e)))
+                    .collect()
+            }
+            List::Spies => {
+                let all = listed_spies(self.state, me);
+                all.iter()
+                    .map(|(slot, s)| self.spy_line(*slot, s))
+                    .collect()
+            }
+        };
+        if let (true, Some(v)) = (list != List::Council, picked.and_then(|p| rows.get_mut(p))) {
+            v.tiles.insert(lit.into(), "c4white_semi".into());
+        }
+        rows
+    }
+
+    /// Each trainee's circle, what is left to pay, and the turns till it is
+    /// done: one trains at a time, so they add up (`0x4457a0`). One told to
+    /// go is dark red (`0x4454c0`).
+    fn training_rows(&self) -> Vec<View> {
+        let mut turns = 0;
+        let rows = self.trainees().into_iter().map(|t| {
+            turns += t.left;
+            let mut v = View::default();
+            for (rect, words) in [
+                ("espRInfT", circle_name(self.strings, t.circle)),
+                ("espRInCo", format!("{} AU", t.cost)),
+                ("espRInTL", turns.to_string()),
+            ] {
+                v.texts.insert(rect.into(), words);
+                let colour = if t.cancelled { DARK_RED } else { BLACK };
+                v.colours.insert(rect.into(), colour);
+            }
+            v
+        });
+        rows.collect()
+    }
+
+    /// An empire and the agents in it; its name is red while they are
+    /// called home (`0x446980`).
+    fn empire_row(&self, them: EmpireId, agents: usize) -> View {
+        let mut v = View::default();
+        let name = empire_name(self.state, them);
+        v.texts.insert("espREmNa".into(), name);
+        v.texts.insert("espRSpNu".into(), agents.to_string());
+        let colour = if self.recalled(them) { RED } else { BLACK };
+        v.colours.insert("espREmNa".into(), colour);
+        v
+    }
+
+    /// A spy, its circle, and what it is told to do or else is doing.
+    fn spy_line(&self, slot: u16, s: &Spy) -> View {
+        let mut v = View::default();
+        let status = if spy_order(s, slot, self.queued).0 == order::NONE {
+            activity(self.state, s, self.strings)
+        } else {
+            self.orders(slot, s)
+        };
+        for (rect, words) in [
+            ("espRALNm", operative_name(self.state, s.name)),
+            ("espRALCi", circle_name(self.strings, s.circle)),
+            ("espRALSt", status),
+        ] {
+            v.texts.insert(rect.into(), words);
+        }
+        v
+    }
+
+    /// The words for a spy's orders (`0x448ba0`).
+    fn orders(&self, slot: u16, s: &Spy) -> String {
+        let (ord, target) = spy_order(s, slot, self.queued);
+        match ord {
+            order::INSERT => {
+                let to = target.map(|t| empire_name(self.state, t));
+                self.word("LDRSEOIN")
+                    .replace("%value%", &to.unwrap_or_default())
+            }
+            order::EXTRACT => self.word("LDRSEORC"),
+            order::RETIRE => self.word("LDRSEORT"),
+            _ => self.word("LDRSEONC"),
+        }
+    }
+
+    /// RECRUIT THIS SPY TYPE; the new one is picked (`0x444ff0`).
+    pub fn recruit(&self, picks: &mut Picks) -> Vec<Act> {
+        if !self.room(self.trainees().len()) {
+            return Vec::new();
+        }
+        picks.training = usize::MAX;
+        let circle = picks.circle();
+        vec![Act::Queue(Command::RecruitSpy { circle })]
+    }
+
+    /// DELETE SELECTED, or RESUME TRAINING for one already told to go
+    /// (`0x446790`). One taken on this turn leaves at once (`0x6ce7d0`).
+    pub fn delete(&self, picks: &Picks) -> Vec<Act> {
+        let all = self.trainees();
+        let picked = self.picked(picks, List::Training);
+        let Some(t) = picked.and_then(|p| all.get(p)) else {
+            return Vec::new();
+        };
+        vec![match t.index {
+            None => Act::Withdraw(Command::RecruitSpy { circle: t.circle }),
+            Some(index) if t.cancelled => Act::Withdraw(Command::CancelRecruit { index }),
+            Some(index) => Act::Queue(Command::CancelRecruit { index }),
+        }]
+    }
+
+    /// RECALL AGENTS: every agent in the picked empire is told to come
+    /// home; CANCEL RECALL leaves them with no orders (`0x446940`).
+    pub fn recall(&self, picks: &Picks) -> Vec<Act> {
+        let Some(them) = picks.field else {
+            return Vec::new();
+        };
+        let agents = self.agents_there(them);
+        if !self.recalled(them) {
+            let home = |(spy, _)| Act::Queue(Command::ExtractSpy { spy });
+            return agents.into_iter().map(home).collect();
+        }
+        let theirs = |c: &&Command| match c {
+            Command::InsertSpy { spy, .. }
+            | Command::ExtractSpy { spy }
+            | Command::RetireSpy { spy } => agents.iter().any(|(slot, _)| slot == spy),
+            _ => false,
+        };
+        let given = self.queued.iter().filter(theirs);
+        given.cloned().map(Act::Withdraw).collect()
+    }
+
+    /// The retire box: retires the picked spy, or gives it back the orders
+    /// it had (`0x448a40`).
+    pub fn retire(&self, picks: &Picks) -> Vec<Act> {
+        let spy = picked_spy(self.state, self.player, picks);
+        let retire = spy.map(|spy| Command::RetireSpy { spy });
+        let act = retire.map(|c| {
+            if self.queued.contains(&c) {
+                Act::Withdraw(c)
+            } else {
+                Act::Queue(c)
+            }
+        });
+        act.into_iter().collect()
+    }
+
+    /// INSERT AGENT: the picked spy, at home, goes into the picked empire.
+    pub fn insert(&self, picks: &Picks) -> Vec<Act> {
+        let spy = picked_spy(self.state, self.player, picks).filter(|s| self.at_home(*s));
+        let (Some(spy), Some(target)) = (spy, picks.insert_to) else {
+            return Vec::new();
+        };
+        vec![Act::Queue(Command::InsertSpy { spy, target })]
+    }
+
+    fn at_home(&self, slot: u16) -> bool {
+        let Some(me) = self.me() else {
+            return false;
+        };
+        let spies = own_spies(self.state, me);
+        let spy = spies.iter().find(|(i, _)| *i == slot);
+        spy.is_some_and(|(_, s)| s.status == status::BENCH)
+    }
+
+    /// DISMISS SELECTED LEADER, or CANCEL DISMISS ORDER (`0x443ae0`).
+    pub fn dismiss(&self, picks: &Picks) -> Vec<Act> {
+        let all = self.council();
+        let picked = self.picked(picks, List::Council);
+        let Some(l) = picked.and_then(|p| all.get(p)) else {
+            return Vec::new();
+        };
+        let gone = Command::DismissLeader { place: l.place };
+        vec![if l.dismissed {
+            Act::Withdraw(gone)
+        } else {
+            Act::Queue(gone)
+        }]
+    }
+
+    /// The scroll bars of the lists in `layout`: with all of a list shown
+    /// there is no thumb, and the arrows are greyed unless it is empty (as
+    /// the original's empty AGENTS IN THE FIELD).
+    pub fn bars(&self, layout: &Layout, picks: &Picks, view: &mut View) {
+        for &list in List::within(&layout.name) {
+            let Some(bar) = screen::bar_name(layout, list.parts().frame) else {
                 continue;
             };
-            if cancelled.contains(&index) {
-                continue;
+            let count = self.count(list);
+            let shown = shown_rows(layout, list);
+            if count == 0 {
+                view.thumbs.insert(bar, [0.0, 0.0]);
+            } else if count <= shown {
+                view.still.push(bar);
+            } else {
+                let first = picks.top(list, count, shown) as f32;
+                let total = count as f32;
+                view.thumbs
+                    .insert(bar, [first / total, shown as f32 / total]);
             }
-            rows.push((
-                Some(index),
-                vec![
-                    circle_name(strings, r.circle),
-                    r.cost.to_string(),
-                    r.left.to_string(),
-                ],
-            ));
         }
     }
-    for c in queued {
-        if let Command::RecruitSpy { circle } = c {
-            let cost = state.spy_recruit_cost(me, *circle).unwrap_or(0);
-            let time = spy_cost
-                .as_ref()
-                .map(|s| s.training(usize::from(*circle)).0)
-                .unwrap_or(0);
-            rows.push((
-                None,
-                vec![
-                    format!("{} (new)", circle_name(strings, *circle)),
-                    cost.to_string(),
-                    time.to_string(),
-                ],
-            ));
+
+    /// The lists in the panel `layout` at `origin`, drawn over it.
+    pub fn pieces(
+        &self,
+        picks: &Picks,
+        layouts: &Layouts,
+        (layout, origin): (&Layout, [f32; 2]),
+        view: &View,
+        paint: &mut dyn Painter,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let areas = screen::areas(layout, origin, view);
+        for &list in List::within(&layout.name) {
+            let parts = list.parts();
+            let (Some(room), Some(row)) = (
+                named(&areas, parts.rows),
+                layouts.get(&parts.template.to_ascii_lowercase()),
+            ) else {
+                continue;
+            };
+            let Some(root) = row.roots().next() else {
+                continue;
+            };
+            let mut size = root.size().unwrap_or_default();
+            let flags = match (list, self.me()) {
+                (List::Agents, Some(me)) => {
+                    fields(self.state, me).into_iter().map(|f| f.0).collect()
+                }
+                (List::Insert, Some(me)) => others(self.state, me),
+                _ => Vec::new(),
+            };
+            let rows = self.rows(picks, list);
+            let shown = shown_rows(layout, list);
+            let first = picks.top(list, rows.len(), shown);
+            for (n, mut v) in rows.into_iter().skip(first).take(shown).enumerate() {
+                let d = list.offset(n, size);
+                let at = [room.at[0] + d[0], room.at[1] + d[1]];
+                if list != List::Council {
+                    // A row is as wide as its list (`0x446000`).
+                    size[0] = room.size[0];
+                    v.sizes.insert(parts.lit.into(), size);
+                }
+                out.extend(screen::lay_out_node_at(row, root, at, &v, paint));
+                if let Some(e) = flags.get(first + n) {
+                    // `espREmCo`: the empire's flag in its colour.
+                    let at = [at[0] + 8.0, at[1] + 7.0];
+                    out.extend(flag(self.state, *e, at, [32.0, 32.0], paint));
+                }
+            }
+        }
+        if let Some(menu) = self.menu(picks, &areas) {
+            out.extend(menu.pictures(paint));
+        }
+        out
+    }
+
+    /// The circles' list, while it is open.
+    pub fn menu(&self, picks: &Picks, areas: &[Area]) -> Option<Dropdown> {
+        let area = named(areas, CIRCLE_BOX).filter(|_| picks.menu)?;
+        let lines = (1..=LAST_CIRCLE).map(|c| Item::from(circle_name(self.strings, c)));
+        let picked = usize::from(picks.circle() - 1);
+        Some(Dropdown::open(area.at, area.size, lines.collect(), picked))
+    }
+
+    /// What a press at `q` hits of the lists in the panel `layout`, laid
+    /// out as `areas`.
+    pub fn list_at(
+        &self,
+        picks: &Picks,
+        layouts: &Layouts,
+        layout: &Layout,
+        areas: &[Area],
+        q: [f32; 2],
+    ) -> Option<Pressed> {
+        for &list in List::within(&layout.name) {
+            let parts = list.parts();
+            let Some(frame) = named(areas, parts.frame).filter(|a| a.contains(q)) else {
+                continue;
+            };
+            let rows = named(areas, parts.rows)?;
+            let count = self.count(list);
+            let shown = shown_rows(layout, list);
+            let first = picks.top(list, count, shown);
+            let right = frame.at[0] + frame.size[0];
+            if list != List::Council && q[0] >= right - screen::SCROLL_ARROW {
+                let y = q[1] - frame.at[1];
+                let by = screen::bar_step(y, frame.size[1], first, count, shown);
+                return Some(Pressed::Bar(list, by));
+            }
+            let row = layouts.get(&parts.template.to_ascii_lowercase())?;
+            let mut size = row.roots().next()?.size()?;
+            if list != List::Council {
+                size[0] = rows.size[0];
+            }
+            let hit = (0..shown.min(count - first.min(count))).find(|n| {
+                let d = list.offset(*n, size);
+                let at = [rows.at[0] + d[0], rows.at[1] + d[1]];
+                (at[0]..at[0] + size[0]).contains(&q[0]) && (at[1]..at[1] + size[1]).contains(&q[1])
+            });
+            return hit.map(|n| Pressed::Row(list, first + n));
+        }
+        None
+    }
+
+    /// A row of a list is pressed.
+    pub fn pick(&self, picks: &mut Picks, list: List, row: usize) {
+        screen::set_pressed(screen::LIST_PICK);
+        match list {
+            List::Council => {
+                picks.leader = row;
+                picks.about = 0;
+            }
+            List::Training => picks.training = row,
+            List::Agents => picks.field = field_row(self.state, self.player, row),
+            List::Insert => picks.insert_to = empire_row(self.state, self.player, row),
+            List::Spies => {
+                picks.spy = spy_row(self.state, self.player, row);
+                picks.inserting = false;
+            }
         }
     }
-    rows
+
+    /// Moves a list by `by` rows.
+    pub fn scroll(&self, picks: &mut Picks, layout: &Layout, list: List, by: isize) {
+        let count = self.count(list);
+        let shown = shown_rows(layout, list);
+        let first = picks.top(list, count, shown);
+        let last = count.saturating_sub(shown);
+        picks.first[list as usize] = first.saturating_add_signed(by).min(last);
+    }
+}
+
+impl Picks {
+    fn top(&self, list: List, count: usize, shown: usize) -> usize {
+        self.first[list as usize].min(count.saturating_sub(shown))
+    }
+
+    /// The text on the leader moves by `by` lines.
+    pub fn scroll_about(&mut self, by: isize) {
+        self.about = screen::scroll_step(ABOUT, self.about, by);
+    }
+
+    /// A press at `q` on the text on the leader's scroll bar: whether it
+    /// was there.
+    pub fn press_about(&mut self, areas: &[Area], q: [f32; 2]) -> bool {
+        let mut boxes = areas.iter().filter(|a| a.size == ABOUT_SIZE);
+        let Some(bar) = boxes.find(|a| a.contains(q)) else {
+            return false;
+        };
+        if q[0] >= bar.at[0] + bar.size[0] - screen::SCROLL_ARROW {
+            let by = screen::scroll_by(q[1] - bar.at[1], bar.size[1], ABOUT, self.about);
+            self.scroll_about(by);
+        }
+        true
+    }
+}
+
+/// Whether `q` is on the box with the text on the leader.
+pub fn on_about(areas: &[Area], q: [f32; 2]) -> bool {
+    areas.iter().any(|a| a.size == ABOUT_SIZE && a.contains(q))
+}
+
+/// Whether `a` is DISMISS SELECTED LEADER.
+pub fn is_dismiss(a: &Area) -> bool {
+    a.name == "EUINRect" && a.size == DISMISS_SIZE
+}
+
+type Layouts = std::collections::HashMap<String, Layout>;
+
+/// The rows' words: black, dark red (`0x4454c0`, 20,0,5 of 31) and red.
+const BLACK: [u8; 3] = [0; 3];
+const DARK_RED: [u8; 3] = [165, 0, 41];
+const RED: [u8; 3] = [255, 0, 0];
+
+/// How many rows of a list show.
+fn shown_rows(layout: &Layout, list: List) -> usize {
+    if list == List::Council {
+        return moo3_sim::leaders::PLACES;
+    }
+    let frame = list.parts().frame;
+    let mut rects = layout.nodes.iter().filter(|n| n.name.text() == frame);
+    let tall = rects.find_map(|n| n.size()).map_or(0.0, |s| s[1]);
+    let row = match list {
+        List::Training => 25.0,
+        List::Spies => 17.0,
+        _ => 44.0,
+    };
+    (tall / row) as usize
+}
+
+fn named<'a>(areas: &'a [Area], name: &str) -> Option<&'a Area> {
+    areas.iter().find(|a| a.name == name)
+}
+
+/// A leader's card (`0x444290`): the portrait, the three signs and the
+/// name, in a frame that says whether it is picked and told to go
+/// (`0x444130`).
+fn card(l: &Councillor<'_>, picked: bool) -> View {
+    let mut v = View::default();
+    let frame = match (picked, l.dismissed) {
+        (false, false) => "c4vii_wb_1pb",
+        (false, true) => "c4black_wb_2pb",
+        (true, false) => "c4iii_wb_1pb",
+        (true, true) => "c4x2_1pb",
+    };
+    v.tiles.insert("leaRecoR".into(), frame.into());
+    v.pictures
+        .insert("EUINRect@2,2".into(), sized(&l.rule.picture, "SML"));
+    for (at, y) in [8, 46, 84].into_iter().enumerate() {
+        let sign = l.rule.icons.get(at).map_or("", |s| &s.0);
+        v.pictures
+            .insert(format!("EUINRect@127,{y}"), sized(sign, "sm"));
+    }
+    v.texts.insert("@9,124".into(), l.name.to_owned());
+    v
+}
+
+/// The LEADERS tab: the High Council and the picked leader's details
+/// (`0x4444f0`).
+pub fn leaders_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    if office.me().is_none() {
+        return c;
+    }
+    let council = office.council();
+    let v = &mut c.view;
+    let header = if council.is_empty() {
+        office.word("LDRSPHCO")
+    } else {
+        let count = council.len().to_string();
+        office.word("LDRSCOUN").replace("%value%", &count)
+    };
+    v.texts.insert("_leftbox//@15,13".into(), header);
+    let picked = office.picked(picks, List::Council);
+    let shown = picked.and_then(|p| council.get(p));
+    let name = shown.map_or("", |l| l.name).to_owned();
+    let about = shown.map(|l| office.word(&l.rule.description).replace("%Value1%", &name));
+    v.texts.insert("leaRSLeI//@3,3".into(), name);
+    v.texts.insert(ABOUT.into(), about.unwrap_or_default());
+    if shown.is_some() {
+        v.scroll.insert(ABOUT.into(), picks.about);
+    } else {
+        // No words: the bar has no thumb.
+        v.thumbs.insert(ABOUT_BAR.into(), [0.0, 0.0]);
+    }
+    for (at, y) in [21, 98, 172].into_iter().enumerate() {
+        let sign = shown.and_then(|l| l.rule.icons.get(at));
+        let sign = sign.filter(|(_, words)| !words.is_empty() && words != "NONE");
+        let words = sign.map(|(_, words)| office.word(words));
+        v.texts
+            .insert(format!("leaRSLeI//@70,{y}"), words.unwrap_or_default());
+        let place = format!("EUINRect@14,{y}");
+        match sign {
+            Some((picture, _)) => {
+                v.pictures.insert(place, sized(picture, "lg"));
+            }
+            // Its black square goes too.
+            None => v.hide.push(place),
+        }
+    }
+    let portrait = shown.map_or(String::new(), |l| sized(&l.rule.picture, "LRG"));
+    v.pictures.insert("EUINRect@2,2".into(), portrait);
+    let button = match shown {
+        Some(l) if l.dismissed => "LDRSDISC",
+        _ => "LDRSDISL",
+    };
+    v.texts.insert("@16,12".into(), office.word(button));
+    if shown.is_none() {
+        v.buttons.insert(DISMISS.into(), 3);
+    }
+    c
 }
 
 /// The spies' upkeep this turn (office slot 30), as the ledger shows it.
@@ -492,15 +1043,10 @@ pub fn upkeep(state: &GameState, me: EmpireId) -> i64 {
 }
 
 /// The ESPIONAGE tab's left half and AGENTS IN THE FIELD.
-pub fn espionage_content(
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: &Picks,
-    queued: &[Command],
-    strings: Option<&moo3_data::Strings>,
-) -> ScreenContent {
+pub fn espionage_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
+    let (state, strings) = (office.state, office.strings);
     let mut c = ScreenContent::default();
-    let Some(me) = shown_empire(state, player) else {
+    let Some(me) = office.me() else {
         return c;
     };
     let circle = picks.circle();
@@ -517,58 +1063,34 @@ pub fn espionage_content(
     v.texts.insert(CIRCLE_TEXT.into(), words);
     v.texts
         .insert(UPKEEP.into(), format!("{} AU", upkeep(state, me)));
+    let trainees = office.trainees();
+    if picks.checked && !office.room(trainees.len()) {
+        v.buttons.insert(RECRUIT.into(), 3);
+    }
+    let picked = office.picked(picks, List::Training);
+    let button = match picked.and_then(|p| trainees.get(p)) {
+        Some(t) if t.cancelled => "LDRSEDCA",
+        Some(_) => "LDRSEDES",
+        None => {
+            v.buttons.insert(DELETE.into(), 3);
+            "LDRSEDES"
+        }
+    };
+    v.texts
+        .insert(format!("{DELETE}//@12,4"), office.word(button));
     if picks.spy_list {
         v.hide.push(AGENTS_PANEL.into());
+        return c;
     }
-    let mut line = Table::new(TRAINING, &[0, 500, 760], &[]);
-    for (i, (_, row)) in training_rows(state, me, queued, strings)
-        .into_iter()
-        .enumerate()
-    {
-        let mut row = row;
-        if picks.training == Some(i) {
-            row[0] = format!("> {}", row[0]);
-        }
-        line.rows.push(row);
+    // RECALL AGENTS is greyed until an empire is picked.
+    if office.picked(picks, List::Agents).is_none() {
+        v.buttons.insert(RECALL.into(), 3);
     }
-    c.tables.push(line);
-    if !picks.spy_list {
-        let spies = own_spies(state, me);
-        // The count sits at the list's right, under its heading's end.
-        let mut agents = Table::new(AGENTS, &[0, 930], &[]);
-        for (them, n) in fields(state, me) {
-            let mark = if picks.field == Some(them) { "> " } else { "" };
-            agents.rows.push(vec![
-                format!("{mark}{}", empire_name(state, them)),
-                n.to_string(),
-            ]);
-        }
-        c.tables.push(agents);
-        // RECALL AGENTS is greyed until a picked empire holds agents.
-        let any = picks.field.is_some_and(|them| {
-            spies
-                .iter()
-                .any(|(_, s)| abroad(s) && s.target == Some(them))
-        });
-        if !any {
-            c.view.buttons.insert(RECALL.into(), 3);
-        }
-    }
+    let back = picks.field.is_some_and(|them| office.recalled(them));
+    let button = if back { "LDRSECRE" } else { "LDRSEREC" };
+    v.texts
+        .insert(format!("{RECALL}//@12,4"), office.word(button));
     c
-}
-
-/// The training line's row `row`: the office index of a recruit already
-/// in the line (`None` for one queued this turn).
-pub fn training_index(
-    state: &GameState,
-    player: Option<EmpireId>,
-    queued: &[Command],
-    row: usize,
-) -> Option<Option<u8>> {
-    let me = shown_empire(state, player)?;
-    training_rows(state, me, queued, None)
-        .get(row)
-        .map(|(i, _)| *i)
 }
 
 /// The empire on row `row` of AGENTS IN THE FIELD.
@@ -586,157 +1108,82 @@ pub fn empire_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Op
 /// The spy on row `row` of LIST OF SPIES.
 pub fn spy_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Option<u16> {
     let me = shown_empire(state, player)?;
-    own_spies(state, me).get(row).map(|(slot, _)| *slot)
-}
-
-/// The slot of the player's spy called by row `name` of `OperativeNames`,
-/// as a SitRep link to one gives it (`0x5876b0`).
-pub fn spy_named(state: &GameState, player: Option<EmpireId>, name: i64) -> Option<u16> {
-    let me = shown_empire(state, player)?;
-    let mut spies = own_spies(state, me).into_iter();
-    spies.find(|(_, s)| s.name == name).map(|(slot, _)| slot)
+    listed_spies(state, me).get(row).map(|(slot, _)| *slot)
 }
 
 /// The spy LIST OF SPIES has picked: the one clicked, else the first (the
 /// list opens with its first line picked, `0x445b70`).
 pub fn picked_spy(state: &GameState, player: Option<EmpireId>, picks: &Picks) -> Option<u16> {
     let me = shown_empire(state, player)?;
-    let spies = own_spies(state, me);
+    let spies = listed_spies(state, me);
     let slot = |i: &(u16, &Spy)| i.0;
     let clicked = spies.iter().map(slot).find(|s| picks.spy == Some(*s));
     clicked.or_else(|| spies.first().map(slot))
 }
 
-/// RECALL AGENTS: every spy of the player's abroad in `them` is told to
-/// come home.
-pub fn recall_orders(state: &GameState, player: Option<EmpireId>, them: EmpireId) -> Vec<Command> {
-    let Some(me) = shown_empire(state, player) else {
-        return Vec::new();
-    };
-    own_spies(state, me)
-        .into_iter()
-        .filter(|(_, s)| abroad(s) && s.target == Some(them))
-        .map(|(spy, _)| Command::ExtractSpy { spy })
-        .collect()
-}
-
-/// LIST OF SPIES and the picked agent's details.
-pub fn spy_list_content(
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: &Picks,
-    queued: &[Command],
-    strings: Option<&moo3_data::Strings>,
-) -> ScreenContent {
+/// LIST OF SPIES and the picked agent's details (`0x447cb0`; `0x4479b0`
+/// with no spy).
+pub fn spy_list_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
+    let (state, strings) = (office.state, office.strings);
     let mut c = ScreenContent::default();
-    let Some(me) = shown_empire(state, player) else {
+    let Some(me) = office.me() else {
         return c;
     };
     let spies = own_spies(state, me);
-    let picked = picked_spy(state, player, picks);
-    let mut list = Table::new(SPIES, &[0, 300, 600], &[]);
-    for (slot, s) in &spies {
-        let mark = if picked == Some(*slot) { "> " } else { "" };
-        list.rows.push(vec![
-            format!("{mark}{}", operative_name(state, strings, s.name)),
-            circle_name(strings, s.circle),
-            activity(state, s, strings),
-        ]);
-    }
-    c.tables.push(list);
+    let picked = picked_spy(state, office.player, picks);
     let v = &mut c.view;
     let picked = picked.and_then(|p| spies.iter().find(|(slot, _)| *slot == p));
-    let fields = [
+    let texts = match picked {
+        Some((slot, s)) => {
+            let f = state.spy_figures(me, s);
+            [
+                operative_name(state, s.name),
+                circle_name(strings, s.circle),
+                activity(state, s, strings),
+                office.orders(*slot, s),
+                f.cloak.to_string(),
+                f.luck.to_string(),
+                f.dagger.to_string(),
+                f.loyalty.to_string(),
+            ]
+        }
+        None => ["", "", "", "", "0", "0", "0", "0"].map(str::to_owned),
+    };
+    let rects = [
         "espRRCod", "espRRCir", "espRRAct", "espRROrd", "espRRClo", "espRRLuc", "espRRDag",
         "espRRLoy",
     ];
-    let Some((slot, s)) = picked else {
-        for f in fields {
-            v.texts.insert(f.into(), String::new());
-        }
-        v.checks.insert(RETIRE.into(), false);
-        return c;
-    };
-    if let Some(picture) = agent_picture(state, me) {
+    for (rect, words) in rects.into_iter().zip(texts) {
+        v.texts.insert(rect.into(), words);
+    }
+    let retired =
+        picked.is_some_and(|(slot, s)| spy_order(s, *slot, office.queued).0 == order::RETIRE);
+    v.checks.insert(RETIRE.into(), retired);
+    if picked.is_none() {
+        v.buttons.insert(RETIRE.into(), 3);
+    }
+    // Only a spy at home can be put into an empire (`0x448920`).
+    if !picked.is_some_and(|(slot, _)| office.at_home(*slot)) {
+        v.buttons.insert(INSERTION_TAB.into(), 3);
+    }
+    if let Some(picture) = picked.and_then(|_| agent_picture(state, me)) {
         v.pictures.insert(AGENT_PICTURE.into(), picture);
     }
-    let (ord, target) = spy_order(s, *slot, queued);
-    let orders = match ord {
-        order::INSERT => word(strings, "LDRSEOIN").replace(
-            "%value%",
-            &target.map(|t| empire_name(state, t)).unwrap_or_default(),
-        ),
-        order::EXTRACT => word(strings, "LDRSEORC"),
-        order::RETIRE => word(strings, "LDRSEORT"),
-        _ => word(strings, "LDRSEONC"),
-    };
-    for (f, text) in fields.into_iter().zip([
-        operative_name(state, strings, s.name),
-        circle_name(strings, s.circle),
-        activity(state, s, strings),
-        orders,
-        s.cloak.to_string(),
-        s.luck.to_string(),
-        s.dagger.to_string(),
-        s.loyalty.to_string(),
-    ]) {
-        v.texts.insert(f.into(), text);
-    }
-    v.checks.insert(RETIRE.into(), ord == order::RETIRE);
     c
 }
 
-/// AGENT INSERTION: the empires a spy can go into, with the player's
-/// agents in each.
-pub fn insertion_content(
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: &Picks,
-) -> ScreenContent {
+/// AGENT INSERTION: INSERT AGENT is greyed until an empire is picked.
+pub fn insertion_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
     let mut c = ScreenContent::default();
-    let Some(me) = shown_empire(state, player) else {
-        return c;
-    };
-    let spies = own_spies(state, me);
-    let mut list = Table::new(INSERT_LIST, &[0, 300], &[]);
-    for them in others(state, me) {
-        let n = agents_in(&spies, them);
-        let mark = if picks.insert_to == Some(them) {
-            "> "
-        } else {
-            ""
-        };
-        list.rows.push(vec![
-            format!("{mark}{}", empire_name(state, them)),
-            n.to_string(),
-        ]);
+    if office.picked(picks, List::Insert).is_none() {
+        c.view.buttons.insert(INSERT.into(), 3);
     }
-    c.tables.push(list);
     c
 }
 
-/// INSERT AGENT: the picked spy, at home, goes into the picked empire.
-pub fn insert_order(state: &GameState, player: Option<EmpireId>, picks: &Picks) -> Option<Command> {
-    Some(Command::InsertSpy {
-        spy: picked_spy(state, player, picks)?,
-        target: picks.insert_to?,
-    })
-}
-
-/// The retire box: retires the picked spy. The sim has no order to take
-/// a standing order back, so a ticked box stays ticked.
-pub fn retire_order(
-    state: &GameState,
-    player: Option<EmpireId>,
-    picks: &Picks,
-    queued: &[Command],
-) -> Option<Command> {
-    let me = shown_empire(state, player)?;
-    let slot = picked_spy(state, player, picks)?;
-    let spies = own_spies(state, me);
-    let (_, s) = spies.iter().find(|(i, _)| *i == slot)?;
-    let (ord, _) = spy_order(s, slot, queued);
-    (ord != order::RETIRE).then_some(Command::RetireSpy { spy: slot })
+/// Whether the picked spy can be put into an empire.
+pub fn can_insert(office: &Office<'_>, picks: &Picks) -> bool {
+    picked_spy(office.state, office.player, picks).is_some_and(|s| office.at_home(s))
 }
 
 #[cfg(test)]
@@ -807,29 +1254,81 @@ mod tests {
         office.spies = vec![Some(home), None, Some(away)];
     }
 
-    #[test]
-    fn the_circle_box_goes_round_the_six_circles() {
-        assert_eq!(next_circle(6, false), 1);
-        assert_eq!(next_circle(1, true), 6);
-        assert_eq!(next_circle(0, false), 2);
-        assert_eq!(Picks::default().circle(), 1);
+    fn office<'a>(state: &'a GameState, me: EmpireId, queued: &'a [Command]) -> Office<'a> {
+        Office {
+            state,
+            player: Some(me),
+            queued,
+            strings: None,
+        }
+    }
+
+    /// Gives `me` recruits in training: circles 1, 2, ... of 8 turns and
+    /// 160 AU, the first half done.
+    fn with_recruits(state: &mut GameState, me: EmpireId, n: u8) {
+        let recruit = |i: u8| moo3_sim::spies::Recruit {
+            circle: i + 1,
+            time: 8,
+            left: if i == 0 { 4 } else { 8 },
+            cost: 160,
+            ..Default::default()
+        };
+        state.spies.office_mut(me).queue = (0..n).map(|i| Some(recruit(i))).collect();
     }
 
     #[test]
-    fn a_recruit_queued_this_turn_joins_the_line_but_cannot_be_deleted() {
+    fn the_training_line_adds_up_the_turns_and_deletes_and_resumes() {
+        let mut state = game();
+        let me = state.empires[1].id;
+        with_recruits(&mut state, me, 2);
+        let o = office(&state, me, &[]);
+        let mut picks = Picks::default();
+        let rows = o.rows(&picks, List::Training);
+        let cells = |v: &View| (v.texts["espRInCo"].clone(), v.texts["espRInTL"].clone());
+        assert_eq!(cells(&rows[0]), ("80 AU".into(), "4".into()));
+        assert_eq!(cells(&rows[1]), ("160 AU".into(), "12".into()));
+        // The list opens on its first row.
+        assert!(rows[0].tiles.contains_key("espRInfo"));
+        assert!(!rows[1].tiles.contains_key("espRInfo"));
+        picks.training = 1;
+        let gone = Command::CancelRecruit { index: 1 };
+        assert_eq!(o.delete(&picks), [Act::Queue(gone.clone())]);
+        // It stays in the line, red, and can be taken back.
+        let queued = [gone.clone()];
+        let o = office(&state, me, &queued);
+        let rows = o.rows(&picks, List::Training);
+        assert_eq!(rows[1].colours["espRInfT"], DARK_RED);
+        let c = espionage_content(&o, &picks);
+        assert_eq!(c.view.texts["espRDeTr//@12,4"], "LDRSEDCA");
+        assert_eq!(o.delete(&picks), [Act::Withdraw(gone)]);
+    }
+
+    #[test]
+    fn a_recruit_taken_on_this_turn_leaves_at_once() {
         let state = game();
         let me = state.empires[1].id;
         let queued = [Command::RecruitSpy { circle: 3 }];
-        let c = espionage_content(&state, Some(me), &Picks::default(), &queued, None);
-        let line = c.tables.iter().find(|t| t.rect == TRAINING).unwrap();
-        assert_eq!(line.rows.len(), 1);
-        assert!(line.rows[0][0].ends_with("(new)"));
-        assert_eq!(training_index(&state, Some(me), &queued, 0), Some(None));
-        assert_eq!(training_index(&state, Some(me), &queued, 1), None);
-        // The agents list names no empire without an agent in it.
-        let agents = c.tables.iter().find(|t| t.rect == AGENTS).unwrap();
-        assert!(agents.rows.is_empty());
-        // With no agents abroad, RECALL AGENTS is greyed.
+        let o = office(&state, me, &queued);
+        let picks = Picks {
+            training: usize::MAX,
+            ..Picks::default()
+        };
+        assert_eq!(o.rows(&picks, List::Training).len(), 1);
+        assert_eq!(o.delete(&picks), [Act::Withdraw(queued[0].clone())]);
+        // Without rules there is no room for another.
+        assert_eq!(o.recruit(&mut picks.clone()), []);
+        // Its button is lit all the same until something is pressed.
+        let c = espionage_content(&o, &picks);
+        assert_eq!(c.view.buttons.get(RECRUIT), None);
+        let pressed = Picks {
+            checked: true,
+            ..picks.clone()
+        };
+        let c = espionage_content(&o, &pressed);
+        assert_eq!(c.view.buttons.get(RECRUIT), Some(&3));
+        // An empty line's button is greyed, and so is RECALL AGENTS.
+        let c = espionage_content(&office(&state, me, &[]), &picks);
+        assert_eq!(c.view.buttons.get(DELETE), Some(&3));
         assert_eq!(c.view.buttons.get(RECALL), Some(&3));
     }
 
@@ -840,36 +1339,59 @@ mod tests {
         with_spies(&mut state, me, them);
         // Spies go only into empires the player has met.
         meet(&mut state, me, them);
+        let o = office(&state, me, &[]);
         let mut picks = Picks {
             spy_list: true,
             ..Picks::default()
         };
-        let list = spy_list_content(&state, Some(me), &picks, &[], None);
-        assert_eq!(list.tables[0].rows.len(), 2);
-        // Rows skip the empty slot: the second row is slot 2.
-        assert_eq!(spy_row(&state, Some(me), 1), Some(2));
-        assert_eq!(
-            recall_orders(&state, Some(me), them),
-            [Command::ExtractSpy { spy: 2 }]
-        );
-        picks.spy = Some(0);
-        picks.insert_to = empire_row(&state, Some(me), 0);
+        // Spies abroad come first; the empty slot is skipped.
+        assert_eq!(o.rows(&picks, List::Spies).len(), 2);
+        assert_eq!(spy_row(&state, Some(me), 0), Some(2));
+        assert_eq!(spy_row(&state, Some(me), 1), Some(0));
+        // The list opens on its first spy; one abroad cannot be put in.
+        assert_eq!(picked_spy(&state, Some(me), &picks), Some(2));
+        assert!(!can_insert(&o, &picks));
+        o.pick(&mut picks, List::Spies, 1);
+        assert!(can_insert(&o, &picks));
+        assert_eq!(insertion_content(&o, &picks).view.buttons[INSERT], 3);
+        o.pick(&mut picks, List::Insert, 0);
         assert_eq!(picks.insert_to, Some(them));
-        assert_eq!(
-            insert_order(&state, Some(me), &picks),
-            Some(Command::InsertSpy {
-                spy: 0,
-                target: them
-            })
-        );
-        let retire = retire_order(&state, Some(me), &picks, &[]);
-        assert_eq!(retire, Some(Command::RetireSpy { spy: 0 }));
-        // Once told to retire the box is ticked and says so.
-        let queued = [retire.unwrap()];
-        assert_eq!(retire_order(&state, Some(me), &picks, &queued), None);
-        let shown = spy_list_content(&state, Some(me), &picks, &queued, None);
+        let insert = Command::InsertSpy {
+            spy: 0,
+            target: them,
+        };
+        assert_eq!(o.insert(&picks), [Act::Queue(insert.clone())]);
+        // Told to retire the box is ticked and says so; unticked, the spy
+        // has the orders it had before.
+        let retire = Command::RetireSpy { spy: 0 };
+        assert_eq!(o.retire(&picks), [Act::Queue(retire.clone())]);
+        let queued = [insert, retire.clone()];
+        let o = office(&state, me, &queued);
+        let shown = spy_list_content(&o, &picks);
         assert_eq!(shown.view.checks.get(RETIRE), Some(&true));
         assert_eq!(shown.view.texts["espRROrd"], "LDRSEORT");
+        assert_eq!(o.retire(&picks), [Act::Withdraw(retire)]);
+        let shown = spy_list_content(&office(&state, me, &queued[..1]), &picks);
+        assert_eq!(shown.view.texts["espRROrd"], "LDRSEOIN");
+    }
+
+    #[test]
+    fn agents_are_recalled_and_the_recall_is_taken_back() {
+        let mut state = game();
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        with_spies(&mut state, me, them);
+        let mut picks = Picks::default();
+        let o = office(&state, me, &[]);
+        assert_eq!(o.recall(&picks), []);
+        o.pick(&mut picks, List::Agents, 0);
+        let home = Command::ExtractSpy { spy: 2 };
+        assert_eq!(o.recall(&picks), [Act::Queue(home.clone())]);
+        let queued = [home.clone()];
+        let o = office(&state, me, &queued);
+        assert_eq!(o.rows(&picks, List::Agents)[0].colours["espREmNa"], RED);
+        let c = espionage_content(&o, &picks);
+        assert_eq!(c.view.texts["espRReAg//@12,4"], "LDRSECRE");
+        assert_eq!(o.recall(&picks), [Act::Withdraw(home)]);
     }
 
     #[test]
@@ -883,132 +1405,107 @@ mod tests {
         with_spies(&mut state, me, them);
         meet(&mut state, me, met);
         meet(&mut state, me, them);
-        let rows = |state: &GameState| {
-            let c = espionage_content(state, Some(me), &Picks::default(), &[], None);
-            c.tables
-                .iter()
-                .find(|t| t.rect == AGENTS)
-                .unwrap()
-                .rows
-                .clone()
+        let rows = |state: &GameState, list| -> Vec<_> {
+            let rows = office(state, me, &[]).rows(&Picks::default(), list);
+            let cells = |v: &View| (v.texts["espREmNa"].clone(), v.texts["espRSpNu"].clone());
+            rows.iter().map(cells).collect()
         };
         let name = state.empires[2].name.clone();
-        assert_eq!(rows(&state), [[name, "1".to_owned()]]);
+        assert_eq!(rows(&state, List::Agents), [(name, "1".to_owned())]);
         assert_eq!(field_row(&state, Some(me), 0), Some(them));
         assert_eq!(field_row(&state, Some(me), 1), None);
         // AGENT INSERTION lists every empire met, with its count.
-        let c = insertion_content(&state, Some(me), &Picks::default());
-        let counts: Vec<_> = c.tables[0].rows.iter().map(|r| r[1].as_str()).collect();
+        let all = rows(&state, List::Insert);
+        let counts: Vec<_> = all.iter().map(|r| r.1.as_str()).collect();
         assert_eq!(counts, ["0", "1"]);
         // An agent in prison is not in the field.
         let office = state.spies.office_mut(me);
         office.spies[2].as_mut().unwrap().status = status::PRISON;
-        assert!(rows(&state).is_empty());
+        assert!(rows(&state, List::Agents).is_empty());
     }
 
     #[test]
-    fn the_spy_list_opens_on_its_first_spy() {
+    fn a_spy_can_be_put_into_the_new_orions_once_met() {
         let mut state = game();
+        let orions = moo3_sim::empire::NEW_ORIONS;
         let (me, them) = (state.empires[1].id, state.empires[2].id);
+        meet(&mut state, me, them);
+        assert_eq!(empire_row(&state, Some(me), 0), Some(them));
+        meet(&mut state, me, orions);
+        assert_eq!(empire_row(&state, Some(me), 0), Some(orions));
+        assert_eq!(empire_row(&state, Some(me), 1), Some(them));
+        with_spies(&mut state, me, them);
         let picks = Picks {
-            spy_list: true,
+            spy: Some(0),
+            insert_to: Some(orions),
             ..Picks::default()
         };
+        let insert = Command::InsertSpy {
+            spy: 0,
+            target: orions,
+        };
+        assert_eq!(office(&state, me, &[]).insert(&picks), [Act::Queue(insert)]);
+    }
+
+    #[test]
+    fn a_pick_stays_until_its_spy_is_gone() {
+        let mut state = game();
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        let picks = Picks::default();
         assert_eq!(picked_spy(&state, Some(me), &picks), None);
+        let none = spy_list_content(&office(&state, me, &[]), &picks);
+        assert_eq!(none.view.texts["espRRClo"], "0");
+        assert_eq!(none.view.buttons.get(RETIRE), Some(&3));
         with_spies(&mut state, me, them);
-        let c = spy_list_content(&state, Some(me), &picks, &[], None);
-        assert!(c.tables[0].rows[0][0].starts_with("> "));
-        assert!(!c.tables[0].rows[1][0].starts_with("> "));
-        assert!(!c.view.texts["espRRCod"].is_empty());
-        // A pick stays until its spy is gone.
         let clicked = Picks {
             spy: Some(2),
-            ..picks.clone()
+            ..picks
         };
         assert_eq!(picked_spy(&state, Some(me), &clicked), Some(2));
         state.spies.office_mut(me).spies[2] = None;
         assert_eq!(picked_spy(&state, Some(me), &clicked), Some(0));
     }
 
-    /// The council lists who an empire hired, two to a row, and the picked
-    /// one's details; with nobody hired it says so and shows no boxes.
     #[test]
-    fn the_leaders_tab_shows_the_council() {
-        use moo3_sim::leaders::Entourage;
-        let mut state = game();
+    fn an_empty_council_greys_its_button() {
+        let state = game();
         let me = state.empires[1].id;
-        state.empires[1].entourage = Default::default();
-        let mut picks = Picks::default();
-        let header = |state: &GameState, picks: &Picks| {
-            let c = leaders_content(state, Some(me), picks, None);
-            c.view.texts["_leftbox//@15,13"].clone()
-        };
-        assert_eq!(header(&state, &picks), "LDRSPHCO");
-        assert!(council(&state, Some(me)).is_empty());
-        assert_eq!(record_under([170.0, 10.0], 2), None);
-        assert_eq!(record_under([180.0, 10.0], 2), Some(1));
-        assert_eq!(record_under([180.0, 10.0], 1), None);
-        assert_eq!(record_under([10.0, 170.0], 4), Some(2));
-        let Some(Ok(install)) = moo3_data::Install::from_env() else {
+        let c = leaders_content(&office(&state, me, &[]), &Picks::default());
+        assert_eq!(c.view.texts["_leftbox//@15,13"], "LDRSPHCO");
+        assert_eq!(c.view.buttons.get(DISMISS), Some(&3));
+        assert!(c.view.hide.contains(&"EUINRect@14,98".to_owned()));
+    }
+
+    #[test]
+    fn a_leader_is_dismissed_and_the_order_taken_back() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
-        let rule = moo3_sim::leaders::EntourageRule {
-            name: "Evon 4".into(),
-            description: "LEADDE43".into(),
-            picture: "EvonLeader04_".into(),
-            icons: [
-                ("leader_space_".into(), "LEADIC62".into()),
-                ("leader_economic_".into(), "LEADIC76".into()),
-                Default::default(),
-            ],
-            species: 0,
-            race: 1,
-            modifiers: Vec::new(),
-            min_luck: 50,
-            max_luck: 100,
-        };
-        let game = install.rules().unwrap().game_rules().unwrap();
-        let mut rules = moo3_sim::RaceRules::new(&game, 2);
-        let table = &mut std::sync::Arc::get_mut(&mut rules).unwrap().leaders;
-        table.entourage = vec![rule.clone(), rule.clone()];
-        state.races = Some(rules);
-        let who = |leader: u16, name: &str| Entourage {
-            leader,
-            luck: 60,
-            name: name.into(),
-        };
-        let hired = [who(0, "Hxee' Tchidala"), who(1, "ZZ-655-KAIL ")];
-        for (place, l) in state.empires[1].entourage.iter_mut().zip(hired) {
-            *place = Some(l);
-        }
-        assert_eq!(council(&state, Some(me)).len(), 2);
-        assert_eq!(header(&state, &picks), "LDRSCOUN");
-        let files = moo3_data::layout::from_mob_file(install.layouts_mob()).unwrap();
-        let find = |name: &str| {
-            let mut all = files.iter().flat_map(|(_, f)| &f.layouts);
-            all.find(|l| l.name == name).unwrap()
-        };
-        let value = |l: &Layout, hook: &str| {
-            let n = l.nodes.iter().find(|n| n.name.text() == hook).unwrap();
-            let mut words = n.values.iter().filter_map(|v| match v {
-                Value::Str(s) | Value::WStr(s) => Some(s.clone()),
-                _ => None,
-            });
-            words.next().unwrap()
-        };
-        let leader = who(0, "Hxee' Tchidala");
-        let r = leader_record(find(RECORD), &leader, &rule, true);
-        assert_eq!(value(&r, "leaRePic"), "EvonLeader04_SML");
-        assert_eq!(value(&r, "leaReIc1"), "leader_economic_sm");
-        assert_eq!(value(&r, "leaReIc2"), "");
-        assert_eq!(value(&r, "leaReNam"), "Hxee' Tchidala");
-        assert_eq!(value(&r, "leaRecIB"), "c4iii_wb_1pb");
-        // Nobody picked: no name, portrait, words or boxes.
-        picks.leader = 9;
-        let none = leader_details(find(SCREEN), &state, Some(me), &picks, None);
-        for hook in ["leaInfNa", "leaInfPi", "leaInfD0", "leaInfB2", "leaInfI1"] {
-            assert_eq!(value(&none, hook), "", "{hook}");
-        }
+        let me = state.empires[1].id;
+        let picks = Picks::default();
+        state.empires[1].entourage = Default::default();
+        state.empires[1].entourage[2] = Some(moo3_sim::leaders::Entourage {
+            leader: 0,
+            luck: 1,
+            name: "Ann".into(),
+        });
+        let rule = state.races.as_deref().unwrap().leaders.entourage[0].clone();
+        let o = office(&state, me, &[]);
+        let c = leaders_content(&o, &picks);
+        assert_eq!(c.view.texts["leaRSLeI//@3,3"], "Ann");
+        let portrait = format!("{}LRG", rule.picture);
+        assert_eq!(c.view.pictures["EUINRect@2,2"], portrait);
+        assert!(rule.icons[0].0.starts_with("leader_"));
+        let sign = format!("{}lg", rule.icons[0].0);
+        assert_eq!(c.view.pictures["EUINRect@14,21"], sign);
+        let gone = Command::DismissLeader { place: 2 };
+        assert_eq!(o.dismiss(&picks), [Act::Queue(gone.clone())]);
+        let queued = [gone.clone()];
+        let o = office(&state, me, &queued);
+        assert_eq!(leaders_content(&o, &picks).view.texts["@16,12"], "LDRSDISC");
+        let card = &o.rows(&picks, List::Council)[0];
+        assert_eq!(card.tiles["leaRecoR"], "c4x2_1pb");
+        assert_eq!(o.dismiss(&picks), [Act::Withdraw(gone)]);
     }
 }

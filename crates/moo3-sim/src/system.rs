@@ -68,8 +68,17 @@ pub struct Region {
     /// Terrain type: 0 to 2 when generated; homeworld tables also use 3.
     /// What each value means is not mapped yet.
     pub terrain: u8,
-    /// Ecosystem density, -2 (very sparse) to 2 (very dense).
+    /// Ecosystem density, -2 (very sparse) to 2 (very dense), as the
+    /// region's buildings raise it (region `+0x30`).
     pub ecosystem: i8,
+    /// How far [`Region::ecosystem`] is above the region's own (region
+    /// `+0x2c`), from its ecology buildings. Set by
+    /// [`crate::planet_buildings::refresh_ecosystem`].
+    pub eco_raised: i8,
+    /// How much of that came this turn, after the turn's modifier lists
+    /// were built: what the region holds goes by the ecosystem without it
+    /// ([`Region::listed_ecosystem`]) until the next turn.
+    pub eco_new: i8,
     /// How many people live here: the planet owner's own, unless
     /// [`Region::people`] names another.
     pub population: Fixed,
@@ -81,10 +90,11 @@ pub struct Region {
     /// they differ. Read it through [`Region::others`], which leaves out
     /// a region whose people are gone.
     pub people: Option<People>,
-    /// Whose region this is on a planet nobody owns (region `+8`): an
-    /// empire's people settled here, or stayed when it lost the planet.
-    /// On an owned planet every region is its owner's, and this is not
-    /// set. Natives are nobody's.
+    /// Whose region this is, when not the planet's owner's (region `+8`).
+    /// On a planet nobody owns: an empire's people settled here, or stayed
+    /// when it lost the planet; natives are nobody's. On an owned planet:
+    /// the invader who took it in a ground battle. Ask
+    /// [`Region::held_by`].
     pub holder: Option<EmpireId>,
     /// Economy areas.
     pub areas: Areas,
@@ -140,14 +150,27 @@ pub struct Body {
     pub destroyed: bool,
     /// One per size step.
     pub regions: Vec<Region>,
+    /// How an original save says it looks. Only for drawing, so it is not
+    /// in the state's hash.
+    pub look: Option<std::sync::Arc<Look>>,
+}
+
+/// How a planet or moon looks (body `+0x04`, `+0x08` and `+0x3c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    /// The pictures of its surface and of its clouds (`x` for none).
+    pub pictures: [String; 2],
+    /// Where on its map its left edge is, in pixels.
+    pub turned: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planet {
     /// 1..=8.
     pub orbit: u8,
-    /// Rolled in `0..500` when the planet is made; probably picks its
-    /// picture (not confirmed).
+    /// Rolled in `0..500` when the planet is made: where on its map the
+    /// planet's left edge is (`0x48e3b0`). It also picks the pictures of
+    /// a planet that has no [`Look`].
     pub variant: u16,
     pub body: Body,
     /// Earth years.
@@ -163,7 +186,8 @@ pub struct Planet {
     /// The colony's own money and spending.
     pub budget: crate::spending::Budget,
     /// The region an outpost ship settled (planet `+0x1a8`); a planet
-    /// takes one outpost.
+    /// takes one outpost, ever. The planet stays nobody's: see
+    /// [`Planet::outpost_of`].
     pub outpost: Option<u8>,
     /// The improvement queue (colony `+0x50`, planet slot 284, paid by
     /// spending category 3): economy areas, whose `design` is the area
@@ -196,6 +220,13 @@ pub struct Planet {
     /// The empires that made the planet a migration target (planet
     /// `+0x160`), one bit per empire slot. See [`crate::migration`].
     pub migration_targets: u32,
+    /// Its buildings marked to be pulled down (building `+0x1e`, orders 25
+    /// to 27). See [`crate::demolition`].
+    pub condemned: Vec<crate::demolition::Condemned>,
+    /// The ability of the leader in its job (planet `+0x20`), and the
+    /// empire whose leader he is. Made on the planet's first turn and kept
+    /// until its owner loses it.
+    pub leader: Option<(EmpireId, u8)>,
     /// Its classifications and when its owner took it (colony `+0x10`,
     /// `+0x14`, `+0x78`, `+0x7a`, `+0x7b`). See [`crate::classes`].
     pub standing: crate::classes::Standing,
@@ -221,6 +252,34 @@ pub struct Planet {
     /// its regions, the most first (planet slot 176, `0x6997f0`). Shown
     /// only, not hashed.
     pub unrest_causes: Vec<(String, Fixed)>,
+}
+
+impl Planet {
+    /// The empire whose outpost is here (planet slot `0x254`, `0x6ad7d0`):
+    /// whoever holds the region its outpost ship settled. Nobody once the
+    /// people there are gone.
+    pub fn outpost_of(&self) -> Option<EmpireId> {
+        let region = self.body.regions.get(usize::from(self.outpost?))?;
+        region.holder.or(self.owner)
+    }
+
+    /// The empires with people on a planet nobody owns (planet slot
+    /// `0x25c`, `0x6ad800`), the last region's first: outposts, and
+    /// colonies too small to claim it yet. None on an owned planet.
+    pub fn settlers(&self) -> Vec<EmpireId> {
+        let mut out = Vec::new();
+        if self.owner.is_some() {
+            return out;
+        }
+        for r in self.body.regions.iter().rev() {
+            if let Some(e) = r.holder.filter(|_| r.population > Fixed::ZERO) {
+                if !out.contains(&e) {
+                    out.push(e);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// The longest name RENAME takes (its text box's limit).
@@ -261,6 +320,55 @@ pub struct StarSystem {
     /// The empires whose systems here are blockaded (`tSystemImp`
     /// `+0x8c`), in id order; see [`crate::blockade`].
     pub blockaded: Vec<EmpireId>,
+    /// Regions an empire's system here still lists though they are not its
+    /// any more, in the order they were lost.
+    pub old_claims: Vec<OldClaim>,
+}
+
+/// A region an empire's system object (`tSystemImp` `+0x6c`, saved as
+/// `System.references`) lists after losing it.
+///
+/// An empire's system lists its regions on planets nobody owns, and goes
+/// when it has neither planets nor listed regions left. When such a planet
+/// gets an owner (`0x69c8b0`), every region is made the owner's first
+/// (`0x693c90`) and only then taken off the list of whoever holds it
+/// (`0x69d230`): the owner's own. Another empire's stay listed for good, so
+/// it still counts as being at the star. A bug of the original's, kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OldClaim {
+    pub empire: EmpireId,
+    pub orbit: u8,
+    pub region: u8,
+}
+
+impl StarSystem {
+    /// A planet nobody owned becomes `owner`'s: what the empires' lists of
+    /// regions make of it ([`OldClaim`]). Call it while the regions are
+    /// still held as they were.
+    pub(crate) fn settle_claims(&mut self, orbit: u8, owner: EmpireId) {
+        let Some(planet) = self.planets.iter().find(|p| p.orbit == orbit) else {
+            return;
+        };
+        for (i, r) in planet.body.regions.iter().enumerate() {
+            let region = i as u8;
+            let of = |empire| OldClaim {
+                empire,
+                orbit,
+                region,
+            };
+            if r.holder == Some(owner) {
+                // Its own entry goes; an older one for the region stays.
+                continue;
+            }
+            if let Some(e) = r.holder {
+                self.old_claims.push(of(e));
+            }
+            // With no entry of its own to go, an older one does.
+            if let Some(k) = self.old_claims.iter().position(|&c| c == of(owner)) {
+                self.old_claims.remove(k);
+            }
+        }
+    }
 }
 
 /// Highest orbit a planet may take.
@@ -361,6 +469,7 @@ fn roll_body(
         atmosphere,
         temperature: Fixed::ZERO,
         temperature_index: 0,
+        look: None,
         terraformed: None,
         destroyed: false,
         regions: Vec::new(),
@@ -406,6 +515,8 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 buildings: Vec::new(),
                 area_buildings: Default::default(),
                 labourers: Default::default(),
+                eco_raised: 0,
+                eco_new: 0,
                 infrastructure: Fixed::ONE,
                 specials: Vec::new(),
                 marked: Default::default(),
@@ -544,6 +655,7 @@ impl StarSystem {
             star,
             planets: Vec::new(),
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
         };
         // Step 11.
         if first_orbit > LAST_PLANET_ORBIT {
@@ -586,6 +698,8 @@ impl StarSystem {
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
                 migration_targets: 0,
+                condemned: Vec::new(),
+                leader: None,
                 name: String::new(),
                 moves: Default::default(),
                 unrest_causes: Vec::new(),
@@ -649,6 +763,19 @@ impl Region {
     pub fn others(&self) -> Option<People> {
         self.people.filter(|_| self.population > Fixed::ZERO)
     }
+
+    /// The ecosystem on the region's modifier list, which what it holds
+    /// goes by: as it was when the turn's lists were built (region slot
+    /// 85, `0x6c0040`).
+    pub fn listed_ecosystem(&self) -> i8 {
+        self.ecosystem - self.eco_new
+    }
+
+    /// Whether the region is `owner`'s, who owns the planet: not one an
+    /// invader took (region slot 100 against the planet's `+0x14`).
+    pub fn held_by(&self, owner: Option<EmpireId>) -> bool {
+        self.holder.is_none() || self.holder == owner
+    }
 }
 
 impl StableHash for Region {
@@ -678,6 +805,14 @@ impl StableHash for Region {
             h.u8(0x71);
             h.value(&e);
         }
+        if self.eco_raised != 0 {
+            h.u8(0x73);
+            h.u8(self.eco_raised as u8);
+        }
+        if self.eco_new != 0 {
+            h.u8(0x74);
+            h.u8(self.eco_new as u8);
+        }
         for (slot, m) in self.marked.iter().enumerate() {
             if let Some(kind) = m {
                 h.u8(0x72);
@@ -691,23 +826,66 @@ impl StableHash for Region {
 /// The planet that collects `empire`'s system tax in `system` (its place
 /// among the planets), marked on the way ([`Planet::budget`]'s
 /// `collects_for`). An empire's first planet in a system collects (system
-/// slot 74, `0x6d9d60`) and goes on until the empire loses it (slot 15);
-/// then its next planet does. Of planets that came in the same turn the
-/// port takes the innermost.
-pub fn collector(system: &mut StarSystem, empire: EmpireId) -> Option<usize> {
-    let owned = |p: &Planet| p.owner == Some(empire);
-    let planets = &mut system.planets;
-    for p in planets.iter_mut() {
+/// slot 74, `0x6d9d60`) and goes on until the empire loses it (slot 15,
+/// `0x6d9d00`) or another gets the system seat ([`set_main`]). It is the
+/// system's main planet (`+0x1c`). `held` is the empire's holdings and
+/// `star` the system's place in the galaxy.
+pub fn collector(
+    system: &mut StarSystem,
+    empire: EmpireId,
+    star: u32,
+    held: &crate::sharing::Holdings,
+) -> Option<usize> {
+    for p in system.planets.iter_mut() {
         if p.budget.collects_for.is_some() && p.budget.collects_for != p.owner {
             p.budget.collects_for = None;
         }
     }
-    let at = planets
-        .iter()
-        .position(|p| owned(p) && p.budget.collects_for.is_some())
-        .or_else(|| planets.iter().position(owned))?;
-    planets[at].budget.collects_for = Some(empire);
+    let at = collects(system, empire, star, held)?;
+    system.planets[at].budget.collects_for = Some(empire);
     Some(at)
+}
+
+/// Which planet [`collector`] would pick, marking nothing: the one marked,
+/// else the first the empire gained there of those it still has. One
+/// gained since the holdings were last brought up to date comes after
+/// those, the innermost first.
+pub fn collects(
+    system: &StarSystem,
+    empire: EmpireId,
+    star: u32,
+    held: &crate::sharing::Holdings,
+) -> Option<usize> {
+    let owned = |p: &Planet| p.owner == Some(empire);
+    let planets = &system.planets;
+    planets
+        .iter()
+        .position(|p| owned(p) && p.budget.collects_for == Some(empire))
+        .or_else(|| {
+            let (_, orbits) = held.iter().find(|(s, _)| *s == star)?;
+            orbits
+                .iter()
+                .find_map(|o| planets.iter().position(|p| p.orbit == *o && owned(p)))
+        })
+        .or_else(|| planets.iter().position(owned))
+}
+
+/// Makes planet `index` its owner's main planet in `system` (system slot
+/// 14, `0x6d9d30`): a system seat finished there does (planet slot 262,
+/// `0x6a26e0`). The original also takes the old one's system seat and
+/// `System` buildings away for their cost (slot 320, `0x6a53e0`); not
+/// ported.
+pub fn set_main(system: &mut StarSystem, index: usize) {
+    let Some(owner) = system.planets.get(index).and_then(|p| p.owner) else {
+        return;
+    };
+    for (i, p) in system.planets.iter_mut().enumerate() {
+        if i == index {
+            p.budget.collects_for = Some(owner);
+        } else if p.budget.collects_for == Some(owner) {
+            p.budget.collects_for = None;
+        }
+    }
 }
 
 impl StableHash for Planet {
@@ -763,6 +941,17 @@ impl StableHash for Planet {
             h.u8(0x75);
             h.str(&self.name);
         }
+        for c in &self.condemned {
+            h.u8(0x76);
+            h.u8(c.region);
+            h.u8(c.slot);
+            h.bytes(&c.id.0);
+        }
+        if let Some((e, ability)) = self.leader {
+            h.u8(0x77);
+            h.value(&e);
+            h.u8(ability);
+        }
     }
 }
 
@@ -782,6 +971,12 @@ impl StableHash for StarSystem {
         for e in &self.blockaded {
             h.u8(0x42);
             h.u32(e.0);
+        }
+        for c in &self.old_claims {
+            h.u8(0x43);
+            h.u32(c.empire.0);
+            h.u8(c.orbit);
+            h.u8(c.region);
         }
     }
 }
@@ -839,6 +1034,7 @@ impl Planet {
             atmosphere: small(hab.atmosphere_factor + da, 255),
             temperature: kelvin_for_index(index),
             temperature_index: small(index, 255),
+            look: None,
             terraformed: None,
             destroyed: false,
             regions: template
@@ -876,6 +1072,8 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings,
                         labourers: Default::default(),
+                        eco_raised: 0,
+                        eco_new: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),
@@ -901,6 +1099,7 @@ impl Planet {
                 atmosphere: small(m.atmosphere, 255),
                 temperature: kelvin_for_index(m.temperature),
                 temperature_index: small(m.temperature, 255),
+                look: None,
                 terraformed: None,
                 destroyed: false,
                 regions: m
@@ -918,6 +1117,8 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings: Default::default(),
                         labourers: Default::default(),
+                        eco_raised: 0,
+                        eco_new: 0,
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
                         marked: Default::default(),
@@ -928,6 +1129,8 @@ impl Planet {
         });
         let mut planet = Planet {
             migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
             name: String::new(),
             moves: Default::default(),
             unrest_causes: Vec::new(),
@@ -964,17 +1167,20 @@ impl Planet {
 
 impl StarSystem {
     /// Put a homeworld in this system at its orbit, replacing any planet
-    /// there, and give it that orbit's year. Where the original chooses the
+    /// there, and give it that orbit's year. Returns the planet it took the
+    /// place of. Where the original chooses the
     /// orbit (the template's `HabRing`?) is not mapped yet.
-    pub fn place_homeworld(&mut self, sheet: &StarSheet, mut planet: Planet) {
+    pub fn place_homeworld(&mut self, sheet: &StarSheet, mut planet: Planet) -> Option<Planet> {
         if let Some(o) = sheet
             .orbits
             .get(usize::from(planet.orbit).saturating_sub(1))
         {
             planet.year = div(o.au * o.au * o.au, self.star.mass).sqrt();
         }
-        self.planets.retain(|p| p.orbit != planet.orbit);
+        let old = self.planets.iter().position(|p| p.orbit == planet.orbit);
+        let old = old.map(|i| self.planets.remove(i));
         let at = self.planets.partition_point(|p| p.orbit < planet.orbit);
         self.planets.insert(at, planet);
+        old
     }
 }

@@ -43,6 +43,35 @@ through `0x6a2c40` directly, not through slot 140.)
    (`0x698280`) gives it the planet (the AI's planet records, and the
    scan that explores the system).
 
+### The forces there
+
+`0x6a2c40(reason, heir)` breaks up the ground forces on the planet, after
+its queues are emptied and before the capital, the war loss and the owner
+are seen to. It walks the colony's list of forces (`+0x268` count, `+0x26c`)
+from the first, and calls `0x59d920(-1, 0)` for each whose empire (`+0x1c`)
+is not the heir: the units go back to their own empire's pool with a wait of
+5, and that empire hears `GroundForceDisband`. The reason makes no
+difference. The callers differ only in the heir they name:
+
+| Caller | Heir | So |
+|---|---|---|
+| A gift or an exchange (slot 139, `0x69d840`) | `0xff` | every force goes, the taker's too |
+| Slot 140, with an heir | the heir | the heir's stay |
+| Slot 140, founding an empire | `0xff` | every force goes |
+| Too few people (`0x69c8b0`, reason 2, or 0 when just struck) | `0xff` | every force goes |
+| Every region held by one other empire (`0x69c8b0`, reason 0): a conquest | that empire | the conqueror's stay, a third empire's go |
+| A planet destroyed (`0x6a27a0`) | the destroyer | its own go with the planet afterwards |
+| The Guardian gone (slot 16, `0x6c6150`) | `0xff` | every force goes |
+
+It does not touch the galaxy's ground battle list. A battle listed at the
+planet goes at the next set-up (`0x59c270`), which drops an entry with no
+colony or no other empire's force.
+
+In the port `GameState::leave` does it for all of them
+(`break_up_forces`), but a conquest, which `ground.rs` carries out in the
+battle itself: there a third empire's forces break up as the planet falls,
+where the original waits for the ownership check later in the same turn.
+
 In the port the population is always the owner's race, so the heir is an
 empire of the owner's race. Within a system the port goes by the planets'
 orbits, and lanes in the galaxy's order.
@@ -52,8 +81,17 @@ orbits, and lanes in the galaxy's order.
 * **Slot.** The game's count of empires made (`+8`) if that slot is free,
   else the lowest free slot from 1. Its player type is set to a computer
   (3, or 4 in some game modes). With no free slot nothing is made and the
-  planet keeps no owner. The port takes the next slot after the last
-  (the dead stay in the port) and makes nothing past 32.
+  planet keeps no owner. The count only goes up, so slots are taken
+  again only once 32 empires have been made. A dead empire's slot is
+  emptied as it dies (`0x4ae1b0`): its relations go (`0x5c0670`), its
+  senate seat (`0x5c0ed0`), its artifacts (`0x464c70`), its research
+  (`0x559d20`) and the empire. The port keeps the dead until their slot
+  is wanted and empties it then (`GameState::clear_slot`), keeping the
+  dead empire's name and history for the HISTORY tab
+  (`Events::fallen`). It also clears what the dead one had explored and
+  who had seen it; whether the original does is not traced. It does not
+  take the slot of a person, nor of an empire that resigned and still
+  owns planets.
 * **Race.** The planet's race pair, unless its race is above 7 and not 19,
   when the old empire's is used.
 * **Constructor** (`0x6b3b10` → `0x6714a0`): a player record with a flag
@@ -97,10 +135,8 @@ Run for every planet by its star's end-of-turn step (star slot 62,
   `classes::Standing::struck`, read from saves too. Its regions
   with people go to the political unit of their race; those without are
   left with no race (`0xff`). The port's `few_people` and
-  `GameState::abandon`. The original's outpost ship lands only on an
-  unowned planet (`0x462bc0`: `OutpostFailedColonyExists` otherwise) and
-  leaves it unowned, keeping the outpost apart; the port gives the planet
-  to the outpost's empire, so it spares planets with an outpost;
+  `GameState::abandon`. An outpost's planet has no owner (`0x462bc0`),
+  so this never touches it;
 * otherwise, if every region is in revolt (region slot 2 gives 4) or has
   no people, it breaks away with reason 1. The port requires at least one
   region with people.
@@ -164,9 +200,5 @@ unowned planets taken by the race with the most people there
 the new empire's flag (`GameState::found_empire`, `draw_flag`). Still
 not ported:
 
-* Outposts leaving their planet unowned (see above): the port gives the
-  planet the outpost's empire.
-* Reusing a dead empire's slot: the port keeps the dead, so a 33rd empire
-  is not founded.
 * The new empire's leaders before the next turn (the port's turn gives
   it a ruler as for any empire without one).
