@@ -3,7 +3,7 @@
 QA (2026-12-25, build f45967e): a new game played 20 turns in both games
 (Human, Easy, 2 Arm Galaxy Large, 8 computers) with the same turn 1 orders. The
 port's homeworld was in unrest from about turn 3 and calm again by turn 20; the
-original's was content whenever QA looked. The galaxies differed.
+original's was content on the turns QA noted. The galaxies differed.
 
 1. New games in the port over many seeds, without the orders and with them
    (`crates/moo3-sim/tests/early_unrest.rs`).
@@ -49,9 +49,27 @@ in unrest.
 The unrest states cut food, minerals and research, which explains the falls QA saw;
 the two homeworlds and governments differed too.
 
-**Not seen:** the original's turns 6 to 15 after the orders; those saves were
-overwritten. Staying content through all of them would be rare (about 5%), so a
-repeat that keeps every save would be worth reading.
+**Turns 6 to 11, played on in the original** from its turn 5 save with no more
+orders. The port's viceroy rule, run from the turn 5 save's rate and kept order
+with each save's unrest, gives the next save's rate to the last bit on all six
+turns:
+
+| Save | Home tax, thousandths | Kept order's weight | Unrest, most regions |
+|---|---|---|---|
+| 5 | 250.0 | 8 | 33.3 |
+| 6 | 248.0 | 6 | 33.3 |
+| 7 | 246.0 | 4 | 33.3 |
+| 8 | 244.0 | 2 | 33.0 |
+| 9 | 242.0 | 0 | 33.0 |
+| 10 | 231.0 | -2 | 12.8 |
+| 11 | 220.0 | -4 | -8.4 |
+
+The original slipped too: one region was at Unrest Level 1 on turn 7 and calm
+again on turn 8. The Level 3 of QA's port game is unlucky but ordinary: 5 of the
+24 games with the tax rise had a region at Level 3 or in revolt on turn 10, 6 on
+turn 11 and 7 on turn 12.
+
+**Not seen:** the original's turns 12 to 15 of that game.
 
 ## Found on the way, not fixed here
 

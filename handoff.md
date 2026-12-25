@@ -13,7 +13,8 @@ Plan, figures and evidence: [`docs/plans/early-unrest.md`](docs/plans/early-unre
 
 * New games are calm. The unrest QA saw came from raising the homeworld's tax by
   4 points on turn 1. The original's own save has the same unrest from it; that
-  its regions stayed calm was the dice. No rule changed.
+  most of its regions stayed calm was the dice. How the raised tax comes down again
+  (turns 5 to 11) matches to the last bit. No rule changed.
 * `crates/moo3-sim/tests/early_unrest.rs` measures it again: new games over
   seeds, with or without the orders, or an original save played on.
 * PR 596: START NEW GAME opens with the original's own defaults (no limit on turns
@@ -26,4 +27,3 @@ Plan, figures and evidence: [`docs/plans/early-unrest.md`](docs/plans/early-unre
   share orders on load, and shares the person did not move are kept as theirs.
   Both change how turns come out, so read
   [`docs/decisions/save-format.md`](docs/decisions/save-format.md) first.
-* The original's turns 6 to 15 after such a tax rise were not seen.
