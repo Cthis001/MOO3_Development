@@ -287,9 +287,9 @@ fn design<'a>(g: &Game<'a>, d: u16) -> Option<&'a moo3_sim::fleet::Design> {
 }
 
 /// The technology that gives a building or a ground unit.
-fn tech(c: Choice) -> Option<String> {
+fn tech(g: &Game, c: Choice) -> Option<String> {
     match c {
-        Choice::Building(tag) => Some(tag.to_string()),
+        Choice::Building(tag) => Some(g.names.tech_id(&tag.to_string()).to_owned()),
         Choice::Item(ms::BuildPick::Troop(k)) => {
             let all = moo3_sim::ground::UNIT_TECH;
             all.get(usize::from(k))?.map(str::to_owned)
@@ -310,7 +310,7 @@ fn icon(g: &Game, c: Choice) -> String {
             Some(d) => military::ship_icon(family, d),
             None => String::new(),
         },
-        _ => tech(c)
+        _ => tech(g, c)
             .and_then(|id| ms::tech_pictures(g.names, &id))
             .map(|[small, _]| small)
             .unwrap_or_default(),
@@ -340,7 +340,7 @@ fn about(g: &Game, c: Choice) -> [String; 2] {
         ];
         return [picture.into(), g.fill("BQSHPDSC", "", &values)];
     }
-    let id = tech(c).unwrap_or_default();
+    let id = tech(g, c).unwrap_or_default();
     let picture = ms::tech_pictures(g.names, &id).map(|[_, large]| large);
     [
         picture.unwrap_or_else(|| "pic_techwidget".into()),

@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([who starts in the Senate](docs/handoffs/senate-start/handoff.md),
+([buildings shown by a cut code](docs/handoffs/building-tag-names/handoff.md),
+[who starts in the Senate](docs/handoffs/senate-start/handoff.md),
 [an orbital's details](docs/handoffs/orbital-details/handoff.md),
 [a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
 [star names](docs/handoffs/star-names-lost-contact/handoff.md),

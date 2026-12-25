@@ -416,7 +416,8 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
             let id = id.trim();
             names.strings.get(id).unwrap_or(id).to_owned()
         }
-        Value::Tech(id) => Names::get(&names.techs, id),
+        // A building goes by its tag, cut to eight letters.
+        Value::Tech(id) => names.tech_name(id),
         Value::Field(id) => Names::get(&names.fields, id),
         Value::Species(n) => state
             .races
@@ -467,7 +468,7 @@ fn value_written(state: &GameState, names: &Names, kind: &str, v: &Value) -> Wri
         Value::Tech(id)
             if kind != kind::CONSTRUCTION_COMPLETE && kind != kind::MILT_CONSTRUCTION_COMPLETE =>
         {
-            Some(Link::Research(id.clone()))
+            Some(Link::Research(names.tech_id(id).to_owned()))
         }
         Value::Empire(_) if links_empires(kind) => Some(Link::Diplomacy),
         // One that failed or passed is a plain name.

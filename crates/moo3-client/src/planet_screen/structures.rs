@@ -526,10 +526,11 @@ impl PlanetScreen {
             all.filter(|a| a.code() == code).count()
         };
         let building = |tag: Tag| {
-            let id = tag.to_string();
-            let picture = ms::tech_pictures(g.names, &id).map(|[_, large]| large);
+            let tag_words = tag.to_string();
+            let id = g.names.tech_id(&tag_words);
+            let picture = ms::tech_pictures(g.names, id).map(|[_, large]| large);
             let picture = picture.unwrap_or_else(|| "pic_techwidget".into());
-            let words = g.names.tech_texts.get(&id).cloned().unwrap_or_default();
+            let words = g.names.tech_texts.get(id).cloned().unwrap_or_default();
             [tech_name(g, tag), built(tag).to_string(), words, picture]
         };
         let area = |code: u8, name: String| {

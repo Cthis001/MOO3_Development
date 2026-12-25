@@ -2383,6 +2383,11 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   `GCUTSpcM` is in two string files, "Marine" in `wsGroundCombat` and "Space
   Marines" in `wsTechnology`; the original's list shows the first.
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
+- **A building's name, words and picture** (`0x665270`, `0x574110`) come from
+  the technology its tag finds in the map of technologies (`0x47b430`, at
+  `0x9d9148` `+0x40`, `+0x3f8`). The map's keys are cut to eight letters as
+  the tag is, so `PlanetCm` finds `PlanetCmp`, Planetology Complex
+  (`Names::tech_id`).
 - A picture name's `-i` turns its colours round: the lock `but_lock-i` is
   white on the black heading.
 - The side buttons' picture `but_acdn-lg2_2pb` has five frames of 32, not
