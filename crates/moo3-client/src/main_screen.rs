@@ -245,10 +245,12 @@ pub const SCHOOL_LINE_STEP: f32 = 28.0;
 pub const SCHOOL_DOWN: [f32; 2] = [104.0, 119.0];
 pub const SCHOOL_UP: [f32; 2] = [192.0, 207.0];
 pub const SCHOOL_NAME_END: f32 = 99.0;
-/// The funding slider's track, and how far left of the share's place the
-/// thumb (14 wide) starts: its middle points at it.
-const SCHOOL_TRACK: f32 = 74.0;
-const SCHOOL_THUMB: f32 = 7.0;
+/// Its lock (`but_lock`), and the frame of its slider, arrows and all. The
+/// track is a rect without a name in that, so far from its left edge.
+pub const SCHOOL_LOCK: &str = "FndLockR";
+pub const SCHOOL_BAR: &str = "FundLvlR";
+pub const SCHOOL_TRACK_AT: f32 = 16.0;
+use crate::school_slider::{HALF as SCHOOL_THUMB, WIDE as SCHOOL_TRACK};
 
 /// The schools in the order the RESEARCH tab lists them, by school: the
 /// empire's school map (`0x458de7`), whose ids sit right-aligned in eight
@@ -266,7 +268,8 @@ pub(crate) use moo3_sim::research::map_key;
 
 /// The RESEARCH tab's school lines as the original fills them
 /// (`0x458de7`), in [`school_order`]: the school's name, its funding
-/// slider and per cent (`shares`, by school: [`school_shares`]), its lock,
+/// slider and per cent (`shares`, by school: [`school_shares`]), its lock
+/// after this turn's `queued` orders,
 /// and a level. The level is the level of
 /// the school's last field, as the original's loop leaves it (each
 /// matching field overwrites the one before); it skips a field the empire
@@ -276,13 +279,15 @@ pub fn school_lines(
     e: &moo3_sim::Empire,
     names: &Names,
     shares: &[u8],
+    queued: &[Command],
 ) -> Vec<View> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
     let mut out = Vec::new();
+    let tech = ordered_research(state, e, queued);
     for k in school_order(state) {
-        let (Some(rule), Some(s)) = (rules.schools.get(k), e.tech.schools.get(k)) else {
+        let (Some(rule), Some(s)) = (rules.schools.get(k), tech.schools.get(k)) else {
             continue;
         };
         let to = shares.get(k).copied().unwrap_or(s.slider);
@@ -303,13 +308,20 @@ pub fn school_lines(
         // The track is green up to the thumb.
         let share = f32::from(to.min(100)) / 100.0;
         v.bars.insert(String::new(), (share, [0, 255, 0]));
-        v.shift.insert(
-            "Thumb".into(),
-            [(share * SCHOOL_TRACK).round() - SCHOOL_THUMB, 0.0],
-        );
+        let at = crate::school_slider::along(to).round() - SCHOOL_THUMB;
+        v.shift.insert("Thumb".into(), [at, 0.0]);
         out.push(v);
     }
     out
+}
+
+/// A line whose thumb is being dragged, its middle `along` the track: the
+/// green goes with it, the per cent waits until it is let go.
+pub fn drag_school_line(line: &mut View, along: f32) {
+    let share = along / SCHOOL_TRACK;
+    line.bars.insert(String::new(), (share, [0, 255, 0]));
+    line.shift
+        .insert("Thumb".into(), [along.round() - SCHOOL_THUMB, 0.0]);
 }
 
 /// A school's name as the RESEARCH tab writes it (`wsTechScreen`'s
@@ -332,41 +344,79 @@ pub fn tech_school_name(names: &Names, id: &str) -> String {
         .unwrap_or_else(|| Names::get(&names.schools, id))
 }
 
+/// The empire's research after this turn's queued slider and lock orders,
+/// each in its turn.
+fn ordered_research<'a>(
+    state: &GameState,
+    e: &'a moo3_sim::Empire,
+    queued: &[Command],
+) -> std::borrow::Cow<'a, moo3_sim::research::Research> {
+    let mut tech = std::borrow::Cow::Borrowed(&e.tech);
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return tech;
+    };
+    let place = |id: &str| rules.schools.iter().position(|s| s.id == id);
+    for c in queued {
+        match c {
+            Command::SetSchoolSlider {
+                school,
+                slider,
+                raw,
+            } => {
+                if let Some(k) = place(school) {
+                    tech.to_mut().set_school_slider(rules, k, *slider, *raw);
+                }
+            }
+            Command::SetSchoolLock { school, locked } => {
+                let k = place(school);
+                if let Some(s) = k.and_then(|k| tech.to_mut().schools.get_mut(k)) {
+                    s.locked = *locked;
+                }
+            }
+            _ => {}
+        }
+    }
+    tech
+}
+
 /// The schools' shares of the research, by school, after this turn's queued
 /// orders: what the RESEARCH tab opens on.
 pub fn school_shares(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> Vec<u8> {
-    let shares = |t: &moo3_sim::research::Research| t.schools.iter().map(|s| s.slider).collect();
-    let is_slider = |c: &Command| matches!(c, Command::SetSchoolSlider { .. });
-    let (Some(rules), true) = (
-        state.races.as_ref().map(|r| &r.research),
-        queued.iter().any(is_slider),
-    ) else {
-        return shares(&e.tech);
-    };
-    let mut tech = e.tech.clone();
-    for c in queued {
-        if let Command::SetSchoolSlider {
-            school,
-            slider,
-            raw,
-        } = c
-        {
-            if let Some(k) = rules.schools.iter().position(|s| s.id == *school) {
-                tech.set_school_slider(rules, k, *slider, *raw);
-            }
-        }
-    }
-    shares(&tech)
+    let tech = ordered_research(state, e, queued);
+    tech.schools.iter().map(|s| s.slider).collect()
 }
 
-/// A press on an arrow of the RESEARCH tab's line `row` (`0x458440`): the
-/// school's share goes up or down a point, the others making room.
-pub fn move_school(
+/// A press on the lock of the RESEARCH tab's line `row` (`0x458560`): locks
+/// the school's share, or lets it go.
+pub fn lock_school(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    row: usize,
+    queued: &[Command],
+) -> Option<Command> {
+    let rules = &state.races.as_ref()?.research;
+    let k = *rules.school_order().get(row)?;
+    let locked = ordered_research(state, e, queued).schools.get(k)?.locked;
+    Some(Command::SetSchoolLock {
+        school: rules.schools.get(k)?.id.clone(),
+        locked: !locked,
+    })
+}
+
+/// The share of the RESEARCH tab's line `row`.
+pub fn school_share(state: &GameState, shares: &[u8], row: usize) -> Option<u8> {
+    shares.get(*school_order(state).get(row)?).copied()
+}
+
+/// Gives the school of the RESEARCH tab's line `row` the share `to`
+/// (`0x458440`, `0x458320`), the others that are not locked making room.
+pub fn set_school(
     state: &GameState,
     e: &moo3_sim::Empire,
     shares: &mut [u8],
     row: usize,
-    up: bool,
+    to: u8,
+    queued: &[Command],
 ) {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return;
@@ -374,16 +424,12 @@ pub fn move_school(
     let Some(&k) = rules.school_order().get(row) else {
         return;
     };
-    // The arrows are off while the empire has no research points.
+    // The line's controls are off while the empire has no research points.
     if shares.len() != rules.schools.len() || e.research == 0 {
         return;
     }
-    let to = if up {
-        shares[k].saturating_add(1).min(100)
-    } else {
-        shares[k].saturating_sub(1)
-    };
-    e.tech.move_share(rules, shares, k, to);
+    let tech = ordered_research(state, e, queued);
+    tech.move_share(rules, shares, k, to.min(100));
 }
 
 /// The orders the RESEARCH tab gives as it closes (`0x45bae0`): every
@@ -935,6 +981,27 @@ pub fn settling(
     settlers_sent(state, star, orbit, viewer, queued) != [false; 2]
 }
 
+/// The planet a task force is to settle once this turn's orders are in: a
+/// ship sent this turn can be called back, and one called back sent again.
+pub fn settles_at(
+    t: &moo3_sim::fleet::TaskForce,
+    queued: &[Command],
+) -> Option<(moo3_core::StarId, u8)> {
+    queued.iter().fold(t.colonize, |now, c| match c {
+        Command::Colonize {
+            task_force,
+            star,
+            orbit,
+        } if *task_force == t.id => Some((*star, *orbit)),
+        Command::CallBackSettlers { task_force } | Command::ClearDuty { task_force }
+            if *task_force == t.id =>
+        {
+            None
+        }
+        _ => now,
+    })
+}
+
 /// The same, by what goes there: a colony ship, an outpost ship.
 pub fn settlers_sent(
     state: &GameState,
@@ -951,11 +1018,7 @@ pub fn settlers_sent(
     };
     let target = Some((moo3_core::StarId(star as u32), orbit));
     for t in &state.fleets.task_forces {
-        let ordered = queued.iter().any(|c| {
-            matches!(c, Command::Colonize { task_force, star: s, orbit: o }
-                if *task_force == t.id && s.0 as usize == star && *o == orbit)
-        });
-        if t.owner != viewer || !(ordered || (t.active() && t.colonize == target)) {
+        if t.owner != viewer || !t.active() || settles_at(t, queued) != target {
             continue;
         }
         let rings = t.rings.core.iter().chain(&t.rings.escorts);
@@ -1006,19 +1069,13 @@ pub fn settle_order(
     {
         return None;
     }
-    let busy = |id: moo3_core::TaskForceId| {
-        queued
-            .iter()
-            .any(|c| matches!(c, Command::Colonize { task_force, .. } if *task_force == id))
-    };
     let tf = state.fleets.task_forces.iter().find(|t| {
         t.owner == viewer
             && t.active()
             && t.mission == moo3_sim::fleet::COLONY_TASK_FORCE
             && t.star.0 as usize == star
             && t.travel.is_none()
-            && t.colonize.is_none()
-            && !busy(t.id)
+            && settles_at(t, queued).is_none()
     });
     let star = moo3_core::StarId(star as u32);
     if let Some(tf) = tf {
@@ -7344,23 +7401,40 @@ pub struct PlanetLine {
     )>,
 }
 
-/// The arrows of the Build Queue details, to the planet's military and
-/// planetary build lists.
-const TO_BUILD_LISTS: [&str; 2] = ["ToMiltQR", "ToPlntQR"];
+/// Where an arrow of a planet line's details leads on the planet's screen
+/// (`0x4ca4e0`): a panel, or a build list (0 the military queue's, 1 the
+/// planetary one's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanetJump {
+    Panel(crate::planet_screen::Panel),
+    Queue(u8),
+}
 
-/// Which build list's arrow is at `q`, from the list's corner, when its
-/// lines show `details`: 0 the military queue's, 1 the planetary one's.
-/// `layout` is those details' template.
-pub fn planet_queue_under(
+/// The arrows, with the details each is on (a place in
+/// [`PLANET_DETAIL_TEMPLATES`]).
+const PLANET_JUMPS: [(usize, &str, PlanetJump); 5] = {
+    use crate::planet_screen::Panel;
+    [
+        (0, "ToMiltQR", PlanetJump::Queue(0)),
+        (0, "ToPlntQR", PlanetJump::Queue(1)),
+        (2, "ToPEconR", PlanetJump::Panel(Panel::Economics)),
+        (3, "ToClassR", PlanetJump::Panel(Panel::Classes)),
+        (4, "ToPMiltR", PlanetJump::Panel(Panel::Military)),
+    ]
+};
+
+/// Where the arrow at `q`, from the list's corner, leads when its lines
+/// show `details`, whose template is `layout`.
+pub fn planet_jump_under(
     layout: Option<&moo3_data::layout::Layout>,
     details: usize,
     q: [f32; 2],
-) -> Option<u8> {
-    let layout = layout.filter(|_| details == 0)?;
-    let which = TO_BUILD_LISTS
+) -> Option<PlanetJump> {
+    let layout = layout?;
+    PLANET_JUMPS
         .iter()
-        .position(|name| on_details(layout, name, q))?;
-    u8::try_from(which).ok()
+        .find(|j| j.0 == details && on_details(layout, j.1, q))
+        .map(|j| j.2)
 }
 
 /// `0x4c9340`: who a planet is to the viewer: 0 the viewer's, 1
@@ -9046,10 +9120,15 @@ pub(crate) mod tests {
         // In the list's order: Economics, Mathematics, Energy, Biology,
         // Physical, Social.
         let listed = |s: &[u8]| -> Vec<u8> { school_order(&state).iter().map(|&k| s[k]).collect() };
+        let step = |e: &moo3_sim::Empire, shares: &mut [u8], row: usize, up: bool| {
+            let now = school_share(&state, shares, row).unwrap();
+            let to = if up { now + 1 } else { now.saturating_sub(1) };
+            set_school(&state, e, shares, row, to, &[]);
+        };
         let mut shares = school_shares(&state, e, &[]);
         assert_eq!(listed(&shares), [17, 17, 17, 17, 16, 16]);
         for _ in 0..5 {
-            move_school(&state, e, &mut shares, 5, true);
+            step(e, &mut shares, 5, true);
             assert_eq!(shares.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
         }
         assert_eq!(listed(&shares), [12, 17, 17, 17, 16, 21]);
@@ -9063,7 +9142,7 @@ pub(crate) mod tests {
         // Held at either end, nothing passes 0 or 100.
         for up in [true, false] {
             for _ in 0..150 {
-                move_school(&state, e, &mut shares, 0, up);
+                step(e, &mut shares, 0, up);
                 assert_eq!(shares.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
             }
             assert_eq!(listed(&shares)[0], if up { 100 } else { 0 });
@@ -9072,8 +9151,33 @@ pub(crate) mod tests {
         let mut poor = e.clone();
         poor.research = 0;
         let before = shares.clone();
-        move_school(&state, &poor, &mut shares, 0, true);
+        step(&poor, &mut shares, 0, true);
         assert_eq!(shares, before);
+    }
+
+    #[test]
+    fn a_locked_school_keeps_its_share() {
+        let state = six_schools();
+        let e = &state.empires[1];
+        let names = Names::default();
+        let ticks = |queued: &[Command]| -> Vec<bool> {
+            let shares = school_shares(&state, e, queued);
+            let lines = school_lines(&state, e, &names, &shares, queued);
+            lines.iter().map(|v| v.checks[SCHOOL_LOCK]).collect()
+        };
+        let mut queued = vec![lock_school(&state, e, 0, &[]).unwrap()];
+        assert_eq!(ticks(&queued), [true, false, false, false, false, false]);
+        // The first line, which would have given, now gives nothing.
+        let mut shares = school_shares(&state, e, &queued);
+        set_school(&state, e, &mut shares, 5, 21, &queued);
+        let of = |s: &[u8], row| school_share(&state, s, row).unwrap();
+        assert_eq!([0, 1, 5].map(|r| of(&shares, r)), [17, 15, 21]);
+        // Nor when the turn plays the orders, lock first.
+        queued.extend(school_orders(&state, &shares));
+        assert_eq!(of(&school_shares(&state, e, &queued), 0), 17);
+        // A second press lets it go.
+        queued.push(lock_school(&state, e, 0, &queued).unwrap());
+        assert_eq!(ticks(&queued), [false; 6]);
     }
 
     #[test]
@@ -11681,7 +11785,7 @@ pub(crate) mod tests {
         // The information pane keeps the layout's heading.
         assert!(!c.view.texts.contains_key("UpInfLst/Header@0,0"));
         // The school lines: name, per cent, level and lock for each.
-        let lines = school_lines(&state, e, &names, &school_shares(&state, e, &[]));
+        let lines = school_lines(&state, e, &names, &school_shares(&state, e, &[]), &[]);
         assert_eq!(lines.len(), e.tech.schools.len());
         let energy = rules.fields.iter().position(|f| f.id == "Energ").unwrap();
         let level = format!("L{}", e.tech.fields[energy].level);

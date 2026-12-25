@@ -1140,11 +1140,8 @@ pub fn force_mark(state: &GameState, force: Force, queued: &[Command]) -> Option
     if crate::main_screen::fleet_marks(state, id, queued).0 {
         return Some("pic_tfdisbanded");
     }
-    let settling = t.colonize.is_some()
-        || queued
-            .iter()
-            .any(|c| matches!(c, Command::Colonize { task_force, .. } if *task_force == id));
-    settling.then_some("System_Forc_colon")
+    let settling = crate::main_screen::settles_at(t, queued);
+    settling.map(|_| "System_Forc_colon")
 }
 
 /// The picked force's details (`0x589460`): `SYSTFDET` for a task force,
@@ -1236,9 +1233,8 @@ struct SettleButton {
 }
 
 /// A picked task force or system ship of the viewer's with the right pods is
-/// sent to the planet, a ship called back when it was; otherwise the planet
-/// goes on the viewer's list of targets, or off it. The port has no order
-/// that calls a task force back.
+/// sent to the planet, or called back when it was; otherwise the planet
+/// goes on the viewer's list of targets, or off it.
 fn settle_button(
     state: &GameState,
     me: EmpireId,
@@ -1266,24 +1262,22 @@ fn settle_button(
                 rings.chain(&t.rings.pickets).any(|&s| carries(s))
             });
             if let Some(t) = mine {
-                let ordered = queued.iter().rev().find_map(|c| match c {
-                    Command::Colonize {
-                        task_force,
-                        star,
+                let sent = crate::main_screen::settles_at(t, queued) == Some((at, orbit));
+                let order = if sent {
+                    // One in retreat is not called back, though the button
+                    // can be pressed.
+                    (!t.blocked).then_some(Command::CallBackSettlers { task_force: id })
+                } else {
+                    Some(Command::Colonize {
+                        task_force: id,
+                        star: at,
                         orbit,
-                    } if *task_force == id => Some((*star, *orbit)),
-                    _ => None,
-                });
-                let sent = ordered.or(t.colonize) == Some((at, orbit));
-                let order = Command::Colonize {
-                    task_force: id,
-                    star: at,
-                    orbit,
+                    })
                 };
                 return SettleButton {
                     itself: true,
                     sent,
-                    order: (!sent).then_some(order),
+                    order,
                 };
             }
         }
@@ -1373,10 +1367,10 @@ pub fn force_buttons(
         };
         let b = button(List::Colony);
         colony.0 = words(&b, "SYSCNCLY", "SYSCOLON", colony.0);
-        colony.1 = !mine && b.order.is_some();
+        colony.1 = !mine;
         let b = button(List::Outpost);
         outpost.0 = words(&b, "SYSCNOUT", "SYSOUTPS", outpost.0);
-        outpost.1 = !mine && b.order.is_some() && p.outpost_of().is_none();
+        outpost.1 = !mine && p.outpost_of().is_none();
         let at = star_id(view.star);
         if state.may_target(at, p.orbit, v) {
             migration.1 = true;
@@ -1762,6 +1756,84 @@ mod tests {
         s.fleets.task_forces.push(foe);
         assert!(s.diplomacy.hostile(EmpireId(1), EmpireId(2)));
         assert_eq!(lit(&s, &v), [false, true, false]);
+    }
+
+    /// A picked task force with colony pods goes itself, is called back by a
+    /// second press, and can be sent again, all in one turn.
+    #[test]
+    fn a_colony_task_force_is_sent_and_called_back() {
+        use moo3_sim::fleet::{Design, HullKind, Ship};
+        let me = EmpireId(1);
+        let names = Names::default();
+        let mut s = three_planets(true);
+        let empire = s.empires.iter_mut().find(|e| e.id == me).unwrap();
+        empire.designs = vec![Design {
+            data: None,
+            name: String::new(),
+            kind: HullKind::Star,
+            mission: moo3_sim::fleet::COLONY_TASK_FORCE.into(),
+            warp_speed: moo3_core::Fixed::ONE,
+            colony_pods: 1,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: moo3_core::Fixed::ZERO,
+            cost: moo3_core::Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        }];
+        let mut force = crate::orders::tests::force(me, StarId(0));
+        force.rings.core.push(ShipId(0));
+        let task_force = force.id;
+        s.fleets.task_forces.push(force);
+        s.fleets.ships.push(Ship {
+            id: ShipId(0),
+            owner: me,
+            design: 0,
+            star: StarId(0),
+            task_force: Some(task_force),
+            gone: false,
+            regroup: 0,
+            settle: None,
+            orbit: None,
+            people: None,
+        });
+        let mut v = SystemView::open(&s, 0, Some(me));
+        v.show_forces(true);
+        v.picked = Some(Force::TaskForce(task_force));
+        v.planet = Some(2);
+        let mut press = |s: &GameState, queued: &[Command]| {
+            let words = force_buttons(s, Some(me), &names, &v, queued).colony;
+            let mark = force_mark(s, Force::TaskForce(task_force), queued);
+            let order = v.press_force_button(s, Some(me), &names, queued, SEND_COLONY);
+            (words, mark.is_some(), order)
+        };
+        let send = Command::Colonize {
+            task_force,
+            star: StarId(0),
+            orbit: 2,
+        };
+        let back = Command::CallBackSettlers { task_force };
+        let create = ("CREATE COLONY".to_owned(), true);
+        let cancel = ("CANCEL COLONY".to_owned(), true);
+        let mut queued = Vec::new();
+        assert_eq!(
+            press(&s, &queued),
+            (create.clone(), false, Some(send.clone()))
+        );
+        queued.push(send.clone());
+        assert_eq!(
+            press(&s, &queued),
+            (cancel.clone(), true, Some(back.clone()))
+        );
+        queued.push(back.clone());
+        assert_eq!(press(&s, &queued), (create.clone(), false, Some(send)));
+        // Sent in an earlier turn.
+        s.fleets.task_forces[0].colonize = Some((StarId(0), 2));
+        assert_eq!(press(&s, &[]), (cancel, true, Some(back.clone())));
+        assert_eq!(press(&s, std::slice::from_ref(&back)).0, create);
+        assert!(!crate::main_screen::settling(&s, 0, 2, me, &[back]));
     }
 
     /// CREATE GROUND TRANSPORT and GO TO TASK FORCE CREATION need the
