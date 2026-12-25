@@ -1301,8 +1301,10 @@ struct Hud {
     left_said: std::collections::BTreeSet<EmpireId>,
     /// The players who came back, whose empires the next turn gives them.
     players_back: std::collections::BTreeSet<EmpireId>,
-    /// The chat panel is to open for a line from the game ([`Hud::show_chat`]).
-    chat_due: bool,
+    /// Since when the chat panel's tab blinks, for a line that came while it
+    /// was shut, and whether it is lit now.
+    chat_blink: Option<std::time::Instant>,
+    chat_lit: bool,
     /// The network game stopped: the box that says so is up.
     net_lost: bool,
     /// The player ended the game for the main menu: a network game is to
@@ -2400,20 +2402,32 @@ fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
     [at[0] - root[0], at[1] - root[1]]
 }
 
-/// The name a player has until they give one.
+/// The name of a player who gave none on the command line.
 const PLAYER_NAME: &str = "Player";
+
+/// `word` and a number from 0 to 9999, from the clock: what the original calls
+/// a player with no `defaultNetworkName` (`Name`, `0x4f15e0`) and a new network
+/// game (`GAME`, `0x4ef840`).
+fn numbered(word: &str) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let n = now.map_or(0, |d| d.subsec_micros() % 10_000);
+    format!("{word}{n}")
+}
 
 /// MULTI-PLAYER SETUP for the player `name`, its address boxes filled
 /// with the last address used (`lastIPAddress`, `0x4f19e0`) and its relay
 /// box with the last relay. Without a name from the command line, the last
-/// one used.
+/// one used, or a made-up one: "Player", which the port once gave everyone, is
+/// none. The machine's own names (account, computer) are never used, as the
+/// other players would see them.
 fn setup_screen(name: &str) -> moo3_client::setup::Setup {
     let kept = moo3_client::options::Options::load(&moo3_client::options::path());
     let name = match kept.network_name.as_str() {
-        last if !last.is_empty() && name == PLAYER_NAME => last,
-        _ => name,
+        _ if name != PLAYER_NAME => name.to_owned(),
+        "" | PLAYER_NAME => numbered("Name"),
+        last => last.to_owned(),
     };
-    moo3_client::setup::Setup::new(name)
+    moo3_client::setup::Setup::new(&name, &numbered("GAME"))
         .with_address(&kept.last_ip_address)
         .with_relay(&kept.relay)
 }
@@ -2723,7 +2737,8 @@ impl Hud {
             ended: Default::default(),
             left_said: Default::default(),
             players_back: Default::default(),
-            chat_due: false,
+            chat_blink: None,
+            chat_lit: false,
             net_lost: false,
             game_left: false,
             playing: false,
@@ -4663,6 +4678,8 @@ impl Hud {
     fn turn_done(&mut self, session: &Session, report: &TurnReport) {
         self.follow_new_forces(session);
         self.list_fleets(&session.state);
+        // The map as a turn opens it has the chat panel shut (`0x44f210`).
+        self.chat.open = false;
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
         self.sitrep = match session.player {
@@ -7281,14 +7298,18 @@ impl Hud {
         if let Some((_, name)) = &mut self.current_name {
             name.typing = false;
         }
+        if self.chat_tab_at().is_some_and(|at| {
+            let parts = moo3_client::screen::areas(&layout, at, &View::default());
+            let mut parts = parts.iter();
+            parts.any(|a| a.name == moo3_client::chat::TAB && a.contains(q))
+        }) {
+            self.press_chat();
+            return (true, None);
+        }
         // The chat panel works while waiting for the other players too.
         if let Some(at) = self.chat_at() {
             use moo3_client::chat;
             let parts = moo3_client::screen::areas(&layout, at, &View::default());
-            if parts.iter().any(|a| a.name == chat::TAB && a.contains(q)) {
-                self.chat.open = false;
-                return (true, None);
-            }
             if parts.iter().any(|a| a.name == chat::PANEL && a.contains(q)) {
                 let mut names = vec![chat::SEND, chat::TO_EMPIRE, chat::ENTRY];
                 names.extend(chat::SEND_TO_BUTTONS);
@@ -9010,7 +9031,7 @@ impl Hud {
             let (key, plain) = main_screen::PLAYER_LEFT;
             let words = self.names.strings.get(key).unwrap_or(plain).trim();
             self.chat.note(&format!("{name} {words}"));
-            self.chat_due = true;
+            self.chat_line();
         }
     }
 
@@ -9019,19 +9040,38 @@ impl Hud {
         if self.left_said.remove(&id) {
             let name = empire_name(state, id);
             self.chat.note(&format!("{name} has rejoined the game."));
-            self.chat_due = true;
+            self.chat_line();
         }
     }
 
-    /// Opens the chat panel for a line from the game, once no screen is up
-    /// that it would cover: the SitRep is, as a turn opens.
-    /// Whether it opened now.
-    fn show_chat(&mut self) -> bool {
-        let opens = self.chat_due && !self.chat.open && self.open.is_none() && !self.waiting;
-        self.chat.open |= opens;
-        // Open, the line has been seen.
-        self.chat_due &= !self.chat.open;
-        opens
+    /// A line has come: with the chat panel shut its tab blinks, a second at
+    /// rest and a second lit, until the panel is opened (`0x4516b0`,
+    /// `0x734c60`). The original's panel never opens by itself.
+    fn chat_line(&mut self) {
+        if !self.chat.open && self.chat_blink.is_none() {
+            self.chat_blink = Some(std::time::Instant::now());
+        }
+    }
+
+    /// The chat panel's tab or its key: the panel opens or shuts, and the tab
+    /// blinks no more (`0x44f0c0`).
+    fn press_chat(&mut self) {
+        self.chat.open = !self.chat.open;
+        self.chat_blink = None;
+        self.close_list();
+    }
+
+    /// Where the chat panel's tab is, when it is on show: under the open panel,
+    /// or under the top bar. While the other players are waited for the panel
+    /// is always up, and the tab does nothing.
+    fn chat_tab_at(&self) -> Option<[f32; 2]> {
+        if self.waiting && !self.playing {
+            None
+        } else if self.chat.open {
+            Some([0.0, 0.0])
+        } else {
+            self.networked.then_some(moo3_client::chat::SHUT)
+        }
     }
 
     /// Where the chat panel is, when it is up: always while the other
@@ -9369,7 +9409,12 @@ impl Hud {
                 parts.any(|a| boxes.contains(&a.name.as_str()))
             })
         };
-        let chat = self.layout.as_ref().zip(self.chat_at());
+        let on_chat = |name: &str, at: Option<[f32; 2]>| {
+            self.layout.as_ref().zip(at).is_some_and(|(l, at)| {
+                let parts = moo3_client::screen::areas(l, at, &View::default());
+                parts.iter().any(|a| a.name == name && a.contains(q))
+            })
+        };
         let fleet = self.fleet_panel.as_ref().and_then(|_| {
             let layout = self.all.get(&FLEET_PANEL.to_ascii_lowercase())?;
             let root = layout.roots().next().and_then(|r| r.position());
@@ -9383,12 +9428,8 @@ impl Hud {
                 self.panel_at.get(),
                 &main_screen::PANEL_BOXES,
             )
-            || chat.is_some_and(|(l, at)| {
-                let parts = moo3_client::screen::areas(l, at, &View::default());
-                let mut parts = parts.iter();
-                use moo3_client::chat::{PANEL, TAB};
-                parts.any(|a| (a.name == PANEL || a.name == TAB) && a.contains(q))
-            })
+            || on_chat(moo3_client::chat::PANEL, self.chat_at())
+            || on_chat(moo3_client::chat::TAB, self.chat_tab_at())
     }
 
     /// A click on the selected star's panel (`SectorLevel_SystemInfo`),
@@ -9902,6 +9943,16 @@ impl Hud {
                     out.extend(table(painter, area, t));
                 }
             }
+        }
+        // Shut, only the panel's tab shows.
+        if let Some(at) = self.chat_tab_at().filter(|_| !self.chat.open) {
+            use moo3_client::chat;
+            let mut view = View::default();
+            if self.chat_lit {
+                view.buttons.insert(chat::TAB.into(), 1);
+            }
+            let tab = moo3_client::screen::lay_out_rect(layout, chat::TAB, at, &view, painter);
+            out.extend(tab);
         }
         out.extend(self.panels(painter));
         if self.net_lost {
@@ -13048,6 +13099,8 @@ impl Hud {
                 self.sitrep_lit = self
                     .sitrep_blink
                     .is_some_and(|since| since.elapsed().as_secs() % 2 == 1);
+                let since = self.chat_blink;
+                self.chat_lit = since.is_some_and(|s| s.elapsed().as_secs() % 2 == 1);
                 if self.sitrep_lit {
                     v.buttons.insert(main_screen::SITREP.into(), 1);
                 }
@@ -13449,26 +13502,34 @@ impl App {
         }
     }
 
-    /// While the SITREP button blinks, draw it each time it changes.
-    fn blink_sitrep(&mut self, event_loop: &ActiveEventLoop) {
+    /// While the SITREP button or the chat panel's tab blinks, draw it each
+    /// time it changes.
+    fn blink_buttons(&mut self, event_loop: &ActiveEventLoop) {
         use winit::event_loop::ControlFlow;
         let hud = &self.hud;
-        let Some(since) = hud.sitrep_blink.filter(|_| {
-            hud.main && hud.front.is_none() && hud.battle.is_none() && self.movie.is_none()
-        }) else {
+        if !hud.main || hud.front.is_some() || hud.battle.is_some() || self.movie.is_some() {
             return;
-        };
-        let gone = since.elapsed().as_secs();
-        if (gone % 2 == 1) != hud.sitrep_lit {
+        }
+        let blinks = [
+            (hud.sitrep_blink, hud.sitrep_lit),
+            (hud.chat_blink, hud.chat_lit),
+        ];
+        let blinks = blinks.map(|(since, lit)| since.map(|s| (s, lit)));
+        let mut changed = false;
+        for (since, lit) in blinks.into_iter().flatten() {
+            let gone = since.elapsed().as_secs();
+            changed |= (gone % 2 == 1) != lit;
+            let next = since + std::time::Duration::from_secs(gone + 1);
+            let sooner = match event_loop.control_flow() {
+                ControlFlow::WaitUntil(t) if t > std::time::Instant::now() => t.min(next),
+                ControlFlow::Poll => continue,
+                _ => next,
+            };
+            event_loop.set_control_flow(ControlFlow::WaitUntil(sooner));
+        }
+        if changed {
             self.refresh();
         }
-        let next = since + std::time::Duration::from_secs(gone + 1);
-        let sooner = match event_loop.control_flow() {
-            ControlFlow::WaitUntil(t) if t > std::time::Instant::now() => t.min(next),
-            ControlFlow::Poll => return,
-            _ => next,
-        };
-        event_loop.set_control_flow(ControlFlow::WaitUntil(sooner));
     }
 
     /// While a message is viewed, its ambassador talks: each picture as
@@ -14873,7 +14934,13 @@ impl App {
                         .map(|f| Listed {
                             name: f.info.name,
                             address: f.addr.to_string(),
-                            players: format!("{} of {}", f.info.players, f.info.seats),
+                            // A new game takes as many as come.
+                            players: match f.info.seats {
+                                n if usize::from(n) >= moo3_sim::empire::MAX_EMPIRES - 1 => {
+                                    format!("{} joined", f.info.players)
+                                }
+                                n => format!("{} of {n}", f.info.players),
+                            },
                             playing: f.info.started,
                         })
                         .collect();
@@ -15552,8 +15619,7 @@ impl App {
                 let name = empire_name(state, EmpireId(h.from.into()));
                 self.hud.chat.hear(&name, &h.text);
             }
-            // A line comes in: the panel opens to show it.
-            self.hud.chat.open = true;
+            self.hud.chat_line();
             self.refresh();
         }
         self.poll_fight();
@@ -15618,9 +15684,6 @@ impl App {
             )),
         }
         self.net_news(&news);
-        if self.hud.show_chat() {
-            self.refresh();
-        }
     }
 
     /// Who has ended their turn, left or come back, as it is heard.
@@ -15794,7 +15857,7 @@ impl ApplicationHandler for App {
         self.turn_models(event_loop);
         self.move_map(event_loop);
         self.slide_frames(event_loop);
-        self.blink_sitrep(event_loop);
+        self.blink_buttons(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);
         self.play_siege(event_loop);
@@ -16475,27 +16538,19 @@ impl ApplicationHandler for App {
                 self.setup_actions(event_loop);
             }
             // The chat panel of a network game: ` opens and closes it, and
-            // while it is open it takes the keys.
+            // while it is open it takes the keys but Escape, which does what
+            // it does without it (`0x452620`).
             WindowEvent::KeyboardInput { event, .. }
                 if self.net.is_some()
                     && self.hud.main
                     && event.state == ElementState::Pressed
+                    && !is_escape(&event)
                     && (self.hud.chat_at().is_some() || event.text.as_deref() == Some("`")) =>
             {
-                let key = typed(&event, self.hud.keys);
-                if key.is_none() && !is_escape(&event) {
-                    // Shift, Num Lock and the like: not Escape.
-                    return;
-                }
-                match key {
-                    Some(moo3_client::setup::Key::Text(t)) if t == "`" => {
-                        self.hud.chat.open = !self.hud.chat.open;
-                        self.hud.close_list();
-                    }
-                    None => {
-                        self.hud.close_list();
-                        self.hud.chat.open = false;
-                    }
+                match typed(&event, self.hud.keys) {
+                    Some(moo3_client::setup::Key::Text(t)) if t == "`" => self.hud.press_chat(),
+                    // Shift, Num Lock and the like.
+                    None => return,
                     Some(k) => {
                         let (me, others) = chat_people(self.session.view(), self.session.player);
                         let sent = self.hud.chat.key(&k, &me, &others);
@@ -20417,7 +20472,7 @@ mod tests {
         assert!(!hud.fo_bills.menu_open());
 
         hud.open = None;
-        let mut setup = Setup::new("Cy");
+        let mut setup = Setup::new("Cy", "Cy's game");
         setup.hosting = true;
         let seat = |name: &str, person: usize| SeatShown {
             name: name.into(),
@@ -20948,10 +21003,10 @@ mod tests {
         assert_eq!(wrapped(&lines, 2.0, width), ["one", "two", "three", "four"]);
     }
 
-    /// The line for a player who is back came unseen while the SitRep was up,
+    /// The line for a player who is back went into the shut chat panel unseen,
     /// and two players could have one name.
     #[test]
-    fn a_player_who_is_back_is_told_once_no_screen_is_up() {
+    fn a_player_who_is_back_lights_the_chat_tab() {
         let (mut state, _, _) = a_game(1);
         for e in &mut state.empires {
             e.name = "Player".into();
@@ -20963,13 +21018,19 @@ mod tests {
         hud.player_left(&state, id);
         hud.player_back(&state, id);
         assert_eq!(hud.chat.lines.len(), 2);
-        assert!(!hud.show_chat() && !hud.chat.open);
         assert!(hud.players_back.contains(&id));
-        hud.open = None;
-        assert!(hud.show_chat() && hud.chat.open);
-        // Closed again, it stays so.
-        hud.chat.open = false;
-        assert!(!hud.show_chat());
+        assert!(hud.chat_blink.is_some() && !hud.chat.open);
+        // The tab opens it and shuts it again.
+        hud.press_chat();
+        assert!(hud.chat.open && hud.chat_blink.is_none());
+        hud.chat_line();
+        assert!(hud.chat_blink.is_none(), "the line is on show");
+        hud.press_chat();
+        assert!(!hud.chat.open);
+        // It is there in a network game only.
+        assert_eq!(hud.chat_tab_at(), None);
+        hud.networked = true;
+        assert_eq!(hud.chat_tab_at(), Some(moo3_client::chat::SHUT));
     }
 
     #[test]

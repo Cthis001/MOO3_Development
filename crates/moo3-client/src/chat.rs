@@ -23,8 +23,11 @@ pub const TO_EMPIRE: &str = "ChtEmprR";
 /// The "Send To:" buttons in order: All, Allies, Enemies, one empire.
 pub const SEND_TO_BUTTONS: [&str; 4] = ["RBtnR001", "RBtnR002", "RBtnR003", "RBtnR004"];
 
-/// The tab under the panel, which closes it.
+/// The tab under the panel, which opens and shuts it.
 pub const TAB: &str = "ChatTogR";
+/// Where the panel is when shut, from its place when open: behind the top bar,
+/// with only the tab in view (`0x44f210`).
+pub const SHUT: [f32; 2] = [0.0, -117.0];
 
 /// The lines the list shows at once (57 pixels of 18-pixel rows).
 pub const SHOWN: usize = 3;

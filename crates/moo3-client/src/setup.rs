@@ -333,7 +333,8 @@ const ROOM_CODE: usize = 6;
 pub const SHOWN_LINES: usize = 8;
 
 impl Setup {
-    pub fn new(name: &str) -> Setup {
+    /// The screen for the player `name`, whose own game would be `game`.
+    pub fn new(name: &str, game: &str) -> Setup {
         let octet = || TextField {
             max: 3,
             digits: true,
@@ -346,7 +347,7 @@ impl Setup {
             relay: TextField::new(255),
             your_name: TextField::with(name, 24),
             player_name: TextField::with(name, 24),
-            game_name: TextField::with(&format!("{name}'s game"), 24),
+            game_name: TextField::with(game, 24),
             chat: TextField::new(120),
             panel: None,
             focus: None,
@@ -962,7 +963,7 @@ mod tests {
 
     #[test]
     fn an_address_is_typed_into_four_boxes() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         assert_eq!(s.typed_address(), None);
         // The screen opens on LAN with the panel empty; IP Address shows
         // SELECTED GAME INFO.
@@ -996,22 +997,24 @@ mod tests {
 
     #[test]
     fn the_last_address_fills_the_boxes_and_is_kept() {
-        let s = Setup::new("Ann").with_address("192.168.86.71");
+        let s = Setup::new("Ann", "Ann's game").with_address("192.168.86.71");
         assert_eq!(s.typed_address(), Some(format!("192.168.86.71:{PORT}")));
         assert_eq!(s.address_kept(), "192.168.86.71");
         // The original's fresh file: empty boxes.
-        let s = Setup::new("Ann").with_address("...");
+        let s = Setup::new("Ann", "Ann's game").with_address("...");
         assert_eq!(s.typed_address(), None);
         assert_eq!(s.address_kept(), "...");
         assert_eq!(
-            Setup::new("Ann").with_address("10.0").address_kept(),
+            Setup::new("Ann", "Ann's game")
+                .with_address("10.0")
+                .address_kept(),
             "10.0.."
         );
     }
 
     #[test]
     fn create_then_launch() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         assert_eq!(s.click("createR", "CREATE GAME", None), None);
         assert_eq!(s.panel, Some(Panel::Create));
         assert_eq!(s.click("launchR", "LAUNCH", Some(Panel::Create)), None);
@@ -1039,7 +1042,7 @@ mod tests {
 
     #[test]
     fn resume_game_lists_the_saves_and_hosts_one() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         assert_eq!(
             s.click("resumeR", "RESUME GAME", None),
             Some(Action::ListSaves)
@@ -1077,7 +1080,7 @@ mod tests {
 
     #[test]
     fn chat_lines_are_sent_and_shown() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         s.click("ChatMsgR", "", None);
         typed(&mut s, "hi all");
         assert_eq!(s.key(&Key::Enter), Some(Action::Say("hi all".into())));
@@ -1092,7 +1095,7 @@ mod tests {
 
     #[test]
     fn games_found_on_the_network_are_picked_to_join() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         assert_eq!(s.click("RBtnR001", "LAN", None), Some(Action::Refresh));
         assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), None);
         s.games.push(Listed {
@@ -1124,7 +1127,7 @@ mod tests {
 
     #[test]
     fn tab_moves_through_the_boxes() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         s.click("RBtnR002", "IP Address", None);
         let mut seen = Vec::new();
         for _ in 0..6 {
@@ -1146,7 +1149,7 @@ mod tests {
 
     #[test]
     fn the_host_lists_its_players_and_changes_their_saved_empires() {
-        let mut s = Setup::new("Cy");
+        let mut s = Setup::new("Cy", "Cy's game");
         s.hosting = true;
         s.players = vec![
             SeatShown {
@@ -1191,7 +1194,7 @@ mod tests {
 
     #[test]
     fn the_screen_offers_lan_and_ip_address_only() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         assert!(s.content().view.hide.iter().any(|h| h == ROOM_BUTTON));
         for name in [ROOM_BUTTON, ROOM_BOX, RELAY_BOX] {
             assert_eq!(s.click(name, "", None), None);
@@ -1201,14 +1204,14 @@ mod tests {
 
     #[test]
     fn a_host_is_told_which_port_to_open() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         s.hosted("Ann's game", "0.0.0.0:25711", PORT);
         assert!(s.hosting);
         assert!(s.lines[1].contains("LAUNCH"));
         assert!(s.lines[2].contains("UDP port 25711"), "{}", s.lines[2]);
         assert!(s.lines[3].contains("open TCP port 25711"), "{}", s.lines[3]);
         // Nobody searches for a game joined by its address.
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         s.click("RBtnR002", "IP Address", None);
         s.hosted("Ann's game", "0.0.0.0:25711", PORT);
         assert!(!s.lines.iter().any(|l| l.contains("UDP")));
@@ -1217,7 +1220,7 @@ mod tests {
     /// The room codes' own rules, which wait behind [`ROOM_CODES`].
     #[test]
     fn a_room_is_opened_and_joined_by_its_code() {
-        let mut s = Setup::new("Ann");
+        let mut s = Setup::new("Ann", "Ann's game");
         (s.connect, s.panel) = (Connect::Room, Some(Panel::Join));
         s.focus_on(Field::RoomCode);
         assert_eq!(typed(&mut s, "k7q2mxz"), None);
@@ -1256,7 +1259,7 @@ mod tests {
         assert_eq!(s.room_code.text, "ABC234");
         assert_eq!(s.panel, Some(Panel::Create));
         // The kept relay fills its box; the end of a long one shows.
-        let s = Setup::new("Ann").with_relay("a-very-long-name.relay.example.org");
+        let s = Setup::new("Ann", "Ann's game").with_relay("a-very-long-name.relay.example.org");
         let view = s.content().view;
         assert_eq!(view.texts[RELAY_BOX], "e.relay.example.org");
     }
