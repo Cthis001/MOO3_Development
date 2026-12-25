@@ -720,7 +720,11 @@ fn network_game(
             // The host's option goes for everyone (`0x4eadb0`).
             let own = moo3_client::options::Options::load(&moo3_client::options::path());
             settings.scheduler = u32::try_from(own.scheduler).ok();
-            net::host_game(&mut host, settings, args.players - 1, args.seed, &mut |m| {
+            let senate = install
+                .and_then(moo3_client::choose_race::Races::load)
+                .map_or_else(Vec::new, |r| r.senate);
+            let guests = args.players - 1;
+            net::host_game(&mut host, settings, guests, args.seed, &senate, &mut |m| {
                 println!("{m}")
             })?
         }
@@ -843,6 +847,8 @@ fn menu_game(
     if let Some(e) = empires.first_mut() {
         e.picks = picks;
     }
+    let own = |race| moo3_client::choose_race::senate_pick(&races.senate, race);
+    moo3_sim::start::by_race(&mut empires, own);
     let state = GameState::with_empires(seed, &config, &empires);
     // Slot 0 is the New Orions; the player's empire is slot 1.
     let player = state.empires.get(1).map(|e| e.id);
@@ -15059,6 +15065,7 @@ impl App {
                             },
                             computers: s.choices.computers(),
                             races,
+                            senate: self.hud.race_list.senate.clone(),
                         });
                         self.hud.front = None;
                     }
@@ -22673,6 +22680,14 @@ mod tests {
             18,
             "the New Orions, the player, 16 others"
         );
+        // The Ithkul never sit in the Senate; the other races toss for it.
+        let ithkul = moo3_sim::empire::race_choice(7, 0);
+        for (e, setup) in state.empires[2..].iter().zip(&record.start.empires[1..]) {
+            let never = setup.start == moo3_sim::StartPreference::Outer;
+            assert_eq!(never, e.race == ithkul, "{}", e.name);
+            assert!(!never || state.senate.seats[e.id.0 as usize] == -1);
+        }
+        assert!(state.empires[2..].iter().any(|e| e.race == ithkul));
         // The computer empires have names of their races.
         for e in &state.empires[2..] {
             println!("{} (race {})", e.name, e.race);

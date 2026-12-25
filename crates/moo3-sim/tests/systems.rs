@@ -605,6 +605,15 @@ fn real_race_choices_reach_every_race() {
     assert_eq!(name(choice(1, 1)).as_deref(), Some("CYNOID"));
     assert_eq!(name(choice(7, 0)).as_deref(), Some("ITHKUL"));
     assert_eq!(name(choice(7, 1)), None);
+    // Every race's own Senate pick is random but the Ithkul's, who never sit
+    // (`0x6c9410`).
+    for c in (0..=u8::MAX).filter(|&c| name(c).is_some() && c != moo3_sim::empire::ELDER_RACE) {
+        let want = match c == choice(7, 0) {
+            true => moo3_sim::StartPreference::Outer,
+            false => moo3_sim::StartPreference::Either,
+        };
+        assert_eq!(races.start(c), want, "{:?}", name(c));
+    }
     // CUSTOMIZE opens on each race's own picks: they cost nothing, and
     // make the race over as it was.
     for c in (0..=u8::MAX).filter(|&c| c != moo3_sim::empire::ELDER_RACE) {

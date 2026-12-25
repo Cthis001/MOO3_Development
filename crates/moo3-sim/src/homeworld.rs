@@ -237,6 +237,13 @@ impl RaceRules {
         }
     }
 
+    /// A race choice's own Orion Senate pick.
+    pub fn start(&self, choice: u8) -> crate::start::StartPreference {
+        self.race(choice).map_or_else(Default::default, |i| {
+            crate::start::StartPreference::of(i.race)
+        })
+    }
+
     /// A race choice's own picks, as RESET ALL PICKS sets them
     /// (`0x426a90`): in each one-of pick the first option that costs the
     /// race nothing, and in the special attributes every one that does.
@@ -335,11 +342,7 @@ impl RaceRules {
         Ok(CustomPicks {
             race: out,
             series,
-            start: match senate {
-                1 => crate::start::StartPreference::Outer,
-                2 => crate::start::StartPreference::Inner,
-                _ => crate::start::StartPreference::Either,
-            },
+            start: crate::start::StartPreference::from_pick(senate),
             homeworld,
         })
     }
