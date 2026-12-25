@@ -53,7 +53,7 @@ Fixed in the client; no rule of `moo3-sim` changed. The original's rules are in
 | Held bar | `0x7061a0`, called by the bar's thumb (`0x707aa0`): the same, first 0.5 s; it stops once the thumb is under the pointer. So +47 was the thumb arriving, not a slower pace |
 | AU words | `0x5776a1` calls `0x5641b0` with 1000 and no decimals: from 1000 on `0x6eb140`, below it the whole number, then `BUDGXXAU`. No padding: the lone digit's space is only in `0x6eb140` |
 | AU choice | `0x958fd0`, in `.bss`: off at the start, written only by the radio button (`0x577e70`), in no file |
-| Production and Research Points | `0x5782c0` writes both. Its one user is `0x578540`, when the small ECONOMICS panel is made: as the screen opens, and as the larger panel closes, also by another panel's opening. Not the sliders, the queues or the gift |
+| Production and Research Points | `0x5782c0` writes both. Its one user is `0x578540`, when the small ECONOMICS panel is made: as the screen opens, and as the larger panel closes, also by another panel's opening, but then the new figures find no place and the old ones stay (`0x571f00`; [controls-pass-b.md](controls-pass-b.md), item 2). Not the sliders, the queues or the gift |
 
 **Cause of the pace**: the next step was counted from a slow pass, and each pass
 made one. Steps now count from when they were due (`planet_screen::steps_due`).

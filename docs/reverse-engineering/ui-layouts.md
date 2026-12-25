@@ -682,9 +682,12 @@ menus (`plsSorRP` PRIMARY, `plsSorRS` SECONDARY, `plsSorRV` VIEW BY,
 Presence, Within Borders, Similar Environment, Blockaded) and three
 orders (Send Colony Ship, Send Outpost Ship, Set Migration).
 
-A click on a planet's line opens its information screen; a right click
-closes the screen with its star picked on the map, so the star's panel
-shows it.
+A click on a planet's line opens its information screen; a right click only
+shows help ("What the right button does").
+
+BACK (`0x4c7c30`) picks the planet the information screen showed last, also
+when the arrows were used there, and brings its line into sight. All four
+boxes, DETAILS too (`0x4c8480`), bring the picked line into sight.
 
 ### The four boxes (plan `plans/planets-dropdowns.md`)
 
@@ -951,8 +954,27 @@ original keeps it in its interface state, the object at `+0x98` of
   When `0x5c0c40` finds no senate (returns -1), a 1 goes back to 0 first.
 
 The port keeps both in the client (`personnel::Picks::first`,
-`fo_diplomacy`), so they last while the client runs, as the original's do
-for a game.
+`fo_diplomacy`), so they last while the client runs.
+
+**Through a load.** The same object holds the tabs of Technology (+0), Empire
+(+1), Finance (+3) and Victory (+0x29), and Planets' filters and boxes (+0xa to
++0x1c). `0x4b2d70` is called from the game object's constructor (`0x4acc40`),
+which runs once a program run. No code was found that sets them back when a
+game is loaded (`0x449790`, `0x4ac6c0`, `0x4b0850`), so by the code the
+original keeps them, as the port does. QA saw Finance, Empire and Victory on
+their first tabs after a load; that is not explained. To settle it in the
+original: open Finance's LEDGER, load a game in the same run, open Finance.
+
+The map is kept too. As the playing state ends (`0x4514c0`) its place, zoom,
+turn, tilt and switches are copied out, and `0x450220` puts them back while
+`0x9eba0f` is set. Only a new game clears that flag (`0x4542f0`). So a new game
+and the program's first one open on the home star, and one loaded later where
+the map was. Port: `opens_on_home`.
+
+**RECRUIT THIS SPY TYPE.** `0x445140` greys it on a full line, but as the screen
+opens on ESPIONAGE it runs before the button is there, so the button is lit.
+The tab opened from LEADERS (`0x4484b0`) runs it again and greys it. The port
+does the same (`personnel::Picks::open_espionage`).
 
 ## Galaxy map stars and the top bar (QA v4)
 
@@ -1055,7 +1077,7 @@ player's home star at 6.0 pixels a parsec of the 800 by 600 screen
 selected star's panel and what the borders draw over the stars show only
 above 2.5 (`0x90f268`, `+0xe8`). Ported in `camera.rs`; the port used to
 zoom from 0.05 to 200. The map has no menu on the right button: that
-button drags it.
+button drags it, and the left one does not.
 
 The `b` key (command `0x2e` of the key table) turns the borders on and off
 (`+0xd7`) and builds the map again (`0x566fd0`, mode 1):
@@ -1676,8 +1698,14 @@ minerals and industry produced and needed, production points, test
 tubes, research points, DEA employment and productivity, unrest state),
 and folding panels for economics, environment, classifications, military
 and demographic information, with PLANETARY INFRASTRUCTURE opening
-`Planetary_structures_panel`. A black rect (`BtnMaskR`) lies over the
-three buttons. The rating words are string lists in
+`Planetary_structures_panel`. A black rect (`BtnMaskR`, 159 by 20 at
+(16, 16)) lies under BACK and the arrows. `0x572b30` removes it only where
+there is no BACK, on the screen opened from the star system screen
+(`0x573fa6`), and hides none of the three for an open side panel, so they show
+on their black strip over the panel. The port draws them last
+(`PlanetScreen::ways`), and they work there; that they take clicks over a panel
+in the original was not settled from the code. A food figure short of the need
+is yellow (`0x572b30`). The rating words are string lists in
 `wsEnumsPlanetary.txt`: `MINER` (six words for ratings 0 to 4, so how
 they line up is a guess), `BIODV`, `PlGrv`, `UNRST`, `PLFRT`.
 
@@ -1910,8 +1938,13 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
     write them again, two passes later, whenever the small ECONOMICS panel
     (the one with `ToPlEcn2`) is made: as the screen opens, and as the larger
     one closes, also when another panel's opening closes it (`0x577fb0`).
-    Nothing else calls it. In the port they wait from the first press on the
-    larger ECONOMICS until it closes (`PlanetScreen::keep_points`).
+    Nothing else calls it. But a panel that opens makes a still picture of the
+    screen under it (`0x571f00`), so when another panel closes ECONOMICS
+    `0x5782c0` finds no place to write to, and it looks only once. The old
+    figures then stay, also after that panel closes, until ECONOMICS is opened
+    and closed by itself. QA's 234 against the port's 712 was that. In the
+    port they wait from the first press on the larger ECONOMICS until it
+    closes by itself (`PlanetScreen::show`).
   - *Drag* (`0x7061a0`): the bar is 75 wide, the thumb 18; its middle is the
     value, moved by the pointer's whole pixels, cut to AU (`0x577ae0`). The
     figures follow when it is let go.
@@ -2063,7 +2096,10 @@ one dragged onto another takes its place (`MoveBuild`, the same move as the
 original's drop); with an entry picked the button reads SCRAP ITEM and takes it out
 (`RemoveBuild`), or marks it (`ScrapBuild`, tag 124: `BuildItem::scrap`,
 which `zoning::drop_scrapped` acts on once the empire's orders are done).
-A right click on an entry with Shift down scraps it at once. The lock sends `SetRepeat` and shows the planet's
+A right click on an entry with Shift down scraps it at once. When an entry goes
+the list of what can be built is made anew, with its groups folded
+(`0x57545a`), and so once a building is ordered (`0x5752ac`); an entry only
+marked leaves them open (`0x57538e`). The lock sends `SetRepeat` and shows the planet's
 repeat as this turn's orders leave it. The list shows this turn's moves
 and removals at once.
 
@@ -2079,8 +2115,9 @@ one with a Mobilization Center; `main_screen::gathers`).
 
 The panel lists no planets in the original, so the port's orders for a
 planet are clicks on it on the star system screen (`Hud::planet_orders`):
-a right click sets or cancels migration, or bombards; a second left click on
-the planet already picked settles it or lands troops. A double click gives no
+a second left click on the planet already picked settles it or lands troops.
+(Right clicks that set migration, bombarded or destroyed were the port's own
+and are gone: SET MIGRATION does the first, the bombardment phase the rest.) A double click gives no
 order, so nothing goes down by accident; on the player's own planet it opens
 the information screen as before. The word for what is ordered, `Settling`,
 `Migration` or an attack's, goes after the planet's name there.
@@ -2088,12 +2125,8 @@ the information screen as before. The word for what is ordered, `Settling`,
 A click on a planet of an empire the player is at war with attacks it
 (pass 189), through the player's task forces waiting at the star. In the
 original these orders are on the space combat screen, which is not ported.
-A left click lands the troops of the first task force that carries some. A
-right click has the next armed task force bombard the planet at full
-strength, and once all have orders, the first planet destroyer destroys the
-planet instead. The planet's name then adds `Invade`, `Bomb` or `Destroy`.
+A left click lands the troops of the first task force that carries some. The planet's name then adds `Invade`, `Bomb` or `Destroy`.
 A task force makes one attack a turn, and a new order replaces the last.
-The lower bombardment levels have no click.
 
 ## Ground battle window
 
@@ -2105,15 +2138,14 @@ turn ends (pass 195, `ground_window.rs`):
 * a click that lands troops on an enemy's planet (see above), or on a
   planet where the player's troops already fight;
 * a click on the player's own planet while another empire's troops are on
-  it. Once its orders are given, a left click opens the build list again
-  and a right click the window.
+  it. Once its orders are given, a click opens the build list again.
 
 The star system screen marks a planet with a battle `Battle`.
 
 | Rect | What it shows | In the port |
 | --- | --- | --- |
 | `BttlGfxR` | the planet's name, the attacker, the defender, a picture of the planet, and a map (`MercatrR`) with the attacker's share of the regions coloured from the left and the defender's from the right (`0x43fda0`) | all but the picture; the colours are dimmed for the map's lines to show |
-| `AtkPlngR` | the attacker and its main race, battle intensity, the three weapons, collateral damage, battle plan, READY | yes; a click steps the plan on and a right click back (the original drops a list) |
+| `AtkPlngR` | the attacker and its main race, battle intensity, the three weapons, collateral damage, battle plan, READY | yes; a click steps the plan on (the original drops a list) |
 | `PreBttlR` | the gravity, terrain and battlefield each side's race rates best (`0x5958d0`, `0x595960`, `0x5959f0`), and the turns the planet has been contested | yes; the turns are in the header, as the list does not scroll |
 | `GroundCombat_Phase2Overview_Panel` | each side's units by type (`0x43fab0`) | yes; the enemy's show `?` until the two have met |
 | `GroundCombat_Phase2Details_Panel` | ORDER OF BATTLE, a tree: each side, its forces, their units (`0x440ef0`) | yes (pass 200). A click on a heading folds away what is under it (`0x440e70`); all start open, and no mark shows which are folded. A force without a name goes by its size and number |
@@ -2212,7 +2244,7 @@ INFO; forces the computer forms have none there.
 `UnitIcon`, over the type's name.
 
 A menu only changes what is asked for; AUTO-BUILD fills the force again. A
-click picks a unit, and a double click (in the port a right click too) moves
+click picks a unit, and a double click or a right click (`0x4b3160`) moves
 one at once. ACCEPT (`0x4b2df0`, `0x591970`) works once
 every rule is kept: it gives order `GarrisonTroops` for a planet, or opens
 the SHIP TASK FORCE screen for a transport. CANCEL or Escape closes the
@@ -2739,7 +2771,8 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 arrow or a notch of the wheel moves the thumb five pixels, the track moves the
 list by its box's height, and rows are cut at the box's edges. The Senate's
 lists, the save and load panels, the SitRep, the three
-lists of an exchange, and SHIP DESIGN's designs and parts use it.
+lists of an exchange, SHIP DESIGN's designs and parts, the Technology matrix
+and the fleets panel's list use it.
 
 A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the
 layout says how many show: Planets 4, the shipyards' two FLEETS lists 10 and 13, End
@@ -2934,8 +2967,7 @@ screen's rect names; it neither reads nor writes the original's
 `quickgame.dat`, which also holds the race and its picks. The screen is `moo3_client::new_game`;
 the port draws the check boxes (`View.checks`) and names the counters'
 texts by the spinner above them (`ngoRSpCP//ngoRTxSp@4,0`: a text key can
-now name any rect above it with `//`). A list's box steps to its next item
-on a click and back on a right click, where the original opens a menu.
+now name any rect above it with `//`).
 
 ## Planets screen lines (QA v4)
 
@@ -3081,7 +3113,8 @@ same terms.
   square, for the wonders).
 * **Information pane.** A picked possibility shows its big picture in
   `TechImgR`, its name in the heading and its description in `InfoTxtR`.
-  The pane (`UpInfLst`) scrolls a row at a time.
+  The pane (`UpInfLst`) scrolls a row at a time. Picking a school presses its
+  first possibility, so the pane starts at the top again.
 * **Selected Item Overview.** The picked research item's big picture
   (`ItemImgR`), name (`ItemNmeR`) and description (`OvervLst`). Filling
   the list (`0x459463`) presses its first row, so the overview shows the
@@ -3169,6 +3202,10 @@ Energy, Biology, Physical, Social. `0x45a4c0`:
   field's picture (`IconName` of `TechFields`). A technology clicked in
   the list (`0x4599a0`) shows its own name, description and picture
   there.
+
+The heading uses the tabs' names of the schools, and P is cut, not rounded
+(`0x45abaf`). A box not known yet is grey with black words, whitened over by
+`GhostedR` while it cannot be studied yet (`0x459f40`).
 
 The boxes' `pic_overlay_grey_2pb` and `c4vi_2_2pb` tiles and `GhostedR`
 are stored at opacity 0; the game shows them at run time (`View::unlit`
@@ -3664,6 +3701,12 @@ QA v14 found no lanes on it. Being the galaxy map's own display, it draws
 the lanes and wormholes the player knows as the map does. The port
 draws them from the galaxy map's scene (`Scene::build_for`) under the
 stars, as wide as there (three pixels), cut at the box's edge.
+
+**Scale and place.** `0x4cc5e9` draws at 0.65 pixels a parsec, whatever the
+galaxy's size, with the galaxy's middle at the corner of `plsLocRR`;
+`0x4cd640` marks the picked star and moves nothing. There are no marks of who
+holds a star. The port does the same now; the notes above on a map centred on
+the picked star, and on owners' dots, are of older versions.
 
 **Dust, the picked star's name and no input (planets screen, part A).**
 
@@ -4475,9 +4518,8 @@ layout) follows the worst region's state as the top bar's does.
   its rect, smart-stretched, greyed (frames 2 and 3, grey words) until a
   planet is picked, then each by the planet ("Filters, details and order
   buttons" in "Planets screen").
-- The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the
-  original, so the port fits the galaxy to the box (no closer than 0.65 of
-  the main map's opening scale) and shrinks the star pictures with it.
+- The LOCATION tab's map is 0.65 pixels a parsec whatever the galaxy ("Scale and
+  place" under "Planets screen's LOCATION tab").
 - The victory overview opens on the first empire of its analysis list ("The
   Victory screen's figures"): the player's own only until it meets the New
   Orions. Military-Political Economy is the empire's war footing,
@@ -4923,6 +4965,8 @@ rows stand as far apart as the template is high:
   second), which GAME OPTIONS does not offer.
 * **Right click.** Letting the right button go on the control opens its box at
   once, even with the option Off (`0x9eba3d` bit 4, set by `0x6ef540`).
+  Only the topmost thing under the pointer counts: a question or a side panel
+  hides the help of what is under it.
 * **When it closes** (`0x70a450`). When the pointer leaves the control, or
   after 15 seconds; the wait is long over by then, so it opens again at once.
 * **Where** (`0x41aed0`, `Rollover_HelpText_Template`). It laps 10 pixels over
@@ -5122,3 +5166,36 @@ The box (`0x7294d0`, `question.rs`) writes its words at 16 and its buttons at 10
 both in font 2, the bold extended one (byte `+0x90` of the text); a button's
 words are in a rect 10 high, 5 under its top. The same box serves the combat
 scheduler and SHIP TASK FORCE.
+
+## What the right button does (QA copy B)
+
+Buttons (`0x7336d0`), sliders and lists read the left button only. Letting the
+right one go on a control shows its help. It does more only here:
+
+| Where | What | Code |
+|---|---|---|
+| The galaxy map | drags it | `0x567c00` |
+| GROUND FORCES, a line of the lists | moves the unit | `0x4b3160` |
+| SHIP TASK FORCE, a ship in a ring | removes it | `0x4de1c0` |
+| An entry of a planet's build queue, or its picture, with Shift down | scraps it | `0x575a80`, `0x574880` |
+| Off an open drop-down, menu, CHOOSE RACE's colours or GAME MENU | closes it | `0x6fde90`, `0x71d9f0`, `0x7279d0`, `0x425510`, `0x44e7f0` |
+| While something is dragged | ends the drag | `0x70d010` |
+| Space combat | its own | `0x533380` |
+
+The port keeps to this (`Hud::right_click`). A panel's heading does nothing on
+a right press: `SMPLDRAG` (`0x709ee0`) starts on the left button.
+
+## Where the department screens sit (QA copy B)
+
+The frame round a department's screen goes to `MnusDstR` of `MainUI_Screen`,
+(0, 21), not to the map's rect (`StarDspR`, (2, 22)), and the 788 by 524 screen
+in it to (6, 25), whatever its own root says. cthis's screenshots of the
+original have the frame's edges there. So a frame's tabs take clicks from
+y = 63.
+
+## What a key types
+
+The original takes characters from `WM_CHAR` alone (`0x6e5340`). Ctrl with a
+letter makes a control character, which shows nothing, and Alt with one comes
+as `WM_SYSCHAR`, which it ignores. Backspace, tab and enter work as Ctrl+H, I
+and M too. AltGr types. Port: `setup::Key::typed`.

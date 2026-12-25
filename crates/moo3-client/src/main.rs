@@ -2243,6 +2243,14 @@ fn keep_address(setup: &moo3_client::setup::Setup) {
     }
 }
 
+/// Whether a game opens on its home star ([`open_view`]): a new one does,
+/// and the program's first. One loaded later keeps the map where it was last
+/// (`0x4514c0` keeps the view, `0x450220` puts it back while `0x9eba0f` is
+/// set, which only a new game clears: `0x4542f0`).
+fn opens_on_home(new: bool, seen: bool) -> bool {
+    new || !seen
+}
+
 /// The map's view when a game opens: the original centres it on the
 /// player's home star at [`moo3_client::camera::OPENING_ZOOM`] pixels a
 /// parsec of its 800 by 600 screen, which the window shows at
@@ -12387,6 +12395,8 @@ struct App {
     menu_home: bool,
     hud: Hud,
     camera: Camera,
+    /// Whether a game's map has been up since the program started.
+    map_seen: bool,
     scene: Scene,
     window: Option<Arc<Window>>,
     renderer: Option<render::Renderer>,
@@ -14011,7 +14021,9 @@ impl App {
                                 self.autosave();
                             }
                             self.scene = Scene::build_for(self.session.view(), Some(me));
-                            self.open_view();
+                            if opens_on_home(new, self.map_seen) {
+                                self.open_view();
+                            }
                         }
                         Err(e) => {
                             if let Some(s) = &mut self.hud.setup {
@@ -14100,11 +14112,6 @@ impl App {
                             // network.
                             self.net = None;
                             let hud = &mut self.hud;
-                            // The map stays as it was seen for a game
-                            // loaded from another; one from the main menu
-                            // opens on the home star (`0x4514c0`,
-                            // `0x450220`: `0x9eba0f`).
-                            let stays = hud.front.is_none();
                             hud.leave_game();
                             hud.saved_sitrep(
                                 self.session.record.as_ref(),
@@ -14114,7 +14121,7 @@ impl App {
                             );
                             hud.galaxy_opens(self.session.view(), self.session.player);
                             self.scene = Scene::build_for(self.session.view(), self.session.player);
-                            if !stays {
+                            if opens_on_home(false, self.map_seen) {
                                 self.open_view();
                             }
                             None
@@ -14770,6 +14777,8 @@ impl App {
             self.session.view(),
             self.session.player,
         );
+        // Not the galaxy behind the main menu.
+        self.map_seen |= self.hud.front.is_none();
     }
 
     /// After a pan or zoom: the selection marker follows its star.
@@ -16425,6 +16434,7 @@ fn main() -> ExitCode {
         },
         hud,
         camera: Camera::new([1280.0, 800.0]),
+        map_seen: false,
         scene: Scene::default(),
         window: None,
         renderer: None,
@@ -18273,9 +18283,10 @@ mod tests {
             hud.design_current = false;
             hud.press_department(screen, &state);
             hud.victory_tab = 0;
-            let click = |hud: &mut Hud, at, right| {
+            // The right button does nothing to a box.
+            let click = |hud: &mut Hud, at, right: bool| {
                 let (used, order) = hud.click(at, right, &state, me, &[]);
-                assert!(used, "{of:?}");
+                assert_eq!(used, !right, "{of:?}");
                 assert_eq!(order, None, "{of:?}");
             };
             if let Some(tab) = tab {
@@ -19439,6 +19450,14 @@ mod tests {
         }
         hud.drop_panel((state, me, &[]));
         moo3_client::thumb::release();
+    }
+
+    /// A game loaded in the same run keeps the map's place, a new one not.
+    #[test]
+    fn only_a_new_game_and_the_first_open_on_the_home_star() {
+        assert!(opens_on_home(false, false));
+        assert!(!opens_on_home(false, true));
+        assert!(opens_on_home(true, true));
     }
 
     #[test]
