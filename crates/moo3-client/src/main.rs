@@ -17752,12 +17752,84 @@ mod tests {
         assert_eq!(go(&mut hud, false).0, 5);
     }
 
+    /// A game whose home system has planets at orbits 1, 3 and 4, the capital
+    /// the second. Without the install [`a_game`]'s stars have none.
+    fn a_home() -> (GameState, Option<EmpireId>) {
+        use moo3_core::Fixed;
+        let (mut state, me, _) = a_game(7);
+        let e = state.empires.iter_mut().find(|e| Some(e.id) == me).unwrap();
+        e.capital = Some(3);
+        let home = e.home.unwrap().0 as usize;
+        let planet = |orbit: u8| moo3_sim::system::Planet {
+            migration_targets: 0,
+            condemned: Vec::new(),
+            leader: None,
+            name: String::new(),
+            moves: Default::default(),
+            unrest_causes: Vec::new(),
+            zones: Vec::new(),
+            standing: Default::default(),
+            orbit,
+            variant: 0,
+            body: moo3_sim::system::Body {
+                size: 2,
+                minerals: 0,
+                biodiversity: 0,
+                gravity: 0,
+                atmosphere: 50,
+                temperature: Fixed::ZERO,
+                temperature_index: 0,
+                look: None,
+                terraformed: None,
+                destroyed: false,
+                regions: Vec::new(),
+            },
+            year: Fixed::ONE,
+            moons: Vec::new(),
+            owner: me.filter(|_| orbit == 3),
+            economy: Default::default(),
+            tax_rate: Fixed::ZERO,
+            budget: Default::default(),
+            outpost: None,
+            improvement_queue: Vec::new(),
+            ship_queue: Vec::new(),
+            planet_queue: Vec::new(),
+            scans: Vec::new(),
+            troops: Vec::new(),
+            event_effects: Vec::new(),
+            labourers: Vec::new(),
+            buildings: Vec::new(),
+            specials: Vec::new(),
+            viceroy_off: false,
+            repeat: false,
+        };
+        state.fog.explored[home] |= me.map_or(0, |m| 1 << m.0);
+        let systems = &mut state.galaxy.systems;
+        systems.resize_with(systems.len().max(home + 1), || None);
+        systems[home] = Some(moo3_sim::system::StarSystem {
+            blockaded: Vec::new(),
+            old_claims: Vec::new(),
+            star: moo3_sim::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: Fixed::ONE,
+                mass: Fixed::ONE,
+                radius: Fixed::ONE,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets: [1, 3, 4].map(planet).to_vec(),
+        });
+        (state, me)
+    }
+
     /// `c` opens the planet shown last, or before any the capital, and
     /// closes it again; `-` does as Back does (`0x571d80`, `0x571760`).
     #[test]
     fn c_opens_the_capital_first_and_minus_goes_back() {
         let (mut hud, _) = bars_game();
-        let (state, me, _) = a_game(7);
+        let (state, me) = a_home();
         let e = me.and_then(|e| state.empire(e)).unwrap();
         let capital = (e.home.unwrap().0 as usize, e.capital.unwrap());
         let planet = Some(main_screen::PLANET_INFO);
@@ -17795,7 +17867,7 @@ mod tests {
     #[test]
     fn full_stop_picks_the_next_planet_of_the_system() {
         let (mut hud, _) = bars_game();
-        let (state, me, _) = a_game(7);
+        let (state, me) = a_home();
         let home = me.and_then(|e| state.empire(e)).unwrap().home.unwrap();
         let system = state.galaxy.systems[home.0 as usize].as_ref().unwrap();
         let mut orbits: Vec<u8> = system.planets.iter().map(|p| p.orbit).collect();
