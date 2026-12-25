@@ -27,13 +27,70 @@ and plays the turns again.
   second, from a 790-byte file), but the turn will get slower as the
   simulation fills in. If long games make loading slow, a snapshot of the
   state every so many turns can be added, with the replay kept to check it.
-* A save from before a change to the simulation's rules does not load. The
-  game is not released yet, so no save has to last across versions.
+* A change to the simulation's rules makes the turns of earlier saves come out
+  different. Such a save loads only while the simulation can still play by the
+  earlier rule (`moo3_sim::PastRules`, since 2026-12-25): a turn that comes
+  out different is tried by each of those, so a game begun in one build and
+  carried on in the next loads too. Saves of builds before 7d02dc3 (#563) mostly stop
+  at their first turn: that change also made a loaded original save's start
+  another, and its rules are not kept. It left the network protocol at 22, so the
+  number does not tell those saves apart.
 * The file has a version number. Version 2 (plan 6.8) added the random
   events, the victories and the combat timer to the game's settings;
   version 1 files still load, with those at the settings every earlier
   game was played with (normal events, every victory, five-minute
   combats). The network protocol went to 2 with it.
+
+## Orders of a turn not ended
+
+A save made before END TURN also holds the orders given since the last turn
+(`SaveGame::waiting`, version 20, 2026-12-25), as END TURN would have sent
+them. They are not played on load: they wait again, and the screens show them
+as before (`Session::keep`, `Session::view`). The original does an order at once
+on the player's own game, so its saves hold what the order did.
+
+* `Session::save` makes every save the client writes, and `Session::keep` takes
+  every record a game starts from. A record put in `Session::record` by hand
+  loses the waiting orders.
+* In a network game a machine knows its own player's orders only, until
+  everyone has committed to theirs. So a save holds the orders of the player who
+  made it, and their issuer tells whose game it was: LOAD GAME opens on that
+  empire (an older save opens on the first person's, the host's), and RESUME
+  GAME seats the host there first.
+* RESUME GAME gives the waiting orders to whoever takes that empire. Nobody
+  else is sent them (`SaveGame::for_empire`). The other players give their orders
+  for that turn again, unless they load their own save alone.
+* A player who comes back into a running game (`Door`) gets the turns played; the
+  orders they had not sent are gone with their client.
+* When the host is lost in the middle of a turn, the game goes on alone from
+  before that turn with its orders waiting (`Session::not_played`), so it can
+  be saved whole.
+
+## When a rule changes
+
+`crates/moo3-net/tests/saves/` keeps a save written by each build's rules,
+`rules-N.moo3save` for network protocol N. `crates/moo3-net/tests/saves.rs`
+loads them all, and checks that today's build plays and writes the newest one
+byte for byte. When it fails after a change you meant to make:
+
+1. Raise `PROTOCOL` (`crates/moo3-net/src/lib.rs`). The handshake's build id
+   names only the crate's version, which has never changed, so this number is all
+   that keeps two builds with different rules from playing together. Raise
+   `VERSION` (`save.rs`) as well when the bytes of a save changed.
+2. Keep the rule as it was behind a new field of `PastRules`, and put it first in
+   `PastRules::ALL`. An entry there is a whole build's rules: the entries of
+   older builds need the new field set too. Not needed when every order an
+   earlier build's screens could give still plays the same, as with protocol 24
+   (orders to a task force formed the same turn).
+3. `cargo test -p moo3-net --test saves -- --ignored` writes the new
+   `rules-N.moo3save`. Never write over a kept one: it stands for saves
+   players have.
+4. When the earlier rule cannot be kept, delete the saves it breaks and say here
+   which builds' saves stop loading.
+
+The test's game is small and on made-up rules: a rule it never uses can still
+change unseen, so a change to the turn's rules raises `PROTOCOL` even if the
+test passes.
 
 ## Where
 

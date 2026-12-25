@@ -466,14 +466,13 @@ and the spending policy (slot 162, settings 0 and 1: `+0x14c`,
 
 * **Sliders** (`budSlidR`, cloned four times, `0x421950`): additional
   research, military, unrest and grants to planets, which are budget
-  items 2, 1, 3 and 0 (`0x421230`). A slider's share is in thousandths of
-  its own maximum (`0x8f2e68`), less 2 (`0x422ab0`); when the four pass
-  1000 the others give way, first to last (`0x422a30`). Each shows its
+  items 2, 1, 3 and 0 (`0x421230`). How they move: "The budget sliders",
+  below. Each shows its
   amount in AU (`0x677bd0`: share times empire slot 365 / 1000) and the
   total (`BUDGSLTO`). The unrest slider also places three marks at the
   shares that cost low, medium and high unrest (`0x679950`, `0x677c30`).
-  On close each slider sends order 60 (empire slot 271, `0x674b70`:
-  item, slot 366, share).
+  Each move, and all four as the tab opens and closes, sends order 60 (empire
+  slot 271, `0x674b70`: item, slot 366, share).
 * **Policies** (`Budget_Policy_Item`, cloned three times, `BFPOL`): the
   military-political economy (`Budg_MilPolEco`, five choices, `BFMPE`),
   the general budgetary policy (`Budg_GenBudPol`, three, `BFGBP`) and tax
@@ -580,12 +579,31 @@ pollution clean-up is ported. A save's waiting requests are not imported.
   "When unrest is worked out"), so each lowers its planet's unrest once,
   the turn it is paid for (`moo3_sim::budget`).
 
-On screen the four sliders show each item's share (the thumb) and cost,
-and the total. A click on a bar sets the share to the nearest 1%, and
-the arrows step 1%. The original gives the other sliders' shares up,
-first to last, when the four pass 1000 (`0x422a30`); the port caps the
-slider being moved instead. The unrest slider's cost marks are not
-drawn.
+**The budget sliders.** The track is 243 wide and the thumb 15. The thumb is
+moved by whole pixels and the share is read from its place.
+
+* *Place* (`0x705b60`): `share / 1005 x 243 - 7`, the fraction kept.
+* *Share* (`0x707bc0`, `0x422ab0`): `(x + 7.5) / 243 x 1005`, cut, less 2.
+  From x -7 to 235 that is 0 to 1000.
+* *Arrows* (`TMADJBTN`, `0x6ff900`, `0x707c20`): one pixel, so 4.1
+  thousandths. The fraction stays between steps: from share 5, 9, 13, 17, 21
+  and 25. Held (`0x6ffad0`): again after 0.5 s, then every 0.1 s.
+* *Track* (`0x705ed0`): 5 pixels towards the pointer, held as the arrows, until
+  the thumb is under it. *Drag* (`0x7061a0`): with the pointer, the share
+  following all the while.
+* *Past 1000* (`0x422a30`): the others give up what is over, first to last,
+  never the one moved.
+* *Amounts* (`0x422220`): what the shares buy now, not the costs as set.
+* *Orders*: drawing a slider's amount orders it (`0x4220a0`, `0x422760`), so
+  the tab orders all four as it opens (`0x421ee0`) and again as it closes
+  (`0x4228b0`). An order counts at once (`0x677af0`), in place of the item's
+  last. So a look at the tab sets every cost anew by what can be spent now,
+  and LEDGER shows the new costs when switched to (`0x422ec0`, `0x422b30`).
+
+Ported in `moo3_client::budget_slider` and `main_screen::slider_orders`; the
+port gives an order only where the share or the cost differs. The top bar's
+estimate follows at once too (`0x4516b0`, called by the game's loop). The unrest slider's cost
+marks are not drawn.
 
 The finance screen's BUDGET and LEDGER buttons are `SMRTAPTR` hooks whose
 seventh field names the layout they open (`BudgetBigItems`,
@@ -835,10 +853,18 @@ COLONY or CANCEL OUTPOST for a listed planet. Ships on their way do not count.
 Both are grey on the viewer's own planet, and SEND OUTPOST where anyone has an
 outpost; another empire's planet does not grey SEND COLONY. With a force picked
 that has the pods, the button reads CREATE COLONY or CREATE OUTPOST and sends
-that force itself, or CANCEL and calls it back. The port (`settle_button` in
-`system_screen.rs`) does this, but has no order that calls a task force back,
-so its button is grey then. The port's marks beside a planet show for listed
-planets, and for ships on their way too.
+that force itself, or CANCEL and calls it back. The port does this
+(`settle_button` in `system_screen.rs`). Its marks beside a planet show for
+listed planets, and for ships on their way too.
+
+*Calling back* (`0x58a7f0`): a task force gets order 73 with mission -1
+(`0x49be50`), at once; nothing when it got away from a battle (`+0x2c`). Its
+route stays, unlike with CLEAR AI ORDERS. `0x49bfa0` gives what it had aboard
+back to the planet's entry on the list, which stays, so the military may send
+the force again as the next turn starts. A system ship gets order 65 with 0.
+Sending a task force clears its route first (order 64 with -1), which the port
+does not do. The original writes the button's words as a force is picked
+(`0x589b60`), not as another planet is; the port keeps them right for both.
 
 ## SitRep (QA v4)
 
@@ -1661,8 +1687,10 @@ planet's vtable is `0x92a774`):
   rounded, industry and test tubes cut down (slots `0x2d4`, `0x2d8`), here
   and in the Planets list (`0x4c9f3e`, `0x4c9f6b`).
 - DEA Employment: `employed / jobs`, each rounded (slots `0x218`, planet
-  `+0x170`, and `0x21c`, `0x698770`). DEA Productivity from Population:
-  the colony factor (slot `0x220`, `0x698ba0`) as `%.0f%%`.
+  `+0x170`, and `0x21c`, `0x698770`). DEA Productivity from Population
+  (`0x573c4c`): the colony factor (slot `0x220`, `0x698ba0`), or while jobs
+  stand empty the employed over the jobs; `x 100 + 0.5`, then `%.0f`, so
+  147.2% reads 148% (`original-bugs.md`, row 150).
 - REVENUE: GDP Local is the gross product (slot `0x94`, `+0x34`), Tax
   Income the tax the planet would collect as things stand (slot `0x2dc`,
   `0x69d930`), not what came last turn, Trade the
@@ -1677,10 +1705,13 @@ planet's vtable is `0x92a774`):
   figures one by one.
 - Tax Rates: the arrows (`AdjTaxUp`, `AdjTaxDw`, `PVAdjTax` steps of 1
   and -1 at `0x577010`) move the rate a percent, between 0 and 45%
-  (`0x910370`). The original only changes the figure in the box; the
-  port gives order 4 (`SetPlanetTax`) at each click, so the rate shown
-  is the last one ordered this turn. The tax income stays at the rate in
-  force.
+  (`0x910370`), from the whole percent it shows: 18.9% goes to 20%. The
+  original only changes the figure in the box, and
+  orders the rate (order 4) as the screen closes or goes to another planet
+  (`0x578ba0`, from `0x571760` and `0x572210`); the order counts at once. The
+  port gives order 4 (`SetPlanetTax`) at each click and keeps Tax Income,
+  INCOME and ENDING BANK at the rate from before until then
+  (`PlanetScreen::keep_rate`).
 - Planet Econ AI (`BuildAIR`, a check box, `PLTBLDAI`) shows the
   planet's viceroy and a click switches it (order 72, `SetViceroy`).
 
@@ -2956,12 +2987,17 @@ II's Mass Synthesizer says 1 turn, as the original's: a queue asks for no
 more points than it has money for (`economy-turn.md`, "Money for the build
 queues").
 
-The two arrows at the lines' ends (`ToMiltQB`, `ToPlntQB` in
-`PlanStat_Det_Queue`, both `0x4ca4e0`) open the planet's screen as from the
-list, on ECONOMICS with the build list of the military queue (`0x90fb78` = 1)
-or the planetary one (2). They move nothing in a queue. The arrows of the
-other details (`ToPEconB`, `ToPMiltB`, `ToClassB`, `ToPInfrB`) open other
-panels the same way and are not ported.
+The arrows at the lines' ends all share `0x4ca4e0`, which sets `0x90fb78` and
+opens the planet's screen as from the list (`0x5714e0`); that presses its own
+button for the number. `PLANET_JUMPS` in the port.
+
+| Hook | Number | Opens |
+|---|---|---|
+| `ToMiltQB`, `ToPlntQB` (Build Queue) | 1, 2 | The larger ECONOMICS and the military or planetary build list. They move nothing in a queue |
+| `ToPEconB` (Economic) | 4 | The larger ECONOMICS |
+| `ToPMiltB` (Military) | 5 | MILITARY INFO, on GROUND or SPACE as the planet's screen always picks |
+| `ToClassB` (Classification) | 6 | CLASSIFICATIONS |
+| `ToPInfrB` | 0 | Structures; no layout has this arrow, so it is dead in the original too |
 
 ### Last turn's ledger from a save (plan 9.65)
 
@@ -3353,7 +3389,8 @@ the first and last turn of contact (`+0x30`, `+0x34`).
   the people (`+0x1e8`) or the score (`+8`), as `GraphByR` picks (`HISTR`),
   times 3, 9, 0.02 or 0.0005 pixels and the Y scale. The graph is five
   pixels a turn wide, and as high as its highest point plus 25, but no less
-  than its rect; it scrolls to its bottom.
+  than its rect. A hidden empire's points count for the height too
+  (`0x45f310` hides only its line).
 * **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
   25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
   words at the top and at the left (2, row - 14). A line at each number is
@@ -3371,11 +3408,35 @@ the first and last turn of contact (`+0x30`, `+0x34`).
 
 The port keeps the snapshots in `Events::history` (not hashed: the turn
 never reads them), reads a save's from `POWERGSV` (`original::power_history`)
-and draws them as above (`main_screen::history_graph`). Not ported: picking
-the turn by clicking the graph (`TurnLneB`) and the graph's scroll bars.
-`GraphByR` opens its list. The port
-shows the graph's newest turns when it is wider than its rect; which end
-the original's X scroll bar starts at is not traced.
+and draws them as above (`main_screen::history_graph`). `GraphByR` opens its
+list.
+
+* **Picking a turn** (`TurnLneB`, `0x460a70`). A press of the left button on
+  the graph shows the turn (x / 5, rounded down, at least 1) under the
+  pointer. Holding and moving does nothing more. The graph ends at 5 x this
+  turn, so a click never picks this turn; the arrows do. The graph does not
+  scroll.
+* **Its two bars.** One along the foot (thumb hook `PwGrfThm`), one down the
+  side (`PwGrfTh2`), a pixel from the rect and 15 pixels wide. Both thumbs
+  carry the tag `PwGrfShk`, so the port places them by their hooks' names.
+  With nothing to scroll a bar has no thumb and grey arrows.
+  * Opening the tab puts both at their far ends: the newest turns and the
+    foot (`0x460e90`, `0x45f4c0`: `0x705b60` with 1). The Y scale and
+    `GraphByR` put the upright one back at the foot. The turn, the grid and
+    the empires' ticks move neither.
+  * Arrows move the thumb 5 pixels, a press on the track moves the graph by
+    its box, and the thumb drags (`0x706950`, `0x706b60`, `0x7061a0`).
+  * After an arrow the bar along the foot takes the graph's place from
+    thumb / track, not thumb / (track - thumb)
+    ([original-bugs.md](../original-bugs.md)).
+  * The wheel over the graph scrolls it up and down only: the upright bar is
+    asked first and keeps the wheel, also with nothing to scroll.
+* The port: `HistoryView::pick_turn`, `across` and `down`,
+  `scroll_bar::Across`, `graph_press` and `Hud::history_wheel`. The end game
+  screen's HISTORY box shares them. Read from the code, not watched in the
+  original.
+* Not ported: the arrow and page keys, which in the original scroll the bar
+  under the pointer, here and on every other screen.
 
 ## Foreign office portraits and the matrix's colours (QA v5)
 
@@ -4500,7 +4561,7 @@ port's `designer::Catalog`.
   shows it again (`0x516b40(0, 0)`).
 - The NEW and CURRENT DESIGNS tabs (`0x5175f0`, `0x517630`), CLOSE and
   AUTO-BUILD (`0x5179a0`) ask DISCARD CHANGES? (`SDSTXT20`) while the design
-  is marked changed. Not ported here.
+  is marked changed ("Ship Design: naming, confirming and marking").
 
 ### What CONFIRM does
 
@@ -4601,10 +4662,9 @@ a new one (`0x517320`).
 `0x5185f0` checks the design (`0x508ea0`) and says THIS DESIGN IS INVALID
 (`SDSTXT21`) when it fails or has no name.
 
-**Not explained**: the QA pictures show CONFIRM DESIGN greyed on an overfull
-hull. Only four places in the program name the button (`0x516950`,
-`0x516b40`, `0x51b170`, `0x51cba0`) and none looks at the capacity. The port
-does what the pictures show.
+It is not greyed on an overfull hull (seen in the running original, 757 / 104
+and 872 / 861, both red): pressing it says THIS DESIGN IS INVALID. What it does
+otherwise is in "Ship Design: naming, confirming and marking".
 
 ### Names and order
 
@@ -4906,3 +4966,81 @@ them. Clicks on them that the page has no button or list for go to the tabs.
   TRAINING's from 20 rows to 17 and cut the words.
 * A centred line wider than its rect runs past both edges alike (AGENTS IN THE FIELD
   starts 7 pixels before its rect).
+
+## Ship Design: naming, confirming and marking (8.7)
+
+Traced, and watched in a running copy of the original on the KLACKON turn 200
+save. The watched steps are marked (seen).
+
+**Orders count at once.** `0x6faf70` runs an order on the player's own game
+and then logs it for the turn (`0x6fbe60`). So a mark or a new design shows
+the moment it is given. The port's orders wait for the turn; `Session::view`
+is the game with the waiting design orders done, and the screens draw from it.
+
+### The mark
+
+- The list (`0x517cd0`) writes the name, a space and `SDSCSLOB`: `Troop Ship
+  (obs)`. The NAME box has the bare name. A second press takes both the mark
+  and the words away, the same turn (seen).
+- The list is built again on the same **line**, or the first one when that is
+  past the end. With Hide Obsolete ticked the marked design leaves at once and
+  the one that takes its line is picked (seen).
+- With Shift held (`0x6e4b80`) its ships leave the queues at once too: a
+  destroyer nothing was put into left Achird I's queue (seen).
+- An empty list has one line, NONE (`CMNNONE`), and no CLEAR QUEUED. The
+  details and parts of the design shown before stay (seen); the port shows
+  none.
+
+### The NAME box
+
+`tSRTextEditField`, on both tabs. At most 20 characters (`SRTXTEDT`), any
+character.
+
+- A click gives it the keys and puts the caret at the letter clicked
+  (`0x72f0a0`). Enter does nothing and it keeps the keys. A click anywhere else
+  takes them away. Escape closes the whole screen (all seen).
+- Size, class, mission and part changes keep the typed name. AUTO-BUILD and
+  opening the tab write their own.
+- What is typed on CURRENT DESIGNS changes no design and goes with the next
+  pick (seen).
+
+### CONFIRM DESIGN
+
+1. A design that may not be built (`0x508ea0`), or an empty NAME box: THIS
+   DESIGN IS INVALID (`SDSTXT21`) with OK, and nothing else (seen). Two
+   designs may have the same name.
+2. The box's words become the design's name (`0x5005e0`) and order 54 adds it
+   (`0x508d00`, `0x49ee70`). It is in CURRENT DESIGNS and in the planets'
+   AVAILABLE ITEMS the same turn (seen).
+3. There is no design to work on any more (`0x958e80` = 0). The strip
+   `ShipDesignConfirmedStripe` (DESIGN CONFIRMED, `SDSTXT43`) lies over the
+   details, the name and SELECTED ITEM INFORMATION stay, the parts and the
+   capacity are empty, and the item buttons, +, -, REMOVE ITEM and CONFIRM
+   DESIGN are greyed (`0x516950`; seen).
+4. A size, class or mission picked then starts again from the empire's last
+   design, the one just confirmed (`0x517320`), and the strip goes. So does
+   CURRENT DESIGNS and back.
+
+Two names do something more (`0x517900`): `Shostakovich` rescales the model
+and `Tannenbaum` calls `0x4c9db0`. Not ported.
+
+### DISCARD CHANGES?
+
+`0x90b080` is set by +, -, REMOVE ITEM and a panel's CONFIRM, not by a size,
+class, mission or name. While it is set (all seen):
+
+| Leaving by | Asks | YES |
+|---|---|---|
+| CURRENT DESIGNS | yes | opens it |
+| AUTO-BUILD | yes | builds |
+| CLOSE | yes | closes |
+| NEW DESIGN, while open | yes | only clears the mark: the design stays |
+| FLEETS, a bottom tab, Escape | no | |
+
+Back from FLEETS, NEW DESIGN starts again from the last design (seen). NO
+leaves everything as it was. YES for AUTO-BUILD and CLOSE is from the code.
+
+The box (`0x7294d0`, `question.rs`) writes its words at 16 and its buttons at 10,
+both in font 2, the bold extended one (byte `+0x90` of the text); a button's
+words are in a rect 10 high, 5 under its top. The same box serves the combat
+scheduler and SHIP TASK FORCE.

@@ -210,6 +210,90 @@ pub struct Skip {
     pub ground_battles: bool,
 }
 
+/// Rules of earlier builds that a turn can still be played by. A saved game
+/// is its orders, played again on load, so a turn from before a rule changed
+/// comes out as it did only by the rule of its day. The default is today's
+/// rules, by which every new turn is played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PastRules {
+    /// Migrants leave system by system in star order, as until network
+    /// protocol 22, not in the order the empire gained its systems.
+    pub migration_by_star: bool,
+    /// Without the rules of plan rows 9.95, 9.97 and 9.98: a lost region
+    /// keeps its seats of government, and so does a system's old main
+    /// planet; a dead empire's regions stay its own; a killed project is
+    /// not rolled again; and a planet with money for its clean-up alone
+    /// still splits it.
+    pub before_lost_seats: bool,
+    /// A senate bill no one seconded lapses on the turn an election is
+    /// counted too, as until network protocol 26.
+    pub bills_lapse_in_elections: bool,
+    /// The places of the areas queued on a planet that leaves its owner stay
+    /// queued, as until network protocol 28.
+    pub lost_queue_keeps_places: bool,
+}
+
+impl PastRules {
+    /// What to try, in this order, on a saved turn that comes out different
+    /// by today's rules: each build's rules, the newest first.
+    pub const ALL: [PastRules; 4] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: true,
+            bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
+        },
+        PastRules {
+            migration_by_star: true,
+            before_lost_seats: true,
+            bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
+        },
+    ];
+}
+
+/// The task forces one issuer's orders have formed so far this turn. A
+/// player gives a new task force orders before the turn makes it, and cannot
+/// know the number it will get: the turn plays the empires' orders one empire
+/// after another. So in orders a number from the count the turn starts with
+/// stands for one of the issuer's own: the first of them is what the first
+/// order that forms a task force makes, and so on.
+struct Made {
+    /// How many task forces there were before anyone's orders.
+    first: usize,
+    /// What each order that forms one made; `None` when it was refused.
+    forces: Vec<Option<moo3_core::TaskForceId>>,
+}
+
+impl Made {
+    fn new(first: usize) -> Made {
+        Made {
+            first,
+            forces: Vec::new(),
+        }
+    }
+
+    /// The real number of the task force an order names.
+    fn real(&self, id: moo3_core::TaskForceId) -> Option<moo3_core::TaskForceId> {
+        match (id.0 as usize).checked_sub(self.first) {
+            None => Some(id),
+            Some(n) => self.forces.get(n).copied().flatten(),
+        }
+    }
+}
+
 /// The complete state of one game. Owning everything in one place, with
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
@@ -233,6 +317,9 @@ pub struct GameState {
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
     /// Steps a test leaves out (not hashed or saved: set for a whole run).
     pub skip: Skip,
+    /// The rules of the turn being played ([`GameState::advance_by`]).
+    /// Today's between turns, so neither saved nor hashed.
+    pub(crate) past: PastRules,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
@@ -486,6 +573,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
+            past: PastRules::default(),
             fog,
             hired,
             ground: Default::default(),
@@ -937,6 +1025,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
+            past: PastRules::default(),
             fog,
             hired: Default::default(),
             ground: Default::default(),
@@ -1189,6 +1278,15 @@ impl GameState {
     /// Run one turn with no orders from anyone but the AI.
     pub fn advance_turn(&mut self) -> TurnReport {
         self.advance(&[])
+    }
+
+    /// [`Self::advance`] by an earlier build's rules, for a saved turn that
+    /// was played by them.
+    pub fn advance_by(&mut self, orders: &[CommandBuffer], past: PastRules) -> TurnReport {
+        self.past = past;
+        let report = self.advance(orders);
+        self.past = PastRules::default();
+        report
     }
 
     /// Run one turn. `orders` may come in any order; they are sorted by
@@ -1805,6 +1903,7 @@ impl GameState {
                     oppression: e.oppression,
                     slave_oppression: e.slave_oppression,
                     effects: fx,
+                    tech: &e.tech,
                     holdings: &e.holdings,
                     kept_orders: &e.kept_orders,
                     // Kept for exactly those whose turn opened as a
@@ -1854,6 +1953,7 @@ impl GameState {
                                 crate::piracy::built_guard(d.kind, d.hull_size, item.count)
                             })
                     },
+                    old_main_keeps: self.past.before_lost_seats,
                 },
                 (&mut rng, &mut shared),
             );
@@ -2386,9 +2486,11 @@ impl GameState {
             GameRng::stream(seed, &[key, streams::ECONOMY, 6, u64::from(star.0)])
         });
         let mut rng = GameRng::stream(seed, &[key, streams::ECONOMY, 7]);
+        // Without an order `migrate` goes by star.
         let orders: Vec<_> = self
             .empires
             .iter()
+            .filter(|_| !self.past.migration_by_star)
             .map(|e| crate::migration::walk_order(&e.systems, self.planet_order(e.id)))
             .collect();
         let map = crate::migration::Map {
@@ -2946,6 +3048,9 @@ impl GameState {
             let freed = crate::spies::cut_off(&mut self.spies, u, id);
             self.reports.extend(freed);
         }
+        if !self.past.before_lost_seats {
+            self.end_occupations(id);
+        }
         self.victory.deaths.push(crate::victory::Death {
             empire: id,
             reason,
@@ -2966,6 +3071,27 @@ impl GameState {
                 crate::victory::kind::CONQUEST,
                 self.turn,
             );
+        }
+    }
+
+    /// `dead`'s ground forces on other empires' planets, and on free ones, go
+    /// with it, back to no pool, and the regions it holds on those planets go
+    /// to the planet's owner at Unrest2 (empire slot 125, `0x676df0`; planet
+    /// slot 314, `0x6a56f0`). Regions on a planet where none of its forces
+    /// stands stay in its name.
+    fn end_occupations(&mut self, dead: EmpireId) {
+        let systems = self.galaxy.systems.iter_mut().flatten();
+        for p in systems.flat_map(|s| &mut s.planets) {
+            if p.owner == Some(dead) || !p.troops.iter().any(|f| f.empire == dead) {
+                continue;
+            }
+            p.troops.retain(|f| f.empire != dead);
+            for r in &mut p.body.regions {
+                if r.holder == Some(dead) {
+                    r.holder = None;
+                    r.unrest_state = crate::ground::RETAKEN;
+                }
+            }
         }
     }
 
@@ -3410,6 +3536,7 @@ impl GameState {
             // The original counts turns from 1, and the turn goes up before
             // the senate meets.
             year: crate::senate::year(i64::from(self.turn) + 2),
+            lapse_in_election: self.past.bills_lapse_in_elections,
         };
         let electing = self.senate.election;
         let dues = crate::senate::senate_turn(
@@ -3991,16 +4118,7 @@ impl GameState {
         let planets = self.galaxy.systems.iter_mut().flatten();
         let planets = planets.flat_map(|s| &mut s.planets);
         for p in planets.filter(|p| p.owner == Some(id)) {
-            let mut place = 0;
-            p.ship_queue.retain_mut(|item| {
-                place += 1;
-                let ship = !item.troop && item.building.is_none() && item.region.is_none();
-                if place > 3 || !ship || !which(item.design) {
-                    return true;
-                }
-                item.scrap |= started && item.progress != 0;
-                item.progress != 0
-            });
+            crate::shipyard::drop_ships(&mut p.ship_queue, &which, started);
         }
     }
 
@@ -4484,6 +4602,7 @@ impl GameState {
         }
         buffers.sort_by_key(|b| b.issuer);
 
+        let first_new = self.fleets.task_forces.len();
         for b in buffers {
             let scraps = |c: &Command| {
                 matches!(
@@ -4494,8 +4613,9 @@ impl GameState {
             let scraps = b.commands.iter().any(scraps);
             let forbids = |c: &Command| matches!(c, Command::SetForcedLabour { allowed: false });
             let forbids = b.commands.iter().any(forbids);
-            for (i, c) in b.commands.into_iter().enumerate() {
-                match self.apply(b.issuer, &c) {
+            let mut made = Made::new(first_new);
+            for (i, mut c) in b.commands.into_iter().enumerate() {
+                match self.carry_out(b.issuer, &mut c, &mut made) {
                     Ok(()) => report.applied.push((b.issuer, c)),
                     Err(reason) => report.rejected.push(Rejected {
                         issuer: b.issuer,
@@ -4632,6 +4752,7 @@ impl GameState {
                 over: tag("TechOver"),
                 disc: tag("TechDisc"),
                 pos: tag("TechPosO"),
+                killed_keeps: self.past.before_lost_seats,
             };
             // Each field that completes a level is told
             // (`TechTheoreticalComplete`), with the level.
@@ -4660,6 +4781,51 @@ impl GameState {
             }
         }
         self.keep_dice(research_rng);
+    }
+
+    /// Carry out one of an issuer's orders ([`Self::apply`]), one that names
+    /// a task force the same orders form this turn included ([`Made`]).
+    /// `command` then names it by its real number.
+    fn carry_out(
+        &mut self,
+        issuer: Issuer,
+        command: &mut Command,
+        made: &mut Made,
+    ) -> Result<(), Rejection> {
+        if let Some(id) = command.task_force_mut() {
+            *id = made
+                .real(*id)
+                .ok_or_else(|| Rejection::Invalid(format!("task force {} was not formed", id.0)))?;
+        }
+        let before = self.fleets.task_forces.len();
+        let done = self.apply(issuer, command);
+        if command.forms_task_force() {
+            let new = self.fleets.task_forces.get(before).map(|t| t.id);
+            made.forces.push(new);
+        }
+        done
+    }
+
+    /// The game as `me` sees it with `orders` given and the turn not ended:
+    /// those that show at once ([`Command::shows_at_once`]) are carried out,
+    /// one after another as given, by the turn's own rules. Each task force
+    /// formed has the number an order names it by this turn ([`Made`]). Other
+    /// orders are left to the screens, which show them as waiting. This is for
+    /// looking at only: the turn is played from the game itself.
+    pub fn with_orders_shown(&self, me: EmpireId, orders: &[Command]) -> GameState {
+        let mut seen = self.clone();
+        let mut made = Made::new(self.fleets.task_forces.len());
+        for c in orders.iter().filter(|c| c.shows_at_once()) {
+            let count = seen.fleets.task_forces.len();
+            // The turn refuses what is refused here, and says so then.
+            let _ = seen.carry_out(Issuer::Empire(me), &mut c.clone(), &mut made);
+            if c.forms_task_force() && seen.fleets.task_forces.len() == count {
+                // It keeps its number all the same.
+                seen.fleets.push_none(me);
+            }
+        }
+        seen.reports.clone_from(&self.reports);
+        seen
     }
 
     /// Check and apply one command.
@@ -4696,6 +4862,7 @@ impl GameState {
                 | Command::Resign
                 | Command::SetResearchFunding { .. }
                 | Command::SetSchoolSlider { .. }
+                | Command::SetSchoolLock { .. }
                 | Command::SetFieldSlider { .. }
                 | Command::SplitResearch { .. }
                 | Command::SetResearchGoal { .. }
@@ -4708,6 +4875,7 @@ impl GameState {
                 Issuer::System,
                 Command::AddWaypoint { .. }
                 | Command::Colonize { .. }
+                | Command::CallBackSettlers { .. }
                 | Command::LandTroops { .. }
                 | Command::LoadTroops { .. }
                 | Command::GarrisonTroops { .. }
@@ -6791,6 +6959,20 @@ impl GameState {
                 tf.disbanding = false;
                 Ok(())
             }
+            (Issuer::Empire(id), Command::CallBackSettlers { task_force }) => {
+                let index = task_force.0 as usize;
+                let tf = self.fleets.task_forces.get(index);
+                let tf = tf.filter(|tf| tf.owner == id && tf.active());
+                let blocked = tf.map(|tf| tf.blocked).ok_or_else(|| {
+                    Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                })?;
+                // One in retreat takes no order (`+0x2c`).
+                if !blocked {
+                    self.end_settling(index);
+                    self.fleets.task_forces[index].colonize = None;
+                }
+                Ok(())
+            }
             (Issuer::Empire(id), Command::ClearDuty { task_force }) => {
                 let tf = self
                     .fleets
@@ -6963,19 +7145,31 @@ impl GameState {
                 if *level > 6 {
                     return Err(Rejection::Invalid("funding levels are 0 to 6".into()));
                 }
-                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let keeps = self.past.before_lost_seats;
+                let mut rng = self.take_dice();
+                let Some(e) = self.empire_mut(id) else {
+                    self.keep_dice(rng);
+                    return Err(Rejection::NoSuchIssuer);
+                };
                 // The original funds whatever project it finds; its screen
                 // only offers those being researched, so only those are
                 // accepted here.
-                match e.tech.apps.get_mut(app).and_then(|a| a.project.as_mut()) {
-                    Some(p) if p.state == crate::projects::state::AVAILABLE => {
-                        p.fund(*level);
+                let project = e.tech.apps.get_mut(app);
+                let done = match project.and_then(|a| Some((a.first_level, a.project.as_mut()?))) {
+                    Some((first, p)) if p.state == crate::projects::state::AVAILABLE => {
+                        if *level == 0 && !keeps {
+                            p.kill(&rules.research, app, first, &mut rng);
+                        } else {
+                            p.fund(*level);
+                        }
                         Ok(())
                     }
                     _ => Err(Rejection::Invalid(format!(
                         "{technology} is not being researched"
                     ))),
-                }
+                };
+                self.keep_dice(rng);
+                done
             }
             (
                 Issuer::Empire(id),
@@ -6995,6 +7189,20 @@ impl GameState {
                 check_slider(*slider)?;
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.tech.set_school_slider(&rules.research, i, *slider, *raw);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetSchoolLock { school, locked }) => {
+                let rules = self.research_rules()?;
+                let i = rules
+                    .research
+                    .schools
+                    .iter()
+                    .position(|s| s.id == *school)
+                    .ok_or_else(|| Rejection::Invalid(format!("no school {school:?}")))?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                if let Some(s) = e.tech.schools.get_mut(i) {
+                    s.locked = *locked;
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetFieldSlider { field, slider, raw }) => {
@@ -7384,6 +7592,7 @@ impl EventHost<'_> {
             over: tag("TechOver"),
             disc: tag("TechDisc"),
             pos: tag("TechPosO"),
+            killed_keeps: self.state.past.before_lost_seats,
         }
     }
 

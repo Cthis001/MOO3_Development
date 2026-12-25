@@ -48,6 +48,9 @@ pub fn ai_order(state: &GameState, id: TaskForceId, queued: &[Command]) -> Optio
     let own = t.duty.as_ref().map(|d| d.kind);
     let start = own.or(t.colonize.map(|_| SETTLE));
     queued.iter().fold(start, |now, c| match c {
+        Command::CallBackSettlers { task_force } if *task_force == id && now == Some(SETTLE) => {
+            None
+        }
         Command::ClearDuty { task_force } if *task_force == id => None,
         Command::Colonize { task_force, .. } if *task_force == id => Some(SETTLE),
         _ => now,

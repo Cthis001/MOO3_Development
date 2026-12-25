@@ -52,6 +52,9 @@ impl Fit {
 }
 
 impl Bar {
+    /// At the far end, however long the list (`0x705b60` with 1).
+    pub const END: Bar = Bar(f32::INFINITY);
+
     /// How many pixels of the list are above its box.
     pub fn above(self, fit: Fit) -> f32 {
         if fit.way() <= 0.0 {
@@ -114,6 +117,80 @@ impl Bar {
     pub fn thumb(self, fit: Fit) -> [f32; 2] {
         let track = fit.track();
         [self.0.min(fit.way()) / track, fit.thumb() / track]
+    }
+}
+
+/// The bar along the foot of a picture wider than its box (`SCRLTHMB` with
+/// flag 1). Its thumb goes as an upright one's does, but after an arrow the
+/// original takes the picture's place from the thumb's part of the whole
+/// track, not of the way it can go (`0x706950`). So the arrows never show
+/// the picture's far end, and the first press there jumps back (kept:
+/// `docs/original-bugs.md`). [`Fit`]'s `room` and `tall` are widths here.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Across {
+    thumb: Bar,
+    /// An arrow moved it last.
+    stepped: bool,
+}
+
+impl Across {
+    /// At the far end.
+    pub const END: Across = Across {
+        thumb: Bar::END,
+        stepped: false,
+    };
+
+    /// How many pixels of the picture are left of its box.
+    pub fn past(self, fit: Fit) -> f32 {
+        if !self.stepped || fit.way() <= 0.0 {
+            return self.thumb.above(fit);
+        }
+        (self.thumb.0.min(fit.way()) / fit.track() * (fit.tall - fit.room)).round()
+    }
+
+    /// `n` presses of the right arrow.
+    pub fn step(self, n: isize, fit: Fit) -> Across {
+        Across {
+            thumb: self.thumb.step(n, fit),
+            stepped: true,
+        }
+    }
+
+    /// The bar after a press `x` along it, as [`Bar::press`]. The track
+    /// moves the picture from where it is, and the thumb after it.
+    pub fn press(self, x: f32, fit: Fit) -> Across {
+        let on = |thumb| Across {
+            thumb,
+            stepped: false,
+        };
+        if let Some([left, _]) = crate::thumb::dragged() {
+            return on(Bar(left.min(fit.way())));
+        }
+        if x < SCROLL_ARROW {
+            return self.step(-1, fit);
+        }
+        if x >= fit.room - SCROLL_ARROW {
+            return self.step(1, fit);
+        }
+        if fit.way() <= 0.0 {
+            return self;
+        }
+        let at = self.thumb.0.min(fit.way());
+        let by = if x - SCROLL_ARROW < at {
+            -fit.page()
+        } else if x - SCROLL_ARROW >= at + fit.thumb() {
+            fit.page()
+        } else {
+            crate::thumb::grab_across(at, fit.way());
+            return on(Bar(at));
+        };
+        let shown = self.past(fit) / (fit.tall - fit.room) * fit.way();
+        on(Bar(shown).by(by, fit))
+    }
+
+    /// Puts the bar whose thumb is called `thumb` in `view`.
+    pub fn show_thumb(self, thumb: &str, fit: Fit, view: &mut View) {
+        self.thumb.show_thumb(thumb, fit, view);
     }
 }
 
@@ -340,6 +417,45 @@ mod tests {
         // On the thumb nothing, past it a thumb's length.
         assert_eq!(one.press(25.0, fit), one);
         assert_eq!(one.press(95.0, fit).above(fit), 68.0);
+    }
+
+    /// The HISTORY graph at turn 200: 1000 wide in a box of 518.
+    #[test]
+    fn a_bar_across_steps_by_the_whole_track() {
+        let fit = Fit {
+            room: 518.0,
+            tall: 1000.0,
+        };
+        let (track, way) = (488.0_f32, 488.0 - 488.0 * 0.518);
+        assert_eq!(Across::END.past(fit), 482.0);
+        assert_eq!(Across::default().past(fit), 0.0);
+        // The right arrow at the end jumps back, and never gets there.
+        let end = Across::END.press(510.0, fit);
+        assert_eq!(end.past(fit), (way / track * 482.0).round());
+        assert_eq!(end.step(9, fit).past(fit), end.past(fit));
+        assert_eq!(
+            end.press(5.0, fit).past(fit),
+            ((way - 5.0) / track * 482.0).round()
+        );
+        // The track moves by the box's width, to the very end.
+        assert_eq!(end.press(20.0, fit).past(fit), 0.0);
+        assert_eq!(Across::default().press(500.0, fit).past(fit), 482.0);
+        // A held thumb goes to the end too, and holding it alone puts the
+        // picture where the thumb says.
+        let held = crate::thumb::press([0.0; 2], || end.press(450.0, fit));
+        assert_eq!(held.past(fit), 482.0);
+        let mut to = held;
+        crate::thumb::moved([-way / 2.0, 70.0], || to = held.press(450.0, fit));
+        assert_eq!(to.past(fit), 241.0);
+        crate::thumb::release();
+        // With nothing to scroll it stays.
+        let fits = Fit {
+            room: 518.0,
+            tall: 518.0,
+        };
+        for x in [5.0, 200.0, 510.0] {
+            assert_eq!(Across::END.press(x, fits).past(fits), 0.0);
+        }
     }
 
     #[test]

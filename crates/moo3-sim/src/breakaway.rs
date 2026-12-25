@@ -89,7 +89,8 @@ impl GameState {
     /// ([`GameState::found_empire`]); with all 32 slots taken it is left
     /// with no owner. Returns its new owner.
     ///
-    /// Leaving (`0x6a2c40`) empties its build queues and breaks up the
+    /// Leaving (`0x6a2c40`) empties its build queues, the places of the
+    /// areas in them open again, and breaks up the
     /// ground forces there but the heir's; a capital that leaves is no
     /// longer its empire's capital. `why` is kept for the
     /// reports the port does not make yet (only a conquest, which goes
@@ -122,7 +123,23 @@ impl GameState {
             }
         }
         let own = self.own_people(owner);
+        let seats_go = !self.past.before_lost_seats;
+        let opens = !self.past.lost_queue_keeps_places;
         if let Some(p) = self.planet_mut(star, orbit) {
+            if seats_go {
+                // Not those on regions another empire holds (`0x6a2eb0`).
+                let mine = |r: &&mut crate::system::Region| r.holder.map_or(true, |h| h == owner);
+                let regions = p.body.regions.iter_mut();
+                regions
+                    .filter(mine)
+                    .for_each(crate::planet_buildings::lose_seats);
+            }
+            if opens {
+                // Item by item (`0x667370`): each area's place opens again.
+                for item in std::mem::take(&mut p.improvement_queue) {
+                    crate::zoning::unqueue(p, &item);
+                }
+            }
             p.owner = None;
             crate::migration::rename(&mut p.body.regions, own, None);
             p.ship_queue.clear();
@@ -483,6 +500,13 @@ impl GameState {
                     crate::reports::Report::new(owner, crate::reports::kind::LOST_PLANET_POP_DOWN)
                         .value1(crate::reports::Value::Planet { star, orbit }),
                 );
+            }
+            // Here the seats go from every region, whoever holds it.
+            if !self.past.before_lost_seats {
+                if let Some(p) = self.planet_mut(star, orbit) {
+                    let regions = p.body.regions.iter_mut();
+                    regions.for_each(crate::planet_buildings::lose_seats);
+                }
             }
             self.abandon(star, orbit, why);
         }

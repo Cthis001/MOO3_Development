@@ -279,7 +279,7 @@ mod tests {
         state.empires[0].treasury = 1_924_463;
         state.empires[0].ledger.taxes = 9587;
         state.empires[0].research = 12_345;
-        let bar = |s: &GameState| crate::main_screen::view(s, Some(me));
+        let bar = |s: &GameState| crate::main_screen::view(s, Some(me), &[]);
         let v = bar(&state);
         assert_eq!(v.texts["EmpBudgR"], "1.9M");
         assert_eq!(v.texts["EmpCEstR"], "(+9.6k)");

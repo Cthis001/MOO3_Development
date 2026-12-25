@@ -1,33 +1,45 @@
-# Handoff: a new colony sends nobody away (QA 144), 2026-12-25
+# Handoff: a save made before END TURN keeps the turn's orders (row 7.1), 2026-12-25
 
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 7d02dc3:handoff.md` (fleet routes, #563) and the ones it names;
-their "Left" and "For the next QA" still stand.
+Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 7.1. Plan:
+[`docs/plans/waiting-orders-in-saves.md`](docs/plans/waiting-orders-in-saves.md).
+How it works, network games included:
+[`docs/decisions/save-format.md`](docs/decisions/save-format.md), "Orders of a turn not ended".
+PR 576.
+
+This file holds only the last thread's notes; each thread replaces it. The one
+before (queued areas, row 9.96) is in
+[`docs/handoffs/queued-areas-planet-changes-hands/`](docs/handoffs/queued-areas-planet-changes-hands/handoff.md):
+its "Left" still stands, and so do the older handoffs it names, but for the
+orders of a turn in a save.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/new-colony-growth-2.md`](docs/plans/new-colony-growth-2.md); the
-rule is in `migration.md`, "The order systems send in".
+* `SaveGame::waiting`: the orders given since the last turn (save version 20,
+  protocol 30, kept save `rules-30`). No turn rule changed.
+* `Session::save` makes a save, `Session::keep` takes a record a game starts from.
+  Do not set `Session::record` by hand, or the waiting orders are lost.
+* A new order needs nothing here: whatever is queued is saved.
+* A guest's save opens on the guest's own empire. RESUME GAME seats the host
+  where the save was made and gives the orders to that empire's player alone.
+* A turn lost with the host gives its orders back (`Session::not_played`).
 
-* Migration goes through an empire's systems, and its planets in each, in the
-  order it gained them, as the original. By star number a new colony could send
-  before the homeworld and lost about 2 percent of its people at a time.
-* Network protocol 23.
-* `new_colony.rs` takes `DRAKKA_MARKS` for QA's different orders.
+## Checked in the running client
+
+Windows, the real install. KLACKON turn 200: 24 orders in one turn (research, finance,
+policies, a treaty offer, designs, a planet's tax, spending and queue, a new task
+force under way), saved, closed, loaded: the same screens, none refused, and the
+next autosave byte for byte that of the game never reloaded. Nine version 19 saves
+behave as on main (seven load; two are refused by both). Two clients: the guest's
+save alone, RESUME GAME and two turns in step, and the host closed in the middle of a turn.
 
 ## Left
 
-* Drakka I's most people on turn 202: 43090 in the original, 43420 in the port;
-  and 1067 against 1068 people. Not traced.
-* Whether migrants come to a new colony too often is not settled: 30 of 132
-  games of the port, none in 8 of the original. No rule was found to differ.
-* Replaying the original's own dice, one lot from Voross's third planet still
-  goes to another region than in the save.
-
-## For the next QA
-
-* Repeat section 144's runs. Drakka I must never lose people. 1135 on turn 205
-  is the usual end; more (1247 to 1739) means migrants came, which is chance.
+* `moo3-headless --load` cannot open a game begun from an original save: it
+  never read `SaveGame::original` and built a new galaxy (the KLACKON turn 203
+  save stopped at turn 1 for this; one with no turn played went on in the wrong
+  galaxy without a word). It now says so. To open them, share `start_state_from`
+  of `moo3-client/src/main.rs`.
+* The Master's Notes already seen are not carried into a game resumed over
+  the network (`Joined` has no notes), so their boxes open again.
+* Not seen in the client: the game going on alone when nobody can take over from
+  a lost host (tests only), and spy recruiting orders in a save.

@@ -568,6 +568,9 @@ pub struct PlanetScreen {
     /// Production and Research Points as they were when the larger
     /// ECONOMICS opened, and the turn.
     points: Option<(u32, [i64; 2])>,
+    /// The tax rate in force since the screen opened on this planet, once
+    /// an arrow has moved the box's, and the turn.
+    rate: Option<(u32, moo3_core::Fixed)>,
     /// The offers whose branch of numbers is open.
     opened: Vec<economics::Choice>,
     /// PLANETARY INFRASTRUCTURE's picked offer and line.
@@ -623,9 +626,26 @@ impl PlanetScreen {
 
     /// Opens the build list of a queue: 0 the military one, 1 the
     /// planetary one.
-    pub fn show_queue(&mut self, which: u8) {
+    fn show_queue(&mut self, which: u8) {
         self.panel = Some(Panel::Economics);
         self.queue = Some(which);
+    }
+
+    /// Opens what an arrow of the Planets list leads to.
+    pub fn jump(&mut self, to: crate::main_screen::PlanetJump) {
+        use crate::main_screen::PlanetJump;
+        match to {
+            PlanetJump::Panel(panel) => self.panel = Some(panel),
+            PlanetJump::Queue(which) => self.show_queue(which),
+        }
+    }
+
+    /// The task force picked on the military panel.
+    pub fn task_force(&mut self) -> Option<&mut moo3_core::TaskForceId> {
+        match &mut self.force {
+            Some(ForcePick::Task(id)) => Some(id),
+            _ => None,
+        }
     }
 
     /// Forgets what was picked, for another planet; the open panel stays.
@@ -640,7 +660,9 @@ impl PlanetScreen {
     }
 
     fn show(&mut self, panel: Option<Panel>) {
+        let rate = self.rate;
         self.moved();
+        self.rate = rate;
         self.panel = panel;
     }
 
@@ -1004,6 +1026,7 @@ impl PlanetScreen {
                 Done::Stay
             }
             ms::TAX_UP | ms::TAX_DOWN => {
+                self.keep_rate(g);
                 ms::tax_order(g.state, g.at(), name == ms::TAX_UP, g.queued).into()
             }
             ms::ECON_AI => ms::viceroy_order(g.state, g.at(), g.queued).into(),

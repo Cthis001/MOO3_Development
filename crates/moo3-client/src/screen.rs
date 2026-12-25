@@ -933,7 +933,17 @@ fn place(
         .copied()
         .unwrap_or_else(|| rect.size().unwrap_or_default());
     // A scroll bar's thumb sits where the view says along its track.
-    let thumb = hook_tag(layout, rect, "SCRLTHMB").or_else(|| hook_tag(layout, rect, "SDYNTHMB"));
+    // It goes by its hook's own name where the view uses that: the HISTORY
+    // graph's two bars carry the same tag.
+    let own = layout
+        .hooks(rect)
+        .into_iter()
+        .find(|h| h.class.text() == "SCRLTHMB")
+        .map(|h| h.name.text())
+        .filter(|n| view.still.contains(n) || view.thumbs.contains_key(n));
+    let thumb = own
+        .or_else(|| hook_tag(layout, rect, "SCRLTHMB"))
+        .or_else(|| hook_tag(layout, rect, "SDYNTHMB"));
     if thumb.as_ref().is_some_and(|t| view.still.contains(t)) {
         return;
     }
@@ -1599,6 +1609,9 @@ fn is_still(layout: &Layout, arrow: &Node, view: &View) -> bool {
     let Some(name) = tag(arrow).filter(|_| !view.still.is_empty()) else {
         return false;
     };
+    if view.still.contains(&name) {
+        return true;
+    }
     let mut hooks = layout.nodes.iter();
     let thumb = |n: &Node| matches!(n.class.text().as_str(), "SCRLTHMB" | "SDYNTHMB");
     hooks
@@ -2002,6 +2015,19 @@ pub fn asked_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Pa
         n => n + 1,
     };
     lines as f32 * style.size
+}
+
+/// How the text of the unnamed rect at `place` in its parent is written.
+pub fn text_style(layout: &Layout, place: [f32; 2]) -> Option<TextStyle> {
+    let mut rects = layout.nodes.iter().filter(|n| {
+        n.kind == moo3_data::layout::Kind::Rect
+            && n.name.text().is_empty()
+            && n.position() == Some(place)
+    });
+    rects.find_map(|n| {
+        let hooks = layout.hooks(n);
+        hooks.iter().find_map(|h| TextStyle::of(h))
+    })
 }
 
 /// A scrolling stack of rows (`AUTOSTCK`), each as tall as its texts need:
@@ -2622,6 +2648,20 @@ pub fn areas(layout: &Layout, origin: [f32; 2], view: &View) -> Vec<Area> {
     for root in layout.roots() {
         collect(layout, root, origin, view, &mut out);
     }
+    out
+}
+
+/// `rect` and every rect inside it, as [`lay_out_node_at`] places them.
+pub fn node_areas(layout: &Layout, rect: &Node, at: [f32; 2], view: &View) -> Vec<Area> {
+    let mut out = Vec::new();
+    let pos = rect.position().unwrap_or_default();
+    collect(
+        layout,
+        rect,
+        [at[0] - pos[0], at[1] - pos[1]],
+        view,
+        &mut out,
+    );
     out
 }
 

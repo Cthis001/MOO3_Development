@@ -179,6 +179,27 @@ impl PlanetScreen {
         }
     }
 
+    /// Keeps the tax rate Tax Income goes by, before an arrow moves the
+    /// one in the box. The original changes only the box (`0x577010`) and
+    /// orders the rate as the screen closes or goes to another planet
+    /// (`0x578ba0`), so until then the money stays as it was.
+    pub(super) fn keep_rate(&mut self, g: &Game) {
+        let turn = g.state.turn;
+        if self.rate.is_none_or(|(t, _)| t != turn) {
+            self.rate = economics::ordered(g).map(|p| (turn, p.tax_rate));
+        }
+    }
+
+    /// The planet as this turn's orders leave it, but for the tax rate
+    /// moved since the screen opened.
+    pub(super) fn standing(&self, g: &Game) -> Option<Planet> {
+        let mut p = economics::ordered(g)?;
+        if let Some((_, rate)) = self.rate.filter(|(t, _)| *t == g.state.turn) {
+            p.tax_rate = rate;
+        }
+        Some(p)
+    }
+
     /// Sets a category's AU, and gives the orders that takes: one for each
     /// share that is not the planet's own, in place of this turn's others.
     fn fund(&mut self, g: &Game, category: usize, to: i64) -> Done {

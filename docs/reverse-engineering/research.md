@@ -226,7 +226,7 @@ funding. The AI and the player can change the funding level later.
 
 Rolls come from the game's main generator, in this order:
 
-1. A value from 1 to about 12 divided by an empire value, used only for the
+1. A value from 1 to 12 less half an empire value, used only for the
    turns-left estimate on screen (`0x560c50`). Not ported.
 2. **Cost** (`0x560e30` then `0x55b2b0`): for each requirement in the
    empire's list, the field's level cost `cost(level)` (as for field
@@ -243,7 +243,9 @@ Rolls come from the game's main generator, in this order:
 ### Funding (`0x55fba0`)
 
 Levels above 6 are taken as 6. Level 0 kills the project (`0x55fe20`:
-everything back to 0, and after an overrun a new cost and new rolls).
+everything back to 0; only after an overrun, a new project's cost, a new share
+and a new overrun roll, in that order, and the overruns forgotten:
+`Project::kill`). It comes on the research turn after a cancel.
 Level 1 (cancel) stops it. Any other level, from 0, recomputes `+10`, and
 sets `+18 = cost x share x funding% / 10000` (unsigned 32-bit), with the
 funding table 0, 0, 25, 50, 75, 100, 125.
@@ -409,13 +411,18 @@ those in an original save are read and kept.
   research points (`+0x110`) are 0; a locked school's own still work.
 * So seven single presses up on EB from the even start take all seven points
   from MC: 24, 10, 17, 17, 16, 16.
-* **Thumb** (`0x458320`): on release, `trunc((left + 7) / 74 x 100)`. A press on
-  the track moves it 5 pixels towards the pointer, again after 0.5 s and then
-  every 0.1 s. Neither is ported.
+* **Thumb** (`0x458320`): on release, `trunc((left + 7) / 74 x 100)`. While it is
+  held only the thumb and the green go with the pointer, by its whole pixels
+  from `share x 0.74 - 7`; the per cent and the other schools wait. A press on
+  the track moves it 5 pixels towards the pointer (6.757 of a hundred, so +6 or
+  -7), again after 0.5 s and then every 0.1 s until it is under the pointer.
+  A step past 0 or 100 is not made. A locked school's own thumb works.
 * **Lock** (`0x458560`): toggled in the copy and written straight to the
   school's `+08`, without an order and without a limit on how many. No order
-  carries it, so other machines of a network game would not hear of it.
-  Clicking it does nothing in the port yet.
+  carries it, so other machines of a network game would not hear of it; the
+  port's has one (`SetSchoolLock`).
+* Lock, arrows and thumb are all off while the research points are 0
+  (`0x459181`).
 * **Closing** (`0x45bae0`) sends order 57 for all six schools in list order,
   flag 0, changed or not. Each rebalances the others again, so the game can
   keep other shares than the tab showed (original-bugs.md).

@@ -872,9 +872,8 @@ pub fn collects(
 
 /// Makes planet `index` its owner's main planet in `system` (system slot
 /// 14, `0x6d9d30`): a system seat finished there does (planet slot 262,
-/// `0x6a26e0`). The original also takes the old one's system seat and
-/// `System` buildings away for their cost (slot 320, `0x6a53e0`); not
-/// ported.
+/// `0x6a26e0`). The old one's system seat and `System` buildings go first
+/// ([`crate::demolition::give_up_seat`]).
 pub fn set_main(system: &mut StarSystem, index: usize) {
     let Some(owner) = system.planets.get(index).and_then(|p| p.owner) else {
         return;

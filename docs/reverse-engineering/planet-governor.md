@@ -28,6 +28,12 @@ style below are rows of `AIPlanet.txt`'s `PlanetAIValues` table, read by
 4. When planet slot `0x3c4` is set (planet `+0x178`), `0x643e30` scraps
    farms and mines the planet no longer needs (`ScrpFPct`, `ScrpFAmt`,
    `KeepFPct` and the mineral rows; see "Scrapping farms and mines").
+   Then, whatever that slot says, planet slot `0x390` (`0x6aea70`) empties
+   every zoning place marked as queued whose area is not among the first
+   four items of the improvement queue, and takes that area out of the
+   queue. Not ported, as it never finds one: no queue reaches a fifth item,
+   and a planet that leaves its owner has its queued places opened as its
+   queues are emptied (row 9.96, [`breakaway.md`](breakaway.md)).
 5. The improvement queue (planet slot `0x470`, colony `+0x50`) is
    checked: `0x64ba60` drops items whose place is gone (an area whose
    region has no room asks `0x6517e0` for another; see
@@ -327,7 +333,7 @@ money. The amounts `a[k]` start at 0.
 **Giving up.** When the balance is negative and its size is more than
 twice the gross product, the planet asks its empire for `-balance + 1000`
 and every share becomes 0. So does a budget under 1 (or under 1 after
-pollution clean-up, slot 244). An income under 1000 also asks the empire
+pollution clean-up, slot 244, `0x69f350`: `Pollution::spendable`). An income under 1000 also asks the empire
 for `1000 - income` (`0x64c780`, an AI command of type 20).
 
 **Requests.** `0x61b720(owner, 6, planet)` gathers the orders a person
@@ -615,8 +621,12 @@ It is set to the first planet the empire gains there (slot 74, `0x6d9d60`).
 Slot 14's caller is planet slot 262 (`0x6a26e0`, a building added): a
 finished `SystSeat` makes the planet its system's main one (an `ImpeSeat`
 its empire's capital, by the empire's slot 14). Slot 14 also has the old
-main planet give up its `SystSeat` and `System` buildings for their cost
-(planet slot 320, `0x6a53e0`). It is the same field that names whom the
+main planet give up its `SystSeat` and `System` buildings for money
+(planet slot 320, `0x6a53e0`): the first seat of each government area pays
+its `Cost` times `ScrapVal` (0.5) and the region's `ScrapVal` multipliers, and
+one building of the planet's own list for each technology with the `System`
+tag its owner has finished pays its whole `Cost`; the sum is cut once and goes
+to its balance. It is the same field that names whom the
 system's tax goes to, so a save says it: on the turn-200 save it is the
 planet with the seat in all 97 systems with one.
 
@@ -637,8 +647,8 @@ the `ImpeSeat` and `SystSeat` goals; `planet_buildings::has`,
 planet screen's build list share; `zoning::offered` for the areas). The main
 planet is the one the system's tax goes to (`ai::main_planet`,
 `system::collects`, `system::set_main`): the one the save names, else the first
-in the empire's holdings. The old one keeps its seat and `System` buildings
-when it moves (slot 320 is not ported). The
+in the empire's holdings. The old one gives up its seat as it moves
+(`demolition::give_up_seat`). The
 capital is the home system's planet with the imperial seat, else its first.
 Kind-5 buildings (slot 226) are not counted; a seat's room for an area is
 any region with a general slot free.

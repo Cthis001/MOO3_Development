@@ -1036,6 +1036,16 @@ impl Fleets {
         self.places.get(&owner).copied().unwrap_or(0)
     }
 
+    /// Adds a task force that is not there: the place of one an order did not
+    /// form ([`crate::GameState::with_orders_shown`]).
+    pub(crate) fn push_none(&mut self, owner: EmpireId) {
+        let places = self.places.clone();
+        let none = Rings::default();
+        let id = push_task_force(self, owner, StarId(0), 0, 0, 0, None, none);
+        self.task_forces[id.0 as usize].disbanded = true;
+        self.places = places;
+    }
+
     /// Makes `owner`'s list long enough for its task forces, less those on
     /// an expedition, which are on another.
     pub(crate) fn make_places(&mut self, owner: EmpireId) {

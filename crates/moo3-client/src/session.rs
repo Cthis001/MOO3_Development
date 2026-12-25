@@ -1,7 +1,7 @@
 //! A game seen from one seat: the state, the empire the player runs, and
 //! the orders queued for the turn.
 
-use moo3_core::EmpireId;
+use moo3_core::{EmpireId, TaskForceId};
 use moo3_net::SaveGame;
 use moo3_sim::{Command, CommandBuffer, Controller, GameState, Issuer, TurnReport};
 
@@ -10,8 +10,14 @@ pub struct Session {
     /// The player's empire; `None` to watch the computer play.
     pub player: Option<EmpireId>,
     queued: Vec<Command>,
-    /// The game so far, to save: its start and every turn's orders. `None`
-    /// where it is not kept (network games).
+    /// The game with the queued orders that show at once carried out
+    /// ([`Command::shows_at_once`]), while there are any ([`Session::view`]).
+    seen: Option<Box<GameState>>,
+    /// The number of the first task force in `seen` that is not made yet.
+    first_new: usize,
+    /// The game so far: its start and every turn's orders. `None` where it is
+    /// not kept. [`Session::keep`] takes one, and a save is
+    /// [`Session::save`], with this turn's orders.
     pub record: Option<SaveGame>,
     /// Auto-run: the computer plays the player's empire until this turn
     /// (as the original numbers turns, from 1), then hands it back.
@@ -24,6 +30,9 @@ pub struct Session {
     pub staged: bool,
     /// The turn being played on its own thread ([`Session::begin_turn`]).
     playing: Option<Playing>,
+    /// The orders that went out over the network with the turn, until it
+    /// comes back played.
+    sent: Vec<Command>,
 }
 
 /// A turn played on its own thread, so the window keeps drawing while a
@@ -48,12 +57,54 @@ impl Session {
             state,
             player,
             queued: Vec::new(),
+            seen: None,
+            first_new: 0,
             record: None,
             auto_run: None,
             last: None,
             staged: false,
             playing: None,
+            sent: Vec::new(),
         }
+    }
+
+    /// Goes on from `record`, whose turns led to the state: the orders that
+    /// were waiting for the turn when it was saved wait again.
+    pub fn keep(&mut self, mut record: SaveGame) {
+        let me = self.player.map(Issuer::Empire);
+        let waiting = record.waiting.take();
+        if let Some(b) = waiting.filter(|b| Some(b.issuer) == me && b.turn == self.state.turn) {
+            self.queued = b.commands;
+            self.look_again();
+        }
+        self.record = Some(record);
+    }
+
+    /// The game as it is now, to save: the turns played, and the orders the
+    /// player has given since, which the original's saves hold done.
+    pub fn save(&self) -> Option<SaveGame> {
+        let mut save = self.record.clone()?;
+        save.waiting = self.player.map(|me| {
+            let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
+            b.commands.clone_from(&self.queued);
+            b
+        });
+        Some(save)
+    }
+
+    /// The turn that went out over the network was never played, as the host
+    /// is lost: its orders wait again. `before` is the state before it, where
+    /// its battles were shown already.
+    pub fn not_played(&mut self, before: Option<GameState>) {
+        if let Some(before) = before {
+            self.state = before;
+        }
+        // The time the turn took is told again when it ends.
+        let told = |c: &Command| matches!(c, Command::TurnTimeUsed { .. });
+        let sent = std::mem::take(&mut self.sent);
+        self.queued
+            .splice(..0, sent.into_iter().filter(|c| !told(c)));
+        self.look_again();
     }
 
     /// Whether the computer is still to play turns for the player: the
@@ -115,14 +166,70 @@ impl Session {
                 self.queued
                     .retain(|c| attack_of(c).is_none_or(|a| a.0 != tf));
             }
-            self.queued.push(command);
+            // A budget order takes the place of the item's last (`0x422760`).
+            if let Command::SetBudgetShare { item, .. } = command {
+                self.queued.retain(
+                    |c| !matches!(c, Command::SetBudgetShare { item: i, .. } if *i == item),
+                );
+            }
+            let mark = match command {
+                Command::SetDesignObsolete { design, obsolete } => Some((design, obsolete)),
+                _ => None,
+            };
+            if let Some((design, _)) = mark {
+                self.queued.retain(
+                    |c| !matches!(c, Command::SetDesignObsolete { design: d, .. } if *d == design),
+                );
+            }
+            let shows = command.shows_at_once();
+            // A mark put back as it was needs no order.
+            if mark.is_none_or(|(design, on)| self.is_obsolete(design) != on) {
+                self.queued.push(command);
+            }
+            if shows {
+                self.look_again();
+            }
         }
     }
 
-    /// Takes back the last order queued this turn that equals `command`.
+    /// Whether the player's design is obsolete as the turn began; one made
+    /// this turn is not.
+    fn is_obsolete(&self, design: u16) -> bool {
+        let e = self.player.and_then(|me| self.state.empire(me));
+        e.and_then(|e| e.designs.get(usize::from(design)))
+            .is_some_and(|d| d.obsolete)
+    }
+
+    /// The game as the player sees it: with the task forces and ground forces
+    /// they put together this turn, which the turn itself makes only at its
+    /// end, and what they did to their ship designs. The original does an
+    /// order at once on the player's own game (`0x6faf70`). A new task force's
+    /// number here is the one orders name it by until then. Screens and clicks
+    /// read this; the turn, saves and the network go by [`Session::state`].
+    pub fn view(&self) -> &GameState {
+        let seen = self.seen.as_deref();
+        seen.filter(|s| s.turn == self.state.turn)
+            .unwrap_or(&self.state)
+    }
+
+    /// Works [`Session::view`] out again after the queue has changed.
+    fn look_again(&mut self) {
+        let me = self
+            .player
+            .filter(|_| self.queued.iter().any(Command::shows_at_once));
+        self.first_new = self.state.fleets.task_forces.len();
+        self.seen = me.map(|me| Box::new(self.state.with_orders_shown(me, &self.queued)));
+    }
+
+    /// Takes back the last order queued this turn that equals `command`,
+    /// and with one that formed a task force the orders given to that.
     pub fn withdraw(&mut self, command: &Command) {
         if let Some(at) = self.queued.iter().rposition(|c| c == command) {
-            self.queued.remove(at);
+            let first = self.state.fleets.task_forces.len();
+            Command::take_back(&mut self.queued, at, first);
+            if command.shows_at_once() {
+                self.look_again();
+            }
         }
     }
 
@@ -256,6 +363,10 @@ impl Session {
             r.record(&buffers, report.hash.full);
         }
         self.last = Some((before.clone(), buffers));
+        // Orders already given for the turn after it show on the new state.
+        if self.queued.iter().any(Command::shows_at_once) {
+            self.look_again();
+        }
         Some((before, report))
     }
 
@@ -268,14 +379,44 @@ impl Session {
     /// A turn played over the network: keep its orders in the record.
     pub fn recorded(&mut self, orders: &[CommandBuffer], report: &TurnReport) {
         self.last = None;
+        self.sent.clear();
         if let Some(r) = &mut self.record {
             r.record(orders, report.hash.full);
         }
     }
 
-    /// The player's orders for this turn as they go over the network,
-    /// emptying the queue; `None` when watching.
-    pub fn take_orders(&mut self) -> Option<CommandBuffer> {
+    /// The task force that was number `id` in [`Session::view`] during the
+    /// last turn, by the number the turn gave it: `None` when it was not made
+    /// or is gone already.
+    pub fn made_as(&self, id: TaskForceId) -> Option<TaskForceId> {
+        let first = |s: &&GameState| s.turn + 1 == self.state.turn;
+        let Some(seen) = self.seen.as_deref().filter(first) else {
+            return Some(id);
+        };
+        if (id.0 as usize) < self.first_new {
+            return Some(id);
+        }
+        let rings = &seen.fleets.task_forces.get(id.0 as usize)?.rings;
+        let mut ships = rings
+            .core
+            .iter()
+            .chain(&rings.escorts)
+            .chain(&rings.pickets);
+        ships.find_map(|s| self.state.fleets.ships.get(s.0 as usize)?.task_force)
+    }
+
+    /// The player's orders for this turn to send over the network
+    /// ([`Session::recorded`] or [`Session::not_played`] follows), emptying
+    /// the queue; `None` when watching.
+    pub fn send_orders(&mut self) -> Option<CommandBuffer> {
+        let orders = self.take_orders()?;
+        self.sent.clone_from(&orders.commands);
+        Some(orders)
+    }
+
+    /// The player's orders for this turn, emptying the queue; `None` when
+    /// watching.
+    fn take_orders(&mut self) -> Option<CommandBuffer> {
         let me = self.player?;
         let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
         for c in self.queued.drain(..) {
@@ -288,6 +429,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moo3_core::{ShipId, StarId};
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
 
     fn session(player: bool) -> Session {
@@ -343,6 +485,150 @@ mod tests {
         assert!(report.applied.iter().any(|(i, _)| *i == Issuer::Empire(me)));
     }
 
+    /// A game on moo3-data's made-up rules between two people and the
+    /// computer. The player is the second, so another's orders are played
+    /// before theirs. Gives two scouts waiting at each one's home, the
+    /// player's last.
+    fn scouts() -> (Session, Vec<(EmpireId, StarId, ShipId)>) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let g = rules.game_rules().unwrap();
+        let config = GalaxyConfig {
+            star_count: 40,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(moo3_sim::RaceRules::new(&g, 2)),
+            fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+                &g,
+                &Default::default(),
+            ))),
+            ..GalaxyConfig::default()
+        };
+        let setups: Vec<_> = (0..3)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: match i {
+                    2 => Controller::Ai,
+                    _ => Controller::Human,
+                },
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut state = GameState::with_empires(5, &config, &setups);
+        let scout = moo3_sim::fleet::Design {
+            data: None,
+            name: "Scout".into(),
+            kind: moo3_sim::fleet::HullKind::Star,
+            mission: 1,
+            warp_speed: moo3_core::Fixed::from_int(40),
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: moo3_core::Fixed::ZERO,
+            cost: moo3_core::Fixed::from_int(50),
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let mut made = Vec::new();
+        for e in [1, 1, 2, 2] {
+            let empire = &mut state.empires[e];
+            empire.designs = vec![scout.clone()];
+            let (owner, star) = (empire.id, empire.home.unwrap());
+            let id = ShipId(state.fleets.ships.len() as u32);
+            state.fleets.ships.push(moo3_sim::fleet::Ship {
+                id,
+                owner,
+                design: 0,
+                star,
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+                orbit: None,
+                people: None,
+            });
+            made.push((owner, star, id));
+        }
+        let me = made[3].0;
+        (Session::new(state, Some(me)), made)
+    }
+
+    fn form(star: StarId, ship: ShipId) -> Command {
+        Command::FormChosenTaskForce {
+            star,
+            mission: 1,
+            size: 0,
+            name: format!("Of {}", ship.0),
+            rings: moo3_sim::fleet::Rings {
+                pickets: vec![ship],
+                ..Default::default()
+            },
+            army: None,
+        }
+    }
+
+    #[test]
+    fn a_new_task_force_is_there_at_once_and_sent_the_same_turn() {
+        use crate::orders::{planned_routes, send, task_forces_at};
+        let (mut s, made) = scouts();
+        let (me, home, first) = made[2];
+        let second = made[3].2;
+        let hash = s.state.state_hash();
+        let old = task_forces_at(&s.state, me, home).len();
+        s.queue(form(home, first));
+        s.queue(form(home, second));
+        let new = task_forces_at(s.view(), me, home)[old..].to_vec();
+        assert_eq!(new.len(), 2);
+        // The game itself waits for the turn.
+        assert_eq!(s.state.state_hash(), hash);
+        assert_eq!(task_forces_at(&s.state, me, home).len(), old);
+
+        // Sent as any other from the map, but for the first.
+        let lane = s.state.galaxy.lanes.iter();
+        let mut ends = lane.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
+        let to = ends.find(|e| e.0 == home).unwrap().1;
+        for c in send(s.view(), me, home, to) {
+            if !matches!(c, Command::AddWaypoint { task_force, .. } if task_force == new[0]) {
+                s.queue(c);
+            }
+        }
+        let goes = |s: &Session, id| {
+            let routes = planned_routes(s.view(), s.queued());
+            routes.iter().any(|r| r.0 == id)
+        };
+        assert!(!goes(&s, new[0]) && goes(&s, new[1]));
+
+        // With the first taken back the second has its number, and goes.
+        let mut fewer = scouts().0;
+        s.queued().iter().for_each(|c| fewer.queue(c.clone()));
+        fewer.withdraw(&form(home, first));
+        assert_eq!(task_forces_at(fewer.view(), me, home).len(), old + 1);
+        assert!(goes(&fewer, new[0]) && !goes(&fewer, new[1]));
+
+        // Another player's new task forces are played first.
+        let mut other = CommandBuffer::new(Issuer::Empire(made[0].0), s.state.turn);
+        other.push(form(made[0].1, made[0].2));
+        other.push(form(made[1].1, made[1].2));
+        let mine = s.take_orders().unwrap();
+        let report = s.state.advance(&[mine, other]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let real = new.iter().map(|&id| s.made_as(id).unwrap());
+        for ((id, ship), known) in real.zip([first, second]).zip(&new) {
+            assert_ne!(id, *known);
+            let t = &s.state.fleets.task_forces[id.0 as usize];
+            assert_eq!((t.owner, &t.rings.pickets), (me, &vec![ship]));
+            let left = t.travel.is_some() || t.star != home;
+            assert_eq!(left, ship == second);
+        }
+        // The turn is the game now.
+        assert_eq!(s.view().state_hash(), s.state.state_hash());
+    }
+
     #[test]
     fn queued_orders_go_in_with_the_turn() {
         let mut s = session(true);
@@ -355,6 +641,125 @@ mod tests {
         assert_eq!(s.state.turn, turn + 1);
         assert!(s.queued().is_empty());
         assert_eq!(s.state.empire(me).map(|e| e.oppression), Some(4));
+    }
+
+    /// Orders about designs show at once, the state waits for the turn, and
+    /// a mark put back as it was leaves nothing to do.
+    #[test]
+    fn design_orders_show_before_the_turn() {
+        let mut s = session(true);
+        let me = s.player.unwrap();
+        let e = s.state.empires.iter_mut().find(|e| e.id == me).unwrap();
+        e.designs.push(moo3_sim::fleet::Design {
+            name: "Ship".into(),
+            kind: moo3_sim::fleet::HullKind::Star,
+            mission: 0,
+            warp_speed: Default::default(),
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 1,
+            bombard: Default::default(),
+            cost: Default::default(),
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+            data: None,
+        });
+        let hash = s.state.state_hash();
+        let shown = |s: &Session| s.view().empire(me).unwrap().designs[0].obsolete;
+        assert!(std::ptr::eq(s.view(), &s.state));
+        let mark = |obsolete| Command::SetDesignObsolete {
+            design: 0,
+            obsolete,
+        };
+        let was = shown(&s);
+        s.queue(mark(!was));
+        assert_eq!(shown(&s), !was);
+        assert_eq!(s.state.state_hash(), hash);
+        s.queue(mark(was));
+        assert_eq!(shown(&s), was);
+        assert!(s.queued().is_empty());
+        // The other way about, one order stands for all the presses.
+        for on in [!was, was, !was] {
+            s.queue(mark(on));
+        }
+        assert_eq!(s.queued(), [mark(!was)]);
+        s.withdraw(&mark(!was));
+        assert_eq!(shown(&s), was);
+        s.queue(mark(!was));
+        let report = s.end_turn();
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        assert_eq!(s.state.empire(me).unwrap().designs[0].obsolete, !was);
+        assert!(std::ptr::eq(s.view(), &s.state));
+    }
+
+    /// A design confirmed and a task force formed in one turn both show at
+    /// once, whichever came first, and the turn makes both.
+    #[test]
+    fn a_new_design_and_a_new_task_force_show_together() {
+        let t = moo3_data::ships::Tag::default();
+        let data = moo3_data::ShipDesign {
+            name: "Colony Ship".into(),
+            hull: t,
+            hull_style: t,
+            hull_style_code: t,
+            armor_thickness: t,
+            armor_class: t,
+            mission: 8,
+            header_flag: 1,
+            items: Vec::new(),
+            frame: Vec::new(),
+            tail_bytes: [0; 2],
+            tail_u16: 0,
+            tail_u32: 0,
+            totals: Default::default(),
+            tail_flags: [0; 3],
+        };
+        let design = Command::AddDesign {
+            data: data.to_bytes(),
+        };
+        for design_first in [true, false] {
+            let (mut s, made) = scouts();
+            let (me, home, ship) = made[2];
+            let forces = s.state.fleets.task_forces.len();
+            let hash = s.state.state_hash();
+            let mut orders = vec![design.clone(), form(home, ship)];
+            if !design_first {
+                orders.reverse();
+            }
+            orders.push(Command::SetDesignObsolete {
+                design: 1,
+                obsolete: true,
+            });
+            orders.into_iter().for_each(|c| s.queue(c));
+            assert_eq!(s.queued().len(), 3);
+            let both = |g: &GameState| {
+                let designs = &g.empire(me).unwrap().designs;
+                let new = designs.get(1).map(|d| (d.name.clone(), d.obsolete));
+                (new, g.fleets.task_forces.len() - forces)
+            };
+            let want = (Some(("Colony Ship".to_owned(), true)), 1);
+            assert_eq!(both(s.view()), want);
+            assert_eq!(s.state.state_hash(), hash);
+            // The force taken back leaves the design.
+            s.withdraw(&form(home, ship));
+            assert_eq!(both(s.view()), (want.0.clone(), 0));
+            s.queue(form(home, ship));
+            let mine = s.take_orders().unwrap();
+            let report = s.state.advance(&[mine]);
+            assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+            let new = s.made_as(TaskForceId(forces as u32)).unwrap();
+            assert_eq!(
+                s.state.fleets.task_forces[new.0 as usize].rings.pickets,
+                [ship]
+            );
+            let designs = &s.state.empire(me).unwrap().designs;
+            assert_eq!(
+                (designs[1].name.as_str(), designs[1].obsolete),
+                ("Colony Ship", true)
+            );
+        }
     }
 
     #[test]
@@ -413,6 +818,104 @@ mod tests {
         assert_eq!(saved.turns.len(), 2);
         let back = saved.replay(|_| first.clone()).unwrap();
         assert_eq!(back.state_hash(), s.state.state_hash());
+    }
+
+    /// A game to save, begun in the state `s` is in.
+    fn recorded(s: &mut Session) {
+        let people = s.player.map(|me| (0, me.0 as u8, "Me".into()));
+        let start = moo3_net::StartGame {
+            settings: moo3_net::Settings::new("", None, 2),
+            seed: 5,
+            empires: Vec::new(),
+            people: people.into_iter().collect(),
+        };
+        s.record = Some(SaveGame::new([0; 32], [0; 32], start));
+    }
+
+    /// Saved before END TURN and loaded, the turn's orders wait as they did:
+    /// a new task force shows and is on its way, and the turn comes out the same.
+    #[test]
+    fn a_save_in_the_middle_of_a_turn_keeps_its_orders() {
+        use crate::orders::{planned_routes, send, task_forces_at};
+        let (mut s, made) = scouts();
+        let (me, home, ship) = made[2];
+        recorded(&mut s);
+        let first = s.state.clone();
+        s.queue(Command::SetOppression { level: 3 });
+        s.end_turn();
+        let old = task_forces_at(&s.state, me, home).len();
+        s.queue(form(home, ship));
+        let lane = s.state.galaxy.lanes.iter();
+        let mut ends = lane.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
+        let to = ends.find(|e| e.0 == home).unwrap().1;
+        for c in send(s.view(), me, home, to) {
+            s.queue(c);
+        }
+        s.queue(Command::SetOppression { level: 5 });
+        let bytes = s.save().unwrap().encode();
+
+        let save = SaveGame::decode(&bytes).unwrap();
+        let state = save.replay(|_| first).unwrap();
+        // The true game is as the last turn left it.
+        assert_eq!(state.state_hash(), s.state.state_hash());
+        let mut back = Session::new(state, Some(me));
+        back.keep(save);
+        assert_eq!(back.queued(), s.queued());
+        assert_eq!(back.view().state_hash(), s.view().state_hash());
+        let new = task_forces_at(back.view(), me, home)[old..].to_vec();
+        assert_eq!(new.len(), 1);
+        let routes = planned_routes(back.view(), back.queued());
+        assert!(routes.iter().any(|r| r.0 == new[0]));
+        // Saved again it is the same save, and the record itself holds no
+        // orders twice.
+        assert_eq!(back.save().unwrap().encode(), bytes);
+        let (a, b) = (s.end_turn(), back.end_turn());
+        assert!(b.rejected.is_empty(), "{:?}", b.rejected);
+        assert_eq!(a.hash, b.hash);
+        assert_eq!(back.made_as(new[0]), s.made_as(new[0]));
+        assert!(back.queued().is_empty());
+        assert_eq!(back.save(), s.save());
+        // One turn's orders do not go into another, nor another's to me.
+        for (issuer, turn) in [
+            (me, back.state.turn + 1),
+            (EmpireId(me.0 - 1), back.state.turn),
+        ] {
+            let mut save = back.save().unwrap();
+            let mut b = CommandBuffer::new(Issuer::Empire(issuer), turn);
+            b.push(Command::SetOppression { level: 1 });
+            save.waiting = Some(b);
+            let mut s = Session::new(back.state.clone(), Some(me));
+            s.keep(save);
+            assert!(s.queued().is_empty());
+        }
+    }
+
+    /// When the host is lost in a turn, its orders are there to save.
+    #[test]
+    fn a_turn_the_network_did_not_play_gives_its_orders_back() {
+        let (mut s, made) = scouts();
+        let (_, home, ship) = made[2];
+        recorded(&mut s);
+        let orders = [form(home, ship), Command::SetOppression { level: 5 }];
+        orders.iter().for_each(|c| s.queue(c.clone()));
+        let shown = s.view().state_hash();
+        s.queue(Command::TurnTimeUsed { segment: 2 });
+        let before = s.state.clone();
+        let sent = s.send_orders().unwrap();
+        assert_eq!(sent.commands.len(), 3);
+        assert!(s.queued().is_empty());
+        // Its battles were showing: the state was the one after it.
+        s.state.advance(&[sent]);
+        s.not_played(Some(before));
+        assert_eq!(s.queued(), orders);
+        assert_eq!(s.view().state_hash(), shown);
+        assert_eq!(s.save().unwrap().waiting.unwrap().commands, orders);
+        // Played, they are done with.
+        let sent = s.send_orders().unwrap();
+        let report = s.state.advance(std::slice::from_ref(&sent));
+        s.recorded(&[sent], &report);
+        s.not_played(None);
+        assert!(s.queued().is_empty());
     }
 
     #[test]

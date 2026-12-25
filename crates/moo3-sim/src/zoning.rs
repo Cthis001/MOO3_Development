@@ -341,7 +341,8 @@ pub(crate) fn drop_scrapped(p: &mut Planet) {
 }
 
 /// An area left the queue unbuilt (`0x667450` from `0x667630` or
-/// `0x6675a0` with 2: a person took it out, or it could not be built):
+/// `0x6675a0` with 2: a person took it out, it could not be built, or
+/// the planet left its owner):
 /// its place, queued with the item's kind and region and the flag of
 /// the item being a person's, goes back to open, keeping its kind and
 /// region (slot `0x36c`, `0x6ae580`). A governor's place stays planned

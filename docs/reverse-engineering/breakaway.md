@@ -43,6 +43,45 @@ through `0x6a2c40` directly, not through slot 140.)
    (`0x698280`) gives it the planet (the AI's planet records, and the
    scan that explores the system).
 
+### Its seats of government
+
+A seat never changes hands. Planet slot 264 (`0x6a2eb0`) destroys every
+`SystSeat` and `ImpeSeat` in a region's two general areas; the areas and what
+else stands in them stay, and nothing is paid. It runs (plan 9.95,
+`planet_buildings::lose_seats`):
+
+* in `0x6a2c40`, for whatever reason, after the forces break up: the regions
+  the planet's owner holds;
+* in the ownership check (`0x69c8b0`), when a planet has too few people: every
+  region, whoever holds it;
+* in a region's set-owner (`0x6bca90`): a region of the planet's owner taken by
+  another empire in a ground battle. Won back, it has no seat.
+
+The system's main planet and the empire's capital are not touched by it.
+
+### The areas in its queues
+
+The queues are emptied item by item (`0x667370`, at `0x6a2ca8`, `0x6a2cba` and
+`0x6a2ccc`), while the planet is still the old owner's. For an area this opens
+its place again (`0x667630` with 2, `0x667450`, `0x6ae580`): the place keeps its
+kind and region, only its state goes from 1 to 0. So the new owner finds a place
+that is planned but not queued, which nothing uses or frees (original bug 81).
+
+Seen in the original (2026-12-25): Tegmine III, given away on turn 201 of the
+KLACKON game, had one place queued in the last save before it changed hands
+(turn 202). In the first save after (203) nothing was queued, and one place was
+planned and open: `(3, 0, 6)`, industry for region 6, still there on turn 205.
+The place queued on 202 was a mine for region 3; the old owner's governor has probably
+changed it for the industry before the planet went, in the same turn (no save falls
+between the two).
+Handing over comes after the planet AI's run in a turn (diplomacy is settled in
+`0x5bea10`, from `0x4ac530`), so the new owner's AI first sees the planet a turn
+later.
+
+Another run shows the seat of government go: Que II, given away on turn 200,
+has its `SystSeat` on turn 201 and not on 202, and keeps `SecurBrd` and
+`Monumnts` in the same area.
+
 ### The forces there
 
 `0x6a2c40(reason, heir)` breaks up the ground forces on the planet, after

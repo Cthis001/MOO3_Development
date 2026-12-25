@@ -10,6 +10,7 @@ use moo3_sim::targets::List;
 use moo3_sim::{Command, GameState};
 
 use crate::screen::View;
+use crate::scroll_bar::{Across, Bar, Fit};
 
 /// The original's size, which layouts are drawn in.
 pub const WIDTH: f32 = 800.0;
@@ -245,10 +246,12 @@ pub const SCHOOL_LINE_STEP: f32 = 28.0;
 pub const SCHOOL_DOWN: [f32; 2] = [104.0, 119.0];
 pub const SCHOOL_UP: [f32; 2] = [192.0, 207.0];
 pub const SCHOOL_NAME_END: f32 = 99.0;
-/// The funding slider's track, and how far left of the share's place the
-/// thumb (14 wide) starts: its middle points at it.
-const SCHOOL_TRACK: f32 = 74.0;
-const SCHOOL_THUMB: f32 = 7.0;
+/// Its lock (`but_lock`), and the frame of its slider, arrows and all. The
+/// track is a rect without a name in that, so far from its left edge.
+pub const SCHOOL_LOCK: &str = "FndLockR";
+pub const SCHOOL_BAR: &str = "FundLvlR";
+pub const SCHOOL_TRACK_AT: f32 = 16.0;
+use crate::school_slider::{HALF as SCHOOL_THUMB, WIDE as SCHOOL_TRACK};
 
 /// The schools in the order the RESEARCH tab lists them, by school: the
 /// empire's school map (`0x458de7`), whose ids sit right-aligned in eight
@@ -266,7 +269,8 @@ pub(crate) use moo3_sim::research::map_key;
 
 /// The RESEARCH tab's school lines as the original fills them
 /// (`0x458de7`), in [`school_order`]: the school's name, its funding
-/// slider and per cent (`shares`, by school: [`school_shares`]), its lock,
+/// slider and per cent (`shares`, by school: [`school_shares`]), its lock
+/// after this turn's `queued` orders,
 /// and a level. The level is the level of
 /// the school's last field, as the original's loop leaves it (each
 /// matching field overwrites the one before); it skips a field the empire
@@ -276,13 +280,15 @@ pub fn school_lines(
     e: &moo3_sim::Empire,
     names: &Names,
     shares: &[u8],
+    queued: &[Command],
 ) -> Vec<View> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
     let mut out = Vec::new();
+    let tech = ordered_research(state, e, queued);
     for k in school_order(state) {
-        let (Some(rule), Some(s)) = (rules.schools.get(k), e.tech.schools.get(k)) else {
+        let (Some(rule), Some(s)) = (rules.schools.get(k), tech.schools.get(k)) else {
             continue;
         };
         let to = shares.get(k).copied().unwrap_or(s.slider);
@@ -303,13 +309,20 @@ pub fn school_lines(
         // The track is green up to the thumb.
         let share = f32::from(to.min(100)) / 100.0;
         v.bars.insert(String::new(), (share, [0, 255, 0]));
-        v.shift.insert(
-            "Thumb".into(),
-            [(share * SCHOOL_TRACK).round() - SCHOOL_THUMB, 0.0],
-        );
+        let at = crate::school_slider::along(to).round() - SCHOOL_THUMB;
+        v.shift.insert("Thumb".into(), [at, 0.0]);
         out.push(v);
     }
     out
+}
+
+/// A line whose thumb is being dragged, its middle `along` the track: the
+/// green goes with it, the per cent waits until it is let go.
+pub fn drag_school_line(line: &mut View, along: f32) {
+    let share = along / SCHOOL_TRACK;
+    line.bars.insert(String::new(), (share, [0, 255, 0]));
+    line.shift
+        .insert("Thumb".into(), [along.round() - SCHOOL_THUMB, 0.0]);
 }
 
 /// A school's name as the RESEARCH tab writes it (`wsTechScreen`'s
@@ -332,41 +345,79 @@ pub fn tech_school_name(names: &Names, id: &str) -> String {
         .unwrap_or_else(|| Names::get(&names.schools, id))
 }
 
+/// The empire's research after this turn's queued slider and lock orders,
+/// each in its turn.
+fn ordered_research<'a>(
+    state: &GameState,
+    e: &'a moo3_sim::Empire,
+    queued: &[Command],
+) -> std::borrow::Cow<'a, moo3_sim::research::Research> {
+    let mut tech = std::borrow::Cow::Borrowed(&e.tech);
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return tech;
+    };
+    let place = |id: &str| rules.schools.iter().position(|s| s.id == id);
+    for c in queued {
+        match c {
+            Command::SetSchoolSlider {
+                school,
+                slider,
+                raw,
+            } => {
+                if let Some(k) = place(school) {
+                    tech.to_mut().set_school_slider(rules, k, *slider, *raw);
+                }
+            }
+            Command::SetSchoolLock { school, locked } => {
+                let k = place(school);
+                if let Some(s) = k.and_then(|k| tech.to_mut().schools.get_mut(k)) {
+                    s.locked = *locked;
+                }
+            }
+            _ => {}
+        }
+    }
+    tech
+}
+
 /// The schools' shares of the research, by school, after this turn's queued
 /// orders: what the RESEARCH tab opens on.
 pub fn school_shares(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> Vec<u8> {
-    let shares = |t: &moo3_sim::research::Research| t.schools.iter().map(|s| s.slider).collect();
-    let is_slider = |c: &Command| matches!(c, Command::SetSchoolSlider { .. });
-    let (Some(rules), true) = (
-        state.races.as_ref().map(|r| &r.research),
-        queued.iter().any(is_slider),
-    ) else {
-        return shares(&e.tech);
-    };
-    let mut tech = e.tech.clone();
-    for c in queued {
-        if let Command::SetSchoolSlider {
-            school,
-            slider,
-            raw,
-        } = c
-        {
-            if let Some(k) = rules.schools.iter().position(|s| s.id == *school) {
-                tech.set_school_slider(rules, k, *slider, *raw);
-            }
-        }
-    }
-    shares(&tech)
+    let tech = ordered_research(state, e, queued);
+    tech.schools.iter().map(|s| s.slider).collect()
 }
 
-/// A press on an arrow of the RESEARCH tab's line `row` (`0x458440`): the
-/// school's share goes up or down a point, the others making room.
-pub fn move_school(
+/// A press on the lock of the RESEARCH tab's line `row` (`0x458560`): locks
+/// the school's share, or lets it go.
+pub fn lock_school(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    row: usize,
+    queued: &[Command],
+) -> Option<Command> {
+    let rules = &state.races.as_ref()?.research;
+    let k = *rules.school_order().get(row)?;
+    let locked = ordered_research(state, e, queued).schools.get(k)?.locked;
+    Some(Command::SetSchoolLock {
+        school: rules.schools.get(k)?.id.clone(),
+        locked: !locked,
+    })
+}
+
+/// The share of the RESEARCH tab's line `row`.
+pub fn school_share(state: &GameState, shares: &[u8], row: usize) -> Option<u8> {
+    shares.get(*school_order(state).get(row)?).copied()
+}
+
+/// Gives the school of the RESEARCH tab's line `row` the share `to`
+/// (`0x458440`, `0x458320`), the others that are not locked making room.
+pub fn set_school(
     state: &GameState,
     e: &moo3_sim::Empire,
     shares: &mut [u8],
     row: usize,
-    up: bool,
+    to: u8,
+    queued: &[Command],
 ) {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return;
@@ -374,16 +425,12 @@ pub fn move_school(
     let Some(&k) = rules.school_order().get(row) else {
         return;
     };
-    // The arrows are off while the empire has no research points.
+    // The line's controls are off while the empire has no research points.
     if shares.len() != rules.schools.len() || e.research == 0 {
         return;
     }
-    let to = if up {
-        shares[k].saturating_add(1).min(100)
-    } else {
-        shares[k].saturating_sub(1)
-    };
-    e.tech.move_share(rules, shares, k, to);
+    let tech = ordered_research(state, e, queued);
+    tech.move_share(rules, shares, k, to.min(100));
 }
 
 /// The orders the RESEARCH tab gives as it closes (`0x45bae0`): every
@@ -935,6 +982,27 @@ pub fn settling(
     settlers_sent(state, star, orbit, viewer, queued) != [false; 2]
 }
 
+/// The planet a task force is to settle once this turn's orders are in: a
+/// ship sent this turn can be called back, and one called back sent again.
+pub fn settles_at(
+    t: &moo3_sim::fleet::TaskForce,
+    queued: &[Command],
+) -> Option<(moo3_core::StarId, u8)> {
+    queued.iter().fold(t.colonize, |now, c| match c {
+        Command::Colonize {
+            task_force,
+            star,
+            orbit,
+        } if *task_force == t.id => Some((*star, *orbit)),
+        Command::CallBackSettlers { task_force } | Command::ClearDuty { task_force }
+            if *task_force == t.id =>
+        {
+            None
+        }
+        _ => now,
+    })
+}
+
 /// The same, by what goes there: a colony ship, an outpost ship.
 pub fn settlers_sent(
     state: &GameState,
@@ -951,11 +1019,7 @@ pub fn settlers_sent(
     };
     let target = Some((moo3_core::StarId(star as u32), orbit));
     for t in &state.fleets.task_forces {
-        let ordered = queued.iter().any(|c| {
-            matches!(c, Command::Colonize { task_force, star: s, orbit: o }
-                if *task_force == t.id && s.0 as usize == star && *o == orbit)
-        });
-        if t.owner != viewer || !(ordered || (t.active() && t.colonize == target)) {
+        if t.owner != viewer || !t.active() || settles_at(t, queued) != target {
             continue;
         }
         let rings = t.rings.core.iter().chain(&t.rings.escorts);
@@ -1006,19 +1070,13 @@ pub fn settle_order(
     {
         return None;
     }
-    let busy = |id: moo3_core::TaskForceId| {
-        queued
-            .iter()
-            .any(|c| matches!(c, Command::Colonize { task_force, .. } if *task_force == id))
-    };
     let tf = state.fleets.task_forces.iter().find(|t| {
         t.owner == viewer
             && t.active()
             && t.mission == moo3_sim::fleet::COLONY_TASK_FORCE
             && t.star.0 as usize == star
             && t.travel.is_none()
-            && t.colonize.is_none()
-            && !busy(t.id)
+            && settles_at(t, queued).is_none()
     });
     let star = moo3_core::StarId(star as u32);
     if let Some(tf) = tf {
@@ -1806,9 +1864,10 @@ pub const FIGURES_BAR: &str = "GalShlfR";
 
 /// The top bar's estimate (empire slot `0x468`, `0x678030`): the ledger's
 /// income less its expenses, without the planets' gifts, which the finance
-/// screen's NET SURPLUS/DEFICIT counts.
-pub fn balance_estimate(state: &GameState, empire: EmpireId) -> i64 {
-    let (income, expenses) = ledger(state, empire);
+/// screen's NET SURPLUS/DEFICIT counts. It follows a budget order at once:
+/// the game's loop writes it anew whenever it changes (`0x4516b0`).
+pub fn balance_estimate(state: &GameState, empire: EmpireId, queued: &[Command]) -> i64 {
+    let (income, expenses) = ledger(state, empire, queued);
     net_estimate(&income, &expenses)
 }
 
@@ -1821,7 +1880,7 @@ fn net_estimate(income: &[i64; 7], expenses: &[i64; 9]) -> i64 {
 
 /// The main screen's texts for `player`'s empire (or, watching, the first
 /// living one).
-pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
+pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> View {
     let mut v = View {
         hide: view_hidden(),
         ..View::default()
@@ -1841,7 +1900,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     let short = |n: i64| crate::amounts::short(n, 1);
     // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
     // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0).
-    let net = balance_estimate(state, empire.id);
+    let net = balance_estimate(state, empire.id, queued);
     let est = if net < 0 {
         format!("({})", short(net))
     } else {
@@ -1933,7 +1992,7 @@ pub const SCREENS: &[(&str, &str)] = &[
     (FOREIGN_OFFICE_FRAME, "ForeignOffice_screen_Matrix"),
     (PLANETS_FRAME, "Planets_Screen"),
     ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
-    ("MainUI_VictoryPanel_Frame", "Victory_screen"),
+    (VICTORY_FRAME, VICTORY_SCREEN),
     (SITREP, "Sitrep_screen"),
     (BUILD_QUEUE, "PlanetBuildQueue"),
     (PLANET_INFO, PLANET_INFO_SCREEN),
@@ -2560,7 +2619,7 @@ pub fn screen_content(
         return c;
     };
     match screen {
-        "BudgetScreen" => finance(state, e, names, &mut c),
+        "BudgetScreen" => finance(state, e, names, queued, &mut c),
         "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, names, &mut c.view),
         "ShipDesignScreen" => c.tables.push(design_list(e)),
         "Victory_screen" => {
@@ -2757,8 +2816,8 @@ pub fn viceroy_on(p: &moo3_sim::system::Planet, star: usize, queued: &[Command])
 }
 
 /// The order a click on a tax arrow gives (order 4): one percent up or
-/// down, between none and 45%, as the original's spinner steps its
-/// figure (a rate above 45% goes to 45% on either arrow's way up).
+/// down from the whole percent in the box, between none and 45%
+/// (`0x577010` reads its words, so from 18.9% it goes to 20%, not 19.9%).
 pub fn tax_order(
     state: &GameState,
     (star, orbit): (usize, u8),
@@ -2767,11 +2826,13 @@ pub fn tax_order(
 ) -> Option<Command> {
     let p = planet_at(state, star, orbit)?;
     let now = planet_tax(p, star, queued);
+    let shown = (now + 5) / 10 * 10;
     let rate = if up {
-        now.saturating_add(TAX_STEP).min(TAX_MOST)
+        shown.saturating_add(TAX_STEP)
     } else {
-        now.saturating_sub(TAX_STEP).min(TAX_MOST)
+        shown.saturating_sub(TAX_STEP)
     };
+    let rate = rate.min(TAX_MOST);
     let at = moo3_core::StarId(u32::try_from(star).ok()?);
     (rate != now).then_some(Command::SetPlanetTax {
         star: at,
@@ -2927,7 +2988,7 @@ pub fn planet_info_content(
         moo3_sim::spending::research_points(state, p).to_string(),
     );
     // DEA employment: the employed over the jobs (slots 134 and 135);
-    // productivity the colony factor (slot 136) as a percentage.
+    // productivity the colony factor (slot 136).
     if let Some(r) = rules {
         let (_, jobs, _) = moo3_sim::economy::planet_staffing(&r.dea, &r.research, p);
         t.insert(
@@ -2938,10 +2999,9 @@ pub fn planet_info_content(
                 jobs.to_f64().round() as i64
             ),
         );
-        let factor = moo3_sim::economy::standing_factor(p);
         t.insert(
             "PopProdR/EUINRect@190,0".into(),
-            format!("{:.0}%", factor.to_f64() * 100.0),
+            productivity_words(e.employed, jobs, moo3_sim::economy::standing_factor(p)),
         );
     } else {
         for k in ["DEAEmplR", "PopProdR"] {
@@ -2960,6 +3020,23 @@ pub fn planet_info_content(
     c.view.pictures.insert("UrstIcon".into(), icon.into());
     planet_economics(state, names, p, star, queued, &mut c);
     Some(c)
+}
+
+/// DEA Productivity from Population (`0x572b30` at `0x573c4c`): the colony
+/// factor, or the employed over the jobs while some of these stand empty.
+/// A half is added before `%.0f` rounds, so 147.2% reads 148%
+/// (`original-bugs.md`, row 150).
+fn productivity_words(
+    employed: moo3_core::Fixed,
+    jobs: moo3_core::Fixed,
+    factor: moo3_core::Fixed,
+) -> String {
+    let part = if employed >= jobs {
+        factor
+    } else {
+        employed.checked_div(jobs).unwrap_or(factor)
+    };
+    format!("{:.0}%", f64::from(part.to_f64() as f32) * 100.0 + 0.5)
 }
 
 /// A planet's REVENUE box (`0x576ac0`): GDP (slot 37), tax income (slot
@@ -3098,6 +3175,10 @@ pub fn ordered_planet<'a>(
                     i.scrap = *on;
                 }
             }
+            // CLEAR QUEUED, or Shift with MARK OBSOLETE.
+            Command::ClearDesignBuilds { design, started } => {
+                moo3_sim::shipyard::drop_ships(&mut p.ship_queue, |d| d == *design, *started);
+            }
             _ => {}
         }
     }
@@ -3139,6 +3220,19 @@ pub fn area_counts(p: &moo3_sim::system::Planet) -> ([usize; 9], [usize; 9]) {
 pub const SUMS_FROM: i64 = 10_000;
 pub const PARTS_FROM: i64 = 100_000;
 
+/// The figures of the small ECONOMICS panel that go by the tax: Tax Income,
+/// INCOME and ENDING BANK.
+pub fn income_texts(
+    names: &Names,
+    r: &Revenue,
+    t: &mut std::collections::BTreeMap<String, String>,
+) {
+    let mut line = |at: &str, n, from| t.insert(format!("RevnuRct/@{at}"), amount(names, n, from));
+    line("101,53", r.tax, PARTS_FROM);
+    line("101,98", r.income(), SUMS_FROM);
+    line("125,154", r.end(), SUMS_FROM);
+}
+
 /// The ECONOMICS panel: the planet's revenue and its bank.
 fn planet_economics(
     state: &GameState,
@@ -3155,13 +3249,11 @@ fn planet_economics(
     t.insert("RevnuRct/@101,22".into(), money(r.gdp));
     let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
-    t.insert("RevnuRct/@101,53".into(), money(r.tax));
     t.insert("RevnuRct/@101,65".into(), money(r.trade));
     t.insert("RevnuRct/@101,78".into(), money(r.grants));
-    t.insert("RevnuRct/@101,98".into(), sum(r.income()));
     t.insert("RevnuRct/@118,117".into(), sum(r.expenses.total()));
     t.insert("RevnuRct/@125,140".into(), sum(r.start));
-    t.insert("RevnuRct/@125,154".into(), sum(r.end()));
+    income_texts(names, &r, t);
     c.view
         .checks
         .insert(ECON_AI.into(), viceroy_on(p, star, queued));
@@ -3788,6 +3880,74 @@ pub struct NewDesign {
     /// The tab has been opened: until then it shows, and a click starts
     /// from, what it opens on ([`seed_new_design`]).
     pub started: bool,
+    /// The NAME box, whose words CONFIRM DESIGN gives the design.
+    pub name: NameBox,
+    /// The parts were changed by hand since the tab opened (`0x90b080`):
+    /// leaving asks DISCARD CHANGES?. Another size, class, mission or name
+    /// does not count.
+    pub changed: bool,
+    /// The design just confirmed and the line of it that was picked: the
+    /// DESIGN CONFIRMED strip is up, and there is no design to work on
+    /// until a box is picked or the tab opens again (`0x958e80` clear).
+    pub confirmed: Option<(Box<moo3_data::ShipDesign>, Option<usize>)>,
+    /// The box over the screen, if one is up.
+    pub asks: Option<DesignAsk>,
+}
+
+/// The NAME box of the design panel (`tSRTextEditField`), and whether it
+/// takes the keys.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NameBox {
+    pub field: crate::setup::TextField,
+    pub typing: bool,
+}
+
+/// The most characters the NAME box holds (its `SRTXTEDT`).
+pub const DESIGN_NAME_MAX: usize = 20;
+
+impl NameBox {
+    /// The box showing `words`, without the keys.
+    pub fn of(words: &str) -> NameBox {
+        NameBox {
+            field: crate::setup::TextField {
+                text: words.to_owned(),
+                cursor: words.chars().count(),
+                max: DESIGN_NAME_MAX,
+                digits: false,
+            },
+            typing: false,
+        }
+    }
+
+    /// The words as drawn.
+    pub fn shown(&self) -> String {
+        self.field.shown(self.typing)
+    }
+
+    /// A key while it has them. Enter and Tab do nothing: it keeps them.
+    pub fn key(&mut self, key: &crate::setup::Key) {
+        self.field.key(key);
+    }
+}
+
+/// A box over the design panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesignAsk {
+    /// THIS DESIGN IS INVALID (`SDSTXT21`), with OK.
+    Invalid,
+    /// DISCARD CHANGES? (`SDSTXT20`), before what the player asked for.
+    Discard(DesignLeave),
+}
+
+/// What DISCARD CHANGES? is asked before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesignLeave {
+    /// The NEW DESIGN tab while it is open. YES only forgets that there
+    /// were changes: the design stays (`original-bugs.md`).
+    NewTab,
+    CurrentTab,
+    AutoBuild,
+    Close,
 }
 
 /// The parts box's quantity buttons and REMOVE ITEM, by their places.
@@ -3828,6 +3988,7 @@ pub fn start_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDes
     d.set_mission(nd.mission);
     if d.set_style(&catalog, nd.style) && d.set_hull(&catalog, nd.hull) {
         d.name(n);
+        nd.name = NameBox::of(&d.design.name);
         nd.draft = Some(d);
     }
 }
@@ -3908,6 +4069,7 @@ pub fn new_design_parts(
                 };
                 d.set_count(at, next);
                 nd.stale = None;
+                nd.changed = true;
             }
         }
         PartClick::Remove => {
@@ -3915,6 +4077,7 @@ pub fn new_design_parts(
                 if designer::remove_by_hand(d, &catalog, at) {
                     nd.part_pick = None;
                     nd.stale = None;
+                    nd.changed = true;
                 }
             }
         }
@@ -4833,8 +4996,9 @@ pub fn design_box_list(
 /// A click on the NEW DESIGN tab: `target` is 3 for AUTO-BUILD or 4 for
 /// CONFIRM DESIGN (the boxes before them open lists, whose lines
 /// [`set_design_box`] takes). AUTO-BUILD makes a design the way the computer empires do (`moo3_sim::designer::auto_design`), and
-/// CONFIRM DESIGN gives the order that adds it (order 54) when it may be
-/// built.
+/// CONFIRM DESIGN (`0x5185f0`) gives the order that adds it (order 54)
+/// under the name in the NAME box, or says THIS DESIGN IS INVALID when it
+/// may not be built or has no name.
 pub fn new_design_click(
     target: usize,
     state: &GameState,
@@ -4847,7 +5011,15 @@ pub fn new_design_click(
         seed_new_design(state, player, nd);
     }
     match target {
+        // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
+        // shows: only the words go (`0x516b40`, `original-bugs.md`).
+        3 if nd.confirmed.is_some() => {
+            nd.name = NameBox::of("");
+            nd.stale = None;
+            None
+        }
         3 => {
+            nd.changed = false;
             let row = missions.get(nd.mission as usize)?;
             let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
             // Colony and outpost ships go on the smallest hull that holds
@@ -4870,7 +5042,8 @@ pub fn new_design_click(
                 d
             });
             nd.failed = made.is_none();
-            if made.is_some() {
+            if let Some(d) = &made {
+                nd.name = NameBox::of(&d.design.name);
                 nd.draft = made;
                 nd.stale = None;
             }
@@ -4879,12 +5052,21 @@ pub fn new_design_click(
         }
         4 => {
             let d = nd.draft.as_ref()?;
-            if !moo3_sim::designer::check(&d.design, &catalog) {
+            let name = &nd.name.field.text;
+            if name.is_empty() || !moo3_sim::designer::check(&d.design, &catalog) {
+                nd.asks = Some(DesignAsk::Invalid);
                 return None;
             }
-            let data = d.design.to_bytes();
+            let mut design = d.design.clone();
+            design.name.clone_from(name);
+            let data = design.to_bytes();
+            // The words of the panel stay as they were; the design goes.
+            let design = Box::new(design);
+            nd.stale.get_or_insert_with(|| design.clone());
+            nd.confirmed = Some((design, nd.part_pick.take()));
             nd.draft = None;
-            nd.stale = None;
+            nd.changed = false;
+            nd.failed = false;
             Some(Command::AddDesign { data })
         }
         _ => None,
@@ -5231,11 +5413,16 @@ pub fn new_design_info(
         seed_new_design(state, player, &mut opening);
         &opening
     };
-    let (Some(d), Some(line)) = (&nd.draft, nd.part_pick) else {
+    let (d, line) = match (&nd.draft, &nd.confirmed) {
+        (Some(d), _) => (&d.design, nd.part_pick),
+        (None, Some((d, line))) => (&**d, *line),
+        (None, None) => return Vec::new(),
+    };
+    let Some(line) = line else {
         return Vec::new();
     };
-    match bucket_lines(names, &d.design).get(line) {
-        Some(l) => item_info(names, &d.design, l.item),
+    match bucket_lines(names, d).get(line) {
+        Some(l) => item_info(names, d, l.item),
         None => Vec::new(),
     }
 }
@@ -5298,6 +5485,11 @@ fn show_design(
 /// Where the design panel writes the design's name (the NAME box), its
 /// details lines, and its capacity.
 pub const DESIGN_NAME: &str = "DetlRect/@57,35";
+/// The NAME box's place in `DetlRect`, and its size.
+pub const DESIGN_NAME_AT: [f32; 2] = [57.0, 35.0];
+pub const DESIGN_NAME_BOX: ([f32; 2], [f32; 2]) = (DESIGN_NAME_AT, [191.0, 20.0]);
+/// The strip CONFIRM DESIGN lays over the details.
+pub const CONFIRMED_STRIP: &str = "ShipDesignConfirmedStripe";
 pub const DETAIL_LINES: [&str; 5] = ["@9,58", "@9,74", "@9,90", "@9,106", "@9,122"];
 pub const CAPACITY: &str = "_capacit/@38,14";
 /// CLEAR QUEUED, only on CURRENT DESIGNS (`ClrQuedB`, hidden on NEW
@@ -5350,6 +5542,7 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     nd.hull = hull.unwrap_or(0);
     nd.style = style.unwrap_or(0);
     nd.mission = last.mission;
+    nd.name = NameBox::of(&last.name);
     nd.draft = Some(d);
 }
 
@@ -5413,28 +5606,35 @@ pub fn new_design_view(
     };
     v.models.insert(DESIGN_MODEL.into(), model);
     let mut parts = Table::new("SDBucket", &[0], &[]);
-    // CONFIRM DESIGN is greyed while the design may not be built.
-    if !nd
-        .draft
-        .as_ref()
-        .is_some_and(|d| moo3_sim::designer::check(&d.design, &catalog))
-    {
+    // CONFIRM DESIGN and the four item buttons are greyed while there is no
+    // design to work on (`0x516950`), not while it may not be built.
+    if nd.draft.is_none() {
         v.buttons.insert(CONFIRM_AT.into(), 3);
+        for button in crate::design_panels::PANEL_BUTTONS {
+            v.buttons.insert(button.into(), 3);
+        }
+        v.texts.insert(CAPACITY.into(), String::new());
+        v.sizes
+            .insert(CAPACITY_BAR.into(), [CAPACITY_BAR_SIZE[0], 0.0]);
     }
     match &nd.draft {
         Some(d) => {
             parts = show_design(&mut v, names, &d.design, nd.part_pick).0;
-            if let Some(old) = &nd.stale {
-                let lines = design_details(names, old);
-                for (k, words) in DETAIL_LINES.iter().zip(lines) {
-                    v.texts.insert(format!("DetlRect/{k}"), words);
-                }
-            }
         }
         None => {
             grey_part_buttons(&mut v, None);
+            for k in DETAIL_LINES {
+                v.texts.insert(format!("DetlRect/{k}"), String::new());
+            }
         }
     }
+    if let Some(old) = &nd.stale {
+        let lines = design_details(names, old);
+        for (k, words) in DETAIL_LINES.iter().zip(lines) {
+            v.texts.insert(format!("DetlRect/{k}"), words);
+        }
+    }
+    v.texts.insert(DESIGN_NAME.into(), nd.name.shown());
     if nd.failed {
         v.texts.insert(
             format!("DetlRect/{}", DETAIL_LINES[4]),
@@ -5599,6 +5799,25 @@ pub fn mark_obsolete_order(
     })
 }
 
+/// What is picked once `picks`' design has been marked, or its mark taken
+/// off: the same line of the list, or the first when that is past its end
+/// (`0x517cd0`), and its armour line.
+pub fn picks_after_mark(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+) -> CurrentPicks {
+    let left = shown_empire(state, player)
+        .and_then(|id| state.empire(id))
+        .map_or(0, |e| current_designs(state, e, picks).len())
+        .saturating_sub(usize::from(picks.hide_obsolete));
+    CurrentPicks {
+        design: if picks.design < left { picks.design } else { 0 },
+        part: 0,
+        ..picks
+    }
+}
+
 /// The design picked on CURRENT DESIGNS, with its place in the empire's
 /// list.
 fn picked_design(
@@ -5650,11 +5869,23 @@ pub fn current_design_view(
     }
     tab.checks.insert(HIDE_OBSOLETE.into(), picks.hide_obsolete);
     let mut list = Table::new(CURRENT_DESIGN_LIST, &[0], &[]);
+    // An obsolete one has a space and `(obs)` after its name, in the list
+    // only (`0x517cd0`).
+    let obsolete = worded(names, "SDSCSLOB", "(obs)");
     for &i in &shown {
-        list.rows.push(vec![e.designs[i].name.clone()]);
+        let d = &e.designs[i];
+        list.rows.push(vec![if d.obsolete {
+            format!("{} {obsolete}", d.name)
+        } else {
+            d.name.clone()
+        }]);
     }
     let mut v = View::default();
     v.buttons.insert(CONFIRM_AT.into(), 3);
+    if shown.is_empty() {
+        list.rows.push(vec![worded(names, "CMNNONE", "NONE")]);
+        v.hide.push(CLEAR_QUEUED.into());
+    }
     let line = (!shown.is_empty()).then(|| picks.design.min(shown.len() - 1));
     let Some(design) = line.and_then(|l| e.designs.get(shown[l])) else {
         grey_part_buttons(&mut v, None);
@@ -5696,6 +5927,8 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
 /// Rules of Engagement box (`REngEmpR`, `RlsEngDD`): drop-down menus.
 pub const ANALYSED_BOX: &str = "SelEmpDR";
 pub const ENGAGEMENT_BOX: &str = "REngEmpR";
+/// The frame that opens it, by which it is known while it is up.
+pub const VICTORY_FRAME: &str = "MainUI_VictoryPanel_Frame";
 pub const VICTORY_SCREEN: &str = "Victory_screen";
 
 /// The empires `viewer` can analyse on the victory overview (`0x45df20`):
@@ -5999,9 +6232,11 @@ const GRAPH_STEP: [f32; 4] = [25.0, 10.0, 5000.0, 500_000.0];
 /// Pixels a turn along the X axis, and turns between its numbers.
 pub const GRAPH_TURN: f32 = 5.0;
 const GRAPH_TURNS_NUMBERED: u32 = 50;
-/// The graph's rect (`PwGrfRct`), its X scroll bar and the Y scale's,
+/// The graph's rect (`PwGrfRct`), the Y scale's arrows,
 /// the Show Grid box and the turn arrows.
 pub const GRAPH_RECT: &str = "PwGrfRct";
+/// The thumbs' hooks of its two bars: along its foot, down its side.
+pub const GRAPH_THUMBS: [&str; 2] = ["PwGrfThm", "PwGrfTh2"];
 pub const Y_SCALE_DOWN: &str = "DecYAxsR";
 pub const Y_SCALE_UP: &str = "IncYAxsR";
 pub const SHOW_GRID: &str = "DspGridR";
@@ -6023,6 +6258,9 @@ pub struct HistoryView {
     pub first: usize,
     /// Every empire, met or not: the game is over (`0x958654`).
     pub all: bool,
+    /// The graph's bar along its foot and the one down its side.
+    pub across: Across,
+    pub down: Bar,
 }
 
 /// An empire on the HISTORY tab: one of the game's, or a dead one whose
@@ -6075,11 +6313,45 @@ impl Default for HistoryView {
             hidden: Vec::new(),
             first: 0,
             all: false,
+            across: Across::END,
+            down: Bar::END,
         }
     }
 }
 
 impl HistoryView {
+    /// The HISTORY tab opens (`0x460d60`): its panel is made anew, every
+    /// empire on the graph, which shows its newest turns and its foot. What
+    /// is graphed, the turn, the scale and the grid stay.
+    pub fn opens(&mut self) {
+        self.hidden.clear();
+        self.first = 0;
+        self.across = Across::END;
+        self.down = Bar::END;
+    }
+
+    /// What is graphed. The graph goes back to its foot (`0x460370`).
+    pub fn graph_by(&mut self, by: usize) {
+        self.by = by;
+        self.down = Bar::END;
+    }
+
+    /// How far a graph of `size` is scrolled in its rect.
+    pub fn scrolled(&self, size: [f32; 2], rect: [f32; 2]) -> [f32; 2] {
+        let [x, y] = graph_fits(size, rect);
+        [self.across.past(x), self.down.above(y)]
+    }
+
+    /// A press at `x` in the rect of the graph (`TurnLneB`, `0x460a70`): the
+    /// turn under it, five pixels each, rounded down. Right of the last turn
+    /// there is no graph to press, so this turn itself cannot be picked.
+    pub fn pick_turn(&mut self, state: &GameState, x: f32, size: [f32; 2], rect: [f32; 2]) {
+        let x = (x + self.scrolled(size, rect)[0]).floor();
+        if x >= 0.0 && x < (state.turn + 1) as f32 * GRAPH_TURN {
+            self.turn = Some(((x / GRAPH_TURN) as u32).max(1));
+        }
+    }
+
     /// The list `by` rows on.
     pub fn scroll(&mut self, rows: usize, by: i64) {
         let most = rows.saturating_sub(HISTORY_ROWS) as i64;
@@ -6114,7 +6386,9 @@ impl HistoryView {
 
     /// A Y scale arrow (`0x460af0`): 0.01, 0.1 with Shift, 1 with Ctrl,
     /// back to 1 with both; kept from 0.01 to 6.
+    /// The graph goes back to its foot, as it is made again (`0x45f4c0`).
     pub fn step_scale(&mut self, back: bool, shift: bool, ctrl: bool) {
+        self.down = Bar::END;
         let sign = if back { -1.0 } else { 1.0 };
         if shift && ctrl {
             self.scale = 1.0;
@@ -6129,6 +6403,14 @@ impl HistoryView {
         };
         self.scale = (self.scale + sign * by).clamp(0.01, 6.0);
     }
+}
+
+/// How the graph fits its rect across and down.
+pub fn graph_fits(size: [f32; 2], rect: [f32; 2]) -> [Fit; 2] {
+    [0, 1].map(|i| Fit {
+        room: rect[i],
+        tall: size[i],
+    })
 }
 
 /// An empire's figure in a snapshot of the power graph, as `by` reads it
@@ -6261,7 +6543,7 @@ pub fn history_graph(
             continue;
         };
         let id = them.0 as usize;
-        if h.hidden.contains(&who) || id >= moo3_sim::events::SLOTS {
+        if id >= moo3_sim::events::SLOTS {
             continue;
         }
         let mut line = Vec::new();
@@ -6283,7 +6565,9 @@ pub fn history_graph(
             line.push([turn as f32 * GRAPH_TURN, y]);
             top = top.max(y);
         }
-        if !line.is_empty() {
+        // One taken off the graph still counts for its height (`0x45f310`
+        // only hides its line).
+        if !line.is_empty() && !h.hidden.contains(&who) {
             points.push((colour, line));
         }
     }
@@ -6651,8 +6935,9 @@ fn foreign_office(state: &GameState, me: EmpireId, names: &Names, view: &mut Vie
 /// The finance ledger's figures for `empire` (`0x420b50`, `0x420c40`):
 /// seven kinds of income and nine of expenses, by the lines of `BFINC`
 /// and `BFEXP`. What the port does not have yet (the economy's robots,
-/// scrapping) is 0.
-pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
+/// scrapping) is 0. The four budget items count as this turn's orders leave
+/// them: an order 60 sets its item's cost at once (`0x677af0`).
+pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64; 7], [i64; 9]) {
     let Some(e) = state.empire(empire) else {
         return ([0; 7], [0; 9]);
     };
@@ -6683,7 +6968,8 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
     let interest = (-l.debt_interest).max(0);
     // The budget tab's items: military grants (1), additional research
     // (2), grants to planets (0) and unrest (3).
-    let item = |i: usize| e.budget_items[i];
+    let (_, items) = budget_items(state, e, queued);
+    let item = |i: usize| items[i];
     let expenses = [
         // Military maintenance is item 9, the units' upkeep.
         e.maintenance,
@@ -6717,8 +7003,14 @@ fn ledger_table(rect: &'static str, lines: &[String], figures: &[i64], total: &s
 }
 
 /// The finance screen's two ledgers and its four balances (`0x422b30`).
-fn finance(state: &GameState, e: &moo3_sim::empire::Empire, names: &Names, c: &mut ScreenContent) {
-    let (income, expenses) = ledger(state, e.id);
+fn finance(
+    state: &GameState,
+    e: &moo3_sim::empire::Empire,
+    names: &Names,
+    queued: &[Command],
+    c: &mut ScreenContent,
+) {
+    let (income, expenses) = ledger(state, e.id, queued);
     let total_in: i64 = income.iter().filter(|v| **v >= 0).sum();
     let total_out: i64 = expenses.iter().filter(|v| **v >= 0).sum();
     let start = e.ledger.start_treasury;
@@ -7344,23 +7636,40 @@ pub struct PlanetLine {
     )>,
 }
 
-/// The arrows of the Build Queue details, to the planet's military and
-/// planetary build lists.
-const TO_BUILD_LISTS: [&str; 2] = ["ToMiltQR", "ToPlntQR"];
+/// Where an arrow of a planet line's details leads on the planet's screen
+/// (`0x4ca4e0`): a panel, or a build list (0 the military queue's, 1 the
+/// planetary one's).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanetJump {
+    Panel(crate::planet_screen::Panel),
+    Queue(u8),
+}
 
-/// Which build list's arrow is at `q`, from the list's corner, when its
-/// lines show `details`: 0 the military queue's, 1 the planetary one's.
-/// `layout` is those details' template.
-pub fn planet_queue_under(
+/// The arrows, with the details each is on (a place in
+/// [`PLANET_DETAIL_TEMPLATES`]).
+const PLANET_JUMPS: [(usize, &str, PlanetJump); 5] = {
+    use crate::planet_screen::Panel;
+    [
+        (0, "ToMiltQR", PlanetJump::Queue(0)),
+        (0, "ToPlntQR", PlanetJump::Queue(1)),
+        (2, "ToPEconR", PlanetJump::Panel(Panel::Economics)),
+        (3, "ToClassR", PlanetJump::Panel(Panel::Classes)),
+        (4, "ToPMiltR", PlanetJump::Panel(Panel::Military)),
+    ]
+};
+
+/// Where the arrow at `q`, from the list's corner, leads when its lines
+/// show `details`, whose template is `layout`.
+pub fn planet_jump_under(
     layout: Option<&moo3_data::layout::Layout>,
     details: usize,
     q: [f32; 2],
-) -> Option<u8> {
-    let layout = layout.filter(|_| details == 0)?;
-    let which = TO_BUILD_LISTS
+) -> Option<PlanetJump> {
+    let layout = layout?;
+    PLANET_JUMPS
         .iter()
-        .position(|name| on_details(layout, name, q))?;
-    u8::try_from(which).ok()
+        .find(|j| j.0 == details && on_details(layout, j.1, q))
+        .map(|j| j.2)
 }
 
 /// `0x4c9340`: who a planet is to the viewer: 0 the viewer's, 1
@@ -8943,12 +9252,12 @@ pub(crate) mod tests {
         state.empires[0].trade_income = -4;
         state.empires[0].labour_income = 20;
         state.empires[0].maintenance = 3;
-        let (income, expenses) = ledger(&state, me);
+        let (income, expenses) = ledger(&state, me, &[]);
         assert_eq!(income, [30, 0, 0, 0, 20, 0, 0]);
         assert_eq!(expenses[6], 4, "a trade deficit is tribute paid");
         state.empires[0].tribute_item = 6;
         state.empires[0].tribute_received = 9;
-        let (income, expenses) = ledger(&state, me);
+        let (income, expenses) = ledger(&state, me, &[]);
         assert_eq!(expenses[6], 10, "and item 7");
         assert_eq!(income[3], 9, "tribute received");
         state.empires[0].tribute_item = 0;
@@ -8982,6 +9291,19 @@ pub(crate) mod tests {
         let v = &finance.view.values;
         let begins = "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU";
         assert_eq!(v[begins], "-1,857,562");
+    }
+
+    #[test]
+    fn productivity_adds_a_half_before_it_rounds() {
+        let part = |n: i64| moo3_core::Fixed::from_int(n).div_int(1000);
+        let full = |f: i64| productivity_words(part(5000), part(5000), part(f));
+        assert_eq!(full(1472), "148%");
+        assert_eq!(full(1477), "148%");
+        // Exactly a half goes to the even number.
+        assert_eq!(full(1000), "100%");
+        // With jobs left over it is how many of them are filled.
+        let words = productivity_words(part(4000), part(5000), part(1472));
+        assert_eq!(words, "80%");
     }
 
     #[test]
@@ -9046,10 +9368,15 @@ pub(crate) mod tests {
         // In the list's order: Economics, Mathematics, Energy, Biology,
         // Physical, Social.
         let listed = |s: &[u8]| -> Vec<u8> { school_order(&state).iter().map(|&k| s[k]).collect() };
+        let step = |e: &moo3_sim::Empire, shares: &mut [u8], row: usize, up: bool| {
+            let now = school_share(&state, shares, row).unwrap();
+            let to = if up { now + 1 } else { now.saturating_sub(1) };
+            set_school(&state, e, shares, row, to, &[]);
+        };
         let mut shares = school_shares(&state, e, &[]);
         assert_eq!(listed(&shares), [17, 17, 17, 17, 16, 16]);
         for _ in 0..5 {
-            move_school(&state, e, &mut shares, 5, true);
+            step(e, &mut shares, 5, true);
             assert_eq!(shares.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
         }
         assert_eq!(listed(&shares), [12, 17, 17, 17, 16, 21]);
@@ -9063,7 +9390,7 @@ pub(crate) mod tests {
         // Held at either end, nothing passes 0 or 100.
         for up in [true, false] {
             for _ in 0..150 {
-                move_school(&state, e, &mut shares, 0, up);
+                step(e, &mut shares, 0, up);
                 assert_eq!(shares.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
             }
             assert_eq!(listed(&shares)[0], if up { 100 } else { 0 });
@@ -9072,8 +9399,33 @@ pub(crate) mod tests {
         let mut poor = e.clone();
         poor.research = 0;
         let before = shares.clone();
-        move_school(&state, &poor, &mut shares, 0, true);
+        step(&poor, &mut shares, 0, true);
         assert_eq!(shares, before);
+    }
+
+    #[test]
+    fn a_locked_school_keeps_its_share() {
+        let state = six_schools();
+        let e = &state.empires[1];
+        let names = Names::default();
+        let ticks = |queued: &[Command]| -> Vec<bool> {
+            let shares = school_shares(&state, e, queued);
+            let lines = school_lines(&state, e, &names, &shares, queued);
+            lines.iter().map(|v| v.checks[SCHOOL_LOCK]).collect()
+        };
+        let mut queued = vec![lock_school(&state, e, 0, &[]).unwrap()];
+        assert_eq!(ticks(&queued), [true, false, false, false, false, false]);
+        // The first line, which would have given, now gives nothing.
+        let mut shares = school_shares(&state, e, &queued);
+        set_school(&state, e, &mut shares, 5, 21, &queued);
+        let of = |s: &[u8], row| school_share(&state, s, row).unwrap();
+        assert_eq!([0, 1, 5].map(|r| of(&shares, r)), [17, 15, 21]);
+        // Nor when the turn plays the orders, lock first.
+        queued.extend(school_orders(&state, &shares));
+        assert_eq!(of(&school_shares(&state, e, &queued), 0), 17);
+        // A second press lets it go.
+        queued.push(lock_school(&state, e, 0, &queued).unwrap());
+        assert_eq!(ticks(&queued), [false; 6]);
     }
 
     #[test]
@@ -9829,6 +10181,50 @@ pub(crate) mod tests {
         assert!(state.empires[1].designs.len() > before);
     }
 
+    /// CLEAR QUEUED empties the queues a screen shows at once: ships queued
+    /// before it this turn go, begun ones stay (marked with Shift), and one
+    /// queued again after it stays.
+    #[test]
+    fn cleared_ships_leave_the_queue_at_once() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let home = state.empires[1].home.unwrap();
+        let star = home.0 as usize;
+        let mut begun = state.ship_item(me, 0, 1).unwrap();
+        begun.progress = 1;
+        let planets = &mut state.galaxy.systems[star].as_mut().unwrap().planets;
+        let p = planets.iter_mut().find(|p| p.owner == Some(me)).unwrap();
+        let orbit = p.orbit;
+        p.ship_queue = vec![begun];
+        let build = |design| Command::BuildShips {
+            star: home,
+            orbit,
+            design,
+            count: 1,
+        };
+        let clear = |started| Command::ClearDesignBuilds { design: 0, started };
+        let shown = |queued: &[Command]| -> Vec<(u16, bool)> {
+            let p = ordered_planet(&state, me, (star, orbit), queued).unwrap();
+            p.ship_queue.iter().map(|i| (i.design, i.scrap)).collect()
+        };
+        let mut orders = vec![build(1), build(0)];
+        assert_eq!(shown(&orders), [(0, false), (1, false), (0, false)]);
+        orders.push(clear(false));
+        assert_eq!(shown(&orders), [(0, false), (1, false)]);
+        orders.push(build(0));
+        assert_eq!(shown(&orders), [(0, false), (1, false), (0, false)]);
+        assert_eq!(shown(&[build(0), clear(true)]), [(0, true)]);
+        // The turn does with them what was shown.
+        let mut b = moo3_sim::CommandBuffer::new(moo3_sim::Issuer::Empire(me), state.turn);
+        for o in orders {
+            b.push(o);
+        }
+        assert!(state.advance(&[b]).rejected.is_empty());
+    }
+
     #[test]
     fn a_right_click_on_a_planet_sets_a_migration_target() {
         let Some(mut state) = crate::orders::tests::real_game() else {
@@ -9884,6 +10280,45 @@ pub(crate) mod tests {
         assert_eq!(h.shown_turn(&state), state.turn + 1);
         h.step_turn(&state, true, false, true);
         assert_eq!(h.shown_turn(&state), 1);
+    }
+
+    #[test]
+    fn the_history_graph_scrolls_and_a_click_picks_its_turn() {
+        let mut state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        state.turn = 199;
+        let (size, rect) = ([1000.0, 800.0], [518.0, 362.0]);
+        let mut h = HistoryView::default();
+        h.opens();
+        // It opens on its newest turns and its foot.
+        assert_eq!(h.scrolled(size, rect), [482.0, 438.0]);
+        h.pick_turn(&state, 0.0, size, rect);
+        assert_eq!(h.turn, Some(96));
+        h.pick_turn(&state, 517.0, size, rect);
+        assert_eq!(h.turn, Some(199), "never this turn itself");
+        // A turn, the grid: the graph stays. The scale and what it graphs
+        // put it back at its foot, and leave it where it is across.
+        let [across, down] = graph_fits(size, rect);
+        h.across = h.across.press(20.0, across);
+        h.down = h.down.press(20.0, down);
+        let at = h.scrolled(size, rect);
+        assert_eq!(at, [0.0, 76.0]);
+        h.pick_turn(&state, 3.0, size, rect);
+        assert_eq!(h.turn, Some(1), "no turn 0");
+        h.step_turn(&state, false, false, false);
+        assert_eq!(h.scrolled(size, rect), at);
+        h.step_scale(false, false, false);
+        assert_eq!(h.scrolled(size, rect), [0.0, 438.0]);
+        h.down = h.down.press(20.0, down);
+        h.graph_by(2);
+        assert_eq!((h.by, h.scrolled(size, rect)), (2, [0.0, 438.0]));
+        // Short of its box the graph is not scrolled, and right of it
+        // nothing is picked.
+        let small = [100.0, 50.0];
+        assert_eq!(h.scrolled(small, rect), [0.0, 0.0]);
+        state.turn = 19;
+        h.turn = None;
+        h.pick_turn(&state, 100.0, small, rect);
+        assert_eq!(h.turn, None);
     }
 
     #[test]
@@ -10301,6 +10736,15 @@ pub(crate) mod tests {
             tax_order(&state, at, false, std::slice::from_ref(&zero)),
             None
         );
+        // A rate between two percents goes by the one the box shows.
+        let between = Command::SetPlanetTax {
+            star: moo3_core::StarId(at.0 as u32),
+            orbit: at.1,
+            rate: 189,
+        };
+        let from = std::slice::from_ref(&between);
+        let to = [true, false].map(|up| rate(&tax_order(&state, at, up, from).unwrap()));
+        assert_eq!(to, [200, 180]);
         let c = planet_info_content(&state, Some(me), &names, at.0, at.1, &[top]).unwrap();
         assert_eq!(c.view.texts["RevnuRct/EUINRect@116,36"], "45%");
         // Planet Econ AI shows the viceroy and switches it (order 72).
@@ -11681,7 +12125,7 @@ pub(crate) mod tests {
         // The information pane keeps the layout's heading.
         assert!(!c.view.texts.contains_key("UpInfLst/Header@0,0"));
         // The school lines: name, per cent, level and lock for each.
-        let lines = school_lines(&state, e, &names, &school_shares(&state, e, &[]));
+        let lines = school_lines(&state, e, &names, &school_shares(&state, e, &[]), &[]);
         assert_eq!(lines.len(), e.tech.schools.len());
         let energy = rules.fields.iter().position(|f| f.id == "Energ").unwrap();
         let level = format!("L{}", e.tech.fields[energy].level);
@@ -11918,7 +12362,7 @@ pub(crate) mod tests {
     fn view_names_the_turn_and_hides_menus() {
         // The original opens on TURN 1, before any turn is played.
         let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
-        let v = view(&state, None);
+        let v = view(&state, None, &[]);
         assert_eq!(v.texts.get("TimeDspR").map(String::as_str), Some("TURN 1"));
         // The time display's four ways, a click stepping through them.
         let t = |way, left| TimeShown {
@@ -12283,10 +12727,8 @@ pub const TAX_ROWS: [(f32, i64, bool); 2] = [(25.0, 200, false), (60.0, 300, tru
 /// The budget item each slider row sets, top to bottom (`0x421230`):
 /// additional research, military grants, unrest, grants to planets.
 pub const SLIDER_ITEMS: [usize; 4] = [2, 1, 3, 0];
-/// A slider bar's place in its row (`budSlidR`), its width, and the
-/// arrows either side of it (10 wide).
+/// A slider bar's place in its row (`budSlidR`).
 pub const SLIDER_BAR: [f32; 2] = [17.0, 16.0];
-pub const SLIDER_WIDTH: f32 = 243.0;
 
 /// The budget items' shares and costs as the player last queued them:
 /// a queued share's cost is worked out from what the empire can spend
@@ -12310,37 +12752,37 @@ pub fn budget_items(
     (shares, items)
 }
 
-/// The order for a click on slider row `row` at `x` along its bar (0 to
-/// [`SLIDER_WIDTH`]), or on an arrow (`step` of -1 or 1, a 1% step). The
-/// share goes to the nearest 1%. The original gives the other sliders'
-/// shares up, first to last, when the four pass 1000 (`0x422a30`); the
-/// port caps the one being moved instead.
-pub fn slider_click(
-    row: usize,
-    at: Result<f32, i8>,
+/// The spending sliders' shares, top to bottom, with this turn's orders.
+pub fn slider_shares(
     state: &GameState,
-    player: Option<EmpireId>,
+    e: &moo3_sim::Empire,
     queued: &[Command],
-) -> Option<Command> {
-    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
-    let item = *SLIDER_ITEMS.get(row)?;
+) -> crate::budget_slider::Shares {
     let (shares, _) = budget_items(state, e, queued);
-    let now = i64::from(shares[item]);
-    let wanted = match at {
-        Ok(x) => ((f64::from(x) / f64::from(SLIDER_WIDTH) * 100.0).round() as i64) * 10,
-        Err(step) => now + i64::from(step) * 10,
-    };
-    let others: i64 = shares
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| *i != item)
-        .map(|(_, s)| i64::from(*s))
-        .sum();
-    let share = wanted.clamp(0, (1000 - others).max(0));
-    Some(Command::SetBudgetShare {
-        item: u8::try_from(item).ok()?,
-        share: u16::try_from(share).ok()?,
-    })
+    SLIDER_ITEMS.map(|item| shares[item])
+}
+
+/// The orders that leave the sliders at `shares`: one for each whose share
+/// or whose cost now differs. The original gives all four as the tab opens
+/// and closes and one at each move (`0x4220a0`, `0x4228b0`), so an item's
+/// cost follows what can be spent this turn once the tab was looked at.
+pub fn slider_orders(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    shares: &crate::budget_slider::Shares,
+    queued: &[Command],
+) -> Vec<Command> {
+    let (now, costs) = budget_items(state, e, queued);
+    let available = state.budget_available(e.id).unwrap_or(0);
+    std::iter::zip(SLIDER_ITEMS, *shares)
+        .filter(|&(i, share)| {
+            now[i] != share || costs[i] != moo3_sim::empire::budget_amount(share, available)
+        })
+        .map(|(i, share)| Command::SetBudgetShare {
+            item: i as u8,
+            share,
+        })
+        .collect()
 }
 
 /// The war footing, spending policy and the system and empire tax rates
@@ -12440,10 +12882,10 @@ pub fn budget_click(
 
 /// The budget tab's own view: the chosen policy's picture, its
 /// description and the four spending sliders' rows, each its own view to
-/// lay `budSlidR` out again one row lower. Order 60 (what the sliders
-/// set) is not in the sim yet, so they sit at 0.
+/// lay `budSlidR` out again one row lower.
 pub fn budget_tab(
     item: usize,
+    sliders: &crate::budget_slider::Sliders,
     state: &GameState,
     player: Option<EmpireId>,
     queued: &[Command],
@@ -12468,10 +12910,13 @@ pub fn budget_tab(
     };
     v.texts
         .insert("budOptIR/@6,5".into(), words.unwrap_or_default());
-    let (shares, items) = budget_items(state, e, queued);
+    // The amounts are what the shares buy now (`0x422220`).
+    let shares = slider_shares(state, e, queued);
+    let available = state.budget_available(e.id).unwrap_or(0);
+    let costs = shares.map(|s| moo3_sim::empire::budget_amount(s, available).max(0));
     v.values.insert(
         "TOTAL SPENT:  %value% AU".into(),
-        crate::amounts::grouped(items.iter().map(|&i| i.max(0)).sum()),
+        crate::amounts::grouped(costs.iter().sum()),
     );
     // The first slider row is the layout's own; three copies go under it.
     let names = strings.and_then(|s| s.list("BFSLI"));
@@ -12480,15 +12925,11 @@ pub fn budget_tab(
         if let Some(n) = names.and_then(|l| l.get(i)) {
             r.texts.insert("budSlidR/@7,0".into(), n.clone());
         }
-        let item = SLIDER_ITEMS[i];
-        r.values.insert(
-            "%value% AU".into(),
-            crate::amounts::grouped(items[item].max(0)),
-        );
-        // The thumb centred on the share; the unrest slider's cost marks
-        // (`0x679950`) are not drawn.
-        let x = f32::from(shares[item]) / 1000.0 * SLIDER_WIDTH;
-        r.shift.insert("@104,0".into(), [x - 104.0 - 7.5, 0.0]);
+        r.values
+            .insert("%value% AU".into(), crate::amounts::grouped(costs[i]));
+        // The unrest slider's cost marks (`0x679950`) are not drawn.
+        let x = sliders.thumb(i, &shares);
+        r.shift.insert("@104,0".into(), [x - 104.0, 0.0]);
         for m in ["LowUnrsR", "MedUnrsR", "HghUnrsR"] {
             r.hide.push(m.into());
         }
@@ -12734,67 +13175,142 @@ mod policy_tests {
             budget_panel_views(1, &s, None, &queued)[0].radio["budPOGBP"],
             2
         );
-        let (v, rows) = budget_tab(1, &s, None, &queued, None);
+        let (v, rows) = budget_tab(1, &Default::default(), &s, None, &queued, None);
         assert_eq!(v.pictures["BudgIcnR"], "pic_budgetpolicy");
         assert_eq!(rows.len(), 3);
     }
 
-    #[test]
-    fn the_spending_amounts_have_commas() {
+    /// A game whose player has a million to spend.
+    fn rich() -> (GameState, moo3_sim::Empire) {
         let mut s = state();
         let id = shown_empire(&s, None).unwrap();
-        let items = [1234, 0, 2_345_678, 999];
         let e = s.empires.iter_mut().find(|e| e.id == id).unwrap();
-        e.budget_items = items;
-        let (v, rows) = budget_tab(0, &s, None, &[], None);
-        let total = crate::amounts::grouped(items.iter().sum());
-        assert_eq!(v.values["TOTAL SPENT:  %value% AU"], total);
-        let shown: Vec<&String> = std::iter::once(&v)
-            .chain(&rows)
-            .map(|r| &r.values["%value% AU"])
-            .collect();
-        let want: Vec<String> = SLIDER_ITEMS
-            .iter()
-            .map(|&i| crate::amounts::grouped(items[i]))
-            .collect();
-        assert_eq!(shown, want.iter().collect::<Vec<_>>());
+        e.treasury = 1_000_000;
+        let e = s.empire(id).unwrap().clone();
+        assert!(s.budget_available(id).unwrap() > 900_000);
+        (s, e)
     }
 
     #[test]
-    fn the_spending_sliders_order_shares_within_the_whole() {
-        let s = state();
-        let e = s.empire(shown_empire(&s, None).unwrap()).unwrap().clone();
-        assert_eq!(e.budget_shares, moo3_sim::empire::START_SHARES);
-        // Row 0 is additional research (item 2): 40% along the bar.
-        let x = SLIDER_WIDTH * 0.4;
-        let set = slider_click(0, Ok(x), &s, None, &[]);
-        let want = Command::SetBudgetShare {
-            item: 2,
-            share: 400,
-        };
-        assert_eq!(set, Some(want.clone()));
-        // An arrow steps 1% from the queued share.
-        let up = slider_click(0, Err(1), &s, None, std::slice::from_ref(&want));
-        assert_eq!(
-            up,
-            Some(Command::SetBudgetShare {
-                item: 2,
-                share: 410
-            })
-        );
-        // Unrest (row 2) can take only what the others leave: 1000 less
-        // 400, 50 and 100.
-        let all = slider_click(2, Ok(SLIDER_WIDTH), &s, None, std::slice::from_ref(&want));
-        assert_eq!(
-            all,
-            Some(Command::SetBudgetShare {
-                item: 3,
-                share: 450
-            })
-        );
-        let (shares, items) = budget_items(&s, &e, &[want]);
-        assert_eq!(shares[2], 400);
+    fn the_spending_amounts_are_what_the_shares_buy_with_commas() {
+        let (s, e) = rich();
         let available = s.budget_available(e.id).unwrap();
-        assert_eq!(items[2], moo3_sim::empire::budget_amount(400, available));
+        let queued = [Command::SetBudgetShare {
+            item: 3,
+            share: 400,
+        }];
+        let (v, rows) = budget_tab(0, &Default::default(), &s, None, &queued, None);
+        let shares = slider_shares(&s, &e, &queued);
+        assert_eq!(shares, [50, 50, 400, 100]);
+        let costs = shares.map(|n| moo3_sim::empire::budget_amount(n, available));
+        let total = crate::amounts::grouped(costs.iter().sum());
+        assert_eq!(v.values["TOTAL SPENT:  %value% AU"], total);
+        let shown = std::iter::once(&v).chain(&rows);
+        let shown: Vec<_> = shown.map(|r| r.values["%value% AU"].clone()).collect();
+        assert_eq!(shown, costs.map(crate::amounts::grouped));
+        assert!(total.contains(','));
+    }
+
+    #[test]
+    fn a_moved_slider_orders_what_changed_and_the_ledger_follows() {
+        let (mut s, e) = rich();
+        let available = s.budget_available(e.id).unwrap();
+        // Looked at, the tab sets every cost anew.
+        let opened = slider_orders(&s, &e, &slider_shares(&s, &e, &[]), &[]);
+        assert_eq!(opened.len(), 4 - usize::from(e.budget_shares.contains(&0)));
+        let shares = slider_shares(&s, &e, &opened);
+        assert!(slider_orders(&s, &e, &shares, &opened).is_empty());
+        // One of them moved is one order, and the ledger pays it at once.
+        let mut to = shares;
+        to[3] += 20;
+        let mut queued = opened.clone();
+        let more = slider_orders(&s, &e, &to, &queued);
+        let share = to[3];
+        assert_eq!(more, [Command::SetBudgetShare { item: 0, share }]);
+        queued.extend(more);
+        let line = |queued: &[Command]| ledger(&s, e.id, queued).1[4];
+        let cost = |share| moo3_sim::empire::budget_amount(share, available);
+        assert_eq!(line(&opened), cost(shares[3]));
+        assert_eq!(line(&queued), cost(share));
+        let me = s.empires.iter_mut().find(|o| o.id == e.id).unwrap();
+        me.ledger.start_treasury = me.treasury;
+        let net = |queued: &[Command]| {
+            let c = screen_content("BudgetScreen", &s, None, &Names::default(), queued);
+            let v = &c.view.values["NET SURPLUS/DEFICIT THIS CYCLE:  %value% AU"];
+            v.replace(',', "").parse::<i64>().unwrap()
+        };
+        assert_eq!(net(&opened) - net(&queued), cost(share) - cost(shares[3]));
+    }
+
+    /// QA's figures of the original on the KLACKON save of turn 200: Grants
+    /// to Planets before and after five clicks on its right arrow, and the
+    /// ledger's net surplus after them.
+    #[test]
+    fn five_clicks_on_grants_come_out_as_the_originals_on_turn_200() {
+        let Some((s, me, names)) = tests::turn_200() else {
+            return;
+        };
+        let e = s.empire(me).unwrap();
+        let mut sliders = crate::budget_slider::Sliders::default();
+        let shares = slider_shares(&s, e, &[]);
+        let mut queued = slider_orders(&s, e, &shares, &[]);
+        let grants = |sliders: &crate::budget_slider::Sliders, queued: &[Command]| {
+            let (_, rows) = budget_tab(0, sliders, &s, Some(me), queued, None);
+            rows[2].values["%value% AU"].clone()
+        };
+        println!("shares {:?} costs {:?}", e.budget_shares, e.budget_items);
+        println!("ordered as the tab opens: {queued:?}");
+        assert_eq!(grants(&sliders, &queued), "9,855");
+        for _ in 0..5 {
+            let now = slider_shares(&s, e, &queued);
+            let right = crate::budget_slider::WIDE + 3.0;
+            let to = sliders.press(3, right, &now).unwrap();
+            sliders.release();
+            queued.extend(slider_orders(&s, e, &to, &queued));
+        }
+        assert_eq!(grants(&sliders, &queued), "49,277");
+        let c = screen_content("BudgetScreen", &s, Some(me), &names, &queued);
+        let (_, costs) = budget_items(&s, e, &queued);
+        println!("costs then {costs:?} ledger {:?}", ledger(&s, me, &queued));
+        // 31,331 before the clicks, less the 39,422 they add.
+        let net = "NET SURPLUS/DEFICIT THIS CYCLE:  %value% AU";
+        assert_eq!(c.view.values[net], "-8,091");
+        // The top bar follows too; it leaves out the planets' gifts.
+        assert_eq!(balance_estimate(&s, me, &[]), 9_587);
+        assert_eq!(balance_estimate(&s, me, &queued), -29_835);
+    }
+
+    /// QA's reading of the original's DEA Productivity from Population.
+    #[test]
+    fn productivity_reads_as_the_originals_on_turn_200() {
+        let Some((s, me, names)) = tests::turn_200() else {
+            return;
+        };
+        let mut seen = Vec::new();
+        for star in 0..s.galaxy.systems.len() {
+            let name = planet_name(&s, star, 0);
+            if !["Achird ", "Bleoberis "]
+                .iter()
+                .any(|n| name.starts_with(n))
+            {
+                continue;
+            }
+            for p in &s.galaxy.systems[star].as_ref().unwrap().planets {
+                let c = planet_info_content(&s, Some(me), &names, star, p.orbit, &[]);
+                if let Some(c) = c.filter(|_| p.owner == Some(me)) {
+                    seen.push(c.view.texts["PopProdR/EUINRect@190,0"].clone());
+                }
+            }
+        }
+        println!("{seen:?}");
+        for planets in [
+            &["148%", "148%", "134%", "106%", "141%", "135%"][..],
+            &["157%", "161%"],
+        ] {
+            assert!(
+                seen.windows(planets.len()).any(|w| w == planets),
+                "{seen:?}"
+            );
+        }
     }
 }
