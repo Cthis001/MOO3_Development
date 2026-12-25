@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (senate
-bills) is `git show 75ccc93:handoff.md`: its "Left" still stands, and so do the
-older handoffs it names. SHIP DESIGN's own before this one is
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (queued
+areas on a planet that changes hands) is `git show c3755a7:handoff.md`: its
+"Left" still stands, and so do the older handoffs it names. SHIP DESIGN's own before this one is
 [`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
 the first line of its "Left" is done.
 

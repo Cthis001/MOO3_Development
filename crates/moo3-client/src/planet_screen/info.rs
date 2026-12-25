@@ -226,6 +226,10 @@ impl PlanetScreen {
             return Some(l);
         };
         l.view = content.view;
+        if let Some(p) = self.rate.and_then(|_| self.standing(g)) {
+            let r = ms::revenue(g.state, g.star, &p);
+            ms::income_texts(g.names, &r, &mut l.view.texts);
+        }
         // They wait while the larger ECONOMICS is open.
         if let Some((_, points)) = self.points.filter(|(t, _)| *t == g.state.turn) {
             for (row, n) in ["ProdPtsR", "RsrcPtsR"].iter().zip(points) {

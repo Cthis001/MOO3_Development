@@ -75,8 +75,10 @@ Gap 2 is read from the code and was not seen in play, and half of it cannot be:
 no improvement queue gets a fifth item. The build window takes three, ADD TO
 REGION only zones a place (and is grey when every empty slot is built on or
 zoned already), and the governor stopped at two in all the original saves
-looked at. What is left is a place still marked queued on a planet that changed
-hands, whose queue is empty. A gift in the original would show it.
+looked at. The other half does not come up either: a planet given away in the
+original had its queued place opened by the handover itself (`0x6a2c40`), so no
+queued place is left without its item. The port did not open it, and now does
+(row 9.96). The seat a lost region loses (gap 1) was seen in the same tests.
 
 ## The gaps in battles (on hold with row 8.1)
 

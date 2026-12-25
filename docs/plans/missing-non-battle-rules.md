@@ -36,5 +36,8 @@ purpose, and the battle gaps wait with row 8.1.
   happens. Read out of 84 saves of the original (20 to 474 colonies each, most
   of them the same turns 201 to 205 of one game played again): no
   improvement queue with more than two items, and no place marked queued without
-  its area among them. The other half, a place left queued when a planet changes
-  hands, waits for one gift played in the original.
+  its area among them. The other half was settled by two gifts
+  played in the original: the handover itself opens the queued places
+  (`0x6a2c40`), so `0x6aea70` has nothing left to do and is not ported. The port
+  left those places queued; now `GameState::leave` opens them
+  (`PastRules::lost_queue_keeps_places`).

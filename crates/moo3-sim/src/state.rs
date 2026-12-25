@@ -228,26 +228,38 @@ pub struct PastRules {
     /// A senate bill no one seconded lapses on the turn an election is
     /// counted too, as until network protocol 26.
     pub bills_lapse_in_elections: bool,
+    /// The places of the areas queued on a planet that leaves its owner stay
+    /// queued, as until network protocol 28.
+    pub lost_queue_keeps_places: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 3] = [
+    pub const ALL: [PastRules; 4] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
             bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
         },
         PastRules {
             migration_by_star: false,
             before_lost_seats: true,
             bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
         },
         PastRules {
             migration_by_star: true,
             before_lost_seats: true,
             bills_lapse_in_elections: true,
+            lost_queue_keeps_places: true,
         },
     ];
 }
