@@ -4816,6 +4816,7 @@ impl GameState {
                 | Command::Resign
                 | Command::SetResearchFunding { .. }
                 | Command::SetSchoolSlider { .. }
+                | Command::SetSchoolLock { .. }
                 | Command::SetFieldSlider { .. }
                 | Command::SplitResearch { .. }
                 | Command::SetResearchGoal { .. }
@@ -4828,6 +4829,7 @@ impl GameState {
                 Issuer::System,
                 Command::AddWaypoint { .. }
                 | Command::Colonize { .. }
+                | Command::CallBackSettlers { .. }
                 | Command::LandTroops { .. }
                 | Command::LoadTroops { .. }
                 | Command::GarrisonTroops { .. }
@@ -6911,6 +6913,20 @@ impl GameState {
                 tf.disbanding = false;
                 Ok(())
             }
+            (Issuer::Empire(id), Command::CallBackSettlers { task_force }) => {
+                let index = task_force.0 as usize;
+                let tf = self.fleets.task_forces.get(index);
+                let tf = tf.filter(|tf| tf.owner == id && tf.active());
+                let blocked = tf.map(|tf| tf.blocked).ok_or_else(|| {
+                    Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                })?;
+                // One in retreat takes no order (`+0x2c`).
+                if !blocked {
+                    self.end_settling(index);
+                    self.fleets.task_forces[index].colonize = None;
+                }
+                Ok(())
+            }
             (Issuer::Empire(id), Command::ClearDuty { task_force }) => {
                 let tf = self
                     .fleets
@@ -7115,6 +7131,20 @@ impl GameState {
                 check_slider(*slider)?;
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.tech.set_school_slider(&rules.research, i, *slider, *raw);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetSchoolLock { school, locked }) => {
+                let rules = self.research_rules()?;
+                let i = rules
+                    .research
+                    .schools
+                    .iter()
+                    .position(|s| s.id == *school)
+                    .ok_or_else(|| Rejection::Invalid(format!("no school {school:?}")))?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                if let Some(s) = e.tech.schools.get_mut(i) {
+                    s.locked = *locked;
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetFieldSlider { field, slider, raw }) => {

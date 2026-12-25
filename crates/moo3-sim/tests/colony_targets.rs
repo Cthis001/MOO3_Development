@@ -375,6 +375,33 @@ fn a_disbanded_task_force_gives_its_share_back() {
     assert_eq!(g.colony_list(), [target(at, covered)]);
 }
 
+/// CANCEL COLONY and CANCEL OUTPOST: order 73 with mission -1.
+#[test]
+fn a_task_force_called_back_settles_nothing_and_keeps_its_way() {
+    let mut g = Game::new(half());
+    let at = g.far();
+    g.ship(COLONY);
+    g.turn(&[colony(at, true)]);
+    assert_eq!(g.colony_list(), [target(at, 50)]);
+    let before = g.sent()[0].clone();
+    let back = Command::CallBackSettlers {
+        task_force: before.id,
+    };
+    // Another empire cannot call it back.
+    let other = g.s.empires[2].id;
+    let mut s = g.s.clone();
+    let mut b = CommandBuffer::new(Issuer::Empire(other), s.turn);
+    b.push(back.clone());
+    s.advance(&[b]);
+    let same = |t: &&TaskForce| t.id == before.id;
+    assert!(s.fleets.task_forces.iter().find(same).unwrap().colonize == Some(at));
+    // Off the list, or the military would send it again at once.
+    g.turn(&[colony(at, false), back]);
+    let now = g.s.fleets.task_forces.iter().find(same).unwrap();
+    assert!(now.active() && now.colonize.is_none());
+    assert!(now.travel.is_some() || now.star == at.0, "still on its way");
+}
+
 /// The original takes a dead ship out of its task force before it works
 /// out what share to give back: an outpost target is open again, a colony
 /// target stays covered (docs/original-bugs.md).

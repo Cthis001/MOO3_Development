@@ -58,8 +58,10 @@ pub use turn::{
 /// forbids forced labour; 22 a person's viceroys set the tax rates as the turn
 /// opens, so an older build falls out of step; 23 migrants leave an
 /// empire's systems in the order it gained them, the same way; 24 orders may
-/// name a task force the same orders form, which an older build refuses.
-pub const PROTOCOL: u16 = 24;
+/// name a task force the same orders form, which an older build refuses; 25
+/// the orders that lock a school's research slider and that call back a task
+/// force sent to settle.
+pub const PROTOCOL: u16 = 25;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

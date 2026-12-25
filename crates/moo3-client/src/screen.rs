@@ -2638,6 +2638,20 @@ pub fn areas(layout: &Layout, origin: [f32; 2], view: &View) -> Vec<Area> {
     out
 }
 
+/// `rect` and every rect inside it, as [`lay_out_node_at`] places them.
+pub fn node_areas(layout: &Layout, rect: &Node, at: [f32; 2], view: &View) -> Vec<Area> {
+    let mut out = Vec::new();
+    let pos = rect.position().unwrap_or_default();
+    collect(
+        layout,
+        rect,
+        [at[0] - pos[0], at[1] - pos[1]],
+        view,
+        &mut out,
+    );
+    out
+}
+
 /// The clickable rect on top at `p`.
 pub fn hit(areas: &[Area], p: [f32; 2]) -> Option<&Area> {
     let found = areas.iter().rev().find(|a| a.clickable && a.contains(p));

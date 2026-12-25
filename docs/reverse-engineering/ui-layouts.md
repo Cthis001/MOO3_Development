@@ -835,10 +835,18 @@ COLONY or CANCEL OUTPOST for a listed planet. Ships on their way do not count.
 Both are grey on the viewer's own planet, and SEND OUTPOST where anyone has an
 outpost; another empire's planet does not grey SEND COLONY. With a force picked
 that has the pods, the button reads CREATE COLONY or CREATE OUTPOST and sends
-that force itself, or CANCEL and calls it back. The port (`settle_button` in
-`system_screen.rs`) does this, but has no order that calls a task force back,
-so its button is grey then. The port's marks beside a planet show for listed
-planets, and for ships on their way too.
+that force itself, or CANCEL and calls it back. The port does this
+(`settle_button` in `system_screen.rs`). Its marks beside a planet show for
+listed planets, and for ships on their way too.
+
+*Calling back* (`0x58a7f0`): a task force gets order 73 with mission -1
+(`0x49be50`), at once; nothing when it got away from a battle (`+0x2c`). Its
+route stays, unlike with CLEAR AI ORDERS. `0x49bfa0` gives what it had aboard
+back to the planet's entry on the list, which stays, so the military may send
+the force again as the next turn starts. A system ship gets order 65 with 0.
+Sending a task force clears its route first (order 64 with -1), which the port
+does not do. The original writes the button's words as a force is picked
+(`0x589b60`), not as another planet is; the port keeps them right for both.
 
 ## SitRep (QA v4)
 
@@ -2954,12 +2962,17 @@ II's Mass Synthesizer says 1 turn, as the original's: a queue asks for no
 more points than it has money for (`economy-turn.md`, "Money for the build
 queues").
 
-The two arrows at the lines' ends (`ToMiltQB`, `ToPlntQB` in
-`PlanStat_Det_Queue`, both `0x4ca4e0`) open the planet's screen as from the
-list, on ECONOMICS with the build list of the military queue (`0x90fb78` = 1)
-or the planetary one (2). They move nothing in a queue. The arrows of the
-other details (`ToPEconB`, `ToPMiltB`, `ToClassB`, `ToPInfrB`) open other
-panels the same way and are not ported.
+The arrows at the lines' ends all share `0x4ca4e0`, which sets `0x90fb78` and
+opens the planet's screen as from the list (`0x5714e0`); that presses its own
+button for the number. `PLANET_JUMPS` in the port.
+
+| Hook | Number | Opens |
+|---|---|---|
+| `ToMiltQB`, `ToPlntQB` (Build Queue) | 1, 2 | The larger ECONOMICS and the military or planetary build list. They move nothing in a queue |
+| `ToPEconB` (Economic) | 4 | The larger ECONOMICS |
+| `ToPMiltB` (Military) | 5 | MILITARY INFO, on GROUND or SPACE as the planet's screen always picks |
+| `ToClassB` (Classification) | 6 | CLASSIFICATIONS |
+| `ToPInfrB` | 0 | Structures; no layout has this arrow, so it is dead in the original too |
 
 ### Last turn's ledger from a save (plan 9.65)
 
