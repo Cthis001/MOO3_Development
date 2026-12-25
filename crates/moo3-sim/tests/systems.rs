@@ -10779,9 +10779,26 @@ fn real_games_raise_reports_the_report_table_knows() {
         .collect();
     let mut s = GameState::with_empires(6, &config, &setups);
     let mut all = Vec::new();
+    let mut built = 0;
     for _ in 0..40 {
-        all.extend(s.advance_turn().reports);
+        let reports = s.advance_turn().reports;
+        for e in &s.empires {
+            // What its planets built comes before what the spies and battles
+            // did.
+            let own = reports.iter().filter(|r| r.empire == e.id);
+            let own: Vec<_> = own.collect();
+            let done = |r: &&moo3_sim::reports::Report| r.kind.ends_with("ConstructionComplete");
+            let later = own.iter().position(|r| {
+                let spies = r.kind.starts_with("Spy") && r.kind != "SpyBuilt";
+                spies || r.kind.starts_with("SB") || r.kind.starts_with("Unrest")
+            });
+            let later = later.unwrap_or(own.len());
+            assert!(!own[later..].iter().any(done), "{own:?}");
+            built += own.iter().filter(|r| done(r)).count();
+        }
+        all.extend(reports);
     }
+    assert!(built > 0);
     assert!(s.reports.is_empty());
     // Finding the home systems' specials alone reports something.
     assert!(all
@@ -14048,6 +14065,57 @@ fn undefended_invasions_reach_the_bombardment_phase() {
     // With no mission picked the computer's own choice is the assault.
     let r = s.clone().advance(&[]);
     assert_eq!(r.attacks.len(), 1, "{:?}", r.schedule);
+}
+
+/// The original builds right after the orders (planet slot 45), so what a
+/// planet finished is told before the turn's battles and the planets' unrest,
+/// in the order the empire gained the planets.
+#[test]
+fn what_was_built_is_told_before_the_battles() {
+    use moo3_sim::reports::{kind, Value};
+    use moo3_sim::staging::{stage_battle, Staging};
+    let mut s = staging_game();
+    let me = s.empires[1].id;
+    let (star, orbit) = home_planet(&s, 1);
+    // A second planet like the first, gained before it.
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let at = system.planets.iter().position(|p| p.orbit == orbit);
+    let mut home = system.planets[at.unwrap()].clone();
+    let item = moo3_sim::shipyard::BuildItem {
+        design: 0,
+        count: 1,
+        cost: 1,
+        min_turns: 0,
+        turns: 1,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: false,
+        region: None,
+        scrap: false,
+    };
+    home.ship_queue = vec![item];
+    let twin = 200;
+    system.planets[at.unwrap()] = home.clone();
+    home.orbit = twin;
+    system.planets.push(home);
+    s.empires[1].holdings = vec![(star.0, vec![twin, orbit])];
+    stage_battle(&mut s, me, None, Staging::Undefended).unwrap();
+    let r = s.advance(&[]);
+    let own: Vec<_> = r.reports.iter().filter(|r| r.empire == me).collect();
+    let built: Vec<_> = own
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.kind == kind::MILT_CONSTRUCTION_COMPLETE)
+        .collect();
+    let planet = |orbit| Some(Value::Planet { star, orbit });
+    assert_eq!(built.len(), 2, "{own:?}");
+    assert_eq!(built[0].1.value1, planet(twin));
+    assert_eq!(built[1].1.value1, planet(orbit));
+    let battle = own
+        .iter()
+        .position(|r| r.kind.starts_with("SB") || r.kind == kind::THEIR_PLANET_DEFENSELESS);
+    assert!(built[1].0 < battle.expect("a battle is told"), "{own:?}");
 }
 
 /// With the original's rules and starting fleets, and the defender's home

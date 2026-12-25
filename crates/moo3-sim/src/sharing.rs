@@ -180,6 +180,14 @@ pub fn hold(holdings: &mut Vec<(u32, Vec<u8>)>, empire: EmpireId, systems: &[Opt
     }
 }
 
+/// Where a planet comes in the order the empire gained its planets, last if
+/// it has not got it.
+pub(crate) fn place(holdings: &Holdings, star: u32, orbit: u8) -> (usize, usize) {
+    let system = holdings.iter().position(|h| h.0 == star);
+    let planet = system.and_then(|i| holdings[i].1.iter().position(|&o| o == orbit));
+    (system.unwrap_or(usize::MAX), planet.unwrap_or(usize::MAX))
+}
+
 /// One pass for `empire`: every system in the order it gained them, its
 /// planets in the same order, then the empire.
 fn pass(systems: &mut [Option<StarSystem>], empire: EmpireId, holdings: &Holdings, feeding: bool) {

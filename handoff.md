@@ -1,34 +1,37 @@
-# Handoff: orders of the turn auto-run starts in (row 9.100), 2026-12-25
+# Handoff: SitRep reports in the original's order (row 8.8), 2026-12-25
 
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (panels
-that can be dragged) is in
-[`docs/handoffs/panel-dragging/`](docs/handoffs/panel-dragging/handoff.md): its
-"Left" still stands, and so do the older handoffs it names.
+Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 8.8. The plan:
+[`docs/plans/sitrep-order.md`](docs/plans/sitrep-order.md). The order and how it was
+found: [`docs/reverse-engineering/sitreps.md`](docs/reverse-engineering/sitreps.md),
+"The order of the list".
+
+This file holds only the last thread's notes; each thread replaces it. The one
+before (orders of the turn auto-run starts in, row 9.100) is in
+[`docs/handoffs/auto-run-orders/`](docs/handoffs/auto-run-orders/handoff.md):
+its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan, cause and outcome: [`docs/plans/auto-run-orders.md`](docs/plans/auto-run-orders.md).
-The original: "Auto-run's turns" in
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md).
+* The original never sorts the SitRep: it shows reports as its turn makes them. The
+  port builds as the galaxy ages, the original right after the orders, so espionage
+  came before construction.
+* Each part of the turn now notes the original's step (`reports::Step`), and the
+  turn's reports are put in that order at its end. No rule, dice, hash or save
+  changed, so `PROTOCOL` stays.
+* Construction goes planet by planet in the order the empire gained them; what
+  military grants finish comes after.
+* A new report: mark its step with `steps.at(...)` if the port raises it at another
+  time than the original.
 
-* Orders given on turn 1 of a game with auto-run on were refused (`IssuerIsAi`),
-  since #537. They count now, as in the original.
-* The turn before the auto-run turn was played by nobody; the computer plays it now,
-  and the player gets the task forces back without the computer's duties.
-* A save made during auto-run left the player's orders without effect for good once
-  loaded; the empire is the player's now. That mends such saves already made too.
-* New system order `Command::HandOver` (hands over as the turn ends). Network
-  games keep `SetController` (before the orders). `PROTOCOL` is 32; `PastRules` needs
-  no entry, as old orders play as they did.
+* Checked with the game files: three turns from the KLACKON turn 200 save tell the
+  same reports as before with the same state hash, now in the original's order, and
+  saves by the build before load.
 
 ## Left
 
-* On turn 1 and on the auto-run turn the original's computer gives its full orders
-  beside the person's; in the port only the person's advisers do. To do it, the
-  computer's orders must be in before the person sees the turn, as the design and
-  queue numbers in the person's orders would move otherwise.
-* Clicks made while auto-run runs are dropped; the original carries them out.
-* Ctrl+2 while a turn is processed ends auto-run in the original (`0x4d22e0`); the
-  port has no way to stop it.
+* Disbands, landings, contacts, settled planets and leaders hired did not come up in
+  those turns, so their places rest on the code and the tests.
+
+* Disbands are not split by sector, as the port has no sectors.
+* For QA: the kinds' order on turns the port plays. Expected within yellow:
+  construction, espionage, unrest, senate.

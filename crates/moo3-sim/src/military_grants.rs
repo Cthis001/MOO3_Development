@@ -102,8 +102,8 @@ fn reach(money: i64, price: Fixed) -> i64 {
     }
 }
 
-/// Spend `money` on `sites`, and return what is left of it. `level` is the
-/// empire's `OverProd` achievement (empire slot 213).
+/// Spend `money` on `sites`, and return what is left of it, with the site
+/// of each item finished, in the order they were. `level` is the empire's `OverProd` achievement (empire slot 213).
 ///
 /// Each planet starts in its cheapest price tier with room. In a tier the
 /// items at the front of the queues come first: those the tier has room for
@@ -118,11 +118,20 @@ pub(crate) fn spend(
     sites: &mut [Site],
     money: i64,
     rng: &mut GameRng,
-) -> i64 {
+) -> (i64, Vec<usize>) {
     let mut left = money.max(0);
+    let mut finished = Vec::new();
     if left == 0 {
-        return 0;
+        return (0, finished);
     }
+    // One site buys, and what it finishes is noted.
+    let mut buy = |sites: &mut [Site], i: usize, (price, tier), points, money, over| {
+        let site: &mut Site = &mut sites[i];
+        let before = site.done.len();
+        let left = site.buy(price, tier, points, money, over);
+        finished.extend((before..site.done.len()).map(|_| i));
+        left
+    };
     let mut order: Vec<usize> = (0..sites.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(sites[i].industry));
     let mut tiers: [VecDeque<usize>; TIERS] = Default::default();
@@ -157,7 +166,7 @@ pub(crate) fn spend(
                 let i = ready.remove(rng.below(ready.len() as u64) as usize);
                 let points = sites[i].front().min(sites[i].room[tier]);
                 if points > 0 {
-                    left = sites[i].buy(price, tier, points, left, false);
+                    left = buy(sites, i, (price, tier), points, left, false);
                 }
             }
         }
@@ -170,7 +179,7 @@ pub(crate) fn spend(
             }
             let points = points_left(&sites[i].queue).min(sites[i].room[tier]);
             if points > 0 {
-                left = sites[i].buy(price, tier, points, left, true);
+                left = buy(sites, i, (price, tier), points, left, true);
             }
             tiers[tier + 1].push_back(i);
         }
@@ -186,12 +195,12 @@ pub(crate) fn spend(
         if sites[i].queue.is_empty() {
             turns -= 1;
         } else if points > 0 {
-            left = sites[i].buy(price, TIERS - 1, points, left, false);
+            left = buy(sites, i, (price, TIERS - 1), points, left, false);
             last.push_back(i);
             turns -= 1;
         }
     }
-    left
+    (left, finished)
 }
 
 #[cfg(test)]
@@ -225,7 +234,7 @@ mod tests {
     }
 
     fn run(sites: &mut [Site], money: i64) -> i64 {
-        spend(&prices(), 0, sites, money, &mut GameRng::new(1))
+        spend(&prices(), 0, sites, money, &mut GameRng::new(1)).0
     }
 
     #[test]
@@ -243,6 +252,15 @@ mod tests {
         // Nothing to build, or no industry: all of it does.
         assert_eq!(run(&mut [site(100, &[])], 70), 70);
         assert_eq!(run(&mut [], 70), 70);
+    }
+
+    #[test]
+    fn finished_items_are_noted_in_the_order_they_finish() {
+        // Both of the small planet's items fit the first tier, the second
+        // once the first is done; the big planet's comes a tier later.
+        let mut s = [site(100, &[150]), site(50, &[20, 10])];
+        let (_, order) = spend(&prices(), 0, &mut s, 1000, &mut GameRng::new(1));
+        assert_eq!(order, [1, 1, 0]);
     }
 
     #[test]
