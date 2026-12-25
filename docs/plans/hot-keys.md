@@ -47,5 +47,10 @@ Others stay white.
 ## Left out
 
 * Space combat has a table of its own (`SCKeyMap`, `0x41b2b5` to `0x41b69c`, done by
-  `0x4d9070`). It differs in many keys and is a task of its own.
+  `0x4d9070`). It differs in many keys and is a task of its own. Read so far:
+  Tab, `f` next task force; `a` attack; `m` move; `p` patrol; `h` halt; `r`
+  retreat; `v`, `x`, `g`, `t` turn displays on and off (`0x915d0c`, `0x905d90`,
+  `0x915d08`, `+0x28`); Enter the camera as it was; digits pick a group and Ctrl
+  with one makes it. The port has Tab, `m`, `a`, `p`, `h`, `r`; its `g` (all
+  retreat), Space (pause) and Home are its own.
 * Shift+F4 saves a picture of the screen as a PNG file (`0x777a10`).

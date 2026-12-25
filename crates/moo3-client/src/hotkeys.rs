@@ -1,6 +1,7 @@
 //! The main game's hot keys, as the original's key table sets them
 //! (`0x41b6d8` to `0x41b99c`; done by `0x452620` and `0x452c70`). The list
-//! it shows for `?` ([`LAYOUT`]) is wrong about F6 to F8, `<` and `>`.
+//! it shows for `?` ([`LAYOUT`]) is wrong about F6 to F8, and mostly about
+//! `<` and `>`.
 //!
 //! Its window procedure (`0x6e5040`) hands on characters as typed and the
 //! keys that have none, each again while the key is held, and nothing
