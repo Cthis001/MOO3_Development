@@ -31,7 +31,7 @@ through `0x6a2c40` directly, not through slot 140.)
    end).
 3. `0x6a2c40(reason, heir or 0xff)` takes the planet from its owner: the
    system's presence count for the owner drops, its build queues are
-   emptied, the owner's items in its queues are cancelled, and if it was
+   emptied, its orbitals are deleted (below), the owner's items in its queues are cancelled, and if it was
    the owner's capital, empire slot 86 (`0x675ec0`) clears the capital
    and keeps the reason at `+0x88` (with fewer than two planets left, the
    heir is credited with the kill and takes the owner's artifacts). A
@@ -81,6 +81,28 @@ later.
 Another run shows the seat of government go: Que II, given away on turn 200,
 has its `SystSeat` on turn 201 and not on 202, and keeps `SecurBrd` and
 `Monumnts` in the same area.
+
+A planet taken in a ground battle goes the same way: the port empties its queues
+there too (`breakaway::empty_queues`; until protocol 30 it did not).
+
+### Its orbitals
+
+Right after the queues, every ship on the planet's own list (`+0x194`, count
+`+0x198`) is deleted and the list and its slots cleared (`0x6a2d07`, `0x6a2d11`),
+whatever the reason and with no report. Ships on the system's list stay.
+
+Seen in the original's saves: star 21 planets 4 and 0 of the KLACKON game had 6
+and 2 orbitals when they were given away, with no battle there, and none the turn
+after. In the port `breakaway::lose_orbitals`; an orbital whose planet is not known
+(`Ship::orbit` `None`) stays.
+
+### What stands there
+
+Areas and buildings stay but for the seats: nothing `0x69c8b0` or `0x6a2c40`
+calls takes one. A planet that dies out is bare in the saves because the
+bombardment that killed its people (`0x6c0620`) destroyed them too, and its last
+turn as an owned planet cleared them away with their places (`0x6a5760`). See
+[`dead-planets.md`](../plans/dead-planets.md).
 
 ### The forces there
 
@@ -159,8 +181,8 @@ orbits, and lanes in the galaxy's order.
 
 ## The ownership check (planet slot 360, `0x69c8b0`)
 
-Run for every planet by its star's end-of-turn step (star slot 62,
-`0x6d4bf0`, from `0x403a10` after the treasury). For an owned planet:
+Run for every planet by its star's last step of the turn (star slot 63,
+`0x6d4df0`, from `0x403a50`, after migration). For an owned planet:
 
 * with few people, it is lost to no one (`0x6a2c40(2, 0xff)`,
   `LostPlanetPopDown`): when three times its people (slot 19, the

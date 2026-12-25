@@ -4,8 +4,8 @@ Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 9.67. The de
 [`docs/design/internet-play.md`](docs/design/internet-play.md), first paragraph.
 
 This file holds only the last thread's notes; each thread replaces it. The one
-before (a save of 40ec0b2 loads again, row 7.1) is in
-[`docs/handoffs/recruits-past-rule/`](docs/handoffs/recruits-past-rule/handoff.md):
+before (what a dead planet keeps, row 9.99) is in
+[`docs/handoffs/dead-planets/`](docs/handoffs/dead-planets/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did

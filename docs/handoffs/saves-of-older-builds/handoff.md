@@ -4,7 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoff before
 (waiting orders in saves) is in
-[`docs/handoffs/waiting-orders-in-saves/`](../waiting-orders-in-saves/handoff.md):
+[`docs/handoffs/waiting-orders-in-saves/`](../../handoffs/waiting-orders-in-saves/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
