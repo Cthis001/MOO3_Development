@@ -245,9 +245,11 @@ pub const SCHOOL_LINE_STEP: f32 = 28.0;
 pub const SCHOOL_DOWN: [f32; 2] = [104.0, 119.0];
 pub const SCHOOL_UP: [f32; 2] = [192.0, 207.0];
 pub const SCHOOL_NAME_END: f32 = 99.0;
-/// Its lock (`but_lock`), and the rect its track fills.
+/// Its lock (`but_lock`), and the frame of its slider, arrows and all. The
+/// track is a rect without a name in that, so far from its left edge.
 pub const SCHOOL_LOCK: &str = "FndLockR";
 pub const SCHOOL_BAR: &str = "FundLvlR";
+pub const SCHOOL_TRACK_AT: f32 = 16.0;
 use crate::school_slider::{HALF as SCHOOL_THUMB, WIDE as SCHOOL_TRACK};
 
 /// The schools in the order the RESEARCH tab lists them, by school: the

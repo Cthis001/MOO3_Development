@@ -7505,7 +7505,8 @@ impl Hud {
                         let on = !right && e.research != 0;
                         if let (Some(share), Some(bar), true) = (share, bar, on) {
                             use moo3_client::school_slider::Held;
-                            let (left, wide) = (bar.at[0], bar.size[0]);
+                            let left = bar.at[0] + main_screen::SCHOOL_TRACK_AT;
+                            let wide = moo3_client::school_slider::WIDE;
                             let (held, to) = if Held::on_thumb(left, share, q[0]) {
                                 (Held::thumb(row, left, share, q[0]), share)
                             } else if down || up {
