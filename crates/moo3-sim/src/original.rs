@@ -452,6 +452,7 @@ fn system(s: &gam::Star) -> StarSystem {
         },
         planets: s.planets.iter().map(planet).collect(),
         blockaded: Vec::new(),
+        old_claims: Vec::new(),
     }
 }
 
@@ -1414,6 +1415,11 @@ pub fn empires(
                 if gr.field_10 > 0 && crate::specials::native(people) {
                     region.population = fixed(gr.field_10);
                     region.people = Some(people);
+                    // Natives who moved in from an empire's planet are in a
+                    // region of that empire's.
+                    region.holder = out
+                        .of_slot(gr.field_08)
+                        .filter(|&h| Some(h) != planet.owner);
                 } else if planet.owner.is_some() && out.of_slot(gr.field_08) == planet.owner {
                     let own = planet
                         .owner
@@ -1452,6 +1458,43 @@ pub fn empires(
                     .regions
                     .first()
                     .map_or(Fixed::ZERO, |r| fixed(r.field_38[2]));
+            }
+        }
+    }
+    // The regions an empire's systems still list though it lost them
+    // ([`crate::system::OldClaim`]): each entry is star, orbit, moon and
+    // region, a byte each from the top. One entry for a region the empire
+    // holds on a planet nobody owns is that region's own.
+    for (p, id) in players
+        .iter()
+        .filter_map(|p| Some((p, out.of_slot(p.slot)?)))
+    {
+        for (_, sector) in &p.empire.sectors {
+            for (_, _, system) in &sector.systems {
+                let mut seen = Vec::new();
+                for (_, entry) in &system.references.items {
+                    let [star, orbit, moon, region] = entry.to_be_bytes();
+                    let Some(Some(s)) = galaxy.systems.get_mut(usize::from(star)) else {
+                        continue;
+                    };
+                    let planet = s.planets.iter().find(|p| p.orbit == orbit);
+                    let Some(planet) = planet.filter(|_| moon == 0) else {
+                        continue;
+                    };
+                    let Some(r) = planet.body.regions.get(usize::from(region)) else {
+                        continue;
+                    };
+                    let held = planet.owner.is_none() && r.holder == Some(id);
+                    if held && !seen.contains(entry) {
+                        seen.push(*entry);
+                        continue;
+                    }
+                    s.old_claims.push(crate::system::OldClaim {
+                        empire: id,
+                        orbit,
+                        region,
+                    });
+                }
             }
         }
     }

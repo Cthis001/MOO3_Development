@@ -1,35 +1,43 @@
-# Handoff: slider speed, the AU view and Production Points (row 9.24), 2026-12-24
+# Handoff: fleet routes and the star map's fleet box (rows 9.63 and 7.14), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show 9a09f03:handoff.md` (build queues after loading, #564) and the ones
-it names; their "Left" and "For the next QA" still stand.
+`git show be629e3:handoff.md` (slider speed, #565) and the ones it names;
+their "Left" and "For the next QA" still stand.
 
 ## What this thread did
 
-Plan, trace and figures:
-[`docs/plans/planet-slider-speed.md`](docs/plans/planet-slider-speed.md); the
-original's rules are in `ui-layouts.md`, "The funding sliders".
+Plan and outcome: [`docs/plans/fleet-routes-and-box.md`](docs/plans/fleet-routes-and-box.md).
+Rules: `ai.md`, "Routes keep to the lanes"; `ui-layouts.md`, "Ship pictures and
+the fleet panel".
 
-* A held slider arrow or bar makes ten steps a second however slow the redraw.
-* FUNDING LEVELS by AU reads `5k AU`, and that view stays chosen for other
-  planets, on the screen opened again and after a load, until the program ends.
-* Production and Research Points stand while the larger ECONOMICS is open and
-  are worked out as it closes.
+* **Route.** Drakka to Tegmine on the KLACKON turn-200 save goes by Keoan,
+  Tania and Achird, as in the original. An empire may pass a star where its
+  system still lists a region, and the original never takes people settled over
+  off that list. Read from saves and kept in play (`system::OldClaim`);
+  [`original-bugs.md`](docs/original-bugs.md), 167. Computer empires' routes
+  follow the same rule.
+* **Second try.** With no way by known lanes a person's way may leave them, as
+  the original prices it (`travel::way_any`).
+* **Fleet box.** Place, lines, colours, picking, details, buttons and scroll
+  bars as traced. Task forces under AI orders show no way and take no click
+  until CLEAR AI ORDERS, which also drops an order to settle a planet.
 
 ## Left
 
-* A hold can end a step off either way: a press or release is known only when
-  the program comes round to it.
-* A full layout of the planet screen takes about 100 ms in a release build at
-  1920 by 1200 (`App::lay_out`). Not looked into.
-* A held research slider (`App::hold_arrow`) still makes one step a pass. Its
-  layout's gap is 0, so the original's pace is its passes' too. Not looked at.
+* The box cannot be dragged, and its list scrolls by lines, not pixels.
+* A computer's way may begin at a star it may not pass, and leaves out unknown
+  lanes where the original charges the off-road price.
+* Pointing at the star the picked task forces are at: the original would by its
+  code write "ETA: 0 turn(s)" there (read, not seen); the port writes nothing.
 
 ## For the next QA
 
-* On the software-drawn copy: hold an arrow 2 and 4 s (+11, +31), and the
-  military bar of Achird I at 235,353 for 1 s (44%) and 1.5 s (71%).
-* Production Points of Achird I: 1583 while the slider moves, 4021 at 35% once
-  ECONOMICS is folded.
+* KLACKON turn 200, Drakka: open the box, pick 14 Short Flot, CLEAR AI ORDERS,
+  point at Tegmine and at Jobe, and compare with the original (9 and 7 turns).
+* In the original, click a star while a picked task force still has AI orders:
+  the program says nothing happens and the box stays.
+* In the original, send a task force, then point at another star without picking
+  again: the program says no way shows.
+* A box with five or more task forces, scrolled, and another empire's box.

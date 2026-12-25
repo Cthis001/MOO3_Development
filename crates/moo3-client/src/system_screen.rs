@@ -1695,6 +1695,7 @@ mod tests {
         let f = |n, d| moo3_core::Fixed::from_ratio(n, d).unwrap();
         s.galaxy.systems[0] = Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: moo3_sim::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "M".into(),

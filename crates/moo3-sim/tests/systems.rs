@@ -5986,6 +5986,22 @@ fn real_ai_research_sliders() {
     assert!(seen.len() > 2, "the sliders never moved: {seen:?}");
 }
 
+/// Puts all ships of an empire at its home, so that they threaten nobody:
+/// outpost ships of two empires may be after planets of one star.
+fn send_home(s: &mut moo3_sim::GameState, empire: moo3_core::EmpireId) {
+    let home = s.empire(empire).unwrap().home.unwrap();
+    for tf in s.fleets.task_forces.iter_mut() {
+        if tf.owner == empire {
+            tf.star = home;
+            tf.travel = None;
+            tf.route.clear();
+        }
+    }
+    for ship in s.fleets.ships.iter_mut().filter(|x| x.owner == empire) {
+        ship.star = home;
+    }
+}
+
 /// A computer empire sends its warships to a system an enemy task force
 /// sits at, and forms new task forces for it (`0x62d5d0`).
 #[test]
@@ -6026,6 +6042,7 @@ fn real_computer_empires_defend_their_systems() {
     let me = s.empires[1].id;
     let them = s.empires[2].id;
     let home = s.empires[1].home.unwrap();
+    send_home(&mut s, them);
     let mut rng = moo3_core::GameRng::new(3);
     let defends = |c: &Command| {
         matches!(
@@ -11083,6 +11100,7 @@ fn real_transports_follow_the_attack() {
     let me = s.empires[1].id;
     let them = s.empires[2].id;
     let home = s.empires[1].home.unwrap();
+    send_home(&mut s, them);
     // Only stars the other empire has lately seen threatened are attacked.
     let theirs = s.empires[2].home.unwrap();
     s.empires[2].threatened_stars = vec![theirs];

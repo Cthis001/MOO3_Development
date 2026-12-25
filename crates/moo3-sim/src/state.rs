@@ -6802,6 +6802,9 @@ impl GameState {
                     })?;
                 tf.duty = None;
                 tf.route.clear();
+                // Settling a planet is such an order too (kind 1).
+                self.end_settling(task_force.0 as usize);
+                self.fleets.task_forces[task_force.0 as usize].colonize = None;
                 Ok(())
             }
             (Issuer::Empire(id), Command::ScrapTaskForce { task_force, on }) => {
@@ -8252,6 +8255,55 @@ mod smackdown_tests {
         s.fleets.task_forces[first as usize].disbanding = false;
         s.apply(Issuer::Empire(orions), &aim(false)).unwrap();
         assert!(!s.fleets.task_forces[first as usize].disbanding);
+    }
+
+    /// CLEAR AI ORDERS leaves a task force with no order 73, one to settle
+    /// a planet (kind 1) included, and no route (`0x44bf10`).
+    #[test]
+    fn a_cleared_task_force_has_no_order_left() {
+        let mut s = GameState::with_empires(
+            3,
+            &GalaxyConfig::default(),
+            &[EmpireSetup {
+                name: "E".into(),
+                controller: Controller::Human,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            }],
+        );
+        let me = s.empires[1].id;
+        let id = moo3_core::TaskForceId(s.fleets.task_forces.len() as u32);
+        let star = moo3_core::StarId;
+        s.fleets.task_forces.push(crate::fleet::TaskForce {
+            id,
+            owner: me,
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: star(0),
+            rings: Default::default(),
+            travel: None,
+            route: vec![star(1)],
+            colonize: Some((star(1), 2)),
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            expedition: false,
+            duty: None,
+            last_star: None,
+            blocked: false,
+            fresh: false,
+            strike_orbit: None,
+            landings: 0,
+            troops: Vec::new(),
+        });
+        s.apply(Issuer::Empire(me), &Command::ClearDuty { task_force: id })
+            .unwrap();
+        let t = &s.fleets.task_forces[id.0 as usize];
+        assert!(t.colonize.is_none() && t.route.is_empty());
     }
 }
 

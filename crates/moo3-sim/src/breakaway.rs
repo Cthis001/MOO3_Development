@@ -345,6 +345,7 @@ impl GameState {
         let bit = !(1u32 << id.0);
         for s in self.galaxy.systems.iter_mut().flatten() {
             s.blockaded.retain(|&b| b != id);
+            s.old_claims.retain(|c| c.empire != id);
             for p in &mut s.planets {
                 p.migration_targets &= bit;
                 for r in &mut p.body.regions {
@@ -463,6 +464,10 @@ impl GameState {
         }
         for (star, orbit, e) in settled {
             let own = self.own_people(e);
+            let system = self.galaxy.systems.get_mut(star.0 as usize);
+            if let Some(system) = system.and_then(Option::as_mut) {
+                system.settle_claims(orbit, e);
+            }
             if let Some(p) = self.planet_mut(star, orbit) {
                 p.owner = Some(e);
                 crate::migration::rename(&mut p.body.regions, None, own);

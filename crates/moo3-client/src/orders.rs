@@ -160,8 +160,11 @@ pub fn planned_routes(state: &GameState, queued: &[Command]) -> Vec<(TaskForceId
         .map(|t| (t.id, t.route.clone()))
         .collect();
     for c in queued {
-        let Command::AddWaypoint { task_force, star } = c else {
-            continue;
+        let (task_force, star) = match c {
+            Command::AddWaypoint { task_force, star } => (task_force, star),
+            // CLEAR AI ORDERS drops the route with the order.
+            Command::ClearDuty { task_force } => (task_force, &None),
+            _ => continue,
         };
         let i = match routes.iter().position(|(id, _)| id == task_force) {
             Some(i) => i,

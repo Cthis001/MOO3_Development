@@ -8148,6 +8148,7 @@ pub(crate) mod tests {
         };
         state.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star,
             planets: planets.collect(),
         })];
@@ -8561,6 +8562,7 @@ pub(crate) mod tests {
             None,
             Some(moo3_sim::system::StarSystem {
                 blockaded: Vec::new(),
+                old_claims: Vec::new(),
                 star,
                 planets: vec![p],
             }),
@@ -8663,6 +8665,7 @@ pub(crate) mod tests {
             None,
             Some(moo3_sim::system::StarSystem {
                 blockaded: Vec::new(),
+                old_claims: Vec::new(),
                 star,
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
@@ -9079,6 +9082,7 @@ pub(crate) mod tests {
         let star = 0;
         state.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: moo3_sim::system::StarInfo {
                 luminosity_class: "V".into(),
                 spectral: "G2".into(),
@@ -9192,6 +9196,7 @@ pub(crate) mod tests {
         state.galaxy.systems.resize(stars, None);
         state.galaxy.systems[star] = Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
+            old_claims: Vec::new(),
             star: moo3_sim::system::StarInfo {
                 luminosity_class: "II".into(),
                 // As the original's saves have it, without the digit.
