@@ -2748,8 +2748,10 @@ come from what the battles leave behind.
     `Orion Big LR`. Not explained: `0x525c70` counts each stack's
     components times its ship count (as the port does), and the strike
     calls `0x637720` once at level 4 (`0x637080`, the New Orions'
-    branch). `0x475bd0`, which calls it for each battle, has two callers
-    (`0x4869b4`, `0x4b6cef`), not read yet.
+    branch). `0x475bd0`, which calls it for each battle, has two callers,
+    read for row 9.94: `0x4869b4` is the scheduler's CEDE ALL button
+    (`0x486980`) and `0x4b6cef` is in `0x4b6c80`, the step for a player
+    who dropped out of a network game. Neither explains the extra power.
 * **Neea, turn 68.** Not the strike: at star 37 the port's dice made two
   of JR-483-KAIC's planets (orbits 4 and 5) revolt and join Neea, the
   original's only one, so the port's Neea holds an extra planet in revolt
