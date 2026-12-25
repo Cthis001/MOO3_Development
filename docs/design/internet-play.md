@@ -1,5 +1,13 @@
 # Design: internet play through Steam or Discord (plan 9.46)
 
+**Decision (cthis, 2026-12-24): on hold.** "We will stick to TCP/IP connections
+with the game. Up to each player to open the ports to connect. Steam/Discord/Our
+Relay will be on permanent hold until a requirement forces a change." So players
+use LAN or IP Address, and the host opens TCP port 25711. When the host leaves, the
+player who takes over listens on the same port, so to carry on over the internet
+that player needs it open too. Do not start anything below; it is kept in case
+a requirement brings it back.
+
 Written 2026-12-23 for cthis's decision on U-01: internet connections are
 to be managed by Steam or Discord. Room codes (step 2) are built (plan 9.66); nothing
 is written for Discord or Steam yet.
@@ -75,7 +83,7 @@ data and headless crates never depend on them.
 **The secret is a key.** Whoever has a room code can ask to join, as now. The host
 still sees each player before LAUNCH.
 
-## What cthis decides
+## What cthis would decide if this comes back
 
 1. Discord with the relay, as recommended, or Steam.
 2. Who runs the public relay, and where.
