@@ -2531,7 +2531,7 @@ pub fn cover_rect(at: [f32; 2], size: [f32; 2]) {
         lights: false,
         repeats: false,
     };
-    crate::held::cover();
+    crate::held::cover_rect(at, size);
     HELPS.with(|s| {
         s.borrow_mut().0.push(Help {
             at: all.at,

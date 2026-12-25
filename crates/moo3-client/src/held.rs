@@ -199,8 +199,13 @@ pub(crate) fn note_track(at: [f32; 2], size: [f32; 2], thumb: Rect) {
 
 /// Something is drawn over everything before it, which takes no press now.
 pub(crate) fn cover() {
-    let all = Spot::new(None, [[-1.0e5; 2], [2.0e5; 2]], None);
-    SPOTS.with(|s| s.borrow_mut().0.push(all));
+    cover_rect([-1.0e5; 2], [2.0e5; 2]);
+}
+
+/// The same for what lies under a panel at `at`; round it the buttons stay.
+pub(crate) fn cover_rect(at: [f32; 2], size: [f32; 2]) {
+    let panel = Spot::new(None, [at, size], None);
+    SPOTS.with(|s| s.borrow_mut().0.push(panel));
 }
 
 /// Puts the spots drawn since the last call on the window
@@ -415,7 +420,10 @@ mod tests {
         assert!(!on([10.0, 10.0], [15.0, 15.0], false));
         assert!(on([10.0, 10.0], [15.0, 15.0], true));
         assert!(on([0.0, 0.0], [90.0, 90.0], false));
-        // A panel over it.
+        // A panel beside it, and one over it.
+        crate::screen::cover_rect([30.0, 0.0], [10.0, 40.0]);
+        transform(2.0, [0.0, 0.0]);
+        assert!(press([30.0, 30.0], || ()).1.is_some());
         cover();
         transform(2.0, [0.0, 0.0]);
         assert!(press([30.0, 30.0], || ()).1.is_none());

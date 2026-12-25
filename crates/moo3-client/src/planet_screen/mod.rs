@@ -788,10 +788,19 @@ impl PlanetScreen {
     pub fn pieces(&self, g: &Game, paint: &mut dyn Painter) -> Vec<Placed> {
         let mut out = Vec::new();
         let layers = self.layers(g);
-        for (i, l) in layers.iter().enumerate() {
-            // A side panel hides the help of what is under it.
-            if let Some((at, size)) = l.whole().filter(|_| i > 0) {
+        let cover = |l: &Layer| {
+            if let Some((at, size)) = l.whole() {
                 screen::cover_rect(at, size);
+            }
+        };
+        for (i, l) in layers.iter().enumerate() {
+            // A side panel hides the buttons and help of the screen under
+            // it, not its own: its heading is its last layer, and the
+            // heading's rect is as tall as the panel.
+            if i == 1 {
+                layers[1..].iter().for_each(cover);
+            } else if l.only.is_some() {
+                cover(l);
             }
             if let Some((name, at, size)) = l.under {
                 let what = Extra::Tile(name, at, size);

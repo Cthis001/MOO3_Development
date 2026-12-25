@@ -963,6 +963,50 @@ fn back_and_the_arrows_lie_over_an_open_panel() {
     }
 }
 
+/// A painter whose every picture is a small blank.
+struct Blank;
+
+impl Painter for Blank {
+    fn picture(&mut self, _: &str) -> Option<crate::image::Image> {
+        Some(crate::image::Image::new(4, 4))
+    }
+
+    fn text(&mut self, _: &str, _: &screen::TextStyle) -> Option<crate::image::Image> {
+        None
+    }
+}
+
+/// An open panel's own arrows go on while held: its heading's rect, which is
+/// as tall as the panel, does not cover them.
+#[test]
+fn an_open_panels_arrows_go_on_while_held() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    for opener in [Opener::List, Opener::System] {
+        for panel in [Panel::Economics, Panel::Military] {
+            d.screen = PlanetScreen::open(opener);
+            d.screen.show(Some(panel));
+            let g = d.game();
+            screen::begin_shown();
+            d.screen.pieces(&g, &mut Blank);
+            screen::transform(&mut [], 1.0, [0.0, 0.0]);
+            let layers = d.screen.layers(&g);
+            let own = layers[1..].iter().filter(|l| l.only.is_none());
+            let arrows = own.flat_map(Layer::areas).filter(|a| a.repeats);
+            let mut seen = 0;
+            for a in arrows {
+                let p = [0, 1].map(|i| a.at[i] + a.size[i] / 2.0);
+                let held = crate::held::press(p, || ()).1;
+                assert!(held.is_some(), "{opener:?} {panel:?} {}", a.name);
+                seen += 1;
+            }
+            assert!(seen > 0, "{opener:?} {panel:?}");
+        }
+    }
+}
+
 /// The planets list greys each order button by its own test (`0x4cbe50`).
 #[test]
 fn the_planets_list_greys_each_order_by_its_own_test() {
