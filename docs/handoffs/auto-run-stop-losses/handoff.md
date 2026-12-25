@@ -4,7 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoff before
 (Shift+F4's picture, and the bars over the encyclopedia) is in
-[`docs/handoffs/picture-key-encyclopedia-tabs/`](../picture-key-encyclopedia-tabs/handoff.md):
+[`docs/handoffs/picture-key-encyclopedia-tabs/`](../../handoffs/picture-key-encyclopedia-tabs/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did

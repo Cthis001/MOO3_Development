@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(no ships lost on the turn auto-run is stopped) is in
-[`docs/handoffs/auto-run-stop-losses/`](docs/handoffs/auto-run-stop-losses/handoff.md):
+(unrest in new games) is in
+[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
