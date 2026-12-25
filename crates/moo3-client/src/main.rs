@@ -877,8 +877,8 @@ struct FleetPanel {
     /// The picked lines, the player's own only: a click on a star sends
     /// them all.
     picked: Vec<moo3_core::TaskForceId>,
-    /// The first line shown, and the first of the details.
-    first: usize,
+    /// How far the list is scrolled, and the first of the details shown.
+    bar: Bar,
     detail: usize,
     /// Whether the map is after a star for them (`+0xdb`): from a pick
     /// until they are sent.
@@ -1772,14 +1772,18 @@ fn hit_name(a: &moo3_client::screen::Area) -> String {
     }
 }
 
-/// How many whole lines the fleet panel's list shows.
-fn fleet_lines(layout: &moo3_data::layout::Layout) -> usize {
+/// The fleet panel's list of `n` lines in its box. It scrolls by pixels
+/// (`SCRRHOOK`), so a line half in the box shows cut.
+fn fleet_fit(layout: &moo3_data::layout::Layout, n: usize) -> scroll_bar::Fit {
     let list = layout
         .nodes
         .iter()
         .find(|n| n.name.text() == FLEET_LIST_BOX);
     let tall = list.and_then(|n| n.size()).map_or(0.0, |s| s[1]);
-    ((tall / FLEET_ROW).floor() as usize).max(1)
+    scroll_bar::Fit {
+        room: tall,
+        tall: (n as f32 * FLEET_ROW - (FLEET_ROW - FLEET_LINE)).max(0.0),
+    }
 }
 
 impl Hud {
@@ -1825,13 +1829,9 @@ impl Hud {
         // The details scroll in their box (the list above shares the
         // name, and has no lines of its own).
         view.scroll.insert("TFrcsLst".into(), panel.detail);
-        let shown = fleet_lines(layout);
-        if rows.len() > shown {
-            let n = rows.len() as f32;
-            view.thumbs.insert(
-                FLEET_LIST_THUMB.into(),
-                [panel.first as f32 / n, shown as f32 / n],
-            );
+        let fit = fleet_fit(layout, rows.len());
+        if !fit.fits() {
+            panel.bar.show_thumb(FLEET_LIST_THUMB, fit, &mut view);
         }
         let can = fleet_box::buttons(state, &picked, queued);
         if can.marked {
@@ -1875,8 +1875,11 @@ impl Hud {
         let Some(root) = template.roots().next() else {
             return out;
         };
-        let lines = rows.iter().skip(panel.first).take(fleet_lines(layout));
-        for (n, t) in lines.enumerate() {
+        let above = panel.bar.above(fleet_fit(layout, rows.len()));
+        let heights = vec![FLEET_ROW; rows.len()];
+        let mut lines = Vec::new();
+        for (i, y) in scroll_bar::showing(&heights, above, list.size[1]) {
+            let t = rows[i];
             let line = fleet_box::line(state, player, &self.names, t, queued);
             let icon = moo3_client::system_screen::MISSION_ICONS
                 .get(usize::from(t.mission))
@@ -1902,11 +1905,12 @@ impl Hud {
                     view.colours.insert(second.into(), [0; 3]);
                 }
             }
-            let at = [list.at[0], list.at[1] + n as f32 * FLEET_ROW];
-            out.extend(moo3_client::screen::lay_out_node_at(
+            let at = [list.at[0], list.at[1] + y];
+            lines.extend(moo3_client::screen::lay_out_node_at(
                 template, root, at, &view, painter,
             ));
         }
+        out.extend(scroll_bar::within(lines, list));
         out
     }
 
@@ -1930,6 +1934,7 @@ impl Hud {
             return None;
         }
         let ids: Vec<moo3_core::TaskForceId> = rows.iter().map(|t| t.id).collect();
+        let fit = fleet_fit(layout, ids.len());
         let list = areas.iter().find(|a| a.name == FLEET_LIST_BOX).cloned();
         let hit = moo3_client::screen::hit(&areas, q).map(|a| a.name.clone());
         let picked = fleet_picked(&rows, self.fleet_panel.as_ref()?);
@@ -1959,21 +1964,12 @@ impl Hud {
         }
         if let (Some(list), Some(panel)) = (list, self.fleet_panel.as_mut()) {
             if list.contains(q) {
-                let shown = ((list.size[1] / FLEET_ROW).floor() as usize).max(1);
-                let last = ids.len().saturating_sub(shown);
                 let x = q[0] - list.at[0];
                 let y = q[1] - list.at[1];
                 if x >= list.size[0] - 15.0 {
-                    let by = moo3_client::screen::bar_step(
-                        y,
-                        list.size[1],
-                        panel.first,
-                        ids.len(),
-                        shown,
-                    );
-                    panel.first = panel.first.min(last).saturating_add_signed(by).min(last);
-                } else if y % FLEET_ROW < FLEET_LINE {
-                    let i = panel.first + (y / FLEET_ROW) as usize;
+                    panel.bar = panel.bar.press(y, fit);
+                } else if (y + panel.bar.above(fit)) % FLEET_ROW < FLEET_LINE {
+                    let i = ((y + panel.bar.above(fit)) / FLEET_ROW) as usize;
                     // Only the player's own can be picked.
                     if let Some(&id) = ids.get(i).filter(|_| player == Some(panel.owner)) {
                         fleet_box::pick(&mut panel.picked, id, self.keys.control_key());
@@ -2178,7 +2174,7 @@ impl Hud {
             },
             aiming: mine && !spot.forces.is_empty(),
             forces: spot.forces,
-            first: 0,
+            bar: Bar::default(),
             detail: 0,
         });
         true
@@ -11349,10 +11345,11 @@ impl Hud {
         {
             let (layout, origin, view, rows) = self.fleet_panel_parts(state, queued)?;
             let parts = areas(layout, origin, &view);
-            let first = self.fleet_panel.as_ref()?.first;
+            let bar = self.fleet_panel.as_ref()?.bar;
+            let above = bar.above(fleet_fit(layout, rows.len()));
             let line = |a: &Area| {
-                let y = q[1] - a.at[1];
-                let row = first + (y / FLEET_ROW) as usize;
+                let y = q[1] - a.at[1] + above;
+                let row = (y / FLEET_ROW) as usize;
                 !scroll_bar::over(a, q) && y % FLEET_ROW < FLEET_LINE && row < rows.len()
             };
             let taken = on(&parts, &[FLEET_CLEAR, FLEET_DISBAND])
@@ -14103,6 +14100,11 @@ impl App {
                             // network.
                             self.net = None;
                             let hud = &mut self.hud;
+                            // The map stays as it was seen for a game
+                            // loaded from another; one from the main menu
+                            // opens on the home star (`0x4514c0`,
+                            // `0x450220`: `0x9eba0f`).
+                            let stays = hud.front.is_none();
                             hud.leave_game();
                             hud.saved_sitrep(
                                 self.session.record.as_ref(),
@@ -14112,7 +14114,9 @@ impl App {
                             );
                             hud.galaxy_opens(self.session.view(), self.session.player);
                             self.scene = Scene::build_for(self.session.view(), self.session.player);
-                            self.open_view();
+                            if !stays {
+                                self.open_view();
+                            }
                             None
                         }
                         Err(e) => {
@@ -19467,6 +19471,24 @@ mod tests {
             let parts = moo3_client::screen::areas(layout, origin, &view);
             parts.into_iter().find(|a| a.name == FLEET_LIST_BOX)
         };
+        // The fifth line is half in the box, and drawn cut there.
+        let mut assets = hud.assets.take().unwrap();
+        let mut fonts = std::mem::take(&mut hud.fonts);
+        let mut painter = InstallPainter {
+            assets: &mut assets,
+            fonts: &mut fonts,
+            scale: 1.0,
+        };
+        let drawn = hud.fleet_panel_pictures(&state, Some(me), &[], &mut painter);
+        let l = list(&hud).unwrap();
+        let fifth = l.at[1] + 4.0 * FLEET_ROW;
+        let foot = l.at[1] + l.size[1];
+        let in_fifth = |p: &&Placed| {
+            p.at[1] >= fifth && p.at[1] < foot && p.at[0] >= l.at[0] && p.at[0] < l.at[0] + 160.0
+        };
+        assert!(drawn.iter().filter(in_fifth).count() > 0);
+        hud.assets = Some(assets);
+        hud.fonts = fonts;
         // By its heading, as far as the pointer goes.
         drag(&mut hud, game, [60.0, 42.0], [260.0, 142.0]);
         assert_eq!(corner(&hud), [217.0, 137.0]);
@@ -19482,13 +19504,19 @@ mod tests {
         // The arrows move the list alone, its track the panel too.
         let l = list(&hud).unwrap();
         let on = |x: f32, y: f32| [l.at[0] + x, l.at[1] + y];
-        let first = |hud: &Hud| hud.fleet_panel.as_ref().unwrap().first;
+        let above = |hud: &Hud| {
+            let (layout, _, _, rows) = hud.fleet_panel_parts(&state, &[]).unwrap();
+            let bar = hud.fleet_panel.as_ref().unwrap().bar;
+            bar.above(fleet_fit(layout, rows.len()))
+        };
         let foot = on(173.0, l.size[1] - 5.0);
         drag(&mut hud, game, foot, [400.0, 400.0]);
-        assert_eq!((first(&hud), corner(&hud)), (1, [207.0, 137.0]));
+        let one = above(&hud);
+        assert!(one > 0.0 && one < FLEET_ROW, "{one}");
+        assert_eq!(corner(&hud), [207.0, 137.0]);
         let track = on(173.0, l.size[1] - 20.0);
         drag(&mut hud, game, track, [track[0] + 10.0, track[1]]);
-        assert!(first(&hud) > 1);
+        assert!(above(&hud) > one);
         assert_eq!(corner(&hud), [217.0, 137.0]);
         // It stays inside the map.
         drag(&mut hud, game, [230.0, 142.0], [-500.0, -500.0]);

@@ -932,6 +932,37 @@ fn what_opened_the_screen_says_what_shows() {
     }
 }
 
+/// BACK and the arrows lie over an open panel, on a black strip, and work.
+#[test]
+fn back_and_the_arrows_lie_over_an_open_panel() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    for panel in [Panel::Economics, Panel::Military, Panel::Structures] {
+        for (opener, back, next) in [
+            (Opener::List, Done::Back, Done::Next { back: false }),
+            (Opener::Sitrep, Done::Back, Done::Stay),
+        ] {
+            d.screen = PlanetScreen::open(opener);
+            d.screen.show(Some(panel));
+            let g = d.game();
+            let layers = d.screen.layers(&g);
+            let top = layers.last().unwrap();
+            let (strip, size) = top.only.unwrap();
+            assert_eq!(size, [159.0, 20.0]);
+            let on = |x: f32| [strip[0] + x, strip[1] + 10.0];
+            let press = |x| d.screen.clone().press(&g, on(x), false, false);
+            assert_eq!(press(30.0), Some(back), "{panel:?}");
+            assert_eq!(press(139.0), Some(next), "{panel:?}");
+        }
+        d.screen = PlanetScreen::open(Opener::System);
+        d.screen.show(Some(panel));
+        let layers = d.screen.layers(&d.game());
+        assert!(layers.iter().all(|l| l.only.is_none()));
+    }
+}
+
 /// The planets list greys each order button by its own test (`0x4cbe50`).
 #[test]
 fn the_planets_list_greys_each_order_by_its_own_test() {

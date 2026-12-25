@@ -12,6 +12,9 @@ pub(super) const SPECIES_BOX: &str = "EUINRect";
 /// The two classifications' drop-downs, on the small panel and the larger.
 pub(super) const CLASS_BOXES: [&str; 2] = ["PlClsD1R", "PlClsD2R"];
 
+/// BACK and the arrows.
+pub(super) const WAYS: [&str; 3] = [ms::PLANET_BACK, ms::PLANET_PREVIOUS, ms::PLANET_NEXT];
+
 /// The income sources' pictures by area kind (`0x5780e0`).
 const INCOME_ICONS: [&str; 9] = [
     "",
@@ -237,12 +240,11 @@ impl PlanetScreen {
             }
         }
         l.hide(&["DEACnTmp", "PlntImgR", "PStrcDst", "BtnMaskR", "EnvrMaps"]);
-        if self.opener.over_system() || self.panel.is_some() {
-            l.hide(&[ms::PLANET_BACK]);
+        // They go over an open panel ([`PlanetScreen::ways`]).
+        if self.panel.is_some() {
+            l.hide(&WAYS);
         }
-        if !self.opener.steps() || self.panel.is_some() {
-            l.hide(&[ms::PLANET_PREVIOUS, ms::PLANET_NEXT]);
-        }
+        self.hide_ways(&mut l);
         // The name, in the middle of the space over the double line.
         if let Some(a) = l.area("PlntStat") {
             let named = rect_named(layout, "PlntStat");
