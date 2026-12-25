@@ -36,8 +36,8 @@ save change.
   them. The empire is then the player's from the turn they end, by the system order a game
   saved during auto-run already uses (`SetController`).
 * `Session::can_replay` counts that turn as the player's, so its battles are too.
-* Not done: the original also takes the computer's duties off the task forces
-  (`0x624460`). No order does only that, so it takes a turn rule.
+* The original also takes the computer's duties off the task forces (`0x624460`).
+  Done after this plan: [`auto-run-stop-duties.md`](auto-run-stop-duties.md).
 
 ## Checked in the running client (cthis's PC, 2026-12-25)
 

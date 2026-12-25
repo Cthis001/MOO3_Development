@@ -3017,8 +3017,10 @@ every slot in use (`0x4a6480`). So:
   being processed goes on to its end. In the port (`Session::stop_auto_run`) the key
   is also taken between two of the computer's turns, and the empire is the
   person's by `SetController` as they end that turn, since the orders of the turn
-  being played are out already. So the task forces keep the duties the computer
-  gave them, which the original clears; doing that would take a new turn rule.
+  being played are out already. The task forces lose the computer's duties by the
+  first order of that turn (`Command::EndDuties`), which shows at once. A save made
+  during auto-run keeps them, as the original's does: nothing calls `0x624460` on a
+  load.
 
 The port (`Session::auto_run_order`) hands the empire over with the system order
 `Command::HandOver` as turn 1 ends, and back as the turn before the auto-run

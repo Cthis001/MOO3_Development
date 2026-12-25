@@ -66,8 +66,9 @@ pub use turn::{
 /// its owner has the places of its queued areas opened; 30 the orders waiting
 /// for the turn in a save, which `Resync` sends (28 was never on main); 31 a
 /// planet that leaves its owner loses its orbitals, and one taken in a ground
-/// battle its queues; 32 the order that hands an empire over as the turn ends.
-pub const PROTOCOL: u16 = 32;
+/// battle its queues; 32 the order that hands an empire over as the turn ends;
+/// 33 the order that ends the computer's duties of the player's task forces.
+pub const PROTOCOL: u16 = 33;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

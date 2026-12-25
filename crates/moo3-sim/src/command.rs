@@ -472,6 +472,11 @@ pub enum Command {
     /// computer gave it (a lane it is on it still finishes). The port's
     /// own order: the original's handler is not traced yet.
     ClearDuty { task_force: TaskForceId },
+    /// The issuer's task forces drop the duties the computer gave them, but
+    /// go on along their routes, and those sent to settle go on to do so: what
+    /// the original does as auto-run ends (`0x624460`, order 73 with mission
+    /// -1 for each).
+    EndDuties,
     /// Mark one of the issuer's task forces to be scrapped at the end of
     /// the turn, or take the mark off (order 77, `tFlotilla` `+0x0a`,
     /// `0x49c300` and `0x49c3b0`: the FLEETS tab's SCRAP TASK FORCE and
@@ -813,7 +818,8 @@ impl Command {
 
     /// Whether the player sees what the order does before the turn is played
     /// ([`crate::GameState::with_orders_shown`]): it puts together a task
-    /// force or a ground force, or changes the empire's ship designs.
+    /// force or a ground force, changes the empire's ship designs, or takes the
+    /// computer's duties off its task forces.
     pub fn shows_at_once(&self) -> bool {
         self.forms_task_force()
             || matches!(
@@ -823,6 +829,7 @@ impl Command {
                     | Command::AddDesign { .. }
                     | Command::DeleteDesign { .. }
                     | Command::SetDesignObsolete { .. }
+                    | Command::EndDuties
             )
     }
 
@@ -857,6 +864,7 @@ impl Command {
         match self {
             Self::SetController { .. } => 1,
             Self::HandOver { .. } => 137,
+            Self::EndDuties => 138,
             Self::SetName { .. } => 2,
             Self::Resign => 3,
             Self::SetResearchFunding { .. } => 4,
@@ -1060,7 +1068,7 @@ impl CommandBuffer {
                     w.push(controller.code());
                 }
                 Command::SetName { name } => put_string(&mut w, name),
-                Command::Resign => {}
+                Command::Resign | Command::EndDuties => {}
                 Command::SetResearchFunding { technology, level } => {
                     put_string(&mut w, technology);
                     w.push(*level);
@@ -1758,6 +1766,7 @@ impl CommandBuffer {
                 }
                 2 => Command::SetName { name: r.string()? },
                 3 => Command::Resign,
+                138 => Command::EndDuties,
                 4 => Command::SetResearchFunding {
                     technology: r.string()?,
                     level: r.u8()?,
@@ -2579,6 +2588,7 @@ mod tests {
             name: "Psilon Ascendancy".into(),
         })
         .push(Command::Resign)
+        .push(Command::EndDuties)
         .push(Command::SetController {
             empire: EmpireId(4),
             controller: Controller::Ai,
