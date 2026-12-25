@@ -20,11 +20,12 @@ Plan, trace and figures: [`docs/plans/kept-orders.md`](docs/plans/kept-orders.md
   loading; for a game begun from an original save, load through
   `SaveGame::replay_started`, which can also start it as the older builds did.
 * `crates/moo3-sim/tests/kept_orders.rs` prints a save's kept orders and the bank.
+* QA's lower food and tax on KLACKON turn 202 is the dice, not these orders: over 400
+  seeds the original's figures lie inside the port's spread
+  ([`docs/plans/food-turn-202.md`](docs/plans/food-turn-202.md)).
 
 ## Left
 
-* QA's lower tax revenue on KLACKON turn 200 has another cause: that save holds no
-  kept tax or spending order, and its figures are the same with and without this change.
 * The spending shares after the turn 5 save were not held against later saves of the
   original; the tax rates were, and match on six turns.
 * Opening the planet's screen again the same turn makes the original forget which

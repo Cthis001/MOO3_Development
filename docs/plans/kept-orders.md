@@ -46,7 +46,8 @@ rates in the original's own saves of turns 6 to 11 exactly. The build before ope
 240.
 
 **KLACKON turn 200.** No turn differs with the change, as the save holds no such order, so it
-does not explain QA's lower tax revenue. Played with no orders (`kept_orders.rs`), the
+does not explain QA's lower tax revenue (that is the dice: [`food-turn-202.md`](food-turn-202.md)).
+Played with no orders (`kept_orders.rs`), the
 port's bank and taxes against two runs of the original:
 
 | Turn | Port bank | Original's bank | Port taxes | Original's taxes |
