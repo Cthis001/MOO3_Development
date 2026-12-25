@@ -18,6 +18,7 @@ use crate::screen::{Area, View};
 use crate::scroll_bar::{Across, Bar, Fit};
 use crate::setup::{Key, TextField};
 use moo3_sim::empire::{race_choice, Banner, COLOURS, FLAGS, SPECIES_GROUPS};
+use moo3_sim::StartPreference;
 
 /// The row of flags: the box it scrolls in and one flag's place in it.
 pub const FLAG_BOX: &str = "PFlagRct";
@@ -113,12 +114,23 @@ pub struct Card {
     pub traits: Vec<String>,
 }
 
+/// Race choices with an Orion Senate pick of their own ([`Races::senate`]).
+pub type SenatePicks = Vec<(u8, StartPreference)>;
+
 /// Every playable race, from the rules and the display strings.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Races {
     pub cards: Vec<Card>,
     /// What CUSTOMIZE offers each race.
     pub book: crate::race_picks::Book,
+    /// The race choices whose own Orion Senate pick is not random, with it.
+    pub senate: SenatePicks,
+}
+
+/// The Orion Senate pick `senate` ([`Races::senate`]) has for a race choice.
+pub fn senate_pick(senate: &[(u8, StartPreference)], choice: u8) -> StartPreference {
+    let own = senate.iter().find(|(c, _)| *c == choice);
+    own.map_or_else(Default::default, |(_, s)| *s)
 }
 
 impl Races {
@@ -131,6 +143,7 @@ impl Races {
         words: &dyn Fn(&str) -> Option<String>,
     ) -> Races {
         let mut cards = Vec::new();
+        let mut senate = Vec::new();
         for group in 0..SPECIES_GROUPS {
             let members = rows
                 .iter()
@@ -148,6 +161,10 @@ impl Races {
                     .find(|(k, _)| *k == (r.species, r.race))
                     .map_or(&[][..], |(_, t)| t.as_slice());
                 let word = |k: &str| words(k).unwrap_or_else(|| k.to_owned());
+                let start = StartPreference::of(r);
+                if start != StartPreference::Either {
+                    senate.push((race_choice(group, nth), start));
+                }
                 cards.push(Card {
                     choice: race_choice(group, nth),
                     species: r.species,
@@ -166,6 +183,7 @@ impl Races {
         Races {
             cards,
             book: Default::default(),
+            senate,
         }
     }
 
@@ -569,7 +587,10 @@ mod tests {
         let rows = [
             row("ALPHA", 0, 0, 0),
             row("BETA", 0, 0, 1),
-            row("GAMMA", 1, 3, 0),
+            Race {
+                picks: moo3_data::modifier::parse_list("_Senate=1").unwrap(),
+                ..row("GAMMA", 1, 3, 0)
+            },
             Race {
                 ui_species: None,
                 ..row("ELDERS", 0, 19, 0)
@@ -606,6 +627,10 @@ mod tests {
         // The groups' first races are 0 and 1; the second race of group 0
         // is 8. The elders are not offered.
         assert_eq!(choices, [0, 8, 1]);
+        // The Senate picks that are not random: GAMMA's.
+        assert_eq!(r.senate, [(1, StartPreference::Outer)]);
+        assert_eq!(senate_pick(&r.senate, 1), StartPreference::Outer);
+        assert_eq!(senate_pick(&r.senate, 8), StartPreference::Either);
         let beta = r.card(8).unwrap();
         assert_eq!(beta.name, "BETA");
         assert_eq!(beta.pronounce, "[ BAY tuh ]");
