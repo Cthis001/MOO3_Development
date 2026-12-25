@@ -139,6 +139,14 @@ fn main() -> ExitCode {
             }
         },
     };
+    // One begun from an original save starts from that save, which only the
+    // client opens: here it would go on in another galaxy.
+    if loaded.as_ref().is_some_and(|s| s.original.is_some()) {
+        eprintln!(
+            "error: the game began from one of the original's saves: open it with moo3-client --load"
+        );
+        return ExitCode::FAILURE;
+    }
     // A saved game brings its own galaxy, seed and empires.
     let settings = match &loaded {
         Some(save) => save.start.settings.clone(),

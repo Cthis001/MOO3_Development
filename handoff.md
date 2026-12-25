@@ -1,42 +1,43 @@
-# Handoff: SHIP DESIGN usable from the client (row 8.7), 2026-12-25
+# Handoff: a save made before END TURN keeps the turn's orders (row 7.1), 2026-12-25
 
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-missing rules outside battles) is `git show e87f237:handoff.md`: its "Left"
-still stands, and so do the older handoffs it names. The new task forces' is
-[`docs/handoffs/new-task-force-same-turn/handoff.md`](docs/handoffs/new-task-force-same-turn/handoff.md).
+Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 7.1. Plan:
+[`docs/plans/waiting-orders-in-saves.md`](docs/plans/waiting-orders-in-saves.md).
+How it works, network games included:
+[`docs/decisions/save-format.md`](docs/decisions/save-format.md), "Orders of a turn not ended".
+PR 576.
+
+This file holds only the last thread's notes; each thread replaces it. The one
+before (SHIP DESIGN) is `git show 66cc272:handoff.md`: its "Left" still stands,
+but for the orders of a turn in a save.
 
 ## What this thread did
 
-Plan: [`docs/plans/ship-design-usable.md`](docs/plans/ship-design-usable.md).
-What the original does: `docs/reverse-engineering/ui-layouts.md`, "Ship Design:
-naming, confirming and marking (8.7)".
+* `SaveGame::waiting`: the orders given since the last turn (save version 20,
+  protocol 28, kept save `rules-28`). No turn rule changed.
+* `Session::save` makes a save, `Session::keep` takes a record a game starts from.
+  Do not set `Session::record` by hand, or the waiting orders are lost.
+* A new order needs nothing here: whatever is queued is saved.
+* A guest's save opens on the guest's own empire. RESUME GAME seats the host
+  where the save was made and gives the orders to that empire's player alone.
+* A turn lost with the host gives its orders back (`Session::not_played`).
 
-* The original does an order at once on the player's own game; the port keeps
-  it for the turn. `Session::view()` is the game with some of this turn's orders
-  done (those that form forces, and those about ship designs), and every screen
-  and click reads it. `Session::state` is the true game: only it is saved,
-  hashed, sent or played.
-* To make another order show at once, add it to `Command::shows_at_once`. Planet
-  queues do not go through it: `main_screen::ordered_planet` applies this turn's
-  orders to one planet, in order.
-* NAME, CONFIRM DESIGN, MARK OBSOLETE, CLEAR QUEUED and DISCARD CHANGES? work
-  as the original's. No order changed its form or its effect, so the protocol
-  number stays.
+## Checked in the running client
+
+Windows, the real install. KLACKON turn 200: 24 orders in one turn (research, finance,
+policies, a treaty offer, designs, a planet's tax, spending and queue, a new task
+force under way), saved, closed, loaded: the same screens, none refused, and the
+next autosave byte for byte that of the game never reloaded. Nine version 19 saves
+behave as on main (seven load; two are refused by both). Two clients: the guest's
+save alone, RESUME GAME and two turns in step, and the host closed in the middle of a turn.
 
 ## Left
 
-* The Stealth box and filter; + and - held down.
-* The letters marked with a drag in a text box, in every text box of the port.
-* A game saved in the middle of a turn keeps none of that turn's orders, new
-  designs among them. That is so for every order: the save holds the orders of
-  the turns played.
-* The names `Shostakovich` and `Tannenbaum` (`0x517900`).
-
-## To run the original beside it
-
-A copy of the install in its own folder, without the saves, runs in a window
-and takes posted mouse and key messages; its saves go to that copy. Shift has
-to be set in its thread's key state (`AttachThreadInput`,
-`SetKeyboardState`) while the click is taken.
+* `moo3-headless --load` cannot open a game begun from an original save: it
+  never read `SaveGame::original` and built a new galaxy (the KLACKON turn 203
+  save stopped at turn 1 for this; one with no turn played went on in the wrong
+  galaxy without a word). It now says so. To open them, share `start_state_from`
+  of `moo3-client/src/main.rs`.
+* The Master's Notes already seen are not carried into a game resumed over
+  the network (`Joined` has no notes), so their boxes open again.
+* Not seen in the client: the game going on alone when nobody can take over from
+  a lost host (tests only), and spy recruiting orders in a save.
