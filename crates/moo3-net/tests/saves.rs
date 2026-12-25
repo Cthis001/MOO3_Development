@@ -6,6 +6,8 @@
 //! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 
+#![allow(clippy::unwrap_used)]
+
 use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::rules::{MigrationTables, RuleSet};
 use moo3_net::{SaveGame, Settings, StartGame, PROTOCOL};

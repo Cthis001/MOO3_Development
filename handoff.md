@@ -1,36 +1,38 @@
-# Handoff: the structure chart (row 2.15), 2026-12-23
+# Handoff: saves from the build before load again (row 7.1), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (a new
-colony sends nobody away) is `git show c88841e:handoff.md`: its "Left" and "For
-the next QA" still stand, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
+structure chart) is `git show d1347ad:handoff.md`: its "To make it again" and
+"Left" still stand, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan and findings: [`docs/plans/structure-chart.md`](docs/plans/structure-chart.md).
-No game code changed.
+Plan and cause: [`docs/plans/saves-across-builds.md`](docs/plans/saves-across-builds.md).
 
-* An interactive chart of the original against the port: flowchart, areas, every
-  function, work left. Script `tools/re/structure_chart.py`; flowchart steps in
-  `tools/re/structure_chart/flow.json`.
-* `tools/re/recover_functions.py` adds 2,603 functions the Ghidra index lacked.
-  `function-coverage.md` is made again from the full list.
+* QA: c88841e could not load a save of 7d02dc3. The layout had not changed. A
+  save is played again on load, and #566 changed a rule of the turn.
+* `moo3_sim::PastRules` keeps the rule as it was, and a replay tries it on a turn
+  that comes out different. Saves of 7d02dc3 and c88841e load, and games
+  carried on from one build to the next.
+* `crates/moo3-net/tests/saves.rs` with a save written by each of the two
+  builds. It fails when a rule or the layout changes unannounced; run on older
+  builds, its game also shows the rule change of #553.
+* Network play was safe: #566 raised `PROTOCOL` to 23, so the two builds refuse
+  each other. That number is the only thing that keeps builds apart, as the build
+  id never changes.
 
-## To make it again
+## For every thread that changes a rule of the turn
 
-`recover_functions.py` (once per function index), `coverage.py`, then
-`structure_chart.py`; commands in `tools/re/README.md`. The full index, method
-lists and coverage TSV are in the project files, `structure-chart/data/`. Use those
-in place of `functions_2026-12-20.tsv` and `vtables.json` from now on. A daily
-task makes the page again from main; its steps are in the project files,
-`structure-chart/sync.sh`.
+Follow "When a rule changes" in
+[`docs/decisions/save-format.md`](docs/decisions/save-format.md): raise `PROTOCOL`,
+keep the earlier rule in `PastRules`, write a new kept save.
 
 ## Left
 
-* 377 rule functions have no port code and no verdict. 127 of them
-  are among the functions new to the list, which rows 9.39 and 9.40 did not have.
-* 3,629 functions have no class in the chart; it does not read
-  `docs/parity/function-links.tsv` (row 9.42) yet.
-* The comment at `crates/moo3-sim/src/ground.rs:635` still says `0x5978a0` is not
-  ported; line 1008 ports it.
+* Saves of builds before 40ec0b2 (protocol 21 and older) still stop at the first
+  turn an older rule decides.
+* LOAD GAME says only COULD NOT LOAD THAT GAME; that another build made the
+  save is told on the console alone.
+* Loading takes as long as playing the turns again. Snapshots of the state would
+  end both this and the rule trouble, but nothing encodes the state yet.
