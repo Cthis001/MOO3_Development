@@ -2,9 +2,11 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP DESIGN
-usable from the client) is `git show 66cc272:handoff.md`: its "Left" still
-stands but for its first line, and so do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (senate
+bills) is `git show 75ccc93:handoff.md`: its "Left" still stands, and so do the
+older handoffs it names. SHIP DESIGN's own before this one is
+[`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
+the first line of its "Left" is done.
 
 ## What this thread did
 
@@ -28,5 +30,5 @@ stealth, held buttons and the wheel (8.7)".
 * With the Stealth box off, an AUTO-BUILD that cannot finish says "No design
   fits these choices", or takes a smaller hull. The original shows the
   half-made design (`0x5179a0`).
-* The rest of the last handoff's list: a drag in a text box, saves in the middle
+* The rest of `ship-design-usable`'s list: a drag in a text box, saves in the middle
   of a turn, the names `Shostakovich` and `Tannenbaum`.

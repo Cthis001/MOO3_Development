@@ -17036,9 +17036,7 @@ mod tests {
         let mut games = games.filter_map(|p| load_game(&p, None, None).ok());
         // A game with more specials than the list shows at once.
         let Some((state, me, _, _)) = games.find(|(state, me, _, _)| {
-            let e = me.and_then(|me| state.empire(me));
-            let c = e.and_then(|e| main_screen::design_catalog(state, e));
-            c.is_some_and(|(c, _)| c.specials.len() > 7)
+            me.is_some_and(|me| design_panels::specials(state, Some(me)) > 7)
         }) else {
             eprintln!("skipped: no .gam file with enough specials in the install");
             return;

@@ -1126,6 +1126,14 @@ pub fn let_go(nd: &mut NewDesign) {
     }
 }
 
+/// How many specials the player's empire can design with.
+pub fn specials(state: &GameState, player: Option<EmpireId>) -> usize {
+    main_screen::shown_empire(state, player)
+        .and_then(|id| state.empire(id))
+        .and_then(|e| main_screen::design_catalog(state, e))
+        .map_or(0, |(catalog, _)| catalog.specials.len())
+}
+
 /// The wheel turned `by` notches at `q` over an open panel: whether its
 /// SPECIALS list or description took it.
 pub fn wheel(
@@ -1136,16 +1144,11 @@ pub fn wheel(
     player: Option<EmpireId>,
     nd: &mut NewDesign,
 ) -> bool {
-    let catalog = main_screen::shown_empire(state, player)
-        .and_then(|id| state.empire(id))
-        .and_then(|e| main_screen::design_catalog(state, e));
-    let (Some((catalog, _)), Some(at), Some(panel)) =
-        (catalog, panel_at(design, origin), &mut nd.panel)
-    else {
+    let (Some(at), Some(panel)) = (panel_at(design, origin), &mut nd.panel) else {
         return false;
     };
     let p = [q[0] - at[0], q[1] - at[1]];
-    panel.wheel(p, by, catalog.specials.len())
+    panel.wheel(p, by, specials(state, player))
 }
 
 /// A key while the ENGINES panel's speed box has them; `None` for Escape.
