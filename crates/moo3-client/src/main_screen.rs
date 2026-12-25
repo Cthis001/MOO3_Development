@@ -2269,7 +2269,7 @@ pub fn build_queue_content(
         .filter_map(|i| planet.ship_queue.get(i))
         .map(|i| {
             let what = match i.building {
-                Some(b) => Names::get(&names.techs, &b.0.to_string()),
+                Some(b) => names.tech_name(&b.0.to_string()),
                 None if i.troop => unit(usize::from(i.design)),
                 None => name(i.design),
             };
@@ -2605,6 +2605,24 @@ impl Names {
         let same = |k: &&String| self.tech_codes[*k].eq_ignore_ascii_case(code);
         let id = self.tech_codes.keys().find(same)?;
         self.tech_texts.get(id).map(String::as_str)
+    }
+
+    /// The technology a building's tag stands for, by its whole id: tags hold
+    /// eight letters, with spaces before a shorter id (`PlanetCm` is
+    /// `PlanetCmp`), and the original finds the technology by its id cut the
+    /// same way (`0x47b430`). A whole id is itself; so is one not known.
+    pub fn tech_id<'a>(&'a self, tag: &'a str) -> &'a str {
+        if self.techs.contains_key(tag) {
+            return tag;
+        }
+        let want = moo3_sim::modifiers::Tag::new(tag.trim_start());
+        let same = |id: &&String| moo3_sim::modifiers::Tag::new(id) == want;
+        self.techs.keys().find(same).map_or(tag, String::as_str)
+    }
+
+    /// The name of the technology `tag` stands for ([`Names::tech_id`]).
+    pub fn tech_name(&self, tag: &str) -> String {
+        Names::get(&self.techs, self.tech_id(tag))
     }
 
     pub fn get(map: &std::collections::BTreeMap<String, String>, id: &str) -> String {
@@ -7910,7 +7928,7 @@ fn build_item_name(
 ) -> String {
     let at = usize::from(it.design);
     let name = match it.building {
-        Some((tag, _)) => return Names::get(&names.techs, &tag.to_string()),
+        Some((tag, _)) => return names.tech_name(&tag.to_string()),
         None if it.troop => unit_name(names, at),
         None => empire
             .and_then(|e| e.designs.get(at))
@@ -12229,6 +12247,46 @@ pub(crate) mod tests {
         );
         item.building = Some((moo3_sim::modifiers::Tag::new("MassSynt"), 0));
         assert_eq!(build_item_name(None, &names, &item), "MassSynt");
+        // A building's tag is its technology's id cut to eight letters.
+        own.techs
+            .insert("PlanetCmp".into(), "Planetology Complex".into());
+        item.building = Some((moo3_sim::modifiers::Tag::new("PlanetCmp"), 0));
+        assert_eq!(build_item_name(None, &own, &item), "Planetology Complex");
+    }
+
+    /// Tags hold eight letters, so an id of nine loses its last and one of
+    /// seven has a space before it.
+    #[test]
+    fn a_buildings_tag_finds_its_technology() {
+        let mut names = Names::default();
+        for id in ["PlanetCmp", "PlanetCon", "MassSynt", "Weather"] {
+            names.techs.insert(id.into(), format!("the {id}"));
+        }
+        for id in ["PlanetCmp", "PlanetCon", "MassSynt", "Weather"] {
+            let tag = moo3_sim::modifiers::Tag::new(id).to_string();
+            assert_eq!(names.tech_id(&tag), id);
+            assert_eq!(names.tech_id(id), id);
+            assert_eq!(names.tech_name(&tag), format!("the {id}"));
+        }
+        assert_eq!(names.tech_name("NoSuch"), "NoSuch");
+    }
+
+    /// Every technology of the install's sheet is found by its tag, so no two
+    /// share one.
+    #[test]
+    fn every_technology_is_found_by_its_tag() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let tree = moo3_data::rules::tech::load(&install.rules().unwrap()).unwrap();
+        let strings = install.strings("English").unwrap();
+        let names = Names::from_tech(&tree).with_strings(&strings);
+        for id in names.techs.keys() {
+            let tag = moo3_sim::modifiers::Tag::new(id).to_string();
+            assert_eq!(names.tech_id(&tag), id);
+        }
+        assert_eq!(names.tech_name("PlanetCm"), "Planetology Complex");
     }
 
     #[test]

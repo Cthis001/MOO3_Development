@@ -1,9 +1,10 @@
-# Handoff: an orbital station's details (row 7.14), 2026-12-25
+# Handoff: buildings shown by a cut code (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
+([an orbital's details](docs/handoffs/orbital-details/handoff.md),
+[a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
 [star names](docs/handoffs/star-names-lost-contact/handoff.md),
 [stray marks](docs/handoffs/diplomacy-stray-marks/handoff.md),
 [the gift's message](docs/handoffs/gift-message/handoff.md),
@@ -15,26 +16,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/orbital-details.md`](docs/plans/orbital-details.md).
+Plan and cause: [`docs/plans/building-tag-names.md`](docs/plans/building-tag-names.md).
 
-* MILITARY INFO's SPACE list shows an orbital's (and any ship's) hull size and
-  its speed inside a system, as the original does: OrbCruIF209 reads Cruiser and
-  168. Only the display was wrong. The design and the battle already had the
-  right class and speed.
-* The PLANETARY BASES paragraphs running over each other is the original's own
-  (bug 180), and the port now does the same. QA should not report it.
-* The white frames round pictures are drawn, in the star system's FORCES, in
-  MILITARY INFO's SPACE list and round FINANCE's Budget picture.
+* "PlanetCm" is the Planetology Complex. Every building whose code is not
+  exactly eight letters had the same fault (Weather and Mints as well as the
+  nine-letter ones). They show their name, picture and words in the build lists,
+  the queues, REGIONS AND STRUCTURES, the PLANETS list and the SitRep.
+* The original does not have the fault (read in its program, not watched).
+* The building always worked: it is built, stands and cleans half as much again
+  for the same money. No rule, order, protocol or save changed, and QA's save of
+  build af87294 shows the right name when opened.
 
 ## Left
 
-* How an orbital moves in a battle was not traced against the original. Its
-  speed is kept and used; whether the original lets a station move with it is
-  not known. No battle rule was changed.
-* The two drawing rules (a frame over its pictures, lines past a rect's bottom)
-  hold for every screen. Pictures of 18 screens before and after differ only
-  where meant. Not looked at: the end of the game, a player's colour menu,
-  battle's list of forces, diplomacy's portraits.
-* Ship Design's panel for an orbital was read in the port only, not compared
-  with the original.
+* Any new screen that names a building from its tag should use
+  `Names::tech_name` or `Names::tech_id`, not the tag's letters.
