@@ -2,6 +2,7 @@
 
 use super::*;
 use moo3_core::Fixed;
+use moo3_sim::economy::AreaKind;
 use moo3_sim::{CommandBuffer, Issuer};
 
 const ME: EmpireId = EmpireId(1);
@@ -328,7 +329,9 @@ fn the_infrastructure_panel_zones_changes_and_removes_areas() {
         .find(|(_, r)| r.areas.0[..2].iter().any(Option::is_none))
         .map(|(i, _)| i as u8);
     if let Some(r) = free {
-        d.screen.line = Some(structures::Line::Region(r));
+        let line = structures::Line::Region(r);
+        d.screen
+            .pick_line(&Desk::new(&state, at, &layouts).game(), line);
         assert!(d.view(2).texts.contains_key(TEXT_LIST));
         assert!(matches!(
             d.press(ms::ADD_TO_REGION),
@@ -339,7 +342,9 @@ fn the_infrastructure_panel_zones_changes_and_removes_areas() {
         let Command::SetZone { place, .. } = d.orders[zoned - 1] else {
             panic!("a zone");
         };
-        d.screen.line = Some(structures::Line::Request(place, r));
+        let line = structures::Line::Request(place, r);
+        d.screen
+            .pick_line(&Desk::new(&state, at, &layouts).game(), line);
         assert!(matches!(
             d.press(ms::REMOVE_STRUCTURE),
             Done::Order(Command::SetZone {
@@ -351,6 +356,122 @@ fn the_infrastructure_panel_zones_changes_and_removes_areas() {
         assert_eq!(d.screen.line, Some(structures::Line::Region(r)));
         play(&state, d.orders);
     }
+}
+
+/// What the words and the button under REGIONS AND STRUCTURES say and
+/// whether the two buttons work, for each kind of line (`0x57f570`,
+/// `0x5802b0`). A structure, a special or a queued item leaves the words as
+/// the line before had them and only greys the button.
+#[test]
+fn a_structure_leaves_the_infrastructure_panels_foot_as_it_was() {
+    use structures::Line;
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let p = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let p = p.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    let tag = moo3_sim::modifiers::Tag::new("MissBase");
+    p.buildings = vec![tag];
+    let full = &mut p.body.regions[0];
+    full.areas.0 = [Some(AreaKind::Mine), Some(AreaKind::Research), None];
+    full.area_buildings = [vec![tag], vec![tag], vec![]];
+    full.marked = [None, Some(4), None];
+    p.body.regions[1].areas.0 = [None; 3];
+    p.zones.clear();
+    let mut d = Desk::new(&state, at, &layouts);
+    d.press("PStrBtnR");
+    let foot = |d: &Desk| {
+        let v = d.view(2);
+        let works = |name: &str| v.buttons.get(name) != Some(&3);
+        let first = v.texts["EUINRect@57,315"].split(' ').next().unwrap();
+        let first = first.to_owned();
+        let button = v.texts[ms::ADD_TO_REGION].clone();
+        let on = [ms::ADD_TO_REGION, ms::REMOVE_STRUCTURE].map(works);
+        (first, button, on)
+    };
+    let says = |words: &str, on| {
+        let b = ["CHANGE TYPE", "ADD TO REGION"][usize::from(words == "Add")];
+        (words.to_owned(), b.to_owned(), on)
+    };
+    let pick = |d: &mut Desk, line: Line| {
+        d.screen.act(
+            &Desk::new(&state, at, &layouts).game(),
+            Act::Structure(line),
+            false,
+            None,
+        );
+    };
+    let (own, under, marked) = (
+        Line::Building(tag, None, 0),
+        Line::Building(tag, Some(0), 100),
+        Line::Building(tag, Some(0), 130),
+    );
+    // Nothing picked, then a structure: still the words it opened with.
+    assert_eq!(foot(&d), says("Add", [false, false]));
+    pick(&mut d, own);
+    assert_eq!(foot(&d), says("Add", [false, true]));
+    // An area asks to replace it, and a structure after it leaves that.
+    pick(&mut d, Line::Area(0, 0));
+    assert_eq!(foot(&d), says("Replace", [true, true]));
+    pick(&mut d, under);
+    assert_eq!(foot(&d), says("Replace", [false, true]));
+    // One going with its area cannot be let stand by itself.
+    pick(&mut d, marked);
+    assert_eq!(foot(&d), says("Replace", [false, false]));
+    // A marked area's new kind shows in the box.
+    pick(&mut d, Line::Area(0, 1));
+    assert_eq!(d.screen.offer, 3);
+    // A region with room, a full one, and a structure after it.
+    pick(&mut d, Line::Region(1));
+    assert_eq!(foot(&d), says("Add", [true, false]));
+    pick(&mut d, Line::Region(0));
+    assert_eq!(foot(&d), says("Add", [false, false]));
+    pick(&mut d, own);
+    assert_eq!(foot(&d), says("Add", [false, true]));
+    // The place zoned in the free region asks to change it, and leaves its
+    // words when it is taken back.
+    pick(&mut d, Line::Region(1));
+    d.press(ms::ADD_TO_REGION);
+    let Some(&Command::SetZone { place, .. }) = d.orders.last() else {
+        panic!("a zone");
+    };
+    pick(&mut d, Line::Request(place, 1));
+    assert_eq!(foot(&d), says("Change", [true, true]));
+    d.press(ms::REMOVE_STRUCTURE);
+    assert_eq!(foot(&d), says("Change", [false, false]));
+}
+
+/// Picking a kind in the box works out anew whether the button works
+/// (`0x583270`), a structure picked or not; it then adds to the region that
+/// is lit.
+#[test]
+fn a_kind_picked_wakes_the_infrastructure_panels_button() {
+    use structures::Line;
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let p = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let p = p.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    let tag = moo3_sim::modifiers::Tag::new("MissBase");
+    p.body.regions[1].areas.0 = [None; 3];
+    p.body.regions[1].buildings = vec![tag];
+    p.zones.clear();
+    let mut d = Desk::new(&state, at, &layouts);
+    d.press("PStrBtnR");
+    let other = Desk::new(&state, at, &layouts);
+    let line = Act::Structure(Line::Building(tag, Some(1), 0));
+    d.screen.act(&other.game(), line, false, None);
+    assert_eq!(d.press(ms::ADD_TO_REGION), Done::Stay);
+    d.screen.choose(&other.game(), Menu::Offer, 3);
+    assert!(matches!(
+        d.press(ms::ADD_TO_REGION),
+        Done::Order(Command::SetZone {
+            region: 1,
+            value: 4,
+            ..
+        })
+    ));
+    assert_eq!(d.screen.line, Some(Line::Region(1)));
 }
 
 #[test]
@@ -967,35 +1088,66 @@ fn what_opened_the_screen_says_what_shows() {
     }
 }
 
-/// BACK and the arrows lie over an open panel, on a black strip, and work.
+/// While a panel is open BACK and the arrows are part of a still picture of
+/// the screen's upper half (`0x571f00`): they show, darkened, wherever the
+/// panel leaves them free, and take no click. ECONOMICS, with a build list
+/// beside it or not, lies over them.
 #[test]
-fn back_and_the_arrows_lie_over_an_open_panel() {
+fn an_open_panel_stills_back_and_the_arrows() {
     let Some((state, at, layouts)) = desk() else {
         return;
     };
     let mut d = Desk::new(&state, at, &layouts);
-    for panel in [Panel::Economics, Panel::Military, Panel::Structures] {
-        for (opener, back, next) in [
-            (Opener::List, Done::Back, Done::Next { back: false }),
-            (Opener::Sitrep, Done::Back, Done::Stay),
-        ] {
+    let shown = |l: &Layer, name: &str| l.areas().into_iter().find(|a| a.name == name);
+    let open = [
+        (Panel::Economics, None, true),
+        (Panel::Economics, Some(0), true),
+        (Panel::Economics, Some(1), true),
+        (Panel::Military, None, false),
+        (Panel::Structures, None, false),
+    ];
+    for (panel, queue, covered) in open {
+        for opener in [Opener::List, Opener::Sitrep] {
             d.screen = PlanetScreen::open(opener);
             d.screen.show(Some(panel));
+            d.screen.queue = queue;
             let g = d.game();
+            let what = format!("{opener:?} {panel:?} {queue:?}");
             let layers = d.screen.layers(&g);
-            let top = layers.last().unwrap();
-            let (strip, size) = top.only.unwrap();
-            assert_eq!(size, [159.0, 20.0]);
-            let on = |x: f32| [strip[0] + x, strip[1] + 10.0];
-            let press = |x| d.screen.clone().press(&g, on(x), false, false);
-            assert_eq!(press(30.0), Some(back), "{panel:?}");
-            assert_eq!(press(139.0), Some(next), "{panel:?}");
+            let main = &layers[0];
+            let strip = shown(main, "BtnMaskR").expect("the strip shows");
+            assert_eq!(strip.size, [159.0, 20.0]);
+            assert_eq!(main.view.fades["BtnMaskR"], 0.5);
+            assert!(shown(main, ms::PLANET_BACK).is_some(), "{what}");
+            let on = |x: f32| [strip.at[0] + x, strip.at[1] + 10.0];
+            for x in [30.0, 96.0, 139.0] {
+                let over = |l: &Layer| {
+                    let areas = l.areas();
+                    areas.iter().any(|a| inside(on(x), a.at, a.size))
+                };
+                assert_eq!(layers[1..].iter().any(over), covered, "{what}");
+                let done = d.screen.clone().press(&g, on(x), false, false);
+                assert!(matches!(done, None | Some(Done::Stay)), "{what} {done:?}");
+            }
+            screen::begin_shown();
+            d.screen.pieces(&g, &mut Blank);
+            screen::transform(&mut [], 1.0, [0.0, 0.0]);
+            assert!(crate::held::press(on(139.0), || ()).1.is_none(), "{what}");
         }
         d.screen = PlanetScreen::open(Opener::System);
         d.screen.show(Some(panel));
         let layers = d.screen.layers(&d.game());
-        assert!(layers.iter().all(|l| l.only.is_none()));
+        assert!(shown(&layers[0], "BtnMaskR").is_none());
     }
+    // With no panel they are live, and need no strip.
+    d.screen = PlanetScreen::open(Opener::List);
+    let g = d.game();
+    let layers = d.screen.layers(&g);
+    assert!(shown(&layers[0], "BtnMaskR").is_none());
+    let back = layers[0].area(ms::PLANET_BACK).unwrap();
+    let on = [0, 1].map(|i| back.at[i] + back.size[i] / 2.0);
+    let done = d.screen.clone().press(&g, on, false, false);
+    assert_eq!(done, Some(Done::Back));
 }
 
 /// A painter whose every picture is a small blank.
@@ -1028,8 +1180,8 @@ fn an_open_panels_arrows_go_on_while_held() {
             d.screen.pieces(&g, &mut Blank);
             screen::transform(&mut [], 1.0, [0.0, 0.0]);
             let layers = d.screen.layers(&g);
-            let own = layers[1..].iter().filter(|l| l.only.is_none());
-            let arrows = own.flat_map(Layer::areas).filter(|a| a.repeats);
+            let own = layers[1..].iter().flat_map(Layer::areas);
+            let arrows = own.filter(|a| a.repeats);
             let mut seen = 0;
             for a in arrows {
                 let p = [0, 1].map(|i| a.at[i] + a.size[i] / 2.0);

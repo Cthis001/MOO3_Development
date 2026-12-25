@@ -20453,8 +20453,14 @@ mod tests {
         assert!(!marked(&[]));
         assert!(marked(&[mark(true)]));
         assert!(!marked(&[mark(true), mark(false)]));
-        let marks = sys::orbit_marks(&state, at, orbit, Some(me), &[settle]);
-        assert!(marks.contains(&sys::OrbitMark::Picture("ico_sys_colshipSent")));
+        // The colony mark goes by the list of targets, not by the ships sent.
+        let sent = |queued: &[Command]| {
+            let marks = sys::orbit_marks(&state, at, orbit, Some(me), queued);
+            marks.contains(&sys::OrbitMark::Picture("ico_sys_colshipSent"))
+        };
+        assert!(!sent(&[settle]));
+        let on = true;
+        assert!(sent(&[Command::SetColonyTarget { star, orbit, on }]));
     }
 
     #[test]

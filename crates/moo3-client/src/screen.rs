@@ -372,6 +372,10 @@ pub struct View {
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
     pub fades: std::collections::BTreeMap<String, f32>,
+    /// Scrolling stacks whose rows the game makes as tall as their words,
+    /// and which move by pixels (`0x426650`): each row is its first text's
+    /// rect and what the others ask for ([`asked_height`]).
+    pub flowed: Vec<String>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -2025,7 +2029,15 @@ pub fn asked_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Pa
         return 0.0;
     };
     let width = rect.size().unwrap_or_default()[0];
-    let lines = match text_lines([width, f32::MAX], words, &style, paint).len() {
+    asked(
+        text_lines([width, f32::MAX], words, &style, paint).len(),
+        &style,
+    )
+}
+
+/// What `lines` lines ask for ([`asked_height`]).
+fn asked(lines: usize, style: &TextStyle) -> f32 {
+    let lines = match lines {
         0 | 1 => 1,
         n => n + 1,
     };
@@ -2058,6 +2070,9 @@ fn stack_rows(
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
 ) -> Scrolled {
+    /// How far an arrow moves a list that goes by pixels (`0x706c10`).
+    const STEP: f32 = 5.0;
+    let flowed = view.flowed.contains(&list.name.text());
     let k = paint.scale();
     let rows: Vec<&Node> = layout
         .children(list)
@@ -2092,7 +2107,11 @@ fn stack_rows(
             sizes.push((format!("{rname}@{},{}", rpos[0], rpos[1]), [wide, h]));
             smooth = Some(one);
         }
-        for c in layout.children(row) {
+        if flowed {
+            h = 0.0;
+            smooth = Some(STEP);
+        }
+        for (i, c) in layout.children(row).into_iter().enumerate() {
             let cname = c.name.text();
             let cpos = c.position().unwrap_or_default();
             let csize = c.size().unwrap_or_default();
@@ -2118,7 +2137,11 @@ fn stack_rows(
                 .map(|i| step.unwrap_or(i.height as f32 / k))
                 .sum();
             let tall = (tall + down.max(0.0)).max(csize[1]);
-            h = h.max(cpos[1] + tall);
+            h = match (flowed, i) {
+                (false, _) => h.max(cpos[1] + tall),
+                (true, 0) => csize[1],
+                (true, _) => h + asked(lines.len(), &style),
+            };
             sizes.push((placed, [csize[0], tall]));
         }
         heights.push(h);
@@ -3097,6 +3120,68 @@ mod tests {
         let long = ["wwwwwww"; 10].join(" ");
         assert_eq!((bar(2, "short"), bar(66, "short")), (1, 0));
         assert_eq!((bar(2, &long), bar(66, &long)), (1, 1));
+    }
+
+    /// RACE PICKS' details (`0x426650`): a row is its name's rect and its
+    /// words as tall as they ask to be, a line more when they wrap, so two
+    /// that would fit to the eye can need the bar; it moves five pixels a step.
+    #[test]
+    fn rows_as_tall_as_their_words_scroll_by_pixels() {
+        let mut l = scroll_box_layout("");
+        let named = |mut n: Node, name: &str| {
+            n.name = tag(name);
+            n
+        };
+        for n in &mut l.nodes {
+            if n.class == tag("SCRLTHMB") {
+                n.values.insert(3, Value::U8(66));
+            }
+        }
+        l.nodes.retain(|n| ![1, 2, 20].contains(&n.id));
+        l.nodes.extend([
+            rect(1, [3, 0, 0, 0, 10], [0.0, 0.0], [100.0, 90.0]),
+            named(rect(2, [100, 1, 3, 0, 20], [0.0; 2], [90.0, 70.0]), "List"),
+            hook(20, 2, 0, "AUTOSTCK", Value::U8(1)),
+        ]);
+        for (i, y) in [(0, 0.0), (1, 35.0)] {
+            let id = 100 + i * 10;
+            let (last, next) = [(0, 110), (100, 0)][i as usize];
+            let part = |k: u32, links, y| rect(id + k, links, [0.0, y], [90.0, 18.0]);
+            l.nodes.extend([
+                named(
+                    rect(id, [id + 1, 2, last, next, 0], [0.0, y], [90.0, 35.0]),
+                    &format!("Row{i}"),
+                ),
+                named(part(1, [0, id, 0, id + 2, id + 3], 0.0), "Name"),
+                named(part(2, [0, id, id + 1, 0, id + 4], 17.0), "Words"),
+                text_hook(id + 3, id + 1, "", 0x2a4, 3),
+                text_hook(id + 4, id + 2, "", 0x2a4, 3),
+            ]);
+        }
+        let draw = |words: &str, by: usize| {
+            let mut view = View::default();
+            view.scroll.insert("List".into(), by);
+            view.flowed.push("List".into());
+            for (row, words) in [("Row0", "short"), ("Row1", words)] {
+                view.texts.insert(format!("{row}//Name@0,0"), "name".into());
+                view.texts
+                    .insert(format!("{row}//Words@0,17"), words.into());
+            }
+            let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            let bar = placed.iter().any(|p| p.at[0] == 90.0);
+            let names = placed.iter().filter(|p| p.image.width == 20);
+            (bar, names.map(|p| p.at[1]).collect::<Vec<f32>>())
+        };
+        // Two rows of 18 and a line of 16.
+        let (bar, names) = draw("short", 0);
+        assert!(!bar);
+        assert_eq!(names[1] - names[0], 34.0);
+        // Two lines ask for three: 34 and 66, ten more than the box.
+        let (bar, still) = draw(&["wwwwwww"; 4].join(" "), 0);
+        assert!(bar);
+        assert_eq!(scrolled("List").map(|s| s.last), Some(2));
+        let (_, moved) = draw(&["wwwwwww"; 4].join(" "), 1);
+        assert_eq!(still[1] - moved[1], 5.0);
     }
 
     /// Raised rects go over the others in the order given: the technology

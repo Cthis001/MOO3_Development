@@ -1838,6 +1838,8 @@ pub struct RegionFigures {
     pub mining: Fixed,
     pub farming: Fixed,
     pub fertility: usize,
+    /// Whether the owner's farms can work on this planet at all.
+    pub farms_reach: bool,
     /// What its areas make, by slot.
     pub areas: [crate::economy::AreaMakes; 3],
 }
@@ -2014,6 +2016,7 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
                 region.ecosystem,
                 terms.class,
             ),
+            farms_reach: crate::economy::farms_reach(&cx),
             areas: areas_make,
         });
     }
