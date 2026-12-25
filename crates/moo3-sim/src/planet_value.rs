@@ -234,7 +234,12 @@ pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireI
     let l = &planet.economy;
     let makes =
         Fixed::from_int(3 * l.gross_product) + (l.research + l.industry) * Fixed::from_int(10);
-    sum + makes * nearness(lanes_to(&state.galaxy, star, empire, &e.systems))
+    let lanes = if state.past.gifts_cost_giver {
+        steps_to(&state.galaxy, star, &owned(&state.galaxy, empire))
+    } else {
+        lanes_to(&state.galaxy, star, empire, &e.systems)
+    };
+    sum + makes * nearness(lanes)
 }
 
 /// What the regions are worth to `e` (region slot 88, `0x6bd690`). A
@@ -320,6 +325,25 @@ fn lanes_to(
 ) -> i64 {
     let mut own = crate::trade_stars::systems_of(galaxy, empire);
     own.extend(lost);
+    steps_to(galaxy, star, &own)
+}
+
+/// The stars with a planet of the empire's, all that counted until #558
+/// ([`crate::PastRules::gifts_cost_giver`]).
+fn owned(galaxy: &crate::galaxy::Galaxy, empire: EmpireId) -> Vec<moo3_core::StarId> {
+    let systems = galaxy.systems.iter().enumerate();
+    systems
+        .filter(|(_, s)| {
+            let mut planets = s.iter().flat_map(|s| &s.planets);
+            planets.any(|p| p.owner == Some(empire))
+        })
+        .map(|(i, _)| moo3_core::StarId(i as u32))
+        .collect()
+}
+
+/// How many star lanes it is from a star to the nearest of `own`, 255 when
+/// there is no way.
+fn steps_to(galaxy: &crate::galaxy::Galaxy, star: usize, own: &[moo3_core::StarId]) -> i64 {
     let mut steps: Vec<Option<i64>> = vec![None; galaxy.systems.len()];
     let mut queue = std::collections::VecDeque::from([star]);
     if let Some(s) = steps.get_mut(star) {
@@ -582,6 +606,7 @@ mod tests {
         assert_eq!(lanes_to(&g, 0, a, &[]), 0);
         assert_eq!(lanes_to(&g, 0, b, &[]), 2);
         assert_eq!(lanes_to(&g, 0, b, &[moo3_core::StarId(1)]), 1);
+        assert_eq!(steps_to(&g, 0, &owned(&g, b)), 2);
     }
 
     #[test]

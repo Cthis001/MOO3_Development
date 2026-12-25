@@ -87,6 +87,9 @@ pub struct WarCheck {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiplomacyRules {
+    /// Not from the tables: an earlier build's rule, on only while a saved
+    /// turn of its day is played again (`moo3_sim::PastRules`).
+    pub gifts_cost_giver: bool,
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
     pub species: Vec<[i64; SPECIES]>,
@@ -160,6 +163,7 @@ pub struct ThirdPartyPromise {
 impl Default for DiplomacyRules {
     fn default() -> Self {
         Self {
+            gifts_cost_giver: false,
             species: vec![[0; SPECIES]; SPECIES],
             government: [[0; GOVERNMENTS]; GOVERNMENTS],
             relation_bar: [0; BANDS],

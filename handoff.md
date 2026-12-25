@@ -1,31 +1,31 @@
-# Handoff: seconding senate bills (row 8.5), 2026-12-25
+# Handoff: a save of 40ec0b2 loads again (row 7.1), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
-DESIGN) is in
-[`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (senate
+bills) is in
+[`docs/handoffs/senate-seconding/`](docs/handoffs/senate-seconding/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/8.5-senate-seconding.md`](docs/plans/8.5-senate-seconding.md).
-Write-up: [`senate.md`](docs/reverse-engineering/senate.md).
+Plan: [`docs/plans/recruits-past-rule.md`](docs/plans/recruits-past-rule.md).
+Rules for the next change: [`save-format.md`](docs/decisions/save-format.md).
 
-* The port decides who seconds a bill as the original does. The isolation of the
-  Trghugu that passes only in the port (KLACKON turn 200 save) is chance: only
-  the Kinokovi want it, and they second it 1 time in 5.
-* A bill no one seconded now waits one more turn when an election is counted that
-  turn, as in the original. Elections come about every 21 turns.
-* `PROTOCOL` is 27. `PastRules::bills_lapse_in_elections` keeps the earlier rule
-  for turns of older saves.
+* A player's turn 52 save of a new game stopped at turn 1. It was whole: 40ec0b2
+  (#553) wrote it, and #557 then changed how new ground units train. #557, #558
+  and #563 all changed turn rules without raising `PROTOCOL`.
+* `PastRules` now keeps the rules back to 40ec0b2 (`before_old_claims`,
+  `gifts_cost_giver`, `recruits_train_twice`), one entry for each build. New
+  turns play as before, so `PROTOCOL` stays.
+* `rules-22-40ec0b2.moo3save` is a kept save of that build.
 
 ## Left
 
-* The election rule is read from the code; no one has watched it in the original.
-  All 37 real-save tests pass on the five sets, but none of the four election
-  saves on the PC has a bill waiting for a second.
-  To see it: a bill proposed on the turn "the senate convenes to elect" is still
-  waiting for a second the turn after the vote for president.
-* QA's count of how often bills are seconded in both games: expect 1 in 5 for each
-  member that wants a proposal, less often when several bills wait at once.
+* Games begun from an original save load back to 7d02dc3 (#563) only: the start
+  itself changed there, and a start has no past rule.
+* Saves from before 40ec0b2 do not load: #553 moved when a person's tax rates are
+  set, and before 17b8b17 (#554) the state's hash was another.
+* The game shows only COULD NOT LOAD THAT GAME; the reason is on the console.
+* Any open pull request that adds a field to `PastRules` must set it in all six
+  entries.

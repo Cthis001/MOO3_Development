@@ -2,9 +2,10 @@
 //! rules or to the save's layout does not go unnoticed.
 //!
 //! `tests/saves/rules-N.moo3save` was written by a build whose
-//! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below. When a test here
-//! fails after a change to the simulation, see "When a rule changes" in
-//! `docs/decisions/save-format.md`.
+//! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below;
+//! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
+//! number. When a test here fails after a change to the simulation, see "When
+//! a rule changes" in `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
 
