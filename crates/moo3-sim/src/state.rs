@@ -32,6 +32,7 @@ use crate::empire::{Controller, Empire, EmpireSetup, MAX_NAME_CHARS, MAX_PLAYERS
 use crate::galaxy::{Galaxy, GalaxyConfig};
 use crate::government::TaxRates;
 use crate::homeworld::RaceRules;
+use crate::reports::{Step, Steps};
 use crate::targets::List;
 use std::sync::Arc;
 
@@ -1150,7 +1151,7 @@ impl GameState {
         if !state.empires.is_empty() {
             state.opening = true;
             state.dice = Some(state.shared_dice());
-            state.age_galaxy();
+            state.age_galaxy(&mut Steps::default());
             state.opening = false;
         }
         state.open_turn();
@@ -1368,6 +1369,8 @@ impl GameState {
         // The turn's ageing clears what loading counted twice.
         self.loaded = false;
         let first_draw = moo3_core::rng::draws();
+        // Which of the original's steps each report belongs to.
+        let mut steps = Steps::default();
         let mut report = TurnReport {
             turn: self.turn,
             phases: Vec::with_capacity(Phase::ALL.len()),
@@ -1395,9 +1398,9 @@ impl GameState {
         let mut known = self.empires.len();
         for phase in Phase::ALL {
             match phase {
-                Phase::ApplyOrders => self.apply_orders(orders, &mut report),
+                Phase::ApplyOrders => self.apply_orders(orders, &mut report, &mut steps),
                 // Filled in as the systems are built (plan 3.4 onward).
-                Phase::AgeGalaxy => self.age_galaxy(),
+                Phase::AgeGalaxy => self.age_galaxy(&mut steps),
                 Phase::FindBattles => {
                     // Before the battles too (turn step 8).
                     self.clear_lost_task_forces();
@@ -1435,7 +1438,10 @@ impl GameState {
                     crate::ground::bombard_planets(self);
                     report.attacks = crate::bombardment::phase(self, &report.battles, &planned);
                 }
-                Phase::EmpirePhases => self.spy_phases(),
+                Phase::EmpirePhases => {
+                    steps.at(Step::Fighting, &self.reports);
+                    self.spy_phases();
+                }
             }
             self.new_rates(&owners);
             let now = self.owners();
@@ -1452,6 +1458,7 @@ impl GameState {
             owners = now;
             report.phases.push(phase);
         }
+        steps.at(Step::After, &self.reports);
         self.deaths();
         self.dice = None;
         self.turn += 1;
@@ -1461,7 +1468,7 @@ impl GameState {
         report.hash = self.state_hash();
         // Only the empires hear them: the Guardian finds its planet's
         // specials too, but no one plays it.
-        let mut reports = std::mem::take(&mut self.reports);
+        let mut reports = steps.sort(std::mem::take(&mut self.reports));
         reports.retain(|r| self.empires.iter().any(|e| e.id == r.empire));
         report.reports = reports;
         self.movies.append(&mut self.antarans.movies);
@@ -1682,13 +1689,14 @@ impl GameState {
     }
 
     /// Production, growth and research; only growth so far.
-    fn age_galaxy(&mut self) {
+    fn age_galaxy(&mut self, steps: &mut Steps) {
         // Each empire's own modifier list empties first (slot 49,
         // `0x6781f0`), taking what specials found last turn gave.
         for e in &mut self.empires {
             e.own_effects.clear();
         }
         // Random events come before the empires' turns (`0x6baba0`).
+        steps.at(Step::Events, &self.reports);
         self.random_events();
         // Then the galaxy's modifier lists are rebuilt (`0x4ac140`): found
         // ruins feed their finders.
@@ -1697,7 +1705,9 @@ impl GameState {
                 e.own_effects.push(entry);
             }
         }
+        steps.at(Step::Expeditions, &self.reports);
         self.expeditions();
+        steps.at(Step::Disbands, &self.reports);
         // Task forces marked by order 79 are disbanded (the sectors'
         // turns, `0x6c34a0`, `0x49c460`): their ships go back to the
         // empire. One marked by order 77 and not 79 is scrapped
@@ -1722,7 +1732,9 @@ impl GameState {
             }
             self.fleets.task_forces[i].scrapping = false;
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
+                let before = self.reports.len();
                 self.disband_told(i, &regroup);
+                let told = self.reports.len() - before;
                 // The forces aboard break up, the last first (`0x49a340`,
                 // `0x59d920`): their units go back to the pool to
                 // regroup.
@@ -1734,6 +1746,8 @@ impl GameState {
                         crate::ground::disband_force(&mut e.troop_pool, force, reports);
                     }
                 }
+                // They are told of before the task force itself.
+                self.reports[before..].rotate_left(told);
             }
         }
         // Every force's units train, on planets and aboard task forces,
@@ -1865,6 +1879,7 @@ impl GameState {
             }
             // Each empire's turn starts with its intelligence office (slot
             // 44 calls office slot 11): edges, risks and spies' luck.
+            steps.at(Step::Officers, &self.reports);
             let mut spy_rng = self.take_dice();
             Self::spies_start_turn(
                 rules,
@@ -2040,11 +2055,34 @@ impl GameState {
                         .map(|(s, orbit, item, crew)| (e.id, s, orbit, item, crew)),
                 );
                 repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
-                for (star, orbit, item, military) in i.finished {
-                    let planet = crate::reports::Value::Planet { star, orbit };
-                    let done = crate::reports::built(e.id, planet, &item, military, &e.designs);
-                    self.reports.push(done);
+                steps.at(Step::Spending, &self.reports);
+                let mut told = Vec::new();
+                for (star, orbit, category) in i.scrapped {
+                    use crate::reports::{kind, Report, Value};
+                    let kind = match category {
+                        crate::spending::IMPROVEMENTS => kind::ECON_MAINT_SCRAP,
+                        crate::spending::MILITARY => kind::SECURITY_MAINT_SCRAP,
+                        // Told under a name no text has (see `kind`).
+                        _ => continue,
+                    };
+                    let planet = Value::Planet { star, orbit };
+                    told.push((star, orbit, Report::new(e.id, kind).value1(planet)));
                 }
+                let built = |(star, orbit, item, military): &(_, _, _, bool)| {
+                    let planet = crate::reports::Value::Planet {
+                        star: *star,
+                        orbit: *orbit,
+                    };
+                    crate::reports::built(e.id, planet, item, *military, &e.designs)
+                };
+                told.extend(i.finished.iter().map(|f| (f.0, f.1, built(f))));
+                // The planets spend in the order the empire gained them.
+                told.sort_by_key(|&(star, orbit, _)| {
+                    crate::sharing::place(&e.holdings, star.0, orbit)
+                });
+                self.reports.extend(told.into_iter().map(|t| t.2));
+                steps.at(Step::Grants, &self.reports);
+                self.reports.extend(i.granted.iter().map(built));
                 // New ground units join the pool (empire slot 231), where
                 // they train once with the rest of it, further on this turn
                 // (`train_pool`).
@@ -2061,17 +2099,7 @@ impl GameState {
                         s.task_force = None;
                     }
                 }
-                for (star, orbit, category) in i.scrapped {
-                    use crate::reports::{kind, Report, Value};
-                    let kind = match category {
-                        crate::spending::IMPROVEMENTS => kind::ECON_MAINT_SCRAP,
-                        crate::spending::MILITARY => kind::SECURITY_MAINT_SCRAP,
-                        // Told under a name no text has (see `kind`).
-                        _ => continue,
-                    };
-                    let planet = Value::Planet { star, orbit };
-                    self.reports.push(Report::new(e.id, kind).value1(planet));
-                }
+                steps.at(Step::Stars, &self.reports);
                 for (star, orbit, count) in i.revolts {
                     use crate::reports::{kind, Report, Value};
                     self.reports.push(
@@ -2169,6 +2197,7 @@ impl GameState {
                     &fleet.colonists,
                     &self.diplomacy,
                 );
+                steps.at(Step::TaskForceShips, &self.reports);
                 self.reports.extend(told);
                 let landed = crate::colonize::land_system_ships(
                     &mut self.fleets,
@@ -2178,6 +2207,7 @@ impl GameState {
                     &fleet.colonists,
                     &self.diplomacy,
                 );
+                steps.at(Step::SystemShips, &self.reports);
                 self.reports.extend(landed);
                 for l in &landings {
                     self.note_landing(l);
@@ -2195,7 +2225,10 @@ impl GameState {
                 &mut rng,
             );
             self.keep_dice(rng);
+            // Finds the turn's orders and battles made.
+            steps.at(Step::Fighting, &self.reports);
             self.reports.extend(reports);
+            steps.at(Step::Hired, &self.reports);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
             let key = self.turn_key();
@@ -2231,11 +2264,14 @@ impl GameState {
         crate::specials::end_of_turn(&mut self.galaxy.systems);
         self.lose_labourers();
         let growth = self.grow_planets(&unowned, &bare);
+        steps.at(Step::Stars, &self.reports);
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
+        steps.at(Step::Migration, &self.reports);
         self.move_people(&growth, &unowned, &bare);
+        steps.at(Step::Owners, &self.reports);
         // Only then the planets' ownership check (`0x403a50`, star slot 63,
         // `0x69c8b0`): full ones stop being migration targets, those in
         // revolt break away, and settlers take the planet they are on.
@@ -2262,6 +2298,7 @@ impl GameState {
             }
         }
         // A new owner sees its planet in full and explores the system.
+        steps.at(Step::Stars, &self.reports);
         let mut explored = self.fog.claim_owned(&mut self.galaxy);
         explored.extend(
             self.fog
@@ -2277,7 +2314,7 @@ impl GameState {
         self.pay_discoveries();
         // Research checked each empire for the Antaran win (`0x464dd0`).
         self.antaran_victory();
-        self.diplomacy_turn();
+        self.diplomacy_turn(steps);
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
         self.record_power();
@@ -3573,7 +3610,7 @@ impl GameState {
     /// treasury and the statistics). In the original each system marks
     /// whom its owner has seen and each empire makes contact during the
     /// objects' own turns; here both run just before the relations.
-    fn diplomacy_turn(&mut self) {
+    fn diplomacy_turn(&mut self, steps: &mut Steps) {
         let Some(rules) = self.races.clone() else {
             return;
         };
@@ -3595,11 +3632,13 @@ impl GameState {
                 _ => None,
             })
             .collect();
+        steps.at(Step::Contact, &self.reports);
         self.reports.extend(met);
         for (a, b) in lost {
             let freed = crate::spies::cut_off(&mut self.spies, a, b);
             self.reports.extend(freed);
         }
+        steps.at(Step::Diplomacy, &self.reports);
         // The senate's turn comes first (`0x5be770`).
         let holdings: Vec<crate::senate::Holdings> =
             parties.iter().map(|p| self.holdings(p.id)).collect();
@@ -4569,7 +4608,12 @@ impl GameState {
             .collect()
     }
 
-    fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
+    fn apply_orders(
+        &mut self,
+        orders: &[CommandBuffer],
+        report: &mut TurnReport,
+        steps: &mut Steps,
+    ) {
         // Who plays each empire this turn comes first: the computer orders
         // for a player who left in the turn they leave, as the original's
         // does (`0x4c6ac0`), and one who is back has their orders taken.
@@ -4762,6 +4806,7 @@ impl GameState {
             }
             self.keep_dice(rng);
         }
+        steps.at(Step::Research, &self.reports);
         self.spend_research();
         // Each empire's update first scraps the reserve ships its player
         // marked (`0x6777c0`).
@@ -4777,7 +4822,9 @@ impl GameState {
         }
         // The same update pays the intelligence budget (budget item 8),
         // then the office pays upkeep and trains recruits (office slot 12).
+        steps.at(Step::Training, &self.reports);
         self.spy_budgets();
+        steps.at(Step::ForceCuts, &self.reports);
         self.pay_budget_items();
         self.cut_forces(&upkeep);
         // Then each system scraps its own marked ships before its planets
