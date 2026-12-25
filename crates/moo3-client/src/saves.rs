@@ -74,6 +74,14 @@ pub fn plans_dir() -> PathBuf {
     app_dir().join("DevPlans")
 }
 
+/// Where a picture of the screen taken at `when` goes. The name is the
+/// original's (`0x93f853`), which has no folder and so lands beside the
+/// game; the port's has one of its own beside the saves.
+pub fn picture_path(when: &jiff::Zoned) -> PathBuf {
+    let name = when.strftime("%d%b%Y %H_%M_%S.png").to_string();
+    app_dir().join("Screenshots").join(name)
+}
+
 /// The port's folder in the user's application data, which holds the
 /// saves and the settings.
 pub fn app_dir() -> PathBuf {
@@ -1185,5 +1193,13 @@ mod tests {
         let empty = Panel::open(Mode::Load, scratch("none"), "");
         assert_eq!(empty.picked, None);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_picture_is_named_by_the_time_as_the_originals_is() {
+        let when = jiff::civil::date(2026, 12, 5).at(14, 3, 22, 0);
+        let path = picture_path(&when.in_tz("UTC").unwrap());
+        assert_eq!(path.file_name().unwrap(), "05Dec2026 14_03_22.png");
+        assert_eq!(path.parent().unwrap(), app_dir().join("Screenshots"));
     }
 }

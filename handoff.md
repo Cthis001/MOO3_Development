@@ -3,8 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(Ctrl+2 and the task forces' duties) is in
-[`docs/handoffs/auto-run-stop-duties/`](docs/handoffs/auto-run-stop-duties/handoff.md):
+(Shift+F4's picture, and the bars over the encyclopedia) is in
+[`docs/handoffs/picture-key-encyclopedia-tabs/`](docs/handoffs/picture-key-encyclopedia-tabs/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did

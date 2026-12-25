@@ -1127,6 +1127,18 @@ arrives. `0x4d0020` itself takes Ctrl+S and Ctrl+O, the save and the load panel
 (`0x44a910`, `0x44a8d0`), and Shift+F4, a PNG picture of the screen
 (`0x777a10`). While a text box has the focus only Escape gets through.
 
+Shift+F4 is tested by each game state before its other keys: the menus
+(`0x4bd870`), the game (`0x4d0020`, so under a Master's note too and never with
+F4's department), space combat (`0x4d9070`), the combat schedule (`0x4b6230`),
+the multiplayer screen (`0x4eef70`) and the game's end (`0x4b98f0`); not movies
+(`0x4c3c60`) or a turn being played (`0x4d22e0`). Ctrl does not matter, and a
+held key goes on. The file is `%d%b%Y %H_%M_%S.png` in local time (`0x93f853`),
+with no folder: beside the game. One of the same second is written over. It is
+the whole screen, without the pointer; nothing is shown or played after, and no
+error. The setting `snapshotIndicateCursor` (off) would ring the pointer in red.
+Ported as `HotKey::Picture`; the file goes in `Screenshots` beside the port's
+`Saves`, for the game's folder may not be writable. The ring is not ported.
+
 The keys that move the map are asked for each frame by the key and not the
 character (`0x41b9b0`, `0x6e4ba0`), so Shift changes nothing, and the number
 pad's `-` does not zoom.
@@ -1172,7 +1184,10 @@ note takes only Space and `m`, its button, and lets no Escape through
 (`0x4ee240`).
 
 The encyclopedia (`0x44e180`) is a screen like the departments: one closes the
-other.
+other. It covers y 22 to 551, and the bars' buttons work over it: a tab
+(`0x44fd00`) and SITREP (`0x44dd80`) press its CLOSE (`0x44e090`) and open, its
+own button closes it, GAME MENU (`0x44e8d0`) drops down over it, and TURN
+(`0x44f920`) ends the turn.
 
 Ported as `moo3_client::hotkeys` and `Hud::press_key`, `Hud::escape`. A held
 Shift+Enter does not end turn after turn, as the original's would. Read in the
