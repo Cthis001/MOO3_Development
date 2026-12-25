@@ -167,9 +167,21 @@ impl SystemPanel<'_> {
         Some(SystemPress::Queue(which as u8))
     }
 
+    /// The box the panel is in.
+    pub fn area(&self) -> Option<screen::Area> {
+        self.0.areas().first().cloned()
+    }
+
     /// Whether `q` is on the panel.
     pub fn contains(&self, q: [f32; 2]) -> bool {
-        self.0.areas().first().is_some_and(|a| a.contains(q))
+        self.area().is_some_and(|a| a.contains(q))
+    }
+
+    /// Whether `q` is on one of its buttons, which keep a press from
+    /// dragging the panel.
+    pub fn takes(&self, q: [f32; 2]) -> bool {
+        let mut names = std::iter::once(ms::ECON_AI).chain(TO_QUEUES);
+        names.any(|n| self.0.area(n).is_some_and(|a| a.contains(q)))
     }
 
     #[cfg(test)]

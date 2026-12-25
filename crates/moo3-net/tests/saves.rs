@@ -2,9 +2,10 @@
 //! rules or to the save's layout does not go unnoticed.
 //!
 //! `tests/saves/rules-N.moo3save` was written by a build whose
-//! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below. When a test here
-//! fails after a change to the simulation, see "When a rule changes" in
-//! `docs/decisions/save-format.md`.
+//! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below;
+//! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
+//! number. When a test here fails after a change to the simulation, see "When
+//! a rule changes" in `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -134,11 +135,29 @@ fn played() -> SaveGame {
     let mut state = first(&save.start);
     let me = state.empires[1].id;
     for turn in 0..TURNS {
-        let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
-        b.push(Command::SetName {
-            name: format!("Name {turn}"),
-        });
-        let orders = vec![b];
+        let mut orders = Vec::new();
+        // An auto-run: the computer has the empire on these turns, handed
+        // over as the turn before them and the last of them end.
+        let computers = 10..13;
+        let hands = [
+            (computers.start - 1, Controller::Ai),
+            (computers.end - 1, Controller::Human),
+        ];
+        for (_, controller) in hands.into_iter().filter(|h| h.0 == turn) {
+            let mut b = CommandBuffer::new(Issuer::System, state.turn);
+            b.push(Command::HandOver {
+                empire: me,
+                controller,
+            });
+            orders.push(b);
+        }
+        if !computers.contains(&turn) {
+            let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
+            b.push(Command::SetName {
+                name: format!("Name {turn}"),
+            });
+            orders.push(b);
+        }
         let report = state.advance(&orders);
         assert!(report.rejected.is_empty(), "{:?}", report.rejected);
         save.record(&orders, report.hash.full);

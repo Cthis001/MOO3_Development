@@ -248,6 +248,13 @@ These original faults are corrected:
   (`0x9361d4`) and turns it off, and the second time it keeps the "off". Read, not watched. The port
   does not copy it.
 
+* **A click on the star system screen's ECONOMICS panel moves it 3 pixels left.** The panel is 3
+  pixels wider than its place allows (486 + 313 of 796), and any press on its ground picks it up and
+  puts it down inside the screen (`0x709ee0`). The port does the same
+  ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Panels that can be dragged").
+* **A press on the scroll track of a list in such a panel also picks the panel up** (`0x7061a0`): the
+  list goes a page and the panel follows the pointer. The port does the same (same page).
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed
