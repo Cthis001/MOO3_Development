@@ -1,37 +1,34 @@
-# Handoff: who starts in the Orion Senate (row 8.5), 2026-12-25
+# Handoff: buildings shown by a cut code (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([an orbital's details](docs/handoffs/orbital-details/handoff.md),
+([the Senate's start](docs/handoffs/senate-start/handoff.md),
+[an orbital's details](docs/handoffs/orbital-details/handoff.md),
 [a lost defence](docs/handoffs/lost-defence-sitrep/handoff.md),
 [star names](docs/handoffs/star-names-lost-contact/handoff.md),
-[stray marks in messages](docs/handoffs/diplomacy-stray-marks/handoff.md),
-[a gift's answer](docs/handoffs/gift-message/handoff.md),
+[stray marks](docs/handoffs/diplomacy-stray-marks/handoff.md),
+[the gift's message](docs/handoffs/gift-message/handoff.md),
 [battles called off](docs/handoffs/called-off-battles-network/handoff.md),
 [the wheel](docs/handoffs/wheel-distance/handoff.md),
-[first contact](docs/handoffs/first-contact/handoff.md)) still stand for what
-they list under "Left", as do the older ones they name.
+[first contact](docs/handoffs/first-contact/handoff.md),
+[DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
+what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/senate-start.md`](docs/plans/senate-start.md).
+Plan and cause: [`docs/plans/building-tag-names.md`](docs/plans/building-tag-names.md).
 
-* Whether the player starts in the Senate is a coin toss in the original, and
-  the port tossed it the same way. QA's port game outside it was chance.
-* The Ithkul never start in it in the original. The port let computer Ithkul
-  in about half the time; now it does not.
-* The number of bills on turns 2 to 12 shows no fault.
-* Only new games change. `PROTOCOL` stays 41: each empire's start is in the
-  save and the network's start message.
+* "PlanetCm" is the Planetology Complex. Every building whose code is not
+  exactly eight letters had the same fault (Weather and Mints as well as the
+  nine-letter ones). They show their name, picture and words in the build lists,
+  the queues, REGIONS AND STRUCTURES, the PLANETS list and the SitRep.
+* The original does not have the fault (read in its program, not watched).
+* The building always worked: it is built, stands and cleans half as much again
+  for the same money. No rule, order, protocol or save changed, and QA's save of
+  build af87294 shows the right name when opened.
 
 ## Left
 
-* The original draws the computer empires' races at random, the species used
-  least first (`0x6c9410`). The port gives them out in a fixed order
-  (`menu_game`), so every single-player game with eight computers has the same
-  races. Not looked at further.
-* On Windows a four-machine network game (`moo3-headless --seed 7 --turns 300
-  --players 4`) ends now and then with "Overlapped I/O operation is in progress
-  (os error 997)". Main does it too, in CI and on cthis's PC. Not looked into;
-  a real network game might drop the same way.
+* Any new screen that names a building from its tag should use
+  `Names::tech_name` or `Names::tech_id`, not the tag's letters.
