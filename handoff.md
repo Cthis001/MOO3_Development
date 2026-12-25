@@ -1,36 +1,26 @@
-# Handoff: battles the computer would call off (rows 4.8, 8.1), 2026-12-25
+# Handoff: the message that comes with a gift (row 8.4), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(how far a notch of the wheel goes) is in
-[`docs/handoffs/wheel-distance/`](docs/handoffs/wheel-distance/handoff.md):
-its "Left" still stands, as do the older handoffs it names.
+[`docs/project-plan.md`](docs/project-plan.md). The handoffs before
+([battles called off](docs/handoffs/called-off-battles-network/handoff.md),
+[the wheel](docs/handoffs/wheel-distance/handoff.md),
+[first contact](docs/handoffs/first-contact/handoff.md),
+[DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
+what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/called-off-battles-network.md`](docs/plans/called-off-battles-network.md).
+Plan and trace: [`docs/plans/gift-message.md`](docs/plans/gift-message.md).
 
-* QA (copy B, section 195): after a draw at an enemy home, no Combat Scheduler
-  opened there for 51 turns. The draw had nothing to do with it. A network turn
-  stopped for its battles only when one had a film, so when the computer's own
-  missions called the only battle off (Blockade against Defend), nobody was
-  asked. One-player games were right.
-* Now it stops for every battle with a person in it, as the original does
-  (`moo3_net::battles::needed`).
-* `PROTOCOL` is 40. No turn rule changed: older saves load, `PastRules` has
-  nothing new.
-* QA's section 196: the war ended by the original's own rule (a war lapses by
-  chance once nothing has happened in it for some turns), with a SitRep line.
+* The words of a gift ("exchange items with us", "Will you agree to this?") are
+  the original's own. Nothing changed there (bug 177).
+* The original lists Refuse, Stall, Counter-offer and Accept for a gift. The
+  port listed nothing; now it does. The gift is had whatever the answer
+  (bug 178).
+* `PROTOCOL` is 41. The rule before is `PastRules::gifts_take_no_answer`.
 
 ## Left
 
-* The scheduler now comes up every turn that hostile empires share a star, in
-  network games as in one-player ones. The original's code does the same.
-* Not tried with two real clients. For QA, both copies on this build: load the
-  turn-105 save of round 62, end the turn, and at Amoenta choose Assault Planet;
-  then the bombardment, the landing and the captured planet's build queue, which
-  section 195 could not reach.
-* QA's section 198 (a gift is worded as an exchange, and has no accept or
-  refuse) was not looked at.
+* All of this is read in the program. Nobody has seen the original show a gift
+  received; a LAN game of two originals would.

@@ -1355,7 +1355,7 @@ addr	row	verdict	port	note
 0x5632c0	9.94	Covered	moo3-sim/src/research.rs	Adds a technology to the end of a list while the map is walked in key order.
 0x5b3850	9.94	Covered	moo3-sim/src/diplomacy.rs	A new relation: each side's core reactions are its own empire's modifier totals.
 0x5b9be0	9.94	Covered	moo3-sim/src/diplomacy.rs	A technology given: the goodwill is earned before the technology changes hands, whether or not it then does.
-0x5bcff0	9.94	Covered	moo3-sim/src/diplomacy.rs	A gift message earns goodwill for each of its items.
+0x5bcff0	9.94	Covered	moo3-sim/src/diplomacy.rs	A gift message earns goodwill for each of its items, and hands them over whatever the answer.
 0x5be2b0	9.94	Covered	moo3-sim/src/diplomacy.rs	Sends order 90: a diplomatic message put in the receiver's list.
 0x5be400	9.94	Covered	moo3-sim/src/diplomacy.rs	Sends order 88: the answer to a message, with its emphasis.
 0x5be560	9.94	Covered	moo3-sim/src/exchange.rs	Sends order 89: a counter-offer attached to a proposal.

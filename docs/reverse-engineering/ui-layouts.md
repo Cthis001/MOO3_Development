@@ -1608,8 +1608,9 @@ Incoming Messages while it has sent nothing. The picked box is lit
 empire's messages have been looked at, not on the picked box. `StatIcnG` is
 `ico_dip_replied` once every message that wants an answer has one, else
 `ico_dip_initiated` when an exchange was sent this turn. A double click opens
-the messages while one is unanswered, else a new exchange. A pronouncement or
-gift is never marked answered, so it always counts as waiting.
+the messages while one is unanswered, else a new exchange. A pronouncement is
+never marked answered, so it always counts as waiting. A gift takes answers as a
+proposal does ([`diplomacy.md`](diplomacy.md), "A gift received").
 
 The boxes are drawn for empires 0 to 31 in id order (`0x4355a0`), whoever is
 picked or has written; each frame's colour is that empire's own relation with

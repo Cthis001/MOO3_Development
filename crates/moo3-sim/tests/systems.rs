@@ -9701,6 +9701,74 @@ fn a_given_technology_earns_goodwill() {
     }
 }
 
+/// A computer answers no gift, and refuses a counter-offer to its own; what
+/// that asked for stays, and the gift is had all the same.
+#[test]
+fn a_computer_refuses_a_counter_offer_to_its_gift() {
+    use moo3_sim::diplomacy::{status, GIFT};
+    use moo3_sim::exchange::Goods;
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = two_races();
+    let (to, from) = (s.empires[0].id, s.empires[1].id);
+    for (i, e) in s.empires.iter_mut().enumerate() {
+        e.controller = Controller::Human;
+        s.senate.seats[i] = moo3_sim::senate::seat::MEMBER;
+    }
+    s.advance(&[]);
+    for a in &mut s.empires[1].tech.apps {
+        a.project = Some(moo3_sim::projects::Project {
+            state: moo3_sim::projects::state::COMPLETE,
+            ..Default::default()
+        });
+    }
+    s.empires[0].tech.apps[0].project = None;
+    let order = |s: &moo3_sim::GameState, issuer, command| CommandBuffer {
+        issuer: Issuer::Empire(issuer),
+        turn: s.turn,
+        commands: vec![command],
+    };
+    let answers = |r: &moo3_sim::TurnReport, by| -> Vec<u8> {
+        let all = r.applied.iter().filter(|(i, _)| *i == Issuer::Empire(by));
+        all.filter_map(|(_, c)| match c {
+            Command::ReplyMessage { status, .. } => Some(*status),
+            _ => None,
+        })
+        .collect()
+    };
+    let gift = Command::SendOffer {
+        to,
+        kind: GIFT,
+        emphasis: 3,
+        gives: vec![Goods::Tech(0)],
+        asks: Vec::new(),
+    };
+    let r = s.advance(&[order(&s, from, gift)]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+
+    let mut computer = s.clone();
+    computer.empires[0].controller = Controller::Ai;
+    let r = computer.advance(&[]);
+    assert!(answers(&r, to).is_empty());
+    assert!(computer.empires[0].tech.apps[0].project.is_some());
+
+    // One the taker's own work does not come to.
+    let far = &mut s.empires[0].tech.apps[1];
+    (far.project, far.first_level) = (None, 200);
+    let more = Command::CounterMessage {
+        to: from,
+        index: 0,
+        emphasis: 3,
+        asks: vec![Goods::Tech(1)],
+    };
+    let r = s.advance(&[order(&s, to, more)]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    assert!(s.empires[0].tech.apps[0].project.is_some());
+    s.empires[1].controller = Controller::Ai;
+    let r = s.advance(&[]);
+    assert_eq!(answers(&r, from), [status::REFUSED]);
+    assert!(s.empires[0].tech.apps[1].project.is_none());
+}
+
 #[test]
 fn a_treaty_is_had_for_a_planet() {
     use moo3_sim::diplomacy::{status, NON_AGGRESSION_PACT};

@@ -269,12 +269,31 @@ pub struct PastRules {
     /// leaves out the planet's infrastructure, not by what the area made on
     /// its last turn, as until network protocol 38.
     pub scraps_by_estimate: bool,
+    /// A gift is done once it is read, and nobody can answer it, as until
+    /// network protocol 40.
+    pub gifts_take_no_answer: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 13] = [
+    pub const ALL: [PastRules; 14] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -289,6 +308,7 @@ impl PastRules {
             holders_limits_whole: false,
             contact_by_lanes: false,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -304,6 +324,7 @@ impl PastRules {
             holders_limits_whole: false,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -319,6 +340,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -334,6 +356,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -349,6 +372,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -364,6 +388,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -379,6 +404,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -394,6 +420,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: false,
@@ -409,6 +436,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: true,
@@ -424,6 +452,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: true,
@@ -439,6 +468,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: true,
@@ -454,6 +484,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
         PastRules {
             migration_by_star: true,
@@ -469,6 +500,7 @@ impl PastRules {
             holders_limits_whole: true,
             contact_by_lanes: true,
             scraps_by_estimate: true,
+            gifts_take_no_answer: true,
         },
     ];
 }
@@ -3963,6 +3995,9 @@ impl GameState {
         let mut by = std::borrow::Cow::Borrowed(&rules.diplomacy);
         if self.past.gifts_cost_giver {
             by.to_mut().gifts_cost_giver = true;
+        }
+        if self.past.gifts_take_no_answer {
+            by.to_mut().gifts_take_no_answer = true;
         }
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,

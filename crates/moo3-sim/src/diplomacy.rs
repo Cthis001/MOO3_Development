@@ -369,10 +369,10 @@ pub fn is_pronouncement(kind: u8) -> bool {
     (1..CEASE_FIRE).contains(&kind)
 }
 
-/// Whether a counter-offer can answer this kind of message: a proposal or
-/// a demand.
+/// Whether this kind of message takes answers, a counter-offer among them:
+/// a proposal, a demand and a gift, whose answer changes nothing it gives.
 pub fn can_counter(kind: u8) -> bool {
-    !is_pronouncement(kind) && kind != GIFT
+    !is_pronouncement(kind)
 }
 
 /// A message's status (`+0x10`).
@@ -384,8 +384,7 @@ pub mod status {
     pub const ACCEPTED: u8 = 4;
     /// A pronouncement once read.
     pub const DONE: u8 = 6;
-    /// Every message until it is answered (or, a pronouncement or a gift,
-    /// read): `0x5b5920` makes them so. Anything above 6 counts as no
+    /// Every message until it is answered (or, a pronouncement, read): `0x5b5920` makes them so. Anything above 6 counts as no
     /// answer when replies are settled.
     pub const NEW: u8 = 8;
 }
@@ -761,9 +760,6 @@ impl Diplomacy {
             .get_mut(index)
             .filter(|m| m.from == other || !m.counter.is_empty())
             .ok_or_else(|| format!("no message {index} from empire {}", other.0))?;
-        if m.kind == GIFT && status != status::NO_ANSWER {
-            return Err("a gift takes no answer".into());
-        }
         // Answered otherwise in the same turn, a counter-offer is off.
         if m.from == other && m.status == status::COUNTER {
             m.counter.clear();
@@ -1950,7 +1946,7 @@ fn read_messages(
         receive(r, i, &m, me);
         if new {
             // A proposal stays new until it is answered.
-            if !can_counter(m.kind) {
+            if !can_counter(m.kind) || (m.kind == GIFT && rules.gifts_take_no_answer) {
                 m.status = status::DONE;
             }
         } else if !m.list(1).is_empty() {
@@ -1967,10 +1963,12 @@ fn read_messages(
         // A gift (`0x5bce20`) warms the receiver by 2000 times its worth to
         // it over its gross product, plus its `CRLarges`; twice as much
         // comes off that same `CRLarges`, so a large gift costs the
-        // receiver's casus belli in this turn's `side_turn`.
-        if m.kind == GIFT && me.gross_product > 0 {
+        // receiver's casus belli in this turn's `side_turn`. An answered one
+        // does it again to whoever reads it, by the taker's product still.
+        let product = if m.to == me.id { me } else { sender }.gross_product;
+        if m.kind == GIFT && product > 0 {
             let worth = crate::exchange::received(&m).saturating_mul(2000);
-            let points = Fixed::from_int(worth).div_int(me.gross_product).round()
+            let points = Fixed::from_int(worth).div_int(product).round()
                 + i64::from(r.sides[i].reactions[5]);
             if points > 0 {
                 let change = |tag: &str, value: i64| Rolled {
@@ -2405,6 +2403,9 @@ pub fn settle_replies(
                         }
                     }
                 }
+                // What a gift gives is all it settles: the rest is `0x5b5fb0`,
+                // which its slot 4 does not call.
+                let accepted = accepted && m.kind != GIFT;
                 if accepted && countered {
                     moved.push(crate::exchange::HandOver {
                         from: m.from,
@@ -3335,7 +3336,7 @@ mod tests {
         assert_eq!(d.relations[0].relation, 10);
         assert_eq!(d.relations[0].sides[1].reactions[5], before[1] - 10 - 20);
         assert_eq!(d.relations[0].sides[0].reactions[5], before[0]);
-        assert!(d.reply(b.id, a.id, 0, status::REFUSED, 3).is_err());
+        assert_eq!(d.relations[0].sides[1].read[0].status, status::NEW);
         let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(moved.len(), 1);
         assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
@@ -3365,6 +3366,103 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A gift lists answers as a proposal does, and none of them matters to
+    /// what is given (`0x5bcff0` never looks at the status).
+    #[test]
+    fn a_gift_is_given_whatever_the_answer() {
+        let r = rules();
+        let item = |app| crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(app),
+            worth: [0, 0],
+        };
+        let (mut a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        // The giver's own product is never asked for.
+        (a.gross_product, b.gross_product) = (0, 1000);
+        let parties = [a.clone(), b.clone()];
+        let mut rng = GameRng::new(2);
+        let read = |d: &mut Diplomacy, i: usize| {
+            let (me, from) = if i == 0 { (&a, &b) } else { (&b, &a) };
+            let mut told = Vec::new();
+            let rel = &mut d.relations[0];
+            read_messages(rel, i, &r, me, from, &mut GameRng::new(2), &mut told);
+            told
+        };
+        for answer in [
+            status::NO_ANSWER,
+            status::REFUSED,
+            status::STALL,
+            status::COUNTER,
+            status::ACCEPTED,
+        ] {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
+            gift.items[0] = vec![item(7)];
+            // The sheet's `AcceptMods`, which a gift never applies.
+            gift.mods = vec![
+                Vec::new(),
+                Vec::new(),
+                vec![rolled("CasusBel", Op::Add, 60)],
+                Vec::new(),
+            ];
+            d.send(gift).unwrap();
+            read(&mut d, 1);
+            let before = d.relations[0].sides.clone().map(|s| s.casus_belli);
+            match answer {
+                status::NO_ANSWER => {}
+                status::COUNTER => d.counter((b.id, a.id), 0, 3, vec![item(9)]).unwrap(),
+                _ => d.reply(b.id, a.id, 0, answer, 3).unwrap(),
+            }
+            let moved = settle_replies(&mut d, &r, &parties, &mut rng);
+            assert_eq!(moved.len(), 1, "{answer}");
+            assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
+            assert_eq!(moved[0].items, [item(7)]);
+            let after = d.relations[0].sides.clone().map(|s| s.casus_belli);
+            assert_eq!(before, after, "{answer}");
+            let waiting = |i: usize| d.relations[0].sides[i].inbox.len();
+            let want = match answer {
+                status::NO_ANSWER => (0, 0),
+                status::STALL => (0, 1),
+                _ => (1, 0),
+            };
+            assert_eq!((waiting(0), waiting(1)), want, "{answer}");
+            if answer == status::STALL {
+                // It is there to answer again, and is given again.
+                read(&mut d, 1);
+                assert_eq!(d.relations[0].sides[1].read[0].status, status::STALL);
+                let again = settle_replies(&mut d, &r, &parties, &mut rng);
+                assert_eq!(again.len(), 1);
+            }
+            if want == (1, 0) {
+                // The giver's gifts please it by 5: read back, that warms
+                // both once more, by the taker's product.
+                d.relations[0].sides[0].reactions[5] = 5;
+                let relation = d.relations[0].relation;
+                let told = read(&mut d, 0);
+                assert_eq!(told.len(), 1, "{answer}");
+                assert!(d.relations[0].relation > relation);
+                assert_eq!(d.relations[0].sides[0].reactions[5], 5 - 10);
+            }
+            if answer == status::COUNTER {
+                // Agreed to, what it asks for still stays where it is.
+                d.reply(a.id, b.id, 0, status::ACCEPTED, 3).unwrap();
+                let moved = settle_replies(&mut d, &r, &parties, &mut rng);
+                assert_eq!(moved.len(), 1);
+                assert_eq!(moved[0].items, [item(7)]);
+            }
+        }
+
+        // Until protocol 39 a gift was only read.
+        let mut old = rules();
+        old.gifts_take_no_answer = true;
+        let mut d = Diplomacy::default();
+        establish(&mut d, &old, &a, &b, 1);
+        d.send(Message::new(GIFT, a.id, b.id, 3, true)).unwrap();
+        let rel = &mut d.relations[0];
+        read_messages(rel, 1, &old, &b, &a, &mut rng, &mut Vec::new());
+        assert_eq!(rel.sides[1].read[0].status, status::DONE);
     }
 
     /// Voross IV given to the Devin on KLACKON's turn 200, as the

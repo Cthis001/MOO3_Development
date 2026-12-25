@@ -1023,8 +1023,8 @@ message's sender and `+8` to its receiver, whoever gives the item.
 `BaseCore` up to 60 + governments + `CRExchng`, an exchange 100 lower
 (`0x5bd490`). The answer is the usual roll: it does not look at the items.
 A demand is refused below 121 and accepted above 166, an exchange refused
-up to 30 and accepted above 60. A gift asks for no answer (slot 11 gives
-6).
+up to 30 and accepted above 60. A computer answers no gift (slot 11 gives
+6); a person can ("A gift received", below).
 
 **An exchange a computer empire would propose.** It asks for one item,
 goes on to a second at 1 in 3 and from there to a third at 1 in 3. Then it
@@ -1535,6 +1535,33 @@ The row a kind without a `Tag` repeats (bug 115) is found by going through
 the turn's messages in the original's order, from row 0 each turn; in the
 original it also lasts from turn to turn, which the port does not follow.
 Without sheets, or without words, the message's name shows.
+
+## A gift received (8.4)
+
+Read in the program; nobody has seen the original show one.
+
+* **Its words** are an exchange's. `0x5cbcb0` calls kinds 31 to 33 `Exchange`;
+  `%ITM` (type 3, `0x5cd5b0`) takes the row of `OfferItems` so named, whose
+  `proq` is a string's id. The rows `Offer` and `Demand` there are for sorts of
+  message the function never sets (bug 177).
+* **It lists answers.** The flag that hides them (`+0x44`) is 0 for a status of
+  2, 3 or 8 (`0x43bf00`, jump table `0x8f7194`; read at `0x43451c`). A new
+  message has 8 (`0x5b5920`). Slot 2 of a pronouncement makes it 6 (`0x5c7df0`);
+  a gift's (`0x5bce20`) calls `0x5b7ae0` instead and leaves it at 8.
+* **It is given whatever the answer** (bug 178). `0x5b5000` calls slot 4 with
+  every answer, and a gift's (`0x5bcff0`) hands its items over without looking
+  at the status. A demand's and an exchange's end in `0x5b5fb0`, which applies
+  the `AcceptMods` (slot 3) and hands over a counter-offer's items (`0x5bc8a0`);
+  a gift's does not, so its `AcceptMods` in `ForeignRelations` are never used.
+* **Read again**, by the giver with the answer or by the taker after a Stall,
+  slot 2 works out its warmth again. The worth is nothing once the taker has the
+  thing, the product it is divided by is always the taker's (`+9`), and the
+  `CRLarges` added, and charged twice, is the reader's.
+* The giver hears that the offer was declined, countered or accepted. A computer
+  refuses a counter-offer to its gift (slot 7, `0x5b74d0`).
+
+In the port: `diplomacy::can_counter`, `read_messages`, `settle_replies`; until
+protocol 39 a gift was only read (`PastRules::gifts_take_no_answer`).
 
 ## A trade offer from an empire at war (8.4)
 

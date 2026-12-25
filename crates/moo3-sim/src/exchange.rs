@@ -806,7 +806,7 @@ pub fn revalue_gifts(state: &mut GameState) {
     for (r, relation) in state.diplomacy.relations.iter().enumerate() {
         for (s, side) in relation.sides.iter().enumerate() {
             for (m, message) in side.inbox.iter().enumerate() {
-                if message.kind != d::GIFT || message.status != d::status::NEW {
+                if message.kind != d::GIFT {
                     continue;
                 }
                 for (i, item) in message.items[0].iter().enumerate() {
