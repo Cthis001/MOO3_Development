@@ -97,14 +97,16 @@ pub struct Quick {
 const QUICK_KEYS: [&str; 5] = ["Race", "EmpireName", "Flag", "Colour", "Picks"];
 
 impl Default for Choices {
-    /// The original's settings when nothing was saved (`0x4c2a70`, then
+    /// The original's settings when nothing was saved (`0x4c2a70`,
     /// `0x453a20`): eight computer players, easy, the first galaxy and
-    /// star lanes, normal events, five-minute combats.
+    /// star lanes, normal events. A single-player game starts with no limit
+    /// on its turns (`0x4bdbe0`), and the options file's own defaults give
+    /// ten-minute combats and no limit on how many (`0x41dcbc`, `0x41dd4f`).
     fn default() -> Choices {
         Choices {
-            counters: [8, 10, 5, 5],
+            counters: [8, 10, 5, 10],
             lists: [1, 0, 0, 0, 0],
-            flags: [false, false, false, true, false, true],
+            flags: [false, true, true, true, false, true],
             auto_run: 0,
             quick: None,
         }
@@ -302,9 +304,8 @@ impl Screen {
         let items = LISTS.map(|(_, key)| lists(key).unwrap_or_default());
         let mut field = crate::setup::TextField::new(AUTO_RUN_DIGITS);
         field.digits = true;
-        if choices.auto_run > 0 {
-            field.insert(&choices.auto_run.to_string());
-        }
+        // `0x454710` writes the number even when it is 0.
+        field.insert(&choices.auto_run.to_string());
         Screen {
             choices,
             race,
@@ -325,8 +326,13 @@ impl Screen {
     }
 
     /// The screen for a network game, where the original hides the
-    /// auto-run box.
+    /// auto-run box. Until a single-player game has been started, its turns
+    /// have a limit (`0x4bdbd1`); after one, the screen takes that game's
+    /// choices, as a single-player one does (`0x453a20`).
     pub fn networked(mut self) -> Screen {
+        if self.choices.quick.is_none() {
+            self.choices.flags[1] = false;
+        }
         self.auto_run = None;
         self.choices.auto_run = 0;
         self
@@ -342,6 +348,16 @@ impl Screen {
             Some(Key::Enter) => Some(Done::Start),
             Some(k) => {
                 if let Some(f) = &mut self.auto_run {
+                    // The first digit takes the place of the 0 it opens
+                    // with. The original's goes after it, so four digits
+                    // need a click before the 0 there; here the keys go to
+                    // the box without a click.
+                    if f.text == "0"
+                        && matches!(k, Key::Text(t) if t.starts_with(|c: char| c.is_ascii_digit()))
+                    {
+                        f.key(&Key::Backspace);
+                        f.key(&Key::Delete);
+                    }
                     f.key(k);
                     self.choices.auto_run = f.text.parse().unwrap_or(0);
                 }
@@ -509,8 +525,10 @@ mod tests {
         assert_eq!(s.lanes.as_deref(), Some("H"));
         assert_eq!((s.difficulty, s.events), (0, 1));
         assert_eq!(s.victories, [true; 3]);
-        assert_eq!(s.combat_timer, Some(5));
-        assert_eq!(s.combats, Some(5));
+        assert_eq!(s.combat_timer, Some(10));
+        assert_eq!((s.turn_timer, s.combats), (None, None));
+        // The counters beside the ticked boxes (`observed-original.md`).
+        assert_eq!(Choices::default().counters, [8, 10, 5, 10]);
         assert_eq!(Choices::default().computers(), 8);
     }
 
@@ -582,7 +600,9 @@ mod tests {
         assert_eq!(screen.choices.settings().victories, [true, true, false]);
         // The original's default is Fewer specials.
         assert_eq!(screen.choices.settings().specials, 0);
-        // And a ten-minute turn timer, off with its box.
+        // And no limit on turns, until its box is cleared: then ten minutes.
+        assert_eq!(screen.choices.settings().turn_timer, None);
+        screen.click(&[at("ngoRChUG")], [1.0, 1.0], false);
         assert_eq!(screen.choices.settings().turn_timer, Some(10));
         // A spinner's right arrow, inside the computer players' spinner,
         // stops at 16.
@@ -609,9 +629,11 @@ mod tests {
     fn the_auto_run_box_takes_a_turn() {
         use crate::setup::Key;
         let mut screen = Screen::new(Choices::default(), card(), "Testers", &words);
-        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "_");
-        // Only digits go in, at most four.
-        for t in ["1", "x", "2", "0", "0", "9"] {
+        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "0_");
+        screen.key(Some(&Key::Text("x".into())));
+        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "0_");
+        // Only digits go in, at most four, and the first replaces the 0.
+        for t in ["x", "1", "2", "0", "0", "9"] {
             assert_eq!(screen.key(Some(&Key::Text(t.into()))), None);
         }
         assert_eq!(screen.choices.auto_run, 1200);
@@ -629,5 +651,19 @@ mod tests {
         let net = again.networked();
         assert_eq!(net.choices.auto_run, 0);
         assert!(net.content().hide.contains(&AUTO_RUN.to_owned()));
+        // A host's turns have a limit until a game of one's own set it.
+        assert_eq!(net.choices.settings().turn_timer, Some(10));
+        let played = Choices {
+            quick: Some(Quick {
+                race: 0,
+                name: "Testers".into(),
+                flag: None,
+                colour: None,
+                picks: None,
+            }),
+            ..Choices::default()
+        };
+        let net = Screen::new(played, card(), "Testers", &words).networked();
+        assert_eq!(net.choices.settings().turn_timer, None);
     }
 }
