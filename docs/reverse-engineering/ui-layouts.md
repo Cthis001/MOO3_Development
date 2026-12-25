@@ -2978,7 +2978,8 @@ written back by `0x4538b0`:
   `0x9c712c`, 8 when nothing was saved), minutes per game turn
   (`ngoRSpGT`, 1 to 20, `0x9c7124`), combats allowed per turn
   (`ngoRSpCA`, 0 to 10, `0x97a038`, 5) and minutes per space combat
-  (`ngoRSpCT`, 1 to 10, `0x97a030` in seconds, 5).
+  (`ngoRSpCT`, 1 to 10, `0x97a030` in seconds, 10; the 5 in the code is
+  only for a stored -1).
 * Five lists at `0x9584c4` (`DDMENUTX`, items from the string lists named
   at `0x8f9abc`, counts at `0x8f9ab4`; `0x453cb0` fills them,
   `0x454050` keeps the pick): random events (`ngoRDDEG`, `NGREF`, 3,
@@ -3077,7 +3078,14 @@ auto-run or while a network turn is out), `main_screen::time_text`,
 crate.
 
 The settings are reset by `0x4c2a70` (difficulty 0, 8 computer players,
-events 1, both victory flags on). The port remembers the last
+events 1, both victory flags on, a limit on the turns). The same menu state
+(`0x4bdab0`) then turns the limit off for single player (`0x4bdbe0`) and on
+for a network game (`0x4bdbd1`). The combats come from the options file, where
+nothing saved means -1 for how many (`0x41dd4f`, which the screen shows as 5
+with "Unlimited Combats" ticked) and 600 seconds each (`0x41dcbc`). So a fresh
+install shows both boxes ticked, 10 minutes a combat and auto-run 0, as seen
+(`../parity/observed-original.md`); `Choices::default` had the boxes clear, 5
+minutes and an empty auto-run box until 2026-12-25. The port remembers the last
 single-player game's choices in its own `NewGame.ini` (`new_game::path`,
 `Choices::load` and `save`), one `key=value` line each keyed by the
 screen's rect names; it neither reads nor writes the original's
