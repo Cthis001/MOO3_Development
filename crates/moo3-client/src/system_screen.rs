@@ -144,6 +144,10 @@ pub struct SystemView {
     /// SEND COLONY and SEND OUTPOST as the planet picked before left them:
     /// a click on the star does not set them anew (`0x490db0`).
     pub kept: Option<[(String, bool); 2]>,
+    /// How far the player has dragged FORCES' panel and ECONOMICS, while
+    /// each is open ([`crate::panel_drag`]).
+    pub forces_by: crate::panel_drag::Moved,
+    pub economics_by: crate::panel_drag::Moved,
 }
 
 impl SystemView {
@@ -194,8 +198,11 @@ impl SystemView {
             self.kept = None;
         }
         self.forces = on;
-        if !on {
+        if on {
+            self.economics_by = [0; 2];
+        } else {
             self.asks = None;
+            self.forces_by = [0; 2];
         }
     }
 
@@ -246,6 +253,8 @@ impl SystemView {
             rename: None,
             asks: None,
             kept: None,
+            forces_by: [0; 2],
+            economics_by: [0; 2],
         }
     }
 }

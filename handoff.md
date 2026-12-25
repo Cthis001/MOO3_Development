@@ -1,25 +1,34 @@
-# Handoff: Multi-player Setup is LAN and IP Address only (row 9.67), 2026-12-25
+# Handoff: panels that can be dragged, and the last controls (row 7.14), 2026-12-25
 
-Status lives in [`docs/project-plan.md`](docs/project-plan.md), row 9.67. The decision:
-[`docs/design/internet-play.md`](docs/design/internet-play.md), first paragraph.
-
-This file holds only the last thread's notes; each thread replaces it. The one
-before (what a dead planet keeps, row 9.99) is in
-[`docs/handoffs/dead-planets/`](docs/handoffs/dead-planets/handoff.md):
+This file holds only the last thread's notes for the next one. Each thread
+replaces it; it is not a log. Status lives in
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before
+(Multi-player Setup is LAN and IP Address only) is in
+[`docs/handoffs/multiplayer-setup-lan-only/`](docs/handoffs/multiplayer-setup-lan-only/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-* cthis's decision: TCP/IP only, players open their own ports; the relay, Discord
-  and Steam are on hold until a requirement forces a change.
-* Multi-player Setup hides "Room code" (`setup::ROOM_CODES` is false). The relay's
-  code and tests stay.
-* After CREATE, the message box tells the host to open TCP port 25711 on the
-  router and firewall, and that the next host needs it open too.
-* The planet screen's tax arrow test steps from the whole percent shown, as the code
-  has since PR 578. It needs the game files, so GitHub's checks do not run it.
+Plan and outcome:
+[`docs/plans/panel-dragging-and-last-controls.md`](docs/plans/panel-dragging-and-last-controls.md).
+Client only: no turn rule, order, protocol or save change.
+
+* The fleets panel and the star system screen's FORCES and ECONOMICS panels
+  can be dragged (`moo3_client::panel_drag`). Everything on them goes along.
+* The expeditions on Victory's STATUS tab stay in their box, with a working
+  scroll bar and wheel.
+* The top bar's estimate follows an empire tax change at once.
+* The unrest slider on Finance's BUDGET tab has its three cost marks.
 
 ## Left
 
-* Nothing on row 9.67 while it is on hold.
-* The message box does not wrap long lines (`Setup::say`): keep new lines short.
+* The half see-through copy of a held panel shows the panel's own pictures. The
+  original's is taken off the screen, so it also has what shows round the
+  panel's corners.
+* QA could check in the original what was only read in its code: a click on
+  ECONOMICS moves it 3 pixels left; a press on a list's track there both pages
+  the list and picks the panel up; where the unrest marks stand on a save with
+  medium and low unrest.
+* The other small differences in
+  [`docs/parity/controls-audit.md`](docs/parity/controls-audit.md) are as they
+  were.
