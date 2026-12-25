@@ -14,7 +14,7 @@ use std::sync::Arc;
 #[test]
 #[ignore = "measuring tool: needs MOO3_INSTALL_DIR and KEPT_SAVES"]
 fn kept_orders_and_the_bank() {
-    let (Ok(Some(install)), Ok(saves)) = (
+    let (Some(Ok(install)), Ok(saves)) = (
         moo3_data::install::Install::from_env(),
         std::env::var("KEPT_SAVES"),
     ) else {
