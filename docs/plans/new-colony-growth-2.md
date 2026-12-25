@@ -27,3 +27,21 @@ the second.
 4. **Measure again**: the six runs, 32 dice, `arrivals_on_small_planets`, and
    the original-save tests.
 5. Write-up, handoff, PR, merge on green Windows and Linux.
+
+## Outcome (2026-12-25)
+
+* **The colony did not stop growing: it sent people away.** Run 6 stood at
+  1068, 1046, 1068, 1090. A new colony has no jobs, and each migration mark
+  adds 50 to its push, so it tries to send nearly every turn.
+* **Cause: the order of the systems.** The original goes through an empire's
+  systems in the order it gained them, so old systems fill the marked planets
+  and the new colony's people find them full. The port went by star number.
+  Fixed (`migration::walk_order`); network protocol 23, since an older build
+  falls out of step.
+* **Measured**: nobody leaves Drakka I in 132 games with other dice (before:
+  in 31 of 32 with QA's run 6 orders). The usual game is 1068, 1090, 1112, 1135.
+* **Arrivals** are still possible, in 30 of the 132. No other difference was
+  found in the nine functions read again.
+* `original.rs` passes on all five save sets; `autosave_compare` is unchanged.
+* Not explained: the landing turn's 43090 against 43420 most people, and the
+  1 person less in the original.

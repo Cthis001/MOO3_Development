@@ -432,6 +432,15 @@ These figures are from before the order above was corrected:
   246 planet turns of the computers people arrive on 151 in the port and 144
   in the original (19.8 and 18.2 units).
 
+With the order corrected, 33 games each for four choices of marks at Tarsin
+(III; IV; II and IV; II to IV): nobody leaves Drakka I in any of the 132, and
+someone has come by turn 205 in 5, 9, 10 and 6 of 33. Before, with II to IV
+marked, it sent people in 31 of 32. The original had no arrivals in 8 games;
+at the port's rate that comes about 1 time in 9, so it settles nothing. On the
+saves the people arriving on small planets are nearer the original's than
+before (install 10321 against 10241, was 10508; long game 9028 against 8333,
+was 9495).
+
 A migration mark near three quarters full goes the same way: Tarsin II fills
 0.7492 of its room at the check of the turn ending on 201, and its mark goes a
 turn earlier when a little more people arrive (turn 201 in 15 of 32 games,
