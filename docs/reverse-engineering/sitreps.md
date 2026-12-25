@@ -142,6 +142,12 @@ planet's specials) are dropped. They are not part of the state hash.
 * **Ground battles:** no line for how one ends. None of the 291 rows is about
   one and none of the calls comes from its end; the calls near it are
   `GCTechCaptured` (`0x595cd0`), `GroundForceFormed` and `GroundForceDisband`.
+* **A planet taken by invasion:** no line, to the winner or the loser. The
+  branch of the ownership check that hands it over (`0x69c8b0`: every region
+  another empire's) calls `0x6a2c40`, `0x6761d0` and `0x698280`, and only the
+  first can tell anything: forces breaking up, and an empire destroyed. Nor is
+  its unrest told that turn (`0x6aeb60` runs before, when its regions are
+  Subjugated, 5). The next turn it is told as any planet's.
 * **Antaran expeditions** (`0x464160`): each turn's outcome but nothing
   (`AntaranExp1` to `AntaranExp9`).
 * **Contact** (`0x5bd720`): a new record gives `FirstContact`, contact

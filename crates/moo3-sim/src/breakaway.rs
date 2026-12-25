@@ -451,6 +451,11 @@ impl GameState {
                     }
                     continue;
                 }
+                // One that fell this turn only changes hands here; its
+                // people and revolts are looked at from the next turn on.
+                if self.ground.fallen.contains(&(StarId(s as u32), p.orbit)) {
+                    continue;
+                }
                 if few_people(p) {
                     // Struck this very turn, it counts as taken.
                     let why = if p.standing.struck == crate::classes::STRUCK {

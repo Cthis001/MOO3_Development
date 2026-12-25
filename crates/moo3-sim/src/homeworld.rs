@@ -2639,6 +2639,9 @@ pub(crate) struct TurnFacts<'a> {
     pub garrisons: &'a crate::fleet::Garrisons,
     /// A game is being made.
     pub opening: bool,
+    /// The planets taken in this turn's ground battles
+    /// ([`crate::ground::Ground::fallen`]).
+    pub fallen: &'a [(moo3_core::StarId, u8)],
     /// The star lanes and off-road links, which spaceports trade along.
     pub lanes: &'a [crate::lanes::Lane],
     pub offroad: &'a [crate::lanes::Lane],
@@ -3423,6 +3426,9 @@ pub(crate) fn produce(
         {
             planet_mods.push(unrest_tags::UNREST, Combine::Sub, *v);
         }
+        let fallen = turn
+            .fallen
+            .contains(&(moo3_core::StarId(star as u32), planet.orbit));
         let mut wrecked = 0u32;
         for i in 0..planet.body.regions.len() {
             let region = &mut planet.body.regions[i];
@@ -3459,7 +3465,11 @@ pub(crate) fn produce(
                 let oppressed = (people.family, empire.government, empire.oppression);
                 causes.of_region(gov, who, food, oppressed, &mut m);
             }
-            update_unrest(gov, region, &m, shared);
+            // One just taken is Subjugated until the ownership check
+            // settles it at Unrest2, and nothing is rolled for it.
+            if !fallen {
+                update_unrest(gov, region, &m, shared);
+            }
             // A region in revolt wrecks what is around it (`0x6be950`),
             // before the next region's unrest is worked out.
             if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {

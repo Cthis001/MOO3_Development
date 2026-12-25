@@ -9272,6 +9272,77 @@ fn a_planet_whose_people_die_out_keeps_its_areas_and_buildings() {
     }
 }
 
+/// A planet taken on the ground changes hands at the turn's ownership check
+/// (`0x69c8b0`): until then its regions are Subjugated, so nobody hears of
+/// unrest there (`0x6aeb60`), and the check leaves all of them at Unrest2
+/// (`0x6bca90`). It looks at the planet's people from the next turn on.
+#[test]
+fn a_planet_just_taken_is_at_unrest_two_and_tells_nobody() {
+    use moo3_sim::ground::{GroundForce, Siege, Trooper, CONQUERED};
+    use moo3_sim::reports::{kind, Value};
+    let (mut s, _, _, star, orbit) = invasion_setup(Vec::new());
+    let me = s.empires[1].id;
+    let p = planet_at(&mut s, star, orbit);
+    for (i, r) in (0..).zip(&mut p.body.regions) {
+        r.population = moo3_core::Fixed::from_int(i64::from(i < 2));
+    }
+    p.troops = vec![GroundForce {
+        empire: me,
+        units: vec![Trooper::default(); 40],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: false,
+        name: String::new(),
+    }];
+    s.ground.sieges = vec![Siege {
+        star,
+        orbit,
+        turns: 0,
+    }];
+    let here = Some(Value::Planet { star, orbit });
+    let told = |r: &moo3_sim::TurnReport| -> Vec<_> {
+        let about = r.reports.iter().filter(|r| r.value1 == here);
+        about.map(|r| (r.empire, r.kind.to_string())).collect()
+    };
+    let unrest = |s: &mut moo3_sim::GameState| -> Vec<u8> {
+        let regions = &planet_at(s, star, orbit).body.regions;
+        regions.iter().map(|r| r.unrest_state).collect()
+    };
+    let mut now = s.clone();
+    let r = now.advance(&[]);
+    assert_eq!(r.ground[0].result, CONQUERED);
+    assert_eq!(planet_at(&mut now, star, orbit).owner, Some(me));
+    assert!(unrest(&mut now).iter().all(|&u| u == 2));
+    assert!(told(&r)
+        .iter()
+        .all(|(_, k)| !kind::UNREST.contains(&k.as_str())));
+    // By the rules of the build before, its empty regions were calm at once.
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    let rules = builds.find(|p| p.fallen_settle_at_once).unwrap();
+    assert!(!rules.gifts_take_no_answer);
+    let mut past = s.clone();
+    past.advance_by(&[], rules);
+    assert!(unrest(&mut past).contains(&0));
+
+    // With nobody left there it is still the winner's for a turn, who then
+    // hears that it is lost.
+    for r in &mut planet_at(&mut s, star, orbit).body.regions {
+        r.population = moo3_core::Fixed::ZERO;
+    }
+    let mut past = s.clone();
+    past.advance_by(&[], rules);
+    assert_eq!(planet_at(&mut past, star, orbit).owner, None);
+    let r = s.advance(&[]);
+    assert_eq!(r.ground[0].result, CONQUERED);
+    assert_eq!(planet_at(&mut s, star, orbit).owner, Some(me));
+    let lost = (me, kind::LOST_PLANET_POP_DOWN.to_string());
+    assert!(!told(&r).contains(&lost));
+    let r = s.advance(&[]);
+    assert_eq!(planet_at(&mut s, star, orbit).owner, None);
+    assert!(told(&r).contains(&lost));
+}
+
 /// A planet taken in a ground battle leaves its owner the same way: its queues
 /// are emptied, the place of a queued area opens, and its orbitals are gone.
 #[test]

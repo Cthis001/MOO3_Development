@@ -80,8 +80,9 @@ pub use turn::{
 /// lose touch when no longer near; 39 a governor judges a farm or mine it may
 /// scrap by what it made; 40 a turn stops for its people's battles also when the
 /// computer's missions would call them off (no rule of the turn changed); 41 a gift
-/// stays open once read, and takes answers.
-pub const PROTOCOL: u16 = 41;
+/// stays open once read, and takes answers; 42 a planet taken on the ground
+/// keeps Unrest2 until the turn after.
+pub const PROTOCOL: u16 = 42;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

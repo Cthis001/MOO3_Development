@@ -272,11 +272,20 @@ pub fn built(
 /// of its regions (`+0x14c`, slot 359 `0x699630`) of 1, 2 or 3 gives
 /// `Unrest1`, `Unrest2` or `Unrest3` with the planet; calm, revolt and
 /// subjugation say nothing.
-pub fn unrest(systems: &[Option<crate::system::StarSystem>]) -> Vec<Report> {
+///
+/// A planet that fell this turn tells nobody: its old owner still has it,
+/// and its regions are Subjugated (5), of which there is no line.
+pub fn unrest(
+    systems: &[Option<crate::system::StarSystem>],
+    fallen: &[(StarId, u8)],
+) -> Vec<Report> {
     let mut out = Vec::new();
     for (i, s) in systems.iter().enumerate() {
         for p in s.iter().flat_map(|s| &s.planets) {
             let Some(owner) = p.owner else { continue };
+            if fallen.contains(&(StarId(i as u32), p.orbit)) {
+                continue;
+            }
             let state = p.body.regions.iter().map(|r| r.unrest_state).max();
             let kind = match state {
                 Some(1) => kind::UNREST[0],
@@ -586,25 +595,31 @@ mod tests {
         p.body.regions[1].unrest_state = 2;
         p.body.regions[2].unrest_state = 1;
         let mut systems = vec![crate::specials::tests::system(p)];
-        let out = unrest(&systems);
+        let out = unrest(&systems, &[]);
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].empire, out[0].kind.as_str()),
             (EmpireId(2), "Unrest2")
         );
+        // Nor of a planet conquered this turn.
+        let here = {
+            let sys = systems[0].as_ref().unwrap();
+            (sys.star, sys.planets[0].orbit)
+        };
+        assert!(unrest(&systems, &[here]).is_empty());
         // In revolt, or with no owner, nothing is said.
         {
             let p = &mut systems[0].as_mut().unwrap().planets[0];
             p.body.regions[1].unrest_state = crate::government::REVOLT;
             p.body.regions[2].unrest_state = 0;
         }
-        assert!(unrest(&systems).is_empty());
+        assert!(unrest(&systems, &[]).is_empty());
         {
             let p = &mut systems[0].as_mut().unwrap().planets[0];
             p.body.regions[1].unrest_state = 3;
             p.owner = None;
         }
-        assert!(unrest(&systems).is_empty());
+        assert!(unrest(&systems, &[]).is_empty());
     }
 
     #[test]
