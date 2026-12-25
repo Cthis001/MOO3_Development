@@ -28,8 +28,8 @@ task makes the page again from main; its steps are in the project files,
 
 ## Left
 
-* 377 rule functions have no port code and no verdict. Most are among the 2,603 new
-  to the list, so rows 9.39 and 9.40 did not have them.
+* 377 rule functions have no port code and no verdict. 127 of them
+  are among the functions new to the list, which rows 9.39 and 9.40 did not have.
 * 3,629 functions have no class in the chart; it does not read
   `docs/parity/function-links.tsv` (row 9.42) yet.
 * The comment at `crates/moo3-sim/src/ground.rs:635` still says `0x5978a0` is not
