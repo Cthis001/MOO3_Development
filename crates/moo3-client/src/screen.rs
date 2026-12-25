@@ -757,6 +757,7 @@ fn underline(
                     rollover: None,
                     local: at,
                     lights: true,
+                    repeats: false,
                 };
                 LINKS.with(|l| l.borrow_mut().push(area.clone()));
                 shown([area]);
@@ -969,6 +970,14 @@ fn place(
         size[across] = track[across];
         at = [origin[0], origin[1]];
         at[along] += from;
+        let hooks = layout.hooks(rect);
+        let mut own = hooks.iter().filter(|h| {
+            let class = h.class.text();
+            matches!(class.as_str(), "SCRLTHMB" | "SDYNTHMB")
+        });
+        if own.any(|h| crate::held::pages(h)) {
+            crate::held::note_track(origin, track, [at, size]);
+        }
     }
     let mut texts = 0;
     // A tab's words may sit in a rect inside it (the Finance screen's
@@ -1316,12 +1325,19 @@ fn place(
             };
             let h = strip.height / 4;
             let x = guide(&strip);
-            let frame = if is_still(layout, hook, view) { 3 } else { 0 };
+            let still = is_still(layout, hook, view);
+            if let Some(waits) = crate::held::Waits::of(hook).filter(|_| !still) {
+                crate::held::note(waits, at, size);
+            }
+            let frame = if still { 3 } else { 0 };
             let image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             out.push(Placed { image, at, size });
         } else if class == "SPCBKI32" {
             // A spinner's step button: four frames (normal, lit, pressed,
             // greyed) stacked; it shows the first.
+            if let Some(waits) = crate::held::Waits::of(hook) {
+                crate::held::note(waits, at, size);
+            }
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
             };
@@ -2218,6 +2234,8 @@ pub struct Area {
     /// Whether it is a button whose picture lights under the pointer
     /// (`CALBKATO`, `CALBKI32`).
     pub lights: bool,
+    /// Whether it goes on while held down ([`crate::held`]).
+    pub repeats: bool,
 }
 
 impl Area {
@@ -2452,6 +2470,7 @@ pub fn help_box(
 /// Forget the rects drawn before: the screen is being drawn again.
 pub fn begin_shown() {
     crate::dropdown::begin();
+    crate::held::begin();
     HELPS.with(|s| {
         let mut s = s.borrow_mut();
         s.0.clear();
@@ -2501,7 +2520,9 @@ pub fn cover() {
         rollover: None,
         local: [-1.0e5, -1.0e5],
         lights: false,
+        repeats: false,
     };
+    crate::held::cover();
     HELPS.with(|s| {
         s.borrow_mut().0.push(Help {
             at: all.at,
@@ -2595,6 +2616,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         rollover: None,
         local: at,
         lights: false,
+        repeats: false,
     };
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
@@ -2610,6 +2632,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
             area.clickable = true;
             area.press = press_sound(&class);
             area.rollover = rollover_sound(&class);
+            area.repeats = crate::held::Waits::of(hook).is_some();
         }
         if matches!(class.as_str(), "CALBKATO" | "CALBKI32") {
             area.lights = true;
@@ -2670,6 +2693,7 @@ pub fn hit(areas: &[Area], p: [f32; 2]) -> Option<&Area> {
     let found = areas.iter().rev().find(|a| a.clickable && a.contains(p));
     if let Some(a) = found {
         PRESSED.with(|s| s.set(Some(a.press)));
+        crate::held::hit(a.at, a.size, a.repeats);
     }
     found
 }
@@ -2681,6 +2705,7 @@ pub fn transform(placed: &mut [Placed], scale: f32, origin: [f32; 2]) {
         p.at = [origin[0] + p.at[0] * scale, origin[1] + p.at[1] * scale];
         p.size = [p.size[0] * scale, p.size[1] * scale];
     }
+    crate::held::transform(scale, origin);
     SHOWN.with(|s| {
         let mut s = s.borrow_mut();
         let moved: Vec<Area> =
@@ -2817,6 +2842,7 @@ mod tests {
             rollover: rollover_sound("SMRTAPTR"),
             local: [0.0, 0.0],
             lights: false,
+            repeats: false,
         };
         take_pressed();
         assert!(hit(std::slice::from_ref(&tab), [20.0, 20.0]).is_none());
@@ -3216,6 +3242,7 @@ mod tests {
             rollover: None,
             local: at,
             lights,
+            repeats: false,
         };
         let button = area("OkR", [5.0, 5.0], true, true);
         assert!(set_lit(Some(&button)));

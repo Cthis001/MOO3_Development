@@ -5169,18 +5169,67 @@ So after CONFIRM a box can show a tick that AUTO-BUILD does not heed (seen;
 
 ### Buttons held down
 
-- **+ and -** of the parts list (`tCallBackButtonInt32`) do not repeat: their
-  held slot `0x7345a0` does nothing. Holding - for 2.5 s took one away, as it
-  was let go (seen).
-- **The arrows of the WEAPONS counts** (`tValueSpinnerButton`, all three tabs)
-  do. The press (`0x6fff50`) only keeps the time. Held (`0x6fff80`), the first
-  step comes after 1.0 s (`+0x70`) and the others each 0.04 s (`0x90b4ec`), with
-  any a slow frame missed. Off the arrow it stands still, and back on it the
-  second starts again. Letting go on it makes one step (`0x6fff20`), off it
-  none. Seen: 1 step for 0.6 s, 13 for 1.5 s, 25 for 2.0 s.
+A button's class says whether it goes on while held. Its vtable has a slot for
+the press (19), for each frame it is held (20), for the pointer leaving or the
+button let go (21) and for the click (22).
 
-The port acts at the press, as all its buttons do, and not at the release: the
-sum is the same when it is let go on the arrow.
+| Class | Held | Steps | Where |
+|---|---|---|---|
+| `SPCBKI32` (`tSpinnerCallBackButtonInt32`) | `0x700a60` | at the press; after its first wait; then each gap | see below |
+| `TMADJBTN` (`tThumbAdjustButton`) | `0x6ffad0` | at the press; after 0.5 s (`0x934d60`); then each 0.1 s (`0x934d80`) | every scroll bar's arrows |
+| A scroll bar's track (`SCRLTHMB`, `SDYNTHMB`) | `0x7061a0` | a page at the press; after 0.5 s (`0x9361b0`); then each 0.1 s (`0x9361b8`) | every scroll bar, an open drop-down's too (`0x6fedc0` makes the same thumb) |
+| `VLSPNBTN` (`tValueSpinnerButton`) | `0x6fff80` | after 1.0 s; then each 0.04 s; one as it is let go | the WEAPONS counts |
+| Every other button | `0x7345a0`, `0x733890`: nothing | one | END TURN, CONFIRM, Deploy, tabs, check boxes |
+
+The last two fields of an `SPCBKI32` hook are its first wait and its gap in
+seconds:
+
+| Layout | Arrows | Wait, gap |
+|---|---|---|
+| `Budg_TaxLevels` | Finance's two tax rates | 1.0, 0.1 |
+| `Planet_economics_2` | tax rate, the five funding sliders | 1.0, 0.1 |
+| `Planet_economics_1`, `Planet_information` | tax rate on the small panel | 1.0, 0 |
+| `Technology_screen`, `Technology_Research_Panel` | the schools' sliders | 1.0, 0 |
+| `Victory_Powergraph_Panel`, `Victory_screen3` | Showing Turn, Scale Y-axis | 1.0, 0.1 |
+| `NewGame` | the four numbers | 1.0, 0.1 |
+| `Options_Screen` | the alarm's hour and minutes | 0.75, 0.1 |
+
+Seen in the original (KLACKON, turn 200):
+
+- Scale Y-axis: steps 0.05, 1.06, 1.17, 1.26... seconds after the press. The
+  large panel's tax: 19% to 0% in 2.8 s.
+- The small panel's tax, whose gap is 0: a step each time the game draws. From
+  0% to 45% took 1.2 s here, some 300 steps a second. On the machines of its
+  day that was 30 to 60.
+- The graph's left arrow and the PLANETS list's: 0.05, 0.54, 0.64, 0.75...
+- **An arrow goes on with the pointer off it**, until the button is let go. As
+  the pointer leaves there is a step at once and the first wait starts again
+  (slot 21 only sets the "just pressed" flag again: `0x700a40`, `0x6ffac0`).
+  Coming back changes nothing.
+- A track stands still while the pointer is off it, on the thumb, or on the
+  other side of the thumb than at the press, and goes on at once when it is
+  back. So a held track stops with the thumb under the pointer.
+- With `0x10` in its thumb's flags a track does not page (`0x7061a0`).
+
+**The parts list's + and -** (`tCallBackButtonInt32`) do not repeat. Holding -
+for 2.5 s took one away, as it was let go (seen).
+
+**The WEAPONS counts** (all three tabs). The press (`0x6fff50`) only keeps the
+time. Held, they make up for steps a slow frame missed. Off the arrow the count
+stands still, and back on it the second starts again. Letting go on it makes
+one step (`0x6fff20`), off it none. Seen: 1 step for 0.6 s, 13 for 1.5 s, 25
+for 2.0 s. The port acts at the press, as all its buttons do, and not at the
+release: the sum is the same when it is let go on the arrow.
+
+The port: `moo3_client::held`. The painter notes each such button as it draws
+it, the window remembers the one a press lands on, and each step is the same
+click again, with Shift and Ctrl as they are then. It ends when the button is
+let go, when it is no longer drawn at that place or something covers it, and
+when the screen, the turn or the note showing changes, a key other than Shift,
+Ctrl or Alt goes down, or the window loses the focus. A gap of 0 is a step each
+33 ms. The research, spending and funding sliders and the WEAPONS counts keep
+their own steps and share the clock; their arrows stand still while the pointer
+is off them.
 
 ### The wheel
 

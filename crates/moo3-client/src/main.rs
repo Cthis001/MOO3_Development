@@ -60,6 +60,7 @@ use std::sync::Arc;
 use moo3_client::budget_slider::{Shares as BudgetShares, Sliders as BudgetSliders};
 use moo3_client::design_lists;
 use moo3_client::fleet_box;
+use moo3_client::held::{Now as Held, Waits};
 use moo3_client::panel_drag::{self, Panel};
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::scroll_bar::{self, Bar};
@@ -847,6 +848,30 @@ enum Front {
     Credits(std::time::Instant),
     /// The end of the game, after its movie.
     End(Box<moo3_client::end_game::Screen>),
+}
+
+/// What the left button is held down on that makes steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    /// A research or spending slider's arrow or track.
+    Slider,
+    /// A planet's funding slider's.
+    Funds,
+    /// An arrow of a WEAPONS count.
+    Count,
+    /// Any other arrow, or a scroll bar's track.
+    Button,
+}
+
+/// Where a held button is ([`App::button_on`]).
+#[derive(Debug, PartialEq)]
+struct ButtonOn {
+    screen: Option<String>,
+    front: Option<std::mem::Discriminant<Front>>,
+    setup: bool,
+    note: Option<u32>,
+    turn: u32,
+    playing: bool,
 }
 
 /// What a click or key on the front screens asked the app for.
@@ -12319,12 +12344,11 @@ struct App {
     /// The map's keys held down, and when they last moved it.
     held: Vec<(winit::keyboard::PhysicalKey, moo3_client::hotkeys::MapMove)>,
     held_step: Option<std::time::Instant>,
-    /// When the held arrow of a research slider moves it on.
-    arrow_step: Option<std::time::Instant>,
-    /// When the held arrow or bar of a funding slider does.
-    funds_step: Option<std::time::Instant>,
-    /// When the held arrow of a WEAPONS count does.
-    count_step: Option<std::time::Instant>,
+    /// When what the left button is held down on makes its next step.
+    held_clock: moo3_client::held::Clock,
+    /// The button it is held down on, if it goes on, and where that is.
+    held_button: Option<moo3_client::held::Button>,
+    held_on: Option<ButtonOn>,
     /// When the last mouse button went down.
     pressed_when: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
@@ -12720,38 +12744,181 @@ impl App {
         }
     }
 
-    /// Moves a research or spending slider on while its arrow or track is
-    /// held down ([`moo3_client::school_slider::Held::wait`]).
-    fn hold_arrow(&mut self, event_loop: &ActiveEventLoop) {
-        let held = self.hud.tech_held;
-        let waits = held.and_then(|h| Some([h.wait(true)?, h.wait(false)?]));
-        let budget = &self.hud.budget_sliders;
-        let budget = budget.wait(true).zip(budget.wait(false));
-        let waits = waits.or(budget.map(|(first, step)| [first, step]));
-        let Some([first, step]) = waits else {
-            self.arrow_step = None;
-            return;
+    /// What the left button is held down on that goes on, and its waits.
+    fn holds(&self) -> Option<(Holds, Waits)> {
+        let waits = |wait: &dyn Fn(bool) -> Option<std::time::Duration>| {
+            Some(Waits::new(wait(true)?, wait(false)?))
         };
+        if let Some(w) = self.hud.tech_held.and_then(|h| waits(&|first| h.wait(first))) {
+            return Some((Holds::Slider, w));
+        }
+        if let Some(w) = waits(&|first| self.hud.budget_sliders.wait(first)) {
+            return Some((Holds::Slider, w));
+        }
+        if !self.front_held {
+            return None;
+        }
+        let ms = std::time::Duration::from_millis;
+        if let Some(w) = waits(&|first| self.hud.planet.repeats(first).map(ms)) {
+            return Some((Holds::Funds, w));
+        }
+        if design_panels::holding(&self.hud.new_design) {
+            let [first, step] = design_panels::HELD_WAITS;
+            return Some((Holds::Count, Waits::new(first, step)));
+        }
+        let button = self.held_button.as_ref()?;
+        Some((Holds::Button, button.waits()))
+    }
+
+    /// Makes the steps that what is held down is due ([`moo3_client::held`]),
+    /// and gives when the next one is.
+    fn hold(&mut self, event_loop: &ActiveEventLoop) -> Option<std::time::Instant> {
+        let Some((on, waits)) = self.holds() else {
+            self.held_clock.stop();
+            return None;
+        };
+        if on == Holds::Button {
+            return self.hold_button(waits, event_loop);
+        }
+        let player = self.session.player;
+        if on == Holds::Count {
+            // Off the arrow it makes none, and back on it the first wait
+            // starts again (`0x6fff80`).
+            let (state, queued) = (self.session.view(), self.session.queued());
+            if !self.hud.on_held_count(self.cursor, state, player, queued) {
+                self.held_clock.stop();
+                self.pressed_when = None;
+                return None;
+            }
+        }
         let now = std::time::Instant::now();
-        // As the planet screen's: from the press, and all that a slow
-        // redraw missed.
+        // From the press, not from here: showing it has taken a while.
         let pressed = self.pressed_when.unwrap_or(now);
-        let next = *self.arrow_step.get_or_insert(pressed + first);
-        let (due, next) = moo3_client::planet_screen::steps_due(next, now, step);
+        let (due, next) = self.held_clock.due(pressed, waits, now);
         for _ in 0..due {
             let (state, queued) = (self.session.view(), self.session.queued());
-            let player = self.session.player;
-            self.hud.school_again(self.cursor, state, player, queued);
-            self.hud.budget_again(self.cursor, state, player, queued);
-            for order in self.hud.ground_orders.drain(..) {
-                self.session.queue(order);
+            match on {
+                Holds::Slider => {
+                    self.hud.school_again(self.cursor, state, player, queued);
+                    self.hud.budget_again(self.cursor, state, player, queued);
+                    for order in self.hud.ground_orders.drain(..) {
+                        self.session.queue(order);
+                    }
+                }
+                Holds::Funds => {
+                    let order = self.hud.planet_again(self.cursor, state, player, queued);
+                    self.planet_orders(order);
+                }
+                Holds::Count => design_panels::held_step(&mut self.hud.new_design),
+                Holds::Button => {}
             }
         }
         if due > 0 {
             self.refresh();
-            self.arrow_step = Some(next);
         }
-        wake_by(event_loop, next);
+        Some(next)
+    }
+
+    /// The same for a button: each step is another click on it. It ends for
+    /// good once the button is not what the pointer pressed any more.
+    fn hold_button(
+        &mut self,
+        waits: Waits,
+        event_loop: &ActiveEventLoop,
+    ) -> Option<std::time::Instant> {
+        if self.frame.is_stale() {
+            self.refresh();
+        }
+        let now = std::time::Instant::now();
+        let stays = self.held_on.as_ref() == Some(&self.button_on());
+        let mut button = self.held_button.take().filter(|_| stays)?;
+        let pressed = self.pressed_when.unwrap_or(now);
+        let (at, steps, next) = match button.now(self.cursor) {
+            Held::Gone => {
+                self.held_clock.stop();
+                return None;
+            }
+            Held::Rests => {
+                self.held_button = Some(button);
+                return None;
+            }
+            Held::Left(at) => {
+                self.held_clock.set(now + waits.first);
+                (at, 1, now + waits.first)
+            }
+            Held::Goes(at) => {
+                let (due, mut next) = self.held_clock.due(pressed, waits, now);
+                if button.is_track() && due > 0 {
+                    // After a rest it does not catch up.
+                    next = now + waits.step;
+                    self.held_clock.set(next);
+                }
+                (at, button.at_once(due), next)
+            }
+        };
+        self.held_button = Some(button);
+        for _ in 0..steps {
+            if !self.click_again(at, event_loop) {
+                self.held_button = None;
+                return None;
+            }
+        }
+        if steps > 0 {
+            self.refresh();
+        }
+        Some(next)
+    }
+
+    /// The left button's press once more, at `p`, for a button held down:
+    /// with no sound, and nothing else taken in hand. Whether it was used.
+    fn click_again(&mut self, p: [f32; 2], event_loop: &ActiveEventLoop) -> bool {
+        let panel = self.hud.panel_held.take();
+        self.hud.double = false;
+        let (state, queued) = (self.session.view(), self.session.queued());
+        let player = self.session.player;
+        let (used, order) = self.hud.click(p, false, state, player, queued);
+        self.hud.panel_held = panel;
+        moo3_client::screen::take_pressed();
+        self.clicked(order, event_loop);
+        self.hud.sounds.clear();
+        used
+    }
+
+    /// Gives the orders of a press that `order` came from, and does what
+    /// else it asked for. Whether that leaves nothing more to do.
+    fn clicked(&mut self, order: Option<Command>, event_loop: &ActiveEventLoop) -> bool {
+        self.planet_orders(order);
+        self.send_missions();
+        self.send_chat();
+        if !self.hud.save_acts.is_empty() {
+            self.save_acts();
+            return true;
+        }
+        if let Some(done) = self.hud.options_done.take() {
+            self.options_done(done);
+            return true;
+        }
+        if let Some(act) = self.hud.front_act.take() {
+            self.front_act(act, event_loop);
+            return true;
+        }
+        if self.hud.front.is_none() && self.hud.setup.is_some() {
+            self.setup_actions(event_loop);
+            return true;
+        }
+        false
+    }
+
+    /// Where a held button is: it ends when any of this changes.
+    fn button_on(&self) -> ButtonOn {
+        ButtonOn {
+            screen: self.hud.open.clone(),
+            front: self.hud.front.as_ref().map(std::mem::discriminant),
+            setup: self.hud.setup.is_some(),
+            note: self.hud.notes.showing().map(|n| n.number),
+            turn: self.session.state.turn,
+            playing: self.session.playing() || self.movie.is_some(),
+        }
     }
 
     /// Gives the orders the planet screen asked for, and takes back those
@@ -12764,79 +12931,6 @@ impl App {
         for order in order.into_iter().chain(more) {
             self.session.queue(order);
         }
-    }
-
-    /// How long a held funding slider waits for its first step and between
-    /// the others, while one is held.
-    fn funds_waits(&self) -> Option<[std::time::Duration; 2]> {
-        let planet = self.front_held.then_some(&self.hud.planet)?;
-        let wait = |first| planet.repeats(first).map(std::time::Duration::from_millis);
-        Some([wait(true)?, wait(false)?])
-    }
-
-    /// Moves a planet's funding slider on while its arrow or bar is held.
-    fn hold_funds(&mut self, event_loop: &ActiveEventLoop) {
-        let Some([first, step]) = self.funds_waits() else {
-            self.funds_step = None;
-            return;
-        };
-        let next = self.move_funds(first, step);
-        wake_by(event_loop, next);
-    }
-
-    /// Makes the steps of the held funding slider that are due, and gives
-    /// when the next one is.
-    fn move_funds(
-        &mut self,
-        first: std::time::Duration,
-        step: std::time::Duration,
-    ) -> std::time::Instant {
-        let now = std::time::Instant::now();
-        // From the press, not from here: showing it has taken a while.
-        let pressed = self.pressed_when.unwrap_or(now);
-        let next = *self.funds_step.get_or_insert(pressed + first);
-        let (due, next) = moo3_client::planet_screen::steps_due(next, now, step);
-        for _ in 0..due {
-            let (state, queued) = (self.session.view(), self.session.queued());
-            let player = self.session.player;
-            let order = self.hud.planet_again(self.cursor, state, player, queued);
-            self.planet_orders(order);
-        }
-        if due > 0 {
-            self.refresh();
-            self.funds_step = Some(next);
-        }
-        next
-    }
-
-    /// Makes the steps that a held arrow of a WEAPONS count is due, and
-    /// gives when the next one is. Off the arrow it makes none, and back on
-    /// it the first wait starts again (`0x6fff80`).
-    fn move_count(&mut self) -> Option<std::time::Instant> {
-        if !self.front_held || !design_panels::holding(&self.hud.new_design) {
-            self.count_step = None;
-            return None;
-        }
-        let (state, queued) = (self.session.view(), self.session.queued());
-        let player = self.session.player;
-        if !self.hud.on_held_count(self.cursor, state, player, queued) {
-            self.count_step = None;
-            self.pressed_when = None;
-            return None;
-        }
-        let now = std::time::Instant::now();
-        let pressed = self.pressed_when.unwrap_or(now);
-        let [first, step] = design_panels::HELD_WAITS;
-        let next = *self.count_step.get_or_insert(pressed + first);
-        let (due, next) = moo3_client::planet_screen::steps_due(next, now, step);
-        for _ in 0..due {
-            design_panels::held_step(&mut self.hud.new_design);
-        }
-        if due > 0 {
-            self.refresh();
-            self.count_step = Some(next);
-        }
-        Some(next)
     }
 
     /// Scrolls the map while the pointer is at the window's edge.
@@ -14838,9 +14932,7 @@ impl ApplicationHandler for App {
         self.tick_help(event_loop);
         self.scroll_at_edge(event_loop);
         self.hold_keys(event_loop);
-        self.hold_arrow(event_loop);
-        self.hold_funds(event_loop);
-        if let Some(next) = self.move_count() {
+        if let Some(next) = self.hold(event_loop) {
             wake_by(event_loop, next);
         }
         self.show_pointer(event_loop);
@@ -14900,10 +14992,17 @@ impl ApplicationHandler for App {
             {
                 self.held.retain(|(key, _)| *key != event.physical_key);
             }
-            // A key can close the screen a held thumb is on.
-            WindowEvent::KeyboardInput { .. } => moo3_client::thumb::release(),
+            // A key can close the screen a held thumb or button is on.
+            WindowEvent::KeyboardInput { ref event, .. } => {
+                moo3_client::thumb::release();
+                let keys = [NamedKey::Shift, NamedKey::Control, NamedKey::Alt];
+                if !keys.iter().any(|k| event.logical_key == Key::Named(*k)) {
+                    self.held_button = None;
+                }
+            }
             WindowEvent::Focused(false) => {
                 self.held.clear();
+                self.held_button = None;
                 self.hud.tech_held = None;
                 self.hud.budget_sliders.release();
                 moo3_client::thumb::release();
@@ -15053,27 +15152,24 @@ impl ApplicationHandler for App {
                 if !pressed && button == MouseButton::Right && self.hud.help.ask() {
                     self.refresh();
                 }
-                // What a held slider was due since the last pass.
-                if let (false, Some([first, step])) = (pressed, self.funds_waits()) {
-                    self.move_funds(first, step);
-                }
                 if !pressed {
-                    self.move_count();
+                    // What it was due since the last pass.
+                    if self.holds().is_some_and(|(on, _)| on != Holds::Slider) {
+                        self.hold(event_loop);
+                    }
                     design_panels::let_go(&mut self.hud.new_design);
                 }
+                self.held_button = None;
+                self.held_clock.stop();
                 self.front_held = pressed && button == MouseButton::Left;
                 if pressed {
                     self.hud.tech_held = None;
                 }
                 let let_go = self.hud.budget_sliders.release();
                 if !pressed && let_go {
-                    self.arrow_step = None;
                     self.refresh();
                     return;
                 }
-                self.arrow_step = None;
-                self.funds_step = None;
-                self.count_step = None;
                 moo3_client::screen::take_pressed();
                 if pressed {
                     let now = std::time::Instant::now();
@@ -15095,7 +15191,10 @@ impl ApplicationHandler for App {
                     if right {
                         click()
                     } else {
-                        moo3_client::thumb::press(p, click)
+                        let press = || moo3_client::thumb::press(p, click);
+                        let (done, button) = moo3_client::held::press(p, press);
+                        self.held_button = button.filter(|_| done.0);
+                        done
                     }
                 } else {
                     let left = button == MouseButton::Left;
@@ -15121,14 +15220,6 @@ impl ApplicationHandler for App {
                     }
                     (false, None)
                 };
-                for order in self.hud.withdrawn.drain(..) {
-                    self.session.withdraw(&order);
-                }
-                for order in order.into_iter().chain(self.hud.ground_orders.drain(..)) {
-                    self.session.queue(order);
-                }
-                self.send_missions();
-                self.send_chat();
                 // The press sound of the control that took the click (a
                 // button's, a panel tab's, ...), and what else it set off.
                 let press = moo3_client::screen::take_pressed();
@@ -15139,29 +15230,13 @@ impl ApplicationHandler for App {
                         a.play(s);
                     }
                 }
-                if !self.hud.save_acts.is_empty() {
-                    self.save_acts();
-                    return;
-                }
-                if let Some(done) = self.hud.options_done.take() {
-                    self.options_done(done);
-                    return;
-                }
-                if let Some(act) = self.hud.front_act.take() {
-                    if pressed {
-                        self.front_act(act, event_loop);
-                    }
+                self.held_on = self.held_button.map(|_| self.button_on());
+                if self.clicked(order, event_loop) {
                     return;
                 }
                 if self.hud.front.is_some() {
                     if used {
                         self.refresh();
-                    }
-                    return;
-                }
-                if self.hud.setup.is_some() {
-                    if pressed {
-                        self.setup_actions(event_loop);
                     }
                     return;
                 }
@@ -16430,9 +16505,9 @@ fn main() -> ExitCode {
         edge_step: None,
         held: Vec::new(),
         held_step: None,
-        arrow_step: None,
-        funds_step: None,
-        count_step: None,
+        held_clock: moo3_client::held::Clock::default(),
+        held_button: None,
+        held_on: None,
         pressed_when: None,
         cursor: [0.0; 2],
         front_held: false,

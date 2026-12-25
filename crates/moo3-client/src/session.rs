@@ -172,6 +172,10 @@ impl Session {
                     |c| !matches!(c, Command::SetBudgetShare { item: i, .. } if *i == item),
                 );
             }
+            // So does a tax rate: an arrow held down gives many.
+            if let Some(tax) = tax_of(&command) {
+                self.queued.retain(|c| tax_of(c) != Some(tax));
+            }
             let mark = match command {
                 Command::SetDesignObsolete { design, obsolete } => Some((design, obsolete)),
                 _ => None,
@@ -426,6 +430,16 @@ impl Session {
     }
 }
 
+/// Whose tax an order sets: the empire's, the systems' or a planet's.
+fn tax_of(c: &Command) -> Option<(u8, Option<(moo3_core::StarId, u8)>)> {
+    match *c {
+        Command::SetEmpireTax { .. } => Some((0, None)),
+        Command::SetSystemTax { .. } => Some((1, None)),
+        Command::SetPlanetTax { star, orbit, .. } => Some((2, Some((star, orbit)))),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,6 +464,29 @@ mod tests {
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
         let me = player.then(|| state.empires[1].id);
         Session::new(state, me)
+    }
+
+    #[test]
+    fn a_tax_rate_has_one_order_however_often_it_moves() {
+        let mut s = session(true);
+        let planet = |orbit, rate| Command::SetPlanetTax {
+            star: StarId(3),
+            orbit,
+            rate,
+        };
+        s.queue(planet(2, 90));
+        for rate in 1..20 {
+            s.queue(planet(1, rate));
+            s.queue(Command::SetEmpireTax { rate });
+            s.queue(Command::SetSystemTax { rate: rate * 2 });
+        }
+        let last = [
+            planet(2, 90),
+            planet(1, 19),
+            Command::SetEmpireTax { rate: 19 },
+            Command::SetSystemTax { rate: 38 },
+        ];
+        assert_eq!(s.queued(), last);
     }
 
     #[test]

@@ -641,6 +641,7 @@ mod tests {
             rollover: None,
             local: at,
             lights: false,
+            repeats: false,
         }
     }
 

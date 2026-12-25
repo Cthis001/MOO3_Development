@@ -5,8 +5,6 @@
 //! (`0x578ba0`), where they count at once; the port gives them as the
 //! button is let go.
 
-use std::time::{Duration, Instant};
-
 use super::*;
 use moo3_sim::spending::{self, CATEGORIES};
 
@@ -114,22 +112,6 @@ impl Funds {
             -by
         }
     }
-}
-
-/// How many steps of a held slider are due at `now`, when the next was due
-/// at `next` and they are `step` apart, and when the one after them is.
-///
-/// The original makes one step a pass and counts on from that pass
-/// (`0x700a60`, `0x7061a0`). It comes round so often that this gives ten
-/// steps a second. Here a redraw can take longer than a step, so they
-/// count from when they were due, and a late pass makes all it missed.
-pub fn steps_due(next: Instant, now: Instant, step: Duration) -> (u32, Instant) {
-    let (mut due, mut then) = (0, next);
-    while now > then && !step.is_zero() {
-        due += 1;
-        then += step;
-    }
-    (due, then)
 }
 
 /// What the left button is held down on.
@@ -422,11 +404,12 @@ mod tests {
     /// What an arrow held for `held` milliseconds adds, a press and its
     /// repeats, when the program comes round every `pass`.
     fn held_arrow(held: u64, pass: u64) -> u32 {
+        use std::time::{Duration, Instant};
         let ms = Duration::from_millis;
         let start = Instant::now();
         let (mut next, mut steps) = (start + ms(1000), 1);
         for at in (pass..=held).step_by(pass as usize) {
-            let (due, then) = steps_due(next, start + ms(at), ms(100));
+            let (due, then) = crate::held::steps_due(next, start + ms(at), ms(100));
             next = then;
             steps += due;
         }
