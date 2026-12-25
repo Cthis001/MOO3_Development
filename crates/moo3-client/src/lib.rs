@@ -53,6 +53,7 @@ pub mod new_game;
 pub mod options;
 pub mod orbital;
 pub mod orders;
+pub mod panel_drag;
 pub mod personnel;
 pub mod planet_ball;
 pub mod planet_screen;

@@ -5,7 +5,7 @@ Status lives in [`docs/project-plan.md`](../../project-plan.md), row 9.67. The d
 
 This file holds only the last thread's notes; each thread replaces it. The one
 before (what a dead planet keeps, row 9.99) is in
-[`docs/handoffs/dead-planets/`](../dead-planets/handoff.md):
+[`docs/handoffs/dead-planets/`](../../handoffs/dead-planets/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did

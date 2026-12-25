@@ -470,7 +470,8 @@ and the spending policy (slot 162, settings 0 and 1: `+0x14c`,
   below. Each shows its
   amount in AU (`0x677bd0`: share times empire slot 365 / 1000) and the
   total (`BUDGSLTO`). The unrest slider also places three marks at the
-  shares that cost low, medium and high unrest (`0x679950`, `0x677c30`).
+  shares that cost low, medium and high unrest (`0x679950`, `0x677c30`):
+  "The unrest slider's marks", below.
   Each move, and all four as the tab opens and closes, sends order 60 (empire
   slot 271, `0x674b70`: item, slot 366, share).
 * **Policies** (`Budget_Policy_Item`, cloned three times, `BFPOL`): the
@@ -481,9 +482,11 @@ and the spending policy (slot 162, settings 0 and 1: `+0x14c`,
   policy) through empire slot 165 (`0x67d5a0`).
 * **Tax levels** (`0x421430`): planet, system and empire spinners that
   step by 1% (10 thousandths), capped at 45%, 20% and 30% (`0x4222b0`).
-  The planet one starts at 0 every time and sends nothing; on close the
-  empire rate goes out as order 4 (empire `+0xa0`) and the system rate as
-  order 5 (`+0xa8`), each `a0 / 1000`.
+  The planet one starts at 0 every time and sends nothing. Each press of
+  a spinner (`0x4222b0`) gives both other rates at once through `0x4226e0`:
+  the system rate as order 4 (`0x4225d0`, `+0xa8`) and the empire rate as
+  order 5 (`0x422490`, `+0xa0`), each over 1000. (An earlier note here had
+  them go out as the screen closes, and the two orders the other way round.)
 
 The port has the orders: `SetWarFooting`, `SetSpendingPolicy` (the
 planets' spending target in `spending_ai`, see `planet-governor.md`),
@@ -602,8 +605,22 @@ moved by whole pixels and the share is read from its place.
 
 Ported in `moo3_client::budget_slider` and `main_screen::slider_orders`; the
 port gives an order only where the share or the cost differs. The top bar's
-estimate follows at once too (`0x4516b0`, called by the game's loop). The unrest slider's cost
-marks are not drawn.
+estimate follows at once too (`0x4516b0`, called by the game's loop). 
+**The unrest slider's marks** (`0x421aa0`, called as the tab opens,
+`0x421ee0`, and as a slider gives way to another, `0x422a30`). Three
+pictures of 20 by 20, `UnrstCost_High`, `_Med` and `_Low` (a red, a yellow
+and a green hand), stand where the slider would pay for the planets in high unrest,
+for those and the medium ones, and for all three (`0x679950`). A mark's left
+edge is at 243 x part - 10, with part the share for that cost (`0x677c30`)
+in thousandths, at most 1. A cost of 0 leaves its mark at the left end; none
+is ever hidden there. The other three sliders lose theirs. Ported in
+`main_screen::unrest_marks`.
+
+**The top bar's estimate** (`0x4516b0`) is written again whenever empire
+slot `0x468` (`0x678030`: `0x678050` less `0x678120`) has changed. Its taxes
+are worked out from the rate each time, gross product and trade each times
+the rate and each rounded, so a press on the empire rate shows at once. The
+port does the same (`main_screen::balance_estimate`).
 
 The finance screen's BUDGET and LEDGER buttons are `SMRTAPTR` hooks whose
 seventh field names the layout they open (`BudgetBigItems`,
@@ -1231,8 +1248,8 @@ A click on a picture opens `MainUI_Fleets_Panel` (`0x44cfc0`). Traced in the
 program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
 
 * **Place.** The layout's own, (15, 15) on the map's rect, whichever picture
-  was clicked: (17, 37) of the screen. It can then be dragged; the port's
-  cannot.
+  was clicked: (17, 37) of the screen. It can then be dragged:
+  "Panels that can be dragged", below.
 * **Lines** (`0x44b5f0`, `MainUI_Fleet_Template`). The mission's icon, the
   name, and under it "Dest: Drakka" at the left and "ETA: 0" at the right, all
   at size 12. The player's own give the end of the route, or the star they are
@@ -2852,15 +2869,37 @@ written back by `0x4538b0`:
   reads the box into `0x9d942c` (0 when the box is empty or in a network
   game, `0x731180`), and `0x4542f0` sets `0x97a0fc` when it is not 0.
   Starting the game with `0x97a0fc` set makes the local player's type 3
-  (`0x4ac6c0`), the computer's. `tGameStatePlayingGame` slot 5
-  (`0x4d0440`) ends turns while the turn counter (`+0xa`) is below
-  `0x9d942c`; at that turn it clears both, posts an AI command (`0x8f3514`, with
-  100 at `+0x18`) and calls `0x624460` for the local empire. The turn is also
-  kept in `quickgame.dat`. The port hands the empire to the computer with
-  a system `SetController` order on turn 1 and back on the turn before the
-  auto-run turn (a change of hands takes effect from the next turn), so the
-  person plays from the auto-run turn; it remembers the turn as
-  `NumTrnsT` in `NewGame.ini`.
+  (`0x4aab60`), the computer's. The turn is also kept in `quickgame.dat`; the
+  port remembers it as `NumTrnsT` in `NewGame.ini`.
+
+**Auto-run's turns** (read from the code 2026-12-25). The computer's
+orders for the local empire are made as each turn opens (`0x4d0140`,
+`0x654780`), those of the other computers after END TURN (`0x4ac3c0`). An
+order the person gives while the type is 3 is carried out and logged like any
+other (`0x6faf70` does not look at the type), and the turn takes the log of
+every slot in use (`0x4a6480`). So:
+
+* **Turn 1** waits for the person's END TURN, and their orders count, on top of
+  the computer's. `tGameStatePlayingGame` slot 5 (`0x4d0440`) ends turns by
+  itself from turn 2, while the turn counter (`+0xa`) is below `0x9d942c`.
+* **At the auto-run turn** (never before turn 2) the computer has made its
+  orders once more. Slot 5 clears `0x9d942c` and `0x97a0fc`, gives order 100,
+  which makes the type a person's as the turn's orders are carried out
+  (`0x61cda0`), and calls `0x624460`: order 73 with mission -1 for every task force
+  but those sent to settle. The person plays that turn on top.
+* **A save** made meanwhile loads with auto-run off and the empire the person's
+  (`0x449690`, `0x4ac6c0`).
+* Ctrl+2 while a turn is processed (`0x4d22e0`) ends auto-run at the next turn.
+  Not in the port.
+
+The port (`Session::auto_run_order`) hands the empire over with the system order
+`Command::HandOver` as turn 1 ends, and back as the turn before the auto-run
+turn ends, without the task forces' duties. A loaded save made meanwhile is the
+person's from the turn they end. It differs from the original in that on turn 1
+and on the auto-run turn only the person's advisers give orders beside the
+person, not the whole computer player (its military and diplomacy): its orders
+would go in after the person had given theirs, and could move the design and
+queue numbers those name.
 
 **The turn timer.** Minutes per game turn (`0x9c7124`, 10 by
 `0x4c2a70`) apply unless "no game turn limit" (`0x9c7128`) is ticked, in
@@ -3351,6 +3390,11 @@ KLACKON turn-200 save.
 * The expedition sizes start at Detachment. Deploy uses the computer
   players' builder (`0x62d0a0`) and order 86.
 * Status of Expeditions has one line a task force, numbered over all phases.
+  The list (`AnExpLst`, 18 pixels a line) scrolls by the pixel in `AnExpRct`
+  (405 by 198) and is cut off at its edge. An arrow and a wheel step move the
+  thumb 5 pixels (`0x706c10`), the track a page. Sending one more
+  (`0x45e790`) leaves the thumb where it is; opening the tab again starts at
+  the top. Ported (`main_screen::scroll_expeditions`).
 * Not ported: the Senate's and the X's headings are grey when that victory is
   off (the colour is not traced).
 
@@ -4171,6 +4215,40 @@ come up, and `SYSSLCT2`, to assault, has no button. The button waits in
 `0x9e361c`; the next planet clicked (`0x48fa96`) takes the prompt off and
 presses it again. A click on the star and a change of mode (`0x588f20`) drop
 it. In the port: `SystemView::press_force_button`, `answer` and `prompt`.
+
+## Panels that can be dragged
+
+`SMPLDRAG` (handler `0x709ee0`, drawn by `0x70a380`) makes a panel one the
+player can move. Four have it:
+
+| Panel | Place in the map's area | Size |
+|---|---|---|
+| Fleets (`TFrcComR`) | 15, 15 | 203 x 323 |
+| Star system, FORCES (`SysTFrcR`) | 579, 1 | 211 x 454 |
+| Star system, ECONOMICS (`SysEconR`) | 486, 18 | 313 x 313 |
+| Battle, task force command (`TFrcCmdP`) | - | nothing opens it |
+
+* **Held.** A left press picks the panel up. The panel stays; a copy of it at
+  half strength follows the pointer. While one is held no other rect reacts
+  (`0x70c630`, count `0x9eba0b`).
+* **Let go.** The panel goes to where the copy is, moved back inside its
+  parent (`StarDspR`, 796 by 533 at (2, 22) of the screen): first not under 0,
+  then not over the parent's size less its own.
+* **What picks it up.** The press goes to the topmost rect with an `EUINSLCT`
+  of 2; one of 3 lets it through. So buttons, lines, arrows and thumbs work as
+  ever, and the ground, the headings and the scroll track pick the panel up.
+  The track pages the list as well (`0x7061a0`).
+* **ECONOMICS is 3 pixels too wide for its place** (486 + 313 = 799), so any
+  press on its ground moves it 3 to the left as it is let go.
+* **How long it stays there.** Nothing is saved. The fleets panel keeps its
+  place when another ship picture is clicked (`0x44cfc0`), and loses it when
+  closed. ECONOMICS keeps it for another of the player's planets at the star
+  (`0x58bee0`); another's planet, the star, FORCES (`0x58b6e0`) and leaving
+  (`0x58be50`) end it. FORCES loses it with SURVEY (`0x588f20`) and leaving.
+
+Ported in `moo3_client::panel_drag`. One difference: the original's copy is
+taken off the screen, with whatever shows through the panel's edges; the
+port's is the panel's own pictures.
 
 ## Not done
 
