@@ -507,6 +507,85 @@ fn ready_says_whether_a_message_waits_without_reading_it() {
     assert!(conn.recv().is_err());
 }
 
+/// Messages that come just as a short wait runs out. On Windows a socket's
+/// own read timeout then fails now and then with error 997 instead of
+/// saying that nothing came, which ended games (plan 4.13).
+#[test]
+fn a_message_that_comes_as_the_wait_ends_is_no_error() {
+    use std::time::{Duration, Instant};
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let until = Instant::now() + Duration::from_secs(2);
+    let pairs: Vec<_> = (0..8u32)
+        .map(|p| {
+            let client = thread::spawn(move || {
+                let mut c = Connection::connect(addr).unwrap();
+                c.hello(&versions(), "Ann").unwrap();
+                let mut seq = 0;
+                while Instant::now() < until {
+                    // Every time from none to 32 ms, in uneven steps.
+                    let us = (seq * 7919 + p * 997) % 32_000;
+                    thread::sleep(Duration::from_micros(us.into()));
+                    if c.send(&Message::Heartbeat { seq }).is_err() {
+                        break;
+                    }
+                    seq += 1;
+                }
+                seq
+            });
+            let (mut conn, _, _) = host.accept().unwrap();
+            let reader = thread::spawn(move || {
+                let (mut next, mut failed) = (0, Vec::new());
+                loop {
+                    match conn.ready(Duration::from_millis(1)) {
+                        Ok(false) => {}
+                        Ok(true) => match conn.recv() {
+                            Ok(m) => {
+                                assert_eq!(m, Message::Heartbeat { seq: next });
+                                next += 1;
+                            }
+                            // The client is done.
+                            Err(_) => return (next, failed),
+                        },
+                        Err(e) => failed.push(e.to_string()),
+                    }
+                }
+            });
+            (client, reader)
+        })
+        .collect();
+    for (client, reader) in pairs {
+        let sent = client.join().unwrap();
+        let (got, failed) = reader.join().unwrap();
+        assert!(failed.is_empty(), "{} of {got}: {failed:?}", failed.len());
+        assert_eq!(got, sent);
+    }
+}
+
+/// A timed `recv` gives up on a silent player, and one that comes later is
+/// still read whole.
+#[test]
+fn a_timed_recv_gives_up_and_loses_nothing() {
+    use std::time::Duration;
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let client = thread::spawn(move || {
+        let mut c = Connection::connect(addr).unwrap();
+        c.hello(&versions(), "Ann").unwrap();
+        c
+    });
+    let (mut conn, _, _) = host.accept().unwrap();
+    let mut c = client.join().unwrap();
+    conn.set_timeout(Some(Duration::from_millis(30)));
+    match conn.recv() {
+        Err(NetError::Io(e)) => assert_eq!(e.kind(), std::io::ErrorKind::TimedOut),
+        other => panic!("{other:?}"),
+    }
+    c.send(&Message::Heartbeat { seq: 3 }).unwrap();
+    conn.set_timeout(Some(Duration::from_secs(5)));
+    assert_eq!(conn.recv().unwrap(), Message::Heartbeat { seq: 3 });
+}
+
 /// Chat beside the turns (plan 6.6): lines sent before and during a turn
 /// reach the players they are for, the host passes them on and hears its
 /// own, and between turns a commit that comes with the chat is kept for

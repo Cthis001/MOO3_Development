@@ -1,3 +1,12 @@
 # Tests may unwrap: a panic is the failure report there.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+
+# On Windows a read whose timeout runs out just as data comes fails with
+# error 997 and can lose the data (plan 4.13).
+disallowed-methods = [
+    { path = "std::net::TcpStream::set_read_timeout", reason = "use moo3_net's wait::readable or wait::Timed" },
+    { path = "std::net::TcpStream::set_write_timeout", reason = "a write cut short loses its place" },
+    { path = "std::net::UdpSocket::set_read_timeout", reason = "use moo3_net's wait::readable" },
+    { path = "std::net::UdpSocket::set_write_timeout", reason = "a write cut short loses its place" },
+]

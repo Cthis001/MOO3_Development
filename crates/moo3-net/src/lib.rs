@@ -20,6 +20,7 @@ pub mod session;
 pub mod sha256;
 pub mod soak;
 pub mod turn;
+mod wait;
 pub mod wire;
 
 pub use battles::{
