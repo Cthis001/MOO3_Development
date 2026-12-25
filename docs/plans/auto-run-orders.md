@@ -49,3 +49,12 @@ turn between; a save loads with the person in control. On the way back the
 computer's task forces lose their duties, which the port did not do and now does.
 Left different on purpose: the port's computer gives no orders on turn 1 and on the
 auto-run turn, where the person's advisers do.
+
+## Checked in the running client (cthis's PC, 2026-12-25)
+
+* Auto-run to turn 6: all 19 orders of turn 1 in two games counted (budget, tax,
+  oppression, design and its build, queue, spending, a scout, research); main
+  refused them all. Turns 2 to 5 ran, play stopped at 6, and its orders counted.
+* An autosave of turn 3 opened, stayed, and took orders. A save made on turn 1
+  before END TURN kept its 10 orders and carried them out.
+* A copy of the player's turn 52 save loads and plays on, as do its autosaves.
