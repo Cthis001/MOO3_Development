@@ -805,7 +805,7 @@ impl Diplomacy {
         }
     }
 
-    /// Whether `a` has seen `b`.
+    /// Whether `a` saw `b` on the last turn played ([`mark_seen`]).
     pub fn has_seen(&self, a: EmpireId, b: EmpireId) -> bool {
         self.seen
             .get(a.0 as usize)
@@ -1070,50 +1070,69 @@ pub fn new_relation(rules: &DiplomacyRules, lo: &Party, hi: &Party, contact: u8)
     r
 }
 
-/// Mark who each empire has seen (`0x6db9c0`, every empire's presence in
-/// every system): an empire that owns a planet at a star sees every
-/// empire owning a planet there, one star lane away, or two. Off-road
-/// links do not count.
-pub fn mark_seen(diplomacy: &mut Diplomacy, galaxy: &crate::galaxy::Galaxy) {
-    let n = galaxy.stars.len();
-    let mut owners: Vec<u32> = vec![0; n];
-    for (i, sys) in galaxy.systems.iter().enumerate() {
-        let Some(sys) = sys else { continue };
-        for p in &sys.planets {
-            if let Some(o) = p.owner.filter(|o| o.0 < 32) {
-                owners[i] |= 1 << o.0;
+/// Which empires own a planet at each star, one bit an empire (star slot 29
+/// and system slot 75). People on a planet nobody owns do not count.
+pub(crate) fn owners(galaxy: &crate::galaxy::Galaxy) -> Vec<u32> {
+    let mut owners = vec![0; galaxy.stars.len()];
+    for (mask, sys) in owners.iter_mut().zip(&galaxy.systems) {
+        for o in sys.iter().flat_map(|s| &s.planets).filter_map(|p| p.owner) {
+            if o.0 < 32 {
+                *mask |= 1 << o.0;
             }
         }
     }
-    let mut next: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for l in &galaxy.lanes {
-        let (a, b) = (l.from.0 as usize, l.to.0 as usize);
-        if a < n && b < n {
-            next[a].push(b);
-            next[b].push(a);
+    owners
+}
+
+/// Mark who each empire sees this turn (`0x6db9c0`, every empire's presence
+/// in every system; empire slot 9, `0x672960`, forgets the last turn's): an
+/// empire that owns a planet at a star sees every empire owning a planet
+/// there, one star lane or wormhole away, or two. Off-road links do not
+/// count.
+///
+/// Run before the planets' ownership check, so a planet settled this turn
+/// counts from the next.
+pub(crate) fn mark_seen(diplomacy: &mut Diplomacy, galaxy: &crate::galaxy::Galaxy) {
+    diplomacy.seen.fill(0);
+    let holes = galaxy.wormholes.iter().map(|w| (w.a, w.b));
+    let links = galaxy.lanes.iter().map(|l| (l.from, l.to)).chain(holes);
+    mark_near(diplomacy, &owners(galaxy), links);
+}
+
+/// As [`mark_seen`] until network protocol 37: by star lanes alone, by the
+/// owners at the end of the turn, and for good
+/// ([`crate::state::PastRules::contact_by_lanes`]).
+pub(crate) fn mark_seen_by_lanes(diplomacy: &mut Diplomacy, galaxy: &crate::galaxy::Galaxy) {
+    let links = galaxy.lanes.iter().map(|l| (l.from, l.to));
+    mark_near(diplomacy, &owners(galaxy), links);
+}
+
+/// Mark for every empire all the [`owners`] within two `links` of its stars.
+fn mark_near(
+    diplomacy: &mut Diplomacy,
+    owners: &[u32],
+    links: impl Iterator<Item = (moo3_core::StarId, moo3_core::StarId)> + Clone,
+) {
+    // Who owns a planet within so many links of each star.
+    let mut near = owners.to_vec();
+    for _ in 0..2 {
+        let from = near.clone();
+        for (a, b) in links.clone() {
+            let (a, b) = (a.0 as usize, b.0 as usize);
+            if a < near.len() && b < near.len() {
+                near[a] |= from[b];
+                near[b] |= from[a];
+            }
         }
     }
-    for s in 0..n {
-        let here = owners[s];
-        if here == 0 {
-            continue;
-        }
-        let mut near = here;
-        for &m in &next[s] {
-            near |= owners[m];
-            for &k in &next[m] {
-                near |= owners[k];
-            }
-        }
-        for e in 0..32u32 {
-            if here & (1 << e) == 0 {
-                continue;
-            }
-            for o in 0..32u32 {
-                if near & (1 << o) != 0 {
-                    diplomacy.mark_seen(EmpireId(e), EmpireId(o));
-                }
-            }
+    for e in 0..32u32 {
+        let mine = owners
+            .iter()
+            .zip(&near)
+            .filter(|(o, _)| **o & (1 << e) != 0);
+        let seen = mine.fold(0, |all, (_, n)| all | n);
+        for o in (0..32).filter(|o| seen & (1 << o) != 0) {
+            diplomacy.mark_seen(EmpireId(e), EmpireId(o));
         }
     }
 }
@@ -2751,6 +2770,86 @@ mod tests {
             member: false,
             stars: Default::default(),
         }
+    }
+
+    /// Six stars with a planet each, linked by hand as `lanes`, `offroad`
+    /// links and `holes` say, the first one empire 1's and the last 2's.
+    fn six_stars(
+        lanes: &[(u32, u32)],
+        offroad: &[(u32, u32)],
+        holes: &[(u32, u32)],
+    ) -> crate::galaxy::Galaxy {
+        use moo3_core::StarId;
+        let mut g = crate::GameState::new(7, &Default::default()).galaxy;
+        g.systems.fill(None);
+        for (i, sys) in g.systems.iter_mut().take(6).enumerate() {
+            let mut planet = crate::zoning::tests::planet(1);
+            planet.owner = match i {
+                0 => Some(EmpireId(1)),
+                5 => Some(EmpireId(2)),
+                _ => None,
+            };
+            *sys = crate::specials::tests::system(planet);
+        }
+        let link = |&(from, to): &(u32, u32)| crate::lanes::Lane {
+            from: StarId(from),
+            to: StarId(to),
+            level: 0,
+        };
+        g.lanes = lanes.iter().map(link).collect();
+        g.offroad = offroad.iter().map(link).collect();
+        let hole = |&(a, b): &(u32, u32)| crate::galaxy::Wormhole {
+            a: StarId(a),
+            b: StarId(b),
+            two_way: false,
+            length: 4,
+        };
+        g.wormholes = holes.iter().map(hole).collect();
+        g
+    }
+
+    #[test]
+    fn empires_two_links_apart_see_each_other() {
+        let sees = |g: &crate::galaxy::Galaxy| {
+            let mut d = Diplomacy::default();
+            mark_seen(&mut d, g);
+            let both = [(1, 2), (2, 1)].map(|(a, b)| d.has_seen(EmpireId(a), EmpireId(b)));
+            assert_eq!(both[0], both[1]);
+            let mut old = Diplomacy::default();
+            mark_seen_by_lanes(&mut old, g);
+            (both[0], old.has_seen(EmpireId(1), EmpireId(2)))
+        };
+        assert_eq!(sees(&six_stars(&[(0, 5)], &[], &[])), (true, true));
+        assert_eq!(sees(&six_stars(&[(0, 1), (5, 1)], &[], &[])), (true, true));
+        let three = [(0, 1), (1, 2), (2, 5)];
+        assert_eq!(sees(&six_stars(&three, &[], &[])), (false, false));
+        // A wormhole is a link like a lane, first or second, from either
+        // end; until protocol 37 it was none.
+        assert_eq!(sees(&six_stars(&[], &[], &[(5, 0)])), (true, false));
+        assert_eq!(sees(&six_stars(&[(0, 1)], &[], &[(1, 5)])), (true, false));
+        assert_eq!(sees(&six_stars(&[(1, 5)], &[], &[(1, 0)])), (true, false));
+        // An off-road link is none, alone or on the way.
+        assert_eq!(sees(&six_stars(&[], &[(0, 5)], &[])), (false, false));
+        assert_eq!(sees(&six_stars(&[(0, 1)], &[(1, 5)], &[])), (false, false));
+        // Nor are people on a planet nobody owns.
+        let mut g = six_stars(&[(0, 5)], &[], &[]);
+        let p = &mut g.systems[5].as_mut().unwrap().planets[0];
+        p.owner = None;
+        p.body.regions[0].holder = Some(EmpireId(2));
+        assert_eq!(sees(&g), (false, false));
+    }
+
+    #[test]
+    fn whom_an_empire_saw_is_forgotten_each_turn() {
+        let g = six_stars(&[(0, 5)], &[], &[]);
+        let mut d = Diplomacy::default();
+        d.mark_seen(EmpireId(1), EmpireId(7));
+        let mut old = d.clone();
+        mark_seen(&mut d, &g);
+        assert!(d.has_seen(EmpireId(1), EmpireId(2)));
+        assert!(!d.has_seen(EmpireId(1), EmpireId(7)));
+        mark_seen_by_lanes(&mut old, &g);
+        assert!(old.has_seen(EmpireId(1), EmpireId(7)));
     }
 
     #[test]
