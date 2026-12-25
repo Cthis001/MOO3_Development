@@ -27,5 +27,8 @@ Neither is a state of a task force or of an empire.
   the teal frame by the grey, and the flags and border stars by their colours.
 * `coloured`, the port's version of that drawer, took the picture's brightness before the
   loader has multiplied it by its alpha, and left out the loader's rounding.
+* **A capital counts as a base** (`0x6a33a0`), found in the last look at QA's pictures:
+  the original has the line-and-dots frame at every capital, grey at another empire's
+  (Orion, Amoont). The port drew the plain capital frame, never grey.
 
 The rules: `ui-layouts.md`, "What the map draws over what, and pictures in a colour".

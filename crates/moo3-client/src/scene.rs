@@ -537,8 +537,9 @@ pub struct StarMark {
 
 /// The mark over a star for `viewer` (`0x565380`, `0x5688c0`): nothing on
 /// a star the map does not name or nobody holds. The frame is
-/// `ico_TFframe_seat` where some empire has its capital, `_base` where a
-/// planet has a Mobilization Center, `_baseseat` for both.
+/// `ico_TFframe_base` where a planet has a Mobilization Center and
+/// `_baseseat` where an empire has its capital: a capital counts as having
+/// a centre (`0x6a33a0`), so `ico_TFframe_seat` never shows.
 pub fn star_mark(
     state: &GameState,
     star: moo3_core::StarId,
@@ -546,23 +547,24 @@ pub fn star_mark(
 ) -> Option<StarMark> {
     let side = star_side(state, star, viewer).filter(|&s| s != Side::Nobody)?;
     let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
-    let seat = system.planets.iter().any(|p| {
+    let seat = |p: &moo3_sim::system::Planet| {
         p.owner
             .and_then(|o| state.empire(o))
             .is_some_and(|e| e.home == Some(star) && e.capital == Some(p.orbit))
-    });
+    };
     let centre = moo3_sim::modifiers::Tag::new("MoblCent");
     let bases: Vec<EmpireId> = system
         .planets
         .iter()
-        .filter(|p| p.buildings.contains(&centre))
+        .filter(|p| seat(p) || p.buildings.contains(&centre))
         .filter_map(|p| p.owner)
         .collect();
-    let picture = match (seat, !bases.is_empty()) {
-        (false, false) => None,
-        (true, false) => Some("ico_TFframe_seat"),
-        (false, true) => Some("ico_TFframe_base"),
-        (true, true) => Some("ico_TFframe_baseseat"),
+    let picture = if system.planets.iter().any(seat) {
+        Some("ico_TFframe_baseseat")
+    } else if bases.is_empty() {
+        None
+    } else {
+        Some("ico_TFframe_base")
     };
     let foreign = !bases.is_empty() && !viewer.is_some_and(|v| bases.contains(&v));
     Some(StarMark {
@@ -822,7 +824,7 @@ mod tests {
         let mark = |s: &GameState, v| star_mark(s, home, v);
         let frame = |s: &GameState, v| mark(s, v).unwrap().frame;
         assert_eq!(mark(&s, Some(me)).unwrap().side, Side::Empire(me));
-        assert_eq!(frame(&s, Some(me)), Some(("ico_TFframe_seat", false)));
+        assert_eq!(frame(&s, Some(me)), Some(("ico_TFframe_baseseat", false)));
         assert_eq!(star_mark(&s, other, None), None);
         // Whole but between two sides, the lane is grey and does not shimmer.
         let seen = |s: &GameState| {
@@ -842,14 +844,21 @@ mod tests {
         assert_eq!(seen(&s), (c, None));
         at(&mut s, home, 1, Some(them));
         assert_eq!(seen(&s), (LANE_BETWEEN, None));
-        // The other side's base alone is grey to the player, and two
-        // strangers' star is contested.
+        // A capital counts as a base with no building there, so the frame is
+        // grey to the side that has none. Two strangers' star is contested.
+        assert_eq!(frame(&s, Some(them)), Some(("ico_TFframe_baseseat", true)));
         let sys = s.galaxy.systems[home.0 as usize].as_mut().unwrap();
         let centre = moo3_sim::modifiers::Tag::new("MoblCent");
         sys.planets[1].buildings.push(centre);
-        assert_eq!(frame(&s, Some(me)), Some(("ico_TFframe_baseseat", true)));
+        assert_eq!(frame(&s, Some(me)), Some(("ico_TFframe_baseseat", false)));
         assert_eq!(frame(&s, Some(them)), Some(("ico_TFframe_baseseat", false)));
         assert_eq!(mark(&s, None).unwrap().side, Side::Contested);
+        // The capital moved away: the building alone, grey to the player.
+        for e in s.empires.iter_mut().filter(|e| e.id == me) {
+            e.capital = None;
+        }
+        assert_eq!(frame(&s, Some(me)), Some(("ico_TFframe_base", true)));
+        assert_eq!(frame(&s, Some(them)), Some(("ico_TFframe_base", false)));
     }
 
     #[test]

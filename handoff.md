@@ -19,6 +19,8 @@ over what, and pictures in a colour". Client only.
   difference at Achird and Tania; no state of a task force matters.
 * `system_screen::coloured` follows the original's drawer to the step, and also colours
   the flags, the grey frames and the stars with Borders on.
+* `scene::star_mark`: a capital counts as having a Mobilization Center, so capitals have
+  the `_baseseat` frame, grey for other empires'.
 
 ## Left
 

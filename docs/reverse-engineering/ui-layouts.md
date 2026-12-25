@@ -962,10 +962,9 @@ The port keeps both in the client (`personnel::Picks::first`,
 (+1), Finance (+3) and Victory (+0x29), and Planets' filters and boxes (+0xa to
 +0x1c). `0x4b2d70` is called from the game object's constructor (`0x4acc40`),
 which runs once a program run. No code was found that sets them back when a
-game is loaded (`0x449790`, `0x4ac6c0`, `0x4b0850`), so by the code the
-original keeps them, as the port does. QA saw Finance, Empire and Victory on
-their first tabs after a load; that is not explained. To settle it in the
-original: open Finance's LEDGER, load a game in the same run, open Finance.
+game is loaded (`0x449790`, `0x4ac6c0`, `0x4b0850`), so the original
+keeps them, as the port does. QA confirmed it in the running original
+(2026-12-25): only a fresh start opens on the first tabs with the filters clear.
 
 The map is kept too. As the playing state ends (`0x4514c0`) its place, zoom,
 turn, tilt and switches are copied out, and `0x450220` puts them back while
@@ -1097,12 +1096,14 @@ The `b` key (command `0x2e` of the key table) turns the borders on and off
   the flag (`pflagNN_g`, 20 square) of the empire whose colour the name
   has, in that colour, or `ico_contestedsystem` where the name is grey.
   Nothing over a star nobody holds.
-* The flag stands in a frame (32 by 54, the flag 28 up) if an empire has its
-  capital there (`ico_TFframe_seat`), a planet has a Mobilization Center
-  (planet slot 27; `_base`), or both (`_baseseat`). It is light grey when
-  there are such centres and none is the player's (`0x565380`, `+0x54` of the star's
-  record), whoever owns them and whether the player has met them or not. A
-  frame for a capital alone is never grey.
+* The flag stands in a frame (32 by 54, the flag 28 up) if a planet there is
+  a base: `ico_TFframe_base`, or `_baseseat` if an empire has its capital
+  there. The base test is planet slot 27 (`0x6a3770`), which asks `0x6a33a0`
+  for `MoblCent`; that says yes for the building and also for its owner's
+  capital, built or not. So the third picture, `ico_TFframe_seat` for a
+  capital with no base, never shows. The frame is light grey when none of
+  the bases is the player's (`0x565380`, `+0x54` of the star's record),
+  whoever owns them and whether the player has met them or not.
 
 Ported as `scene::star_mark`, `scene::star_tint` and `Scene::show_borders`; `--borders` turns
 them on for a screenshot. Not shown by the original, so not ported:

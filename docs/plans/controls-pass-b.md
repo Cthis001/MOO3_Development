@@ -72,12 +72,14 @@ turn 200 save. The original was read, not run.
 | 15 | Only the system screen's opener takes the strip and BACK away (`0x573fa6`, `0x573ea8`) | test, window. That they take clicks over a panel in the original is not proven |
 | 16 | The list scrolls by pixels (`SCRRHOOK`) | test, window |
 | 17, map | The view is kept as play ends (`0x4514c0`) and put back (`0x450220`) unless a new game cleared `0x9eba0f` (`0x4542f0`) | test of the rule, window |
-| 17, tabs | Not changed: no code was found that sets them back on a load | open, see below |
+| 17, tabs | Nothing to change: neither game sets them back on a load, see below | QA in the running original |
 | 18 | `0x445140` runs before the button is there as the screen opens; the tab (`0x4484b0`) runs it again | test, window |
 | 19 | Characters come from `WM_CHAR` only (`0x6e5340`) | test only: posted messages cannot hold Ctrl down |
 
-To settle 17's tabs in the original: open Finance's LEDGER, load a game in the
-same run, open Finance.
+17's tabs, settled 2026-12-25: QA loaded a game in the original without quitting, and
+nothing was reset. Finance stayed on LEDGER, Empire on DEVELOPMENT PLANS, Victory on
+HISTORY, and a ticked Planets filter stayed ticked. Only a freshly started original
+opens on the first tabs with the filters clear. The port was right as it is.
 
 Seen on the way and not changed:
 
