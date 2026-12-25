@@ -3397,6 +3397,20 @@ The flat blue line near the bottom of the KLACKON save's graph is the New
 Orions' three planets. The original draws it too (at y = 465). The teal line
 that ends highest is Kinokovi's, 72 planets at turn 200, in both games.
 
+### Where the departments' panels lie
+
+The eight departments' panels are 788 by 524, and the original puts each with
+its corner at (6, 25), whatever corner its layout gives: 0, 0 for most, 7, 26
+for Finance, Personnel and Planets (`0x423160` sets Finance's to 0, 0 before
+it goes into its frame), 6, 25 for Ship Design. Measured on pictures of all
+eight. The port had the first two kinds at (7, 26), so all but Ship Design was
+drawn and clicked a pixel too far right and down: the first of a turn's five
+pixels on the HISTORY graph gave the turn before it, and the Scale Y-axis
+arrow began at 500, not 499.
+
+An arrow's box takes the pixel past its edge too: that one goes from 499 to
+514 and from 391 to 406 (seen). The port's ends a pixel earlier.
+
 ### The HISTORY graph (QA v14)
 
 The power graph keeps one `tPowerGraphEntry` a snapshot (`POWERGSV`):

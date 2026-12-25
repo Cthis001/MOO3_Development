@@ -19260,6 +19260,40 @@ mod tests {
         assert_eq!((hud.history.turn, across(&hud)), (None, end));
     }
 
+    #[test]
+    fn the_departments_panels_lie_where_the_originals_do() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let hud = Hud::load(Some(&install), 1, None);
+        for (frame, name) in main_screen::SCREENS {
+            let screen = &hud.all[&name.to_ascii_lowercase()];
+            let origin = main_screen::screen_origin(screen);
+            let root = screen.roots().next().unwrap().position().unwrap();
+            let at = [origin[0] + root[0], origin[1] + root[1]];
+            let own = [
+                main_screen::SITREP,
+                main_screen::BUILD_QUEUE,
+                main_screen::PLANET_INFO,
+            ];
+            if !own.contains(frame) {
+                assert_eq!(at, [6.0, 25.0], "{name}");
+            }
+        }
+        // The Y scale's right arrow on HISTORY takes a press from 391, 499.
+        let (_, state) = notes_game();
+        let me = Some(EmpireId(1));
+        let mut hud = hud;
+        hud.open = Some(main_screen::VICTORY_FRAME.to_owned());
+        hud.show_victory_tab(1);
+        let (s, o, _) = hud.open_content(&state, me, &[]).unwrap();
+        let (panel, at, c) = hud.victory_panel(s, o, &state, me).unwrap();
+        let parts = moo3_client::screen::areas(panel, at, &c.view);
+        let arrow = parts.iter().find(|a| a.name == main_screen::Y_SCALE_UP);
+        assert_eq!(arrow.unwrap().at, [391.0, 499.0]);
+    }
+
     /// A left press at `from`, the pointer moved to `to`, and let go.
     fn drag(hud: &mut Hud, game: (&GameState, EmpireId), from: [f32; 2], to: [f32; 2]) {
         let (state, me) = (game.0, Some(game.1));
