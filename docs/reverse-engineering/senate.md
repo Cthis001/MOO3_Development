@@ -53,7 +53,8 @@ clears them all, `0x5c2420` tests one.
 At galaxy creation (`0x405260`) the New Orions take seat 2. Every other
 empire goes by its race's `RaceSenateMember` pick (`_Senate`, byte `+5`
 of the race-pick record from `0x6ca730`): 2 yes, 1 no, else a coin toss
-on the setup generator (`rng[0, 2) != 0`). The members get seat 1 and go
+on the setup generator (`rng[0, 2) != 0`), for the player's empire as for
+any other. The members get seat 1 and go
 to the inner group of starting positions, the rest to the outer (see
 `galaxy-generation.md`, step 3, which this corrects: the byte is the
 senate pick, and every shipped race picks random except the Ithkul,
@@ -62,6 +63,32 @@ made (`0x4c62d0` calls `0x5c1000`), the senate opens: every member makes
 contact with every other; the election is 20 turns off, the president is
 the New Orions, a law comes forward after one turn and ballots are
 empty.
+
+**Whose pick it is** (2026-12-25). The record is the empire's own, not the
+race's. For a computer `0x4adaf0` has `0x6c9410` draw a race and make the
+record, with every pick the race's row marks `0` or `R` (`0x6cb5c0` writes
+`+5`); for a person `0x424280` makes it from the picks on RACE PICKS, which
+start at the same ones. The Ithkul's row marks `No`, so no Ithkul empire ever
+starts in the Senate, a computer's neither. Until 2026-12-25 the port read the
+pick only for an empire changed with CUSTOMIZE, and tossed the coin for the
+Ithkul too.
+
+| | Original (8 games' saves) | Port before (240 seeds) | Port now (480 seeds) |
+|---|---|---|---|
+| The player sits | 5 of 8 | 52% | 53% |
+| The Ithkul sit | 0 of 8 | 49% | none |
+| Members at the start, with the New Orions | 2 to 7 | 5.5 on average | 5.0 on average |
+| Bills on turns 2 to 12, when the player sits | 1, 1, 2 and 5 (QA) | 2.7 on average | 2.2 on average, 1 to 6 or more |
+
+(2 Arm Galaxy, Large, the Psilons and eight computers, no orders. Two of the
+original's saves are of later turns, 30 and 196, when seats may have changed.)
+A new game with the player outside the Senate is chance, 1 in 2, and so is a
+count of bills between 1 and 5: the first is the Senate's own law of turn 1,
+and only members are told of any.
+
+The port sets each empire's pick as a game is set up (`start::by_race`), in the
+start message a save and a network game keep. A save begun before still starts
+as it did.
 
 **The foreign office's ORION SENATE tab** (`0x43bb50`, which builds the
 screen): when the player's empire has no seat at all (`0x5c0c40` gives

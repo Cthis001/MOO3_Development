@@ -16,15 +16,18 @@
 // - 0x686af0: The New Orions' ship limits and first technologies.
 
 use moo3_core::{Fixed, GameRng, StarId};
+use moo3_data::modifier::Value;
+use moo3_data::rules::race::Race;
 use moo3_data::rules::HomeworldSelection;
 
+use crate::empire::EmpireSetup;
 use crate::galaxy::Galaxy;
 
 /// Whether an empire starts in the Orion Senate, which also decides
 /// where it starts: members among the candidates nearer the centre. The
 /// original reads the race's `RaceSenateMember` pick (`_Senate`: 0
 /// random, 1 no, 2 yes); every shipped race picks random but the Ithkul,
-/// who pick no.
+/// who pick no ([`StartPreference::of`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StartPreference {
     /// A coin toss between the two.
@@ -34,6 +37,44 @@ pub enum StartPreference {
     Inner,
     /// Not a member, among the candidates farther out.
     Outer,
+}
+
+impl StartPreference {
+    /// A `_Senate` pick's value.
+    pub(crate) fn from_pick(v: i64) -> Self {
+        match v {
+            1 => Self::Outer,
+            2 => Self::Inner,
+            _ => Self::Either,
+        }
+    }
+
+    /// The race's own Orion Senate pick, which every empire of the race
+    /// without race picks of its own has, a computer's too (`0x6c9410`).
+    pub fn of(race: &Race) -> Self {
+        race.picks
+            .iter()
+            .rev()
+            .find(|m| m.tag == "_Senate")
+            .map_or(Self::Either, |m| match m.value {
+                Value::Number(v) | Value::Range(v, _) => Self::from_pick(v as i64),
+            })
+    }
+}
+
+/// Gives each empire that starts by its race the Orion Senate pick
+/// `race_pick` has for its race choice. An empire with race picks of its own
+/// goes by those ([`GameState::with_empires`](crate::GameState::with_empires)).
+///
+/// A game's set-up calls this, not `with_empires`: a save keeps each empire's
+/// [`StartPreference`], so games begun before the port knew the races' picks
+/// still start as they did.
+pub fn by_race(empires: &mut [EmpireSetup], race_pick: impl Fn(u8) -> StartPreference) {
+    for e in empires {
+        if e.picks.is_none() && e.start == StartPreference::Either {
+            e.start = race_pick(e.race);
+        }
+    }
 }
 
 /// The original's search tries this many separations, one fewer each time.
@@ -199,4 +240,49 @@ pub fn place(
         }
     }
     starts
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn a_race_that_picks_no_never_sits() {
+        let setup = |race, start, picks| EmpireSetup {
+            name: String::new(),
+            controller: crate::Controller::Ai,
+            start,
+            race,
+            banner: Default::default(),
+            picks,
+        };
+        let (either, inner, outer) = (
+            StartPreference::Either,
+            StartPreference::Inner,
+            StartPreference::Outer,
+        );
+        let mut empires = [
+            setup(1, either, None),
+            setup(7, either, None),
+            // Picks of its own, and a start already set, stay.
+            setup(7, either, Some(vec![0])),
+            setup(7, inner, None),
+        ];
+        by_race(&mut empires, |r| if r == 7 { outer } else { either });
+        let starts = empires.map(|e| e.start);
+        assert_eq!(starts, [either, outer, either, inner]);
+
+        // The random ones are tossed for; the other two are not.
+        let galaxy = Galaxy::generate(&Default::default(), &mut GameRng::stream(1, &[1]));
+        let sits = |seed| {
+            let mut rng = GameRng::stream(seed, &[2]);
+            let prefs = [either, outer, inner];
+            place(&galaxy, &prefs, &HomeworldSelection::default(), &mut rng).members
+        };
+        let games: Vec<_> = (0..400).map(sits).collect();
+        assert!(games.iter().all(|m| !m[1] && m[2]));
+        let tossed = games.iter().filter(|m| m[0]).count();
+        assert!((160..=240).contains(&tossed), "{tossed} of 400");
+    }
 }

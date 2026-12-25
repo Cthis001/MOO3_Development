@@ -183,7 +183,7 @@ fn main() -> ExitCode {
     if let Some(stars) = settings.stars {
         config.star_count = stars;
     }
-    let empires: Vec<_> = (1..=8)
+    let mut empires: Vec<_> = (1..=8)
         .map(|i| EmpireSetup {
             name: format!("AI {i}"),
             controller: Controller::Ai,
@@ -193,6 +193,9 @@ fn main() -> ExitCode {
             picks: None,
         })
         .collect();
+    if let Some(races) = &config.races {
+        moo3_sim::start::by_race(&mut empires, |race| races.start(race));
+    }
     if let Some(people) = args.players {
         let soak = moo3_net::soak::Soak {
             seed: args.seed,
