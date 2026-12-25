@@ -1454,6 +1454,7 @@ impl GameState {
         }
         self.deaths();
         self.dice = None;
+        self.hand_over_empires(&report);
         self.turn += 1;
         self.open_turn();
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
@@ -4569,6 +4570,18 @@ impl GameState {
             .collect()
     }
 
+    /// Carries out the turn's [`Command::HandOver`] orders, once the turn is
+    /// played and before the next opens, which a person's advisers do.
+    fn hand_over_empires(&mut self, report: &TurnReport) {
+        for (_, c) in &report.applied {
+            if let Command::HandOver { empire, controller } = c {
+                if let Some(e) = self.empire_mut(*empire) {
+                    e.controller = *controller;
+                }
+            }
+        }
+    }
+
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
         // Who plays each empire this turn comes first: the computer orders
         // for a player who left in the turn they leave, as the original's
@@ -4920,7 +4933,14 @@ impl GameState {
                 e.controller = *controller;
                 Ok(())
             }
-            (Issuer::Empire(_), Command::SetController { .. }) => Err(Rejection::NotAllowed),
+            // [`Self::hand_over_empires`] does it as the turn ends.
+            (Issuer::System, Command::HandOver { empire, .. }) => self
+                .empire(*empire)
+                .map(|_| ())
+                .ok_or(Rejection::NoSuchEmpire(*empire)),
+            (Issuer::Empire(_), Command::SetController { .. } | Command::HandOver { .. }) => {
+                Err(Rejection::NotAllowed)
+            }
             (Issuer::Empire(id), Command::SetName { name }) => {
                 let name = name.trim();
                 let chars = name.chars().count();
