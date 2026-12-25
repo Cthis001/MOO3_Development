@@ -1892,6 +1892,44 @@ pub fn auto_design(
     designs: usize,
 ) -> Option<Draft> {
     let mut d = Draft::new(catalog, owner, designs);
+    build(&mut d, catalog, rules, mission, hull, style, designs, false)?;
+    Some(d)
+}
+
+/// The design AUTO-BUILD makes with NEW DESIGN's Stealth box ticked, on
+/// hull `hull` and style `style`: as [`auto_design`], with the part of the
+/// most `DefTgtRg` that fits put in before the weapons. Where it stops short
+/// (no such part fits, say) the design is given as far as it got, as the
+/// original shows it (`0x5179a0`).
+pub fn stealth_design(
+    catalog: &Catalog,
+    rules: &ShipMission,
+    mission: u32,
+    hull: usize,
+    style: usize,
+    owner: u8,
+    designs: usize,
+) -> Draft {
+    let mut d = Draft::new(catalog, owner, designs);
+    let (hull, style) = (Some(hull), Some(style));
+    // However far it gets.
+    let _ = build(&mut d, catalog, rules, mission, hull, style, designs, true);
+    d
+}
+
+/// The steps of `0x504480` on the empty design `d`: `None` when it stops
+/// before its end.
+#[allow(clippy::too_many_arguments)]
+fn build(
+    d: &mut Draft,
+    catalog: &Catalog,
+    rules: &ShipMission,
+    mission: u32,
+    hull: Option<usize>,
+    style: Option<usize>,
+    designs: usize,
+    stealth: bool,
+) -> Option<()> {
     d.set_mission(mission);
     let style = style.or(catalog.styles.len().checked_sub(1))?;
     let hull = hull.or(catalog.hulls.len().checked_sub(1))?;
@@ -1944,16 +1982,21 @@ pub fn auto_design(
             d.add(catalog, p);
         }
     }
-    // The maximizing pass (`0x50b900`, `DefTgtRg`) runs only for a person's
-    // designs: the AI passes 0.
+    // The Stealth box's part: only a person's design has it, the AI passes 0.
+    if stealth {
+        let room = free(&d.design);
+        if !best_special(d, catalog, room, "DefTgtRg", true) {
+            return None;
+        }
+    }
     match rules.mandatory.as_str() {
         "InfoWeap" => {
-            if !beam_weapons(&mut d, catalog, &rules.maximize) {
+            if !beam_weapons(d, catalog, &rules.maximize) {
                 return None;
             }
         }
-        "InfoMisl" => missiles(&mut d, catalog)?,
-        "InfoFWpn" => fighters(&mut d, catalog)?,
+        "InfoMisl" => missiles(d, catalog)?,
+        "InfoFWpn" => fighters(d, catalog)?,
         want => {
             let want = tag(want);
             let limit_of = |p: &Component| {
@@ -1985,7 +2028,7 @@ pub fn auto_design(
             }
         }
     }
-    engine_in.then_some(d)
+    engine_in.then_some(())
 }
 
 /// A weapon's stats (`+0x58` on), fire delay and space, for the choice.
@@ -2682,6 +2725,48 @@ mod tests {
         assert!(auto_design(&c, &mission("Outpost", 0, 60), 9, None, None, 1, 0).is_none());
         // Armed missions are not ported yet.
         assert!(auto_design(&c, &mission("InfoWeap", 3, 100), 0, None, None, 1, 0).is_none());
+    }
+
+    /// The Stealth box: the part with the most `DefTgtRg` that fits goes in
+    /// before the mission's; with none the design stops there.
+    #[test]
+    fn stealth_takes_the_best_part_that_fits_or_stops() {
+        let ecm = |code: &str, space: i64, by: f64| {
+            let mut p = special(code, space, 1);
+            if let Item::Empty(s) = &mut p.item {
+                s.modifiers.push(TagModifier {
+                    target: tag("DefTgtRg"),
+                    value: number(by),
+                    op: b'*',
+                });
+            }
+            p
+        };
+        let codes = |d: &Draft| -> Vec<String> {
+            let specials = d.design.items.iter().filter_map(|p| match &p.item {
+                Item::Empty(s) => Some(s.base.code.as_str().trim().to_owned()),
+                _ => None,
+            });
+            specials.collect()
+        };
+        let mut c = catalog();
+        c.specials = vec![ecm("EcmA", 5, 1.2), ecm("EcmB", 10, 1.5), pod()];
+        // Too large for the hull, however good.
+        c.specials.push(ecm("EcmC", 200, 3.0));
+        let rules = mission("Colony", 0, 60);
+        let stealthy = |c: &Catalog| stealth_design(c, &rules, 8, 0, 0, 1, 0);
+        let got = codes(&stealthy(&c));
+        assert!(got.iter().any(|g| g == "EcmB") && got.iter().any(|g| g == "Pod"));
+        assert!(!got.iter().any(|g| g == "EcmA" || g == "EcmC"));
+        // The computer's own has none.
+        let plain = auto_design(&c, &rules, 8, Some(0), Some(0), 1, 0).unwrap();
+        assert!(!codes(&plain).iter().any(|g| g.starts_with("Ecm")));
+        // Nothing to hide it with: no pod either, but there is a design.
+        c.specials = vec![pod()];
+        let d = stealthy(&c);
+        assert!(!codes(&d).iter().any(|g| g == "Pod"));
+        assert_eq!(d.hull, Some(0));
+        assert_eq!(d.design.totals[total::SPEED], n(24));
     }
 
     #[test]

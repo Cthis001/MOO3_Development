@@ -7,7 +7,7 @@ found: [`docs/reverse-engineering/sitreps.md`](../../reverse-engineering/sitreps
 
 This file holds only the last thread's notes; each thread replaces it. The one
 before (orders of the turn auto-run starts in, row 9.100) is in
-[`docs/handoffs/auto-run-orders/`](../../handoffs/auto-run-orders/handoff.md):
+[`docs/handoffs/auto-run-orders/`](../auto-run-orders/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did

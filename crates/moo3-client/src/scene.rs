@@ -510,14 +510,7 @@ pub enum Side {
 fn star_side(state: &GameState, star: moo3_core::StarId, viewer: Option<EmpireId>) -> Option<Side> {
     let (owners, holders) = star_holders(state, star);
     if let Some(v) = viewer {
-        let met = |o: EmpireId| {
-            o == v
-                || state
-                    .diplomacy
-                    .relation(v, o)
-                    .is_some_and(|r| r.contact > 0)
-        };
-        if !state.fog.is_explored(v, star) && !holders.iter().any(|&o| met(o)) {
+        if !state.fog.is_explored(v, star) && !holders.iter().any(|&o| met(state, v, o)) {
             return None;
         }
     }
@@ -590,6 +583,26 @@ fn main_owner(state: &GameState, star: moo3_core::StarId) -> Option<EmpireId> {
         .iter()
         .all(|&o| o == first || count(o) < most)
         .then_some(first)
+}
+
+/// The colour a star is drawn in for `viewer` while the borders show
+/// (`0x567229`): that of the empire with the most planets there, if the
+/// viewer has contact with it. The rest stay white.
+pub fn star_tint(
+    state: &GameState,
+    star: moo3_core::StarId,
+    viewer: Option<EmpireId>,
+) -> Option<[f32; 4]> {
+    let known = |o: &EmpireId| viewer.is_none_or(|v| met(state, v, *o));
+    main_owner(state, star)
+        .filter(known)
+        .map(|o| empire_color(state, o))
+}
+
+/// Whether `other` is `viewer` or an empire it has contact with.
+fn met(state: &GameState, viewer: EmpireId, other: EmpireId) -> bool {
+    let relation = || state.diplomacy.relation(viewer, other);
+    other == viewer || relation().is_some_and(|r| r.contact > 0)
 }
 
 /// Who holds something at a star: each owned planet's owner, and every
@@ -898,17 +911,9 @@ mod tests {
             .all(|st| star_label(&s, st.id, None).is_some()));
     }
 
-    #[test]
-    fn outposts_colour_and_change_a_stars_name() {
-        let mut s = game();
-        let (me, them) = (EmpireId(1), EmpireId(2));
-        // A system of two planets nobody owns, the first with two regions.
-        use crate::main_screen::tests::{planet, region};
-        let (at, star) = (0, moo3_core::StarId(0));
-        let mut planets = vec![planet(1, None), planet(2, None)];
-        planets[0].body.regions = vec![region(0, 0); 2];
+    fn system_of(planets: Vec<moo3_sim::system::Planet>) -> moo3_sim::system::StarSystem {
         let one = moo3_core::Fixed::ONE;
-        s.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+        moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
             old_claims: Vec::new(),
             star: moo3_sim::system::StarInfo {
@@ -922,7 +927,19 @@ mod tests {
                 age: 1000,
             },
             planets,
-        })];
+        }
+    }
+
+    #[test]
+    fn outposts_colour_and_change_a_stars_name() {
+        let mut s = game();
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        // A system of two planets nobody owns, the first with two regions.
+        use crate::main_screen::tests::{planet, region};
+        let (at, star) = (0, moo3_core::StarId(0));
+        let mut planets = vec![planet(1, None), planet(2, None)];
+        planets[0].body.regions = vec![region(0, 0); 2];
+        s.galaxy.systems = vec![Some(system_of(planets))];
         let mut settle = |region: usize, e: EmpireId| {
             let system = s.galaxy.systems[at].as_mut().unwrap();
             let r = &mut system.planets[0].body.regions[region];
@@ -945,6 +962,38 @@ mod tests {
         let label = star_label(&three, star, None);
         assert_eq!(label, Some(empire_color(&three, them)));
         assert_eq!(star_words(&three, star, None, "Sol"), "Sol");
+    }
+
+    /// With the borders on a star has the colour of the empire with the
+    /// most planets there, once the viewer has met it.
+    #[test]
+    fn a_star_takes_its_main_owners_colour() {
+        let mut s = game();
+        let (me, them) = (EmpireId(1), EmpireId(2));
+        let star = moo3_core::StarId(0);
+        for star in &s.galaxy.stars {
+            let tint = star_tint(&s, star.id, None);
+            assert_eq!(tint.is_some(), main_owner(&s, star.id).is_some());
+        }
+        let owners = |s: &mut GameState, of: [Option<EmpireId>; 3]| {
+            use crate::main_screen::tests::planet;
+            let planets = (1..).zip(of).map(|(k, o)| planet(k, o)).collect();
+            s.galaxy.systems = vec![Some(system_of(planets))];
+        };
+        crate::personnel::tests::meet(&mut s, me, them);
+        s.diplomacy.relation_mut(me, them).unwrap().contact = 0;
+        owners(&mut s, [Some(me), None, None]);
+        assert_eq!(star_tint(&s, star, Some(me)), Some(empire_color(&s, me)));
+        // As many each: white.
+        owners(&mut s, [Some(me), Some(them), None]);
+        assert_eq!(star_tint(&s, star, Some(me)), None);
+        owners(&mut s, [None; 3]);
+        assert_eq!(star_tint(&s, star, Some(me)), None);
+        owners(&mut s, [Some(me), Some(them), Some(them)]);
+        assert_eq!(star_tint(&s, star, Some(me)), None, "not met");
+        s.diplomacy.relation_mut(me, them).unwrap().contact = 1;
+        let theirs = Some(empire_color(&s, them));
+        assert_eq!(star_tint(&s, star, Some(me)), theirs);
     }
 
     #[test]

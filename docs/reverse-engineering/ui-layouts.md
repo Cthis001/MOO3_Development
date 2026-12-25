@@ -232,8 +232,9 @@ own state and use the same `Dropdown`. It scrolls by whole lines, by the
 thumb, the track and the wheel. The buttons and Escape do as above
 (`dropdown::holds`, `Hud::escape`), but a press that closes a list does not
 reach what is under it, Escape on START NEW GAME, the lobby and the end's
-HISTORY closes the list first (the original's there is not traced), and
-Escape on the planet window goes to the map, not BACK.
+HISTORY closes the list first (the original's there is not traced). What
+Escape does on the planet window goes by what opened it ("The main game's hot
+keys").
 
 Field 6 of a text hook is its colour in 15-bit RGB (`0x7fff` white, 0
 black, `screen::colour_15`). About 1,760 texts are white, 3,020 have 0
@@ -671,7 +672,8 @@ technology's name. Until a design is made the parts list shows the
 current designs. CONFIRM DESIGN sends the design as `AddDesign` when it
 passes the designer's checks. Adding parts by hand (the WEAPONS, ENGINES,
 DEFENSE and SPECIALS panels), the counts, the name box, the Stealth
-option and the CURRENT DESIGNS tab are not wired.
+option and the CURRENT DESIGNS tab came later ("Shipyards: the design tabs
+and FLEETS, traced again" and the three Ship Design sections after it).
 
 ## Planets screen
 
@@ -1087,6 +1089,10 @@ The `b` key (command `0x2e` of the key table) turns the borders on and off
   `0x6d7960`: none when two own as many), else grey (15, 15, 15). A lane
   explored at one end stays white and wormholes green. Lanes in these
   colours do not shimmer.
+* Every star, black holes and neutron stars too, is drawn as one of class A,
+  the white picture, in the colour of that same main owner if it is the player
+  or an empire the player has contact with (`0x567229`, `0x5bdf80`). The rest
+  stay white. This holds at every zoom.
 * Over a star the map names, its foot at the top of the star's picture, is
   the flag (`pflagNN_g`, 20 square) of the empire whose colour the name
   has, in that colour, or `ico_contestedsystem` where the name is grey.
@@ -1096,7 +1102,7 @@ The `b` key (command `0x2e` of the key table) turns the borders on and off
   (planet slot 27; `_base`), or both (`_baseseat`). It is tinted grey when
   the player owns none of those centres.
 
-Ported as `scene::star_mark` and `Scene::show_borders`; `--borders` turns
+Ported as `scene::star_mark`, `scene::star_tint` and `Scene::show_borders`; `--borders` turns
 them on for a screenshot. Not shown by the original, so not ported:
 
 * The fleet floatie (`FleetFloatieDetails`, `0x44afd0`): a developer's box of
@@ -1108,6 +1114,71 @@ them on for a screenshot. Not shown by the original, so not ported:
 A department's strut (`MainUI_<name>Panel_Strut`, 22 by 30 at y 525) joins its
 frame to its tab in the bottom bar. The port left it out; it now draws it
 with the frame (`slide::strut`).
+
+### The main game's hot keys (9.22)
+
+Two key tables are made at `0x41b270`: `SCKeyMap` for space combat (`0x41b2b5`
+to `0x41b69c`) and `GMKeyMap` for the main game (`0x41b6d8` to `0x41b99c`). No
+entry asks for a modifier or for a key let go. The window procedure (after
+`0x6e5040`) sends characters (`WM_CHAR`) to `0x452620` and keys without one to
+`0x452c70`, both through `0x4d0020`. Held keys repeat, a letter with Ctrl is a
+control character (Ctrl+I is Tab, Ctrl+M Enter), and nothing with Alt
+arrives. `0x4d0020` itself takes Ctrl+S and Ctrl+O, the save and the load panel
+(`0x44a910`, `0x44a8d0`), and Shift+F4, a PNG picture of the screen
+(`0x777a10`). While a text box has the focus only Escape gets through.
+
+The keys that move the map are asked for each frame by the key and not the
+character (`0x41b9b0`, `0x6e4ba0`), so Shift changes nothing, and the number
+pad's `-` does not zoom.
+
+"Covered" is `0x95846c`: a department, the SitRep, the encyclopedia, an
+ASSEMBLY screen or a planet screen not opened from the star system screen.
+"The map" is neither that nor the star system screen (map `+0xdc`).
+
+| Key | What it does | Where |
+| --- | --- | --- |
+| `h`, `H` | home (`0x570e50`) | the map |
+| `s`, `S` | the next or last system of the empire's own list (slot `0x2d8`, `0x6763d0`: in the order it gained them), home when no star is picked; from a star not in it the first or last (`0x570ba0`, `0x570d10`) | the map |
+| `f`, `F` | the player's next or last ship picture (`0x570f60`, `0x571020`) | the map |
+| `c`, `C` | the planet shown last (`0x959008`), or the capital (slot `0x154`); on a planet screen it opened, Back | the map |
+| `.` `>` and `,` `<` | the planet screen's arrows; on the star system screen a click on the next or last planet, anyone's, going round, from none the first or last (`0x4918c0`) | those two screens |
+| `-` typed | Back on the planet screen (`0x571760`); from the star system screen to the map (`0x491f80`) | those two |
+| `b` (no capital) | the borders | the map |
+| `g`, `G` | Escape until nothing is left to close, with no question (`0x9eb98b`) | everywhere |
+| `m` (no capital) | the last Master's notes again | everywhere |
+| `?` | the hot key list | everywhere |
+| Space, F1 to F9, Tab | SITREP, the encyclopedia, the departments, the next tab (Shift: the last) | everywhere |
+| Enter, Shift+Enter | the map level (`0x5678c0`), unless covered; the turn's end (`0x44f920`) | |
+| `` ` `` | the chat panel | a network game |
+
+`h` and `s` both go through `0x570a70`: nothing for the star that is picked
+already; else the map goes there as close as it gets, the fleet panel closes
+and the star's box opens. `f` (`0x570ea0`) lets the star go, puts the picture in
+the middle and opens the fleet panel as a click does. It follows the map's own
+list of ship pictures (`+0xb8`): those on lanes, then star by star the player's
+own that are to leave and the empires' in their order. It goes on from the
+picture last shown (`+0xd0`), which a click on any empire's sets and a click
+elsewhere clears. The picture that stands for several empires is nobody's.
+
+**Escape** (`0x452160`) closes the first of these that is up: the alarm's box,
+the save panel's question, the save or load panel, the hot key list, GAME
+OPTIONS, the questions to quit and to end the game, a question on SHIP DESIGN, the
+open department, SitRep or encyclopedia, the star system screen, and a planet
+screen by its Back. With none it asks whether to end the game (`0x44e400`). It
+never closes the picked star's box, the fleet panel or GAME MENU. A planet
+screen from the Planets list goes to the map, as the department's button does;
+from the SitRep back to it; from the star system screen back to that. A Master's
+note takes only Space and `m`, its button, and lets no Escape through
+(`0x4ee240`).
+
+The encyclopedia (`0x44e180`) is a screen like the departments: one closes the
+other.
+
+Ported as `moo3_client::hotkeys` and `Hud::press_key`, `Hud::escape`. A held
+Shift+Enter does not end turn after turn, as the original's would. Read in the
+code and not watched there: that GAME MENU stays, and whether keys act behind a
+question (the port's do not). The space combat table is not ported whole
+(9.22).
 
 ### Turning the map, and what cuts it off (9.27)
 
@@ -1827,7 +1898,7 @@ where the small panel's was.
   The keys `.` and `,` (actions `0x45`, `0x46` in `0x452620`) press them. Where
   the arrows are not shown the keys go through the player's planets of that
   system (`0x4918c0`). With the star system screen alone they pick the next
-  planet there; the port does not do that.
+  planet there ("The main game's hot keys").
 - **RENAME** (`0x572600`): `Planet_RenameObject` takes the button's place. A
   name with no letter is refused, and its first letter is made a capital.
 - **ENVIRONMENT** (`0x57e290`, `0x57e790`): the ground, the rings of a
@@ -4721,7 +4792,8 @@ every count on 1. The lists are the catalog's (`+0x530` on), in its order.
   cleared, neither by a technology nor by opening the panel again, whose
   boxes come up unticked (`original-bugs.md`).
 - **Counts** (`0x51aab0`, `0x51ab00`, `0x51ab50`, `0x51aba0`): 1 to 999. A
-  held arrow repeats every 0.04 s (`0x90b4ec`). HOW MANY? is the weapon's
+  held arrow repeats ("Ship Design: stealth, held buttons and the wheel").
+  HOW MANY? is the weapon's
   count; MISSILES PER RACK `+0x16c`, RACK COUNT `+0x170`.
 
 ### The figures
@@ -5110,8 +5182,7 @@ is the game with the waiting design orders done, and the screens draw from it.
 - With Shift held (`0x6e4b80`) its ships leave the queues at once too: a
   destroyer nothing was put into left Achird I's queue (seen).
 - An empty list has one line, NONE (`CMNNONE`), and no CLEAR QUEUED. The
-  details and parts of the design shown before stay (seen); the port shows
-  none.
+  details and parts of the design shown before stay (seen).
 
 ### The NAME box
 
@@ -5139,6 +5210,11 @@ character.
    details, the name and SELECTED ITEM INFORMATION stay, the parts and the
    capacity are empty, and the item buttons, +, -, REMOVE ITEM and CONFIRM
    DESIGN are greyed (`0x516950`; seen).
+   The words on the four item buttons go grey as well, (156, 154, 156) (seen).
+   Each redraw (`0x516b40`) greys them and lights them again only with a design
+   to work on (`0x958e80`). So a size, class or mission picked and opening the
+   tab light them, and AUTO-BUILD right after CONFIRM does not (`original-bugs.md`,
+   row 169). On CURRENT DESIGNS they are lit (seen).
 4. A size, class or mission picked then starts again from the empire's last
    design, the one just confirmed (`0x517320`), and the strip goes. So does
    CURRENT DESIGNS and back.
@@ -5160,7 +5236,8 @@ class, mission or name. While it is set (all seen):
 | FLEETS, a bottom tab, Escape | no | |
 
 Back from FLEETS, NEW DESIGN starts again from the last design (seen). NO
-leaves everything as it was. YES for AUTO-BUILD and CLOSE is from the code.
+leaves everything as it was. YES for AUTO-BUILD was seen too; for CLOSE it is
+from the code.
 
 The box (`0x7294d0`, `question.rs`) writes its words at 16 and its buttons at 10,
 both in font 2, the bold extended one (byte `+0x90` of the text); a button's
@@ -5199,3 +5276,79 @@ The original takes characters from `WM_CHAR` alone (`0x6e5340`). Ctrl with a
 letter makes a control character, which shows nothing, and Alt with one comes
 as `WM_SYSCHAR`, which it ignores. Backspace, tab and enter work as Ctrl+H, I
 and M too. AltGr types. Port: `setup::Key::typed`.
+
+## Ship Design: stealth, held buttons and the wheel (8.7)
+
+Plan `docs/plans/ship-design-leftovers.md`. Watched in a running copy of the
+original (KLACKON turn 200 and a new game) where marked (seen).
+
+### The Stealth filter
+
+CURRENT DESIGNS' third box: ALL, ON, OFF (`0x5182b0`). Its callback `0x517970`
+keeps the line less one (`0x90b094`), and `0x5092b0` reads the design's
+`DefTgtRg` total (`0x49ec80`, 1 when no part has one): above 1 for ON, the rest
+for OFF. It is the test of SHIP TASK FORCE's Stealth box
+(`Design::stealthy()`), and any ECM part passes it. On turn 200 ON shows NONE,
+and one design once a design with ECM II is confirmed (seen). Opening the tab
+sets all three boxes back to ALL.
+
+### The Stealth box
+
+NEW DESIGN's `SDButn10`. The click (`0x517890`, `0x504460`) sets the
+designer's `+0x4c0`; first, with no design to work on, it starts from the last
+one (`0x517320`). It changes nothing in the design, does not mark it changed,
+and is in no order.
+
+Only AUTO-BUILD (`0x504480`) reads it. After the engine, the armour and the
+shields, and before any weapon, it puts in the special with the largest
+`DefTgtRg` that fits in all the free space (`0x50b900`). ECM II went in on turn
+200 and ECM I in a new game (seen). With none that fits AUTO-BUILD stops there,
+and `0x5179a0` does not look at its answer: the design shows with its engine,
+armour and shields and no weapon (from the code; the port does it for a ticked
+box only). The computers' designs pass 0.
+
+| | The setting | The box |
+|---|---|---|
+| Opening NEW DESIGN | off (`0x508d60`) | drawn, unticked (seen) |
+| AUTO-BUILD, +, -, REMOVE ITEM, a panel's CONFIRM | stays | drawn from the setting (seen) |
+| Size, class, mission | stays | not drawn (seen) |
+| CONFIRM DESIGN | off | not drawn: a tick stays (seen) |
+| Size, class, mission after CONFIRM | off | not drawn: a tick stays (seen) |
+| A click | what the box then shows | the other way (seen) |
+
+So after CONFIRM a box can show a tick that AUTO-BUILD does not heed (seen;
+`original-bugs.md`).
+
+### Buttons held down
+
+- **+ and -** of the parts list (`tCallBackButtonInt32`) do not repeat: their
+  held slot `0x7345a0` does nothing. Holding - for 2.5 s took one away, as it
+  was let go (seen).
+- **The arrows of the WEAPONS counts** (`tValueSpinnerButton`, all three tabs)
+  do. The press (`0x6fff50`) only keeps the time. Held (`0x6fff80`), the first
+  step comes after 1.0 s (`+0x70`) and the others each 0.04 s (`0x90b4ec`), with
+  any a slow frame missed. Off the arrow it stands still, and back on it the
+  second starts again. Letting go on it makes one step (`0x6fff20`), off it
+  none. Seen: 1 step for 0.6 s, 13 for 1.5 s, 25 for 2.0 s.
+
+The port acts at the press, as all its buttons do, and not at the release: the
+sum is the same when it is let go on the arrow.
+
+### The wheel
+
+`0x706c10` and `0x7075a0`: every bar looks each frame whether the pointer is
+inside its own box, not whether something covers it, and the first one asked
+takes the wheel, even with nothing to scroll. Here SELECTED ITEM INFORMATION is
+asked first, then an open panel, then the parts list (seen). So with SPECIALS
+open:
+
+| Pointer on | Scrolls |
+|---|---|
+| the list | the list |
+| the description, its left fifth | the description |
+| the rest of the description, which lies over SELECTED ITEM INFORMATION | that, covered; the description never |
+| elsewhere on the panel | the list it covers, parts or item information |
+
+The other three panels have no bars, so the covered lists take it everywhere.
+Beside every box nothing scrolls. The port's SPECIALS list and SELECTED ITEM
+INFORMATION move by whole lines, one a notch.

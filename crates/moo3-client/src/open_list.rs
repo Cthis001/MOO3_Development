@@ -297,6 +297,7 @@ impl Hud {
                 main_screen::set_design_box(which, line, state, player, &mut self.new_design);
             }
             ListBox::Filter(which) => {
+                main_screen::keep_shown(state, player, &mut self.current_picks);
                 main_screen::pick_filter(which, line, &mut self.current_picks);
                 self.designs_bar = Default::default();
             }
