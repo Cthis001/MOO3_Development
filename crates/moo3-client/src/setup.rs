@@ -239,6 +239,8 @@ pub struct Listed {
     pub name: String,
     pub address: String,
     pub players: String,
+    /// It is being played: only someone who dropped out of it can join.
+    pub playing: bool,
 }
 
 /// A player in the hosted game, as the original's player list shows
@@ -390,15 +392,19 @@ impl Setup {
     }
 
     /// The game `game` is hosted at `at`: what the host does next, and the
-    /// port players from the internet need open.
+    /// ports the others need open: the search of the local network has its own.
     pub fn hosted(&mut self, game: &str, at: &str, port: u16) {
         self.hosting = true;
-        // Each line fits the message box, which does not wrap.
         self.say(format!("Hosting {game} on {at}."));
         self.say("Press LAUNCH when everyone has joined.");
-        self.say(format!("For internet players, open TCP port {port}"));
-        self.say("on your router and firewall. If you leave,");
-        self.say("the next host needs that port open too.");
+        if self.connect == Connect::Lan {
+            self.say(format!(
+                "For LAN players, let TCP port {port} and UDP port {PORT} (the search for games) through your firewall."
+            ));
+        }
+        self.say(format!(
+            "For internet players, open TCP port {port} on your router and firewall. If you leave, the next host needs it open too."
+        ));
     }
 
     /// The hosted game's room is open: its code goes in the box, to pass on.
@@ -819,7 +825,8 @@ impl Setup {
             return Vec::new();
         }
         let game = |(i, g): (usize, &Listed)| {
-            let words = format!("{} ({})", g.name, g.players);
+            let state = if g.playing { ", in play" } else { "" };
+            let words = format!("{} ({}{state})", g.name, g.players);
             ("txtGmEnt", row(words, self.picked == Some(i)))
         };
         self.games.iter().enumerate().map(game).collect()
@@ -1092,11 +1099,20 @@ mod tests {
             name: "Bo's game".into(),
             address: "10.0.0.2:25790".into(),
             players: "1 of 4".into(),
+            playing: false,
+        });
+        s.games.push(Listed {
+            name: "Cy's game".into(),
+            address: "10.0.0.3:25711".into(),
+            players: "1 of 2".into(),
+            playing: true,
         });
         s.pick_game(0);
         let (_, v) = &s.rows()[0];
         assert_eq!(v.texts["name"], "Bo's game (1 of 4)");
         assert_eq!(v.tiles["txtEntry"], "c4white_semi");
+        // One being played is there too, for who dropped out of it.
+        assert_eq!(s.rows()[1].1.texts["name"], "Cy's game (1 of 2, in play)");
         assert_eq!(
             s.click("joinR", "REQUEST JOIN", Some(Panel::Join)),
             Some(Action::Join {
@@ -1189,8 +1205,13 @@ mod tests {
         s.hosted("Ann's game", "0.0.0.0:25711", PORT);
         assert!(s.hosting);
         assert!(s.lines[1].contains("LAUNCH"));
-        assert!(s.lines[2].contains("open TCP port 25711"), "{}", s.lines[2]);
-        assert!(s.lines.len() <= SHOWN_LINES);
+        assert!(s.lines[2].contains("UDP port 25711"), "{}", s.lines[2]);
+        assert!(s.lines[3].contains("open TCP port 25711"), "{}", s.lines[3]);
+        // Nobody searches for a game joined by its address.
+        let mut s = Setup::new("Ann");
+        s.click("RBtnR002", "IP Address", None);
+        s.hosted("Ann's game", "0.0.0.0:25711", PORT);
+        assert!(!s.lines.iter().any(|l| l.contains("UDP")));
     }
 
     /// The room codes' own rules, which wait behind [`ROOM_CODES`].

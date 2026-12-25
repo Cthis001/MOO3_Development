@@ -7,6 +7,7 @@
 use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
 use crate::setup::{Key, TextField};
+use moo3_core::EmpireId;
 use moo3_net::Recipients;
 
 /// The panel, the list of lines, the box, SEND, the "Send To:" buttons
@@ -21,6 +22,9 @@ pub const SEND_TO: &str = "ChatOptR";
 pub const TO_EMPIRE: &str = "ChtEmprR";
 /// The "Send To:" buttons in order: All, Allies, Enemies, one empire.
 pub const SEND_TO_BUTTONS: [&str; 4] = ["RBtnR001", "RBtnR002", "RBtnR003", "RBtnR004"];
+
+/// The tab under the panel, which closes it.
+pub const TAB: &str = "ChatTogR";
 
 /// The lines the list shows at once (57 pixels of 18-pixel rows).
 pub const SHOWN: usize = 3;
@@ -153,13 +157,13 @@ impl Chat {
 
 /// The empires a person played before a turn and the computer plays
 /// after it: players who left (the host hands their empires to the AI).
-pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<String> {
+pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<EmpireId> {
     changed(before, after, moo3_sim::Controller::Ai)
 }
 
 /// The empires the computer played before a turn and a person plays
 /// after it: players who came back.
-pub fn rejoined(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<String> {
+pub fn rejoined(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<EmpireId> {
     changed(before, after, moo3_sim::Controller::Human)
 }
 
@@ -167,13 +171,13 @@ fn changed(
     before: &moo3_sim::GameState,
     after: &moo3_sim::GameState,
     to: moo3_sim::Controller,
-) -> Vec<String> {
+) -> Vec<EmpireId> {
     after
         .empires
         .iter()
         .filter(|e| e.controller == to)
         .filter(|e| before.empire(e.id).is_some_and(|b| b.controller != to))
-        .map(|e| e.name.clone())
+        .map(|e| e.id)
         .collect()
 }
 
@@ -216,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn players_who_left_are_named() {
+    fn players_who_left_are_found() {
         use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
         let setups = ["Ann", "Bo"].map(|name| EmpireSetup {
             name: name.into(),
@@ -231,8 +235,9 @@ mod tests {
         assert!(left(&before, &after).is_empty());
         let bo = after.empires.iter_mut().find(|e| e.name == "Bo").unwrap();
         bo.controller = Controller::Ai;
-        assert_eq!(left(&before, &after), ["Bo"]);
-        assert_eq!(rejoined(&after, &before), ["Bo"]);
+        let bo = bo.id;
+        assert_eq!(left(&before, &after), [bo]);
+        assert_eq!(rejoined(&after, &before), [bo]);
         assert!(rejoined(&before, &after).is_empty());
     }
 

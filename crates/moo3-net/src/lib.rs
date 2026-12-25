@@ -25,7 +25,7 @@ pub mod wire;
 pub use battles::{BattleMove, BattleSide, NoBattles};
 pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
 pub use conn::{Connection, Host, NetError, Versions};
-pub use discovery::{discover, parse_address, Beacon, Found, GameInfo};
+pub use discovery::{discover, parse_address, Beacon, Found, GameInfo, Listing, LISTED_AT};
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};

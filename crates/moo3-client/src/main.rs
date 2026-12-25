@@ -352,6 +352,7 @@ fn network_state(
     record.turns = joined.turns.clone();
     record.original = joined.original.clone();
     record.waiting = joined.waiting.clone();
+    record.notes = joined.notes.clone();
     let start = |past| start_state_by(&joined.start, joined.original.as_deref(), install, past);
     let (state, _) = record
         .replay_started(start)
@@ -1298,6 +1299,10 @@ struct Hud {
     ended: std::collections::BTreeSet<EmpireId>,
     /// The players the chat panel has already said are gone.
     left_said: std::collections::BTreeSet<EmpireId>,
+    /// The players who came back, whose empires the next turn gives them.
+    players_back: std::collections::BTreeSet<EmpireId>,
+    /// The chat panel is to open for a line from the game ([`Hud::show_chat`]).
+    chat_due: bool,
     /// The network game stopped: the box that says so is up.
     net_lost: bool,
     /// The player ended the game for the main menu: a network game is to
@@ -2510,13 +2515,59 @@ fn credit_lines(
     out
 }
 
+/// How [`table`] writes the list at `rect`: headings in the buttons' font,
+/// rows in the condensed one.
+fn row_style(rect: &str, heading: bool) -> TextStyle {
+    use moo3_client::screen::Align;
+    TextStyle {
+        words: String::new(),
+        key: None,
+        size: if heading { 8.0 } else { 11.0 },
+        font: if heading { 2 } else { 1 },
+        align: Align::Left,
+        valign: Align::Centre,
+        wrap: false,
+        breaks: false,
+        one_line: false,
+        inset: 0.0,
+        drop: 0.0,
+        // The setup screen's lists sit on pale panels.
+        colour: matches!(
+            rect,
+            moo3_client::setup::MESSAGES | main_screen::FLEET_SHIPS
+        )
+        .then_some(moo3_client::screen::TYPED_TEXT),
+    }
+}
+
+/// `lines` broken between words to fit `room`, by how wide `width` says words
+/// are.
+fn wrapped(lines: &[String], room: f32, mut width: impl FnMut(&str) -> f32) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in lines {
+        let mut now = String::new();
+        for word in line.split_whitespace() {
+            let longer = format!("{now} {word}");
+            if now.is_empty() {
+                word.clone_into(&mut now);
+            } else if width(&longer) <= room {
+                now = longer;
+            } else {
+                out.push(std::mem::replace(&mut now, word.to_owned()));
+            }
+        }
+        out.push(now);
+    }
+    out
+}
+
 fn table(
     painter: &mut InstallPainter<'_>,
     area: &moo3_client::screen::Area,
     t: &main_screen::Table,
 ) -> Vec<Placed> {
     use main_screen::{LINE, TOP};
-    use moo3_client::screen::{Align, Painter};
+    use moo3_client::screen::Painter;
     // A table with no headings starts with its first row.
     let headings = (!t.headings.is_empty()).then_some(&t.headings);
     let rows = headings.into_iter().chain(&t.rows);
@@ -2527,30 +2578,7 @@ fn table(
         if y + LINE > area.at[1] + area.size[1] {
             break;
         }
-        // Headings in the buttons' font, rows in the condensed one.
-        let style = TextStyle {
-            words: String::new(),
-            key: None,
-            size: if i == 0 && headings.is_some() {
-                8.0
-            } else {
-                11.0
-            },
-            font: if i == 0 && headings.is_some() { 2 } else { 1 },
-            align: Align::Left,
-            valign: Align::Centre,
-            wrap: false,
-            breaks: false,
-            one_line: false,
-            inset: 0.0,
-            drop: 0.0,
-            // The setup screen's lists sit on pale panels.
-            colour: matches!(
-                t.rect,
-                moo3_client::setup::MESSAGES | main_screen::FLEET_SHIPS
-            )
-            .then_some(moo3_client::screen::TYPED_TEXT),
-        };
+        let style = row_style(t.rect, i == 0 && headings.is_some());
         let x_of = |col: u16| area.at[0] + 8.0 + f32::from(col) / 1000.0 * (area.size[0] - 16.0);
         for (c, (cell, col)) in row.iter().zip(&t.columns).enumerate() {
             if let Some(mut image) = painter.text(cell, &style) {
@@ -2694,6 +2722,8 @@ impl Hud {
             waiting: false,
             ended: Default::default(),
             left_said: Default::default(),
+            players_back: Default::default(),
+            chat_due: false,
             net_lost: false,
             game_left: false,
             playing: false,
@@ -4404,7 +4434,26 @@ impl Hud {
             scale,
         };
         use moo3_client::setup;
-        let content = setup.content();
+        let mut content = setup.content();
+        let boxes = moo3_client::screen::areas(&screen, [0.0, 0.0], &content.view);
+        let messages = boxes.iter().find(|a| a.name == setup::MESSAGES);
+        for t in content
+            .tables
+            .iter_mut()
+            .filter(|t| t.rect == setup::MESSAGES)
+        {
+            use moo3_client::screen::Painter;
+            let style = row_style(t.rect, false);
+            // Clear of the box's edge and its scroll bar.
+            let room = messages.map_or(0.0, |a| a.size[0]) - 8.0 - 18.0;
+            let width = |words: &str| {
+                let image = painter.text(words, &style);
+                image.map_or(0.0, |i| i.width as f32 / scale)
+            };
+            let lines = wrapped(&t.rows.concat(), room, width);
+            let first = lines.len().saturating_sub(setup::SHOWN_LINES);
+            t.rows = lines[first..].iter().map(|l| vec![l.clone()]).collect();
+        }
         let mut out = content_pictures(&screen, [0.0, 0.0], &content, &mut painter);
         let boxed = moo3_client::screen::areas(&screen, [0.0, 0.0], &content.view);
         if let Some(list) = boxed.iter().find(|a| a.name == setup::GAMES) {
@@ -7236,6 +7285,10 @@ impl Hud {
         if let Some(at) = self.chat_at() {
             use moo3_client::chat;
             let parts = moo3_client::screen::areas(&layout, at, &View::default());
+            if parts.iter().any(|a| a.name == chat::TAB && a.contains(q)) {
+                self.chat.open = false;
+                return (true, None);
+            }
             if parts.iter().any(|a| a.name == chat::PANEL && a.contains(q)) {
                 let mut names = vec![chat::SEND, chat::TO_EMPIRE, chat::ENTRY];
                 names.extend(chat::SEND_TO_BUTTONS);
@@ -8948,28 +9001,37 @@ impl Hud {
         all.any(|p| matches!(p, Over::Saves(p) if p.mode == Mode::Save)) || self.box_typing()
     }
 
-    /// The chat panel says that the player of the empire `name` is gone, as
+    /// The chat panel says that the player of the empire `id` is gone, as
     /// the original's does (`0x4c6ac0`), once.
-    fn player_left(&mut self, state: &GameState, name: &str) {
-        let id = state.empires.iter().find(|e| e.name == name).map(|e| e.id);
-        if id.is_some_and(|id| self.left_said.insert(id)) {
+    fn player_left(&mut self, state: &GameState, id: EmpireId) {
+        self.players_back.remove(&id);
+        if self.left_said.insert(id) {
+            let name = empire_name(state, id);
             let (key, plain) = main_screen::PLAYER_LEFT;
             let words = self.names.strings.get(key).unwrap_or(plain).trim();
             self.chat.note(&format!("{name} {words}"));
+            self.chat_due = true;
         }
     }
 
-    fn player_back(&mut self, state: &GameState, name: &str) {
-        let id = state.empires.iter().find(|e| e.name == name).map(|e| e.id);
-        if id.is_some_and(|id| self.left_said.remove(&id)) {
+    fn player_back(&mut self, state: &GameState, id: EmpireId) {
+        self.players_back.insert(id);
+        if self.left_said.remove(&id) {
+            let name = empire_name(state, id);
             self.chat.note(&format!("{name} has rejoined the game."));
+            self.chat_due = true;
         }
     }
 
-    /// Opens the chat panel for a line from the game, unless a screen is up
-    /// that it would cover.
-    fn show_chat(&mut self) {
-        self.chat.open |= self.open.is_none();
+    /// Opens the chat panel for a line from the game, once no screen is up
+    /// that it would cover: the SitRep is, as a turn opens.
+    /// Whether it opened now.
+    fn show_chat(&mut self) -> bool {
+        let opens = self.chat_due && !self.chat.open && self.open.is_none() && !self.waiting;
+        self.chat.open |= opens;
+        // Open, the line has been seen.
+        self.chat_due &= !self.chat.open;
+        opens
     }
 
     /// Where the chat panel is, when it is up: always while the other
@@ -9324,7 +9386,8 @@ impl Hud {
             || chat.is_some_and(|(l, at)| {
                 let parts = moo3_client::screen::areas(l, at, &View::default());
                 let mut parts = parts.iter();
-                parts.any(|a| a.name == moo3_client::chat::PANEL && a.contains(q))
+                use moo3_client::chat::{PANEL, TAB};
+                parts.any(|a| (a.name == PANEL || a.name == TAB) && a.contains(q))
             })
     }
 
@@ -9812,7 +9875,8 @@ impl Hud {
                 (main_screen::WAITING, view)
             } else {
                 let words = |key: &str| self.names.strings.get(key).map(str::to_owned);
-                let mut view = main_screen::wait_players(state, &self.ended, &words);
+                let mut view =
+                    main_screen::wait_players(state, &self.ended, &self.players_back, &words);
                 // The chat panel is drawn in its place.
                 view.hide.push("MpyChatR".into());
                 (main_screen::WAIT_PLAYERS, view)
@@ -13189,7 +13253,6 @@ struct App {
     /// The lobby being hosted or joined from the setup screen, and the
     /// LAN beacon answering for a hosted game.
     lobby: Option<moo3_client::net::LobbyTask>,
-    beacon: Option<moo3_net::discovery::BeaconHandle>,
     /// What a hosted game is made with, and where it listens.
     host: HostPlan,
     /// The game began on the main menu: leaving the setup screen goes
@@ -14669,7 +14732,6 @@ impl App {
     /// Leave the network game being set up, back on the setup screen.
     fn leave_lobby(&mut self, why: &str) {
         self.lobby = None;
-        self.beacon = None;
         self.hud.front = None;
         if let Some(s) = &mut self.hud.setup {
             s.hosting = false;
@@ -14748,24 +14810,23 @@ impl App {
                     match std::net::TcpListener::bind(self.host.at.as_str()) {
                         Ok(listener) => {
                             let lan = setup.connect == Connect::Lan;
-                            let info = lan.then(|| {
-                                std::sync::Arc::new(std::sync::Mutex::new(moo3_net::GameInfo {
+                            let listing = lan.then(|| {
+                                let info = moo3_net::GameInfo {
                                     protocol: moo3_net::PROTOCOL,
                                     port: listener.local_addr().map_or(0, |a| a.port()),
                                     name: game.clone(),
                                     players: 1,
-                                    seats: (moo3_sim::empire::MAX_EMPIRES - 1) as u8,
+                                    seats: 0,
                                     started: false,
-                                }))
-                            });
-                            if let Some(info) = &info {
-                                match moo3_net::Beacon::bind(("0.0.0.0", moo3_net::DEFAULT_PORT)) {
-                                    Ok(b) => self.beacon = Some(b.spawn(info.clone())),
-                                    Err(e) => {
-                                        setup.say(format!("LAN players cannot find this game: {e}"))
-                                    }
+                                };
+                                let (l, failed) =
+                                    moo3_net::Listing::open(moo3_net::LISTED_AT, info);
+                                if let Some(e) = failed {
+                                    setup
+                                        .say(format!("LAN players cannot find this game yet: {e}"));
                                 }
-                            }
+                                l
+                            });
                             let port = listener
                                 .local_addr()
                                 .map_or(moo3_net::DEFAULT_PORT, |a| a.port());
@@ -14776,7 +14837,7 @@ impl App {
                                 self.host.settings.clone(),
                                 self.host.seeds.next_game(),
                                 name,
-                                info,
+                                listing,
                                 resume,
                             ));
                         }
@@ -14809,11 +14870,11 @@ impl App {
                     .unwrap_or_default();
                     setup.games = found
                         .into_iter()
-                        .filter(|f| !f.info.started)
                         .map(|f| Listed {
                             name: f.info.name,
                             address: f.addr.to_string(),
                             players: format!("{} of {}", f.info.players, f.info.seats),
+                            playing: f.info.started,
                         })
                         .collect();
                     setup.picked = None;
@@ -14834,7 +14895,6 @@ impl App {
                 Action::Back => {
                     keep_address(setup);
                     if self.lobby.take().is_some() {
-                        self.beacon = None;
                         setup.hosting = false;
                         setup.joining = false;
                         setup.say("Left the game.");
@@ -14895,7 +14955,6 @@ impl App {
                 }
                 LobbyEvent::Failed(why) => {
                     self.lobby = None;
-                    self.beacon = None;
                     if let Some(s) = &mut self.hud.setup {
                         s.hosting = false;
                         s.joining = false;
@@ -14905,7 +14964,6 @@ impl App {
                 }
                 LobbyEvent::Started(joined) => {
                     self.lobby = None;
-                    self.beacon = None;
                     let install = self
                         .host
                         .install
@@ -14915,7 +14973,13 @@ impl App {
                         .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
                     let v = versions(install.as_ref());
                     match network_state(&joined, &v, self.host.install.as_deref()) {
-                        Ok((state, me, record)) => {
+                        Ok((state, me, mut record)) => {
+                            if !record.turns.is_empty() {
+                                let own = &moo3_client::saves::dir();
+                                if let Some(n) = moo3_client::saves::notes_seen(own, &record) {
+                                    record.notes = n;
+                                }
+                            }
                             let flag = state.empire(me).map_or(1, |e| e.flag);
                             use moo3_client::planet_screen::PlanetScreen;
                             let hud = Hud::load(install.as_ref(), flag, None);
@@ -15485,9 +15549,7 @@ impl App {
         if !heard.is_empty() {
             for h in heard {
                 let state = self.session.view();
-                let name = state
-                    .empire(EmpireId(h.from.into()))
-                    .map_or_else(|| format!("Empire {}", h.from), |e| e.name.clone());
+                let name = empire_name(state, EmpireId(h.from.into()));
                 self.hud.chat.hear(&name, &h.text);
             }
             // A line comes in: the panel opens to show it.
@@ -15511,12 +15573,14 @@ impl App {
                 // A player who left: the computer plays their empire now.
                 let left = moo3_client::chat::left(&before, self.session.view());
                 let back = moo3_client::chat::rejoined(&before, self.session.view());
-                for name in &left {
-                    self.hud.player_left(self.session.view(), name);
+                for id in left {
+                    self.hud.player_left(self.session.view(), id);
                 }
-                for name in &back {
-                    self.hud.player_back(self.session.view(), name);
+                for id in back {
+                    self.hud.player_back(self.session.view(), id);
                 }
+                // The turn has given them their empires.
+                self.hud.players_back.clear();
                 self.hud.waiting = false;
                 self.hud.ended.clear();
                 self.hud.turn_done(&self.session, &report);
@@ -15554,16 +15618,15 @@ impl App {
             )),
         }
         self.net_news(&news);
+        if self.hud.show_chat() {
+            self.refresh();
+        }
     }
 
     /// Who has ended their turn, left or come back, as it is heard.
     fn net_news(&mut self, news: &[moo3_net::News]) {
         use moo3_net::News;
         let state = self.session.view();
-        let name = |e: u8| {
-            let empire = state.empire(EmpireId(e.into()));
-            empire.map_or_else(|| format!("Empire {e}"), |e| e.name.clone())
-        };
         for n in news {
             match *n {
                 // Word of a turn already played may come late.
@@ -15572,12 +15635,10 @@ impl App {
                 }
                 News::Ended { .. } => {}
                 News::Left { empire } => {
-                    self.hud.player_left(state, &name(empire));
-                    self.hud.show_chat();
+                    self.hud.player_left(state, EmpireId(empire.into()));
                 }
                 News::Back { empire } => {
-                    self.hud.player_back(state, &name(empire));
-                    self.hud.show_chat();
+                    self.hud.player_back(state, EmpireId(empire.into()));
                 }
             }
         }
@@ -16591,6 +16652,12 @@ impl ApplicationHandler for App {
 
 /// The player's empire name and the other players' empires (id and
 /// name), for the chat panel.
+/// What an empire is called in the chat.
+fn empire_name(state: &GameState, id: EmpireId) -> String {
+    let empire = state.empire(id);
+    empire.map_or_else(|| format!("Empire {}", id.0), |e| e.name.clone())
+}
+
 fn chat_people(state: &GameState, player: Option<EmpireId>) -> (String, Vec<(u8, String)>) {
     let me = player
         .and_then(|p| state.empire(p))
@@ -17313,7 +17380,6 @@ fn main() -> ExitCode {
         net,
         fight: None,
         lobby: None,
-        beacon: None,
         menu_home: args.menu,
         host: HostPlan {
             name: args.name.clone(),
@@ -20869,6 +20935,41 @@ mod tests {
         autosave(Some(&none), &session, &notes);
         assert!(!none.exists());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn message_lines_break_between_words() {
+        let lines = ["one two three".to_owned(), "four".to_owned()];
+        let width = |w: &str| w.len() as f32;
+        let words = ["one two", "three", "four"];
+        assert_eq!(wrapped(&lines, 8.0, width), words);
+        assert_eq!(wrapped(&lines, 13.0, width), lines);
+        // A word too long stands alone.
+        assert_eq!(wrapped(&lines, 2.0, width), ["one", "two", "three", "four"]);
+    }
+
+    /// The line for a player who is back came unseen while the SitRep was up,
+    /// and two players could have one name.
+    #[test]
+    fn a_player_who_is_back_is_told_once_no_screen_is_up() {
+        let (mut state, _, _) = a_game(1);
+        for e in &mut state.empires {
+            e.name = "Player".into();
+        }
+        let id = state.empires[2].id;
+        let mut hud = Hud::load(None, 1, None);
+        hud.open = Some(main_screen::SITREP.to_owned());
+        hud.player_left(&state, id);
+        hud.player_left(&state, id);
+        hud.player_back(&state, id);
+        assert_eq!(hud.chat.lines.len(), 2);
+        assert!(!hud.show_chat() && !hud.chat.open);
+        assert!(hud.players_back.contains(&id));
+        hud.open = None;
+        assert!(hud.show_chat() && hud.chat.open);
+        // Closed again, it stays so.
+        hud.chat.open = false;
+        assert!(!hud.show_chat());
     }
 
     #[test]
