@@ -481,9 +481,10 @@ mod tests {
                 (
                     "Proposal Formats",
                     &[
-                        "Blob|Cube|Format",
-                        "1|1|0|%AMB SAYS %STY %BODY",
-                        "2|0|1|%AMB CUBE",
+                        "Blob|Cube|Seam|Format",
+                        "1|1|0|0|%AMB SAYS %STY %BODY",
+                        "2|0|1|0|%AMB CUBE",
+                        "3|0|0|1|%AMB HUMS GAP OPENS WISH",
                     ],
                 ),
                 ("Declaration Formats", &["Blob|Format", "1||%RSN by %AMB"]),
@@ -533,6 +534,7 @@ mod tests {
             "wsX.txt",
             "\\*AMBSADRU The %race% envoy\n\\*AMBSADRL the %race% envoy\n\\*SAYS  says\n\\*CUBE  hums\n\
              \\*PLEASE , please, %name%:\n\\*NOW  at once:\n\\*ALLY  join %race%\n\\*FIRST  first\n\
+             \\*HUMS , hums\n\\*GAP  \n\\*OPENS : \"\n\\*WISH : I wish\n\
              \\*STOP .\n\\*NOTHANKS No, %ldr%%what%. \n\\*SORRY Sorry, says \n\\*STICK Watch out, says \n",
         ));
         (diplo_words::load(&set), strings)
@@ -579,6 +581,37 @@ mod tests {
         // The format is the listener's species'.
         assert_eq!(say(&ally, "Cube", &mut row).unwrap(), "The Zorg envoy hums");
         assert_eq!(say(&ally, "Unheard", &mut row), None);
+    }
+
+    /// `0x6ea220` adds a string to the words as it stands: a space before a
+    /// stop and two stops that meet stay, as in the original (bug 117).
+    #[test]
+    fn pieces_are_joined_as_they_are_written() {
+        let ally = Message::new(23, THEM, ME, 0, false);
+        assert_eq!(
+            say(&ally, "Seam", &mut 0).unwrap(),
+            "The Zorg envoy, hums : \": I wish"
+        );
+    }
+
+    /// QA's gift: "ambassador, ponders . ". We desire". The original's own
+    /// sheets and strings, joined as its program joins them, read so.
+    #[test]
+    fn a_real_gift_keeps_the_originals_stray_marks() {
+        let Some(dir) = std::env::var_os("MOO3_INSTALL_DIR") else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let install = moo3_data::install::Install::open(dir).unwrap();
+        let words = diplo_words::load(&install.rules().unwrap());
+        let strings = install.strings("English").unwrap();
+        let people = people("Humanoid");
+        let say = |kind: u8, n: u32| {
+            let m = Message::new(kind, THEM, ME, 3, false);
+            let mut dice = Dice::new(seed(109, n, &m));
+            speak(&words, &strings, people, &m, ME, &mut dice, &mut 0).unwrap()
+        };
+        assert!((0..500).any(|n| say(31, n).contains(" . \". We ")));
     }
 
     #[test]
