@@ -1,44 +1,29 @@
-# Handoff: the missing rules outside battles (rows 9.95, 9.97, 9.98), 2026-12-25
+# Handoff: seconding senate bills (row 8.5), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (Planets
-arrows, research sliders) is in
-[`docs/handoffs/planets-research-controls/`](docs/handoffs/planets-research-controls/handoff.md):
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (rules
+outside battles) is in
+[`docs/handoffs/missing-non-battle-rules/`](docs/handoffs/missing-non-battle-rules/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/missing-non-battle-rules.md`](docs/plans/missing-non-battle-rules.md).
-Gaps 1, 3, 4, 7 and 9 of
-[`docs/parity/unchecked-rule-functions.md`](docs/parity/unchecked-rule-functions.md):
+Plan: [`docs/plans/8.5-senate-seconding.md`](docs/plans/8.5-senate-seconding.md).
+Write-up: [`senate.md`](docs/reverse-engineering/senate.md).
 
-* A region its owner loses has its system and imperial seats destroyed
-  (`planet_buildings::lose_seats`).
-* A system seat finished on another planet: the old main planet gives up its own
-  seat for half its cost and its `System` buildings for all of it
-  (`demolition::give_up_seat`, `homeworld::move_main`).
-* A dead empire's troops on others' planets go with it, and the regions it held
-  there are the owner's again (`GameState::end_occupations`).
-* A project killed after an overrun is rolled again (`Project::kill`).
-* The spending split gives up when the clean-up takes all the money
-  (`Pollution::spendable`).
-
-`PROTOCOL` is 26. `PastRules::before_lost_seats` keeps all five off for turns of
-older saves.
+* The port decides who seconds a bill as the original does. The isolation of the
+  Trghugu that passes only in the port (KLACKON turn 200 save) is chance: only
+  the Kinokovi want it, and they second it 1 time in 5.
+* A bill no one seconded now waits one more turn when an election is counted that
+  turn, as in the original. Elections come about every 21 turns.
+* `PROTOCOL` is 27. `PastRules::bills_lapse_in_elections` keeps the earlier rule
+  for turns of older saves.
 
 ## Left
 
-* **Row 9.96**, places left queued when a planet changes hands (`0x6aea70`): not
-  ported until a gift in the original shows it. The QA steps were given to the
-  coordinator: gift Tarsin V and Que II on the KLACKON turn 200 save, and keep
-  the autosaves. The same saves should show Que II's seat gone. The step runs in
-  every planet's AI run, a person's too, after the scrapping and before the
-  queue is checked. When ported it needs its own `PastRules` field and protocol.
-* An imperial seat finished on a planet that is not the capital moves the capital
-  in the original and pays for the old seat (`0x675d10`). The port does not look
-  for it; the build rules offer that seat only to the capital, so it should not
-  come up.
-* When a region goes to an empire that keeps slaves, or to nobody, the original
-  drops something from its areas' lists (`0x6c16a0`), perhaps forced labourers.
-  Not read.
+* The election rule is read from the code; no one has watched it in the original.
+  To see it: a bill proposed on the turn "the senate convenes to elect" is still
+  waiting for a second the turn after the vote for president.
+* QA's count of how often bills are seconded in both games: expect 1 in 5 for each
+  member that wants a proposal, less often when several bills wait at once.
