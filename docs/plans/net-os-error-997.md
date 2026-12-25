@@ -23,6 +23,10 @@ error for a player who left and gives the empire to the AI, and a player takes
 it for a lost host. The relay room's `poll` and the LAN beacon and search
 waited the same way.
 
+Error 997 can also show as "unexpected message TurnOk" (seen once in the old
+build): a client that meets it in the turn's last wait takes the host for gone
+and lets the turn stand, then finds the answer it never read in the next turn.
+
 ## Steps
 
 1. A test with messages that come as short waits end.
