@@ -15204,9 +15204,14 @@ impl App {
             {
                 self.hud.alarm_rung = None;
             }
-            self.hud.settings = o;
-            // Also over the host's time for the scheduler, on this machine.
+            // Also over the host's time for the scheduler, on this machine
+            // and in the saves it makes from here on (`0x4b166e`).
             self.hud.host_scheduler = None;
+            let record = self.session.record.as_mut();
+            if let Some(r) = record.filter(|_| self.net.is_some()) {
+                r.start.settings.scheduler = u32::try_from(o.scheduler).ok();
+            }
+            self.hud.settings = o;
         }
         self.refresh();
     }

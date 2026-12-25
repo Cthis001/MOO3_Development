@@ -1456,8 +1456,9 @@ Read from the program, not watched in a live game of two people.
   the scheduler waits as long as its people take.
 * **The time limit** is SCHEDULER TIME LENGTH (`0x97a034`), none by default
   and apart from the space combat timer (`0x97a030`). The host's goes to
-  everyone (`0x4eadb0`, `0x4aa9a0`); a loaded game has the save's
-  (`0x4b19b0`); CONFIRM in the options puts a player's own in its place on
+  everyone in a new game (`0x4eadb0`, `0x4aa9a0`). A resumed one goes by the
+  save's, on every machine (`0x4b19fc`, after which nothing sends the host's);
+  the save has the one its machine had when saving (`0x4b166e`). CONFIRM in the options puts a player's own in its place on
   their machine (`0x455b70`). Each machine counts down for itself
   (`0x4b63c0`), from the full time in each phase and on coming back from a
   battle, and a second after 0:00 presses CEDE ALL.
