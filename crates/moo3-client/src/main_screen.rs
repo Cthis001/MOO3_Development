@@ -1706,8 +1706,13 @@ pub fn size_words(p: &moo3_sim::system::Planet) -> String {
 
 /// An amount in AU (`0x5641b0`), shortened from `from` on.
 pub fn amount(names: &Names, n: i64, from: i64) -> String {
+    amount_to(names, n, from, 1)
+}
+
+/// The same, shortened to `decimals` places.
+pub fn amount_to(names: &Names, n: i64, from: i64, decimals: usize) -> String {
     let n = if n >= from {
-        crate::amounts::short(n, 1)
+        crate::amounts::short(n, decimals)
     } else {
         n.to_string()
     };

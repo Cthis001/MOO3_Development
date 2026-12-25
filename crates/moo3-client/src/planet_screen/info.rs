@@ -226,6 +226,12 @@ impl PlanetScreen {
             return Some(l);
         };
         l.view = content.view;
+        // They wait while the larger ECONOMICS is open.
+        if let Some((_, points)) = self.points.filter(|(t, _)| *t == g.state.turn) {
+            for (row, n) in ["ProdPtsR", "RsrcPtsR"].iter().zip(points) {
+                l.text(&format!("{row}/EUINRect@121,0"), n.to_string());
+            }
+        }
         l.hide(&["DEACnTmp", "PlntImgR", "PStrcDst", "BtnMaskR", "EnvrMaps"]);
         if self.opener.over_system() || self.panel.is_some() {
             l.hide(&[ms::PLANET_BACK]);

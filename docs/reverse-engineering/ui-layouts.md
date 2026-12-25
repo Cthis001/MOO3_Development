@@ -1831,19 +1831,35 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   - *Setting one* (`0x58c5f0`): the rest makes up for it; once that has run
     out the others give an AU each in turn.
   - *Words* (`0x577470`): AU of the total, `%.0f%%`, so share 45 of 114281 AU
-    (5142, 4.4995%) reads 4%.
+    (5142, 4.4995%) reads 4%. While the panel shows AU (`FndViwBy`), the AU
+    (`0x5776a1`, `0x5641b0` from 1000 on with no decimals): `0 AU`, `342 AU`,
+    `5k AU`, `41k AU`. That choice (`0x958fd0`) is off as the program starts,
+    is set only by the radio button (`0x577e70`), is written to no file, and
+    so outlives the screen and a loaded game.
   - *Figures*: `0x577470` ends in `0x576ac0(0, 0, 0)`, which works Production,
-    Pollution, Expenses and Ending Bank out from the sliders; `0x5782c0` does
-    Production and Research Points. AU become shares first, rounded up (slot
-    `0x3f0`, `0x69b2c0`).
+    Pollution, Expenses and Ending Bank out from the sliders. AU become shares
+    first, rounded up (slot `0x3f0`, `0x69b2c0`).
+  - *Production and Research Points* (`0x5782c0`) do not follow the sliders.
+    `0x572b30` writes them as the screen opens, and `0x578540` has `0x5782c0`
+    write them again, two passes later, whenever the small ECONOMICS panel
+    (the one with `ToPlEcn2`) is made: as the screen opens, and as the larger
+    one closes, also when another panel's opening closes it (`0x577fb0`).
+    Nothing else calls it. In the port they wait from the first press on the
+    larger ECONOMICS until it closes (`PlanetScreen::keep_points`).
   - *Drag* (`0x7061a0`): the bar is 75 wide, the thumb 18; its middle is the
     value, moved by the pointer's whole pixels, cut to AU (`0x577ae0`). The
     figures follow when it is let go.
   - *A press beside the thumb* (`0x705ed0`, `0x707850`) moves it 5 pixels
-    towards the pointer, unless that leaves the bar; held, again after 0.5 s
-    and then every 0.1 s.
+    towards the pointer, unless that leaves the bar; held (`0x7061a0`), again
+    after 0.5 s and then every 0.1 s, until the thumb is under the pointer.
   - *Arrows* (`0x577bf0`): `max(1, total * 0.01 + 0.05)` cut to AU, or 1 AU
-    while the panel shows AU; held, again after 1 s, then every 0.1 s.
+    while the panel shows AU; held (`0x700a60`), again after 1 s, then every
+    0.1 s.
+  - *Pace of both*: one step a pass, and the next is due 0.1 s after that
+    pass. The original's passes are short, so it makes ten a second (QA: an
+    arrow +1, +11 and +31 after 1, 2 and 4 s; a bar from 4% to 44% after 1 s).
+    The port counts from when a step was due and makes all that are
+    (`planet_screen::steps_due`), so a slow redraw does not slow it.
   - *Orders*: `0x578ba0`, as the screen closes or changes planet, sends order
     4 for the tax and order 6 for categories 1 to 6, saying which the person
     did not move. `0x572060` applies an order to the planet at once

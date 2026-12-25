@@ -1118,6 +1118,14 @@ fn money(d: &Desk) -> [String; 5] {
     ]
 }
 
+/// Production Points as the orders leave them.
+fn money_points(d: &Desk) -> String {
+    let p = economics::ordered(&d.game()).unwrap();
+    moo3_sim::spending::planet_spending(d.state, &p)
+        .1
+        .to_string()
+}
+
 /// The shares the orders set.
 fn shares_of(orders: &[Command]) -> Vec<(u8, u16)> {
     let share = |c: &Command| match c {
@@ -1188,10 +1196,102 @@ fn the_sliders_arrows_step_a_percent_or_an_au_on_turn_200() {
             assert_eq!(d.view(1).texts["MiltFndR"], format!("{percent}%"));
         }
         d.press("RBtnR002");
-        let now: i64 = d.view(1).texts["MiltFndR"].parse().unwrap();
+        let au = |d: &Desk| {
+            let g = d.game();
+            let p = economics::ordered(&g).unwrap();
+            d.screen.funds(&g, &p).money[1]
+        };
+        let now = au(d);
         for n in 1..=3 {
             d.row(|a| a == Act::Funding(3, true));
-            assert_eq!(d.view(1).texts["MiltFndR"], (now + n).to_string());
+            assert_eq!(au(d), now + n);
+        }
+        assert_eq!(d.view(1).texts["MiltFndR"], "5k AU");
+    });
+}
+
+/// Production and Research Points stand as they were while the larger
+/// ECONOMICS is open, and are worked out again as it closes (`0x5782c0`).
+#[test]
+fn the_points_wait_until_economics_is_folded_on_turn_200() {
+    achird(|d| {
+        let points = |d: &Desk| {
+            let t = d.view(0).texts;
+            ["ProdPtsR", "RsrcPtsR"].map(|r| t[&format!("{r}/EUINRect@121,0")].clone())
+        };
+        let before = points(d);
+        assert_eq!(before[0], BEFORE[4]);
+        d.slide(1, 35.0);
+        d.slide(5, 10.0);
+        assert_eq!(points(d), before, "while it is open");
+        assert_ne!(money(d)[0], BEFORE[0], "its own figures follow");
+        // Another panel folds it as well.
+        d.screen.show(Some(Panel::Military));
+        let after = points(d);
+        assert!(after[0] != before[0] && after[1] != before[1]);
+        assert_eq!(after[0], money_points(d));
+        // Opened again, it holds the new ones.
+        d.screen.show(Some(Panel::Economics));
+        d.slide(1, -20.0);
+        assert_eq!(points(d), after);
+        d.screen.show(None);
+        assert_ne!(points(d), after);
+        assert_eq!(points(d)[0], money_points(d));
+    });
+}
+
+/// The AU view is the player's until they change it (`0x958fd0`): on
+/// another planet, and on the screen opened again.
+#[test]
+fn the_au_view_is_kept_when_the_screen_opens_again() {
+    let mut screen = PlanetScreen::open(Opener::List);
+    screen.by_money = true;
+    screen.moved();
+    assert!(screen.by_money);
+    let shows = crate::sitrep::Shows::Queue(1);
+    let again = PlanetScreen::open_at(Opener::System, shows).viewed_as(&screen);
+    assert!(again.by_money);
+    assert_eq!((again.opener, again.queue), (Opener::System, Some(1)));
+    assert!(
+        !PlanetScreen::open(Opener::List)
+            .viewed_as(&PlanetScreen::default())
+            .by_money
+    );
+}
+
+/// QA's figures of the original's held bar, the pointer at 235,353 and the
+/// slider at 4%: 11% after a click, 44% after a second, and 71%, where the
+/// thumb is under the pointer, from a second and a half on. The port's
+/// passes here are 200 ms apart, as on QA's software-drawn copy.
+#[test]
+fn a_held_bar_moves_as_the_originals_on_turn_200() {
+    use std::time::{Duration, Instant};
+    let ms = Duration::from_millis;
+    achird(|d| {
+        let opened = d.screen.clone();
+        for (held, percent) in [(150, "11%"), (1000, "44%"), (1500, "71%"), (3000, "71%")] {
+            d.screen = opened.clone();
+            d.orders.clear();
+            let q = [235.0, 353.0];
+            let mut screen = d.screen.clone();
+            let done = screen.press(&d.game(), q, false, false).unwrap();
+            d.screen = screen;
+            d.give(&done);
+            let start = Instant::now();
+            let mut next = start + ms(d.screen.repeats(true).unwrap());
+            let step = ms(d.screen.repeats(false).unwrap());
+            // The last pass is as the button is let go.
+            for at in (200..held).step_by(200).chain([held]) {
+                let (due, then) = steps_due(next, start + ms(at), step);
+                next = then;
+                for _ in 0..due {
+                    let mut screen = d.screen.clone();
+                    let done = screen.again(&d.game(), q);
+                    d.screen = screen;
+                    d.give(&done);
+                }
+            }
+            assert_eq!(d.view(1).texts["MiltFndR"], percent, "{held} ms");
         }
     });
 }
