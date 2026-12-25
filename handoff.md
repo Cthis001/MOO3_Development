@@ -23,6 +23,9 @@ turn rule, order, protocol or save change.
 * Department screens moved 1 to 2 pixels left and up, to where cthis's
   screenshots have them.
 
+* After PR 589: `held::cover_rect` covers only the panel's own place, so held arrows
+  go on under BACK's strip, and the SitRep sits 2 pixels further right.
+
 ## Left
 
 * Does a load in the same run set Finance, Empire and Victory to their first tabs
@@ -30,7 +33,9 @@ turn rule, order, protocol or save change.
   Finance's LEDGER, load a game, open Finance.
 * Do BACK and the arrows take clicks over an open side panel in the original? They
   do in the port.
-* Ctrl+A in a name field has a test, but was not tried in the window.
+* A right press ends a held arrow in the port (PR 590); whether it does in the
+  original is not read. A right click on the Military Budget bar shows no help;
+  the original not looked at.
 * ENVIRONMENT's "View Specific to" lists 20 species in the original, 8 in the
   port. A fleet dragged with the left button onto a star is sent there in the
   original (`0x49de40`), not in the port.

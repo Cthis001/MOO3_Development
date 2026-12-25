@@ -2436,8 +2436,8 @@ pub fn screen_origin(screen: &moo3_data::layout::Layout) -> [f32; 2] {
     let root = screen.roots().next();
     let own = root.and_then(|r| r.position()).unwrap_or_default();
     if screen.name == "Sitrep_screen" {
-        // Its root sits at the screen's left edge, under the top bar.
-        [0.0, STAR_DISPLAY.0[1]]
+        // It lies over the map: the original's reports start at x = 16.
+        STAR_DISPLAY.0
     } else if root.and_then(|r| r.size()) == Some([788.0, 524.0]) {
         [SCREEN_ORIGIN[0] - own[0], SCREEN_ORIGIN[1] - own[1]]
     } else if own == [0.0, 0.0] {
