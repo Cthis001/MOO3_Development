@@ -15,6 +15,7 @@
 //! (`PlyrColR` opens `PlayerColor_Menu`, built by `0x4256c0`).
 
 use crate::screen::{Area, View};
+use crate::scroll_bar::{Across, Bar, Fit};
 use crate::setup::{Key, TextField};
 use moo3_sim::empire::{race_choice, Banner, COLOURS, FLAGS, SPECIES_GROUPS};
 
@@ -50,6 +51,8 @@ pub enum Extra {
         flag: u8,
         at: [f32; 2],
         size: [f32; 2],
+        /// The row's box, which cuts it: its left and right edges.
+        cut: [f32; 2],
         picked: bool,
     },
     /// The colour menu's back, at its corner.
@@ -232,14 +235,14 @@ pub struct Screen {
     pub multiplayer: bool,
     /// A line for the player, such as why a button does nothing yet.
     pub note: Option<String>,
-    /// The flag picked (1 to 38) and the first flag the row shows.
+    /// The flag picked (1 to 38) and where the row's bar is.
     pub flag: u8,
-    pub first_flag: u8,
+    pub flags: Across,
     /// The colour picked (0 to 31), and where the colour menu is open.
     pub colour: u8,
     pub menu: Option<[f32; 2]>,
-    /// The description's first line shown.
-    pub description_line: u16,
+    /// Where the description's bar is.
+    pub about: Bar,
 }
 
 impl Screen {
@@ -261,10 +264,10 @@ impl Screen {
             multiplayer,
             note: None,
             flag: 1,
-            first_flag: 1,
+            flags: Across::default(),
             colour: 0,
             menu: None,
-            description_line: 0,
+            about: Bar::default(),
         };
         s.follow_race();
         s
@@ -275,19 +278,14 @@ impl Screen {
     pub fn with_banner(mut self, banner: Banner) -> Screen {
         self.flag = banner.flag.filter(|f| (1..=FLAGS).contains(f)).unwrap_or(1);
         self.colour = banner.colour.filter(|&c| c < COLOURS).unwrap_or(0);
-        self.first_flag = self.flag;
+        let past = f32::from(self.flag - 1) * FLAG_CELL[0];
+        self.flags = Across::at(past, Self::flag_fit(FLAG_WIDTH));
         self
     }
 
-    /// How many flags the row shows, in a box `width` wide.
-    fn shown(width: f32) -> u8 {
-        ((width / FLAG_CELL[0]).floor() as u8).clamp(1, FLAGS)
-    }
-
-    /// The first flag a row of `shown` shows: never so far on that the
-    /// row is not full.
-    fn first(&self, shown: u8) -> u8 {
-        self.first_flag.min(FLAGS + 1 - shown).max(1)
+    /// How the row of flags fits a box `width` wide.
+    fn flag_fit(width: f32) -> Fit {
+        Fit::even(usize::from(FLAGS), FLAG_CELL[0], width)
     }
 
     /// A click at `p` (the screen's own coordinates) with the screen laid
@@ -308,28 +306,13 @@ impl Screen {
             return None;
         }
         if let Some(b) = areas.iter().find(|a| a.name == FLAG_BOX && a.contains(p)) {
-            let shown = Self::shown(b.size[0]);
-            let x = p[0] - b.at[0];
-            let y = p[1] - b.at[1];
-            let last = FLAGS + 1 - shown;
-            self.first_flag = self.first(shown);
+            let fit = Self::flag_fit(b.size[0]);
+            let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
             if y < FLAG_CELL[1] {
-                let f = self.first_flag + (x / FLAG_CELL[0]) as u8;
-                if (1..=FLAGS).contains(&f) && x < f32::from(shown) * FLAG_CELL[0] {
-                    self.flag = f;
-                }
-            } else if y >= b.size[1] - ARROW && x < ARROW {
-                self.first_flag = self.first_flag.saturating_sub(1).max(1);
-            } else if y >= b.size[1] - ARROW && x >= b.size[0] - ARROW {
-                self.first_flag = (self.first_flag + 1).min(last);
+                let on = (x + self.flags.past(fit)) / FLAG_CELL[0];
+                self.flag = (on as u8 + 1).min(FLAGS);
             } else if y >= b.size[1] - ARROW {
-                // The track: a page towards the click.
-                let mid = b.size[0] / 2.0;
-                self.first_flag = if x < mid {
-                    self.first_flag.saturating_sub(shown).max(1)
-                } else {
-                    (self.first_flag + shown).min(last)
-                };
+                self.flags = self.flags.press(x, fit);
             }
             return None;
         }
@@ -339,10 +322,7 @@ impl Screen {
         {
             let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
             if x >= b.size[0] - ARROW {
-                let line = usize::from(self.description_line);
-                let by = crate::screen::scroll_by(y, b.size[1], DESCRIPTION, line);
-                let line = crate::screen::scroll_step(DESCRIPTION, line, by);
-                self.description_line = u16::try_from(line).unwrap_or(u16::MAX);
+                self.about = crate::screen::bar_pressed(y, DESCRIPTION, self.about);
             }
             return None;
         }
@@ -362,27 +342,11 @@ impl Screen {
         self.click(&name)
     }
 
-    /// The pointer dragged to `p` with the button held: a scroll bar's
-    /// thumb under it follows it.
-    pub fn drag_at(&mut self, areas: &[Area], p: [f32; 2]) {
-        use crate::screen::{bar_at, scrolled};
-        if let Some(b) = areas.iter().find(|a| a.name == FLAG_BOX && a.contains(p)) {
-            let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
-            if y >= b.size[1] - ARROW {
-                let shown = Self::shown(b.size[0]);
-                let first = bar_at(x, b.size[0], usize::from(FLAGS), usize::from(shown));
-                self.first_flag = u8::try_from(first).unwrap_or(0) + 1;
-            }
-        }
-        if let Some(b) = areas
-            .iter()
-            .find(|a| a.name == DESCRIPTION_BOX && a.contains(p))
-        {
-            let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
-            if let (true, Some(s)) = (x >= b.size[0] - ARROW, scrolled(DESCRIPTION)) {
-                let line = bar_at(y, b.size[1], s.total, s.shown).min(s.last);
-                self.description_line = u16::try_from(line).unwrap_or(u16::MAX);
-            }
+    /// The wheel turned `by` notches at `p`: the description scrolls.
+    pub fn wheel(&mut self, areas: &[Area], p: [f32; 2], by: isize) {
+        let mut boxes = areas.iter().filter(|a| a.name == DESCRIPTION_BOX);
+        if boxes.any(|a| a.contains(p)) {
+            self.about = crate::screen::scroll_step(DESCRIPTION, self.about, by);
         }
     }
 
@@ -391,16 +355,17 @@ impl Screen {
     pub fn extras(&self, areas: &[Area]) -> Vec<Extra> {
         let mut out = Vec::new();
         if let Some(b) = areas.iter().find(|a| a.name == FLAG_BOX) {
-            let shown = Self::shown(b.size[0]);
-            for i in 0..shown {
-                let flag = self.first(shown) + i;
-                if flag > FLAGS {
-                    break;
+            let past = self.flags.past(Self::flag_fit(b.size[0]));
+            for flag in 1..=FLAGS {
+                let x = f32::from(flag - 1) * FLAG_CELL[0] - past;
+                if x + FLAG_CELL[0] <= 0.0 || x >= b.size[0] {
+                    continue;
                 }
                 out.push(Extra::Flag {
                     flag,
-                    at: [b.at[0] + f32::from(i) * FLAG_CELL[0], b.at[1]],
+                    at: [b.at[0] + x, b.at[1]],
                     size: FLAG_CELL,
+                    cut: [b.at[0], b.at[0] + b.size[0]],
                     picked: flag == self.flag,
                 });
             }
@@ -449,7 +414,7 @@ impl Screen {
     fn pick(&mut self, choice: u8) {
         if self.races.card(choice).is_some() {
             self.choice = choice;
-            self.description_line = 0;
+            self.about = Bar::default();
             self.follow_race();
         }
     }
@@ -561,22 +526,14 @@ impl Screen {
             // The description list fills its scrolling box, and scrolls in
             // it.
             view.sizes.insert(DESCRIPTION.into(), DESCRIPTION_SIZE);
-            view.scroll
-                .insert(DESCRIPTION.into(), usize::from(self.description_line));
+            view.scroll.insert(DESCRIPTION.into(), self.about);
         }
         view.texts.insert(NAME_BOX.into(), self.name.shown(true));
         // The row's template is drawn by `extras`, flag by flag.
         view.hide.push("PFlagTmp".into());
         // The flag row's thumb shows which flags are in view.
-        let shown = Self::shown(FLAG_WIDTH);
-        let first = self.first(shown);
-        view.thumbs.insert(
-            FLAG_THUMB.into(),
-            [
-                f32::from(first - 1) / f32::from(FLAGS),
-                f32::from(shown) / f32::from(FLAGS),
-            ],
-        );
+        let fit = Self::flag_fit(FLAG_WIDTH);
+        self.flags.show_thumb(FLAG_THUMB, fit, &mut view);
         view.sizes.insert(FLAG_LINE.into(), [FLAG_WIDTH, 2.0]);
         if let Some(note) = &self.note {
             view.texts.insert("SelSpecR".into(), note.clone());
@@ -768,18 +725,19 @@ mod tests {
                 .collect()
         };
         assert_eq!(flags(&s), [1, 2, 3, 4]);
-        // The right arrow, then the third cell.
+        // The right arrow moves the thumb five pixels and the row 51, so
+        // the flags at its edges are cut; then the flag at 115.
         s.click_at(&parts, [680.0, 460.0]);
-        assert_eq!(flags(&s), [2, 3, 4, 5]);
+        assert_eq!(flags(&s), [2, 3, 4, 5, 6]);
+        match s.extras(&parts)[0] {
+            Extra::Flag { at, cut, .. } => assert_eq!((at[0], cut), (495.0, [500.0, 684.0])),
+            ref other => panic!("{other:?}"),
+        }
         s.click_at(&parts, [500.0 + 2.5 * 46.0, 420.0]);
         assert_eq!(s.flag, 4);
-        // The track pages; the row never runs past the last flag.
-        for _ in 0..20 {
-            s.click_at(&parts, [650.0, 460.0]);
-        }
-        assert_eq!(flags(&s), [35, 36, 37, 38]);
-        s.click_at(&parts, [505.0, 460.0]);
-        assert_eq!(flags(&s)[0], 34);
+        // The track moves it by its box's width.
+        s.click_at(&parts, [660.0, 460.0]);
+        assert_eq!(flags(&s), [6, 7, 8, 9, 10]);
         // The colour button opens the menu, kept on the screen; a swatch
         // (the second row's third) picks and closes it.
         s.click_at(&parts, [710.0, 455.0]);
@@ -807,15 +765,17 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        // The thumb shows the row's place, and dragging it moves the row.
-        assert_eq!(s.content().thumbs[FLAG_THUMB], [33.0 / 38.0, 4.0 / 38.0]);
-        s.drag_at(&parts, [515.0 + 1.0, 460.0]);
-        assert_eq!(flags(&s)[0], 1);
-        s.drag_at(&parts, [500.0 + 92.0, 460.0]);
-        assert_eq!(flags(&s)[0], 18);
-        s.click_at(&parts, [680.0, 460.0]);
-        s.click_at(&parts, [520.0, 460.0]);
-        assert_eq!(flags(&s)[0], 15, "the track left of the thumb pages back");
+        // The thumb, 16 of a track of 154, goes with the pointer to the end.
+        s.flags = Across::default();
+        let [from, long] = s.content().thumbs[FLAG_THUMB];
+        assert_eq!((from, (long * 154.0).round()), (0.0, 16.0));
+        let on = [520.0, 460.0];
+        crate::thumb::press(on, || s.click_at(&parts, on));
+        crate::thumb::moved([400.0, 0.0], || {
+            s.click_at(&parts, on);
+        });
+        crate::thumb::release();
+        assert_eq!(flags(&s), [35, 36, 37, 38]);
         // Reopened with the picks; the network screen has no colour.
         let s = Screen::new(races(), 0, "Zed", true).with_banner(Banner {
             flag: Some(38),

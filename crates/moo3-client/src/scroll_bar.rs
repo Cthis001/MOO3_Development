@@ -20,6 +20,9 @@ pub const WIDE: f32 = 15.0;
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Bar(f32);
 
+/// It is never a NaN.
+impl Eq for Bar {}
+
 /// A list `tall` high in a box `room` high.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
@@ -28,6 +31,11 @@ pub struct Fit {
 }
 
 impl Fit {
+    /// `n` rows `step` high each.
+    pub fn even(n: usize, step: f32, room: f32) -> Fit {
+        let tall = n as f32 * step;
+        Fit { room, tall }
+    }
     pub fn fits(self) -> bool {
         self.tall <= self.room
     }
@@ -146,6 +154,14 @@ impl Across {
         stepped: false,
     };
 
+    /// With `past` pixels of the picture left of its box.
+    pub fn at(past: f32, fit: Fit) -> Across {
+        Across {
+            thumb: Bar::at(past, fit),
+            stepped: false,
+        }
+    }
+
     /// How many pixels of the picture are left of its box.
     pub fn past(self, fit: Fit) -> f32 {
         if !self.stepped || fit.way() <= 0.0 {
@@ -160,6 +176,11 @@ impl Across {
             thumb: self.thumb.step(n, fit),
             stepped: true,
         }
+    }
+
+    /// Where the view puts the thumb (`View::thumbs`).
+    pub fn thumb(self, fit: Fit) -> [f32; 2] {
+        self.thumb.thumb(fit)
     }
 
     /// The bar after a press `x` along it, as [`Bar::press`]. The track

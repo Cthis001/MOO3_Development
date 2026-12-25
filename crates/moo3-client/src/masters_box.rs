@@ -21,7 +21,8 @@
 //! * The button says NEXT (`MNTXT_03`) when the note has a next note,
 //!   else CLOSE (`MNTXT_02`), and the check shows whether notes are off.
 
-use crate::screen::{bar_step, View};
+use crate::screen::View;
+use crate::scroll_bar::Bar;
 use moo3_data::rules::masters_notes::Note;
 use moo3_sim::masters_notes::Button;
 
@@ -118,8 +119,8 @@ pub fn shape(note: &Note, body: f32) -> Shape {
 }
 
 /// The layout's view for the box: moved, sized and filled. `off` ticks
-/// DON'T SHOW MASTER'S NOTES; `first` is the text's first line shown.
-pub fn view(shape: &Shape, words: &Words, off: bool, first: usize) -> View {
+/// DON'T SHOW MASTER'S NOTES; `bar` is the text's.
+pub fn view(shape: &Shape, words: &Words, off: bool, bar: Bar) -> View {
     let mut v = View::default();
     let laid = [ROOM_AT[0] + BOX_AT[0], ROOM_AT[1] + BOX_AT[1]];
     v.shift
@@ -146,7 +147,7 @@ pub fn view(shape: &Shape, words: &Words, off: bool, first: usize) -> View {
     v.texts.insert(PROMPT.into(), words.prompt.clone());
     v.texts.insert(BUTTON.into(), words.button.clone());
     v.texts.insert(BODY.into(), words.body.clone());
-    v.scroll.insert(BODY.into(), first);
+    v.scroll.insert(BODY.into(), bar);
     // Its text is dark on the light tile.
     v.dark.push(BODY.into());
     v.checks.insert(format!("{BOX}/EUINRect"), off);
@@ -154,14 +155,14 @@ pub fn view(shape: &Shape, words: &Words, off: bool, first: usize) -> View {
 }
 
 /// What a click on the box asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Click {
     /// Its button: NEXT or CLOSE, by the note.
     Button,
     /// DON'T SHOW MASTER'S NOTES.
     Check,
-    /// The text's scroll bar: lines to move by.
-    Scroll(isize),
+    /// The text's scroll bar, so far down it.
+    Scroll(f32),
     /// Anywhere else: nothing, but the box still takes the click.
     Nothing,
 }
@@ -170,9 +171,8 @@ fn inside(at: [f32; 2], size: [f32; 2], q: [f32; 2]) -> bool {
     q[0] >= at[0] && q[1] >= at[1] && q[0] < at[0] + size[0] && q[1] < at[1] + size[1]
 }
 
-/// A click at `q` (layout coordinates) while the box is up. The text
-/// shows `shown` of its `total` lines from its `first`.
-pub fn click(shape: &Shape, q: [f32; 2], (first, total, shown): (usize, usize, usize)) -> Click {
+/// A click at `q` (layout coordinates) while the box is up.
+pub fn click(shape: &Shape, q: [f32; 2]) -> Click {
     let down = shape.height - BOX_SIZE[1];
     let at = |p: [f32; 2]| [shape.at[0] + p[0], shape.at[1] + p[1] + down];
     if inside(at(BUTTON_AT), BUTTON_SIZE, q) {
@@ -187,7 +187,7 @@ pub fn click(shape: &Shape, q: [f32; 2], (first, total, shown): (usize, usize, u
     ];
     let length = shape.text + 3.0;
     if inside(bar, [BAR_WIDTH, length], q) {
-        return Click::Scroll(bar_step(q[1] - bar[1], length, first, total, shown));
+        return Click::Scroll(q[1] - bar[1]);
     }
     Click::Nothing
 }
@@ -340,12 +340,12 @@ mod tests {
             ("MH_GMap1", "MT_GMap1", "MP_GMap1")
         );
         assert_eq!(w.button, "MNTXT_03");
-        let v = view(&s, &w, true, 2);
+        let v = view(&s, &w, true, Bar::END);
         assert_eq!(v.shift[BOX], [1.0 - 212.5, 260.0 - 142.0]);
         assert_eq!(v.shift[BUTTON], [0.0, 31.0]);
         assert_eq!(v.sizes[INNER], [350.0, 168.0]);
         assert!(v.checks["DlgRect/EUINRect"]);
-        assert_eq!(v.scroll[BODY], 2);
+        assert_eq!(v.scroll[BODY], Bar::END);
     }
 
     #[test]
@@ -353,17 +353,14 @@ mod tests {
         let s = shape(&note(0, 2), 400.0);
         // The button sits 7 above the box's bottom, 12 from its right.
         let b = [s.at[0] + 300.0, s.at[1] + s.height - 20.0];
-        assert_eq!(click(&s, b, (0, 30, 10)), Click::Button);
+        assert_eq!(click(&s, b), Click::Button);
         let c = [s.at[0] + 20.0, s.at[1] + s.height - 15.0];
-        assert_eq!(click(&s, c, (0, 30, 10)), Click::Check);
+        assert_eq!(click(&s, c), Click::Check);
         let down = [s.at[0] + 350.0, s.at[1] + 56.0 + 168.0 - 5.0];
-        assert_eq!(click(&s, down, (0, 30, 10)), Click::Scroll(1));
+        assert_eq!(click(&s, down), Click::Scroll(163.0));
         let up = [s.at[0] + 350.0, s.at[1] + 60.0];
-        assert_eq!(click(&s, up, (0, 30, 10)), Click::Scroll(-1));
-        assert_eq!(
-            click(&s, [s.at[0] + 5.0, s.at[1] + 5.0], (0, 0, 0)),
-            Click::Nothing
-        );
+        assert_eq!(click(&s, up), Click::Scroll(4.0));
+        assert_eq!(click(&s, [s.at[0] + 5.0, s.at[1] + 5.0]), Click::Nothing);
     }
 
     #[test]

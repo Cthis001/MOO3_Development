@@ -623,7 +623,7 @@ impl PlanetScreen {
                 rows[at].over.push(Extra::Arrow(open, [-8.0, 5.0]));
             }
         }
-        l.rows(ms::BUILD_ITEMS, self.first(ms::BUILD_ITEMS), rows);
+        l.rows(ms::BUILD_ITEMS, self.bar_of(ms::BUILD_ITEMS), rows);
         let entry = self.entry.and_then(|k| queue.get(usize::from(k)));
         let shown = match (entry, build) {
             (Some(i), _) => Some((choice_of(i), i.clone())),
@@ -645,7 +645,7 @@ impl PlanetScreen {
         l.view.pictures.insert("IBmapRct".into(), picture);
         l.view
             .scroll
-            .insert(TEXT_LIST.into(), self.first(TEXT_LIST));
+            .insert(TEXT_LIST.into(), self.bar_of(TEXT_LIST));
         l.view.bare.push(TEXT_LIST.into());
         let (key, or) = match entry {
             Some(i) if i.scrap => ("BQUNSCRP", "UNSCRAP ITEM"),

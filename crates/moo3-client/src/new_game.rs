@@ -286,7 +286,7 @@ pub struct Screen {
     /// The auto-run box, or `None` where it is hidden (network games).
     pub auto_run: Option<crate::setup::TextField>,
     /// The race blurb's first line shown: its box scrolls (plan 7.14, B4).
-    pub blurb: usize,
+    pub blurb: crate::scroll_bar::Bar,
     /// The open list, by its place in [`LISTS`], and its box's corner and
     /// size.
     pub open: Option<(usize, [f32; 2], [f32; 2])>,
@@ -312,7 +312,7 @@ impl Screen {
             name: name.to_owned(),
             items,
             auto_run: Some(field),
-            blurb: 0,
+            blurb: crate::scroll_bar::Bar::default(),
             open: None,
         }
     }
@@ -384,8 +384,7 @@ impl Screen {
         if let Some(b) = parts.iter().find(|a| a.name == RACE_BOX && a.contains(p)) {
             let (x, y) = (p[0] - b.at[0] - 139.0, p[1] - b.at[1] - 37.0);
             if (264.0..279.0).contains(&x) && (0.0..129.0).contains(&y) {
-                let by = crate::screen::scroll_by(y, 129.0, RACE_TEXT, self.blurb);
-                self.blurb = crate::screen::scroll_step(RACE_TEXT, self.blurb, by);
+                self.blurb = crate::screen::bar_pressed(y, RACE_TEXT, self.blurb);
                 return None;
             }
         }

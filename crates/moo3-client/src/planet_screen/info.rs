@@ -381,7 +381,7 @@ impl PlanetScreen {
                 Some(out)
             });
             let rows = rows.collect();
-            l.rows(name, self.first(name), rows);
+            l.rows(name, self.bar_of(name), rows);
         }
         l.hide(&["PCls1Lst", "PCls2Lst"]);
         Some(vec![back, l, head])

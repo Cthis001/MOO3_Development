@@ -23,6 +23,7 @@ use crate::dropdown::{Dropdown, Item};
 use crate::image::{clipped, Image, Placed};
 use crate::main_screen::{self as ms, Names};
 use crate::screen::{self, Align, Area, Painter, TextStyle, View};
+use crate::scroll_bar::{self, Bar, Fit};
 use crate::setup::{Key, TextField};
 
 mod economics;
@@ -225,10 +226,8 @@ struct Scroller {
     at: [f32; 2],
     size: [f32; 2],
     key: &'static str,
-    first: usize,
-    total: usize,
-    shown: usize,
-    last: usize,
+    bar: Bar,
+    fit: Fit,
 }
 
 /// A row of a scrolling box.
@@ -355,40 +354,37 @@ impl<'a> Layer<'a> {
         });
     }
 
-    /// Lays `rows` in the scrolling box `name` from its row `want`, cut to
-    /// the box, its thumb where the list is.
-    fn rows(&mut self, name: &'static str, want: usize, rows: Vec<Row<'a>>) {
+    /// Lays `rows` in the scrolling box `name` where `bar` has them, cut to
+    /// the box.
+    fn rows(&mut self, name: &'static str, bar: Bar, rows: Vec<Row<'a>>) {
         let Some(b) = self.area(name) else {
             return;
         };
         let wide = b.size[0] - screen::SCROLL_ARROW;
-        let total = rows.len();
-        // The furthest it scrolls: its last row at the box's foot.
-        let mut room = b.size[1];
-        let fit = rows.iter().rev().take_while(|r| {
-            room -= r.height;
-            room >= 0.0
-        });
-        let last = total - fit.count().max(1).min(total);
-        let first = want.min(last);
-        let clip = Some((b.at, [b.at[0] + wide, b.at[1] + b.size[1]]));
-        let (mut y, mut shown) = (b.at[1], 0);
-        for r in rows.into_iter().skip(first) {
-            if y >= b.at[1] + b.size[1] {
-                break;
-            }
-            shown += usize::from(y + r.height <= b.at[1] + b.size[1]);
+        let heights: Vec<f32> = rows.iter().map(|r| r.height).collect();
+        let fit = Fit {
+            room: b.size[1],
+            tall: heights.iter().sum(),
+        };
+        let (top, foot) = (b.at[1], b.at[1] + b.size[1]);
+        let clip = Some((b.at, [b.at[0] + wide, foot]));
+        let shown = scroll_bar::showing(&heights, bar.above(fit), fit.room);
+        let skipped = shown.first().map_or(0, |s| s.0);
+        for (r, (_, down)) in rows.into_iter().skip(skipped).zip(shown) {
+            let y = top + down;
             let at = [b.at[0] + r.x, y];
             if let Some(c) = r.ground {
                 let what = Extra::Fill(c, [b.at[0], y], [wide, r.height]);
                 self.parts.push(Part { what, clip });
             }
+            // A click finds what of the row is in the box.
+            let from = y.max(top);
+            let tall = (y + r.height).min(foot) - from;
             if let Some(act) = r.act {
-                let tall = r.height.min(b.at[1] + b.size[1] - y);
-                self.spots.push((act, [b.at[0], y], [wide, tall]));
+                self.spots.push((act, [b.at[0], from], [wide, tall]));
             }
             if let Some(act) = r.edge {
-                self.spots.push((act, [b.at[0], y], [r.x, r.height]));
+                self.spots.push((act, [b.at[0], from], [r.x, tall]));
             }
             let what = Extra::Row {
                 layout: r.layout,
@@ -406,25 +402,14 @@ impl<'a> Layer<'a> {
                 let what = Extra::Fill([0, 0, 0, 255], foot, [wide, 1.0]);
                 self.parts.push(Part { what, clip });
             }
-            y += r.height;
         }
-        if let Some(bar) = screen::bar_name(self.layout, name) {
-            if last == 0 {
-                self.view.still.push(bar);
-            } else {
-                let n = total as f32;
-                let thumb = [first as f32 / n, shown as f32 / n];
-                self.view.thumbs.insert(bar, thumb);
-            }
-        }
+        bar.show(self.layout, name, fit, &mut self.view);
         self.scrollers.push(Scroller {
             at: b.at,
             size: b.size,
             key: name,
-            first,
-            total,
-            shown,
-            last,
+            bar,
+            fit,
         });
     }
 }
@@ -581,8 +566,8 @@ pub struct PlanetScreen {
     offer: usize,
     line: Option<structures::Line>,
     foot: structures::Foot,
-    /// The first row shown of each scrolling box.
-    scroll: BTreeMap<&'static str, usize>,
+    /// Where the bar of each scrolling box is.
+    scroll: BTreeMap<&'static str, Bar>,
 }
 
 impl PlanetScreen {
@@ -714,8 +699,8 @@ impl PlanetScreen {
         })
     }
 
-    fn first(&self, key: &str) -> usize {
-        self.scroll.get(key).copied().unwrap_or(0)
+    fn bar_of(&self, key: &str) -> Bar {
+        self.scroll.get(key).copied().unwrap_or_default()
     }
 
     /// Everything on the screen, from the bottom up. The first is the
@@ -847,8 +832,7 @@ impl PlanetScreen {
             }
             if let Some(s) = l.scrollers.iter().find(|s| inside(q, s.at, s.size)) {
                 if q[0] >= s.at[0] + s.size[0] - screen::SCROLL_ARROW {
-                    let by = screen::bar_step(q[1] - s.at[1], s.size[1], s.first, s.total, s.shown);
-                    let to = s.first.saturating_add_signed(by).min(s.last);
+                    let to = s.bar.press(q[1] - s.at[1], s.fit);
                     self.scroll.insert(s.key, to);
                     return Some(Done::Stay);
                 }
@@ -889,9 +873,8 @@ impl PlanetScreen {
                 .find(|a| a.name == TEXT_BOX && inside(q, a.at, a.size));
             if let Some(a) = text {
                 if q[0] >= a.at[0] + a.size[0] - screen::SCROLL_ARROW {
-                    let now = self.first(TEXT_LIST);
-                    let by = screen::scroll_by(q[1] - a.at[1], a.size[1], TEXT_LIST, now);
-                    let to = screen::scroll_step(TEXT_LIST, now, by);
+                    let now = self.bar_of(TEXT_LIST);
+                    let to = screen::bar_pressed(q[1] - a.at[1], TEXT_LIST, now);
                     self.scroll.insert(TEXT_LIST, to);
                 }
                 return Some(Done::Stay);
@@ -969,18 +952,17 @@ impl PlanetScreen {
         })
     }
 
-    /// The wheel over a scrolling box, `by` rows down.
+    /// The wheel over a scrolling box, `by` notches down.
     pub fn wheel(&mut self, g: &Game, q: [f32; 2], by: isize) -> bool {
         for l in self.layers(g).iter().rev() {
             if let Some(s) = l.scrollers.iter().find(|s| inside(q, s.at, s.size)) {
-                let to = s.first.saturating_add_signed(by).min(s.last);
-                self.scroll.insert(s.key, to);
+                self.scroll.insert(s.key, s.bar.step(by, s.fit));
                 return true;
             }
             let areas = l.areas();
             let text = areas.iter().find(|a| a.name == TEXT_BOX);
             if text.is_some_and(|a| inside(q, a.at, a.size)) {
-                let to = screen::scroll_step(TEXT_LIST, self.first(TEXT_LIST), by);
+                let to = screen::scroll_step(TEXT_LIST, self.bar_of(TEXT_LIST), by);
                 self.scroll.insert(TEXT_LIST, to);
                 return true;
             }

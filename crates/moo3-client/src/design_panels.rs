@@ -18,6 +18,7 @@ use crate::dropdown::{self, Dropdown};
 use crate::image::Placed;
 use crate::main_screen::{self, Names, NewDesign};
 use crate::screen::{self, Area, Painter, View};
+use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
 
 /// The game's layouts, by name in small letters.
@@ -101,7 +102,6 @@ pub const HELD_WAITS: [Duration; 2] = [Duration::from_millis(1000), Duration::fr
 /// scroll bar's place, size and thumb; the description's.
 const LIST_AT: [f32; 2] = [20.0, 34.0];
 const ROW: [f32; 2] = [205.0, 20.0];
-const ROWS: usize = 6;
 const LIST_BAR: [f32; 2] = [225.0, 34.0];
 const LIST_BAR_TALL: f32 = 127.0;
 const LIST_THUMB: &str = "SH000001";
@@ -157,11 +157,11 @@ pub struct Panel {
     armor: [usize; 2],
     shield: [usize; 2],
     shielded: bool,
-    /// SPECIALS: the picked one, the first row shown, and the first line
-    /// of the description.
+    /// SPECIALS: the picked one, and where the bars of the list and of the
+    /// description are.
     special: usize,
-    first: usize,
-    words: usize,
+    bar: Bar,
+    words: Bar,
     /// The drop-down open, a place in [`Panel::boxes`].
     open: Option<usize>,
     /// The spinner's arrow held down: which spinner, and whether up.
@@ -235,8 +235,8 @@ impl Panel {
             shield: [0, 0],
             shielded: true,
             special: 0,
-            first: 0,
-            words: 0,
+            bar: Bar::default(),
+            words: Bar::default(),
             open: None,
             held: None,
         };
@@ -670,14 +670,8 @@ impl Panel {
                     .insert(WORDS.into(), words.unwrap_or_default().into());
                 v.scroll.insert(WORDS.into(), self.words);
                 v.greyed.push(WORDS.into());
-                let n = catalog.specials.len();
-                if n <= ROWS {
-                    v.still.push(LIST_THUMB.into());
-                } else {
-                    let part = |x: usize| x as f32 / n as f32;
-                    v.thumbs
-                        .insert(LIST_THUMB.into(), [part(self.first), part(ROWS)]);
-                }
+                let fit = special_fit(catalog.specials.len());
+                self.bar.show_thumb(LIST_THUMB, fit, &mut v);
             }
         }
         [v, tab]
@@ -839,16 +833,13 @@ impl Panel {
     }
 
     /// The wheel turned `by` notches at `p` from the panel's corner: whether
-    /// it was over the SPECIALS list or its description. The original's
-    /// notch is five pixels of thumb; the list moves by whole rows here, as
-    /// its arrows do.
+    /// it was over the SPECIALS list or its description.
     fn wheel(&mut self, p: [f32; 2], by: isize, specials: usize) -> bool {
         if self.kind != 3 {
             return false;
         }
-        let last = specials.saturating_sub(ROWS);
         if inside(p, LIST_WHEEL[0], LIST_WHEEL[1]) {
-            self.first = self.first.saturating_add_signed(by).min(last);
+            self.bar = self.bar.step(by, special_fit(specials));
         } else if inside(p, WORDS_WHEEL[0], WORDS_WHEEL[1]) {
             self.words = screen::scroll_step(WORDS, self.words, by);
         } else {
@@ -861,20 +852,19 @@ impl Panel {
     /// the list's scroll bar or the description's.
     fn special_click(&mut self, p: [f32; 2], catalog: &Catalog) {
         let n = catalog.specials.len();
-        if inside(p, LIST_AT, [ROW[0], ROW[1] * ROWS as f32]) {
-            let row = self.first + ((p[1] - LIST_AT[1]) / ROW[1]) as usize;
+        let fit = special_fit(n);
+        if inside(p, LIST_AT, [ROW[0], LIST_BAR_TALL]) {
+            let row = ((p[1] - LIST_AT[1] + self.bar.above(fit)) / ROW[1]) as usize;
             if row < n {
                 self.special = row;
-                self.words = 0;
+                self.words = Bar::default();
                 screen::set_pressed(screen::LIST_PICK);
             }
         } else if inside(p, LIST_BAR, [15.0, LIST_BAR_TALL]) {
-            let by = screen::bar_step(p[1] - LIST_BAR[1], LIST_BAR_TALL, self.first, n, ROWS);
-            let last = n.saturating_sub(ROWS);
-            self.first = self.first.saturating_add_signed(by).min(last);
+            self.bar = self.bar.press(p[1] - LIST_BAR[1], fit);
         } else if inside(p, WORDS_BAR, [15.0, WORDS_BAR_TALL]) {
             let y = p[1] - WORDS_BAR[1];
-            self.words = screen::bar_pressed(y, WORDS_BAR_TALL, WORDS, self.words);
+            self.words = screen::bar_pressed(y, WORDS, self.words);
         }
     }
 
@@ -918,23 +908,35 @@ impl Panel {
             }
         }
         if let (3, Some((l, row))) = (self.kind, root("SpecialBoxEntry")) {
-            let shown = catalog.specials.iter().enumerate();
-            for (k, (i, c)) in shown.skip(self.first).take(ROWS).enumerate() {
-                let spot = [at[0] + LIST_AT[0], at[1] + LIST_AT[1] + k as f32 * ROW[1]];
+            let n = catalog.specials.len();
+            let above = self.bar.above(special_fit(n));
+            let top = at[1] + LIST_AT[1];
+            let mut rows = Vec::new();
+            for (i, down) in showing(&vec![ROW[1]; n], above, LIST_BAR_TALL) {
+                let c = &catalog.specials[i];
+                let spot = [at[0] + LIST_AT[0], top + down];
                 let mut view = View::default();
                 view.texts
                     .insert("@0,0".into(), main_screen::part_name(names, c));
                 if i == self.special {
                     view.tiles.insert(String::new(), PICKED.into());
                 }
-                out.extend(screen::lay_out_node_at(l, row, spot, &view, paint));
+                rows.extend(screen::lay_out_node_at(l, row, spot, &view, paint));
             }
+            let (lo, hi) = ([f32::MIN, top], [f32::MAX, top + LIST_BAR_TALL]);
+            let cut = |p| crate::image::clipped(p, lo, hi);
+            out.extend(rows.into_iter().filter_map(cut));
         }
         if let Some(list) = self.list(at, catalog, names) {
             out.extend(list.pictures(paint));
         }
         out
     }
+}
+
+/// How the SPECIALS list of `n` rows fits its box.
+fn special_fit(n: usize) -> Fit {
+    Fit::even(n, ROW[1], LIST_BAR_TALL)
 }
 
 fn find<'a>(all: &'a Layouts, name: &str) -> Option<&'a Layout> {

@@ -3,6 +3,7 @@
 use moo3_data::layout::{Layout, Node, Value};
 
 use crate::image::{Image, Placed};
+use crate::scroll_bar::{Bar, Fit};
 
 /// Hooks that draw a picture: stretched over the rect.
 const STRETCHED: &[&str] = &["SMSTTILE", "BKNDTILE", "BMPDISP", "TRISTILE", "ANIMBMP"];
@@ -307,10 +308,10 @@ pub struct View {
     /// its spin, its angles and its scale. The rest is the layout's.
     pub poses: std::collections::BTreeMap<String, ([f32; 3], [f32; 3], f32)>,
     /// Scrolling lists, by the name their box's `SCRRHOOK` gives
-    /// (`RDescLst`): the first line (a text) or row (a stack of rows,
-    /// `AUTOSTCK`) shown. Only what fits in the box is drawn, and the
-    /// box's scroll bar thumb shows where the list is ([`scrolled`]).
-    pub scroll: std::collections::BTreeMap<String, usize>,
+    /// (`RDescLst`): where the box's scroll bar is. The list, a text or a
+    /// stack of rows (`AUTOSTCK`), is cut at the box's edges
+    /// ([`scrolled`]).
+    pub scroll: std::collections::BTreeMap<String, Bar>,
     /// Scroll bar thumbs, by the name their `SCRLTHMB` gives
     /// (`PFlagShk`), or `box/name` for one of several: where they start and
     /// how long they are, as parts of their track.
@@ -374,7 +375,7 @@ pub struct View {
     /// Or a tile changed at run time ([`View::tiles`]).
     pub fades: std::collections::BTreeMap<String, f32>,
     /// Scrolling stacks whose rows the game makes as tall as their words,
-    /// and which move by pixels (`0x426650`): each row is its first text's
+    /// (`0x426650`): each row is its first text's
     /// rect and what the others ask for ([`asked_height`]).
     pub flowed: Vec<String>,
 }
@@ -1700,54 +1701,31 @@ pub fn bar_name(layout: &Layout, name: &str) -> Option<String> {
     thumb_in(layout, rects.find(|n| n.name.text() == name)?)
 }
 
-/// How far a scrolling list is scrolled, as last drawn.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Scrolled {
-    /// The first line or row shown.
-    pub first: usize,
-    /// How many there are, and how many were shown.
-    pub total: usize,
-    pub shown: usize,
-    /// The furthest the list scrolls: the first line or row shown when
-    /// its last is at the bottom of the box.
-    pub last: usize,
-}
-
 thread_local! {
     /// The size of the rect being drawn's parent: a thumb's track.
     static TRACK: std::cell::Cell<[f32; 2]> = const { std::cell::Cell::new([0.0, 0.0]) };
-    /// The scrolling lists last drawn, by name.
-    static SCROLLED: std::cell::RefCell<std::collections::BTreeMap<String, Scrolled>> =
+    /// How the scrolling lists last drawn fit their boxes, by name.
+    static SCROLLED: std::cell::RefCell<std::collections::BTreeMap<String, Fit>> =
         const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
-/// How the list `name` was scrolled when last drawn.
-pub fn scrolled(name: &str) -> Option<Scrolled> {
+/// How the list `name` fitted its box when last drawn.
+pub fn scrolled(name: &str) -> Option<Fit> {
     SCROLLED.with(|s| s.borrow().get(name).copied())
 }
 
-/// The first line or row of list `name` after moving `first` by `by`,
-/// kept inside the list as it was last drawn.
-pub fn scroll_step(name: &str, first: usize, by: isize) -> usize {
-    let last = scrolled(name).map_or(0, |s| s.last);
-    first.min(last).saturating_add_signed(by).min(last)
+/// List `name`'s bar after `by` presses of its arrow or notches of the
+/// wheel.
+pub fn scroll_step(name: &str, bar: Bar, by: isize) -> Bar {
+    scrolled(name).map_or(bar, |fit| bar.step(by, fit))
 }
 
 /// A scroll bar's arrows' size.
 pub const SCROLL_ARROW: f32 = 15.0;
 
-/// How far a click at `y` down a vertical scroll bar `height` tall moves
-/// list `name`, now at its line `first`: a line by the arrows, a page by
-/// the track either side of the thumb.
-pub fn scroll_by(y: f32, height: f32, name: &str, first: usize) -> isize {
-    let s = scrolled(name).unwrap_or_default();
-    bar_step(y, height, first, s.total, s.shown)
-}
-
-/// The first line or row of list `name`, now at `first`, after a click at
-/// `y` down its vertical scroll bar `height` tall.
-pub fn bar_pressed(y: f32, height: f32, name: &str, first: usize) -> usize {
-    scroll_step(name, first, scroll_by(y, height, name, first))
+/// List `name`'s bar after a press `y` down it.
+pub fn bar_pressed(y: f32, name: &str, bar: Bar) -> Bar {
+    scrolled(name).map_or(bar, |fit| bar.press(y, fit))
 }
 
 /// How far a click at `y` down a vertical scroll bar `height` tall moves
@@ -1792,16 +1770,6 @@ pub fn bar_step(y: f32, height: f32, first: usize, total: usize, shown: usize) -
         crate::thumb::grab(top, way);
         0
     }
-}
-
-/// The first line or row of a list of `total` that shows `shown` when its
-/// thumb is dragged to `at` along a scroll bar `length` long: the thumb's
-/// middle follows the pointer between the arrows.
-pub fn bar_at(at: f32, length: f32, total: usize, shown: usize) -> usize {
-    let track = (length - 2.0 * SCROLL_ARROW).max(1.0);
-    let part = ((at - SCROLL_ARROW) / track).clamp(0.0, 1.0);
-    let first = part * total as f32 - shown as f32 / 2.0;
-    (first.round().max(0.0) as usize).min(total.saturating_sub(shown))
 }
 
 /// The rect called `name` inside `rect`, and where it sits in `rect`.
@@ -1859,26 +1827,25 @@ fn scroll_box(
     out: &mut Vec<Placed>,
 ) -> Option<View> {
     let name = hook_tag(layout, rect, "SCRRHOOK")?;
-    let &want = view.scroll.get(&name)?;
+    let &bar = view.scroll.get(&name)?;
     // The list is a child of the box, or deeper inside a plain rect
     // (Start New Game's race blurb, in a rect of its own inside the box).
     let (list, lpos) = find_inside(layout, rect, &name)?;
     let lat = [at[0] + lpos[0], at[1] + lpos[1]];
-    let room = size[1] - lpos[1];
+    let room = size[1];
     let mut v = view.clone();
     v.hide.push(name.clone());
     let stacked = layout
         .hooks(list)
         .iter()
         .any(|h| h.class.text() == "AUTOSTCK");
-    let scrolled = if stacked {
+    let tall = if stacked {
         let list_path = format!("{path}/{name}@{},{}", lpos[0], lpos[1]);
         stack_rows(
             layout,
             (list, &list_path),
             lat,
-            room,
-            want,
+            (room, bar),
             view,
             paint,
             out,
@@ -1894,21 +1861,15 @@ fn scroll_box(
             list,
             &name,
             (lat, lsize),
-            room,
-            want,
+            (room, bar),
             view,
             paint,
             out,
         )
     };
+    let fit = Fit { room, tall };
     if let Some(thumb) = thumb_in(layout, rect) {
-        let t = if scrolled.total == 0 {
-            [0.0, 1.0]
-        } else {
-            let n = scrolled.total as f32;
-            [scrolled.first as f32 / n, scrolled.shown as f32 / n]
-        };
-        if scrolled.last == 0 && view.greyed.contains(&name) {
+        if fit.fits() && view.greyed.contains(&name) {
             v.still.push(thumb.clone());
         }
         // By its box first (`box/thumb`), where two share a name.
@@ -1918,11 +1879,11 @@ fn scroll_box(
                 v.thumbs.insert(thumb.clone(), own);
             }
             None => {
-                v.thumbs.entry(thumb.clone()).or_insert(t);
+                v.thumbs.entry(thumb.clone()).or_insert(bar.thumb(fit));
             }
         }
         let goes = view.bare.contains(&name) || bar_goes_in(layout, rect, &thumb);
-        if scrolled.last == 0 && goes {
+        if fit.fits() && goes {
             // The bar's parts are the box's children but the list.
             let parts = layout
                 .children(rect)
@@ -1934,30 +1895,31 @@ fn scroll_box(
             }));
         }
     }
-    SCROLLED.with(|s| s.borrow_mut().insert(name, scrolled));
+    SCROLLED.with(|s| s.borrow_mut().insert(name, fit));
     Some(v)
 }
 
-/// A scrolling text's lines that fit in `room` from the `want`-th.
+/// A scrolling text where `bar` has it, cut to its box, `room` high; and how
+/// tall the text says it is (`0x72bb00`), which can be a line more than its
+/// words.
 #[allow(clippy::too_many_arguments)]
 fn text_rows(
     layout: &Layout,
     list: &Node,
     name: &str,
     (at, size): ([f32; 2], [f32; 2]),
-    room: f32,
-    want: usize,
+    (room, bar): (f32, Bar),
     view: &View,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
-) -> Scrolled {
+) -> f32 {
     let hooks = layout.hooks(list);
     let style = hooks
         .iter()
         .find(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
         .and_then(|h| TextStyle::of(h));
     let (Some(mut style), Some(words)) = (style, view.texts.get(name)) else {
-        return Scrolled::default();
+        return 0.0;
     };
     if view.dark.iter().any(|d| d == name) {
         style.colour = Some(TYPED_TEXT);
@@ -1965,26 +1927,20 @@ fn text_rows(
     style.wrap = true;
     style.valign = Align::Left;
     let lines = text_lines(size, words, &style, paint);
-    let k = paint.scale();
-    let step = paint.line_step(&style);
-    let down = paint.sink(&style);
-    let step = lines
-        .first()
-        .map_or(1.0, |i| step.unwrap_or(i.height as f32 / k))
-        .max(1.0);
-    let total = lines.len();
-    let fit = (((room - down.max(0.0)) / step).floor() as usize).max(1);
-    let last = total.saturating_sub(fit);
-    let first = want.min(last);
-    let shown: Vec<Image> = lines.into_iter().skip(first).take(fit).collect();
-    let n = shown.len();
-    draw_lines(at, [size[0], room], shown, &style, paint, out);
-    Scrolled {
-        first,
-        total,
-        shown: n,
-        last,
-    }
+    let tall = asked(lines.len(), &style);
+    let up = bar.above(Fit { room, tall });
+    let mut drawn = Vec::new();
+    let from = [at[0], at[1] - up];
+    draw_lines(from, [size[0], room], lines, &style, paint, &mut drawn);
+    out.extend(cut_to(drawn, at[1], room));
+    tall
+}
+
+/// What of `drawn` shows in the `room` below `top`.
+fn cut_to(drawn: Vec<Placed>, top: f32, room: f32) -> impl Iterator<Item = Placed> {
+    let (lo, hi) = ([f32::MIN, top], [f32::MAX, top + room]);
+    let cut = move |p| crate::image::clipped(p, lo, hi);
+    drawn.into_iter().filter_map(cut)
 }
 
 /// How tall `words` stand in the scrolling text called `name` (the list
@@ -2070,20 +2026,18 @@ pub fn text_style(layout: &Layout, place: [f32; 2]) -> Option<TextStyle> {
 }
 
 /// A scrolling stack of rows (`AUTOSTCK`), each as tall as its texts need:
-/// those that fit in `room` from the `want`-th.
+/// where `bar` has them, cut to their box, `room` high; and how tall they
+/// are together.
 #[allow(clippy::too_many_arguments)]
 fn stack_rows(
     layout: &Layout,
     (list, path): (&Node, &str),
     at: [f32; 2],
-    room: f32,
-    want: usize,
+    (room, bar): (f32, Bar),
     view: &View,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
-) -> Scrolled {
-    /// How far an arrow moves a list that goes by pixels (`0x706c10`).
-    const STEP: f32 = 5.0;
+) -> f32 {
     let flowed = view.flowed.contains(&list.name.text());
     let k = paint.scale();
     let rows: Vec<&Node> = layout
@@ -2094,9 +2048,6 @@ fn stack_rows(
     // Each row's height, and the heights its texts take.
     let mut heights = Vec::new();
     let mut grown = Vec::new();
-    // A row that is itself a text can be taller than the box: the stack
-    // then moves by that text's lines, its pictures cut at the box.
-    let mut smooth = None;
     for row in &rows {
         let rname = row.name.text();
         let mut h = row.size().unwrap_or_default()[1];
@@ -2114,14 +2065,11 @@ fn stack_rows(
             let step = paint.line_step(&style);
             let down = paint.sink(&style);
             let tall = lines.iter().map(|i| step.unwrap_or(i.height as f32 / k));
-            let one = tall.clone().next().unwrap_or(1.0).max(1.0);
             h = h.max(tall.sum::<f32>() + down.max(0.0));
             sizes.push((format!("{rname}@{},{}", rpos[0], rpos[1]), [wide, h]));
-            smooth = Some(one);
         }
         if flowed {
             h = 0.0;
-            smooth = Some(STEP);
         }
         for (i, c) in layout.children(row).into_iter().enumerate() {
             let cname = c.name.text();
@@ -2159,14 +2107,11 @@ fn stack_rows(
         heights.push(h);
         grown.push(sizes);
     }
-    if let Some(line) = smooth {
-        let tall: f32 = heights.iter().sum();
-        let last = ((tall - room).max(0.0) / line).ceil() as usize;
-        let first = want.min(last);
-        let up = (first as f32 * line).min((tall - room).max(0.0));
-        let mut y = -up;
-        let mut drawn = Vec::new();
-        for (i, row) in rows.iter().enumerate() {
+    let tall = heights.iter().sum();
+    let mut y = -bar.above(Fit { room, tall });
+    let mut drawn = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if y < room && y + heights[i] > 0.0 {
             let pos = row.position().unwrap_or_default();
             let mut v = view.clone();
             let name = format!("{}@{},{}", row.name.text(), pos[0], pos[1]);
@@ -2175,58 +2120,11 @@ fn stack_rows(
                 v.sizes.insert(placed.clone(), *s);
             }
             place(layout, (row, path), at, &v, paint, &mut drawn);
-            y += heights[i];
         }
-        let (lo, hi) = ([f32::MIN, at[1]], [f32::MAX, at[1] + room]);
-        out.extend(
-            drawn
-                .into_iter()
-                .filter_map(|p| crate::image::clipped(p, lo, hi)),
-        );
-        let shown = (room / line).floor().max(1.0) as usize;
-        return Scrolled {
-            first,
-            total: last + shown,
-            shown,
-            last,
-        };
-    }
-    let total = rows.len();
-    // The furthest first row: the one from which the rest just fit.
-    let mut last = total;
-    let mut below = 0.0;
-    while last > 0 && below + heights[last - 1] <= room {
-        last -= 1;
-        below += heights[last];
-    }
-    let last = last.min(total.saturating_sub(1));
-    let first = want.min(last);
-    let mut y = 0.0;
-    let mut shown = 0;
-    for (i, row) in rows.iter().enumerate().skip(first) {
-        if shown > 0 && y + heights[i] > room {
-            break;
-        }
-        let pos = row.position().unwrap_or_default();
-        let mut v = view.clone();
-        v.shift.insert(
-            format!("{}@{},{}", row.name.text(), pos[0], pos[1]),
-            [0.0, y - pos[1]],
-        );
-        for (placed, s) in &grown[i] {
-            v.sizes.insert(placed.clone(), *s);
-        }
-        let origin = [at[0], at[1]];
-        place(layout, (row, path), origin, &v, paint, out);
         y += heights[i];
-        shown += 1;
     }
-    Scrolled {
-        first,
-        total,
-        shown,
-        last,
-    }
+    out.extend(cut_to(drawn, at[1], room));
+    tall
 }
 
 thread_local! {
@@ -2861,7 +2759,7 @@ pub fn lay_out_node_at(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use moo3_data::layout::{Kind, Tag};
 
@@ -2893,13 +2791,13 @@ mod tests {
         assert_eq!(take_pressed(), None);
     }
 
-    fn tag(s: &str) -> Tag {
+    pub(crate) fn tag(s: &str) -> Tag {
         let mut b = [b' '; 8];
         b[8 - s.len()..].copy_from_slice(s.as_bytes());
         Tag(b)
     }
 
-    fn rect(id: u32, links: [u32; 5], pos: [f32; 2], size: [f32; 2]) -> Node {
+    pub(crate) fn rect(id: u32, links: [u32; 5], pos: [f32; 2], size: [f32; 2]) -> Node {
         let mut values: Vec<Value> = links.iter().map(|&l| Value::U32(l)).collect();
         for v in [1.0, 1.0, 1.0, pos[0], pos[1], 0.0] {
             values.push(Value::U32(f32::to_bits(v)));
@@ -2917,7 +2815,7 @@ mod tests {
         }
     }
 
-    fn hook(id: u32, owner: u32, next: u32, class: &str, v: Value) -> Node {
+    pub(crate) fn hook(id: u32, owner: u32, next: u32, class: &str, v: Value) -> Node {
         Node {
             id,
             class: tag(class),
@@ -3041,9 +2939,9 @@ mod tests {
             name: "Box".into(),
             flags: 0,
             nodes: vec![
-                rect(1, [3, 0, 0, 0, 10], [0.0, 0.0], [100.0, 40.0]),
+                rect(1, [3, 0, 0, 0, 10], [0.0, 0.0], [100.0, 60.0]),
                 hook(10, 1, 0, "SCRRHOOK", Value::Tag(tag("List"))),
-                rect(3, [5, 1, 0, 2, 0], [90.0, 0.0], [10.0, 40.0]),
+                rect(3, [5, 1, 0, 2, 0], [90.0, 0.0], [10.0, 30.0]),
                 rect(5, [0, 3, 0, 0, 51], [0.0, 0.0], [10.0, 0.0]),
                 hook(51, 5, 50, "BMPDISP", Value::Str("frame".into())),
                 hook(50, 5, 0, "SCRLTHMB", Value::Tag(tag("Thumb"))),
@@ -3055,7 +2953,9 @@ mod tests {
 
     #[test]
     fn a_scrolling_text_shows_what_fits_and_its_thumb_follows() {
-        // Ten 35-wide words, two to a line: five lines, two fit in 40.
+        // Ten 35-wide words, two to a line: five lines of 16, which ask for
+        // six, 96 in a box of 60. Its track of 30 has a thumb of 18.75, so
+        // an arrow's five pixels are 16 of the 36 that do not show.
         let words = ["wwwwwww"; 10].join(" ");
         let l = scroll_box_layout("");
         let mut view = View::default();
@@ -3071,28 +2971,29 @@ mod tests {
             let t = placed.iter().find(|p| p.at[0] == 90.0).unwrap();
             (t.at, t.size)
         };
-        view.scroll.insert("List".into(), 0);
-        let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
-        assert_eq!(lines(&placed), [0.0, 16.0], "nothing past the box");
-        assert_eq!(thumb(&placed), ([90.0, 0.0], [10.0, 16.0]));
-        assert_eq!(
-            scrolled("List"),
-            Some(Scrolled {
-                first: 0,
-                total: 5,
-                shown: 2,
-                last: 3
-            })
-        );
-        // Scrolled past the end: the last two lines, the thumb at the
-        // bottom.
-        assert_eq!(scroll_step("List", 0, 9), 3);
-        view.scroll.insert("List".into(), 9);
-        let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
-        assert_eq!(lines(&placed), [0.0, 16.0]);
-        assert_eq!(thumb(&placed), ([90.0, 24.0], [10.0, 16.0]));
-        assert_eq!(scrolled("List").map(|s| s.first), Some(3));
-        assert_eq!(scroll_step("List", 3, -1), 2);
+        let mut draw = |bar: Bar| {
+            view.scroll.insert("List".into(), bar);
+            lay_out(&l, [0.0, 0.0], &view, &mut Fake)
+        };
+        let placed = draw(Bar::default());
+        assert_eq!(lines(&placed), [0.0, 16.0, 32.0, 48.0]);
+        let foot = placed.iter().rfind(|p| p.size[0] > 10.0).unwrap();
+        assert_eq!(foot.size[1], 12.0, "the last is cut at the box's foot");
+        assert_eq!(thumb(&placed), ([90.0, 0.0], [10.0, 18.75]));
+        let fit = Fit {
+            room: 60.0,
+            tall: 96.0,
+        };
+        assert_eq!(scrolled("List"), Some(fit));
+        // One arrow; then past the end, with the blank line it asks for.
+        let one = scroll_step("List", Bar::default(), 1);
+        assert_eq!(one, bar_pressed(55.0, "List", Bar::default()));
+        let placed = draw(one);
+        assert_eq!(lines(&placed), [0.0, 16.0, 32.0, 48.0]);
+        assert_eq!(thumb(&placed), ([90.0, 5.0], [10.0, 18.75]));
+        let placed = draw(scroll_step("List", one, 9));
+        assert_eq!(lines(&placed), [0.0, 12.0, 28.0]);
+        assert_eq!(thumb(&placed), ([90.0, 11.25], [10.0, 18.75]));
     }
 
     /// A bar 130 tall has a track of 100, so 20 rows showing 5 have a thumb
@@ -3125,7 +3026,7 @@ mod tests {
             thumb.unwrap().values.insert(3, Value::U8(flags));
             let mut view = View::default();
             view.texts.insert("List".into(), words.into());
-            view.scroll.insert("List".into(), 0);
+            view.scroll.insert("List".into(), Bar::default());
             let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
             placed.iter().filter(|p| p.at[0] == 90.0).count()
         };
@@ -3136,7 +3037,7 @@ mod tests {
 
     /// RACE PICKS' details (`0x426650`): a row is its name's rect and its
     /// words as tall as they ask to be, a line more when they wrap, so two
-    /// that would fit to the eye can need the bar; it moves five pixels a step.
+    /// that would fit to the eye can need the bar.
     #[test]
     fn rows_as_tall_as_their_words_scroll_by_pixels() {
         let mut l = scroll_box_layout("");
@@ -3170,9 +3071,9 @@ mod tests {
                 text_hook(id + 4, id + 2, "", 0x2a4, 3),
             ]);
         }
-        let draw = |words: &str, by: usize| {
+        let draw = |words: &str, bar: Bar| {
             let mut view = View::default();
-            view.scroll.insert("List".into(), by);
+            view.scroll.insert("List".into(), bar);
             view.flowed.push("List".into());
             for (row, words) in [("Row0", "short"), ("Row1", words)] {
                 view.texts.insert(format!("{row}//Name@0,0"), "name".into());
@@ -3185,15 +3086,18 @@ mod tests {
             (bar, names.map(|p| p.at[1]).collect::<Vec<f32>>())
         };
         // Two rows of 18 and a line of 16.
-        let (bar, names) = draw("short", 0);
+        let (bar, names) = draw("short", Bar::default());
         assert!(!bar);
         assert_eq!(names[1] - names[0], 34.0);
         // Two lines ask for three: 34 and 66, ten more than the box.
-        let (bar, still) = draw(&["wwwwwww"; 4].join(" "), 0);
+        let long = ["wwwwwww"; 4].join(" ");
+        let (bar, still) = draw(&long, Bar::default());
         assert!(bar);
-        assert_eq!(scrolled("List").map(|s| s.last), Some(2));
-        let (_, moved) = draw(&["wwwwwww"; 4].join(" "), 1);
-        assert_eq!(still[1] - moved[1], 5.0);
+        assert_eq!(scrolled("List").map(|f| f.tall), Some(100.0));
+        // Its thumb, 54 of a track of 60, has 6 to go: an arrow's five are
+        // 8 of the ten pixels.
+        let (_, moved) = draw(&long, scroll_step("List", Bar::default(), 1));
+        assert_eq!(still[1] - moved[1], 8.0);
     }
 
     /// Raised rects go over the others in the order given: the technology

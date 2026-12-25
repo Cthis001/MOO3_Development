@@ -3077,11 +3077,11 @@ the thumb (`SCRLTHMB`, `pic_scrollthumb_2pb`, laid out 0 long: the game
 sizes it). The box cuts its list at its edges. In the port
 (`moo3_client::screen`) every `TMADJBTN` draws its first frame; a view's
 `thumbs` places a thumb by its own name along its track, and its
-`scroll` makes a box scroll its list: a text (the race description) by
-lines, a stack of rows (`AUTOSTCK`) by rows, each row as tall as its
-wrapped texts; RACE PICKS' option details go by pixels (below). What fits is drawn and the
-thumb set; `screen::scrolled` gives how far the list went, for the
-arrows (a line), the track (a page) and a dragged thumb.
+`scroll` makes a box scroll its list by pixels ("Lists that scroll by
+pixels" below): a text (the race description), or a stack of rows
+(`AUTOSTCK`), each row as tall as its wrapped texts. What is in the box is
+drawn, cut at its edges, and the thumb set; `screen::scrolled` gives the
+box's and the list's heights for the clicks.
 
 **Escape.** In the QA runs of 2026-12-18 (the third, measured one) the
 original went back to the main menu on Escape from all six front screens
@@ -3123,10 +3123,30 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow or a notch of the wheel moves the thumb five pixels, the track moves the
-list by its box's height, and rows are cut at the box's edges. The Senate's
-lists, the save and load panels, the SitRep, the three
-lists of an exchange, SHIP DESIGN's designs and parts, the Technology matrix
-and the fleets panel's list use it.
+list by its box's height, and rows are cut at the box's edges. The list follows
+the thumb by its part of its way, so the longer the list the more an arrow
+moves it. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
+pixels in a box of 276, whose thumb of 30 has 216 to go: an arrow moves the
+list by 46 pixels, a row and a half, six notches by nearly nine rows, and
+fourteen arrows end in Region 2.
+
+Every list with an `SCRRHOOK` goes this way, and all the port shows with a
+bar now do: the planet screen's lists and texts, RACE PICKS, CHOOSE RACE, the
+new game's blurb, the encyclopedia, the leaders and spies, the Technology
+panes, SHIP DESIGN, the treaty matrix, the fleets panel, FORCES, the formation
+and SHIP TASK FORCE windows, the network games, HISTORY, Master's notes and
+the orbital report, besides the Senate, the save and load panels, the SitRep
+and an exchange, which did before. Each keeps a `Bar`; a `Fit` has its box's
+height and its rows' together.
+
+The wheel is read once a frame and only its sign counts (`0x706c10`): a turn of
+three notches in one frame is one step. The port takes one step for each turn
+the window system reports (`wheel_notch`).
+
+CHOOSE RACE's row of flags is the same bar lying down (`scroll_bar::Across`),
+but after an arrow the original takes the thumb's part of the whole track, not
+of the way it can go, so the arrows alone never bring the last flag quite into
+view; the thumb does.
 
 A list the layout makes with `SDYNHOOK` moves by whole lines instead, and the
 layout says how many show: Planets 4, the shipyards' two FLEETS lists 10 and 13, End
@@ -3138,8 +3158,9 @@ or filter (`0x4c8760`) keeps the list's place: slot 24 (`0x704fb0`) sets the
 first line to 0, but then the thumb (`0x7072d0`) hands its own line back
 (`0x704de0`), no further than the new end. The picked line is then brought just
 into view, whichever side it is on (`0x705260`).
-The Planets list does so (`scroll_bar::Lines`). The port's other lists still go
-by `screen::bar_step`, which rounds a dragged thumb to the nearest line. Page
+The Planets list does so (`scroll_bar::Lines`). The shipyards' FLEETS lists
+still go by `screen::bar_step`, whole lines too, which rounds a dragged thumb
+to the nearest line. Page
 Up, Page Down, Up and Down over such a list (`0x7075a0`) are not in the port.
 
 In an exchange's lists a name that takes two lines makes its row 36 pixels

@@ -18,6 +18,7 @@ use crate::main_screen::{Names, ScreenContent};
 use crate::mixer::Cue;
 use crate::scheduler::{self as sch, Name};
 use crate::screen::{self, Area};
+use crate::scroll_bar::{Bar, Fit};
 use crate::siege_globe::{self, Fire};
 
 /// A planet's row, and where its picture goes in it.
@@ -75,8 +76,8 @@ pub struct Orbital {
     pub open: Option<usize>,
     /// The first row the list shows.
     pub first: usize,
-    /// How many lines ORBITAL ATTACK's report is scrolled back from its end.
-    pub back: usize,
+    /// Where the bar of ORBITAL ATTACK's report is.
+    pub report: Bar,
     /// How far ORBITAL ATTACK's numbers have come.
     pub count: Count,
     /// The `CEDEALL` question is up.
@@ -187,16 +188,10 @@ impl Orbital {
         self.first = scrolled_to(self.first, by, self.rows.len());
     }
 
-    /// ORBITAL ATTACK's report, `by` lines on.
-    pub fn scroll_report(&mut self, by: isize) {
-        let last = screen::scrolled(REPORT).map_or(0, |s| s.last);
-        self.back = self.back.saturating_add_signed(-by).min(last);
-    }
-
-    /// The mouse wheel: the report's lines, or the page's rows.
+    /// The mouse wheel: the report, or the page's rows.
     pub fn wheel(&mut self, by: isize) {
         if self.open.is_some() {
-            self.scroll_report(by);
+            self.report = screen::scroll_step(REPORT, self.report, by);
         } else {
             self.scroll(by as i64);
         }
@@ -212,7 +207,7 @@ impl Orbital {
             return None;
         }
         self.open = Some(i);
-        self.back = 0;
+        self.report = Bar::END;
         self.count = Count::new(&row.attack);
         Some(order(&row.attack, Act::Control))
     }
@@ -500,31 +495,25 @@ fn report(a: &Attack, told: usize, strings: &Strings) -> Vec<String> {
 
 /// The report's scroll bar, when all of it was in its box as last drawn.
 pub fn still_bar(layout: &moo3_data::layout::Layout) -> Option<String> {
-    let fits = screen::scrolled(REPORT).is_none_or(|s| s.last == 0);
+    let fits = screen::scrolled(REPORT).is_none_or(Fit::fits);
     fits.then(|| screen::bar_name(layout, REPORT_BOX)).flatten()
 }
 
-/// How far a click on the report's scroll bar moves it.
-pub fn report_bar(areas: &[Area], p: [f32; 2]) -> Option<isize> {
+/// The report's scroll bar after a click on it.
+pub fn report_bar(areas: &[Area], p: [f32; 2], bar: Bar) -> Option<Bar> {
     let area = areas.iter().find(|a| a.name == REPORT_BOX)?;
     if !area.contains(p) || p[0] < area.at[0] + area.size[0] - screen::SCROLL_ARROW {
         return None;
     }
-    let first = screen::scrolled(REPORT).map_or(0, |s| s.first);
-    Some(screen::scroll_by(
-        p[1] - area.at[1],
-        area.size[1],
-        REPORT,
-        first,
-    ))
+    Some(screen::bar_pressed(p[1] - area.at[1], REPORT, bar))
 }
 
-/// What ORBITAL ATTACK shows, its report scrolled `back` lines from the end.
+/// What ORBITAL ATTACK shows, its report where `bar` has it.
 pub fn screen_content(
     state: &GameState,
     a: &Attack,
     count: &Count,
-    back: usize,
+    bar: Bar,
     names: &Names,
 ) -> ScreenContent {
     let strings = &names.strings;
@@ -567,14 +556,7 @@ pub fn screen_content(
         t.insert(rect.into(), format!("{:.0}%", share * 100.0));
     }
     t.insert(REPORT.into(), report(a, count.told, strings).concat());
-    // It shows its end, where the last attack is.
-    let last = screen::scrolled(REPORT).map_or(0, |s| s.last);
-    let first = if back == 0 {
-        usize::MAX
-    } else {
-        last.saturating_sub(back)
-    };
-    v.scroll.insert(REPORT.into(), first);
+    v.scroll.insert(REPORT.into(), bar);
     // No time limit on this screen.
     v.hide.push("timerR".into());
     for (rect, [x, y], act) in BUTTONS {

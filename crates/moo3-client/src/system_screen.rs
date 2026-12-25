@@ -18,6 +18,7 @@
 //! Everything here reads the game's state; `main.rs` draws it.
 
 use crate::main_screen::{planet_name, Names, ScreenContent};
+use crate::scroll_bar::{Bar, Fit};
 use crate::setup::TextField;
 use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
 use moo3_sim::targets::List;
@@ -134,8 +135,8 @@ pub struct SystemView {
     pub forces: bool,
     pub others: bool,
     pub picked: Option<Force>,
-    /// The first row its forces list shows.
-    pub first: usize,
+    /// Where its forces list's bar is.
+    pub bar: Bar,
     /// The star's new name, while its RENAME box is open.
     pub rename: Option<TextField>,
     /// The FORCES button that waits for a planet to be picked
@@ -249,7 +250,7 @@ impl SystemView {
             forces: false,
             others: false,
             picked: None,
-            first: 0,
+            bar: Bar::default(),
             rename: None,
             asks: None,
             kept: None,
@@ -1595,31 +1596,21 @@ pub fn base_counts(p: &moo3_sim::system::Planet) -> [usize; 3] {
     ]
 }
 
-/// A forces list in its box: two entries to a row, scrolled a row at a
-/// time. A row at the box's edge shows as much as fits.
+/// A forces list in its box: two entries to a row. A row at the box's edge shows as much as fits.
 #[derive(Debug, Clone, Copy)]
 pub struct ForceRows {
     /// The box's corner and size, its scroll bar with it.
     pub at: [f32; 2],
     pub size: [f32; 2],
-    /// How many entries, and the first row asked for.
+    /// How many entries, and where the bar is.
     pub n: usize,
-    pub first: usize,
+    pub bar: Bar,
 }
 
 impl ForceRows {
-    fn tall(&self) -> f32 {
-        self.n.div_ceil(2) as f32 * FORCE_STEP
-    }
-
-    /// The furthest row the list scrolls to.
-    pub fn last(&self) -> usize {
-        ((self.tall() - self.size[1]).max(0.0) / FORCE_STEP).ceil() as usize
-    }
-
-    /// How far up the list is moved: its last row stops at the box's foot.
-    fn offset(&self) -> f32 {
-        (self.first as f32 * FORCE_STEP).min((self.tall() - self.size[1]).max(0.0))
+    /// How the list fits its box.
+    pub fn fit(&self) -> Fit {
+        Fit::even(self.n.div_ceil(2), FORCE_STEP, self.size[1])
     }
 
     /// The box's far corner, the scroll bar left out.
@@ -1632,7 +1623,7 @@ impl ForceRows {
     pub fn entry_at(&self, k: usize) -> [f32; 2] {
         [
             self.at[0] + (k % 2) as f32 * 80.0,
-            self.at[1] + (k / 2) as f32 * FORCE_STEP - self.offset(),
+            self.at[1] + (k / 2) as f32 * FORCE_STEP - self.bar.above(self.fit()),
         ]
     }
 
@@ -1643,36 +1634,19 @@ impl ForceRows {
             return None;
         }
         let col = ((q[0] - self.at[0]) / 80.0) as usize;
-        let row = ((q[1] - self.at[1] + self.offset()) / FORCE_STEP) as usize;
+        let row = ((q[1] - self.at[1] + self.bar.above(self.fit())) / FORCE_STEP) as usize;
         let k = row * 2 + col.min(1);
         (k < self.n).then_some(k)
     }
 
-    /// The first row after moving by `by`.
-    pub fn moved(&self, by: isize) -> usize {
-        let last = self.last();
-        self.first.min(last).saturating_add_signed(by).min(last)
-    }
-
-    /// The first row after a press on the scroll bar; none off it.
-    pub fn bar_pressed(&self, q: [f32; 2]) -> Option<usize> {
+    /// The bar after a press on it; none off it.
+    pub fn bar_pressed(&self, q: [f32; 2]) -> Option<Bar> {
         let end = self.end();
         let on = q[0] >= end[0]
             && q[0] < self.at[0] + self.size[0]
             && q[1] >= self.at[1]
             && q[1] < end[1];
-        let rows = self.n.div_ceil(2);
-        let shown = ((self.size[1] / FORCE_STEP).round() as usize).min(rows);
-        let step =
-            || crate::screen::bar_step(q[1] - self.at[1], self.size[1], self.first, rows, shown);
-        on.then(|| self.moved(step()))
-    }
-
-    /// Where the thumb starts and how long it is, as parts of its track;
-    /// none when the whole list shows.
-    pub fn thumb(&self) -> Option<[f32; 2]> {
-        let tall = self.tall();
-        (self.last() > 0).then(|| [self.offset() / tall, self.size[1] / tall])
+        on.then(|| self.bar.press(q[1] - self.at[1], self.fit()))
     }
 }
 
@@ -2558,21 +2532,30 @@ pub(crate) mod tests {
 
     #[test]
     fn list_entries_go_two_to_a_row() {
-        let list = |n, first| ForceRows {
+        let list = |n, bar| ForceRows {
             at: [10.0, 20.0],
             size: [174.0, 155.0],
             n,
-            first,
+            bar,
         };
-        assert_eq!(list(4, 0).entry_at(0), [10.0, 20.0]);
-        assert_eq!(list(4, 0).entry_at(3), [90.0, 99.0]);
-        assert_eq!(list(4, 0).under([95.0, 100.0]), Some(3));
-        assert_eq!(list(3, 0).under([95.0, 100.0]), None);
-        assert_eq!((list(2, 0).last(), list(2, 0).thumb()), (0, None));
-        // Two rows are three pixels taller than the box.
-        assert_eq!((list(4, 0).last(), list(4, 9).moved(0)), (1, 1));
-        assert_eq!(list(4, 1).entry_at(2), [10.0, 96.0]);
-        assert_eq!(list(14, 0).thumb(), Some([0.0, 155.0 / 553.0]));
+        let top = Bar::default();
+        assert_eq!(list(4, top).entry_at(0), [10.0, 20.0]);
+        assert_eq!(list(4, top).entry_at(3), [90.0, 99.0]);
+        assert_eq!(list(4, top).under([95.0, 100.0]), Some(3));
+        assert_eq!(list(3, top).under([95.0, 100.0]), None);
+        assert!(list(2, top).fit().fits());
+        // Two rows are three pixels taller than the box, and an arrow goes
+        // to their end; of seven it moves 398 by 5 of 90.
+        let arrow = [180.0, 170.0];
+        let down = |n| list(n, top).bar_pressed(arrow).unwrap();
+        let then = |n| ForceRows {
+            bar: down(n),
+            ..list(n, top)
+        };
+        assert_eq!(then(4).entry_at(2), [10.0, 96.0]);
+        assert_eq!(then(14).entry_at(0), [10.0, 20.0 - 22.0]);
+        assert_eq!(then(14).under([95.0, 80.0]), Some(3));
+        assert_eq!(list(4, top).bar_pressed([95.0, 170.0]), None);
         assert_eq!(target_picture(3, 0.0), "target_sysSML0001");
         assert_eq!(target_picture(4, 0.1), "target_sysMED0004");
         assert_eq!(target_picture(9, 0.46), "target_sysLRG0001");
