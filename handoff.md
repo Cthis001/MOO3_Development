@@ -1,29 +1,31 @@
-# Handoff: unrest in new games is chance (row 9.8), 2026-12-25
+# Handoff: ships and banners on the star map (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(no ships lost on the turn auto-run is stopped) is in
-[`docs/handoffs/auto-run-stop-losses/`](docs/handoffs/auto-run-stop-losses/handoff.md):
+(unrest in new games) is in
+[`docs/handoffs/early-unrest/`](docs/handoffs/early-unrest/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
 
-Plan, figures and evidence: [`docs/plans/early-unrest.md`](docs/plans/early-unrest.md).
+Plan and causes:
+[`docs/plans/map-fleets-and-banners.md`](docs/plans/map-fleets-and-banners.md). The
+rules: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "What the map draws
+over what, and pictures in a colour". Client only.
 
-* New games are calm. The unrest QA saw came from raising the homeworld's tax by
-  4 points on turn 1. The original's own save has the same unrest from it; that
-  most of its regions stayed calm was the dice. How the raised tax comes down again
-  (turns 5 to 11) matches to the last bit. No rule changed.
-* `crates/moo3-sim/tests/early_unrest.rs` measures it again: new games over
-  seeds, with or without the orders, or an original save played on.
-* PR 596: START NEW GAME opens with the original's own defaults (no limit on turns
-  or combats, ten-minute combats, auto-run 0).
-* The missing Master's note was the setting switched off on QA's PC.
+* Ship pictures, their arrows and the banners go in `Hud::stars`, the layer under the
+  nebulae, so the clouds' light falls on them. Names stay over it. That was the whole
+  difference at Achird and Tania; no state of a task force matters.
+* `system_screen::coloured` follows the original's drawer to the step, and also colours
+  the flags, the grey frames and the stars with Borders on.
+* `scene::star_mark`: a capital counts as having a Mobilization Center, so capitals have
+  the `_baseseat` frame, grey for other empires'.
 
 ## Left
 
-* The plan's "Found on the way": original saves lose the person's kept tax and
-  share orders on load, and shares the person did not move are kept as theirs.
-  Both change how turns come out, so read
-  [`docs/decisions/save-format.md`](docs/decisions/save-format.md) first.
+* `tinted`, a plain multiply, is still used for the star system screen's rings and marks,
+  the picked star's panel flags and the PLANETS list. Whether the original draws those
+  with `0x747280` too was not read.
+* The turns written beside a star (ETA) and the picked star's marker lie over everything
+  in the port; their place in the original's order was not read.

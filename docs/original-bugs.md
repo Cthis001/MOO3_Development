@@ -266,6 +266,11 @@ These original faults are corrected:
   and the star's own lists show it. Pressing `b` lists it (read in the code, not watched). The port
   does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The map's list of ship pictures").
 
+* **How bright a tinted, see-through picture comes out depends on the bits of its colours**
+  (`0x747280`): it takes red OR green OR blue, not the largest or an average. So the edge of a grey
+  banner frame is a shade darker than its inside, though both have the same colour. The port does the
+  same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "What the map draws over what").
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed

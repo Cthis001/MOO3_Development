@@ -27,9 +27,6 @@ turn rule, order, protocol or save change.
 
 ## Left
 
-* Does a load in the same run set Finance, Empire and Victory to their first tabs
-  in the original? QA saw it; the code does not show it. In the original: open
-  Finance's LEDGER, load a game, open Finance.
 * Do BACK and the arrows take clicks over an open side panel in the original? They
   do in the port.
 * A right press ends a held arrow in the port (PR 590); whether it does in the

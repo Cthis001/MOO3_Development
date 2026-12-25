@@ -277,7 +277,7 @@ imports the records (`the_map_comes_from_the_save`).
   its rate times the frame's time.
 
 The port draws the puffs projected straight down onto its flat map
-(`moo3_client::nebula`, `nebula.wgsl`), after the stars, as the original
+(`moo3_client::nebula`, `nebula.wgsl`), after the stars, banners and ships, as the original
 does, so a star inside a nebula takes on its colour. The original's
 screen has 32 steps a colour. Rounding the picture, its light and their
 product down to those steps, face by face, gives 1.02 times the light of
