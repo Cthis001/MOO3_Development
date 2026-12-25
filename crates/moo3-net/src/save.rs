@@ -59,7 +59,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// which one was sent stops at that turn.
 /// Version 20 added the orders given in the turn not ended yet
 /// ([`SaveGame::waiting`]); older saves have none.
-pub(crate) const VERSION: u16 = 20;
+/// Version 21 added the host's time for the combat scheduler to the settings;
+/// older saves have no limit.
+pub(crate) const VERSION: u16 = 21;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -356,6 +358,7 @@ mod tests {
                 specials: Settings::SPECIALS,
                 turn_timer: Settings::TURN_TIMER,
                 combats: Settings::COMBATS,
+                scheduler: None,
             },
             seed: 5,
             empires: (0..2)
@@ -419,8 +422,12 @@ mod tests {
         let r = state.advance(std::slice::from_ref(&b));
         save.record(&[b], r.hash.full);
         assert_eq!(save.waiting, None);
-        // Version 19 was the same but for these.
+        // Version 19 was the same but for these and the scheduler's time,
+        // the last of the settings.
         let mut old = without[..without.len() - 1].to_vec();
+        let mut settings = Writer::default();
+        crate::lobby::put_settings(&mut settings, &start().settings);
+        old.remove(8 + 2 + 32 + 32 + settings.0.len() - 1);
         old[8..10].copy_from_slice(&19u16.to_le_bytes());
         let old = SaveGame::decode(&old).unwrap();
         assert_eq!((old.waiting, old.turns.len()), (None, 1));
@@ -533,8 +540,8 @@ mod tests {
         let mut settings = Writer::default();
         crate::lobby::put_settings(&mut settings, &start.settings);
         // The events, victories, no combat timer, the specials, no turn
-        // timer and no limit on combats.
-        let rest = 1 + 3 + 1 + 1 + 1 + 1;
+        // timer and no limit on combats or on the scheduler.
+        let rest = 1 + 3 + 1 + 1 + 1 + 1 + 1;
         let old_settings = &settings.0[..settings.0.len() - rest];
         let bytes = save.encode();
         let at = 8 + 2 + 32 + 32;

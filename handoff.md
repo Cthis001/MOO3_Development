@@ -1,42 +1,36 @@
-# Handoff: back into a running game over LAN (row 4.12), 2026-12-25
+# Handoff: the combat scheduler waits in a network game (rows 4.8, 8.1), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before
-(SURVEY's most people) is in
-[`docs/handoffs/survey-most-people/`](docs/handoffs/survey-most-people/handoff.md): its
-"Left" still stands, as do the older handoffs it names.
+(back into a running game over LAN) is in
+[`docs/handoffs/lan-rejoin/`](docs/handoffs/lan-rejoin/handoff.md): its "Left" still stands, as do the older handoffs it names.
 
 ## What this thread did
 
-Plan: [`docs/plans/lan-rejoin.md`](docs/plans/lan-rejoin.md). What the original does:
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md), "Multi-player setup" and "Chat in a
-network game".
+Plan and outcome:
+[`docs/plans/scheduler-multiplayer.md`](docs/plans/scheduler-multiplayer.md).
 
-* `moo3_net::Listing` answers LAN searches from the lobby to the game's end; the `Door`
-  owns it, and a new host opens its own. The list marks a running game `in play`.
-* Made-up names (`Name1234`, `GAME1234`); the lobby numbers a name already taken. A
-  player who is back gets the empire of their name, else the first free one.
-* The chat panel never opens by itself: its tab blinks. Click or `` ` `` opens and shuts it;
-  Escape does not.
-* The setup screen's messages wrap; the host's names UDP 25711 for the LAN search.
-* A resumed or rejoined game keeps the notes this player has seen, by their own saves.
-* The others hear who left while they still wait in the turn. Saves no longer hold the
-  players' network addresses; those written before this still do.
-* A game outlives any number of lost hosts, also with an old host back at the table: a new
-  host's record says who hosts now (`net::renumber`), and `Successor` forgets a host it
-  counted as gone once it is back.
-* No turn rule, state hash or `PROTOCOL` changed.
+* The Combat Scheduler closed by itself because each machine took its person
+  as done 3 seconds after the battles' films would have ended. Now a battle
+  starts when everyone in it has committed, and no time runs out, as in the
+  original (`moo3_net::battles`, the host's `Table`).
+* Everyone goes through space combat, bombardment and ground combat together.
+  A player with nothing to do sees the "Resolving Remaining ..." panel.
+* Both people's missions count. The host's SCHEDULER TIME LENGTH goes for all.
+* `PROTOCOL` is 37 and the save's `VERSION` 21 (`Settings::scheduler`). No turn
+  rule changed, so older saves load and `PastRules` has nothing new.
 
 ## Left
 
-* The chat panel does not slide (a fifteenth of a second in the original).
-* RESUME GAME in the original opens the LOAD GAME panel and takes the game's and the
-  player's names from the save; the port lists the saves in the games box.
-* The setup screen's message box shows an empty scroll bar; by its flag (`0x40`) the
-  original's goes while everything fits. Not looked at in the original.
-* A player who closes the game keeps the notes read since their last autosave as unread.
-* An old host who comes back and loses the new host before the next turn is played may end
-  up alone: the state both sides share still gives its empire to the computer.
-* A returning player is not told that the computer changed their taxes and spending.
-* Two separate PCs, and the internet, are still to be tried.
+* Not tested with real clients: two people on one side, a battle only one of
+  the two people is in, bombardment and ground phases with two people, the
+  clock running out while the other is in a battle, a player leaving while the
+  other waits (automated test only).
+* Not ported: "WAITING ON OTHER COMBATS" (`SCHDEPEN`), and the scheduler coming
+  back over the panel to show a battle resolved after CEDE ALL.
+* Chat sent while battles are chosen goes out at once, but a machine shows the
+  lines it hears only after the turn.
+* In a one-player game with a turn time limit, the next turn's clock runs while
+  the scheduler is up. In a network game it no longer does.
+* For QA: repeat sections 176 to 178 of copy B on this build.

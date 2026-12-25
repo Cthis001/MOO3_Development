@@ -57,6 +57,8 @@ const LIST_BAR: &str = "hook";
 const ROW_BARS: [&str; 2] = ["AllysShk", "HostlShk"];
 /// A computer player's name (`0x769330(0, 15, 0)`).
 pub const COMPUTER: [u8; 3] = [0, 123, 0];
+/// Where a row not finished has the player's own name.
+const OWN_NAME: &str = "AllysBkg/@23,2";
 const BUTTONS_Y: [f32; 3] = [13.0, 38.0, 62.0];
 const BUTTON_HIGH: f32 = 16.0;
 /// The mission buttons, by name and place in `CmbtActR`.
@@ -103,6 +105,10 @@ pub struct Row {
     pub me: EmpireId,
     /// Committed and fought: the row shows what came of it.
     pub done: bool,
+    /// In a network game, the player has committed to a battle that is not
+    /// over; and so has everyone on their side (`0x481750`).
+    pub committed: bool,
+    pub progress: bool,
 }
 
 impl Row {
@@ -137,6 +143,8 @@ pub fn rows(schedule: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
                 mode: was.map_or(Mode::Cede, |r| r.mode),
                 me,
                 done: was.is_some_and(|r| r.done),
+                committed: was.is_some_and(|r| r.committed),
+                progress: was.is_some_and(|r| r.progress),
             })
         })
         .collect()
@@ -188,7 +196,7 @@ pub fn click(p: [f32; 2], rows: &[Row], first: usize) -> Option<Click> {
     }
     let (place, [x, y]) = on_row(p)?;
     let i = first + place;
-    if rows.get(i)?.done {
+    if rows.get(i).map(|r| r.done || r.progress)? {
         return Some(Click::Row(i));
     }
     if inside([x, y], COMMIT) {
@@ -281,6 +289,10 @@ pub const WORDS: [(&str, &str); 7] = [
     ("CEDEALL", "Do you wish to cede the rest of your battles?"),
     ("SCHSYSVW", "SYSTEM VIEW for SELECTED BATTLE"),
 ];
+
+/// The status of a battle everyone on the player's side has committed to
+/// and that is not over (`SCHINPRG`).
+pub const IN_PROGRESS: (&str, &str) = ("SCHINPRG", "IN PROGRESS");
 
 /// What the screen shows besides its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -488,11 +500,14 @@ pub fn row_content(
     let strength = |i: usize| row.battle.strength_of(i).to_string();
     v.texts.insert("FriendsR/@105,4".into(), strength(mine));
     v.texts.insert("HostileR/@105,4".into(), strength(theirs));
-    v.texts
-        .insert("AllysBkg/@23,2".into(), empire_name(state, row.me));
+    v.texts.insert(OWN_NAME.into(), empire_name(state, row.me));
     let icon = ["ico_BSCede", "ico_BSWatch", "ico_BSFight"][mode];
     v.pictures.insert("AllysBkg/IconRect".into(), icon.into());
     v.texts.insert("StatusR".into(), String::new());
+    // The player's name goes green once they have committed (`0x4836c0`).
+    if row.committed {
+        v.colours.insert(OWN_NAME.into(), COMPUTER);
+    }
     let side = |i: usize| {
         let others = row.battle.sides[i].iter().filter(|&&e| e != row.me);
         others.map(|&e| (e, String::new())).collect()
@@ -503,6 +518,28 @@ pub fn row_content(
         [side(mine), side(theirs)],
         true,
     );
+    (c, names)
+}
+
+/// A row whose battle everyone on the player's side has committed to, until
+/// it is over (`0x481750`): [`row_content`] with the status `words` over a
+/// half-strength tile, the choices greyed and COMMIT gone (`0x484b50`).
+/// COMMIT itself leaves the others' names as they are (`0x4836c0`).
+pub fn progress_content(
+    state: &GameState,
+    row: &Row,
+    labels: &[String; 5],
+    words: &str,
+) -> (ScreenContent, Vec<Name>) {
+    let (mut c, names) = row_content(state, row, labels);
+    let v = &mut c.view;
+    v.texts.insert("StatusR".into(), words.trim().to_owned());
+    v.tiles.insert("StatusR".into(), "c4iii_1pb".into());
+    v.fades.insert("StatusR".into(), 0.5);
+    v.hide.push("CommitR".into());
+    for group in ["ParModeR", "CmbtActR"] {
+        v.buttons.insert(group.into(), 3);
+    }
     (c, names)
 }
 
@@ -751,6 +788,25 @@ mod tests {
         assert_eq!(click(commit, &five, 1), Some(Click::Row(1)));
         assert_eq!(click(first, &five, 1), Some(Click::Row(1)));
         assert_eq!(click([780.0, 490.0], &five, 0), Some(Click::Scroll(true)));
+    }
+
+    #[test]
+    fn a_battle_in_progress_takes_no_choice() {
+        let state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        let labels = ["a", "b", "c", "d", "e"].map(String::from);
+        let mut rows = five_rows();
+        let commit = [LIST_AT[0] + 700.0, LIST_AT[1] + 75.0];
+        assert_eq!(click(commit, &rows, 0), Some(Click::Commit(0)));
+        rows[0].committed = true;
+        let (c, _) = row_content(&state, &rows[0], &labels);
+        assert_eq!(c.view.colours[OWN_NAME], COMPUTER);
+        rows[0].progress = true;
+        assert_eq!(click(commit, &rows, 0), Some(Click::Row(0)));
+        let (c, _) = progress_content(&state, &rows[0], &labels, "IN PROGRESS");
+        assert_eq!(c.view.texts["StatusR"], "IN PROGRESS");
+        assert!(c.view.hide.contains(&"CommitR".to_owned()));
+        assert_eq!(c.view.buttons["ParModeR"], 3);
+        assert_eq!(c.view.fades["StatusR"], 0.5);
     }
 
     #[test]

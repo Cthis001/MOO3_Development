@@ -7,14 +7,15 @@
 use moo3_core::EmpireId;
 use moo3_net::turn::Seat;
 use moo3_net::{
-    build_id, client_turn_fought, data_id, host_turn_fought, BattleMove, BattleSide, Connection,
-    Host, Versions, PROTOCOL,
+    build_id, client_turn_fought, data_id, host_turn_fought, BattleMove, BattleNews, BattleSide,
+    BattleStep, Connection, Host, Meeting, TakesPart, Versions, PHASES, PROTOCOL,
 };
 use moo3_sim::battle_orders::Order;
 use moo3_sim::{battle_orders::Party, TurnReport};
 use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer};
+use std::collections::VecDeque;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn versions() -> Versions {
     Versions {
@@ -115,120 +116,253 @@ fn no_orders(e: EmpireId, s: &GameState) -> CommandBuffer {
     CommandBuffer::new(Issuer::Empire(e), s.turn)
 }
 
-/// A person who, once the battle shows, gives `orders` (if any) and then
-/// says they are done once those have come back.
+/// A person who chooses a mission in the scheduler (if any), thinks about it
+/// for a while, commits, gives `orders` once the battle has opened, closes it
+/// when they have come back, and is done with each phase.
 struct Person {
-    orders: Option<Vec<Command>>,
+    part: TakesPart,
+    mission: Option<u8>,
+    thinks: Duration,
+    orders: Vec<Command>,
+    me: EmpireId,
+    began: Instant,
+    moves: VecDeque<(Instant, BattleMove)>,
+    news: Vec<(Duration, BattleNews)>,
     shown: usize,
 }
 
-impl BattleSide for Person {
-    fn shown(&mut self, _: &GameState, _: &GameState, _: &TurnReport) {
-        self.shown += 1;
+impl Person {
+    fn new(me: EmpireId, part: TakesPart, thinks: Duration) -> Person {
+        Person {
+            part,
+            mission: None,
+            thinks,
+            orders: Vec::new(),
+            me,
+            began: Instant::now(),
+            moves: VecDeque::new(),
+            news: Vec::new(),
+            shown: 0,
+        }
     }
 
-    fn next(&mut self, wait: Duration) -> Option<BattleMove> {
-        if let Some(o) = self.orders.take() {
-            return Some(BattleMove::Orders(o));
-        }
-        thread::sleep(wait);
-        // Shown at the start, then once for each order.
-        (self.shown >= 2).then_some(BattleMove::Done)
+    fn does(&mut self, after: Duration, m: BattleMove) {
+        self.moves.push_back((Instant::now() + after, m));
+    }
+
+    /// When the battle started and who it opened for, from the turn's start.
+    fn started(&self) -> (Duration, Vec<u8>) {
+        let of = |(t, n): &(Duration, BattleNews)| match n {
+            BattleNews::Started(_, who) => Some((*t, who.clone())),
+            _ => None,
+        };
+        self.news.iter().find_map(of).unwrap()
     }
 }
 
-#[test]
-fn a_battle_is_fought_from_two_machines() {
-    let start = game();
-    let (a, b) = (start.empires[1].id, start.empires[2].id);
-    let probe = {
-        let mut s = start.clone();
-        s.advance(&[])
-    };
-    let battle = probe
-        .battles
-        .iter()
-        .find(|x| x.film.is_some())
-        .expect("the staged game has a battle the people are in");
-    let star = battle.star;
-    let film = battle.film.as_ref().unwrap();
-    // The second's ship, on its own: it is sent away to the side.
-    let mine = film
-        .actors
-        .iter()
-        .map(|x| x.party)
-        .find(|p| matches!(p, Party::Ship(id) if start.fleets.ships[id.0 as usize].owner == b))
-        .unwrap();
-    let order = Command::BattleOrder {
-        star,
-        at: 1,
-        who: mine,
-        order: Order::Move([0, 20_000]),
-    };
+impl BattleSide for Person {
+    fn begin(&mut self) {
+        self.began = Instant::now();
+    }
 
+    fn shown(&mut self, _: &GameState, _: &GameState, report: &TurnReport) {
+        self.shown += 1;
+        if self.shown > 1 {
+            return;
+        }
+        let row = &report.schedule[0];
+        let side = row.side_of(self.me).unwrap();
+        if let Some(mission) = self.mission {
+            let mission = Command::BattleMission {
+                star: row.star,
+                against: row.empires[1 - side],
+                mission,
+            };
+            self.does(Duration::ZERO, BattleMove::Orders(vec![mission]));
+        }
+        let commit = BattleStep::Commit(Meeting::of(row), self.part);
+        self.does(self.thinks, BattleMove::Step(commit));
+    }
+
+    fn told(&mut self, news: &BattleNews) {
+        self.news.push((self.began.elapsed(), news.clone()));
+        let soon = Duration::from_millis(100);
+        match news {
+            BattleNews::Started(m, who) if who.contains(&(self.me.0 as u8)) => {
+                let orders = std::mem::take(&mut self.orders);
+                self.does(Duration::ZERO, BattleMove::Orders(orders));
+                self.does(soon, BattleMove::Step(BattleStep::Closed(*m)));
+            }
+            BattleNews::Settled(_) | BattleNews::PhaseOver => {
+                self.does(Duration::ZERO, BattleMove::Step(BattleStep::Done));
+            }
+            _ => {}
+        }
+    }
+
+    fn next(&mut self, wait: Duration) -> Option<BattleMove> {
+        if self.moves.front().is_some_and(|m| m.0 <= Instant::now()) {
+            return self.moves.pop_front().map(|m| m.1);
+        }
+        thread::sleep(wait);
+        None
+    }
+}
+
+/// What a machine has after the turn: its hash, everyone's orders, its report.
+type Came = (u64, Vec<CommandBuffer>, TurnReport);
+
+/// The staged turn played on two machines by the host's `mine` and the
+/// guest's `theirs`.
+fn play(mine: &mut Person, theirs: Person) -> (Came, Came, Person) {
     let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
     let addr = host.local_addr().unwrap();
-    let guest_order = order.clone();
+    let e = theirs.me;
     let guest = thread::spawn(move || {
+        let mut side = theirs;
         let mut c = Connection::connect(addr).unwrap();
         c.hello(&versions(), "Bo").unwrap();
         let mut state = game();
-        let mine = no_orders(b, &state);
-        let mut side = Person {
-            orders: Some(vec![guest_order]),
-            shown: 0,
-        };
-        let e = b.0 as u8;
+        let mine = no_orders(e, &state);
+        let id = e.0 as u8;
         let played =
-            client_turn_fought(&mut state, &mut c, e, mine, &mut Vec::new(), &mut side).unwrap();
-        (state.state_hash().full, played.orders, side.shown)
+            client_turn_fought(&mut state, &mut c, id, mine, &mut Vec::new(), &mut side).unwrap();
+        (
+            (state.state_hash().full, played.orders, played.report),
+            side,
+        )
     });
     let (conn, _, _) = host.accept().unwrap();
-    let mut seats = vec![Seat::new(conn, b.0 as u8)];
-    let mut state = start.clone();
-    let mut side = Person {
-        orders: None,
-        shown: 0,
-    };
-    let own = no_orders(a, &state);
+    let mut seats = vec![Seat::new(conn, e.0 as u8)];
+    let mut state = game();
+    let own = no_orders(mine.me, &state);
     let played = host_turn_fought(
         &mut state,
-        Some(a.0 as u8),
+        Some(mine.me.0 as u8),
         Some(own),
         &mut seats,
         &mut Vec::new(),
-        &mut side,
+        mine,
     )
     .unwrap();
-    let (guest_hash, guest_orders, guest_shown) = guest.join().unwrap();
-    assert_eq!(
-        guest_hash,
-        state.state_hash().full,
-        "both came out the same"
-    );
-    assert_eq!(guest_orders, played.orders);
-    assert_eq!(
-        (side.shown, guest_shown),
-        (2, 2),
-        "shown, then again after the order"
-    );
-    // The order went in with the guest's orders, stamped no earlier than
-    // when it was given.
-    let given: Vec<&Command> = played
-        .orders
+    let (there, side) = guest.join().unwrap();
+    let here = (state.state_hash().full, played.orders, played.report);
+    assert_eq!(here.0, there.0, "both came out the same");
+    assert_eq!(here.1, there.1);
+    // Playing the turn here with those orders gives the same.
+    let mut again = game();
+    again.advance(&here.1);
+    assert_eq!(again.state_hash().full, here.0);
+    let phases = |p: &Person| {
+        let over = |n: &&(Duration, BattleNews)| n.1 == BattleNews::PhaseOver;
+        p.news.iter().filter(over).count()
+    };
+    assert_eq!([phases(mine), phases(&side)], [usize::from(PHASES); 2]);
+    (here, there, side)
+}
+
+fn given(orders: &[CommandBuffer], by: EmpireId) -> Vec<Command> {
+    let own = orders.iter().filter(|x| x.issuer == Issuer::Empire(by));
+    own.flat_map(|x| x.commands.clone()).collect()
+}
+
+/// The turn as it comes out with nobody's say.
+fn probe() -> TurnReport {
+    game().advance(&[])
+}
+
+fn people() -> (EmpireId, EmpireId) {
+    let s = game();
+    (s.empires[1].id, s.empires[2].id)
+}
+
+const NOW: Duration = Duration::ZERO;
+
+#[test]
+fn a_battle_is_fought_from_two_machines() {
+    let (a, b) = people();
+    let probe = probe();
+    let film = |r: &TurnReport| r.battles[0].film.clone().unwrap();
+    let ships = game().fleets.ships;
+    // The second's ship, on its own: it is sent away to the side.
+    let who = film(&probe)
+        .actors
         .iter()
-        .filter(|x| x.issuer == Issuer::Empire(b))
-        .flat_map(|x| &x.commands)
-        .collect();
+        .map(|x| x.party)
+        .find(|p| matches!(p, Party::Ship(id) if ships[id.0 as usize].owner == b))
+        .unwrap();
+    let mut guest = Person::new(b, TakesPart::Control, NOW);
+    guest.orders = vec![Command::BattleOrder {
+        star: probe.battles[0].star,
+        at: 1,
+        who,
+        order: Order::Move([0, 20_000]),
+    }];
+    let mut host = Person::new(a, TakesPart::Watch, NOW);
+    let (here, _, guest) = play(&mut host, guest);
+    // Shown at the start, with each one's part, and after the order.
+    assert_eq!((host.shown, guest.shown), (4, 4));
+    let both = vec![a.0 as u8, b.0 as u8];
+    assert_eq!((host.started().1, guest.started().1), (both.clone(), both));
+    // The order went in with the guest's, stamped no earlier than given.
+    let given = given(&here.1, b);
     assert!(
-        matches!(given[..], [Command::BattleOrder { at, .. }] if *at >= 1),
+        matches!(
+            given[..],
+            [Command::TakePart { control: true, at: 0, .. }, Command::BattleOrder { at, .. }]
+                if at >= 1
+        ),
         "{given:?}"
     );
-    // Playing the turn here with those orders gives the same.
-    let mut here = start.clone();
-    here.advance(&played.orders);
-    assert_eq!(here.state_hash().full, state.state_hash().full);
     // And the battle went otherwise than with no orders.
-    let film = |r: &TurnReport| r.battles[0].film.clone().unwrap();
-    assert_ne!(film(&played.report).frames, film(&probe).frames);
+    assert_ne!(film(&here.2).frames, film(&probe).frames);
+}
+
+/// The scheduler stays open however long a person thinks: past the end of the
+/// battle's film as it was first worked out, and longer (QA 177).
+#[test]
+fn a_person_who_thinks_long_keeps_their_choice() {
+    let (a, b) = people();
+    let film = probe().battles[0].film.as_ref().unwrap().length;
+    let long = Duration::from_millis(film as u64 * 10) + Duration::from_secs(4);
+    let mut host = Person::new(a, TakesPart::Cede, NOW);
+    let (here, _, guest) = play(&mut host, Person::new(b, TakesPart::Control, long));
+    let (at, who) = guest.started();
+    assert!(at >= long, "{at:?} against {long:?}");
+    // It opens for who controls it; the other stays on the scheduler.
+    assert_eq!(who, [b.0 as u8]);
+    assert!(given(&here.1, a).is_empty());
+    let part = given(&here.1, b);
+    assert!(
+        matches!(
+            part[..],
+            [Command::TakePart {
+                control: true,
+                at: 0,
+                ..
+            }]
+        ),
+        "{part:?}"
+    );
+}
+
+/// Where two people meet, each side goes in with its own one's mission.
+#[test]
+fn both_peoples_missions_count() {
+    let (a, b) = people();
+    let row = probe().schedule[0].clone();
+    let other = |e: EmpireId| {
+        let side = row.side_of(e).unwrap();
+        let open = |&m: &u8| row.open[side][usize::from(m)] && m != row.missions[side];
+        (side, (0..5u8).find(open))
+    };
+    let mut host = Person::new(a, TakesPart::Cede, Duration::from_millis(300));
+    let mut guest = Person::new(b, TakesPart::Cede, Duration::from_millis(300));
+    (host.mission, guest.mission) = (other(a).1, other(b).1);
+    let want = [(other(a).0, host.mission), (other(b).0, guest.mission)];
+    let (here, _, _) = play(&mut host, guest);
+    for (side, mission) in want {
+        let mission = mission.expect("another mission is open to each side");
+        assert_eq!(here.2.schedule[0].missions[side], mission);
+    }
 }
