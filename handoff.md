@@ -3,9 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (the
-Planets arrows, research sliders and calling a colony ship back) is
-`git show c9aee35:handoff.md`: its "Left" still stands, and so do the older
-handoffs it names. The new task forces' is
+missing rules outside battles) is `git show e87f237:handoff.md`: its "Left"
+still stands, and so do the older handoffs it names. The new task forces' is
 [`docs/handoffs/new-task-force-same-turn/handoff.md`](docs/handoffs/new-task-force-same-turn/handoff.md).
 
 ## What this thread did

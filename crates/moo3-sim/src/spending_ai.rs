@@ -82,6 +82,10 @@ impl Request {
 pub struct SplitInput {
     /// The budget to split (planet slot 245), at least 1.
     pub budget: i64,
+    /// What it can spend once its pollution, and what the spending makes,
+    /// is cleaned up (slot 244, [`crate::pollution::Pollution::spendable`]).
+    /// Under 1 the split gives up, as with the budget.
+    pub cleaned: i64,
     /// The planet's fixed costs (slot 187), already off the budget: they
     /// come off the target too.
     pub fixed: i64,
@@ -333,7 +337,7 @@ pub fn split_and_ask(i: &SplitInput) -> Split {
     let deep_debt = i.balance < 0 && -i.balance > 2 * i.gross_product;
     if deep_debt {
         ask = ask.max(ASK_INCOME - i.balance);
-    } else if b >= 1 {
+    } else if b >= 1 && i.cleaned >= 1 {
         ask = plan(i, &mut amounts, &mut bands).unwrap_or(ask);
     }
     Split {
@@ -644,6 +648,7 @@ mod tests {
     fn input() -> SplitInput {
         SplitInput {
             budget: 1000,
+            cleaned: 1000,
             balance: 400,
             income: 600,
             gross_product: 800,
@@ -657,6 +662,18 @@ mod tests {
             },
             ..SplitInput::default()
         }
+    }
+
+    #[test]
+    fn no_money_past_the_cleaning_gives_up() {
+        let mut i = input();
+        i.queue_costs = [[50; ITEMS]; 3];
+        assert_ne!(split_and_ask(&i).shares, [0; 6]);
+        i.cleaned = 0;
+        let s = split_and_ask(&i);
+        assert_eq!(s.shares, [0; 6]);
+        // It still asks for what its income lacks.
+        assert_eq!(s.ask, 400);
     }
 
     #[test]

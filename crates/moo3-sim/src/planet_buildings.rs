@@ -191,6 +191,19 @@ pub fn has(planet: &Planet, id: Tag) -> bool {
     planet.buildings.contains(&id)
 }
 
+/// `owner` loses `region`: the system and imperial seats in its general
+/// areas are destroyed (planet slot 264, `0x6a2eb0`), so a seat never
+/// changes hands. What else stands there stays.
+pub(crate) fn lose_seats(region: &mut Region) {
+    let areas = region.areas.0.iter().zip(&mut region.area_buildings);
+    for (_, stand) in areas
+        .take(2)
+        .filter(|(kind, _)| **kind == Some(AreaKind::Government))
+    {
+        stand.retain(|b| *b != SYSTEM_SEAT && *b != IMPERIAL_SEAT);
+    }
+}
+
 /// The largest hull `planet` can build (planet slot `0x334`, `0x695eb0`):
 /// 4, plus the `Hull_Bld` of the modules it has.
 pub fn max_hull(rules: &ResearchRules, planet: &Planet) -> i64 {
