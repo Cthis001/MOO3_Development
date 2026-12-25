@@ -501,8 +501,10 @@ pub enum OrbitMark {
 }
 
 /// The marks left of a planet, from the top down (`0x48de80`): it has a
-/// special, it is a seat of the viewer's government, a colony or outpost
-/// ship of theirs is sent there or the planet is on that list of targets, and it is their migration target.
+/// special, it is a seat of the viewer's government, it is on the viewer's
+/// list of colony targets (`0x625240`) or of outpost targets (`0x626170`),
+/// and it is their migration target. Ships on their way there do not count,
+/// whatever the pictures' names say: only the lists are asked.
 pub fn orbit_marks(
     state: &GameState,
     star: usize,
@@ -530,12 +532,11 @@ pub fn orbit_marks(
     if p.owner == Some(me) && built.any(seat) {
         out.push(OrbitMark::Flag(me));
     }
-    let [colony, outpost] = crate::main_screen::settlers_sent(state, star, orbit, me, queued);
     let listed = |list| crate::main_screen::targeted(state, me, list, (star, orbit), queued);
-    if colony || listed(List::Colony) {
+    if listed(List::Colony) {
         out.push(OrbitMark::Picture("ico_sys_colshipSent"));
     }
-    if outpost || listed(List::Outpost) {
+    if listed(List::Outpost) {
         out.push(OrbitMark::Picture("ico_sys_outshipSent"));
     }
     if crate::main_screen::migration_target(p, star, me, queued) {

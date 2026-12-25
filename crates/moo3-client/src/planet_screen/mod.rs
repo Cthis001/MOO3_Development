@@ -289,15 +289,12 @@ struct Layer<'a> {
     parts: Vec<Part<'a>>,
     spots: Vec<(Act, [f32; 2], [f32; 2])>,
     scrollers: Vec<Scroller>,
-    /// The part of the layout this layer is, where it is not all of it.
-    only: Option<([f32; 2], [f32; 2])>,
 }
 
 impl<'a> Layer<'a> {
     /// Where the layer is.
     fn whole(&self) -> Option<([f32; 2], [f32; 2])> {
-        let first = || self.areas().into_iter().next().map(|a| (a.at, a.size));
-        self.only.or_else(first)
+        self.areas().into_iter().next().map(|a| (a.at, a.size))
     }
 
     /// The layout `name` with its first rect's corner at `corner`.
@@ -316,7 +313,6 @@ impl<'a> Layer<'a> {
             parts: Vec::new(),
             spots: Vec::new(),
             scrollers: Vec::new(),
-            only: None,
         }
     }
 
@@ -584,6 +580,7 @@ pub struct PlanetScreen {
     /// PLANETARY INFRASTRUCTURE's picked offer and line.
     offer: usize,
     line: Option<structures::Line>,
+    foot: structures::Foot,
     /// The first row shown of each scrolling box.
     scroll: BTreeMap<&'static str, usize>,
 }
@@ -736,7 +733,6 @@ impl PlanetScreen {
             Some(Panel::Structures) => self.structures(g),
         };
         out.extend(more.unwrap_or_default());
-        out.extend(self.ways(g));
         out
     }
 
@@ -748,31 +744,6 @@ impl PlanetScreen {
         if !self.opener.steps() {
             l.hide(&[ms::PLANET_PREVIOUS, ms::PLANET_NEXT]);
         }
-    }
-
-    /// BACK and the arrows over an open panel, on their black strip
-    /// (`BtnMaskR`, which goes only where there is no BACK: `0x573f9d`).
-    fn ways<'a>(&self, g: &Game<'a>) -> Option<Layer<'a>> {
-        if self.panel.is_none() || self.opener.over_system() {
-            return None;
-        }
-        let mut l = Layer::new(g.layout(ms::PLANET_INFO_SCREEN)?, ORIGIN);
-        let strip = l.area("BtnMaskR")?;
-        l.under = Some(("c4black_1pb", strip.at, strip.size));
-        l.only = Some((strip.at, strip.size));
-        let root = l.layout.roots().next()?;
-        let view = l
-            .layout
-            .children(root)
-            .into_iter()
-            .find(|n| n.name.text() == "PlntView")?;
-        let inner = l.layout.children(view);
-        let parts = l.layout.children(root).into_iter().chain(inner);
-        let rest = parts.map(|n| n.name.text());
-        let rest = rest.filter(|n| n != "PlntView" && !info::WAYS.contains(&n.as_str()));
-        l.view.hide.extend(rest);
-        self.hide_ways(&mut l);
-        Some(l)
     }
 
     fn rename_layer<'a>(&self, g: &Game<'a>) -> Option<Layer<'a>> {
@@ -799,8 +770,12 @@ impl PlanetScreen {
             // heading's rect is as tall as the panel.
             if i == 1 {
                 layers[1..].iter().for_each(cover);
-            } else if l.only.is_some() {
-                cover(l);
+                // BACK and the arrows are a picture meanwhile.
+                for a in layers[0].areas() {
+                    if info::stilled(&a.name) {
+                        screen::cover_rect(a.at, a.size);
+                    }
+                }
             }
             if let Some((name, at, size)) = l.under {
                 let what = Extra::Tile(name, at, size);
@@ -867,9 +842,6 @@ impl PlanetScreen {
         // rather than going through to the screen under it.
         for (depth, l) in layers.iter().enumerate().rev() {
             let over = |l: &Layer| l.whole().is_some_and(|(at, size)| inside(q, at, size));
-            if l.only.is_some() && !over(l) {
-                continue;
-            }
             if depth == 0 && layers[1..].iter().any(over) {
                 return Some(Done::Stay);
             }
@@ -902,7 +874,10 @@ impl PlanetScreen {
                 }
                 return Some(done);
             }
-            let areas = l.areas();
+            let mut areas = l.areas();
+            if depth == 0 && self.panel.is_some() {
+                areas.retain(|a| !info::stilled(&a.name));
+            }
             if let Some(a) = screen::hit(&areas, q) {
                 if let Some(done) = self.button(g, a, right) {
                     return Some(done);
@@ -919,9 +894,6 @@ impl PlanetScreen {
                     let to = screen::scroll_step(TEXT_LIST, now, by);
                     self.scroll.insert(TEXT_LIST, to);
                 }
-                return Some(Done::Stay);
-            }
-            if l.only.is_some() {
                 return Some(Done::Stay);
             }
         }
@@ -1019,7 +991,7 @@ impl PlanetScreen {
     fn choose(&mut self, g: &Game, menu: Menu, i: usize) -> Done {
         match menu {
             Menu::Species => self.species = Some(i),
-            Menu::Offer => self.offer = i,
+            Menu::Offer => self.pick_offer(i),
             Menu::Class(k) => {
                 let Some(&class) = info::class_choices(g, k).get(i) else {
                     return Done::Stay;
@@ -1050,7 +1022,7 @@ impl PlanetScreen {
                 None => self.folded.push(f),
             },
             Act::Structure(line) => {
-                self.line = Some(line);
+                self.pick_line(g, line);
                 self.scroll.remove(TEXT_LIST);
             }
             Act::Build(c, count) | Act::Number(c, count) => {

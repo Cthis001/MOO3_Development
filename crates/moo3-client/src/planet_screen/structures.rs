@@ -37,6 +37,35 @@ impl Line {
     }
 }
 
+/// What the panel's foot asks for: its words and its button's (`+0x68` of
+/// the button). A region, an area and a zoned place set it; any other line
+/// leaves it as it was (`0x580c0f`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Asks {
+    #[default]
+    Add,
+    Change,
+    Replace,
+}
+
+/// What last set whether that button works.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Last {
+    /// A line picked, or nothing yet.
+    #[default]
+    Picked,
+    /// A kind picked in the box (`0x583270`).
+    Offered,
+    /// A zoned place taken back.
+    Cleared,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Foot {
+    asks: Asks,
+    last: Last,
+}
+
 /// Where the panel goes, and the bar that ties it to its heading.
 const AT: [f32; 2] = [65.0, 151.0];
 const STRUT_AT: [f32; 2] = [539.0, 293.0];
@@ -81,8 +110,8 @@ const AREA_PICTURES: [&str; 9] = [
     "Recreation",
     "TFAstEng",
 ];
-/// A picked block's ground.
-const LIT: [u8; 4] = [113, 205, 255, 255];
+/// A picked block's ground, the colour of its tile (`c4vii_2pb`).
+const LIT: [u8; 4] = [110, 203, 250, 255];
 /// The names of areas marked to go, and of forces to break up.
 const MARKED: [u8; 3] = [200, 0, 0];
 
@@ -169,17 +198,14 @@ impl PlanetScreen {
             "PLCHGTOT",
             "Change the DEA in progress to the selected type:",
         );
-        let ((key, or), can, remove) = match self.line {
-            None => (add, false, false),
-            Some(Line::Region(r)) => (add, room(&p, r) > 0, false),
-            Some(Line::Area(_, slot)) => (replace, slot < 2, slot < 2),
-            Some(Line::Request(..)) => (change, true, true),
-            Some(Line::Building(..) | Line::Improvement(_)) => (replace, false, true),
-            Some(Line::Special(..)) => (replace, false, false),
+        let (key, or) = match self.foot.asks {
+            Asks::Add => add,
+            Asks::Change => change,
+            Asks::Replace => replace,
         };
+        let (can, remove) = (self.adds(g, &p), self.removes(&p));
         l.text("EUINRect@57,315", g.word(key, or));
-        let adds = key == "PLADDTOR";
-        let (key, or) = if adds {
+        let (key, or) = if self.foot.asks == Asks::Add {
             ("PLADDDEA", "ADD TO REGION")
         } else {
             ("PLCHGDEA", "CHANGE TYPE")
@@ -206,6 +232,69 @@ impl PlanetScreen {
         }
         self.structure_details(g, &p, &mut l);
         Some(vec![strut, l])
+    }
+
+    /// A line picked: a region, an area or a zoned place says what the foot
+    /// asks for, and an area to be replaced shows its new kind in the box.
+    pub(super) fn pick_line(&mut self, g: &Game, line: Line) {
+        self.line = Some(line);
+        self.foot.last = Last::Picked;
+        match line {
+            Line::Region(_) => self.foot.asks = Asks::Add,
+            Line::Request(..) => self.foot.asks = Asks::Change,
+            Line::Area(r, slot) => {
+                self.foot.asks = Asks::Replace;
+                let p = ms::own_planet(g.state, g.player, g.star, g.orbit, g.queued);
+                let region = p.and_then(|p| p.body.regions.get(usize::from(r)).cloned());
+                let new = region.and_then(|r| r.marked[usize::from(slot)]);
+                if let Some(kind @ 1..=7) = new {
+                    self.offer = usize::from(kind) - 1;
+                }
+            }
+            Line::Building(..) | Line::Improvement(_) | Line::Special(..) => {}
+        }
+    }
+
+    /// A kind picked in the box, which works out anew whether the foot's
+    /// button works.
+    pub(super) fn pick_offer(&mut self, i: usize) {
+        self.offer = i;
+        self.foot.last = Last::Offered;
+    }
+
+    /// Whether ADD TO REGION, or CHANGE TYPE, works.
+    fn adds(&self, g: &Game, p: &Planet) -> bool {
+        // Bioharvesting where the owner's farms cannot work.
+        let barren = || {
+            let figures = moo3_sim::homeworld::region_figures(g.state, p);
+            offer_index(g, self.offer) == 0 && figures.first().is_some_and(|f| !f.farms_reach)
+        };
+        match (self.foot.last, self.line) {
+            (Last::Cleared, _) => false,
+            (Last::Picked, Some(Line::Region(r))) => room(p, r) > 0 && !barren(),
+            (Last::Picked, Some(Line::Request(..))) => !barren(),
+            (Last::Picked, line) => matches!(line, Some(Line::Area(..))),
+            (Last::Offered, Some(Line::Area(..) | Line::Request(..))) => !barren(),
+            (Last::Offered, line) => match line.and_then(Line::region) {
+                Some(r) => room(p, r) > 0 && !barren(),
+                None => true,
+            },
+        }
+    }
+
+    /// Whether REMOVE THIS ITEM works: not for a structure that goes with
+    /// its area.
+    fn removes(&self, p: &Planet) -> bool {
+        match self.line {
+            None | Some(Line::Region(_) | Line::Special(..)) => false,
+            Some(Line::Area(..) | Line::Request(..) | Line::Improvement(_)) => true,
+            Some(Line::Building(_, r, k)) => {
+                let region = r.and_then(|r| p.body.regions.get(usize::from(r)));
+                let slot = k.checked_sub(100).map(|k| usize::from(k / 30));
+                let area = region.zip(slot).and_then(|(r, s)| r.marked.get(s).copied());
+                area.flatten().is_none()
+            }
+        }
     }
 
     /// The list's rows, block by block.
@@ -453,6 +542,11 @@ impl PlanetScreen {
         };
         let [name, number, words, picture] = match self.line {
             None => Default::default(),
+            // A zoned place taken back leaves nothing to tell of.
+            Some(_) if self.foot.last == Last::Cleared => {
+                let picture = "pic_techwidget".to_owned();
+                [String::new(), String::new(), String::new(), picture]
+            }
             Some(Line::Region(r)) => {
                 let words = region_words(g, p, usize::from(r)).unwrap_or_default();
                 [not(), not(), words, AREA_PICTURES[1].into()]
@@ -530,19 +624,37 @@ impl PlanetScreen {
                 Done::Stay
             }
             ms::ADD_TO_REGION => {
-                if let (Some(p), Some(Line::Region(r))) = (here(), self.line) {
-                    if room(&p, r) == 0 {
-                        return Some(Done::Stay);
+                if !here().is_some_and(|p| self.adds(g, &p)) {
+                    return Some(Done::Stay);
+                }
+                // What it does goes by what the foot asks, not by the line:
+                // any line lights its region, which takes the new area.
+                let line = match (self.foot.asks, self.line) {
+                    (Asks::Add, l) => l.and_then(Line::region).map(ms::StructureLine::Region),
+                    (Asks::Change, Some(Line::Request(..)))
+                    | (Asks::Replace, Some(Line::Area(..))) => line,
+                    _ => None,
+                };
+                let kind = offer_index(g, self.offer) as u8 + 1;
+                let order = ms::structure_order(g.state, g.at(), kind, line, g.queued);
+                if order.is_some() {
+                    self.foot.last = Last::Picked;
+                    if let Some(ms::StructureLine::Region(r)) = line {
+                        self.line = Some(Line::Region(r));
                     }
                 }
-                let kind = offer_index(g, self.offer) as u8 + 1;
-                ms::structure_order(g.state, g.at(), kind, line, g.queued).into()
+                order.into()
             }
             ms::REMOVE_STRUCTURE => {
+                if !here().is_some_and(|p| self.removes(&p)) {
+                    return Some(Done::Stay);
+                }
                 let order = line.and_then(|l| ms::remove_order(g.state, g.at(), l, g.queued));
-                // A zoned place is gone once cleared.
-                if matches!(self.line, Some(Line::Request(..))) {
-                    self.line = self.line.and_then(Line::region).map(Line::Region);
+                self.foot.last = Last::Picked;
+                // A zoned place is gone once cleared; its words stay.
+                if let Some(Line::Request(_, r)) = self.line {
+                    self.line = Some(Line::Region(r));
+                    self.foot.last = Last::Cleared;
                 }
                 order.into()
             }

@@ -12,8 +12,21 @@ pub(super) const SPECIES_BOX: &str = "EUINRect";
 /// The two classifications' drop-downs, on the small panel and the larger.
 pub(super) const CLASS_BOXES: [&str; 2] = ["PlClsD1R", "PlClsD2R"];
 
-/// BACK and the arrows.
-pub(super) const WAYS: [&str; 3] = [ms::PLANET_BACK, ms::PLANET_PREVIOUS, ms::PLANET_NEXT];
+/// The black strip over BACK and the arrows' place.
+const STRIP: &str = "BtnMaskR";
+
+/// Whether the button `name` does nothing while a panel is open: the game
+/// then puts a still picture (`tSnapshotUINodeRect`, `0x571f00`) in the place
+/// of all that is in `PlntView`, BACK, the arrows and RENAME among it.
+pub(super) fn stilled(name: &str) -> bool {
+    [
+        ms::PLANET_BACK,
+        ms::PLANET_PREVIOUS,
+        ms::PLANET_NEXT,
+        "RnmePltR",
+    ]
+    .contains(&name)
+}
 
 /// The income sources' pictures by area kind (`0x5780e0`).
 const INCOME_ICONS: [&str; 9] = [
@@ -245,10 +258,15 @@ impl PlanetScreen {
                 l.text(&format!("{row}/EUINRect@121,0"), n.to_string());
             }
         }
-        l.hide(&["DEACnTmp", "PlntImgR", "PStrcDst", "BtnMaskR", "EnvrMaps"]);
-        // They go over an open panel ([`PlanetScreen::ways`]).
-        if self.panel.is_some() {
-            l.hide(&WAYS);
+        l.hide(&["DEACnTmp", "PlntImgR", "PStrcDst", "EnvrMaps"]);
+        // The strip is there wherever BACK is (`0x573f9d`), half black
+        // (its layout's `+0x40`). It lies under the live buttons, which are
+        // deeper in the tree, but over their still picture ([`stilled`]),
+        // and an open ECONOMICS over both.
+        if self.panel.is_some() && !self.opener.over_system() {
+            l.view.fades.insert(STRIP.into(), 0.5);
+        } else {
+            l.hide(&[STRIP]);
         }
         self.hide_ways(&mut l);
         // The name, in the middle of the space over the double line.

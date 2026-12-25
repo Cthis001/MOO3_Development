@@ -27,8 +27,8 @@ turn rule, order, protocol or save change.
 
 ## Left
 
-* Do BACK and the arrows take clicks over an open side panel in the original? They
-  do in the port.
+* BACK and the arrows take no click while a side panel is open: settled 2026-12-25
+  (`0x571f00`), and the port does the same.
 * A right press ends a held arrow in the port (PR 590); whether it does in the
   original is not read. A right click on the Military Budget bar shows no help;
   the original not looked at.

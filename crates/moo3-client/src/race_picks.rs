@@ -551,6 +551,7 @@ impl Screen {
         }
         // The options' descriptions scroll in their box.
         view.scroll.insert(DETAIL_LIST.into(), self.detail);
+        view.flowed.push(DETAIL_LIST.into());
         // The rows are drawn by `rows`, one by one.
         view.hide.push(ROW_TEMPLATE.into());
         if let Some(pick) = self.book.picks.get(self.selected) {

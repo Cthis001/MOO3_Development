@@ -2773,9 +2773,8 @@ pub const PLANET_BACK: &str = "PltBackR";
 pub const PLANET_PREVIOUS: &str = "PrvPlntR";
 pub const PLANET_NEXT: &str = "NxtPlntR";
 
-/// Panels of the planet screen the port does not fill yet, and the mask
-/// over its buttons.
-const PLANET_INFO_HIDDEN: [&str; 4] = ["DEACnTmp", "PStrcDst", "PlntImgR", "BtnMaskR"];
+/// Panels of the planet screen the port does not fill yet.
+const PLANET_INFO_HIDDEN: [&str; 3] = ["DEACnTmp", "PStrcDst", "PlntImgR"];
 
 /// The tax spinner's arrows in the ECONOMICS panels (`PVAdjTax`, steps of
 /// 1 and -1 at `0x577010`), the highest rate they reach (`0x910370`,
@@ -9277,6 +9276,55 @@ pub(crate) mod tests {
         };
         let clicks = [colony(false), outpost(true), migrate];
         assert_eq!(marks(&clicks), [false, true, true]);
+        // The star system screen's marks go by the lists alone: a colony
+        // ship on its way to a planet on neither shows nothing (`0x48de80`).
+        use crate::system_screen::{orbit_marks, OrbitMark};
+        let sent = |s: &GameState, queued: &[Command]| {
+            let marks = orbit_marks(s, 1, 3, Some(me), queued);
+            ["ico_sys_colshipSent", "ico_sys_outshipSent"]
+                .map(|p| marks.contains(&OrbitMark::Picture(p)))
+        };
+        let going = Command::Colonize {
+            task_force: moo3_core::TaskForceId(0),
+            star: star1,
+            orbit: 3,
+        };
+        let mut unlisted = listed.clone();
+        let empire = unlisted.empires.iter_mut().find(|e| e.id == me).unwrap();
+        empire.colony_targets.clear();
+        unlisted
+            .fleets
+            .task_forces
+            .push(moo3_sim::fleet::TaskForce {
+                id: moo3_core::TaskForceId(0),
+                owner: me,
+                name: String::new(),
+                mission: moo3_sim::fleet::COLONY_TASK_FORCE,
+                size: 0,
+                stealth: 0,
+                star: star1,
+                rings: Default::default(),
+                travel: None,
+                route: Vec::new(),
+                colonize: Some((star1, 3)),
+                disbanded: false,
+                disbanding: false,
+                scrapping: false,
+                troops: Vec::new(),
+                expedition: false,
+                duty: None,
+                last_star: None,
+                blocked: false,
+                fresh: false,
+                strike_orbit: None,
+                landings: 0,
+            });
+        assert!(settling(&unlisted, 1, 3, me, &[]));
+        assert_eq!(sent(&unlisted, &[]), [false, false]);
+        assert_eq!(sent(&unlisted, &[going]), [false, false]);
+        assert_eq!(sent(&unlisted, &[colony(true)]), [true, false]);
+        assert_eq!(sent(&listed, &[]), [true, false]);
+        assert_eq!(sent(&listed, &clicks), [false, true]);
         // The star system screen's buttons go by the same lists.
         use crate::system_screen::{button_order, force_buttons, SystemView, SEND_COLONY};
         let mut view = SystemView::open(&listed, 1, Some(me));
