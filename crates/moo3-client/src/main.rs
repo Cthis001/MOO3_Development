@@ -950,11 +950,13 @@ const MAP_REACH: f32 = 16.0;
 /// in the empires' order round it, the player's own with a route in
 /// `queued` or already in a place of their own; and one for each empire's
 /// task forces at one point of a lane, where they are. With more than five
-/// empires at a star the fifth place stands for the rest.
+/// empires at a star the fifth place stands for the rest. Task forces from
+/// number `listed` up are not on the map yet ([`Hud::map_lists`]).
 fn fleet_spots(
     state: &GameState,
     player: Option<EmpireId>,
     queued: &[Command],
+    listed: usize,
     camera: &Camera,
     (lo, hi): ([f32; 2], [f32; 2]),
 ) -> Vec<FleetSpot> {
@@ -969,7 +971,8 @@ fn fleet_spots(
         BTreeMap::new();
     // The point, the star left, the owner and its forces there.
     let mut on_lane: Vec<([f32; 3], moo3_core::StarId, EmpireId, Forces)> = Vec::new();
-    for tf in scene::seen_task_forces(state, player) {
+    let forces = scene::seen_task_forces(state, player).into_iter();
+    for tf in forces.filter(|t| (t.id.0 as usize) < listed) {
         if let Some(at) = scene::on_lane(state, tf) {
             match on_lane
                 .iter_mut()
@@ -1298,6 +1301,9 @@ struct Hud {
     /// The hot key list is up, and the task force the `f` key showed last.
     hot_list: bool,
     hot_fleet: Option<moo3_core::TaskForceId>,
+    /// How many task forces the map knows: those numbered from here up were
+    /// put together since it last listed them ([`Hud::list_fleets`]).
+    map_lists: usize,
     /// The turn whose new task forces the picks follow already.
     followed: Option<u32>,
     /// The panel asking whether to leave the game is up; `quit` is set
@@ -2055,6 +2061,7 @@ impl Hud {
             state,
             player,
             queued,
+            self.map_lists,
             camera,
             main_screen::map_box(camera.viewport),
         );
@@ -2147,6 +2154,7 @@ impl Hud {
             state,
             player,
             queued,
+            self.map_lists,
             camera,
             ([f32::MIN; 2], [f32::MAX; 2]),
         );
@@ -2218,7 +2226,7 @@ impl Hud {
     ) -> Option<FleetSpot> {
         use moo3_client::hotkeys::step;
         let all = ([f32::NEG_INFINITY; 2], [f32::INFINITY; 2]);
-        let mut spots = fleet_spots(state, player, queued, camera, all);
+        let mut spots = fleet_spots(state, player, queued, self.map_lists, camera, all);
         spots.sort_by_key(|s| match s.place {
             FleetPlace::Lane(_) => None,
             place => Some((s.star, place != FleetPlace::Leaving, s.owner)),
@@ -2633,6 +2641,7 @@ impl Hud {
             help: Default::default(),
             hot_list: false,
             hot_fleet: None,
+            map_lists: usize::MAX,
             followed: None,
             confirm_exit: false,
             confirm_new: false,
@@ -4260,6 +4269,15 @@ impl Hud {
         self.turn_done(session, &report);
     }
 
+    /// The map lists the task forces of `state` for its ship pictures. The
+    /// original does so (`0x566fd0`) when the main screen is made, for a turn
+    /// or a loaded game, and on the `b` key, not when a task force is put
+    /// together: a new one has no picture, line in the fleet panel or stop of
+    /// the `f` key before that, and so cannot be sent anywhere.
+    fn list_fleets(&mut self, state: &GameState) {
+        self.map_lists = state.fleets.task_forces.len();
+    }
+
     /// Keeps what is picked on the same task forces after a turn: one made
     /// in it had another number on the screens until then
     /// ([`Session::made_as`]).
@@ -4301,6 +4319,7 @@ impl Hud {
     /// What the player hears after a turn.
     fn turn_done(&mut self, session: &Session, report: &TurnReport) {
         self.follow_new_forces(session);
+        self.list_fleets(&session.state);
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
         self.sitrep = match session.player {
@@ -8317,7 +8336,10 @@ impl Hud {
             HotKey::Map => while self.escape() {},
             HotKey::Level if !self.covered() => camera.level(),
             HotKey::Note => self.notes_again(),
-            HotKey::Borders if map => self.borders = !self.borders,
+            HotKey::Borders if map => {
+                self.borders = !self.borders;
+                self.list_fleets(state);
+            }
             // A screen lies over the map they are for, or none that they are
             // for is open.
             _ => return KeyDone::Nothing,
@@ -12285,7 +12307,7 @@ impl Hud {
             .as_ref()
             .filter(|_| self.open.is_none())
             .map_or(&[][..], |p| &p.forces);
-        for spot in fleet_spots(state, player, queued, camera, (lo, hi)) {
+        for spot in fleet_spots(state, player, queued, self.map_lists, camera, (lo, hi)) {
             let icon = if spot.more {
                 moo3_client::screen::Painter::picture(painter, "FleetIcon_Extended")
             } else {
@@ -14029,6 +14051,7 @@ impl App {
         self.played();
         self.hud.new_game_notes(Some(&record));
         self.session.keep(record);
+        self.hud.list_fleets(self.session.view());
         self.autosave();
         // Auto-run: the computer plays the player's empire up to that turn.
         self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
@@ -14331,6 +14354,7 @@ impl App {
                             self.hud.new_game_notes(Some(&record));
                             let new = new_game(&record);
                             self.session.keep(record);
+                            self.hud.list_fleets(self.session.view());
                             if new {
                                 self.autosave();
                             }
@@ -14422,6 +14446,7 @@ impl App {
                             self.played();
                             self.hud.new_game_notes(Some(&record));
                             self.session.keep(record);
+                            self.hud.list_fleets(self.session.view());
                             // A loaded game is played here, not over the
                             // network.
                             self.net = None;
@@ -16248,6 +16273,7 @@ fn main() -> ExitCode {
     if let Some(record) = record {
         session.keep(record);
     }
+    hud.list_fleets(session.view());
     session.staged = staged.is_some();
     let told = std::env::var_os("MOO3_SAVE_DIR").is_some();
     let auto_dir =
@@ -16484,6 +16510,7 @@ fn main() -> ExitCode {
                         session = Session::new(state, me);
                         hud.new_game_notes(Some(&record));
                         session.keep(record);
+                        hud.list_fleets(session.view());
                         autosave(auto_dir, &session, &hud.notes);
                         player = me;
                         scene = draw_scene(session.view(), player);
@@ -17145,7 +17172,7 @@ mod tests {
         }];
         let all = ([0.0; 2], [800.0, 600.0]);
         let spots = |s: &GameState, camera: &Camera| {
-            fleet_spots(s, Some(me), &orders, camera, all)
+            fleet_spots(s, Some(me), &orders, usize::MAX, camera, all)
                 .into_iter()
                 .map(|f| {
                     (
@@ -17194,9 +17221,42 @@ mod tests {
         for e in 3..8 {
             force(&mut s, e, 0);
         }
-        let crowd = fleet_spots(&s, None, &[], &camera, all);
+        let crowd = fleet_spots(&s, None, &[], usize::MAX, &camera, all);
         assert_eq!(crowd.len(), 5);
         assert_eq!(crowd.iter().filter(|f| f.more).count(), 1);
+    }
+
+    /// The original's map lists the task forces when it is made and on `b`
+    /// (`0x566fd0`), so one put together since is not on it.
+    #[test]
+    fn a_new_task_force_waits_for_the_map_to_list_it() {
+        let (mut s, me, _) = a_game(7);
+        let (me, star) = (me.unwrap(), moo3_core::StarId(0));
+        s.fleets.task_forces.clear();
+        let old = force(&mut s, me.0, star.0);
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        hud.list_fleets(&s);
+        let new = force(&mut s, me.0, star.0);
+        let mut camera = Camera::new([800.0, 600.0]);
+        let at = moo3_client::scene::star_point(&s, star).unwrap();
+        camera.open_on([at[0], at[1]]);
+        let all = ([0.0; 2], [800.0, 600.0]);
+        let shown = |hud: &Hud| {
+            let spots = fleet_spots(&s, Some(me), &[], hud.map_lists, &camera, all);
+            spots.into_iter().flat_map(|f| f.forces).collect::<Vec<_>>()
+        };
+        // The `f` key opens the fleet panel without it.
+        let stop = |hud: &mut Hud, key| {
+            hud.press_key(key, &s, Some(me), &[], &mut camera.clone());
+            hud.fleet_panel.as_ref().map(|p| p.forces.clone())
+        };
+        let fleet = moo3_client::hotkeys::HotKey::Fleet { back: false };
+        assert_eq!(shown(&hud), vec![old]);
+        assert_eq!(stop(&mut hud, fleet), Some(vec![old]));
+        stop(&mut hud, moo3_client::hotkeys::HotKey::Borders);
+        assert_eq!(shown(&hud), vec![old, new]);
+        assert_eq!(stop(&mut hud, fleet), Some(vec![old, new]));
     }
 
     #[test]
@@ -19457,6 +19517,7 @@ mod tests {
             &state,
             Some(me),
             &[],
+            usize::MAX,
             &camera,
             main_screen::map_box([800.0, 600.0]),
         );
@@ -20172,7 +20233,7 @@ mod tests {
         let at = moo3_client::scene::star_point(&state, star).unwrap();
         camera.open_on([at[0], at[1]]);
         let map = main_screen::map_box([800.0, 600.0]);
-        let spots = fleet_spots(&state, Some(me), &[], &camera, map);
+        let spots = fleet_spots(&state, Some(me), &[], usize::MAX, &camera, map);
         let spot = spots.into_iter().find(|s| s.star == star).unwrap().centre;
         let game = (&state, me);
         assert!(hud.open_fleet_panel(&state, Some(me), &[], &camera, spot));

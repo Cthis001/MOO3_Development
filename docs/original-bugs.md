@@ -260,6 +260,12 @@ These original faults are corrected:
 * **A press on the scroll track of a list in such a panel also picks the panel up** (`0x7061a0`): the
   list goes a page and the panel follows the pointer. The port does the same (same page).
 
+* **A new task force is not on the star map until END TURN or the `b` key**: the map lists its ship
+  pictures only when it is made and when the borders are turned on or off (`0x566fd0`), so a task
+  force from ACCEPT has no picture and cannot be sent to another star the same turn, though SHIPYARDS
+  and the star's own lists show it. Pressing `b` lists it (read in the code, not watched). The port
+  does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The map's list of ship pictures").
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed
