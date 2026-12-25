@@ -1,4 +1,4 @@
-# Handoff: the `m` key, the HISTORY graph and Deploy Expedition (row 7.14), 2026-12-24
+# Handoff: the `m` key, the HISTORY graph and Deploy Expedition (row 7.14), 2026-12-25
 
 Status lives in [`docs/project-plan.md`](../../project-plan.md).
 Plan: [`docs/plans/victory-controls-m-key.md`](../../plans/victory-controls-m-key.md).
@@ -24,7 +24,7 @@ In the client with the original's files and the KLACKON turn 200 save. Pictures 
 `MOO3_RE/victory-controls/shots`; `before-*` is main d1347ad4.
 
 * In a real window, with posted clicks, keys and wheel: `m` on the SitRep, Victory, HISTORY and the
-  map; `m` typed into the save name box, which opens no note; the check's NEXT and CLOSE; the click on
+  map; `m` typed into the save name and ship design name boxes, which opens no note; the check's NEXT and CLOSE; the click on
   the graph; both bars; the wheel over graph and list.
 * Drawn offscreen with scripted clicks: the end game screen, and Deploy Expedition. One press and two
   presses add their lines at once (Antaran Task Force 4 and 5, 1 ship each); after END TURN the lines
