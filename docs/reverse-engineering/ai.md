@@ -666,6 +666,13 @@ split shows; the draws use the AI stream. Missions without a
 hull range (colony ships, 8) take the last design of the mission, as the
 original's size −1 does.
 
+**A loaded save shows these orders at once.** A person's build step runs as
+the turn opens, so a planet whose military queue holds fewer than three
+entries in the save shows entries the save does not have, and other ones in
+the port than in the original (Voross V on the KLACKON turn-200 save, where
+the queue is empty). Over 82 pairs of saves a turn apart the port adds as many
+as the original; see `docs/plans/voross-build-queue.md`.
+
 ## Local defence (the military, pass 152)
 
 Before the ship-ordering draw (`0x6297a0`, above), each colony whose ship
