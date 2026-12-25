@@ -23,7 +23,7 @@ turn rule, order, protocol or save change.
 * Department screens moved 1 to 2 pixels left and up, to where cthis's
   screenshots have them.
 * PR 591: `held::cover_rect` covers only the panel's own place, so held arrows go
-  on under BACK's strip, and the SitRep sits 2 pixels further right.
+  on under BACK's strip, a planet panel no longer covers its own controls, and the SitRep sits 2 pixels further right.
 
 ## Left
 
