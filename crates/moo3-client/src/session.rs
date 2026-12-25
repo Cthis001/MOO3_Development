@@ -33,6 +33,8 @@ pub struct Session {
     /// The orders that went out over the network with the turn, until it
     /// comes back played.
     sent: Vec<Command>,
+    /// Auto-run was stopped in the turn being played: the next is the player's.
+    stopped: bool,
 }
 
 /// A turn played on its own thread, so the window keeps drawing while a
@@ -65,6 +67,7 @@ impl Session {
             staged: false,
             playing: None,
             sent: Vec::new(),
+            stopped: false,
         }
     }
 
@@ -121,11 +124,28 @@ impl Session {
 
     /// Ctrl+2 while a turn is played (`0x4d22e0`): auto-run ends as the next
     /// turn opens. The computer has the empire by then, so it is the player's
-    /// from the turn they end, as after a load. Whether there was an auto-run to
+    /// from the turn they end, as after a load, but its task forces lose the
+    /// computer's duties at once (`0x624460`). Whether there was an auto-run to
     /// stop; the player's own turn takes no such key.
     pub fn stop_auto_run(&mut self) -> bool {
         let played = self.playing() || self.auto_running();
-        played && self.auto_run.take().is_some()
+        let stopped = played && self.auto_run.take().is_some();
+        if stopped {
+            self.stopped = true;
+            if !self.playing() {
+                self.end_duties();
+            }
+        }
+        stopped
+    }
+
+    /// The player's turn after a stopped auto-run opens: the first of its
+    /// orders ends the duties the computer gave the task forces.
+    fn end_duties(&mut self) {
+        if std::mem::take(&mut self.stopped) {
+            self.queued.insert(0, Command::EndDuties);
+            self.look_again();
+        }
     }
 
     /// Auto-run's system order for this turn, if any. The original makes
@@ -333,6 +353,7 @@ impl Session {
             r.record(&buffers, report.hash.full);
         }
         self.last = Some((before.clone(), buffers));
+        self.end_duties();
         Some((before, report))
     }
 
@@ -1078,6 +1099,7 @@ mod tests {
             s.finish_turn(true).unwrap();
             assert_eq!(s.state.turn, before + 1);
             assert!(!s.auto_running() && !s.stop_auto_run());
+            assert_eq!(s.queued(), [Command::EndDuties]);
             s.queue(Command::SetOppression { level: 4 });
             let report = s.end_turn();
             assert_eq!(report.rejected, []);
@@ -1088,6 +1110,40 @@ mod tests {
         let mut s = session(true);
         s.begin_turn();
         assert!(!s.stop_auto_run(), "no auto-run to stop");
+    }
+
+    /// Stopped with Ctrl+2, auto-run leaves the player's task forces without
+    /// the computer's duties, seen at once, in a save, and once the turn ends.
+    #[test]
+    fn auto_run_stopped_ends_the_computers_duties() {
+        // Pressed while a turn is played, and between two.
+        for playing in [true, false] {
+            let (mut s, made) = scouts();
+            let me = s.player.unwrap();
+            s.queue(form(made[2].1, made[2].2));
+            s.end_turn();
+            let mine = s.state.empires.iter_mut().find(|e| e.id == me);
+            mine.unwrap().controller = Controller::Ai;
+            s.auto_run = Some(9);
+            // The computer sends the scout exploring.
+            if playing {
+                assert!(s.begin_turn() && s.stop_auto_run());
+                s.finish_turn(true).unwrap();
+            } else {
+                s.end_turn();
+                assert!(s.stop_auto_run());
+            }
+            let duties = |s: &GameState| {
+                let tfs = s.fleets.task_forces.iter();
+                let mine = tfs.filter(|t| t.owner == me && t.active());
+                mine.filter(|t| t.duty.is_some()).count()
+            };
+            assert_eq!(s.queued(), [Command::EndDuties]);
+            assert_eq!((duties(&s.state), duties(s.view())), (1, 0));
+            let report = s.end_turn();
+            assert_eq!(report.rejected, []);
+            assert_eq!(duties(&s.state), 0);
+        }
     }
 
     /// A game loaded that was saved while auto-run went on is the player's.

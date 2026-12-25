@@ -4617,17 +4617,20 @@ impl GameState {
                 if let Some(e) = self.empire_mut(*empire) {
                     e.controller = *controller;
                 }
-                // The person gets the task forces without the duties the
-                // computer gave them (`0x624460`: order 73 with mission -1 for
-                // every one but those sent to settle; one in retreat takes no
-                // order). Their routes stay.
                 if *controller == Controller::Human {
-                    let tfs = self.fleets.task_forces.iter_mut();
-                    tfs.filter(|t| t.owner == *empire && t.active() && !t.blocked)
-                        .for_each(|t| t.duty = None);
+                    self.end_duties(*empire);
                 }
             }
         }
+    }
+
+    /// The person gets the task forces without the duties the computer gave
+    /// them (`0x624460`: order 73 with mission -1 for every one but those sent
+    /// to settle; one in retreat takes no order). Their routes stay.
+    fn end_duties(&mut self, empire: EmpireId) {
+        let tfs = self.fleets.task_forces.iter_mut();
+        tfs.filter(|t| t.owner == empire && t.active() && !t.blocked)
+            .for_each(|t| t.duty = None);
     }
 
     fn apply_orders(
@@ -5127,6 +5130,7 @@ impl GameState {
                 | Command::DisbandTaskForce { .. }
                 | Command::KeepTaskForce { .. }
                 | Command::ClearDuty { .. }
+                | Command::EndDuties
                 | Command::ScrapTaskForce { .. }
                 | Command::ScrapShips { .. }
                 | Command::DismissLeader { .. }
@@ -7131,6 +7135,10 @@ impl GameState {
                 }
                 Ok(())
             }
+            (Issuer::Empire(id), Command::EndDuties) => {
+                self.end_duties(id);
+                Ok(())
+            }
             (Issuer::Empire(id), Command::ClearDuty { task_force }) => {
                 let tf = self
                     .fleets
@@ -8692,6 +8700,20 @@ mod smackdown_tests {
             s.hand_over_empires(&report);
             let t = &s.fleets.task_forces[id.0 as usize];
             assert_eq!(t.duty.is_some(), controller == Controller::Ai);
+            assert!(t.colonize.is_some() && !t.route.is_empty());
+        }
+        // The player's own order does the same, but not to one in retreat.
+        for blocked in [true, false] {
+            let t = &mut s.fleets.task_forces[id.0 as usize];
+            t.blocked = blocked;
+            t.duty = Some(crate::fleet::Duty {
+                kind: 2,
+                target: star(1),
+                against: None,
+            });
+            s.apply(Issuer::Empire(me), &Command::EndDuties).unwrap();
+            let t = &s.fleets.task_forces[id.0 as usize];
+            assert_eq!(t.duty.is_some(), blocked);
             assert!(t.colonize.is_some() && !t.route.is_empty());
         }
     }

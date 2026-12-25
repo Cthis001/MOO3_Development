@@ -153,6 +153,10 @@ fn played() -> SaveGame {
         }
         if !computers.contains(&turn) {
             let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
+            // Another auto-run would have been stopped here.
+            if turn == 20 {
+                b.push(Command::EndDuties);
+            }
             b.push(Command::SetName {
                 name: format!("Name {turn}"),
             });
