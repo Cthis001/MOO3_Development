@@ -2437,6 +2437,7 @@ mod tests {
         };
         teach(&mut state);
         for answer in [0, 2, 3, 4] {
+            let mut state = state.clone();
             let mut gift = Message::new(d::GIFT, THEM, ME, 3, false);
             gift.items[0] = vec![Item {
                 goods: Goods::Tech(0),
