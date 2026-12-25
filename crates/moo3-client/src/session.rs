@@ -1031,6 +1031,7 @@ mod tests {
                 specials: moo3_net::Settings::SPECIALS,
                 turn_timer: moo3_net::Settings::TURN_TIMER,
                 combats: moo3_net::Settings::COMBATS,
+                scheduler: None,
             },
             seed: 9,
             empires: Vec::new(),

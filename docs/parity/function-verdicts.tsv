@@ -1495,7 +1495,7 @@ addr	row	verdict	port	note
 0x475350	9.94	Covered	moo3-client/src/main.rs	Scheduler, CEDE ALL: cedes and commits every battle not yet decided.
 0x479a80	9.94	Covered	moo3-sim/src/battle_missions.rs	An Assault with a planet keeps that planet as the side's target.
 0x47fe60	9.94	Covered	moo3-client/src/scheduler.rs	Scheduler: draws a battle's row by its state.
-0x481750	9.94	N/A		Scheduler: a row while its battle is in progress. In the port a battle is done before the row draws again, so the state never shows.
+0x481750	9.94	Covered	moo3-client/src/scheduler.rs	Scheduler: a row while its battle is in progress, which a network game shows (progress_content).
 0x484d80	9.94	Covered	moo3-client/src/main.rs	Scheduler: yes to "cede the rest of your battles" presses CEDE ALL.
 0x4d7450	9.94	Covered	moo3-client/src/battle_panel.rs	Battle screen: the attack button.
 0x4d74d0	9.94	Covered	moo3-client/src/battle_panel.rs	Battle screen: the halt button.

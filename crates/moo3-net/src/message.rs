@@ -12,6 +12,7 @@
 //   port has its own numbered messages; it is not wire compatible with the original on purpose
 //   (turn-and-multiplayer.md).
 
+use crate::battles::{BattleNews, BattleStep};
 use crate::lobby::{self, LobbyChoice, LobbyState, StartGame};
 use crate::save::SaveGame;
 use crate::wire::{Reader, WireError, Writer};
@@ -105,20 +106,20 @@ pub enum Message {
         turn: u32,
         empire: u8,
     },
-    /// A person's orders in turn `turn`'s battles, or (`done`) that they
-    /// are done with them (plan 4.8, [`crate::battles`]).
+    /// A person's orders in turn `turn`'s battles, or a step of theirs in
+    /// the combat scheduler (plan 4.8, [`crate::battles`]).
     BattleInput {
         turn: u32,
         orders: CommandBuffer,
-        done: bool,
+        step: Option<BattleStep>,
     },
     /// The host to every machine: an empire's battle orders for turn
-    /// `turn`, stamped with when they happen, to add to its orders; or
-    /// (`done`, no orders) that the battles are over.
+    /// `turn`, stamped with when they happen, to add to its orders; or news
+    /// of the battles.
     BattleTick {
         turn: u32,
         orders: CommandBuffer,
-        done: bool,
+        news: Option<BattleNews>,
     },
 }
 
@@ -237,11 +238,15 @@ impl Message {
                 buffer(&mut w, b);
                 w.raw(salt);
             }
-            Message::BattleInput { turn, orders, done }
-            | Message::BattleTick { turn, orders, done } => {
+            Message::BattleInput { turn, orders, step } => {
                 w.u32(*turn);
                 buffer(&mut w, orders);
-                w.u8(u8::from(*done));
+                crate::battles::put_step(&mut w, step.as_ref());
+            }
+            Message::BattleTick { turn, orders, news } => {
+                w.u32(*turn);
+                buffer(&mut w, orders);
+                crate::battles::put_news(&mut w, news.as_ref());
             }
             Message::TurnOrders { turn, orders } => {
                 w.u32(*turn);
@@ -381,15 +386,12 @@ impl Message {
             kind::BATTLE_INPUT | kind::BATTLE_TICK => {
                 let turn = r.u32()?;
                 let orders = read_buffer(&mut r)?;
-                let done = match r.u8()? {
-                    0 => false,
-                    1 => true,
-                    b => return Err(r.err(format!("done flag {b}"))),
-                };
                 if kind == kind::BATTLE_INPUT {
-                    Message::BattleInput { turn, orders, done }
+                    let step = crate::battles::get_step(&mut r)?;
+                    Message::BattleInput { turn, orders, step }
                 } else {
-                    Message::BattleTick { turn, orders, done }
+                    let news = crate::battles::get_news(&mut r)?;
+                    Message::BattleTick { turn, orders, news }
                 }
             }
             k => return Err(r.err(format!("unknown message type {k}"))),
@@ -402,8 +404,16 @@ impl Message {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moo3_core::EmpireId;
+    use crate::battles::{Meeting, TakesPart};
+    use moo3_core::{EmpireId, StarId};
     use moo3_sim::{Command, Issuer};
+
+    fn meeting() -> Meeting {
+        Meeting {
+            star: StarId(4),
+            empires: [EmpireId(2), EmpireId(5)],
+        }
+    }
 
     fn orders() -> CommandBuffer {
         CommandBuffer {
@@ -434,6 +444,7 @@ mod tests {
                     specials: 2,
                     turn_timer: Some(12),
                     combats: Some(3),
+                    scheduler: Some(120),
                 },
                 slots: vec![
                     crate::lobby::Slot {
@@ -479,6 +490,7 @@ mod tests {
                     specials: crate::Settings::SPECIALS,
                     turn_timer: crate::Settings::TURN_TIMER,
                     combats: crate::Settings::COMBATS,
+                    scheduler: None,
                 },
                 seed: 77,
                 empires: vec![moo3_sim::EmpireSetup {
@@ -542,12 +554,37 @@ mod tests {
             Message::BattleInput {
                 turn: 9,
                 orders: orders(),
-                done: false,
+                step: None,
+            },
+            Message::BattleInput {
+                turn: 9,
+                orders: orders(),
+                step: Some(BattleStep::Commit(meeting(), TakesPart::Control)),
+            },
+            Message::BattleInput {
+                turn: 9,
+                orders: orders(),
+                step: Some(BattleStep::Closed(meeting())),
+            },
+            Message::BattleTick {
+                turn: 9,
+                orders: orders(),
+                news: Some(BattleNews::Committed(meeting(), 2)),
+            },
+            Message::BattleTick {
+                turn: 9,
+                orders: orders(),
+                news: Some(BattleNews::Started(meeting(), vec![2, 3])),
+            },
+            Message::BattleTick {
+                turn: 9,
+                orders: orders(),
+                news: Some(BattleNews::Settled(meeting())),
             },
             Message::BattleTick {
                 turn: 9,
                 orders: CommandBuffer::new(Issuer::System, 9),
-                done: true,
+                news: Some(BattleNews::PhaseOver),
             },
         ]
     }

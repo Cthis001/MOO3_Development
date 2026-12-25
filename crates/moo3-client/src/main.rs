@@ -712,11 +712,14 @@ fn network_game(
                 "hosting on {at}: waiting for {} more player(s)",
                 args.players - 1
             );
-            let settings = moo3_net::Settings::new(
+            let mut settings = moo3_net::Settings::new(
                 args.galaxy.as_deref().unwrap_or_default(),
                 args.stars,
                 DIFFICULTY,
             );
+            // The host's option goes for everyone (`0x4eadb0`).
+            let own = moo3_client::options::Options::load(&moo3_client::options::path());
+            settings.scheduler = u32::try_from(own.scheduler).ok();
             net::host_game(&mut host, settings, args.players - 1, args.seed, &mut |m| {
                 println!("{m}")
             })?
@@ -1370,6 +1373,16 @@ struct Hud {
     phase: moo3_client::scheduler::Phase,
     watch_only: bool,
     mission_out: Vec<Command>,
+    /// The battles are a network turn's, which everyone goes through
+    /// together: the player's steps to tell the host, and who has
+    /// committed to what.
+    shared: bool,
+    steps_out: Vec<moo3_net::BattleStep>,
+    committed: std::collections::BTreeSet<(moo3_net::Meeting, u8)>,
+    /// The network game's own time limit for the scheduler, in seconds or
+    /// -1: the host's option, until the player confirms their own
+    /// (`0x4eadb0`, `0x455b70`).
+    host_scheduler: Option<i32>,
     /// The bombardment phase, which follows once the scheduler is done.
     orbital: moo3_client::orbital::Orbital,
     /// The planet turning on ORBITAL ATTACK or in the ground battle's
@@ -2745,6 +2758,10 @@ impl Hud {
             game_left: false,
             playing: false,
             resolving: None,
+            shared: false,
+            steps_out: Vec::new(),
+            committed: Default::default(),
+            host_scheduler: None,
             resolving_what: main_screen::RESOLVING_SPACE,
             front: None,
             front_act: None,
@@ -3291,7 +3308,14 @@ impl Hud {
                     sch::result_content(state, row, record, &self.schedule_words),
                 )
             } else {
-                let content = sch::row_content(state, row, &self.mission_names);
+                let names = &self.mission_names;
+                let content = if row.progress {
+                    let (key, plain) = sch::IN_PROGRESS;
+                    let words = self.names.strings.get(key).unwrap_or(plain);
+                    sch::progress_content(state, row, names, words)
+                } else {
+                    sch::row_content(state, row, names)
+                };
                 (Some(entry), content)
             };
             let Some(entry) = layout_of else {
@@ -3361,7 +3385,12 @@ impl Hud {
             self.phase.picked = i;
         }
         match click {
-            Click::Mode(i, mode) => self.schedule[i].mode = mode,
+            Click::Mode(i, mode) => {
+                self.schedule[i].mode = mode;
+                if self.schedule[i].committed {
+                    self.commit_shared(i);
+                }
+            }
             Click::Mission(i, b) => {
                 let row = &self.schedule[i];
                 if let Some(&m) = row.missions.get(b).filter(|&&m| m != row.mission()) {
@@ -3405,18 +3434,31 @@ impl Hud {
     /// to watch or control opens, and uses up one of the turn's combats.
     fn commit_battle(&mut self, i: usize, state: &GameState) {
         use moo3_client::scheduler::{self as sch, Mode};
+        if self.shared {
+            // The first to watch or control cedes those above it.
+            let shown = self.schedule[i].mode != Mode::Cede;
+            if shown && !self.phase.ceded {
+                for above in 0..i {
+                    let row = &mut self.schedule[above];
+                    if !row.done && !row.committed {
+                        row.mode = Mode::Cede;
+                        self.commit_shared(above);
+                    }
+                }
+            }
+            if shown && !self.schedule[i].committed {
+                self.phase.ceded |= i > 0;
+                self.phase.combats = self.phase.combats.map(|n| n.saturating_sub(1));
+            }
+            return self.commit_shared(i);
+        }
         if !sch::commit(&mut self.schedule, i, !self.phase.ceded) {
             return;
         }
         self.phase.ceded |= i > 0;
         self.phase.combats = self.phase.combats.map(|n| n.saturating_sub(1));
+        self.open_battle(i, state);
         let row = &self.schedule[i];
-        self.watch_only = row.mode == Mode::Watch;
-        self.battle = self.battle_of(row).and_then(|b| {
-            moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
-                .map(|v| v.seen_by(self.phase.me, self.phase.timer))
-                .map(|v| v.detailed(state, self.settings.lists[5]))
-        });
         // The turn is played again with it: whoever controls the battle has
         // their side wait for orders, and either way it runs to the whole
         // combat timer. What opens here is the battle as it was until then.
@@ -3426,14 +3468,136 @@ impl Hud {
             control: row.mode == Mode::Control,
             at: 0,
         };
-        self.phase.showing = Some(i);
-        self.scheduling = false;
         // Called off: there is nothing to see.
         if self.battle.is_none() {
             self.close_battle();
         } else {
             self.mission_out.push(part);
         }
+    }
+
+    /// Row `i`'s battle takes the screen, if there is one to see.
+    fn open_battle(&mut self, i: usize, state: &GameState) {
+        let row = &self.schedule[i];
+        self.watch_only = row.mode == moo3_client::scheduler::Mode::Watch;
+        self.battle = self.battle_of(row).and_then(|b| {
+            moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
+                .map(|v| v.seen_by(self.phase.me, self.phase.timer))
+                .map(|v| v.detailed(state, self.settings.lists[5]))
+        });
+        self.phase.showing = Some(i);
+        self.scheduling = false;
+    }
+
+    /// Tells the host how the player takes part in row `i`'s battle. It
+    /// starts once everyone in it has committed ([`Hud::battle_news`]).
+    fn commit_shared(&mut self, i: usize) {
+        use moo3_client::scheduler::Mode;
+        use moo3_net::{BattleStep, Meeting, TakesPart};
+        let row = &mut self.schedule[i];
+        row.committed = true;
+        let part = match row.mode {
+            Mode::Cede => TakesPart::Cede,
+            Mode::Watch => TakesPart::Watch,
+            Mode::Control => TakesPart::Control,
+        };
+        let step = BattleStep::Commit(Meeting::of(&row.battle), part);
+        self.steps_out.push(step);
+    }
+
+    /// What the host tells of a network turn's space battles.
+    fn battle_news(&mut self, news: &moo3_net::BattleNews, state: &GameState) {
+        use moo3_net::{BattleNews, Meeting};
+        let at = |rows: &[moo3_client::scheduler::Row], m: &Meeting| {
+            rows.iter().position(|r| Meeting::of(&r.battle) == *m)
+        };
+        match news {
+            BattleNews::Committed(m, e) => {
+                self.committed.insert((*m, *e));
+                let Some(i) = at(&self.schedule, m) else {
+                    return;
+                };
+                let row = &mut self.schedule[i];
+                // In progress once every friend has committed (`0x4836c0`);
+                // the computer's have from the start.
+                let mut side = row.battle.sides[row.side].iter();
+                row.progress = side.all(|&id| {
+                    let person =
+                        |e: &&moo3_sim::Empire| e.controller == moo3_sim::empire::Controller::Human;
+                    let committed = |e: u8| self.committed.contains(&(*m, e));
+                    state.empire(id).filter(person).is_none()
+                        || u8::try_from(id.0).is_ok_and(committed)
+                });
+            }
+            BattleNews::Started(m, who) => {
+                let Some(i) = at(&self.schedule, m) else {
+                    return;
+                };
+                self.schedule[i].progress = true;
+                let me = self.phase.me.and_then(|e| u8::try_from(e.0).ok());
+                if self.scheduling && me.is_some_and(|e| who.contains(&e)) {
+                    self.phase.asking = false;
+                    self.open_battle(i, state);
+                    if self.battle.is_none() {
+                        self.close_battle();
+                    }
+                }
+            }
+            BattleNews::Settled(m) => {
+                if let Some(i) = at(&self.schedule, m) {
+                    self.schedule[i].done = true;
+                }
+            }
+            BattleNews::PhaseOver => {}
+        }
+    }
+
+    /// The scheduler's time limit in seconds, or -1: a network game's, else
+    /// the player's own option.
+    fn scheduler_limit(&self) -> i32 {
+        self.host_scheduler.unwrap_or(self.settings.scheduler)
+    }
+
+    /// The network turn's phase `phase` comes, for a player with something
+    /// to do in it.
+    fn enter_phase(&mut self, phase: u8) {
+        self.waiting = false;
+        self.resolving_what = match phase {
+            0 => main_screen::RESOLVING_SPACE,
+            1 => main_screen::RESOLVING_BOMBARDMENTS,
+            _ => main_screen::RESOLVING_GROUND,
+        };
+        match phase {
+            0 if !self.schedule.is_empty() => self.schedule_up(),
+            1 => self.orbital.up = !self.orbital.rows.is_empty(),
+            2 => self.ground_phase_up(),
+            _ => {}
+        }
+    }
+
+    /// Whether the player is still at something in the network turn's phase.
+    fn at_phase(&self, phase: u8) -> bool {
+        match phase {
+            0 => self.scheduling || self.battle.is_some(),
+            1 => self.orbital.up,
+            2 => self.invasion.up || self.ground.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Takes a network turn's battles off the screen.
+    fn leave_battles(&mut self) {
+        self.shared = false;
+        self.scheduling = false;
+        self.schedule.clear();
+        self.steps_out.clear();
+        self.mission_out.clear();
+        self.committed.clear();
+        self.combat.clear();
+        self.battle = None;
+        self.orbital = Default::default();
+        self.invasion = Default::default();
+        self.ground = None;
     }
 
     /// The last turn as it now turns out, without closing what is open: the
@@ -3493,6 +3657,10 @@ impl Hud {
         self.combat.clear();
         self.phase = Default::default();
         self.resolve(main_screen::RESOLVING_SPACE);
+        // A network turn's next phase comes for everyone at once.
+        if self.shared {
+            return;
+        }
         // The planets the player's assaults won come next.
         self.orbital.up = !self.orbital.rows.is_empty();
         if !self.orbital.up {
@@ -3524,8 +3692,13 @@ impl Hud {
         }
     }
 
-    /// Shows the scheduler's `waiting` panel for a moment.
+    /// Shows the scheduler's `waiting` panel for a moment; in a network
+    /// game, until everyone is done with the phase ([`Hud::waiting`]).
     fn resolve(&mut self, what: (&'static str, &'static str)) {
+        if self.shared {
+            self.resolving_what = what;
+            return;
+        }
         self.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
         self.resolving_what = what;
     }
@@ -3745,7 +3918,9 @@ impl Hud {
     fn end_bombardment(&mut self) {
         self.orbital = Default::default();
         self.resolve(main_screen::RESOLVING_BOMBARDMENTS);
-        self.ground_phase_up();
+        if !self.shared {
+            self.ground_phase_up();
+        }
     }
 
     /// The ground combat phase is over, with the waiting panel's words
@@ -4160,7 +4335,13 @@ impl Hud {
         self.battle = None;
         if let Some(i) = self.phase.showing.take() {
             if let Some(row) = self.schedule.get_mut(i) {
-                row.done = true;
+                if self.shared {
+                    // It is over when the host says so.
+                    let m = moo3_net::Meeting::of(&row.battle);
+                    self.steps_out.push(moo3_net::BattleStep::Closed(m));
+                } else {
+                    row.done = true;
+                }
             }
             self.schedule_up();
         } else if !self.orbital.up {
@@ -9081,7 +9262,7 @@ impl Hud {
     /// Where the chat panel is, when it is up: always while the other
     /// players are waited for, as that screen has it.
     fn chat_at(&self) -> Option<[f32; 2]> {
-        if self.waiting && !self.playing {
+        if self.waiting && !self.playing && !self.shared {
             Some(main_screen::WAIT_CHAT)
         } else {
             self.chat.open.then_some([0.0, 0.0])
@@ -9909,10 +10090,15 @@ impl Hud {
             }
         }
         if self.waiting {
-            let (name, view) = if self.playing {
+            let (name, view) = if self.playing || self.shared {
                 // The original's turn shows the scheduler's panel while
-                // the battles are fought (`SCHWAIT0`).
-                let (key, plain) = main_screen::RESOLVING_SPACE;
+                // the battles are fought (`SCHWAIT0`), and to a player
+                // with nothing to do in a phase the others are in.
+                let (key, plain) = if self.shared {
+                    self.resolving_what
+                } else {
+                    main_screen::RESOLVING_SPACE
+                };
                 let text = self.names.strings.get(key).unwrap_or(plain).trim();
                 let mut view = View::default();
                 view.texts
@@ -13222,10 +13408,19 @@ struct HostPlan {
     at: String,
 }
 
-/// A network turn's battles being fought (plan 4.8): the state before the
-/// turn, and whether the player is done with them.
+/// The time a network game gives the combat scheduler, in seconds, or -1.
+fn scheduler_of(record: &moo3_net::SaveGame) -> i32 {
+    let seconds = record.start.settings.scheduler;
+    seconds.and_then(|s| i32::try_from(s).ok()).unwrap_or(-1)
+}
+
+/// A network turn's battles being fought (plan 4.8), from the state before
+/// the turn.
 struct Fight {
     before: GameState,
+    /// Which of [`moo3_net::PHASES`] everyone is in, and whether the player
+    /// is done with it.
+    phase: u8,
     done: bool,
 }
 
@@ -14373,56 +14568,78 @@ impl App {
         self.hud.turn_again(&self.session, report);
     }
 
-    /// A network turn's battles (plan 4.8): show each new outcome, open the
-    /// player's own battle when they start, and tell the others once the
-    /// player has closed it.
+    /// A network turn's battles (plan 4.8): show each new outcome, take the
+    /// player through the phases with everyone else, and tell the host what
+    /// they do.
     fn poll_fight(&mut self) {
-        let fought = self.net.as_ref().and_then(|n| n.fought());
-        if let Some(f) = fought {
-            let (before, after, report) = *f;
-            self.session.state = after;
-            self.show_turn(&report);
-            if self.fight.is_none() {
-                // The scheduler comes first when the player has a battle
-                // to schedule; COMMIT there opens the battles.
-                let settings = self.session.record.as_ref().map(|r| &r.start.settings);
-                self.hud.phase = moo3_client::scheduler::Phase {
-                    me: self.session.player,
-                    timer: self.session.state.fleets.combat_timer,
-                    combats: settings.map_or(moo3_net::Settings::COMBATS, |s| s.combats),
-                    ..Default::default()
-                };
-                let any = !self.hud.schedule.is_empty();
-                if any {
-                    self.hud.schedule_up();
-                } else {
-                    let first = self.hud.combat.first();
-                    let pictures = self.hud.planet_pictures.as_ref();
-                    self.hud.battle = first.and_then(|b| {
-                        moo3_client::battle_view::View::new(self.session.view(), b, pictures)
-                            .map(|v| v.seen_by(self.hud.phase.me, self.hud.phase.timer))
-                            .map(|v| v.detailed(self.session.view(), self.hud.settings.lists[5]))
-                    });
+        use moo3_client::net::BattleEvent;
+        use moo3_net::{BattleNews, BattleStep};
+        let events = self.net.as_ref().map(|n| n.battle_events());
+        for e in events.unwrap_or_default() {
+            match e {
+                // A new host starts them again.
+                BattleEvent::Begin => {
+                    self.fight = None;
+                    self.hud.leave_battles();
+                    self.hud.waiting = true;
                 }
-                // Or the ground combat phase, with no space battle to see.
-                if !any && self.hud.battle.is_none() {
-                    self.hud.ground_phase_up();
+                BattleEvent::Shown(f) => {
+                    let (before, after, report) = *f;
+                    self.session.state = after;
+                    self.show_turn(&report);
+                    if self.fight.is_none() {
+                        let settings = self.session.record.as_ref().map(|r| &r.start.settings);
+                        self.hud.phase = moo3_client::scheduler::Phase {
+                            me: self.session.player,
+                            timer: self.session.state.fleets.combat_timer,
+                            combats: settings.map_or(moo3_net::Settings::COMBATS, |s| s.combats),
+                            ..Default::default()
+                        };
+                        self.hud.shared = true;
+                        self.hud.enter_phase(0);
+                        self.fight = Some(Fight {
+                            before,
+                            phase: 0,
+                            done: false,
+                        });
+                    }
                 }
-                // Someone in none of the battles waits for the others.
-                let done = self.hud.battle.is_none() && !self.hud.in_phase();
-                self.hud.waiting = done;
-                self.fight = Some(Fight { before, done });
+                BattleEvent::News(BattleNews::PhaseOver) => {
+                    if let Some(fight) = &mut self.fight {
+                        fight.phase += 1;
+                        fight.done = false;
+                        self.hud.enter_phase(fight.phase);
+                    }
+                }
+                BattleEvent::News(news) => {
+                    if self.fight.as_ref().is_some_and(|f| !f.done) {
+                        self.hud.battle_news(&news, self.session.view());
+                    }
+                }
             }
             self.refresh();
         }
-        let closed = self.hud.battle.is_none() && !self.hud.in_phase();
-        if let (Some(net), Some(fight)) = (&self.net, &mut self.fight) {
-            if !fight.done && closed {
-                net.battle_done();
-                fight.done = true;
-                self.hud.waiting = true;
-                self.refresh();
+        let (Some(net), Some(fight)) = (&self.net, &mut self.fight) else {
+            return;
+        };
+        if fight.done {
+            return;
+        }
+        let missions = std::mem::take(&mut self.hud.mission_out);
+        if !missions.is_empty() {
+            net.battle(missions);
+        }
+        for step in std::mem::take(&mut self.hud.steps_out) {
+            net.battle_step(step);
+        }
+        if !self.hud.at_phase(fight.phase) {
+            // After the last the turn is checked, and the panel stays.
+            if fight.phase < moo3_net::PHASES {
+                net.battle_step(BattleStep::Done);
             }
+            fight.done = true;
+            self.hud.waiting = true;
+            self.refresh();
         }
     }
 
@@ -14711,7 +14928,10 @@ impl App {
                             self.hud.race_list.cards.iter().map(|c| c.choice).collect();
                         races.sort_unstable();
                         l.order(LobbyOrder::Start {
-                            settings: s.choices.settings(),
+                            settings: moo3_net::Settings {
+                                scheduler: u32::try_from(self.hud.settings.scheduler).ok(),
+                                ..s.choices.settings()
+                            },
                             computers: s.choices.computers(),
                             races,
                         });
@@ -15070,6 +15290,7 @@ impl App {
                             ));
                             self.session = Session::new(state, Some(me));
                             self.played();
+                            self.hud.host_scheduler = Some(scheduler_of(&record));
                             self.hud.new_game_notes(Some(&record));
                             let new = new_game(&record);
                             self.session.keep(record);
@@ -15121,6 +15342,13 @@ impl App {
                 != (o.alarm_hour, o.alarm_minute, o.alarm_am_pm)
             {
                 self.hud.alarm_rung = None;
+            }
+            // Also over the host's time for the scheduler, on this machine
+            // and in the saves it makes from here on (`0x4b166e`).
+            self.hud.host_scheduler = None;
+            let record = self.session.record.as_mut();
+            if let Some(r) = record.filter(|_| self.net.is_some()) {
+                r.start.settings.scheduler = u32::try_from(o.scheduler).ok();
             }
             self.hud.settings = o;
         }
@@ -15457,7 +15685,7 @@ impl App {
             self.hud.schedule_clock = None;
             return;
         }
-        let Some(clock) = moo3_client::scheduler::Clock::of(self.hud.settings.scheduler) else {
+        let Some(clock) = moo3_client::scheduler::Clock::of(self.hud.scheduler_limit()) else {
             self.hud.schedule_clock = None;
             return;
         };
@@ -15509,6 +15737,12 @@ impl App {
             return;
         };
         if self.session.auto_running() {
+            return;
+        }
+        // The next turn has not opened while a network turn's battles are
+        // chosen and fought, however long that takes.
+        if self.fight.is_some() {
+            self.hud.turn_clock = None;
             return;
         }
         let turn = self.session.state.turn;
@@ -15615,6 +15849,7 @@ impl App {
         if std::mem::take(&mut self.hud.game_left) {
             self.net = None;
             self.fight = None;
+            self.hud.shared = false;
             self.hud.waiting = false;
         }
         let Some(net) = &mut self.net else {
@@ -15641,6 +15876,7 @@ impl App {
                 let before = std::mem::replace(&mut self.session.state, after);
                 // While its battles were fought the turn showed already.
                 let before = self.fight.take().map_or(before, |f| f.before);
+                self.hud.leave_battles();
                 self.session.recorded(&orders, &report);
                 // Every machine keeps its own.
                 self.autosave();
@@ -15670,6 +15906,7 @@ impl App {
                 // with its orders, also where its battles showed already.
                 let fight = self.fight.take();
                 if fight.is_some() {
+                    self.hud.leave_battles();
                     self.hud.leave_game();
                 }
                 self.session.not_played(fight.map(|f| f.before));
@@ -17029,6 +17266,9 @@ fn main() -> ExitCode {
         hud.setup = Some(setup_screen(&args.name));
     }
     let mut session = Session::new(state, player);
+    if net.is_some() {
+        hud.host_scheduler = record.as_ref().map(scheduler_of);
+    }
     hud.new_game_notes(record.as_ref());
     hud.saved_sitrep(
         record.as_ref(),
@@ -17061,9 +17301,8 @@ fn main() -> ExitCode {
                 let Some(mine) = session.send_orders() else {
                     break;
                 };
-                turns.end_turn(before, mine);
                 // Nobody watches the battles here.
-                turns.battle_done();
+                turns.end_turn_unwatched(before, mine);
                 match turns.wait() {
                     Some(Ok((after, report, orders))) => {
                         session.state = after;
@@ -17460,6 +17699,7 @@ fn main() -> ExitCode {
                 specials: moo3_net::Settings::SPECIALS,
                 turn_timer: moo3_net::Settings::TURN_TIMER,
                 combats: moo3_net::Settings::COMBATS,
+                scheduler: None,
             },
             seeds,
             at: args.host.clone().map_or_else(
@@ -21103,6 +21343,84 @@ mod tests {
         hud.open = None;
         hud.open_election(&state, me);
         assert_eq!(hud.open, None);
+    }
+
+    /// In a network game COMMIT waits for the others, and what follows a
+    /// phase for everyone.
+    #[test]
+    fn a_shared_scheduler_waits_for_the_host() {
+        use moo3_client::scheduler::{rows, Mode};
+        use moo3_net::{BattleNews, BattleStep, Meeting, TakesPart};
+        use moo3_sim::battle_missions::{Came, Scheduled};
+        let setups = ["Ann", "Bo", "Cy"].map(|name| moo3_sim::EmpireSetup {
+            name: name.into(),
+            controller: moo3_sim::empire::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let state = GameState::with_empires(7, &GalaxyConfig::default(), &setups);
+        let [me, ally, foe] = [1, 2, 3].map(EmpireId);
+        let battle = |star: u32, friends: &[EmpireId]| Scheduled {
+            person: true,
+            star: moo3_core::StarId(star),
+            empires: [me, foe],
+            sides: [friends.to_vec(), vec![foe]],
+            ships: [2, 3],
+            strength: [vec![1; friends.len()], vec![3]],
+            open: [[true, true, false, false, false]; 2],
+            computer: [1, 1],
+            missions: [1, 1],
+            came: Came::CalledOff,
+        };
+        let all = [battle(3, &[me]), battle(5, &[me, ally])];
+        let [above, m] = [0, 1].map(|i| Meeting::of(&all[i]));
+        let mut hud = Hud::load(None, 1, None);
+        hud.shared = true;
+        hud.phase.me = Some(me);
+        hud.phase.combats = Some(5);
+        hud.schedule = rows(&all, me, &[]);
+        hud.enter_phase(0);
+        assert!(hud.at_phase(0) && !hud.waiting);
+        // The first to control cedes the one above it, and nothing opens.
+        hud.schedule[1].mode = Mode::Control;
+        hud.commit_battle(1, &state);
+        let commit = BattleStep::Commit;
+        let sent = [
+            commit(above, TakesPart::Cede),
+            commit(m, TakesPart::Control),
+        ];
+        assert_eq!(std::mem::take(&mut hud.steps_out), sent);
+        assert!(hud.scheduling && hud.battle.is_none());
+        assert_eq!(hud.phase.combats, Some(4));
+        // The ally has yet to: the row is not in progress before that.
+        hud.battle_news(&BattleNews::Committed(m, 1), &state);
+        let row = |hud: &Hud| {
+            let r = &hud.schedule[1];
+            (r.committed, r.progress, r.done)
+        };
+        assert_eq!(row(&hud), (true, false, false));
+        hud.battle_news(&BattleNews::Committed(m, 2), &state);
+        assert_eq!(row(&hud), (true, true, false));
+        // Nothing to see here: closed at once, and over when the host says.
+        hud.battle_news(&BattleNews::Started(m, vec![1]), &state);
+        assert_eq!(hud.steps_out, [BattleStep::Closed(m)]);
+        assert_eq!((row(&hud).2, hud.scheduling), (false, true));
+        hud.battle_news(&BattleNews::Settled(m), &state);
+        assert!(row(&hud).2);
+        // CEDE ALL ends the player's phase; the next one waits for all.
+        hud.cede_all();
+        assert!(!hud.at_phase(0) && hud.resolving.is_none());
+        assert_eq!(hud.resolving_what, main_screen::RESOLVING_SPACE);
+        hud.enter_phase(1);
+        assert!(!hud.at_phase(1));
+        assert_eq!(hud.resolving_what, main_screen::RESOLVING_BOMBARDMENTS);
+        // The host's time for the scheduler comes before the player's.
+        hud.settings.scheduler = 60;
+        assert_eq!(hud.scheduler_limit(), 60);
+        hud.host_scheduler = Some(-1);
+        assert_eq!(hud.scheduler_limit(), -1);
     }
 
     /// "Spies have stolen the Sub-Light Drives technologies from us!" in

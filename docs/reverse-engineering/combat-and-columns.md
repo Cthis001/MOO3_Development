@@ -1441,16 +1441,52 @@ strength brought, less the ships lost, against the strength brought. The origina
 left (battle `+0x158`, `+0x168`, `+0x178`) was not followed to its source, so
 ships that retreated may count otherwise there.
 
-Not ported: SYSTEM VIEW (always grey), the timer's flashing, the rows'
-in-progress state (`0x481750`; a battle is done before the row redraws), and
+Not ported: SYSTEM VIEW (always grey), the timer's flashing, and
 the bombardment and ground versions of the screen.
 
-In a network game (pass 213) the scheduler comes up when the turn's
-battles start (plan 4.8), and a mission goes to every machine with the
-battle orders; the host takes one only for a battle no other person is in,
-and where two people meet the computer's missions stand. The battles' clock
-runs from the start, so a person still in the scheduler a few seconds after
-the battles end by it is taken as done.
+### The scheduler in a network game (2026-12-25)
+
+Read from the program, not watched in a live game of two people.
+
+* **When a battle starts.** Every choice is a `tCombatSchedulerActions`, done
+  at home and sent to every seat (`0x467680`). On a commit (kind 0) the host
+  counts the empires that have committed (`0x46b250`), computer players from
+  the start (`0x4d0a50`); when all have, it sends kind 1 to those who watch or
+  control, which starts the battle. There is no other start and no time limit:
+  the scheduler waits as long as its people take.
+* **The time limit** is SCHEDULER TIME LENGTH (`0x97a034`), none by default
+  and apart from the space combat timer (`0x97a030`). The host's goes to
+  everyone in a new game (`0x4eadb0`, `0x4aa9a0`). A resumed one goes by the
+  save's, on every machine (`0x4b19fc`, after which nothing sends the host's);
+  the save has the one its machine had when saving (`0x4b166e`). CONFIRM in the options puts a player's own in its place on
+  their machine (`0x455b70`). Each machine counts down for itself
+  (`0x4b63c0`), from the full time in each phase and on coming back from a
+  battle, and a second after 0:00 presses CEDE ALL.
+* **What the other sees.** Modes (kind 2) and missions (kind 3) are kept but
+  not drawn. A commit turns the player's own name green (`0x4836c0`,
+  `0x769330(0, 15, 0)`); once every friendly empire has committed their row
+  goes to `SCHINPRG` "IN PROGRESS" over the tile `c4iii_1pb` at half strength,
+  with the radio groups disabled and COMMIT hidden (`0x481750`, `0x484b50`).
+  (The code would turn an ally's name green too, but looks for a node the row
+  does not have. A list built anew by `0x481750` has every name green; the
+  port keeps the colours the row had.)
+* **Who sees the battle:** those on Watch or Control. One who ceded stays on
+  the scheduler. Both sides' missions count, one a side: the last message of
+  two allies wins.
+* **CEDE ALL** (`0x475350`) asks only for state 0, which a battle has until it
+  starts: a player waiting for the other one's commit goes from Control to
+  Cede with it. The port does the same.
+* **A player in no battle** gets the "Resolving Remaining Space Combats" panel
+  at once, with no list, and the phases' other words after it. Everyone moves
+  to the next phase when every battle of the turn is over (`0x4b63c0`).
+  `SCHWAITG` "WAITING FOR ALLIES" is never named by the program.
+* A player who drops out cedes what is open (`0x4b6c80`).
+
+The port: `moo3_net::battles` (the host's `Table`),
+[multiplayer-protocol.md](../design/multiplayer-protocol.md) and the client's
+`poll_fight`. Not ported: `SCHDEPEN` "WAITING ON OTHER COMBATS" for a battle
+that hangs on another one (`0x4748d0`), and the scheduler coming back over the
+panel to redraw a battle resolved after CEDE ALL.
 
 ## Battle sounds (pass 206)
 
@@ -1733,8 +1769,7 @@ and after.
   a sheet column.
 - The detection AI (`0x552740`) of a battle, `0x54d910`'s rows, and the
   path finder's other obstacles (`0x5b0680`'s second list, `0x5aef10`).
-- The combat scheduler's SYSTEM VIEW button, its missions for a battle
-  between two people in a network game, and its ground phase (`0x486a30`).
+- The combat scheduler's SYSTEM VIEW button and its ground phase (`0x486a30`).
   The bombardment phase (`0x484dd0`) is ported
   ([ground-combat.md](ground-combat.md), "The bombardment phase").
 - Column-level use inside `DEATables` and the other big loaders: the loader
