@@ -244,6 +244,22 @@ pub fn repeat(item: &BuildItem, star: usize, orbit: u8) -> Option<crate::Command
     })
 }
 
+/// Take ships of the designs `which` picks out of a military queue
+/// (`0x6a9430`): of its first three items, those nothing was put into yet.
+/// With `started` the others of those three are marked to be scrapped.
+pub fn drop_ships(items: &mut Vec<BuildItem>, which: impl Fn(u16) -> bool, started: bool) {
+    let mut place = 0;
+    items.retain_mut(|item| {
+        place += 1;
+        let ship = !item.troop && item.building.is_none() && item.region.is_none();
+        if place > 3 || !ship || !which(item.design) {
+            return true;
+        }
+        item.scrap |= started && item.progress != 0;
+        item.progress != 0
+    });
+}
+
 /// Order 61's move (`0x6673a0`): item `from` goes before the item found
 /// `to` steps from the front (one more when moving back), walking the
 /// queue's ring list, whose end mark counts as a step. A move onto itself

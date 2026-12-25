@@ -14433,7 +14433,7 @@ fn a_new_task_force_goes_the_turn_it_is_made() {
 
     // What I see before the turn: mine, by those numbers; nothing else.
     let hash = s.state_hash();
-    let seen = s.with_forces_formed(me, &my_orders);
+    let seen = s.with_orders_shown(me, &my_orders);
     assert_eq!(s.state_hash(), hash);
     let new = &seen.fleets.task_forces[count as usize..];
     let shown: Vec<_> = new.iter().map(|t| (t.id.0 - count, t.active())).collect();

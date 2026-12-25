@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (rules
-outside battles) is in
-[`docs/handoffs/missing-non-battle-rules/`](docs/handoffs/missing-non-battle-rules/handoff.md):
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
+DESIGN) is in
+[`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
 its "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did
@@ -23,6 +23,8 @@ Write-up: [`senate.md`](docs/reverse-engineering/senate.md).
 ## Left
 
 * The election rule is read from the code; no one has watched it in the original.
+  All 37 real-save tests pass on the five sets, but none of the four election
+  saves on the PC has a bill waiting for a second.
   To see it: a bill proposed on the turn "the senate convenes to elect" is still
   waiting for a second the turn after the vote for president.
 * QA's count of how often bills are seconded in both games: expect 1 in 5 for each

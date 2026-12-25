@@ -4106,16 +4106,7 @@ impl GameState {
         let planets = self.galaxy.systems.iter_mut().flatten();
         let planets = planets.flat_map(|s| &mut s.planets);
         for p in planets.filter(|p| p.owner == Some(id)) {
-            let mut place = 0;
-            p.ship_queue.retain_mut(|item| {
-                place += 1;
-                let ship = !item.troop && item.building.is_none() && item.region.is_none();
-                if place > 3 || !ship || !which(item.design) {
-                    return true;
-                }
-                item.scrap |= started && item.progress != 0;
-                item.progress != 0
-            });
+            crate::shipyard::drop_ships(&mut p.ship_queue, &which, started);
         }
     }
 
@@ -4804,23 +4795,15 @@ impl GameState {
     }
 
     /// The game as `me` sees it with `orders` given and the turn not ended:
-    /// the task forces and ground forces they form are there, as in the
-    /// original, which makes them as the player accepts them. The turn's own
-    /// rules make them, and each has the number an order names it by this
-    /// turn ([`Made`]). Other orders are left to the screens, which show them
-    /// as waiting. This is for looking at only: the turn is played from the
-    /// game itself.
-    pub fn with_forces_formed(&self, me: EmpireId, orders: &[Command]) -> GameState {
+    /// those that show at once ([`Command::shows_at_once`]) are carried out,
+    /// one after another as given, by the turn's own rules. Each task force
+    /// formed has the number an order names it by this turn ([`Made`]). Other
+    /// orders are left to the screens, which show them as waiting. This is for
+    /// looking at only: the turn is played from the game itself.
+    pub fn with_orders_shown(&self, me: EmpireId, orders: &[Command]) -> GameState {
         let mut seen = self.clone();
         let mut made = Made::new(self.fleets.task_forces.len());
-        for c in orders {
-            let ground = matches!(
-                c,
-                Command::LoadTroops { .. } | Command::GarrisonTroops { .. }
-            );
-            if !ground && !c.forms_task_force() {
-                continue;
-            }
+        for c in orders.iter().filter(|c| c.shows_at_once()) {
             let count = seen.fleets.task_forces.len();
             // The turn refuses what is refused here, and says so then.
             let _ = seen.carry_out(Issuer::Empire(me), &mut c.clone(), &mut made);
