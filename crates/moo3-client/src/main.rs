@@ -351,6 +351,7 @@ fn network_state(
     let mut record = moo3_net::SaveGame::new(versions.build, versions.data, joined.start.clone());
     record.turns = joined.turns.clone();
     record.original = joined.original.clone();
+    record.waiting = joined.waiting.clone();
     let first = start_state_from(&joined.start, joined.original.as_deref(), install)?;
     let state = record
         .replay(|_| first)
@@ -495,24 +496,32 @@ type Loaded = (
 );
 
 /// Saves the turn the game is at by itself in `dir`
-/// ([`moo3_client::saves::autosave`]), with the Master's `notes` seen; a
-/// staged battle is not saved, as its save would not play it again. When it
+/// ([`moo3_client::saves::autosave`], [`save_of`]); a staged battle is not saved, as its save would not play it again. When it
 /// fails the game goes on.
 fn autosave(
     dir: Option<&std::path::Path>,
     session: &Session,
     notes: &moo3_sim::masters_notes::MastersNotes,
 ) {
-    let (Some(dir), Some(record), false) = (dir, &session.record, session.staged) else {
+    let (Some(dir), Some(record), false) = (dir, save_of(session, notes), session.staged) else {
         return;
     };
-    let mut record = record.clone();
-    record.notes = notes.saved();
     // The original counts turns from 1.
     let turn = session.state.turn.saturating_add(1);
     if let Err(e) = moo3_client::saves::autosave(dir, turn, &record) {
         eprintln!("error: autosaving: {e}");
     }
+}
+
+/// The game as it is now, to save ([`Session::save`]), with the Master's
+/// `notes` seen.
+fn save_of(
+    session: &Session,
+    notes: &moo3_sim::masters_notes::MastersNotes,
+) -> Option<moo3_net::SaveGame> {
+    let mut save = session.save()?;
+    save.notes = notes.saved();
+    Some(save)
 }
 
 /// Whether a run saves its turns by itself: every one with a window, and
@@ -13384,7 +13393,7 @@ impl App {
         self.session = Session::new(state, player);
         self.played();
         self.hud.new_game_notes(Some(&record));
-        self.session.record = Some(record);
+        self.session.keep(record);
         self.autosave();
         // Auto-run: the computer plays the player's empire up to that turn.
         self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
@@ -13687,7 +13696,7 @@ impl App {
                             self.played();
                             self.hud.new_game_notes(Some(&record));
                             let new = new_game(&record);
-                            self.session.record = Some(record);
+                            self.session.keep(record);
                             if new {
                                 self.autosave();
                             }
@@ -13756,14 +13765,9 @@ impl App {
                 Act::Save(_) if self.session.staged => {
                     Some("A STAGED BATTLE CANNOT BE SAVED".to_owned())
                 }
-                Act::Save(path) => match &self.session.record {
+                Act::Save(path) => match save_of(&self.session, &self.hud.notes) {
                     None => Some("NETWORK GAMES DO NOT SAVE YET".to_owned()),
-                    Some(record) => match saves::write(&path, &{
-                        // With the Master's notes the player has seen.
-                        let mut r = record.clone();
-                        r.notes = self.hud.notes.saved();
-                        r
-                    }) {
+                    Some(save) => match saves::write(&path, &save) {
                         Ok(()) => {
                             self.hud.saves = None;
                             None
@@ -13781,7 +13785,7 @@ impl App {
                             self.session = Session::new(state, player);
                             self.played();
                             self.hud.new_game_notes(Some(&record));
-                            self.session.record = Some(record);
+                            self.session.keep(record);
                             // A loaded game is played here, not over the
                             // network.
                             self.net = None;
@@ -13844,7 +13848,7 @@ impl App {
         match &mut self.net {
             Some(net) => {
                 let state = self.session.state.clone();
-                if let Some(mine) = self.session.take_orders() {
+                if let Some(mine) = self.session.send_orders() {
                     net.end_turn(state, mine);
                     self.hud.waiting = true;
                     self.hud.ended.extend(self.session.player);
@@ -14264,8 +14268,15 @@ impl App {
             Some(Err(e)) => {
                 eprintln!("error: network game: {e}");
                 self.net = None;
-                self.fight = None;
+                // The turn was not played: the game is at the one before,
+                // with its orders, also where its battles showed already.
+                let fight = self.fight.take();
+                if fight.is_some() {
+                    self.hud.leave_game();
+                }
+                self.session.not_played(fight.map(|f| f.before));
                 self.hud.waiting = false;
+                self.hud.ended.clear();
                 self.hud.net_lost = true;
                 self.hud.chat.note(&format!(
                     "The network game stopped ({e}). The game goes on here alone; save it to keep it."
@@ -15641,7 +15652,9 @@ fn main() -> ExitCode {
         hud.galaxy_opens(session.view(), session.player);
     }
     let new = record.as_ref().is_some_and(new_game);
-    session.record = record;
+    if let Some(record) = record {
+        session.keep(record);
+    }
     session.staged = staged.is_some();
     let told = std::env::var_os("MOO3_SAVE_DIR").is_some();
     let auto_dir =
@@ -15656,7 +15669,7 @@ fn main() -> ExitCode {
         match &mut net {
             Some(turns) => {
                 let before = session.state.clone();
-                let Some(mine) = session.take_orders() else {
+                let Some(mine) = session.send_orders() else {
                     break;
                 };
                 turns.end_turn(before, mine);
@@ -15873,7 +15886,7 @@ fn main() -> ExitCode {
                     Ok((state, me, record)) => {
                         session = Session::new(state, me);
                         hud.new_game_notes(Some(&record));
-                        session.record = Some(record);
+                        session.keep(record);
                         autosave(auto_dir, &session, &hud.notes);
                         player = me;
                         scene = draw_scene(session.view(), player);
@@ -15891,11 +15904,11 @@ fn main() -> ExitCode {
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {
                 use moo3_client::saves::{self, Act};
-                match (act, &session.record) {
+                match (act, save_of(&session, &hud.notes)) {
                     (Act::Save(_), _) if session.staged => {
                         eprintln!("error: a staged battle cannot be saved");
                     }
-                    (Act::Save(path), Some(record)) => match saves::write(&path, record) {
+                    (Act::Save(path), Some(save)) => match saves::write(&path, &save) {
                         Ok(()) => hud.saves = None,
                         Err(e) => eprintln!("error: saving: {e}"),
                     },
@@ -18434,6 +18447,19 @@ mod tests {
         assert_eq!(player, me);
         assert_eq!(record.notes, [(1, false)]);
         assert!(!new_game(&record));
+        // Orders given since wait in the save, and are there again.
+        let me = me.unwrap();
+        session.queue(moo3_sim::Command::SetOppression { level: 4 });
+        let path = moo3_client::saves::path_for(&d, "mid-turn");
+        let save = save_of(&session, &notes).unwrap();
+        moo3_client::saves::write(&path, &save).unwrap();
+        let (state, player, record, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
+        assert_eq!(player, Some(me));
+        let mut back = Session::new(state, player);
+        back.keep(record);
+        assert_eq!(back.queued(), session.queued());
+        assert_eq!(back.end_turn().hash, session.end_turn().hash);
+        assert_eq!(back.state.empire(me).map(|e| e.oppression), Some(4));
         // Neither a staged battle nor a game with no record is saved, nor
         // one in a run that does not.
         let none = scratch("auto-none");

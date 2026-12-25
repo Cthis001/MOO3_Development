@@ -2,8 +2,8 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (queued
-areas on a planet that changes hands) is `git show c3755a7:handoff.md`: its
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (a save
+made before END TURN) is `git show 01c3f0b:handoff.md`: its
 "Left" still stands, and so do the older handoffs it names. SHIP DESIGN's own before this one is
 [`docs/handoffs/ship-design-usable/`](docs/handoffs/ship-design-usable/handoff.md):
 the first line of its "Left" is done.
@@ -30,5 +30,8 @@ stealth, held buttons and the wheel (8.7)".
 * With the Stealth box off, an AUTO-BUILD that cannot finish says "No design
   fits these choices", or takes a smaller hull. The original shows the
   half-made design (`0x5179a0`).
-* The rest of `ship-design-usable`'s list: a drag in a text box, saves in the middle
-  of a turn, the names `Shostakovich` and `Tannenbaum`.
+* A drag in a text box, and the names `Shostakovich` and `Tannenbaum`
+  (`0x517900`), as before.
+* `the_planet_information_screen_shows_a_planet` fails on main with the game
+  installed (it is skipped in CI): PR 578 made the tax arrows step from the
+  rounded percent, and the test still adds to the unrounded one.
