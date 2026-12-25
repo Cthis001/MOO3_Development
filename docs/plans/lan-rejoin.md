@@ -25,10 +25,10 @@ QA played two copies on one PC (2026-12-25, build 60602cc, sections 172 to 175).
 2. The list shows running games, marked. Two dropped players each get their own
    empire back when their name is their empire's.
 3. The lobby gives a name already taken a number (`Player 2`), on the race screen too.
-   No account name is read.
-4. A line from the game that came while a screen was up opens the chat panel when the
-   screen closes. A returning player is a person on the waiting screen at once. The
-   tab closes the panel.
+   No account name is read: a new player is `Name` and a number, as in the original.
+4. The chat panel as the original's (step 7 found): it never opens by itself, its tab is
+   always there and blinks for a new line, and a click on it opens or shuts the panel.
+   A returning player is a person on the waiting screen at once.
 5. The message box wraps by the drawn width; the seats told are the game's own; seen
    notes come from the player's own saves of the game, else from the host's save.
 6. The host's message names UDP 25711 for the LAN search.

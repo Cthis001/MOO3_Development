@@ -9916,8 +9916,12 @@ impl Hud {
                 (main_screen::WAITING, view)
             } else {
                 let words = |key: &str| self.names.strings.get(key).map(str::to_owned);
-                let mut view =
-                    main_screen::wait_players(state, &self.ended, &self.players_back, &words);
+                let mut view = main_screen::wait_players(
+                    state,
+                    &self.ended,
+                    [&self.players_back, &self.left_said],
+                    &words,
+                );
                 // The chat panel is drawn in its place.
                 view.hide.push("MpyChatR".into());
                 (main_screen::WAIT_PLAYERS, view)
@@ -21016,7 +21020,19 @@ mod tests {
         hud.open = Some(main_screen::SITREP.to_owned());
         hud.player_left(&state, id);
         hud.player_left(&state, id);
+        // The waiting screen shows who plays before the turn does.
+        let computers = |hud: &Hud, state: &GameState| {
+            let changed = [&hud.players_back, &hud.left_said];
+            let v = main_screen::wait_players(state, &hud.ended, changed, &|_| None);
+            let count = v.texts.values().find(|t| t.starts_with("Remaining"));
+            let n = count.and_then(|t| t.rsplit(' ').next()?.parse().ok());
+            n.unwrap_or(0usize)
+        };
+        state.empires[2].controller = Controller::Human;
+        let gone = computers(&hud, &state);
         hud.player_back(&state, id);
+        state.empires[2].controller = Controller::Ai;
+        assert_eq!(computers(&hud, &state), gone - 1);
         assert_eq!(hud.chat.lines.len(), 2);
         assert!(hud.players_back.contains(&id));
         assert!(hud.chat_blink.is_some() && !hud.chat.open);

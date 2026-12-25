@@ -2143,6 +2143,37 @@ mod tests {
         assert_eq!(e.controller, Controller::Human);
     }
 
+    /// A player goes while the host waits in a turn: the one still thinking
+    /// hears of it then, not only when the turn is over.
+    #[test]
+    fn who_leaves_in_a_turn_is_told_at_once() {
+        let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+        let addr = host.local_addr().unwrap();
+        let joining = ["Bo", "Cy"].map(|name| {
+            thread::spawn(move || {
+                let conn = Connection::connect(addr).unwrap();
+                join_game(conn, &versions(), name).unwrap()
+            })
+        });
+        let me = host_game(&mut host, settings_of(20), 2, 5, &mut |_| {}).unwrap();
+        let [stays, goes] = joining.map(|j| j.join().unwrap());
+        let (mine, gone) = (me.empire, goes.empire);
+        let state = build(&me.start);
+        let run = |j: Joined| NetTurns::spawn(j.role, j.empire, &state, j.door);
+        let (mut me, stays, goes) = (run(me), run(stays), run(goes));
+        let orders = CommandBuffer::new(Issuer::Empire(EmpireId(mine.into())), state.turn);
+        me.end_turn(state.clone(), orders);
+        drop(goes);
+        for t in [&me, &stays] {
+            let begun = std::time::Instant::now();
+            while !t.news().contains(&News::Left { empire: gone }) {
+                assert!(begun.elapsed().as_secs() < 20, "nobody said who left");
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        assert!(me.poll().is_none(), "the turn waits for the other");
+    }
+
     #[test]
     fn two_players_play_turns_over_the_wire() {
         let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();

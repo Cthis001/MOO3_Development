@@ -365,7 +365,12 @@ fn gather_commits(
             match listen_seat(seats, i, state, me, LOOK, heard, &mut news) {
                 Ok(()) => {}
                 Err(e) if dropped(&e) => {
-                    seats.remove(i);
+                    // The others hear of it while they wait.
+                    let empire = seats.remove(i).empire;
+                    for s in seats.iter_mut() {
+                        let _ = s.conn.send(&Message::PlayerLeft { empire });
+                    }
+                    side.news(News::Left { empire });
                     continue;
                 }
                 Err(e) => return Err(e),

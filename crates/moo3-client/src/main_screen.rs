@@ -1657,7 +1657,7 @@ pub const PLAYER_LEFT: (&str, &str) = (
 pub fn wait_players(
     state: &GameState,
     ended: &std::collections::BTreeSet<EmpireId>,
-    back: &std::collections::BTreeSet<EmpireId>,
+    [back, gone]: [&std::collections::BTreeSet<EmpireId>; 2],
     words: &dyn Fn(&str) -> Option<String>,
 ) -> View {
     let mut view = View::default();
@@ -1671,10 +1671,12 @@ pub fn wait_players(
     };
     line(1, word(WAIT_TITLE).trim().to_owned(), None);
     let living = || state.empires.iter().filter(|e| e.alive && e.id.0 != 0);
-    // The turn a player comes back in gives them their empire: until it is
-    // played the state still says the computer's.
-    let person =
-        |e: &&moo3_sim::Empire| e.controller == moo3_sim::Controller::Human || back.contains(&e.id);
+    // The turn hands over the empires of players who came `back` or are
+    // `gone`: until it is played the state still says whose they were.
+    let person = |e: &&moo3_sim::Empire| match e.controller {
+        moo3_sim::Controller::Human => !gone.contains(&e.id),
+        _ => back.contains(&e.id),
+    };
     let people = living().filter(person);
     let mut n = 2;
     // The last line is for the count.
@@ -1687,9 +1689,7 @@ pub fn wait_players(
         line(n, e.name.clone(), Some(colour));
         n += 1;
     }
-    let computers = living()
-        .filter(|e| e.controller == moo3_sim::Controller::Ai && !person(e))
-        .count();
+    let computers = living().filter(|e| !person(e)).count();
     // They order once everyone's turn is in.
     let colour = if computers == 0 { ENDED } else { NOT_ENDED };
     let count = format!("{} {computers}", word(WAIT_COMPUTERS).trim());
