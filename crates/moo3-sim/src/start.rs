@@ -20,8 +20,9 @@ use moo3_data::modifier::Value;
 use moo3_data::rules::race::Race;
 use moo3_data::rules::HomeworldSelection;
 
-use crate::empire::EmpireSetup;
+use crate::empire::{EmpireSetup, SPECIES_GROUPS};
 use crate::galaxy::Galaxy;
+use crate::state::streams;
 
 /// Whether an empire starts in the Orion Senate, which also decides
 /// where it starts: members among the candidates nearer the centre. The
@@ -75,6 +76,55 @@ pub fn by_race(empires: &mut [EmpireSetup], race_pick: impl Fn(u8) -> StartPrefe
             e.start = race_pick(e.race);
         }
     }
+}
+
+/// The races of a new game's computer empires, in the order they are made
+/// (`0x6c9410`, asked for a random race by `0x4c62d0`). `people` are the
+/// race choices the players took, which count as used; `playable` are the
+/// race choices of the race list.
+///
+/// Each empire's species is one of those fewest empires have so far, so
+/// every species is taken before any comes twice. The race is drawn among all
+/// the races of those species at once, so a species of three races comes up
+/// more often than one of two, and a species of one race counts as two. A
+/// race two empires have is passed over (three, once every species has
+/// three), but a species' only race stays in the draw once.
+///
+/// The draw comes from the game's seed. Only the machine that sets a game up
+/// makes it: the start message and saves carry the races themselves.
+pub fn computer_races(seed: u64, people: &[u8], computers: usize, playable: &[u8]) -> Vec<u8> {
+    let mut playable = playable.to_vec();
+    playable.sort_unstable();
+    playable.dedup();
+    let species = |choice: u8| choice % SPECIES_GROUPS;
+    let mut taken = people.to_vec();
+    let mut rng = GameRng::stream(seed, &[0, streams::GALAXY, 8]);
+    for _ in 0..computers {
+        let of_species = |s: u8| taken.iter().filter(|&&t| species(t) == s).count();
+        let least = playable.iter().map(|&c| of_species(species(c))).min();
+        // The original looks no further than species three empires have.
+        let least = least.filter(|&n| n <= 3);
+        let most = if least == Some(3) { 3 } else { 2 };
+        let mut draw = Vec::new();
+        for &c in &playable {
+            let s = species(c);
+            if Some(of_species(s)) != least {
+                continue;
+            }
+            if taken.iter().filter(|&&t| t == c).count() < most {
+                draw.push(c);
+            }
+            if playable.iter().filter(|&&o| species(o) == s).count() == 1 {
+                draw.push(c);
+            }
+        }
+        // With none left to draw, the original takes the first race (Human).
+        let first = playable.first().copied().unwrap_or_default();
+        let at = rng.below(draw.len() as u64) as usize;
+        let race = draw.get(at).copied().unwrap_or(first);
+        taken.push(race);
+    }
+    taken.split_off(people.len())
 }
 
 /// The original's search tries this many separations, one fewer each time.
@@ -284,5 +334,71 @@ mod tests {
         assert!(games.iter().all(|m| !m[1] && m[2]));
         let tossed = games.iter().filter(|m| m[0]).count();
         assert!((160..=240).contains(&tossed), "{tossed} of 400");
+    }
+
+    /// The shipped race list: every race choice of each species group.
+    fn shipped() -> Vec<u8> {
+        let races = [3, 2, 3, 2, 2, 1, 2, 1];
+        let of = |(g, n): (u8, u8)| (0..n).map(move |i| crate::empire::race_choice(g, i));
+        (0..).zip(races).flat_map(of).collect()
+    }
+
+    #[test]
+    fn computers_take_the_least_used_species() {
+        let all = shipped();
+        assert_eq!(all.len(), 16);
+        let used = |races: &[u8], s: u8| races.iter().filter(|&&r| r % 8 == s).count();
+        for seed in 0..500 {
+            // A Psilon player and sixteen computers: all eight species
+            // come once, then all twice, then one a third time.
+            let mut races = vec![16];
+            races.extend(computer_races(seed, &[16], 16, &all));
+            assert_eq!(races.len(), 17);
+            assert!(races.iter().all(|r| all.contains(r)));
+            for s in 0..8 {
+                assert_eq!(used(&races[..8], s), 1, "seed {seed}: {races:?}");
+                assert_eq!(used(&races[..16], s), 2, "seed {seed}: {races:?}");
+            }
+            // Fewer computers are the same draw cut short.
+            assert_eq!(computer_races(seed, &[16], 5, &all), races[1..6]);
+        }
+        // Two people of one species: it waits until the others have two.
+        for seed in 0..100 {
+            let races = computer_races(seed, &[0, 8], 14, &all);
+            assert_eq!(used(&races, 0), 0, "seed {seed}: {races:?}");
+        }
+    }
+
+    #[test]
+    fn computers_races_are_drawn_by_race() {
+        let all = shipped();
+        let games = 9_000;
+        let first: Vec<u8> = (0..games)
+            .map(|seed| computer_races(seed, &[], 1, &all)[0])
+            .collect();
+        // 16 races, and the two alone in their species twice: 18.
+        for &c in &all {
+            let share = if c == 5 || c == 7 { 2 } else { 1 };
+            let n = first.iter().filter(|&&r| r == c).count();
+            let want = share * games as usize / 18;
+            assert!(n.abs_diff(want) < want / 5, "race {c}: {n}, not {want}");
+        }
+        // The eighth computer may have the player's own race.
+        let eighth = |seed| computer_races(seed, &[16], 8, &all)[7];
+        assert!((0..500).any(|seed| eighth(seed) == 16));
+        // No race list: the first race for all.
+        assert_eq!(computer_races(1, &[3], 2, &[]), [0, 0]);
+    }
+
+    #[test]
+    fn a_race_two_have_is_passed_over() {
+        // A species of two races, one of them with two empires, and one of
+        // a single race with two.
+        let draw = |seed| computer_races(seed, &[1, 1, 5, 5], 1, &[1, 9, 5])[0];
+        let races: Vec<u8> = (0..200).map(draw).collect();
+        assert!(races.iter().all(|r| [9, 5].contains(r)));
+        assert!(races.contains(&9) && races.contains(&5));
+        // Past three empires a species there is nothing to draw.
+        assert_eq!(computer_races(1, &[1, 1, 9, 9], 1, &[1, 9]), [1]);
     }
 }
