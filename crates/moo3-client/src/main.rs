@@ -4243,7 +4243,8 @@ impl Hud {
     }
 
     /// Another game begins, a new one or a saved one: the map shows, with
-    /// nothing of the last game's open or picked over it.
+    /// nothing of the last game's open or picked over it. Only the planet
+    /// screen's way to show FUNDING LEVELS stays.
     fn leave_game(&mut self) {
         moo3_client::thumb::release();
         self.front = None;
@@ -4254,7 +4255,7 @@ impl Hud {
         self.system_view = None;
         self.fleet_panel = None;
         self.info_at = None;
-        self.planet = Default::default();
+        self.show_planet(Default::default());
         self.planet_pick = None;
         self.planet_bar = Default::default();
         self.build_at = None;
@@ -5593,8 +5594,14 @@ impl Hud {
     /// Opens the planet information screen from what was pressed.
     fn open_planet(&mut self, at: (usize, u8), opener: Opener) {
         self.info_at = Some(at);
-        self.planet = moo3_client::planet_screen::PlanetScreen::open(opener);
+        self.show_planet(moo3_client::planet_screen::PlanetScreen::open(opener));
         self.open = Some(main_screen::PLANET_INFO.to_owned());
+    }
+
+    /// Puts a new planet information screen in place of the last, which
+    /// leaves it the way it showed FUNDING LEVELS.
+    fn show_planet(&mut self, screen: moo3_client::planet_screen::PlanetScreen) {
+        self.planet = screen.viewed_as(&self.planet);
     }
 
     /// The layout the planets list shows its `details` in.
@@ -5788,7 +5795,7 @@ impl Hud {
                 if me.is_some() && owner == me {
                     use moo3_client::planet_screen::PlanetScreen;
                     self.open_planet((star, orbit), Opener::Sitrep);
-                    self.planet = PlanetScreen::open_at(Opener::Sitrep, shows);
+                    self.show_planet(PlanetScreen::open_at(Opener::Sitrep, shows));
                     self.sounds.push(moo3_client::screen::PANEL_OPENS);
                 } else {
                     self.open_system(state, star_id(star), player);
@@ -10554,7 +10561,7 @@ impl Hud {
                             use moo3_client::planet_screen::PlanetScreen;
                             self.open_planet((v.star, orbit), Opener::System);
                             let shows = moo3_client::sitrep::Shows::Queue(which);
-                            self.planet = PlanetScreen::open_at(Opener::System, shows);
+                            self.show_planet(PlanetScreen::open_at(Opener::System, shows));
                         }
                     }
                     None => {}
@@ -11393,6 +11400,8 @@ struct App {
     arrow_step: Option<std::time::Instant>,
     /// When the held arrow or bar of a funding slider does.
     funds_step: Option<std::time::Instant>,
+    /// When the last mouse button went down.
+    pressed_when: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
     /// What the next drawing of the window has to do first.
@@ -11792,26 +11801,47 @@ impl App {
         }
     }
 
+    /// How long a held funding slider waits for its first step and between
+    /// the others, while one is held.
+    fn funds_waits(&self) -> Option<[std::time::Duration; 2]> {
+        let planet = self.front_held.then_some(&self.hud.planet)?;
+        let wait = |first| planet.repeats(first).map(std::time::Duration::from_millis);
+        Some([wait(true)?, wait(false)?])
+    }
+
     /// Moves a planet's funding slider on while its arrow or bar is held.
     fn hold_funds(&mut self, event_loop: &ActiveEventLoop) {
-        let planet = &self.hud.planet;
-        let wait = |first| planet.repeats(first).map(std::time::Duration::from_millis);
-        let (true, Some(first), Some(step)) = (self.front_held, wait(true), wait(false)) else {
+        let Some([first, step]) = self.funds_waits() else {
             self.funds_step = None;
             return;
         };
+        let next = self.move_funds(first, step);
+        wake_by(event_loop, next);
+    }
+
+    /// Makes the steps of the held funding slider that are due, and gives
+    /// when the next one is.
+    fn move_funds(
+        &mut self,
+        first: std::time::Duration,
+        step: std::time::Duration,
+    ) -> std::time::Instant {
         let now = std::time::Instant::now();
-        let mut next = *self.funds_step.get_or_insert(now + first);
-        if now >= next {
+        // From the press, not from here: showing it has taken a while.
+        let pressed = self.pressed_when.unwrap_or(now);
+        let next = *self.funds_step.get_or_insert(pressed + first);
+        let (due, next) = moo3_client::planet_screen::steps_due(next, now, step);
+        for _ in 0..due {
             let (state, queued) = (&self.session.state, self.session.queued());
             let player = self.session.player;
             let order = self.hud.planet_again(self.cursor, state, player, queued);
             self.planet_orders(order);
+        }
+        if due > 0 {
             self.refresh();
-            next = now + step;
             self.funds_step = Some(next);
         }
-        wake_by(event_loop, next);
+        next
     }
 
     /// Scrolls the map while the pointer is at the window's edge.
@@ -12960,7 +12990,10 @@ impl App {
                     match network_state(&joined, &v, self.host.install.as_deref()) {
                         Ok((state, me, record)) => {
                             let flag = state.empire(me).map_or(1, |e| e.flag);
-                            self.hud = Hud::load(install.as_ref(), flag, None);
+                            use moo3_client::planet_screen::PlanetScreen;
+                            let hud = Hud::load(install.as_ref(), flag, None);
+                            let last = std::mem::replace(&mut self.hud, hud);
+                            self.hud.planet = PlanetScreen::default().viewed_as(&last.planet);
                             let successor = moo3_client::net::Successor::new(&joined, v);
                             self.net = Some(moo3_client::net::NetTurns::spawn_with(
                                 joined.role,
@@ -13995,6 +14028,10 @@ impl ApplicationHandler for App {
                 if !pressed && button == MouseButton::Right && self.hud.help.ask() {
                     self.refresh();
                 }
+                // What a held slider was due since the last pass.
+                if let (false, Some([first, step])) = (pressed, self.funds_waits()) {
+                    self.move_funds(first, step);
+                }
                 self.front_held = pressed && button == MouseButton::Left;
                 self.hud.tech_arrow = None;
                 self.arrow_step = None;
@@ -14002,6 +14039,7 @@ impl ApplicationHandler for App {
                 moo3_client::screen::take_pressed();
                 if pressed {
                     let now = std::time::Instant::now();
+                    self.pressed_when = Some(now);
                     let left = button == MouseButton::Left;
                     let near = |p: [f32; 2]| (0..2).all(|i| (p[i] - self.cursor[i]).abs() < 4.0);
                     self.hud.double = left
@@ -15303,6 +15341,7 @@ fn main() -> ExitCode {
         held_step: None,
         arrow_step: None,
         funds_step: None,
+        pressed_when: None,
         cursor: [0.0; 2],
         front_held: false,
         hovered: None,
@@ -16487,6 +16526,18 @@ mod tests {
             assert!(hud.close_list());
             assert!(!hud.close_list(), "nothing is left to close");
         }
+    }
+
+    /// FUNDING LEVELS stays in AU on another planet and in a loaded game,
+    /// as `0x958fd0` does.
+    #[test]
+    fn the_au_view_outlives_the_planet_and_the_game() {
+        let mut hud = Hud::load(None, 1, None);
+        hud.planet.show_au(true);
+        hud.open_planet((0, 0), Opener::List);
+        assert!(hud.planet.in_au(), "opened again");
+        hud.leave_game();
+        assert!(hud.planet.in_au(), "another game loaded");
     }
 
     /// The lists the planet window, PERSONNEL and the foreign office keep

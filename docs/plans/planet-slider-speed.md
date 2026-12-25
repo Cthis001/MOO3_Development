@@ -17,8 +17,9 @@ quirks kept, no rule of `moo3-sim` changed.
 1. **Trace** in the exe.
    * Held arrow and bar (`0x577bf0`, `0x705ed0`, `0x707850`): after a repeat,
      is the next one due from the time it was due or from the time it ran, and
-     can one pass make several steps? What sets the bar's pace (+47 in 1.5 s
-     is six repeats of 5 pixels, not ten)?
+     can one pass make several steps? What ends the bar's +47 in 1.5 s?
+     (First supposed to be a slower pace, six repeats and not ten. It is not:
+     see the Result.)
    * AU words in `0x577470`: the format and its rounding, and the limit where
      `k` starts. Known shape: `amounts::short` (`0x6eb140`).
    * Where the `FndVwByR` choice is kept: what resets it, whether it is written
@@ -38,3 +39,36 @@ quirks kept, no rule of `moo3-sim` changed.
 5. **Check** on the KLACKON turn 200 save, with a held arrow in a real window.
 6. fmt, clippy, tests; `ui-layouts.md`, row 9.24, Result here, `handoff.md`;
    one PR, merged once Windows and Linux pass.
+
+## Result (2026-12-24)
+
+Fixed in the client; no rule of `moo3-sim` changed. The original's rules are in
+[`ui-layouts.md`](../reverse-engineering/ui-layouts.md), "The funding sliders".
+
+**Trace**
+
+| Question | Found |
+|---|---|
+| Held arrow | `0x700a60`: one step a pass, the next due 0.1 s after that pass (first 1 s). It makes up for nothing, but its passes are short |
+| Held bar | `0x7061a0`, called by the bar's thumb (`0x707aa0`): the same, first 0.5 s; it stops once the thumb is under the pointer. So +47 was the thumb arriving, not a slower pace |
+| AU words | `0x5776a1` calls `0x5641b0` with 1000 and no decimals: from 1000 on `0x6eb140`, below it the whole number, then `BUDGXXAU`. No padding: the lone digit's space is only in `0x6eb140` |
+| AU choice | `0x958fd0`, in `.bss`: off at the start, written only by the radio button (`0x577e70`), in no file |
+| Production and Research Points | `0x5782c0` writes both. Its one user is `0x578540`, when the small ECONOMICS panel is made: as the screen opens, and as the larger panel closes, also by another panel's opening. Not the sliders, the queues or the gift |
+
+**Cause of the pace**: the next step was counted from a slow pass, and each pass
+made one. Steps now count from when they were due (`planet_screen::steps_due`).
+This is not the original's own sum, but gives its pace on any machine.
+
+| | Original | Before | After, passes 200 ms apart |
+|---|---|---|---|
+| Arrow held 0.5, 1, 2, 4 s | +1, +1, +11, +31 | +1, +1, +6, +16 | +1, +1, +11, +31 |
+| Bar from 4%, held 0.15, 1, 1.5, 3 s (pointer at 235,353) | 11, 44, 71, 71% | 11, 24, 38, 71% | 11, 44, 71, 71% |
+| AU view | `5k AU`, `342 AU`, `0 AU` | `5142`, `342`, `0` | as the original |
+| AU choice on the next opening | kept | lost | kept |
+| Production Points, larger ECONOMICS open | 1583 | follow | 1583 until folded |
+
+Each fix had a test that failed first, but for the bar's figures, which came
+once the pace was fixed.
+WINDOW
+**Difference left**: steps due between the last pass and the button's release
+are not made, so at 200 ms a pass a hold can end a step or two short.

@@ -1,38 +1,33 @@
-# Handoff: casus belli after a planet gift (row 9.65), 2026-12-24
+# Handoff: slider speed, the AU view and Production Points (row 9.24), 2026-12-24
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before are
-`git show e21aca2:handoff.md` (the planet's funding sliders, #559) and the ones
-it names; their "Left" and "For the next QA" still stand.
+`git show 3eb36678:handoff.md` (casus belli after a planet gift, #558) and the
+ones it names; their "Left" and "For the next QA" still stand.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/gift-casus-belli.md`](docs/plans/gift-casus-belli.md);
-the rule is in `diplomacy.md` ("A gift, read") and "Lasting goodwill".
+Plan, trace and figures:
+[`docs/plans/planet-slider-speed.md`](docs/plans/planet-slider-speed.md); the
+original's rules are in `ui-layouts.md`, "The funding sliders".
 
-* A large gift costs the **taker's** casus belli, at once; the port took it off
-  the giver's, a turn late. Read in the original's program and in its saves.
-* What a planet is worth to an empire counts the lanes to a system it has lost,
-  too, and a given planet's worth is worked out when the gift is read.
-* The goodwill of #554 (`BaseCore` -6 to 3) is confirmed by the original's saves.
-* A port save in which a gift was sent stops at that turn ("another build").
+* A held slider arrow or bar makes ten steps a second however slow the redraw.
+* FUNDING LEVELS by AU reads `5k AU`, and that view stays chosen for other
+  planets, on the screen opened again and after a load, until the program ends.
+* Production and Research Points stand while the larger ECONOMICS is open and
+  are worked out as it closes.
 
 ## Left
 
-* The giver's worth of Voross IV in a message is 160,344 in the port, 79,080 in
-  the original's save: the port adds the owner's bonus (3 times the value,
-  doubled) when it lists the item, the original only when it reads slot 7
-  (`0x5b9960`). A gift does not use it. Not checked for exchanges and demands.
-* Trade agreements' size reads the same star slot 29 through
-  `trade_stars::systems_of`, which leaves lost systems out. Not checked.
-* A given technology's worth is still the one from when it was sent.
-* The Devin's gross product is 258,297 on turn 201, the original's 258,879.
+* Steps due between the last pass and the button's release are not made: a hold
+  can end a step or two short on a very slow redraw.
+* A held research slider (`App::hold_arrow`) still makes one step a pass. Its
+  layout's gap is 0, so the original's pace is its passes' too. Not looked at.
 
 ## For the next QA
 
-* KLACKON turn 200, Voross IV to the Devin, Foreign Matrix: the second Casus
-  Belli value goes to -200 on turn 201 and stays, the first stays above 0, and
-  the Devin turn hostile in a few turns. Which turn is dice.
-* The original's saves hold more than the screen shows: `Save::small_sections`
-  gives each relation with both sides and the turn's log of modifiers.
+* On the software-drawn copy: hold an arrow 2 and 4 s (+11, +31), and the
+  military bar of Achird I at 235,353 for 1 s (44%) and 1.5 s (71%).
+* Production Points of Achird I: 1583 while the slider moves, 4021 at 35% once
+  ECONOMICS is folded.
