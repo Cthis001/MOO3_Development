@@ -1320,7 +1320,7 @@ addr	row	verdict	port	note
 0x6aca80	9.94	Covered	moo3-sim/src/state.rs	Scraps the planet's orbitals that are marked for it, in the turn's scrapping step.
 0x6adef0	9.94	Covered	moo3-sim/src/command.rs	Sends order 62 with action 1 and no kind: empties one of a planet's zoning places; the port's SetZone.
 0x6ae830	9.94	N/A		Returns the number of a zoning place from its kind and region; only the zoning panel reads it.
-0x6aea70	9.94	Gap		Planet slot 228, at the start of the planet AI's run each turn: every zoning place marked as queued whose area is not among the first four items of the improvement queue is emptied and its area taken out of the queue, so an area queued fifth or later is un-queued and a place whose item is gone is freed. The port has no such step. Rating 2.
+0x6aea70	9.94	N/A		Planet slot 228, at the start of the planet AI's run each turn: frees every zoning place marked queued whose area is not among the first four items of the improvement queue. Never finds one: no queue reaches five items (the build window takes three, the governor two), and a planet that changes hands has its queued places opened by 0x6a2c40.
 0x6b5860	9.94	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
 0x6b5920	9.94	N/A		Passes a call on to every star, sector, system or planet below; the planet's own method holds the rule, and the port loops over the planets.
 0x6c1990	9.94	N/A		Region slot 43: a number that names the region, its planet's number times 256 plus its place on the planet. It does not read the blockade mark.

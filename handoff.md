@@ -7,13 +7,15 @@ How it works, network games included:
 PR 576.
 
 This file holds only the last thread's notes; each thread replaces it. The one
-before (senate bills) is `git show 2014384:handoff.md`: its "Left" still stands, and
-so do the older handoffs it names, but for the orders of a turn in a save.
+before (queued areas, row 9.96) is in
+[`docs/handoffs/queued-areas-planet-changes-hands/`](docs/handoffs/queued-areas-planet-changes-hands/handoff.md):
+its "Left" still stands, and so do the older handoffs it names, but for the
+orders of a turn in a save.
 
 ## What this thread did
 
 * `SaveGame::waiting`: the orders given since the last turn (save version 20,
-  protocol 28, kept save `rules-28`). No turn rule changed.
+  protocol 30, kept save `rules-30`). No turn rule changed.
 * `Session::save` makes a save, `Session::keep` takes a record a game starts from.
   Do not set `Session::record` by hand, or the waiting orders are lost.
 * A new order needs nothing here: whatever is queued is saved.

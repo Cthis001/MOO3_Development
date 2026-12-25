@@ -9,7 +9,7 @@ PR 576.
 ## What this thread did
 
 * `SaveGame::waiting`: the orders given since the last turn (save version 20,
-  protocol 28, kept save `rules-28`). No turn rule changed.
+  protocol 30, kept save `rules-30`). No turn rule changed.
 * `Session::save` makes a save, `Session::keep` takes a record a game starts from.
   Do not set `Session::record` by hand, or the waiting orders are lost.
 * A new order needs nothing here: whatever is queued is saved.
