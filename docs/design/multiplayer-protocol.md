@@ -232,6 +232,10 @@ a slow person from one who has gone; one who goes is dropped as in any
 turn, and their side fights on as the computer would. Every machine sees
 every battle (each runs the whole turn), as in any lockstep game.
 
+A turn stops for every battle with a person in it (`TurnReport::schedule`),
+also one the computer's own missions would call off: its people are asked
+first. Until protocol 40 a turn with only such battles went straight on.
+
 ## Dropped players, rejoin and host migration (4.6, 4.7)
 
 * **Drop**: if a client stops responding (no traffic for 15 s; heartbeats

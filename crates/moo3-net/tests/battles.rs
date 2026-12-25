@@ -29,6 +29,16 @@ fn versions() -> Versions {
 /// star: two small ones of the first's against a big one of the second's.
 /// With no relation yet the two are hostile.
 fn game() -> GameState {
+    game_of(0)
+}
+
+/// The same with ships that are no warships (design mission 7): the
+/// computer would have both sides hold their position, and no fight.
+fn quiet_game() -> GameState {
+    game_of(7)
+}
+
+fn game_of(mission: u32) -> GameState {
     use moo3_core::{Fixed, ShipId, StarId};
     use moo3_sim::combat::{Armor, Defenses, Weapon};
     use moo3_sim::fleet::{CombatProfile, Design, HullKind, Ship};
@@ -59,7 +69,7 @@ fn game() -> GameState {
         data: None,
         name: "W".into(),
         kind: HullKind::System,
-        mission: 0,
+        mission,
         warp_speed: Fixed::ZERO,
         colony_pods: 0,
         outpost_pods: 0,
@@ -215,6 +225,11 @@ type Came = (u64, Vec<CommandBuffer>, TurnReport);
 /// The staged turn played on two machines by the host's `mine` and the
 /// guest's `theirs`.
 fn play(mine: &mut Person, theirs: Person) -> (Came, Came, Person) {
+    play_from(game, mine, theirs)
+}
+
+/// The same for the turn `game` stages.
+fn play_from(game: fn() -> GameState, mine: &mut Person, theirs: Person) -> (Came, Came, Person) {
     let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
     let addr = host.local_addr().unwrap();
     let e = theirs.me;
@@ -365,4 +380,30 @@ fn both_peoples_missions_count() {
         let mission = mission.expect("another mission is open to each side");
         assert_eq!(here.2.schedule[0].missions[side], mission);
     }
+}
+
+/// A battle the computer's own missions would call off still waits for its
+/// people, who may choose to fight it (QA 195).
+#[test]
+fn a_battle_the_computer_would_call_off_is_still_its_peoples() {
+    use moo3_sim::battle_missions::{Came, HOLD, INTERCEPT};
+    let (a, b) = people();
+    let alone = quiet_game().advance(&[]);
+    assert_eq!(alone.schedule[0].missions, [HOLD, HOLD]);
+    assert_eq!(alone.schedule[0].came, Came::CalledOff);
+    let wait = Duration::from_millis(300);
+    // One chooses to fight: it is fought, and both see it.
+    let mut host = Person::new(a, TakesPart::Watch, wait);
+    host.mission = Some(INTERCEPT);
+    let guest = Person::new(b, TakesPart::Watch, wait);
+    let (here, _, guest) = play_from(quiet_game, &mut host, guest);
+    assert_eq!(here.2.schedule[0].came, Came::Fought(None));
+    let both = vec![a.0 as u8, b.0 as u8];
+    assert_eq!((host.started().1, guest.started().1), (both.clone(), both));
+    // Nobody does: they were asked, and it is called off.
+    let mut host = Person::new(a, TakesPart::Cede, wait);
+    let guest = Person::new(b, TakesPart::Cede, wait);
+    let (here, _, guest) = play_from(quiet_game, &mut host, guest);
+    assert!(host.shown > 0 && guest.shown > 0);
+    assert_eq!(here.2.schedule[0].came, Came::CalledOff);
 }
