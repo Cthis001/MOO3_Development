@@ -5,7 +5,8 @@ with the game. Up to each player to open the ports to connect. Steam/Discord/Our
 Relay will be on permanent hold until a requirement forces a change." So players
 use LAN or IP Address, and the host opens TCP port 25711. When the host leaves, the
 player who takes over listens on the same port, so to carry on over the internet
-that player needs it open too. Do not start anything below; it is kept in case
+that player needs it open too; Multi-player Setup says both once a game is hosted,
+and its "Room code" choice is hidden (`setup::ROOM_CODES`). Do not start anything below; it is kept in case
 a requirement brings it back.
 
 Written 2026-12-23 for cthis's decision on U-01: internet connections are

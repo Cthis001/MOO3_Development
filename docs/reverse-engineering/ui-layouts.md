@@ -2377,8 +2377,10 @@ up the game parameters panel. The top-right panel goes into `GamePrmR`:
 
 **Room code (the port's own, plan 9.66).** The port writes "Room code" on
 GameSpy's button (`RBtnR003`) and adds two boxes beside it, copies of the address
-box (`setup::add_room_boxes`): the room's code and the relay's address. See
-[internet-play.md](../design/internet-play.md).
+box (`setup::add_room_boxes`): the room's code and the relay's address. Hidden since
+2026-12-24 (`setup::ROOM_CODES`): the relay is on hold, see
+[internet-play.md](../design/internet-play.md). Also the port's own: once a game is
+hosted, the message box says which TCP port to open for players on the internet.
 
 **How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
 on IP Address only when `0x9eba73` is set, which BACK clears), and no

@@ -3941,7 +3941,9 @@ impl Hud {
         use moo3_client::setup;
         let s = self.setup.as_ref()?;
         let mut screen = self.all.get(&setup::LAYOUT.to_ascii_lowercase())?.clone();
-        setup::add_room_boxes(&mut screen);
+        if setup::ROOM_CODES {
+            setup::add_room_boxes(&mut screen);
+        }
         let panel = s.panel_content().and_then(|(name, _)| {
             let layout = self.all.get(&name.to_ascii_lowercase())?.clone();
             Some((layout, s.panel?))
@@ -12844,11 +12846,10 @@ impl App {
                                     }
                                 }
                             }
-                            setup.say(format!(
-                                "Hosting {game} on {}. Press LAUNCH when everyone has joined.",
-                                self.host.at
-                            ));
-                            setup.hosting = true;
+                            let port = listener
+                                .local_addr()
+                                .map_or(moo3_net::DEFAULT_PORT, |a| a.port());
+                            setup.hosted(&game, &self.host.at, port);
                             self.lobby = Some(host_lobby(
                                 listener,
                                 versions(install.as_ref()),
