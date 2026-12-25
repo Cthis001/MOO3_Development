@@ -1520,6 +1520,30 @@ files (`Diplo`, `DiploFormatLists`, `DiploPEmphasisLists`,
    gives is a string's id or a format of its own.
 4. **In a string**, `%race%`, `%name%`, `%ldr%` and `%mode%` are put in, and
    any other `%word%` is dropped (`0x5cb450`).
+5. **Joining.** Nothing is trimmed, added or tidied on the way to the screen
+   (traced 2026-12-25; not seen on the original's screen). The strings' loader
+   (`0x6e7ea0`) ends a key at the first space or tab and keeps every character
+   after it to the line's end, so `SPACE` is a space and `OPQUOT` is `. "`.
+   The lookup (`0x6e8490`) copies the string; `0x5ccda0` adds a format's plain
+   words, and `0x5cc940` what a table gives, with nothing in between
+   (`0x6ea220`, `0x6ea430`); `0x43bf00` keeps the result and `0x42f760` gives
+   it to the text box.
+
+   The stray marks are therefore in the sheets. Rows 1 to 8 of the 80
+   `Proposal Formats` put `WE1` (`. We `) after `OPQUOT` or after a lead-in,
+   which ends in a stop of its own, and rows 5 to 8 put `SPACE` before
+   `OPQUOT`:
+
+   | Rows | What meets | Reads |
+   |---|---|---|
+   | 1, 2 | a lead-in, `WE1` | `... galactic leadership. . We want to ...` |
+   | 3, 4 | `OPQUOT WE1` | `ponders calmly. ". We want to ...` |
+   | 5, 6 | `SPACE OPQUOT`; a lead-in, `WE1` | `ponders . "... leadership. . We want to ...` |
+   | 7, 8 | `SPACE OPQUOT WE1` | `ponders . ". We want to ...` |
+
+   Each row is as likely as another for a playable species, so one proposal,
+   gift or exchange in ten reads so. `Declaration Formats` and `Reply Formats`
+   use neither piece.
 
 An ambassador's nature is always 0, `Garden Variety`: ambassadors are plain
 leaders (`tLeaderFB`), and that slot of theirs returns 0 (`0x68f590`). The
