@@ -37,4 +37,5 @@ No rule of the turn changed: the screens and what they order did.
   goes to another planet.
 
 Tested on the KLACKON turn 200 save on the PC, by the tests with `turn_200` in
-their names. Not watched in the game's window.
+their names, and in the game's window: the five clicks, the ledger, the top bar,
+thumbs dragged from where they are drawn, and the tax arrow.

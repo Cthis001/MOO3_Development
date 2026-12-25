@@ -1705,7 +1705,8 @@ planet's vtable is `0x92a774`):
   figures one by one.
 - Tax Rates: the arrows (`AdjTaxUp`, `AdjTaxDw`, `PVAdjTax` steps of 1
   and -1 at `0x577010`) move the rate a percent, between 0 and 45%
-  (`0x910370`). The original only changes the figure in the box, and
+  (`0x910370`), from the whole percent it shows: 18.9% goes to 20%. The
+  original only changes the figure in the box, and
   orders the rate (order 4) as the screen closes or goes to another planet
   (`0x578ba0`, from `0x571760` and `0x572210`); the order counts at once. The
   port gives order 4 (`SetPlanetTax`) at each click and keeps Tax Income,

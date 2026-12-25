@@ -2815,8 +2815,8 @@ pub fn viceroy_on(p: &moo3_sim::system::Planet, star: usize, queued: &[Command])
 }
 
 /// The order a click on a tax arrow gives (order 4): one percent up or
-/// down, between none and 45%, as the original's spinner steps its
-/// figure (a rate above 45% goes to 45% on either arrow's way up).
+/// down from the whole percent in the box, between none and 45%
+/// (`0x577010` reads its words, so from 18.9% it goes to 20%, not 19.9%).
 pub fn tax_order(
     state: &GameState,
     (star, orbit): (usize, u8),
@@ -2825,11 +2825,13 @@ pub fn tax_order(
 ) -> Option<Command> {
     let p = planet_at(state, star, orbit)?;
     let now = planet_tax(p, star, queued);
+    let shown = (now + 5) / 10 * 10;
     let rate = if up {
-        now.saturating_add(TAX_STEP).min(TAX_MOST)
+        shown.saturating_add(TAX_STEP)
     } else {
-        now.saturating_sub(TAX_STEP).min(TAX_MOST)
+        shown.saturating_sub(TAX_STEP)
     };
+    let rate = rate.min(TAX_MOST);
     let at = moo3_core::StarId(u32::try_from(star).ok()?);
     (rate != now).then_some(Command::SetPlanetTax {
         star: at,
@@ -10641,6 +10643,15 @@ pub(crate) mod tests {
             tax_order(&state, at, false, std::slice::from_ref(&zero)),
             None
         );
+        // A rate between two percents goes by the one the box shows.
+        let between = Command::SetPlanetTax {
+            star: moo3_core::StarId(at.0 as u32),
+            orbit: at.1,
+            rate: 189,
+        };
+        let from = std::slice::from_ref(&between);
+        let to = [true, false].map(|up| rate(&tax_order(&state, at, up, from).unwrap()));
+        assert_eq!(to, [200, 180]);
         let c = planet_info_content(&state, Some(me), &names, at.0, at.1, &[top]).unwrap();
         assert_eq!(c.view.texts["RevnuRct/EUINRect@116,36"], "45%");
         // Planet Econ AI shows the viceroy and switches it (order 72).
