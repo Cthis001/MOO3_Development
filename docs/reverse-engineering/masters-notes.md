@@ -145,16 +145,22 @@ The 34th is CLOSE's own call (`0x4ee8ff`).
 
 * Each frame, when what is up maps to another screen number than the
   last one asked, that screen asks (`masters_box::screen_of`). The galaxy
-  map asks again at each turn's start. When it shows a note, the sitrep
+  map asks once, as a game loads and at each turn's start, and before the
+  SitRep opens (`Hud::galaxy_opens`), so `m` after the SitRep has closed shows
+  the SitRep's note. When it shows a note, the sitrep
   that the options open each turn waits until the box closes with no
   note left, as manager `+8` does.
 * Every screen asks (plan 9.30). The star system screen asks as
   it opens and on its SURVEY and FORCES buttons (2, 3), and picking a star
   on the map no longer does. The port's ground force screen asks as army creation
   (31).
-* The box takes every click while it is up. It is drawn without the
-  layout's whole-screen rect behind it, so the screen stays as it was,
-  as the original's screenshot shows.
+* The box takes every click while it is up, and Escape does nothing
+  (`0x4ee240`). The screen behind, its bars too, shows at half its light: the
+  layout's whole-screen rect `MstrNote` holds `c4white_semi` (white, alpha 128)
+  with brightness 0 (`+0x3c`) and opacity 1 (`+0x40`), so it is drawn black
+  (`0x7151c0`, `0x747280`). QA saw it on the map and on Finance (2026-12-25);
+  before that the port left the screen as it was. The questions to quit leave
+  a quarter instead (`0x7770a0`).
 * `off` follows the GAME OPTIONS setting, and the DON'T SHOW check sets
   both. A game with no player shows none.
 * The port's saves keep the seen flags (save version 8). A game loaded

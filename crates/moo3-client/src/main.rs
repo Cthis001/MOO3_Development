@@ -597,11 +597,22 @@ fn dimmed() -> Placed {
 /// save and load or ask to quit, the hot key list and the alarm clock's box
 /// (`0x7092d0` with 12): what is behind shows at a quarter of its light.
 fn shaded() -> Placed {
+    veil(main_screen::SHADE)
+}
+
+/// Black this opaque over the whole screen.
+fn veil(opaque: u8) -> Placed {
     let mut dim = dimmed();
-    dim.image.rgba[3] = main_screen::SHADE;
+    dim.image.rgba[3] = opaque;
     dim.at = [0.0; 2];
     dim.size = [main_screen::WIDTH, main_screen::HEIGHT];
     dim
+}
+
+/// The black over the whole screen behind a Master's note: the layout's
+/// own white, drawn with no brightness (`0x747280`).
+fn noted() -> Placed {
+    veil(moo3_client::masters_box::VEIL)
 }
 
 /// Two clicks on a star closer together than this are a double click.
@@ -4404,7 +4415,10 @@ impl Hud {
     /// so; but an election comes first.
     fn galaxy_opens(&mut self, state: &GameState, player: Option<EmpireId>) {
         self.notes_asked = None;
-        self.notes_map = None;
+        // The map asks before the SitRep opens, and only now, so a screen
+        // that closes later leaves its own notes for `m`.
+        self.notes_last = 0;
+        self.notes_map = Some(i64::from(state.turn) + 1);
         self.sitrep_waits = false;
         self.sitrep_blink = None;
         // With nothing to show the map stays clear.
@@ -6718,6 +6732,7 @@ impl Hud {
         let view = mb::view(&shape, &words, self.notes.off, self.notes_scroll);
         // It takes every click while it is up.
         moo3_client::screen::cover();
+        out.push(noted());
         out.extend(moo3_client::screen::lay_out_rect(
             l,
             mb::BOX,
@@ -15286,6 +15301,10 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+        // The one key taken while a turn is played: Ctrl+2 stops auto-run.
+        if stops_auto_run(&event, self.hud.keys) && self.session.stop_auto_run() {
+            return;
+        }
         // A press goes by what is on the screen.
         if matches!(
             event,
@@ -16071,6 +16090,17 @@ fn chat_people(state: &GameState, player: Option<EmpireId>) -> (String, Vec<(u8,
 /// A key as the text boxes take it; `None` for Escape.
 /// Whether a key is Escape: [`typed`] gives `None` for keys without
 /// words too (Shift, Num Lock), which must not count as Escape.
+/// Whether this is a press of Ctrl and the 2 above the letters, whatever
+/// they would write (`0x4d22e0` asks for the key).
+fn stops_auto_run(event: &WindowEvent, mods: winit::keyboard::ModifiersState) -> bool {
+    use winit::keyboard::{KeyCode, PhysicalKey};
+    let WindowEvent::KeyboardInput { event, .. } = event else {
+        return false;
+    };
+    let two = event.physical_key == PhysicalKey::Code(KeyCode::Digit2);
+    two && event.state == ElementState::Pressed && mods.control_key()
+}
+
 /// What the map does while the key pressed is held, and the hot key the
 /// press is, with the keys `mods` down.
 fn hot_key(
@@ -18629,6 +18659,60 @@ mod tests {
             }
             assert!(hud.key_over_assembly(HotKey::Home), "on the map");
         }
+    }
+
+    /// After a load or a turn the map has asked before the SitRep opens, so
+    /// the notes key shows the SitRep's note once it is closed (QA, section
+    /// 159).
+    #[test]
+    fn the_notes_key_shows_the_sitreps_note_after_a_load() {
+        let (mut hud, state) = notes_game();
+        let me = Some(EmpireId(1));
+        hud.note_list = vec![note(1, 0, 0), note(2, 5, 0)];
+        hud.new_game_notes(None);
+        hud.settings.masters_notes = false;
+        for _ in 0..2 {
+            hud.galaxy_opens(&state, me);
+            hud.open = Some(main_screen::SITREP.to_owned());
+            hud.ask_notes(&state, me);
+            hud.open = None;
+            hud.ask_notes(&state, me);
+            hud.notes_again();
+            assert_eq!(hud.notes.showing().map(|n| n.number), Some(2));
+            hud.notes_next();
+        }
+        // With the SitRep left shut it is the map's.
+        hud.galaxy_opens(&state, me);
+        hud.ask_notes(&state, me);
+        hud.notes_again();
+        assert_eq!(hud.notes.showing().map(|n| n.number), Some(1));
+    }
+
+    /// Behind a note the whole screen, its bars too, shows at half its light.
+    #[test]
+    fn a_note_darkens_the_screen_behind_it() {
+        let veil = noted();
+        assert_eq!(veil.image.rgba, [0, 0, 0, 128]);
+        assert_eq!((veil.at, veil.size), ([0.0; 2], [800.0, 600.0]));
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.new_game_notes(None);
+        let empires = new_game_empires(Some((0, "Me", Default::default())), 1, &[]);
+        let state = GameState::with_empires(3, &GalaxyConfig::default(), &empires);
+        let camera = Camera::new([800.0, 600.0]);
+        let veils = |hud: &mut Hud| {
+            let out = hud.pictures(&state, Some(EmpireId(1)), &[], &camera);
+            let dark = |p: &&Placed| p.image.rgba == [0, 0, 0, 128] && p.size == veil.size;
+            out.iter().filter(dark).count()
+        };
+        hud.settings.masters_notes = false;
+        assert_eq!(veils(&mut hud), 0);
+        hud.notes_again();
+        assert_eq!(veils(&mut hud), 1);
     }
 
     /// The box's button, where the box for a long text puts it.

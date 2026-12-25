@@ -16,8 +16,8 @@
 //!   note's `Hpos`, and at its top, centre or bottom by `Vpos`: both ends
 //!   of its `AUTOPOS` get 0, a half or 1. The note's size (`WSize`) is
 //!   read from the file but `0x4ee2f0` never uses it.
-//! * Only the box is drawn: the layout's whole-screen rect behind it
-//!   (`c4white_semi`) leaves the screen as it is in the original.
+//! * The layout's whole-screen rect behind the box darkens the screen: its
+//!   `c4white_semi` has no brightness ([`VEIL`]).
 //! * The button says NEXT (`MNTXT_03`) when the note has a next note,
 //!   else CLOSE (`MNTXT_02`), and the check shows whether notes are off.
 
@@ -26,6 +26,9 @@ use moo3_data::rules::masters_notes::Note;
 use moo3_sim::masters_notes::Button;
 
 pub const LAYOUT: &str = "MastersNotesDialog";
+/// How opaque the black behind the box is: the alpha of `c4white_semi`,
+/// which the rect draws at brightness 0 (`+0x3c`; `0x7151c0`, `0x747280`).
+pub const VEIL: u8 = 128;
 /// The box and where the layout puts it, inside the room it is placed in
 /// (the rect at 1,20 of the 800 by 600 screen, 798 by 535).
 pub const BOX: &str = "DlgRect";

@@ -3011,8 +3011,14 @@ every slot in use (`0x4a6480`). So:
   but those sent to settle. The person plays that turn on top.
 * **A save** made meanwhile loads with auto-run off and the empire the person's
   (`0x449690`, `0x4ac6c0`).
-* Ctrl+2 while a turn is processed (`0x4d22e0`) ends auto-run at the next turn.
-  Not in the port.
+* **Ctrl+2** while a turn is processed (`0x4d22e0`, the 2 above the letters, in
+  `tGameStateProcessGameTurn` alone) sets `0x9eba3e`. Slot 5 then makes the turn
+  that opens the auto-run turn, and the above follows: the person plays it. The turn
+  being processed goes on to its end. In the port (`Session::stop_auto_run`) the key
+  is also taken between two of the computer's turns, and the empire is the
+  person's by `SetController` as they end that turn, since the orders of the turn
+  being played are out already. So the task forces keep the duties the computer
+  gave them, which the original clears; doing that would take a new turn rule.
 
 The port (`Session::auto_run_order`) hands the empire over with the system order
 `Command::HandOver` as turn 1 ends, and back as the turn before the auto-run
