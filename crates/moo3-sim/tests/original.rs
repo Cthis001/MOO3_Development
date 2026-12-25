@@ -2211,7 +2211,7 @@ fn saved_held_regions_leave_the_holders_technologies_out() {
     let (mut differ, mut now, mut before) = (0, 0, 0);
     for (a, played, b) in played_turns() {
         let mut past = a.clone();
-        past.advance_by(&[], moo3_sim::PastRules::ALL[0]);
+        past.advance_by(&[], moo3_sim::PastRules::ALL[1]);
         for (si, system) in a.galaxy.systems.iter().enumerate() {
             for (pi, p) in system.iter().flat_map(|s| s.planets.iter().enumerate()) {
                 for (ri, r) in p.body.regions.iter().enumerate() {

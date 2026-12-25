@@ -6,7 +6,7 @@ use super::military::tech_name;
 use super::*;
 use moo3_core::Fixed;
 use moo3_sim::demolition::{Condemned, NOWHERE};
-use moo3_sim::economy::{AreaKind, AreaMakes};
+use moo3_sim::economy::{shown_calm, AreaFigures, AreaKind};
 use moo3_sim::modifiers::Tag;
 use moo3_sim::shipyard::BuildItem;
 use moo3_sim::system::Region;
@@ -135,37 +135,35 @@ pub(super) fn offer_index(_g: &Game, i: usize) -> usize {
     i.min(6)
 }
 
-/// What an area makes, a picture and a figure each.
-fn makes(kind: AreaKind, m: &AreaMakes) -> Vec<(&'static str, String)> {
-    let whole = |v: Fixed| v.round();
-    let mut out = Vec::new();
-    let mut some = |icon: &'static str, sign: &str, v: i64| {
-        if v != 0 {
-            out.push((icon, format!("{sign}{v}")));
+/// What an area made on its last turn (`0x5815e0`), a picture and a figure
+/// each, from left to right. The original puts the first it adds furthest
+/// right, and the calming before those. `calm` is what each of the planet's
+/// areas of the kind takes off its unrest.
+pub(super) fn makes(kind: AreaKind, m: &AreaFigures, calm: i64) -> Vec<(&'static str, String)> {
+    let made = |icon| vec![(icon, format!("+{}", m.made.round()))];
+    let calms = ("ico_plnts_revolt2", format!("-{calm}"));
+    match kind {
+        AreaKind::Farm => made(AREA_ICONS[1]),
+        AreaKind::Mine => made(AREA_ICONS[2]),
+        AreaKind::Industry => {
+            let parts = [
+                ("ico_plnts_cement", "+", m.made.round()),
+                (AREA_ICONS[2], "-", m.minerals.round()),
+                (AREA_ICONS[1], "-", m.food.round()),
+            ];
+            let some = parts.into_iter().filter(|p| p.2 != 0);
+            some.map(|(icon, sign, v)| (icon, format!("{sign}{v}")))
+                .collect()
         }
-    };
-    match kind.code() {
-        1 => out.push((AREA_ICONS[1], format!("+{}", whole(m.made)))),
-        2 => out.push((AREA_ICONS[2], format!("+{}", whole(m.made)))),
-        3 => {
-            some(AREA_ICONS[1], "-", whole(m.food));
-            some(AREA_ICONS[2], "-", whole(m.minerals));
-            some("ico_plnts_cement", "+", whole(m.made));
+        AreaKind::Research => made("ico_plnts_ttubes"),
+        AreaKind::Government => {
+            let share = (m.infrastructure * Fixed::from_int(100)).round();
+            vec![(AREA_ICONS[3], format!("+{share}%")), calms]
         }
-        4 => out.push(("ico_plnts_ttubes", format!("+{}", whole(m.made)))),
-        5 => {
-            let share = whole(m.collection * Fixed::from_int(100));
-            out.push((AREA_ICONS[3], format!("+{share}%")));
-            out.push(("ico_plnts_revolt2", format!("-{}", m.calm)));
-        }
-        6 | 7 => {
-            let icon = ["ico_dea_military", "ico_plnts_au"][usize::from(kind.code() == 7)];
-            out.push((icon, String::new()));
-            out.push(("ico_plnts_revolt2", format!("-{}", m.calm)));
-        }
-        _ => out.push(("ico_plnts_au", format!("+{}", whole(m.made)))),
+        AreaKind::Military => vec![("ico_dea_military", String::new()), calms],
+        AreaKind::Recreation => vec![("ico_plnts_au", String::new()), calms],
+        AreaKind::Spaceport => made("ico_plnts_au"),
     }
-    out
 }
 
 /// How many more areas a region has room for: two places, less its own
@@ -440,9 +438,9 @@ impl PlanetScreen {
                     r.view.colours.insert("DEANameR".into(), MARKED);
                 }
                 // From the right, the last at the row's end.
-                let made = figures.get(i).map(|f| makes(*area, &f.areas[slot]));
+                let made = makes(*area, &region.kept[slot], shown_calm(p, *area));
                 let mut x = 267.0;
-                for (icon, words) in made.iter().flatten().rev() {
+                for (icon, words) in made.iter().rev() {
                     x -= if words.is_empty() { 27.0 } else { 53.0 };
                     let mut view = View::default();
                     // The picture keeps its size.

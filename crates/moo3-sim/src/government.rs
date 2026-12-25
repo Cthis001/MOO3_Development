@@ -832,6 +832,7 @@ mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
+            kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),
             eco_raised: Default::default(),
@@ -881,6 +882,7 @@ mod tests {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: Fixed::ONE,
+            kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),
         };

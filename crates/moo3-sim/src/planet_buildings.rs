@@ -803,11 +803,13 @@ pub(crate) fn drop_area(r: &mut Region, slot: usize) {
     r.area_buildings[slot].clear();
     r.labourers[slot].clear();
     r.marked[slot] = None;
+    r.kept[slot] = Default::default();
     if slot == 0 {
         r.areas.0[0] = r.areas.0[1].take();
         r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
         r.labourers[0] = std::mem::take(&mut r.labourers[1]);
         r.marked[0] = r.marked[1].take();
+        r.kept[0] = std::mem::take(&mut r.kept[1]);
     }
 }
 
@@ -1031,6 +1033,7 @@ pub(crate) mod tests {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: Fixed::ONE,
+            kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),
         }

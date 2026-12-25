@@ -1012,8 +1012,8 @@ fn the_rules_behind_the_panels_agree_with_the_planet() {
     assert_eq!(figures.len(), p.body.regions.len());
     for (f, r) in figures.iter().zip(&p.body.regions) {
         assert!(f.limit > Fixed::ZERO);
-        for (made, area) in f.areas.iter().zip(&r.areas.0) {
-            assert!(area.is_some() || made.made == Fixed::ZERO, "no area makes");
+        for (kept, area) in r.kept.iter().zip(&r.areas.0) {
+            assert!(area.is_some() || *kept == Default::default());
         }
     }
     let whole = state.planet_limit(&p);
@@ -1730,4 +1730,78 @@ fn a_moved_tax_rate_counts_once_the_planet_is_left_on_turn_200() {
         d.press(ms::TAX_DOWN);
         assert_eq!(large(d), raised);
     });
+}
+
+/// Each kind of area's figures as the original's list has them, from left to
+/// right.
+#[test]
+fn an_areas_figures_stand_in_the_originals_order() {
+    use moo3_sim::economy::{AreaFigures, AreaKind};
+    let f = |hundredths| Fixed::from_ratio(hundredths, 100).unwrap();
+    let words = |kind, m: &AreaFigures| {
+        let made = super::structures::makes(kind, m, 13);
+        let words: Vec<String> = made.into_iter().map(|(_, w)| w).collect();
+        words.join(" ")
+    };
+    let m = AreaFigures {
+        made: f(8058),
+        minerals: f(2579),
+        food: f(200),
+        infrastructure: f(29),
+        calm: f(495),
+    };
+    assert_eq!(words(AreaKind::Industry, &m), "+81 -26 -2");
+    let m = AreaFigures {
+        food: Fixed::ZERO,
+        ..m
+    };
+    assert_eq!(words(AreaKind::Industry, &m), "+81 -26");
+    assert_eq!(words(AreaKind::Government, &m), "+29% -13");
+    assert_eq!(words(AreaKind::Farm, &m), "+81");
+    assert_eq!(words(AreaKind::Recreation, &m), " -13");
+    let nothing = AreaFigures::default();
+    assert_eq!(words(AreaKind::Industry, &nothing), "");
+    assert_eq!(words(AreaKind::Mine, &nothing), "+0");
+}
+
+/// PLANETARY INFRASTRUCTURE on Voross III of the turn 200 save, as the
+/// original shows it just loaded (QA's pictures, 2026-12-25).
+#[test]
+fn voross_iii_shows_what_the_original_does() {
+    use moo3_sim::economy::shown_calm;
+    let Some((state, me, _)) = crate::main_screen::tests::turn_200() else {
+        return;
+    };
+    let words = |state: &GameState| -> Vec<String> {
+        let star = state.galaxy.names.iter().position(|n| n == "Voross");
+        let system = state.galaxy.systems[star.unwrap()].as_ref().unwrap();
+        let of = |p: &&Planet| p.owner == Some(me) && p.orbit == 3;
+        let p = system.planets.iter().find(of).unwrap();
+        let regions = p.body.regions.iter();
+        let line = |r: &moo3_sim::system::Region| {
+            let areas = r.areas.0.iter().zip(&r.kept);
+            let areas = areas.filter_map(|(a, k)| Some(((*a)?, k)));
+            let made = areas.flat_map(|(a, k)| super::structures::makes(a, k, shown_calm(p, a)));
+            made.map(|(_, w)| w).collect::<Vec<_>>().join(" ")
+        };
+        regions.map(line).collect()
+    };
+    let loaded = words(&state);
+    assert_eq!(
+        loaded,
+        [
+            "+78 +117 +426",
+            "+89 +107 +399",
+            "+27 +27 +365",
+            "+81 -26 +7% -13 +361",
+            "+89 +89 +328",
+            "+81 -26 +29% -13 +298",
+        ]
+    );
+    // A turn on nothing counts twice: +10% and +31%, 15 off the unrest. The
+    // rest moves with the labourers and the people.
+    let next = words(&play(&state, Vec::new()));
+    println!("{next:?}");
+    assert!(next[3].contains("+10% -15"), "{}", next[3]);
+    assert!(next[5].contains("+31% -15"), "{}", next[5]);
 }

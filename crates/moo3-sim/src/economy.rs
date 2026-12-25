@@ -813,60 +813,59 @@ pub fn region_rates(
     )
 }
 
-/// What one economy area makes and uses, for the planet screen.
+/// What an economy area made on its last turn, as the area keeps it
+/// (`+0x40` on; [`Region::kept`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct AreaMakes {
-    /// Food, minerals, industry, test tubes or AU, by the area's kind.
+pub struct AreaFigures {
+    /// Food, minerals, industry or test tubes, by the area's kind (slot
+    /// 26); a spaceport's local travel and its share of the planet's trade.
     pub made: Fixed,
-    /// Food and minerals industry takes.
+    /// The food and minerals industry used (slots 28 and 27).
     pub food: Fixed,
     pub minerals: Fixed,
-    /// A government area's gain in tax collection, as a share.
-    pub collection: Fixed,
-    /// The unrest it takes off, a whole number: government, military and
-    /// recreation areas, averaged over the planet's areas of the kind
-    /// (`0x583430`).
-    pub calm: i64,
+    /// What a government area adds to infrastructure, as a share (slot 45,
+    /// less 1).
+    pub infrastructure: Fixed,
+    /// The unrest a government, military or recreation area takes off (slot
+    /// 35).
+    pub calm: Fixed,
 }
 
-/// What the area in `slot` of region `index` makes with last turn's
-/// figures. Calming, tax collection and trade are not set here.
+/// The unrest each of a planet's areas of `kind` is shown to take off
+/// (`0x583430`): what they take off together, rounded, over their number.
+pub fn shown_calm(planet: &Planet, kind: AreaKind) -> i64 {
+    let of_kind = |r: &Region| {
+        let mut out = (Fixed::ZERO, 0);
+        for (area, kept) in r.areas.0.iter().zip(&r.kept) {
+            if *area == Some(kind) {
+                out = (out.0 + kept.calm, out.1 + 1);
+            }
+        }
+        out
+    };
+    let regions = planet.body.regions.iter().map(of_kind);
+    let (calm, n) = regions.fold((Fixed::ZERO, 0i64), |a, b| (a.0 + b.0, a.1 + b.1));
+    calm.round().checked_div(n).unwrap_or(0)
+}
+
+/// What the farm or mine in `slot` of region `index` would make with last
+/// turn's figures: the governor went by it once
+/// ([`crate::PastRules::scraps_by_estimate`]).
 pub(crate) fn area_makes(
     cx: &Context<'_>,
     planet: &Planet,
     (index, region): (usize, &Region),
     slot: usize,
     staffing: Fixed,
-) -> AreaMakes {
+) -> Fixed {
     let Some(kind) = region.areas.0.get(slot).copied().flatten() else {
-        return AreaMakes::default();
+        return Fixed::ZERO;
     };
     let n = labourers(region, slot);
     cx.in_area(region, index, slot, |cx| {
-        if kind == AreaKind::Industry {
-            let a = industry_area(cx, staffing, n, planet);
-            let l = &planet.economy;
-            // Every area gets the same share of what industry asked for.
-            let share = |used: Fixed, wanted: Fixed| {
-                let s = used.checked_div(wanted).unwrap_or(Fixed::ZERO);
-                s.clamp(Fixed::ZERO, Fixed::ONE)
-            };
-            let minerals = share(l.minerals_used, l.industry_minerals_wanted);
-            let food = share(l.bio_used, l.industry_bio_wanted);
-            let made = a.efficiency * a.capacity * minerals + a.efficiency * a.cap_bio * food;
-            return AreaMakes {
-                made: made.max(Fixed::ZERO),
-                food: a.bio_wanted() * food,
-                minerals: a.minerals_wanted() * minerals,
-                ..AreaMakes::default()
-            };
-        }
         let mut l = Ledger::default();
         area_output(cx, kind, staffing, n, planet, region, &mut l);
-        AreaMakes {
-            made: l.bio + l.minerals + l.research,
-            ..AreaMakes::default()
-        }
+        l.bio + l.minerals + l.research
     })
 }
 
@@ -912,7 +911,9 @@ pub(crate) fn labourers(region: &Region, slot: usize) -> i64 {
         .map_or(0, |l| i64::try_from(l.len()).unwrap_or(i64::MAX))
 }
 
-/// One area's output into the region's ledger (area slot 29).
+/// One area's output into the region's ledger (area slot 29). Returns what
+/// it made; `None` for a farm out of its climate's reach, which keeps its
+/// last figure, and for the kinds that make nothing here.
 fn area_output(
     cx: &Context<'_>,
     kind: AreaKind,
@@ -921,22 +922,26 @@ fn area_output(
     planet: &Planet,
     region: &Region,
     ledger: &mut Ledger,
-) {
+) -> Option<Fixed> {
     match kind {
-        AreaKind::Farm => {
-            if farms_reach(cx) {
-                ledger.bio += capacity_with(cx, kind, staffing, labourers)
-                    * farm_efficiency(cx, planet, region);
-            }
+        AreaKind::Farm if farms_reach(cx) => {
+            let made =
+                capacity_with(cx, kind, staffing, labourers) * farm_efficiency(cx, planet, region);
+            ledger.bio += made;
+            Some(made)
         }
         AreaKind::Mine => {
-            ledger.minerals +=
+            let made =
                 capacity_with(cx, kind, staffing, labourers) * mine_efficiency(cx, planet, region);
+            ledger.minerals += made;
+            Some(made)
         }
         AreaKind::Research => {
             let e0 = Fixed::from_int(cx.dea.base_capacity[3][1]);
             let e = efficiency(cx, tags::RESEARCH_EFF, e0, planet);
-            ledger.research += capacity_with(cx, kind, staffing, labourers) * e;
+            let made = capacity_with(cx, kind, staffing, labourers) * e;
+            ledger.research += made;
+            Some(made)
         }
         AreaKind::Industry => {
             // `0x66cb40`: what industry asks for; it is used up in the
@@ -946,8 +951,9 @@ fn area_output(
             if a.cap_bio > Fixed::ZERO {
                 ledger.industry_bio_wanted += a.bio_wanted();
             }
+            None
         }
-        _ => {}
+        _ => None,
     }
 }
 
@@ -1004,13 +1010,15 @@ fn take(stock: Fixed, wanted: Fixed) -> Fixed {
 /// Area slot 30 (`0x66cdb0`): an industry area takes what it asked for
 /// from the planet's stocks and turns it into output, scaled down when the
 /// stock fell short.
-fn industry_apply(a: &IndustryArea, l: &mut Ledger) {
+fn industry_apply(a: &IndustryArea, l: &mut Ledger) -> AreaFigures {
     let mut out = Fixed::ZERO;
+    let mut kept = AreaFigures::default();
     let wanted = a.minerals_wanted();
     if wanted > Fixed::ZERO && l.mineral_stock > Fixed::ZERO {
         let used = take(l.mineral_stock, wanted);
         l.mineral_stock -= used;
         l.minerals_used += used;
+        kept.minerals = used;
         out = a.efficiency * a.capacity;
         if used < wanted {
             out = out * used.checked_div(wanted).unwrap_or(Fixed::ZERO);
@@ -1023,6 +1031,7 @@ fn industry_apply(a: &IndustryArea, l: &mut Ledger) {
         if used > Fixed::ZERO && wanted > Fixed::ZERO {
             l.bio_stock -= used;
             l.bio_used += used;
+            kept.food = used;
             let mut b = a.efficiency * a.cap_bio;
             if used < wanted {
                 b = b * used.checked_div(wanted).unwrap_or(Fixed::ZERO);
@@ -1033,6 +1042,8 @@ fn industry_apply(a: &IndustryArea, l: &mut Ledger) {
         }
     }
     l.industry += out;
+    kept.made = out;
+    kept
 }
 
 /// Region slot 71 (`0x6bfc30`): the region's industry against the planet's
@@ -1044,6 +1055,7 @@ fn region_industry(
     (index, region): (usize, &Region),
     staffing: Fixed,
     l: &mut Ledger,
+    kept: &mut [AreaFigures; 3],
 ) {
     let m = cx.mods;
     let saved = l.industry;
@@ -1054,7 +1066,7 @@ fn region_industry(
             let a = cx.in_area(region, index, slot, |cx| {
                 industry_area(cx, staffing, n, planet)
             });
-            industry_apply(&a, l);
+            kept[slot] = industry_apply(&a, l);
         }
     }
     l.industry += (cx.base.cement_per_pop + m.add(tags::CEMENT_PER_POP))
@@ -1122,12 +1134,14 @@ fn people_pollution(p: Fixed, base: Fixed, m: &Modifiers) -> Fixed {
         * m.mul(tags::POLLUTION)
 }
 
-/// Region slot 19 (`0x6bec50`): one region's ledger.
-pub fn region_ledger(
+/// Region slot 19 (`0x6bec50`): one region's ledger, and what each of its
+/// areas made ([`Region::kept`]).
+fn region_ledger(
     cx: &Context<'_>,
     planet: &Planet,
     (index, region): (usize, &Region),
     staffing: Fixed,
+    kept: &mut [AreaFigures; 3],
 ) -> Ledger {
     let m = cx.mods;
     let p = region.population;
@@ -1140,9 +1154,12 @@ pub fn region_ledger(
     for (slot, kind) in region.areas.0.iter().enumerate() {
         let Some(kind) = *kind else { continue };
         let n = labourers(region, slot);
-        cx.in_area(region, index, slot, |cx| {
-            area_output(cx, kind, staffing, n, planet, region, &mut l);
+        let made = cx.in_area(region, index, slot, |cx| {
+            area_output(cx, kind, staffing, n, planet, region, &mut l)
         });
+        if let Some(made) = made {
+            kept[slot].made = made;
+        }
     }
     l.minerals += (cx.base.mineral_per_pop + m.add(tags::MINERALS_PER_POP))
         * p
@@ -1309,8 +1326,14 @@ pub fn colony_factor(people: Fixed, employed: Fixed, idle: Fixed) -> Fixed {
 /// Industry and the gross product come later ([`planet_industry`]), when
 /// the empire's planets have shared their goods.
 ///
-/// `meal` is what Harvesters there ate before anything was made.
-pub fn planet_ledger(cx: &Context<'_>, planet: &Planet, meal: &crate::harvesters::Meal) -> Ledger {
+/// `meal` is what Harvesters there ate before anything was made. `kept`
+/// takes what each region's areas made.
+pub fn planet_ledger(
+    cx: &Context<'_>,
+    planet: &Planet,
+    meal: &crate::harvesters::Meal,
+    kept: &mut [[AreaFigures; 3]],
+) -> Ledger {
     let (people, jobs, s) = planet_staffing(cx.dea, cx.research, planet);
     let mut l = Ledger {
         bio: meal.bio,
@@ -1319,7 +1342,7 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet, meal: &crate::harvesters
     };
     let idle = idle_share(people, jobs, cx.conditions.tax_rate);
     each_region(cx, planet, |rcx, at| {
-        l.add(&region_ledger(rcx, planet, at, s));
+        l.add(&region_ledger(rcx, planet, at, s, &mut kept[at.0]));
     });
     let (eaten, shortage, balance) = food_balance(l.bio, l.bio_food_needed, l.industry_bio_wanted);
     l.bio_stock = l.bio;
@@ -1344,11 +1367,16 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet, meal: &crate::harvesters
 /// The planet's industry (planet slot 42, `0x69fe90`) with the goods it
 /// has after the empire shared them, then its gross product (slot 22).
 /// `l` is the planet's [`planet_ledger`], and `cx` the context it was made
-/// in.
-pub fn planet_industry(cx: &Context<'_>, planet: &Planet, l: &mut Ledger) {
+/// in; `kept` as there.
+pub fn planet_industry(
+    cx: &Context<'_>,
+    planet: &Planet,
+    l: &mut Ledger,
+    kept: &mut [[AreaFigures; 3]],
+) {
     let s = l.staffing;
     each_region(cx, planet, |rcx, at| {
-        region_industry(rcx, planet, at, s, l);
+        region_industry(rcx, planet, at, s, l, &mut kept[at.0]);
     });
     l.gross_product = gross_product(cx, l, l.idle);
 }

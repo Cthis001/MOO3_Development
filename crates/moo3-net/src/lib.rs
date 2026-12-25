@@ -72,8 +72,9 @@ pub use turn::{
 /// 35 a person's kept tax and spending orders age as the original's do, and the
 /// order for a share another slider pushed; 36 people on a planet nobody owns
 /// grow and move by a limit that counts their empire's technologies on its
-/// moons alone.
-pub const PROTOCOL: u16 = 36;
+/// moons alone; 38 a governor judges a farm or mine it may scrap by what it
+/// made (37 is another change's).
+pub const PROTOCOL: u16 = 38;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
