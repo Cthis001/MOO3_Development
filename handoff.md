@@ -2,9 +2,9 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoff before (a save
-made before END TURN) is in
-[`docs/handoffs/waiting-orders-in-saves/`](docs/handoffs/waiting-orders-in-saves/handoff.md):
+[`docs/project-plan.md`](docs/project-plan.md). The handoff before (saves
+of older builds) is in
+[`docs/handoffs/saves-of-older-builds/`](docs/handoffs/saves-of-older-builds/handoff.md):
 its "Left" still stands, and so do the older handoffs it names. The one "Left" of
 the queued areas (row 9.96) is settled here.
 

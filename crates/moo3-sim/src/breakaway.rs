@@ -477,6 +477,7 @@ impl GameState {
         for (star, orbit, e) in settled {
             let own = self.own_people(e);
             let system = self.galaxy.systems.get_mut(star.0 as usize);
+            let system = system.filter(|_| !self.past.before_old_claims);
             if let Some(system) = system.and_then(Option::as_mut) {
                 system.settle_claims(orbit, e);
             }

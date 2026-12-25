@@ -1961,7 +1961,11 @@ fn read_messages(
                 };
                 relation_modifier(r, me, sender, &change("DiploPts", points));
                 let large = change("CRLarges", -2 * points);
-                side_modifier(&mut r.sides[i], &me.mods, &large);
+                if rules.gifts_cost_giver {
+                    side_modifier(&mut r.sides[1 - i], &sender.mods, &large);
+                } else {
+                    side_modifier(&mut r.sides[i], &me.mods, &large);
+                }
             }
         }
         r.sides[i].read.push(m);
@@ -3292,6 +3296,22 @@ mod tests {
         assert_eq!(rel.sides[1].casus_belli, -200);
         assert_eq!(rel.sides[0].reactions[5], 0);
         assert_eq!(rel.sides[0].casus_belli, 20);
+
+        // Until #558 it came off the giver's.
+        let mut old = rules();
+        old.gifts_cost_giver = true;
+        let mut d = Diplomacy::default();
+        establish(&mut d, &old, &a, &b, 1);
+        let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
+        gift.items[0] = vec![crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(7),
+            worth: [90, 10],
+        }];
+        d.send(gift).unwrap();
+        let rel = &mut d.relations[0];
+        read_messages(rel, 1, &old, &b, &a, &mut rng, &mut Vec::new());
+        assert_eq!(rel.sides[0].reactions[5], -670);
+        assert_eq!(rel.sides[1].reactions[5], -10);
     }
 
     #[test]

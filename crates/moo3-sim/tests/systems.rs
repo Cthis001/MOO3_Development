@@ -3378,8 +3378,16 @@ fn a_new_unit_trains_once_the_turn_it_is_made() {
             .collect()
     };
     for _ in 0..10 {
+        let mut before = s.clone();
         s.advance_turn();
         if !infantry(&s).is_empty() {
+            // Until #557 they trained twice: a saved turn of that day.
+            let past = moo3_sim::PastRules {
+                recruits_train_twice: true,
+                ..Default::default()
+            };
+            before.advance_by(&[], past);
+            assert_eq!(infantry(&before), [(10, 1); 2], "by the earlier rule");
             break;
         }
     }
