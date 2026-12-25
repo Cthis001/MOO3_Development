@@ -210,6 +210,17 @@ pub struct Skip {
     pub ground_battles: bool,
 }
 
+/// Whether an order changes its empire's list of ship designs
+/// ([`GameState::show_design_order`]).
+pub fn is_design_order(order: &Command) -> bool {
+    matches!(
+        order,
+        Command::AddDesign { .. }
+            | Command::DeleteDesign { .. }
+            | Command::SetDesignObsolete { .. }
+    )
+}
+
 /// The complete state of one game. Owning everything in one place, with
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
@@ -3991,16 +4002,7 @@ impl GameState {
         let planets = self.galaxy.systems.iter_mut().flatten();
         let planets = planets.flat_map(|s| &mut s.planets);
         for p in planets.filter(|p| p.owner == Some(id)) {
-            let mut place = 0;
-            p.ship_queue.retain_mut(|item| {
-                place += 1;
-                let ship = !item.troop && item.building.is_none() && item.region.is_none();
-                if place > 3 || !ship || !which(item.design) {
-                    return true;
-                }
-                item.scrap |= started && item.progress != 0;
-                item.progress != 0
-            });
+            crate::shipyard::drop_ships(&mut p.ship_queue, &which, started);
         }
     }
 
@@ -4660,6 +4662,15 @@ impl GameState {
             }
         }
         self.keep_dice(research_rng);
+    }
+
+    /// Do one of empire `id`'s orders about its ship designs (a new one, one
+    /// deleted, or the obsolete mark) now, for a screen that shows them
+    /// before the turn is played: the original does an order at once on the
+    /// player's own game (`0x6faf70`). Other orders are left alone. Whether
+    /// it was done.
+    pub fn show_design_order(&mut self, id: EmpireId, order: &Command) -> bool {
+        is_design_order(order) && self.apply(Issuer::Empire(id), order).is_ok()
     }
 
     /// Check and apply one command.

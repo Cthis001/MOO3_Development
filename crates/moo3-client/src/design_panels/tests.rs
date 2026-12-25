@@ -338,13 +338,18 @@ fn a_box_changes_the_design_in_place() {
         "Long Range Attack"
     );
     assert!(words(&d.nd, kind).ends_with("Long Range Attack"));
-    // An overfull design cannot be confirmed.
+    // An overfull design is red. CONFIRM DESIGN stays lit, and says so.
     let draft = d.nd.draft.as_mut().unwrap();
     draft.set_count(1, 999);
     assert!(total_of(&draft.design, total::USED) > total_of(&draft.design, total::CAPACITY));
     let (v, _) = new_design_view(&state, ME, &d.names, &d.nd).unwrap();
-    assert_eq!(v.buttons.get(CONFIRM_AT), Some(&3));
+    assert_eq!(v.buttons.get(CONFIRM_AT), None);
     assert_eq!(v.colours[room], [255, 0, 0]);
+    assert_eq!(
+        main_screen::new_design_click(4, &state, ME, &mut d.nd),
+        None
+    );
+    assert_eq!(d.nd.asks, Some(main_screen::DesignAsk::Invalid));
 }
 
 #[test]

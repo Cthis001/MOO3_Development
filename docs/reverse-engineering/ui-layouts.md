@@ -4498,7 +4498,7 @@ port's `designer::Catalog`.
   shows it again (`0x516b40(0, 0)`).
 - The NEW and CURRENT DESIGNS tabs (`0x5175f0`, `0x517630`), CLOSE and
   AUTO-BUILD (`0x5179a0`) ask DISCARD CHANGES? (`SDSTXT20`) while the design
-  is marked changed. Not ported here.
+  is marked changed ("Ship Design: naming, confirming and marking").
 
 ### What CONFIRM does
 
@@ -4599,10 +4599,9 @@ a new one (`0x517320`).
 `0x5185f0` checks the design (`0x508ea0`) and says THIS DESIGN IS INVALID
 (`SDSTXT21`) when it fails or has no name.
 
-**Not explained**: the QA pictures show CONFIRM DESIGN greyed on an overfull
-hull. Only four places in the program name the button (`0x516950`,
-`0x516b40`, `0x51b170`, `0x51cba0`) and none looks at the capacity. The port
-does what the pictures show.
+It is not greyed on an overfull hull (seen in the running original, 757 / 104
+and 872 / 861, both red): pressing it says THIS DESIGN IS INVALID. What it does
+otherwise is in "Ship Design: naming, confirming and marking".
 
 ### Names and order
 
@@ -4904,3 +4903,76 @@ them. Clicks on them that the page has no button or list for go to the tabs.
   TRAINING's from 20 rows to 17 and cut the words.
 * A centred line wider than its rect runs past both edges alike (AGENTS IN THE FIELD
   starts 7 pixels before its rect).
+
+## Ship Design: naming, confirming and marking (8.7)
+
+Traced, and watched in a running copy of the original on the KLACKON turn 200
+save. The watched steps are marked (seen).
+
+**Orders count at once.** `0x6faf70` runs an order on the player's own game
+and then logs it for the turn (`0x6fbe60`). So a mark or a new design shows
+the moment it is given. The port's orders wait for the turn; `Session::view`
+is the game with the waiting design orders done, and the screens draw from it.
+
+### The mark
+
+- The list (`0x517cd0`) writes the name, a space and `SDSCSLOB`: `Troop Ship
+  (obs)`. The NAME box has the bare name. A second press takes both the mark
+  and the words away, the same turn (seen).
+- The list is built again on the same **line**, or the first one when that is
+  past the end. With Hide Obsolete ticked the marked design leaves at once and
+  the one that takes its line is picked (seen).
+- With Shift held (`0x6e4b80`) its ships leave the queues at once too: a
+  destroyer nothing was put into left Achird I's queue (seen).
+- An empty list has one line, NONE (`CMNNONE`), and no CLEAR QUEUED. The
+  details and parts of the design shown before stay (seen); the port shows
+  none.
+
+### The NAME box
+
+`tSRTextEditField`, on both tabs. At most 20 characters (`SRTXTEDT`), any
+character.
+
+- A click gives it the keys and puts the caret at the letter clicked
+  (`0x72f0a0`). Enter does nothing and it keeps the keys. A click anywhere else
+  takes them away. Escape closes the whole screen (all seen).
+- Size, class, mission and part changes keep the typed name. AUTO-BUILD and
+  opening the tab write their own.
+- What is typed on CURRENT DESIGNS changes no design and goes with the next
+  pick (seen).
+
+### CONFIRM DESIGN
+
+1. A design that may not be built (`0x508ea0`), or an empty NAME box: THIS
+   DESIGN IS INVALID (`SDSTXT21`) with OK, and nothing else (seen). Two
+   designs may have the same name.
+2. The box's words become the design's name (`0x5005e0`) and order 54 adds it
+   (`0x508d00`, `0x49ee70`). It is in CURRENT DESIGNS and in the planets'
+   AVAILABLE ITEMS the same turn (seen).
+3. There is no design to work on any more (`0x958e80` = 0). The strip
+   `ShipDesignConfirmedStripe` (DESIGN CONFIRMED, `SDSTXT43`) lies over the
+   details, the name and SELECTED ITEM INFORMATION stay, the parts and the
+   capacity are empty, and the item buttons, +, -, REMOVE ITEM and CONFIRM
+   DESIGN are greyed (`0x516950`; seen).
+4. A size, class or mission picked then starts again from the empire's last
+   design, the one just confirmed (`0x517320`), and the strip goes. So does
+   CURRENT DESIGNS and back.
+
+Two names do something more (`0x517900`): `Shostakovich` rescales the model
+and `Tannenbaum` calls `0x4c9db0`. Not ported.
+
+### DISCARD CHANGES?
+
+`0x90b080` is set by +, -, REMOVE ITEM and a panel's CONFIRM, not by a size,
+class, mission or name. While it is set (all seen):
+
+| Leaving by | Asks | YES |
+|---|---|---|
+| CURRENT DESIGNS | yes | opens it |
+| AUTO-BUILD | yes | builds |
+| CLOSE | yes | closes |
+| NEW DESIGN, while open | yes | only clears the mark: the design stays |
+| FLEETS, a bottom tab, Escape | no | |
+
+Back from FLEETS, NEW DESIGN starts again from the last design (seen). NO
+leaves everything as it was. YES for AUTO-BUILD and CLOSE is from the code.

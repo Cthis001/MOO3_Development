@@ -3,6 +3,7 @@
 
 use moo3_core::EmpireId;
 use moo3_net::SaveGame;
+use moo3_sim::state::is_design_order;
 use moo3_sim::{Command, CommandBuffer, Controller, GameState, Issuer, TurnReport};
 
 pub struct Session {
@@ -10,6 +11,9 @@ pub struct Session {
     /// The player's empire; `None` to watch the computer play.
     pub player: Option<EmpireId>,
     queued: Vec<Command>,
+    /// The state with this turn's orders about ship designs done, while
+    /// there are any ([`Session::view`]).
+    shown: Option<Box<GameState>>,
     /// The game so far, to save: its start and every turn's orders. `None`
     /// where it is not kept (network games).
     pub record: Option<SaveGame>,
@@ -48,6 +52,7 @@ impl Session {
             state,
             player,
             queued: Vec::new(),
+            shown: None,
             record: None,
             auto_run: None,
             last: None,
@@ -115,14 +120,62 @@ impl Session {
                 self.queued
                     .retain(|c| attack_of(c).is_none_or(|a| a.0 != tf));
             }
-            self.queued.push(command);
+            let mark = match command {
+                Command::SetDesignObsolete { design, obsolete } => Some((design, obsolete)),
+                _ => None,
+            };
+            if let Some((design, _)) = mark {
+                self.queued.retain(
+                    |c| !matches!(c, Command::SetDesignObsolete { design: d, .. } if *d == design),
+                );
+            }
+            // A mark put back as it was needs no order.
+            if mark.is_none_or(|(design, on)| self.is_obsolete(design) != on) {
+                self.queued.push(command);
+            }
+            self.show_designs();
         }
+    }
+
+    /// Whether the player's design is obsolete as the turn began; one made
+    /// this turn is not.
+    fn is_obsolete(&self, design: u16) -> bool {
+        let e = self.player.and_then(|me| self.state.empire(me));
+        e.and_then(|e| e.designs.get(usize::from(design)))
+            .is_some_and(|d| d.obsolete)
     }
 
     /// Takes back the last order queued this turn that equals `command`.
     pub fn withdraw(&mut self, command: &Command) {
         if let Some(at) = self.queued.iter().rposition(|c| c == command) {
             self.queued.remove(at);
+            self.show_designs();
+        }
+    }
+
+    /// The game as the screens show it: the state, with the orders about
+    /// ship designs given this turn done. The original does an order at
+    /// once on the player's own game (`0x6faf70`), so a design can be built
+    /// from the moment it is confirmed. The state itself changes only as
+    /// the turn is played.
+    pub fn view(&self) -> &GameState {
+        // One made before the state was replaced shows nothing.
+        self.shown
+            .as_deref()
+            .filter(|s| s.turn == self.state.turn)
+            .unwrap_or(&self.state)
+    }
+
+    fn show_designs(&mut self) {
+        self.shown = None;
+        let Some(me) = self.player else { return };
+        let mut orders = self.queued.iter().filter(|c| is_design_order(c)).peekable();
+        if orders.peek().is_some() {
+            let mut shown = Box::new(self.state.clone());
+            for c in orders {
+                shown.show_design_order(me, c);
+            }
+            self.shown = Some(shown);
         }
     }
 
@@ -207,6 +260,7 @@ impl Session {
             },
         };
         self.state = after;
+        self.show_designs();
         if let Some(r) = &mut self.record {
             r.record(&buffers, report.hash.full);
         }
@@ -251,6 +305,7 @@ impl Session {
         let mut state = before.clone();
         let report = state.advance(&buffers);
         self.state = state;
+        self.show_designs();
         if let Some(r) = &mut self.record {
             r.turns.pop();
             r.record(&buffers, report.hash.full);
@@ -281,6 +336,7 @@ impl Session {
         for c in self.queued.drain(..) {
             b.push(c);
         }
+        self.shown = None;
         Some(b)
     }
 }
@@ -355,6 +411,57 @@ mod tests {
         assert_eq!(s.state.turn, turn + 1);
         assert!(s.queued().is_empty());
         assert_eq!(s.state.empire(me).map(|e| e.oppression), Some(4));
+    }
+
+    /// Orders about designs show at once, the state waits for the turn, and
+    /// a mark put back as it was leaves nothing to do.
+    #[test]
+    fn design_orders_show_before_the_turn() {
+        let mut s = session(true);
+        let me = s.player.unwrap();
+        let e = s.state.empires.iter_mut().find(|e| e.id == me).unwrap();
+        e.designs.push(moo3_sim::fleet::Design {
+            name: "Ship".into(),
+            kind: moo3_sim::fleet::HullKind::Star,
+            mission: 0,
+            warp_speed: Default::default(),
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 1,
+            bombard: Default::default(),
+            cost: Default::default(),
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+            data: None,
+        });
+        let hash = s.state.state_hash();
+        let shown = |s: &Session| s.view().empire(me).unwrap().designs[0].obsolete;
+        assert!(std::ptr::eq(s.view(), &s.state));
+        let mark = |obsolete| Command::SetDesignObsolete {
+            design: 0,
+            obsolete,
+        };
+        let was = shown(&s);
+        s.queue(mark(!was));
+        assert_eq!(shown(&s), !was);
+        assert_eq!(s.state.state_hash(), hash);
+        s.queue(mark(was));
+        assert_eq!(shown(&s), was);
+        assert!(s.queued().is_empty());
+        // The other way about, one order stands for all the presses.
+        for on in [!was, was, !was] {
+            s.queue(mark(on));
+        }
+        assert_eq!(s.queued(), [mark(!was)]);
+        s.withdraw(&mark(!was));
+        assert_eq!(shown(&s), was);
+        s.queue(mark(!was));
+        let report = s.end_turn();
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        assert_eq!(s.state.empire(me).unwrap().designs[0].obsolete, !was);
+        assert!(std::ptr::eq(s.view(), &s.state));
     }
 
     #[test]

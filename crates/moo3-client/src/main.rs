@@ -1317,6 +1317,9 @@ struct Hud {
     analysed: Option<EmpireId>,
     /// The shipyards' NEW DESIGN tab.
     new_design: main_screen::NewDesign,
+    /// What was typed in the NAME box on CURRENT DESIGNS, with what was
+    /// picked then: it changes no design, and goes with the next pick.
+    current_name: Option<(main_screen::CurrentPicks, main_screen::NameBox)>,
     /// Whether the shipyards' design panel shows CURRENT DESIGNS rather
     /// than NEW DESIGN (as it opens, `0x90b084` set), and what CURRENT
     /// DESIGNS has picked.
@@ -2561,6 +2564,7 @@ impl Hud {
             budget_item: 0,
             analysed: None,
             new_design: Default::default(),
+            current_name: None,
             design_current: false,
             current_picks: main_screen::CurrentPicks::default(),
             designs_bar: Bar::default(),
@@ -3176,8 +3180,8 @@ impl Hud {
         let record = self.combat.iter().find(|b| b.star == star);
         let pictures = self.planet_pictures.as_ref();
         let new =
-            record.and_then(|b| moo3_client::battle_view::View::new(&session.state, b, pictures));
-        let new = new.map(|v| v.detailed(&session.state, self.settings.lists[5]));
+            record.and_then(|b| moo3_client::battle_view::View::new(session.view(), b, pictures));
+        let new = new.map(|v| v.detailed(session.view(), self.settings.lists[5]));
         if let Some(mut new) = new {
             new.carry(&old);
             self.battle = Some(new);
@@ -3259,6 +3263,7 @@ impl Hud {
             || self.formation.take().is_some()
             || self.task_force.as_mut().is_some_and(|f| f.escape())
             || self.task_force.take().is_some()
+            || (self.new_design_open() && self.new_design.asks.take().is_some())
             || self.open.take().is_some()
             || self.system_view.take().is_some()
             || self.selected.take().is_some()
@@ -4127,7 +4132,7 @@ impl Hud {
 
     /// Ends the session's turn and keeps what changed for the sitrep.
     fn end_turn(&mut self, session: &mut Session) {
-        for order in self.school_orders(&session.state, true) {
+        for order in self.school_orders(session.view(), true) {
             session.queue(order);
         }
         let report = session.end_turn();
@@ -4139,7 +4144,7 @@ impl Hud {
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
         self.sitrep = match session.player {
-            Some(me) => moo3_client::sitrep::changes(&session.state, report, me, &self.names),
+            Some(me) => moo3_client::sitrep::changes(session.view(), report, me, &self.names),
             None => Vec::new(),
         };
         self.ground = None;
@@ -4181,12 +4186,12 @@ impl Hud {
         self.fo_bills = Default::default();
         // An empire that lost its seat is shown DIPLOMACY in place of the
         // senate (`0x43bb50` sets the remembered tab back to 0).
-        let me = main_screen::shown_empire(&session.state, session.player);
-        if self.fo_senate && !me.is_some_and(|me| main_screen::senate_tab_open(&session.state, me))
+        let me = main_screen::shown_empire(session.view(), session.player);
+        if self.fo_senate && !me.is_some_and(|me| main_screen::senate_tab_open(session.view(), me))
         {
             self.open_diplomacy();
         }
-        self.galaxy_opens(&session.state, session.player);
+        self.galaxy_opens(session.view(), session.player);
     }
 
     /// The galaxy map comes up, after a turn and on a load (`0x450220`).
@@ -4501,6 +4506,10 @@ impl Hud {
             if let Some((mut view, bucket, ..)) =
                 main_screen::current_design_view(state, player, &self.names, self.current_picks)
             {
+                if let Some(name) = self.typed_current_name() {
+                    view.texts
+                        .insert(main_screen::DESIGN_NAME.into(), name.shown());
+                }
                 // CURRENT DESIGNS' own layout goes where NEW DESIGN's is.
                 view.hide.push(main_screen::NEW_DESIGN_TAB.into());
                 view.hide.push(main_screen::DESIGN_TAB_STRIPS[1].into());
@@ -6372,6 +6381,15 @@ impl Hud {
             }
             return (true, None);
         }
+        if let Some(ask) = self.design_asks() {
+            self.design_answer(ask, q, state, player);
+            return (true, None);
+        }
+        // The NAME box loses the keys to a click anywhere else.
+        self.new_design.name.typing = false;
+        if let Some((_, name)) = &mut self.current_name {
+            name.typing = false;
+        }
         // The chat panel works while waiting for the other players too.
         if let Some(at) = self.chat_at() {
             use moo3_client::chat;
@@ -6564,6 +6582,12 @@ impl Hud {
         }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && !right {
+                if let Some(x) = design_name_at(&tables, q) {
+                    self.design_name_click(x, state, player);
+                    return (true, None);
+                }
+            }
             // The shipyards' item panels, their lists and their buttons.
             if self.new_design_open() && screen.name == main_screen::SHIPYARDS {
                 let mut nd = self.new_design.clone();
@@ -6578,7 +6602,9 @@ impl Hud {
             let close = moo3_client::screen::hit(&tables, q)
                 .is_some_and(|a| a.label.eq_ignore_ascii_case("close"));
             if close {
-                self.open = None;
+                if !self.discard_asked(main_screen::DesignLeave::Close) {
+                    self.open = None;
+                }
                 return (true, None);
             }
             // The SitRep's filters.
@@ -6737,23 +6763,26 @@ impl Hud {
                         return (true, None);
                     }
                     Some(o) if o.eq_ignore_ascii_case("ShipDesign_Ship") => {
-                        self.ship_fleets = false;
+                        self.leave_fleets(state, player);
                         return (true, None);
                     }
                     // CURRENT DESIGNS picks its first design and the
                     // armour line (`0x5182b0`); NEW DESIGN starts again
                     // from the empire's last design (`0x5179f0`,
-                    // `0x517320`).
+                    // `0x517320`), and does nothing while it is open.
                     Some(main_screen::CURRENT_DESIGNS_TAB) if !self.ship_fleets => {
-                        self.design_current = true;
-                        self.designs_bar = Bar::default();
-                        self.current_picks.design = 0;
-                        self.current_picks.part = 0;
+                        if !self.discard_asked(main_screen::DesignLeave::CurrentTab) {
+                            self.open_current_designs();
+                        }
                         return (true, None);
                     }
                     Some(main_screen::NEW_DESIGN_TAB) if !self.ship_fleets => {
-                        self.design_current = false;
-                        main_screen::seed_new_design(state, player, &mut self.new_design);
+                        if self.design_current {
+                            self.design_current = false;
+                            main_screen::seed_new_design(state, player, &mut self.new_design);
+                        } else {
+                            self.discard_asked(main_screen::DesignLeave::NewTab);
+                        }
                         return (true, None);
                     }
                     _ => {}
@@ -7192,6 +7221,7 @@ impl Hud {
                     if let Some(row) = list.row_at(&area, q, rows, self.designs_bar) {
                         self.current_picks.design = row;
                         self.current_picks.part = 0;
+                        self.current_name = None;
                         return (true, None);
                     }
                 }
@@ -7226,6 +7256,11 @@ impl Hud {
                         if marks && self.keys.shift_key() {
                             let clear = main_screen::clear_queued_order(state, player, picks, true);
                             self.ground_orders.extend(clear);
+                        }
+                        if order.is_some() {
+                            self.current_picks =
+                                main_screen::picks_after_mark(state, player, picks);
+                            self.current_name = None;
                         }
                         return (true, order);
                     }
@@ -7289,6 +7324,10 @@ impl Hud {
                     if !right {
                         self.open_list(ListBox::Design(which), a);
                     }
+                    return (true, None);
+                }
+                if target == Some(3) && self.new_design.changed {
+                    self.discard_asked(main_screen::DesignLeave::AutoBuild);
                     return (true, None);
                 }
                 if let Some(t) = target {
@@ -7621,6 +7660,7 @@ impl Hud {
             self.designs_bar = Bar::default();
             self.parts_bar = Bar::default();
             self.new_design = main_screen::NewDesign::default();
+            self.current_name = None;
             self.current_picks.design = 0;
             self.current_picks.part = 0;
         }
@@ -7636,6 +7676,7 @@ impl Hud {
             || self.in_phase()
             || self.ground.is_some()
             || self.task_force.as_ref().is_some_and(|f| f.asks())
+            || self.design_asks().is_some()
             || self.confirm_exit
             || self.confirm_new
             || self.saves.is_some()
@@ -7718,7 +7759,8 @@ impl Hud {
                 (self.fo_diplomacy, self.fo_senate) = tabs[turn(now, tabs.len())];
             }
             main_screen::PLANETS_FRAME => self.planets_location = !self.planets_location,
-            main_screen::SHIPYARDS_FRAME => self.ship_fleets = !self.ship_fleets,
+            main_screen::SHIPYARDS_FRAME if self.ship_fleets => self.leave_fleets(state, player),
+            main_screen::SHIPYARDS_FRAME => self.ship_fleets = true,
             "MainUI_VictoryPanel_Frame" => {
                 self.victory_tab = turn(self.victory_tab, main_screen::VICTORY_TABS.len() + 1);
             }
@@ -8858,6 +8900,7 @@ impl Hud {
                 out.extend(design_panels::pieces(
                     &self.all, at, state, player, names, nd, painter,
                 ));
+                out.extend(self.design_over(screen, origin, painter));
             }
         }
         if screen.name == main_screen::PLANETS_SCREEN {
@@ -9183,6 +9226,206 @@ impl Hud {
             .find(|a| a.name == main_screen::DESIGN_TABS_AT)?
             .at;
         Some((tab, at))
+    }
+
+    /// The box up over NEW DESIGN, if one is.
+    fn design_asks(&self) -> Option<main_screen::DesignAsk> {
+        self.new_design.asks.filter(|_| self.new_design_open())
+    }
+
+    /// Asks DISCARD CHANGES? before `leave` when the new design's parts were
+    /// changed. Whether it did.
+    fn discard_asked(&mut self, leave: main_screen::DesignLeave) -> bool {
+        let ask = self.new_design_open() && self.new_design.changed;
+        if ask {
+            self.new_design.asks = Some(main_screen::DesignAsk::Discard(leave));
+        }
+        ask
+    }
+
+    /// A click at `q` on the box `ask`, which takes every click.
+    fn design_answer(
+        &mut self,
+        ask: main_screen::DesignAsk,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        use main_screen::{DesignAsk, DesignLeave};
+        let leave = match ask {
+            DesignAsk::Invalid => {
+                if moo3_client::question::closed(q) {
+                    self.new_design.asks = None;
+                }
+                return;
+            }
+            DesignAsk::Discard(leave) => leave,
+        };
+        let Some(yes) = moo3_client::question::answer(q) else {
+            return;
+        };
+        self.new_design.asks = None;
+        if !yes {
+            return;
+        }
+        self.new_design.changed = false;
+        match leave {
+            DesignLeave::NewTab => {}
+            DesignLeave::CurrentTab => self.open_current_designs(),
+            DesignLeave::AutoBuild => {
+                main_screen::new_design_click(3, state, player, &mut self.new_design);
+            }
+            DesignLeave::Close => self.open = None,
+        }
+    }
+
+    /// Opens CURRENT DESIGNS on its first design and that one's armour line
+    /// (`0x5182b0`).
+    fn open_current_designs(&mut self) {
+        self.design_current = true;
+        self.designs_bar = Bar::default();
+        self.current_picks.design = 0;
+        self.current_picks.part = 0;
+        self.current_name = None;
+    }
+
+    /// From FLEETS back to SHIP DESIGN. The design being made was left
+    /// there without a question: NEW DESIGN starts again.
+    fn leave_fleets(&mut self, state: &GameState, player: Option<EmpireId>) {
+        if std::mem::take(&mut self.ship_fleets) && !self.design_current {
+            main_screen::seed_new_design(state, player, &mut self.new_design);
+        }
+    }
+
+    /// CURRENT DESIGNS' NAME box as typed in, while the same design shows.
+    fn typed_current_name(&self) -> Option<&main_screen::NameBox> {
+        let (picks, name) = self.current_name.as_ref()?;
+        let now = main_screen::CurrentPicks {
+            part: picks.part,
+            ..self.current_picks
+        };
+        (*picks == now).then_some(name)
+    }
+
+    /// A click `x` from the left of the NAME box: it takes the keys, with
+    /// the caret at the letter clicked (`0x72f0a0`).
+    fn design_name_click(&mut self, x: f32, state: &GameState, player: Option<EmpireId>) {
+        if self.design_current {
+            if self.typed_current_name().is_none() {
+                let picks = self.current_picks;
+                let view = main_screen::current_design_view(state, player, &self.names, picks)
+                    .map(|v| v.0);
+                let words = view.and_then(|mut v| v.texts.remove(main_screen::DESIGN_NAME));
+                let name = main_screen::NameBox::of(&words.unwrap_or_default());
+                self.current_name = Some((picks, name));
+            }
+        } else if !self.new_design.started {
+            main_screen::seed_new_design(state, player, &mut self.new_design);
+        }
+        if let Some(panel) = &mut self.new_design.panel {
+            panel.typing = false;
+        }
+        let words = self.design_name().map(|n| n.field.text.clone());
+        let at = words.map_or(0, |w| self.name_letter(&w, x));
+        if let Some(name) = self.design_name() {
+            name.typing = true;
+            name.field.cursor = at;
+        }
+    }
+
+    /// The NAME box of the design panel's open tab.
+    fn design_name(&mut self) -> Option<&mut main_screen::NameBox> {
+        if self.design_current {
+            self.current_name.as_mut().map(|(_, name)| name)
+        } else {
+            Some(&mut self.new_design.name)
+        }
+    }
+
+    /// How many letters of `words` lie left of `x` in the NAME box, to the
+    /// nearest gap between two.
+    fn name_letter(&mut self, words: &str, x: f32) -> usize {
+        use moo3_client::screen::Painter;
+        let letters = words.chars().count();
+        let style = self
+            .all
+            .get(&main_screen::SHIPYARDS.to_ascii_lowercase())
+            .and_then(|l| moo3_client::screen::text_style(l, main_screen::DESIGN_NAME_AT));
+        let (Some(style), Some(assets)) = (style, self.assets.as_mut()) else {
+            return letters;
+        };
+        let mut painter = InstallPainter {
+            assets,
+            fonts: &mut self.fonts,
+            scale: 1.0,
+        };
+        let mut before = 0.0;
+        for (i, (at, c)) in words.char_indices().enumerate() {
+            let upto = &words[..at + c.len_utf8()];
+            let wide = painter
+                .text(upto, &style)
+                .map_or(before, |t| t.width as f32);
+            if x < (before + wide) / 2.0 {
+                return i;
+            }
+            before = wide;
+        }
+        letters
+    }
+
+    /// Whether the design panel's NAME box takes the keys.
+    fn design_typing(&self) -> bool {
+        if self.open.as_deref() != Some(main_screen::SHIPYARDS_FRAME) || self.ship_fleets {
+            return false;
+        }
+        if self.design_current {
+            self.typed_current_name().is_some_and(|n| n.typing)
+        } else {
+            self.new_design.name.typing && self.new_design.asks.is_none()
+        }
+    }
+
+    /// The game's string `key`, or `plain` without it.
+    fn words(&self, key: &str, plain: &str) -> String {
+        let words = self.names.strings.get(key).unwrap_or(plain);
+        words.trim().to_owned()
+    }
+
+    /// The DESIGN CONFIRMED strip over the details (`0x5185f0`), and the box
+    /// over the screen.
+    fn design_over(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use main_screen::DesignAsk;
+        let mut out = Vec::new();
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let details = areas.iter().find(|a| a.name == "DetlRect");
+        let strip = self.layout_named(main_screen::CONFIRMED_STRIP);
+        if let (Some(_), Some(a), Some(strip)) = (&self.new_design.confirmed, details, strip) {
+            out.extend(lay_out(strip, a.at, &View::default(), painter));
+        }
+        let word = |key: &str, plain: &str| self.words(key, plain);
+        match self.new_design.asks {
+            Some(DesignAsk::Invalid) => {
+                let words = word("SDSTXT21", "THIS DESIGN IS INVALID");
+                let ok = word("CMNOK", "OK");
+                out.extend(moo3_client::question::message(&words, &ok, painter));
+            }
+            Some(DesignAsk::Discard(_)) => {
+                let words = word("SDSTXT20", "DISCARD CHANGES?");
+                let (yes, no) = (word("CMNYES", "YES"), word("CMNNO", "NO"));
+                out.extend(moo3_client::question::pictures(
+                    &words,
+                    [&yes, &no],
+                    painter,
+                ));
+            }
+            None => {}
+        }
+        out
     }
 
     /// Whether the shipyards show NEW DESIGN.
@@ -11470,7 +11713,7 @@ impl App {
         };
         format!(
             "Master of Orion 3 (rewrite) | turn {} | {who} | Shift+Enter: end turn",
-            main_screen::shown_turn(&self.session.state)
+            main_screen::shown_turn(self.session.view())
         )
     }
 
@@ -11491,11 +11734,11 @@ impl App {
     fn lay_out(&mut self) {
         self.frame.laid_out();
         // The Technology screen gives its orders as it closes.
-        for order in self.hud.school_orders(&self.session.state, false) {
+        for order in self.hud.school_orders(self.session.view(), false) {
             self.session.queue(order);
         }
         self.hud
-            .note_fleets_tab(&self.session.state, self.session.player);
+            .note_fleets_tab(self.session.view(), self.session.player);
         self.hud.networked = self.net.is_some();
         if self.movie.is_some() {
             let pictures = self.movie_pictures();
@@ -11505,17 +11748,17 @@ impl App {
         if self.hud.front.is_some() {
             self.scene = Scene::default();
         } else if self.hud.battle.is_none() {
-            self.scene = Scene::build_for(&self.session.state, self.session.player);
+            self.scene = Scene::build_for(self.session.view(), self.session.player);
             if self.hud.borders {
                 self.scene
-                    .show_borders(&self.session.state, self.session.player);
+                    .show_borders(self.session.view(), self.session.player);
             }
             if !self.show_nebulae {
                 self.scene.nebulae.clear();
                 self.scene.dust.clear();
             }
             self.scene.routes = self.hud.routes(
-                &self.session.state,
+                self.session.view(),
                 self.session.player,
                 self.session.queued(),
                 &self.camera,
@@ -11532,7 +11775,7 @@ impl App {
         let fighting = self.fight.as_ref().is_some_and(|f| !f.done);
         self.hud.lead = (self.session.can_replay() && self.net.is_none()) || fighting;
         let pictures = self.hud.pictures(
-            &self.session.state,
+            self.session.view(),
             self.session.player,
             self.session.queued(),
             &self.camera,
@@ -11655,7 +11898,7 @@ impl App {
         let session = &self.session;
         let viewed = self
             .hud
-            .viewed(&session.state, session.player, session.queued());
+            .viewed(session.view(), session.player, session.queued());
         let Some(assets) = &mut self.hud.assets else {
             return;
         };
@@ -11786,7 +12029,7 @@ impl App {
         let now = std::time::Instant::now();
         let mut next = *self.arrow_step.get_or_insert(now + FIRST);
         if now >= next {
-            let (state, queued) = (&self.session.state, self.session.queued());
+            let (state, queued) = (self.session.view(), self.session.queued());
             self.hud.step_school(state, self.session.player, queued);
             self.refresh();
             next = now + STEP;
@@ -11838,7 +12081,7 @@ impl App {
         let next = *self.funds_step.get_or_insert(pressed + first);
         let (due, next) = moo3_client::planet_screen::steps_due(next, now, step);
         for _ in 0..due {
-            let (state, queued) = (&self.session.state, self.session.queued());
+            let (state, queued) = (self.session.view(), self.session.queued());
             let player = self.session.player;
             let order = self.hud.planet_again(self.cursor, state, player, queued);
             self.planet_orders(order);
@@ -11996,7 +12239,7 @@ impl App {
     /// count its people down.
     fn play_siege(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(40);
-        self.hud.ready_siege(&self.session.state);
+        self.hud.ready_siege(self.session.view());
         let cues = std::mem::take(&mut self.hud.siege_cues);
         if let Some(a) = &self.audio {
             cues.into_iter().for_each(|c| a.scene(c));
@@ -12346,9 +12589,9 @@ impl App {
                     let first = self.hud.combat.first();
                     let pictures = self.hud.planet_pictures.as_ref();
                     self.hud.battle = first.and_then(|b| {
-                        moo3_client::battle_view::View::new(&self.session.state, b, pictures)
+                        moo3_client::battle_view::View::new(self.session.view(), b, pictures)
                             .map(|v| v.seen_by(self.hud.phase.me, self.hud.phase.timer))
-                            .map(|v| v.detailed(&self.session.state, self.hud.settings.lists[5]))
+                            .map(|v| v.detailed(self.session.view(), self.hud.settings.lists[5]))
                     });
                 }
                 // Or the ground combat phase, with no space battle to see.
@@ -12450,7 +12693,7 @@ impl App {
         };
         self.play_movies(&[ending.movie()]);
         self.hud
-            .open_end_game(ending, before, &self.session.state, me);
+            .open_end_game(ending, before, self.session.view(), me);
         // A fallen player leaves a network game at once (`0x4b9970`); the
         // others play on.
         if matches!(ending, Ending::Fallen(_)) {
@@ -12715,7 +12958,7 @@ impl App {
         self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
         self.net = None;
         self.hud.leave_game();
-        self.scene = Scene::build_for(&self.session.state, self.session.player);
+        self.scene = Scene::build_for(self.session.view(), self.session.player);
         self.open_view();
     }
 
@@ -13016,7 +13259,7 @@ impl App {
                             if new {
                                 self.autosave();
                             }
-                            self.scene = Scene::build_for(&self.session.state, Some(me));
+                            self.scene = Scene::build_for(self.session.view(), Some(me));
                             self.open_view();
                         }
                         Err(e) => {
@@ -13115,11 +13358,11 @@ impl App {
                             hud.saved_sitrep(
                                 self.session.record.as_ref(),
                                 last.as_ref(),
-                                &self.session.state,
+                                self.session.view(),
                                 self.session.player,
                             );
-                            hud.galaxy_opens(&self.session.state, self.session.player);
-                            self.scene = Scene::build_for(&self.session.state, self.session.player);
+                            hud.galaxy_opens(self.session.view(), self.session.player);
+                            self.scene = Scene::build_for(self.session.view(), self.session.player);
                             self.open_view();
                             None
                         }
@@ -13161,7 +13404,7 @@ impl App {
         // The turn takes the ASSEMBLY screens down with it (`0x44f920`):
         // nothing on them is an order yet.
         self.hud.close_assembly();
-        for order in self.hud.school_orders(&self.session.state, true) {
+        for order in self.hud.school_orders(self.session.view(), true) {
             self.session.queue(order);
         }
         self.queue_turn_time();
@@ -13236,7 +13479,7 @@ impl App {
         let Some(me) = self.session.player else {
             return;
         };
-        let state = &self.session.state;
+        let state = self.session.view();
         let Some(e) = state.empire(me) else {
             return;
         };
@@ -13499,12 +13742,12 @@ impl App {
     /// held: the thumb follows it.
     /// Drags what the planet screen has held to `p` in the window.
     fn planet_drag(&mut self, p: [f32; 2]) -> bool {
-        let (state, queued) = (&self.session.state, self.session.queued());
+        let (state, queued) = (self.session.view(), self.session.queued());
         self.hud.planet_drag(p, state, self.session.player, queued)
     }
 
     fn drag_thumb(&mut self, q: [f32; 2]) {
-        let (state, queued) = (&self.session.state, self.session.queued());
+        let (state, queued) = (self.session.view(), self.session.queued());
         self.hud.drag_thumb(q, state, self.session.player, queued);
         self.refresh();
     }
@@ -13516,7 +13759,7 @@ impl App {
         let free = self.on_map() && moo3_client::screen::shown_under(p).is_none();
         let (mut fleet, mut star) = (None, None);
         if free {
-            let (state, player) = (&self.session.state, self.session.player);
+            let (state, player) = (self.session.view(), self.session.player);
             let (queued, camera) = (self.session.queued(), &self.camera);
             fleet = self
                 .hud
@@ -13545,7 +13788,7 @@ impl App {
         let heard = net.heard();
         if !heard.is_empty() {
             for h in heard {
-                let state = &self.session.state;
+                let state = self.session.view();
                 let name = state
                     .empire(EmpireId(h.from.into()))
                     .map_or_else(|| format!("Empire {}", h.from), |e| e.name.clone());
@@ -13570,13 +13813,13 @@ impl App {
                 // Every machine keeps its own.
                 self.autosave();
                 // A player who left: the computer plays their empire now.
-                let left = moo3_client::chat::left(&before, &self.session.state);
-                let back = moo3_client::chat::rejoined(&before, &self.session.state);
+                let left = moo3_client::chat::left(&before, self.session.view());
+                let back = moo3_client::chat::rejoined(&before, self.session.view());
                 for name in &left {
-                    self.hud.player_left(&self.session.state, name);
+                    self.hud.player_left(self.session.view(), name);
                 }
                 for name in &back {
-                    self.hud.player_back(&self.session.state, name);
+                    self.hud.player_back(self.session.view(), name);
                 }
                 self.hud.waiting = false;
                 self.hud.ended.clear();
@@ -13613,7 +13856,7 @@ impl App {
     /// Who has ended their turn, left or come back, as it is heard.
     fn net_news(&mut self, news: &[moo3_net::News]) {
         use moo3_net::News;
-        let state = &self.session.state;
+        let state = self.session.view();
         let name = |e: u8| {
             let empire = state.empire(EmpireId(e.into()));
             empire.map_or_else(|| format!("Empire {e}"), |e| e.name.clone())
@@ -13644,7 +13887,7 @@ impl App {
     fn hot_key(&mut self, key: moo3_client::hotkeys::HotKey) {
         use moo3_client::hotkeys::{step, HotKey};
         use moo3_client::scene::star_point;
-        let (state, me) = (&self.session.state, self.session.player);
+        let (state, me) = (self.session.view(), self.session.player);
         if self.hud.keys_wait() {
             return;
         }
@@ -13756,7 +13999,7 @@ impl App {
         open_view(
             &mut self.camera,
             &self.scene,
-            &self.session.state,
+            self.session.view(),
             self.session.player,
         );
     }
@@ -14054,7 +14297,7 @@ impl ApplicationHandler for App {
                     let right = button == MouseButton::Right;
                     let (hud, session, p) = (&mut self.hud, &self.session, self.cursor);
                     let mut click =
-                        || hud.click(p, right, &session.state, session.player, session.queued());
+                        || hud.click(p, right, session.view(), session.player, session.queued());
                     if right {
                         click()
                     } else {
@@ -14062,7 +14305,7 @@ impl ApplicationHandler for App {
                     }
                 } else {
                     let left = button == MouseButton::Left;
-                    let (state, queued) = (&self.session.state, self.session.queued());
+                    let (state, queued) = (self.session.view(), self.session.queued());
                     let player = self.session.player;
                     let dropped = left && self.hud.ship_drop(self.cursor, state, player, queued);
                     if dropped {
@@ -14141,7 +14384,7 @@ impl ApplicationHandler for App {
                         .take()
                         .filter(|p| (p[0] - self.cursor[0]).hypot(p[1] - self.cursor[1]) < 4.0);
                     let at = self.hud.star_under(
-                        &self.session.state,
+                        self.session.view(),
                         self.session.player,
                         self.session.queued(),
                         &self.camera,
@@ -14153,7 +14396,7 @@ impl ApplicationHandler for App {
                         .filter(|_| !pressed && left && click.is_some() && self.dragging)
                         .and_then(|to| {
                             self.hud.fleet_panel_send(
-                                &self.session.state,
+                                self.session.view(),
                                 self.session.player,
                                 self.session.queued(),
                                 to,
@@ -14163,7 +14406,7 @@ impl ApplicationHandler for App {
                         self.pressed_at = Some(self.cursor);
                     } else if let Some(orders) = sent {
                         self.hud
-                            .fleet_panel_sent(&self.session.state, self.session.queued());
+                            .fleet_panel_sent(self.session.view(), self.session.queued());
                         for order in orders {
                             self.session.queue(order);
                         }
@@ -14172,7 +14415,7 @@ impl ApplicationHandler for App {
                         && self.dragging
                         && left
                         && self.hud.open_fleet_panel(
-                            &self.session.state,
+                            self.session.view(),
                             self.session.player,
                             self.session.queued(),
                             &self.camera,
@@ -14195,7 +14438,7 @@ impl ApplicationHandler for App {
                             self.last_star_click = at.map(|s| (s, now));
                             if let (true, Some(star)) = (double, at) {
                                 self.last_star_click = None;
-                                let (state, player) = (&self.session.state, self.session.player);
+                                let (state, player) = (self.session.view(), self.session.player);
                                 if moo3_client::system_screen::enters(state, star, player) {
                                     self.hud.open_system(state, star, player);
                                 }
@@ -14206,7 +14449,7 @@ impl ApplicationHandler for App {
                             // A right click sends the selected star's task
                             // forces there.
                             for order in
-                                moo3_client::orders::send(&self.session.state, me, from, to)
+                                moo3_client::orders::send(self.session.view(), me, from, to)
                             {
                                 self.session.queue(order);
                             }
@@ -14242,7 +14485,7 @@ impl ApplicationHandler for App {
                 if let Some(Front::End(s)) = &mut self.hud.front {
                     let by = (-steps).round() as isize;
                     if s.history {
-                        let (state, me) = (&self.session.state, self.session.player);
+                        let (state, me) = (self.session.view(), self.session.player);
                         let me = main_screen::shown_empire(state, me);
                         let rows =
                             me.map_or(0, |me| main_screen::history_list(state, me, true).len());
@@ -14281,7 +14524,7 @@ impl ApplicationHandler for App {
                     self.hud.formation_wheel(
                         q,
                         (-steps).round() as isize,
-                        &self.session.state,
+                        self.session.view(),
                         self.session.player,
                         self.session.queued(),
                     );
@@ -14297,7 +14540,7 @@ impl ApplicationHandler for App {
                 if self.hud.open.as_deref() == Some(main_screen::VICTORY_SCREEN)
                     && self.hud.victory_tab == 1
                 {
-                    let state = &self.session.state;
+                    let state = self.session.view();
                     if let Some(me) = main_screen::shown_empire(state, self.session.player) {
                         let rows = main_screen::history_empires(state, me).len();
                         self.hud.history.scroll(rows, (-steps).round() as i64);
@@ -14306,7 +14549,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     self.hud
                         .planets_wheel((-steps).round() as isize, state, player);
                     self.refresh_soon();
@@ -14314,7 +14557,7 @@ impl ApplicationHandler for App {
                 }
                 if self.hud.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME) {
                     let by = (-steps).round() as isize;
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                     if self.hud.ship_fleets {
@@ -14328,7 +14571,7 @@ impl ApplicationHandler for App {
                 }
                 if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
                     let by = (-steps * 3.0).round() as isize;
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     let queued = self.session.queued();
                     if self
                         .hud
@@ -14340,7 +14583,7 @@ impl ApplicationHandler for App {
                 }
                 if self.hud.foreign_office_open() && !self.hud.fo_senate && !self.hud.fo_diplomacy {
                     let by = (-steps * 3.0).round() as isize;
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     let queued = self.session.queued();
                     if self
                         .hud
@@ -14352,7 +14595,7 @@ impl ApplicationHandler for App {
                 }
                 {
                     let by = (-steps * 3.0).round() as isize;
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     let queued = self.session.queued();
                     if self
                         .hud
@@ -14364,7 +14607,7 @@ impl ApplicationHandler for App {
                 }
                 if self.hud.foreign_office_open() && self.hud.fo_senate {
                     let by = (-steps).round() as isize;
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     let queued = self.session.queued();
                     if self
                         .hud
@@ -14376,7 +14619,7 @@ impl ApplicationHandler for App {
                 }
                 if self.hud.foreign_office_open() && self.hud.fo_diplomacy {
                     let by = (-steps).round() as isize;
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     let queued = self.session.queued();
                     if self
                         .hud
@@ -14390,7 +14633,7 @@ impl ApplicationHandler for App {
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                     let by = (-steps).round() as isize;
-                    let (state, player) = (&self.session.state, self.session.player);
+                    let (state, player) = (self.session.view(), self.session.player);
                     if self.hud.forces_wheel(q, by, state, player) {
                         self.refresh_soon();
                         return;
@@ -14491,7 +14734,7 @@ impl ApplicationHandler for App {
                         self.hud.chat.open = false;
                     }
                     Some(k) => {
-                        let (me, others) = chat_people(&self.session.state, self.session.player);
+                        let (me, others) = chat_people(self.session.view(), self.session.player);
                         let sent = self.hud.chat.key(&k, &me, &others);
                         self.hud.chat_out.extend(sent);
                     }
@@ -14528,7 +14771,7 @@ impl ApplicationHandler for App {
                 }
                 let order = self.hud.task_force_act(
                     TaskForceAct::Key(key),
-                    &self.session.state,
+                    self.session.view(),
                     self.session.player,
                     self.session.queued(),
                 );
@@ -14550,7 +14793,7 @@ impl ApplicationHandler for App {
                 }
                 let order =
                     self.hud
-                        .star_key(key.as_ref(), &self.session.state, self.session.queued());
+                        .star_key(key.as_ref(), self.session.view(), self.session.queued());
                 if let Some(order) = order {
                     self.session.queue(order);
                 }
@@ -14571,6 +14814,23 @@ impl ApplicationHandler for App {
                 }
                 self.refresh();
             }
+            // So does the shipyards' NAME box. Escape closes the screen.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.design_typing()
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                if is_escape(&event) {
+                    self.hud.escape();
+                } else if let (Some(key), Some(name)) = (key, self.hud.design_name()) {
+                    name.key(&key);
+                } else {
+                    // Shift, Num Lock and the like.
+                    return;
+                }
+                self.refresh();
+            }
             // So does the shipyards' speed box.
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.new_design_open()
@@ -14583,7 +14843,7 @@ impl ApplicationHandler for App {
                     // Shift, Num Lock and the like: not Escape.
                     return;
                 }
-                let (state, player) = (&self.session.state, self.session.player);
+                let (state, player) = (self.session.view(), self.session.player);
                 design_panels::key(key.as_ref(), state, player, &mut self.hud.new_design);
                 self.refresh();
             }
@@ -14602,7 +14862,7 @@ impl ApplicationHandler for App {
                 }
                 let order = self.hud.planet_key(
                     key.as_ref(),
-                    &self.session.state,
+                    self.session.view(),
                     self.session.player,
                     self.session.queued(),
                 );
@@ -14713,6 +14973,15 @@ enum TaskForceAct {
     Key(Option<moo3_client::setup::Key>),
     /// The left button let go.
     Drop([f32; 2]),
+}
+
+/// How far right of the design panel's NAME box's left edge `q` is, when it
+/// is on it.
+fn design_name_at(areas: &[moo3_client::screen::Area], q: [f32; 2]) -> Option<f32> {
+    let details = areas.iter().find(|a| a.name == "DetlRect")?;
+    let (at, [wide, high]) = main_screen::DESIGN_NAME_BOX;
+    let [x, y] = [0, 1].map(|i| q[i] - details.at[i] - at[i]);
+    ((0.0..wide).contains(&x) && (0.0..high).contains(&y)).then_some(x)
 }
 
 fn is_escape(event: &winit::event::KeyEvent) -> bool {
@@ -14907,11 +15176,11 @@ fn main() -> ExitCode {
     hud.saved_sitrep(
         record.as_ref(),
         last.as_ref(),
-        &session.state,
+        session.view(),
         session.player,
     );
     if args.open.is_none() && staged.is_none() {
-        hud.galaxy_opens(&session.state, session.player);
+        hud.galaxy_opens(session.view(), session.player);
     }
     let new = record.as_ref().is_some_and(new_game);
     session.record = record;
@@ -14958,7 +15227,7 @@ fn main() -> ExitCode {
     if let (Some(moo3_client::end_game::LAYOUT), Some(me)) = (args.open.as_deref(), player) {
         hud.open = None;
         let won = moo3_client::end_game::Ending::Won(0);
-        hud.open_end_game(won, &session.state, &session.state, me);
+        hud.open_end_game(won, session.view(), session.view(), me);
     }
     if let Some(path) = &args.screenshot {
         // START GAME can make another game here.
@@ -14972,9 +15241,9 @@ fn main() -> ExitCode {
             }
             scene
         };
-        let mut scene = draw_scene(&session.state, player);
+        let mut scene = draw_scene(session.view(), player);
         let mut camera = Camera::new(args.size);
-        open_view(&mut camera, &scene, &session.state, player);
+        open_view(&mut camera, &scene, session.view(), player);
         // What moves is shown at its end, or `MOO3_SCREEN_AT` seconds after
         // the last click (or since the game opened).
         let moved = std::env::var("MOO3_SCREEN_AT").ok();
@@ -14998,12 +15267,12 @@ fn main() -> ExitCode {
                 hud.battle_pick(me, at, args.size);
                 continue;
             }
-            hud.ready_siege(&session.state);
+            hud.ready_siege(session.view());
             hud.fo_bills.settle();
             // Laying out first places the screens for the click.
-            hud.pictures(&session.state, player, session.queued(), &camera);
+            hud.pictures(session.view(), player, session.queued(), &camera);
             hud.double = double;
-            let mut click = || hud.click(at, right, &session.state, player, session.queued());
+            let mut click = || hud.click(at, right, session.view(), player, session.queued());
             let (used, order) = if right {
                 click()
             } else {
@@ -15013,7 +15282,7 @@ fn main() -> ExitCode {
                 eprintln!("taken back: {order:?}");
                 session.withdraw(&order);
             }
-            let closing = hud.school_orders(&session.state, false);
+            let closing = hud.school_orders(session.view(), false);
             let more = hud.ground_orders.drain(..).chain(closing);
             for order in order.into_iter().chain(more) {
                 eprintln!("order: {order:?}");
@@ -15022,12 +15291,12 @@ fn main() -> ExitCode {
             if let Some((_, to)) = args.drags.iter().find(|d| d.0 == i + 1) {
                 if moo3_client::thumb::held().is_some() {
                     // Laid out again, as the window is after a press.
-                    hud.pictures(&session.state, player, session.queued(), &camera);
+                    hud.pictures(session.view(), player, session.queued(), &camera);
                     let q = [0, 1].map(|i| (to[i] - hud.fit.1[i]) / hud.fit.0);
-                    hud.drag_thumb(q, &session.state, player, session.queued());
+                    hud.drag_thumb(q, session.view(), player, session.queued());
                 } else {
-                    hud.ship_drop(*to, &session.state, player, session.queued());
-                    let (state, queued) = (&session.state, session.queued());
+                    hud.ship_drop(*to, session.view(), player, session.queued());
+                    let (state, queued) = (session.view(), session.queued());
                     let (_, order) = hud.planet_drop(*to, state, player, queued);
                     for old in hud.withdrawn.drain(..) {
                         eprintln!("taken back: {old:?}");
@@ -15138,8 +15407,8 @@ fn main() -> ExitCode {
                         session.record = Some(record);
                         autosave(auto_dir, &session, &hud.notes);
                         player = me;
-                        scene = draw_scene(&session.state, player);
-                        open_view(&mut camera, &scene, &session.state, player);
+                        scene = draw_scene(session.view(), player);
+                        open_view(&mut camera, &scene, session.view(), player);
                     }
                     Err(e) => eprintln!("error: the new game: {e}"),
                 }
@@ -15147,7 +15416,7 @@ fn main() -> ExitCode {
             if let Some(a) = &mut hud.assets {
                 a.model_time = args.battle_time;
             }
-            for order in hud.plan_acts(&session.state, player, session.queued()) {
+            for order in hud.plan_acts(session.view(), player, session.queued()) {
                 session.queue(order);
             }
             // Saving works here too (loading needs the window).
@@ -15169,16 +15438,16 @@ fn main() -> ExitCode {
                 hud.end_turn(&mut session);
                 autosave(auto_dir, &session, &hud.notes);
             }
-            let star = hud.star_under(&session.state, player, session.queued(), &camera, at);
+            let star = hud.star_under(session.view(), player, session.queued(), &camera, at);
             let sent = star
                 .filter(|_| !used && !right)
-                .and_then(|to| hud.fleet_panel_send(&session.state, player, session.queued(), to));
+                .and_then(|to| hud.fleet_panel_send(session.view(), player, session.queued(), to));
             let fleet = sent.is_none()
                 && !used
                 && !right
-                && hud.open_fleet_panel(&session.state, player, session.queued(), &camera, at);
+                && hud.open_fleet_panel(session.view(), player, session.queued(), &camera, at);
             if let Some(orders) = sent {
-                hud.fleet_panel_sent(&session.state, session.queued());
+                hud.fleet_panel_sent(session.view(), session.queued());
                 for order in orders {
                     session.queue(order);
                 }
@@ -15186,15 +15455,15 @@ fn main() -> ExitCode {
                 hud.fleet_panel = None;
                 hud.selected = star;
                 let enters = |s: &moo3_core::StarId| {
-                    moo3_client::system_screen::enters(&session.state, *s, player)
+                    moo3_client::system_screen::enters(session.view(), *s, player)
                 };
                 if let (true, Some(star)) = (double, star.filter(enters)) {
-                    hud.open_system(&session.state, star, player);
+                    hud.open_system(session.view(), star, player);
                 }
             } else if let (false, Some(from), Some(to), Some(me)) =
                 (used, hud.selected, star, player)
             {
-                for order in moo3_client::orders::send(&session.state, me, from, to) {
+                for order in moo3_client::orders::send(session.view(), me, from, to) {
                     session.queue(order);
                 }
             }
@@ -15212,10 +15481,10 @@ fn main() -> ExitCode {
         }
         hud.lead = session.can_replay() && net.is_none();
         camera.turn_by(args.turn[0] / 360.0, args.turn[1] / 360.0);
-        scene.routes = hud.routes(&session.state, player, session.queued(), &camera);
+        scene.routes = hud.routes(session.view(), player, session.queued(), &camera);
         if let Some(at) = args.hover {
             // Laying out first places the screens for the pointer.
-            hud.pictures(&session.state, player, session.queued(), &camera);
+            hud.pictures(session.view(), player, session.queued(), &camera);
             moo3_client::screen::set_lit(moo3_client::screen::shown_under(at).as_ref());
             // A help box, unless the option has them off.
             if moo3_client::help_text::delay(hud.settings.lists[1]).is_some() {
@@ -15226,20 +15495,20 @@ fn main() -> ExitCode {
             // The way and the turns to a star, with task forces picked.
             if hud.fleet_panel.is_some() {
                 hud.map_star =
-                    hud.star_under(&session.state, player, session.queued(), &camera, at);
-                scene.routes = hud.routes(&session.state, player, session.queued(), &camera);
+                    hud.star_under(session.view(), player, session.queued(), &camera, at);
+                scene.routes = hud.routes(session.view(), player, session.queued(), &camera);
             }
         }
         if let Some(view) = &mut hud.battle {
             view.time = args.battle_time;
         }
-        hud.ready_siege(&session.state);
+        hud.ready_siege(session.view());
         // A little at a time, as the window does.
         for _ in 0..(args.battle_time * 25.0) as u32 {
             hud.advance_siege(0.04);
         }
         // An ambassador is caught at the first picture of their first clip.
-        let viewed = hud.viewed(&session.state, player, session.queued());
+        let viewed = hud.viewed(session.view(), player, session.queued());
         let talks = viewed.filter(|_| !args.no_movies);
         if let (Some(v), Some(i), Some(a)) = (talks, &install, &mut hud.assets) {
             match moo3_client::clips::Clips::open(&i.movies_mob()) {
@@ -15256,7 +15525,7 @@ fn main() -> ExitCode {
                 Err(e) => eprintln!("error: the ambassadors' clips: {e}"),
             }
         }
-        let pictures = hud.pictures(&session.state, player, session.queued(), &camera);
+        let pictures = hud.pictures(session.view(), player, session.queued(), &camera);
         let detail = hud.settings.lists[4];
         return match render::screenshot(&scene, &camera, detail, &hud.stars, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))
@@ -16521,6 +16790,234 @@ mod tests {
         assert_eq!(hud.current_picks.design, designs.rows.len() - 1);
     }
 
+    /// SHIP DESIGN by clicks and keys alone, as the original was seen to
+    /// work: a design is named, changed and confirmed, is in the list and at
+    /// the planets at once, and takes and loses its obsolete mark.
+    #[test]
+    fn a_design_is_named_confirmed_and_marked() {
+        use main_screen::{DesignAsk, DesignLeave};
+        use moo3_client::setup::Key;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let mut s = Session::new(state, me);
+        let true_hash = s.state.state_hash();
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &s.state);
+        fn click(hud: &mut Hud, s: &mut Session, at: [f32; 2]) {
+            let (used, order) = hud.click(at, false, s.view(), s.player, s.queued());
+            assert!(used, "{at:?}");
+            for o in order.into_iter().chain(hud.ground_orders.drain(..)) {
+                s.queue(o);
+            }
+        }
+        let mine = |s: &Session| s.view().empire(me.unwrap()).unwrap().designs.clone();
+        let words = |hud: &Hud, s: &Session| {
+            let content = hud.open_content(s.view(), s.player, s.queued()).unwrap().2;
+            content.view.texts[main_screen::DESIGN_NAME].clone()
+        };
+        const NAME: [f32; 2] = [635.0, 154.0];
+        const CONFIRM: [f32; 2] = [368.0, 508.0];
+        const AUTO: [f32; 2] = [196.0, 227.0];
+        const NEW: [f32; 2] = [115.0, 119.0];
+        const CURRENT: [f32; 2] = [320.0, 119.0];
+        const FLEETS: [f32; 2] = [628.0, 85.0];
+        const DESIGN: [f32; 2] = [405.0, 85.0];
+        const CLOSE: [f32; 2] = [717.0, 508.0];
+        let (yes, no, ok) = ([424.0, 365.0], [524.0, 365.0], [478.0, 362.0]);
+        let n = mine(&s).len();
+
+        // Naming: the box takes the keys until another click.
+        click(&mut hud, &mut s, AUTO);
+        assert!(!hud.design_typing());
+        click(&mut hud, &mut s, NAME);
+        assert!(hud.design_typing());
+        let made = hud.new_design.name.field.text.clone();
+        assert_eq!(hud.new_design.name.field.cursor, made.chars().count());
+        for _ in 0..30 {
+            hud.design_name().unwrap().key(&Key::Backspace);
+        }
+        // With no name it is invalid, and the box over it takes the clicks.
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(hud.new_design.asks, Some(DesignAsk::Invalid));
+        click(&mut hud, &mut s, CLOSE);
+        assert!(hud.new_design_open());
+        click(&mut hud, &mut s, ok);
+        assert_eq!(hud.new_design.asks, None);
+        assert!(s.queued().is_empty());
+        click(&mut hud, &mut s, NAME);
+        hud.design_name().unwrap().key(&Key::Text("My ship".into()));
+        hud.design_name().unwrap().key(&Key::Enter);
+        assert!(hud.design_typing());
+        assert_eq!(words(&hud, &s), "My ship_");
+        let long = "012345678901234567890123".to_owned();
+        hud.design_name().unwrap().key(&Key::Text(long));
+        assert_eq!(hud.new_design.name.field.text, "My ship0123456789012");
+        for _ in 0..13 {
+            hud.design_name().unwrap().key(&Key::Backspace);
+        }
+
+        // A part changed by hand: leaving asks first, but not for FLEETS.
+        let parts = hud.new_design.draft.as_ref().unwrap().design.items.len();
+        click(&mut hud, &mut s, [300.0, 284.0]);
+        assert!(!hud.design_typing());
+        click(&mut hud, &mut s, [373.0, 470.0]);
+        if !hud.new_design.changed {
+            // That line takes no more: any one that does will do.
+            for row in 2..parts.min(12) {
+                click(&mut hud, &mut s, [300.0, 269.0 + 15.0 * row as f32]);
+                click(&mut hud, &mut s, [373.0, 470.0]);
+            }
+        }
+        assert!(hud.new_design.changed);
+        for (at, leave) in [
+            (CURRENT, DesignLeave::CurrentTab),
+            (NEW, DesignLeave::NewTab),
+            (AUTO, DesignLeave::AutoBuild),
+            (CLOSE, DesignLeave::Close),
+        ] {
+            click(&mut hud, &mut s, at);
+            assert_eq!(hud.new_design.asks, Some(DesignAsk::Discard(leave)));
+            click(&mut hud, &mut s, no);
+            assert!(hud.new_design_open() && hud.new_design.asks.is_none());
+            assert_eq!(words(&hud, &s), "My ship");
+        }
+        // YES for the open tab forgets the change but keeps the design.
+        let draft = hud.new_design.draft.clone();
+        click(&mut hud, &mut s, NEW);
+        click(&mut hud, &mut s, yes);
+        assert!(!hud.new_design.changed && hud.new_design.draft == draft);
+
+        // Overfull it stays lit, and says it is invalid.
+        let room = moo3_sim::designer::total::CAPACITY;
+        hud.new_design.draft.as_mut().unwrap().design.totals[room] = Default::default();
+        let content = hud.open_content(s.view(), me, &[]).unwrap().2;
+        assert!(!content.view.buttons.contains_key(main_screen::CONFIRM_AT));
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(hud.new_design.asks, Some(DesignAsk::Invalid));
+        click(&mut hud, &mut s, ok);
+
+        // Confirmed: there at once, under its name, at the planets too.
+        click(&mut hud, &mut s, AUTO);
+        hud.new_design.name = main_screen::NameBox::of("My ship");
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(s.queued().len(), 1);
+        assert_eq!(mine(&s).len(), n + 1);
+        assert_eq!(mine(&s)[n].name, "My ship");
+        assert_eq!(words(&hud, &s), "My ship");
+        assert!(hud.new_design.confirmed.is_some() && hud.new_design.draft.is_none());
+        let e = s.view().empire(me.unwrap()).unwrap();
+        let planets = s.view().galaxy.systems.iter().flatten();
+        let planets = planets.flat_map(|x| &x.planets).filter(|p| p.owner == me);
+        let new = u16::try_from(n).unwrap();
+        assert!(planets
+            .clone()
+            .any(|p| main_screen::buildable_designs(s.view(), e, p).contains(&new)));
+        // AUTO-BUILD now only blanks the name; a box starts over.
+        click(&mut hud, &mut s, AUTO);
+        assert_eq!(words(&hud, &s), "");
+        click(&mut hud, &mut s, CONFIRM);
+        assert_eq!(s.queued().len(), 1);
+        main_screen::set_design_box(2, 0, s.view(), me, &mut hud.new_design);
+        assert!(hud.new_design.confirmed.is_none());
+        assert_eq!(words(&hud, &s), "My ship");
+        // So does coming back from FLEETS.
+        hud.new_design.changed = true;
+        click(&mut hud, &mut s, FLEETS);
+        assert!(hud.ship_fleets && hud.new_design.asks.is_none());
+        click(&mut hud, &mut s, DESIGN);
+        assert!(hud.new_design_open() && !hud.new_design.changed);
+
+        // Marked, it is `(obs)` in the list, and a second press ends that.
+        click(&mut hud, &mut s, CURRENT);
+        click(&mut hud, &mut s, [51.0, 228.0]);
+        let list = |s: &Session, hud: &Hud| {
+            let picks = hud.current_picks;
+            let t = main_screen::current_design_view(s.view(), me, &hud.names, picks);
+            t.unwrap().3.rows
+        };
+        let at = list(&s, &hud).len() - 1;
+        hud.current_picks.design = at;
+        let mark = [192.0, 227.0];
+        click(&mut hud, &mut s, mark);
+        assert_eq!(list(&s, &hud)[at], ["My ship (obs)"]);
+        assert_eq!(words(&hud, &s), "My ship");
+        assert_eq!(hud.current_picks.design, at);
+        click(&mut hud, &mut s, mark);
+        assert_eq!(list(&s, &hud)[at], ["My ship"]);
+        assert_eq!(s.queued().len(), 1);
+        // Hidden ones leave the list; past its end the first is picked.
+        click(&mut hud, &mut s, [51.0, 228.0]);
+        let shown = list(&s, &hud).len();
+        hud.current_picks.design = shown - 1;
+        click(&mut hud, &mut s, mark);
+        assert_eq!(list(&s, &hud).len(), (shown - 1).max(1));
+        assert_eq!(hud.current_picks.design, 0);
+        // What is typed on this tab names nothing.
+        click(&mut hud, &mut s, NAME);
+        hud.design_name().unwrap().key(&Key::Text("zz".into()));
+        assert!(words(&hud, &s).ends_with("zz_"));
+        click(&mut hud, &mut s, [280.0, 145.0]);
+        assert!(!words(&hud, &s).contains("zz"));
+
+        // Shift with the mark takes its ships out of the queues at once.
+        click(&mut hud, &mut s, [51.0, 228.0]);
+        let last = list(&s, &hud).len() - 1;
+        hud.current_picks.design = last;
+        click(&mut hud, &mut s, mark);
+        let place = s
+            .state
+            .galaxy
+            .systems
+            .iter()
+            .enumerate()
+            .find_map(|(i, x)| {
+                let mut planets = x.iter().flat_map(|x| &x.planets);
+                let p = planets.find(|p| p.owner == me && p.ship_queue.is_empty())?;
+                Some((i, p.orbit))
+            });
+        if let Some((star, orbit)) = place {
+            s.queue(Command::BuildShips {
+                star: moo3_core::StarId(star as u32),
+                orbit,
+                design: new,
+                count: 1,
+            });
+            let queue = |s: &Session| {
+                let at = (star, orbit);
+                main_screen::ordered_planet(s.view(), me.unwrap(), at, s.queued())
+                    .unwrap()
+                    .ship_queue
+                    .len()
+            };
+            assert_eq!(queue(&s), 1);
+            hud.keys = winit::keyboard::ModifiersState::SHIFT;
+            click(&mut hud, &mut s, mark);
+            hud.keys = winit::keyboard::ModifiersState::empty();
+            assert_eq!(queue(&s), 0);
+        }
+
+        // All of it is only shown: the game changes as the turn is played,
+        // to what was shown.
+        assert_eq!(s.state.state_hash(), true_hash);
+        let shown = mine(&s);
+        let report = s.end_turn();
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let after = &s.state.empire(me.unwrap()).unwrap().designs;
+        assert_eq!(after[n], shown[n]);
+        assert_eq!(after.len(), n + 1);
+    }
+
     /// Every drop-down box of the department screens, clicked where it is
     /// drawn, opens its list; a line picks, and a click elsewhere only
     /// closes it.
@@ -17263,7 +17760,7 @@ mod tests {
             hud.turn_done(&session, &report);
             assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, news));
             // The map shows its note either way.
-            hud.ask_notes(&session.state, session.player);
+            hud.ask_notes(session.view(), session.player);
             assert_eq!(hud.notes.showing().map(|n| n.number), Some(1));
             press_button(&mut hud);
             assert_eq!(hud.notes.showing(), None);
