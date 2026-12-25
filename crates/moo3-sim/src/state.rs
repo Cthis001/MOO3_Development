@@ -210,6 +210,25 @@ pub struct Skip {
     pub ground_battles: bool,
 }
 
+/// Rules of earlier builds that a turn can still be played by. A saved game
+/// is its orders, played again on load, so a turn from before a rule changed
+/// comes out as it did only by the rule of its day. The default is today's
+/// rules, by which every new turn is played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PastRules {
+    /// Migrants leave system by system in star order, as until network
+    /// protocol 22, not in the order the empire gained its systems.
+    pub migration_by_star: bool,
+}
+
+impl PastRules {
+    /// What to try, in this order, on a saved turn that comes out different
+    /// by today's rules: each build's rules, the newest first.
+    pub const ALL: [PastRules; 1] = [PastRules {
+        migration_by_star: true,
+    }];
+}
+
 /// The complete state of one game. Owning everything in one place, with
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
@@ -233,6 +252,9 @@ pub struct GameState {
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
     /// Steps a test leaves out (not hashed or saved: set for a whole run).
     pub skip: Skip,
+    /// The rules of the turn being played ([`GameState::advance_by`]).
+    /// Today's between turns, so neither saved nor hashed.
+    past: PastRules,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
@@ -486,6 +508,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
+            past: PastRules::default(),
             fog,
             hired,
             ground: Default::default(),
@@ -937,6 +960,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
+            past: PastRules::default(),
             fog,
             hired: Default::default(),
             ground: Default::default(),
@@ -1189,6 +1213,15 @@ impl GameState {
     /// Run one turn with no orders from anyone but the AI.
     pub fn advance_turn(&mut self) -> TurnReport {
         self.advance(&[])
+    }
+
+    /// [`Self::advance`] by an earlier build's rules, for a saved turn that
+    /// was played by them.
+    pub fn advance_by(&mut self, orders: &[CommandBuffer], past: PastRules) -> TurnReport {
+        self.past = past;
+        let report = self.advance(orders);
+        self.past = PastRules::default();
+        report
     }
 
     /// Run one turn. `orders` may come in any order; they are sorted by
@@ -2386,9 +2419,11 @@ impl GameState {
             GameRng::stream(seed, &[key, streams::ECONOMY, 6, u64::from(star.0)])
         });
         let mut rng = GameRng::stream(seed, &[key, streams::ECONOMY, 7]);
+        // Without an order `migrate` goes by star.
         let orders: Vec<_> = self
             .empires
             .iter()
+            .filter(|_| !self.past.migration_by_star)
             .map(|e| crate::migration::walk_order(&e.systems, self.planet_order(e.id)))
             .collect();
         let map = crate::migration::Map {
