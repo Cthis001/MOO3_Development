@@ -15,6 +15,7 @@ pub mod assets;
 pub mod battle_canvas;
 pub mod battle_panel;
 pub mod battle_view;
+pub mod budget_slider;
 pub mod camera;
 pub mod chat;
 pub mod choose_race;

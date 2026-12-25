@@ -1354,3 +1354,38 @@ fn the_planets_list_counts_turns_by_an_ordered_share() {
         assert!(after < before, "{before} then {after}");
     });
 }
+
+/// A tax arrow moves the rate in the box; Tax Income, Income and Ending Bank
+/// keep to the rate in force until the screen goes to another planet or
+/// opens again (`0x577010`, `0x578ba0`).
+#[test]
+fn a_moved_tax_rate_counts_once_the_planet_is_left_on_turn_200() {
+    achird(|d| {
+        let said = |d: &Desk, layer: usize, at: &str| d.view(layer).texts[at].clone();
+        let large = |d: &Desk| {
+            ["17,39", "39,86", "16,210"].map(|at| said(d, 1, &format!("RevnuRct/@{at}#2")))
+        };
+        let small = |d: &Desk| {
+            ["101,53", "101,98", "125,154"].map(|at| said(d, 0, &format!("RevnuRct/@{at}")))
+        };
+        let box_now = |d: &Desk| said(d, 1, "Outline/EUINRect@16,0");
+        let (was, was_small, rate) = (large(d), small(d), box_now(d));
+        for _ in 0..3 {
+            d.press(ms::TAX_UP);
+        }
+        assert_ne!(box_now(d), rate);
+        assert_eq!((large(d), small(d)), (was.clone(), was_small.clone()));
+        // The other panels show the same.
+        d.screen.show(None);
+        assert_eq!(small(d), was_small);
+        d.screen.show(Some(Panel::Economics));
+        // Another planet and back.
+        d.screen.moved();
+        assert_ne!(large(d), was);
+        assert_ne!(small(d), was_small);
+        let raised = large(d);
+        // An arrow now starts from what was ordered.
+        d.press(ms::TAX_DOWN);
+        assert_eq!(large(d), raised);
+    });
+}
