@@ -2252,6 +2252,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let mut records = Vec::new();
     let rules = &races.ground;
     let seats_go = !state.past.before_lost_seats;
+    let empties = !state.past.before_lost_orbitals;
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
     let weapons = std::mem::take(&mut state.ground.weapons);
@@ -2591,6 +2592,11 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 Some(crate::migration::people_of(&info))
             };
             crate::migration::rename(&mut planet.body.regions, people(owner), people(attacker));
+            if empties {
+                crate::breakaway::empty_queues(planet, true);
+                let (star, orbit) = (siege.star, siege.orbit);
+                crate::breakaway::lose_orbitals(&mut state.fleets, owner, star, orbit);
+            }
             planet.owner = Some(attacker);
             // Every region goes to the new owner (`0x693c90`), and what was
             // subjugated settles at Unrest2 (`0x6bca90`).

@@ -231,6 +231,10 @@ pub struct PastRules {
     /// The places of the areas queued on a planet that leaves its owner stay
     /// queued, as until network protocol 28.
     pub lost_queue_keeps_places: bool,
+    /// The orbitals at a planet that leaves its owner stay the old owner's,
+    /// and a planet taken in a ground battle keeps its queues, as until
+    /// network protocol 30.
+    pub before_lost_orbitals: bool,
     /// Nobody stays listed at a star for people settled over
     /// ([`crate::system::OldClaim`]), and CLEAR AI ORDERS leaves an order to
     /// settle a planet, as until 7d02dc3 (#563). That and the two rules below
@@ -249,12 +253,23 @@ pub struct PastRules {
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 7] = [
+    pub const ALL: [PastRules; 8] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: true,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
             bills_lapse_in_elections: false,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
@@ -264,6 +279,7 @@ impl PastRules {
             before_lost_seats: false,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
@@ -273,6 +289,7 @@ impl PastRules {
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
@@ -282,6 +299,7 @@ impl PastRules {
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
             before_old_claims: false,
             gifts_cost_giver: false,
             recruits_train_twice: false,
@@ -291,6 +309,7 @@ impl PastRules {
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
             before_old_claims: true,
             gifts_cost_giver: false,
             recruits_train_twice: false,
@@ -300,6 +319,7 @@ impl PastRules {
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
             before_old_claims: true,
             gifts_cost_giver: true,
             recruits_train_twice: false,
@@ -309,6 +329,7 @@ impl PastRules {
             before_lost_seats: true,
             bills_lapse_in_elections: true,
             lost_queue_keeps_places: true,
+            before_lost_orbitals: true,
             before_old_claims: true,
             gifts_cost_giver: true,
             recruits_train_twice: true,
