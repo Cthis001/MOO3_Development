@@ -376,8 +376,8 @@ pub fn incoming(state: &GameState, viewer: EmpireId, them: EmpireId) -> Vec<(u32
 }
 
 /// Whether a message wants an answer of `viewer` (`+0x44`, `0x43bf00`): a
-/// pronouncement and a gift are only read, and so is a last answer to
-/// either side's proposal.
+/// pronouncement is only read, and so is a last answer to either side's
+/// proposal. A gift does, though it is given whatever the answer.
 fn wants_answer(m: &Message, viewer: EmpireId) -> bool {
     let open = match m.status {
         status::REFUSED | status::NO_ANSWER | status::ACCEPTED => false,
@@ -2426,6 +2426,39 @@ mod tests {
         assert!(desk.greyed(EMPHASIS));
         let queued = desk.queued;
         play(&mut state, queued);
+    }
+
+    /// The original lists the answers for a gift too, and all of them can
+    /// be sent.
+    #[test]
+    fn a_gift_can_be_answered() {
+        let Some((mut state, layouts)) = game() else {
+            return;
+        };
+        teach(&mut state);
+        for answer in [0, 2, 3, 4] {
+            let mut gift = Message::new(d::GIFT, THEM, ME, 3, false);
+            gift.items[0] = vec![Item {
+                goods: Goods::Tech(0),
+                worth: [1, 1],
+            }];
+            reads(&mut state, vec![gift]);
+            let mut desk = Desk::new(&state, &layouts);
+            desk.pick(true);
+            let lines = desk.x.type_lines(&desk.game(), &layouts);
+            let rows: Vec<Row> = lines.iter().map(|l| l.row).collect();
+            assert_eq!(rows, [0, 2, 3, 4].map(Row::Reply));
+            assert!(!desk.greyed(EMPHASIS));
+            desk.row(Row::Reply(answer), false);
+            if answer == status::COUNTER {
+                desk.item(1, true);
+            }
+            desk.button(SEND);
+            assert_eq!(desk.queued.len(), 1, "{answer}");
+            assert_eq!(desk.x.boxes(&desk.game())[0].mark, Some("ico_dip_replied"));
+            let queued = desk.queued;
+            play(&mut state, queued);
+        }
     }
 
     #[test]

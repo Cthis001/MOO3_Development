@@ -2824,8 +2824,10 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             {
                 out.push(Command::MarkSmackdown { target: other });
             }
-            // A gift asks for no answer (its slot 11 gives 6).
-            let told = is_pronouncement(m.kind) || m.kind == crate::diplomacy::GIFT;
+            // A computer answers no gift (its slot 11 gives 6), but it does
+            // answer a counter-offer to its own.
+            let given = m.kind == crate::diplomacy::GIFT && m.from == other;
+            let told = is_pronouncement(m.kind) || given;
             if told || (m.from != other && m.counter.is_empty()) {
                 continue;
             }
