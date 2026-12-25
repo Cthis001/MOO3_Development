@@ -1,6 +1,11 @@
 //! The main game's hot keys, as the original's key table sets them
 //! (`0x41b6d8` to `0x41b99c`; done by `0x452620` and `0x452c70`). The list
 //! it shows for `?` ([`LAYOUT`]) is wrong about F6 to F8, `<` and `>`.
+//!
+//! Its window procedure (`0x6e5040`) hands on characters as typed and the
+//! keys that have none, each again while the key is held, and nothing
+//! pressed with Alt. The keys that move the map are looked at by themselves
+//! ([`held_named`], [`held_character`]).
 
 /// The hot key list's layout, and its CLOSE button.
 pub const LAYOUT: &str = "MainUI_Hotkeys";
@@ -18,23 +23,36 @@ pub enum HotKey {
     /// Shift and Enter: the turn's end (`0x3d`, `0x44f920`).
     EndTurn,
     /// The open screen's next tab, or the one before (`0x3e`).
-    Tab { back: bool },
+    Tab {
+        back: bool,
+    },
     /// The home system (`0x3f`).
     Home,
     /// The next of the empire's systems, or the one before (`0x40`, `0x41`).
-    System { back: bool },
+    System {
+        back: bool,
+    },
     /// The next of its task forces, or the one before (`0x42`, `0x43`).
-    Fleet { back: bool },
+    Fleet {
+        back: bool,
+    },
     /// The hot key list, open or closed (`0x44`).
     List,
     /// The next of its planets, or the one before (`0x45`, `0x46`).
-    Planet { back: bool },
+    Planet {
+        back: bool,
+    },
     /// The planet screen last shown, or back from it (`0x47`).
     Colony,
+    /// `-` as it is typed: back from the planet screen (`0x571760`), or
+    /// from the star system screen (`0x491f80`).
+    Back,
+    /// GAME MENU's Save Game and Load Game: Ctrl+S (`0x44a910`) and Ctrl+O
+    /// (`0x44a8d0`), by `0x4d0020`.
+    Save,
+    Load,
     /// Closes every screen over the galaxy map (`0x49`).
     Map,
-    /// The map moves for as long as the key is down.
-    Hold(MapMove),
     /// The map back to how it opens, seen straight from above (`0x5678c0`).
     Level,
     /// The Master's notes of the screen that asked last, seen or not, or a
@@ -98,29 +116,60 @@ pub enum Named {
     Insert,
 }
 
+/// The keys held with another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct With {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
 /// What a named key does.
-pub fn named(key: Named, shift: bool) -> Option<HotKey> {
+pub fn named(key: Named, with: With) -> Option<HotKey> {
+    if with.alt {
+        return None;
+    }
     Some(match key {
         Named::Function(1) => HotKey::Encyclopedia,
         Named::Function(f @ 2..=9) => HotKey::Department(usize::from(f) - 2),
-        Named::Function(_) => return None,
         Named::Space => HotKey::SitRep,
-        Named::Enter if shift => HotKey::EndTurn,
+        Named::Enter if with.shift => HotKey::EndTurn,
         Named::Enter => HotKey::Level,
-        Named::Tab => HotKey::Tab { back: shift },
-        Named::Left => HotKey::Hold(MapMove::Scroll([-1, 0])),
-        Named::Right => HotKey::Hold(MapMove::Scroll([1, 0])),
-        Named::Up => HotKey::Hold(MapMove::Scroll([0, -1])),
-        Named::Down => HotKey::Hold(MapMove::Scroll([0, 1])),
-        Named::Home => HotKey::Hold(MapMove::Tilt { back: false }),
-        Named::End => HotKey::Hold(MapMove::Tilt { back: true }),
-        Named::PageUp => HotKey::Hold(MapMove::Turn { back: false }),
-        Named::Insert => HotKey::Hold(MapMove::Turn { back: true }),
+        Named::Tab => HotKey::Tab { back: with.shift },
+        _ => return None,
     })
 }
 
-/// What a typed character does.
-pub fn character(c: char) -> Option<HotKey> {
+/// What the map does while a named key is held.
+pub fn held_named(key: Named) -> Option<MapMove> {
+    Some(match key {
+        Named::Left => MapMove::Scroll([-1, 0]),
+        Named::Right => MapMove::Scroll([1, 0]),
+        Named::Up => MapMove::Scroll([0, -1]),
+        Named::Down => MapMove::Scroll([0, 1]),
+        Named::Home => MapMove::Tilt { back: false },
+        Named::End => MapMove::Tilt { back: true },
+        Named::PageUp => MapMove::Turn { back: false },
+        Named::Insert => MapMove::Turn { back: true },
+        _ => return None,
+    })
+}
+
+/// What a typed character does. With Ctrl a letter is a control character:
+/// `I` is Tab and `M` Enter.
+pub fn character(c: char, with: With) -> Option<HotKey> {
+    if with.alt {
+        return None;
+    }
+    if with.ctrl {
+        return match c.to_ascii_lowercase() {
+            'i' => named(Named::Tab, with),
+            'm' => named(Named::Enter, with),
+            's' => Some(HotKey::Save),
+            'o' => Some(HotKey::Load),
+            _ => None,
+        };
+    }
     Some(match c {
         'h' | 'H' => HotKey::Home,
         's' | 'S' => HotKey::System { back: c == 'S' },
@@ -130,15 +179,28 @@ pub fn character(c: char) -> Option<HotKey> {
         ',' | '<' => HotKey::Planet { back: true },
         'c' | 'C' => HotKey::Colony,
         'g' | 'G' => HotKey::Map,
+        '-' => HotKey::Back,
+        // The table has no capital B or M.
         'b' => HotKey::Borders,
-        // The table has no capital M.
         'm' => HotKey::Note,
-        '=' => HotKey::Hold(MapMove::Zoom { out: false }),
-        '-' => HotKey::Hold(MapMove::Zoom { out: true }),
-        ';' => HotKey::Hold(MapMove::Tilt { back: false }),
-        '\'' => HotKey::Hold(MapMove::Tilt { back: true }),
-        ']' => HotKey::Hold(MapMove::Turn { back: false }),
-        '[' => HotKey::Hold(MapMove::Turn { back: true }),
+        _ => return None,
+    })
+}
+
+/// What the map does while the key of `c` is held, on the number `pad` or
+/// not. The original looks at the key and not the character (`0x41b9b0`),
+/// so Shift changes nothing, and the pad's keys are others.
+pub fn held_character(c: char, pad: bool) -> Option<MapMove> {
+    if pad {
+        return None;
+    }
+    Some(match c {
+        '=' | '+' => MapMove::Zoom { out: false },
+        '-' | '_' => MapMove::Zoom { out: true },
+        ';' | ':' => MapMove::Tilt { back: false },
+        '\'' | '"' => MapMove::Tilt { back: true },
+        ']' | '}' => MapMove::Turn { back: false },
+        '[' | '{' => MapMove::Turn { back: true },
         _ => return None,
     })
 }
@@ -160,34 +222,85 @@ pub fn step(now: Option<usize>, len: usize, back: bool) -> Option<usize> {
 mod tests {
     use super::*;
 
+    const ALONE: With = With {
+        shift: false,
+        ctrl: false,
+        alt: false,
+    };
+    const SHIFT: With = With {
+        shift: true,
+        ..ALONE
+    };
+    const CTRL: With = With {
+        ctrl: true,
+        ..ALONE
+    };
+    const ALT: With = With { alt: true, ..ALONE };
+
     #[test]
     fn keys_do_what_the_originals_table_says() {
         // F6 is the foreign office, and F9 victory, whatever the list says.
-        assert_eq!(
-            named(Named::Function(2), false),
-            Some(HotKey::Department(0))
-        );
-        assert_eq!(
-            named(Named::Function(6), false),
-            Some(HotKey::Department(4))
-        );
-        assert_eq!(
-            named(Named::Function(9), false),
-            Some(HotKey::Department(7))
-        );
-        assert_eq!(named(Named::Function(10), false), None);
+        for f in 2..=9 {
+            let button = HotKey::Department(usize::from(f) - 2);
+            assert_eq!(named(Named::Function(f), ALONE), Some(button));
+        }
+        assert_eq!(named(Named::Function(1), ALONE), Some(HotKey::Encyclopedia));
+        assert_eq!(named(Named::Function(10), ALONE), None);
         // Space is the situation report; only Shift and Enter end a turn.
-        assert_eq!(named(Named::Space, false), Some(HotKey::SitRep));
-        assert_eq!(named(Named::Enter, false), Some(HotKey::Level));
-        assert_eq!(named(Named::Enter, true), Some(HotKey::EndTurn));
-        assert_eq!(character('>'), character('.'));
-        assert_eq!(character('S'), Some(HotKey::System { back: true }));
-        assert_eq!(character('b'), Some(HotKey::Borders));
-        assert_eq!(character('m'), Some(HotKey::Note));
-        assert_eq!(character('M'), None);
-        assert_eq!(character('q'), None);
-        assert_eq!(character(']'), named(Named::PageUp, false));
-        assert_eq!(character(';'), named(Named::Home, false));
+        assert_eq!(named(Named::Space, ALONE), Some(HotKey::SitRep));
+        assert_eq!(named(Named::Enter, ALONE), Some(HotKey::Level));
+        assert_eq!(named(Named::Enter, SHIFT), Some(HotKey::EndTurn));
+        assert_eq!(named(Named::Tab, SHIFT), Some(HotKey::Tab { back: true }));
+        let typed = |c| character(c, ALONE);
+        for (small, capital) in [('h', 'H'), ('c', 'C'), ('g', 'G'), ('.', '>'), (',', '<')] {
+            assert!(typed(small).is_some());
+            assert_eq!(typed(small), typed(capital), "{small}");
+        }
+        assert_eq!(typed('s'), Some(HotKey::System { back: false }));
+        assert_eq!(typed('S'), Some(HotKey::System { back: true }));
+        assert_eq!(typed('f'), Some(HotKey::Fleet { back: false }));
+        assert_eq!(typed('F'), Some(HotKey::Fleet { back: true }));
+        assert_eq!(typed('b'), Some(HotKey::Borders));
+        assert_eq!(typed('m'), Some(HotKey::Note));
+        assert_eq!(typed('-'), Some(HotKey::Back));
+        // It has none of these.
+        for c in "BMnNwWqQ_=+0123456789".chars() {
+            assert_eq!(typed(c), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn ctrl_makes_control_characters_and_alt_nothing() {
+        assert_eq!(character('s', CTRL), Some(HotKey::Save));
+        assert_eq!(character('o', CTRL), Some(HotKey::Load));
+        assert_eq!(character('i', CTRL), Some(HotKey::Tab { back: false }));
+        assert_eq!(character('m', CTRL), Some(HotKey::Level));
+        for c in "hfcgb.,-?".chars() {
+            assert_eq!(character(c, CTRL), None, "{c}");
+        }
+        for c in "hsfcgbm.,-?".chars() {
+            assert_eq!(character(c, ALT), None, "{c}");
+        }
+        assert_eq!(named(Named::Function(2), ALT), None);
+        assert_eq!(named(Named::Enter, ALT), None);
+        assert_eq!(named(Named::Function(2), CTRL), Some(HotKey::Department(0)));
+    }
+
+    #[test]
+    fn the_map_moves_by_the_key_and_not_the_character() {
+        for (plain, shifted) in ["=+", "-_", ";:", "'\"", "]}", "[{"].map(|p| {
+            let mut c = p.chars();
+            (c.next().unwrap(), c.next().unwrap())
+        }) {
+            assert!(held_character(plain, false).is_some());
+            assert_eq!(held_character(plain, false), held_character(shifted, false));
+            assert_eq!(held_character(plain, true), None);
+        }
+        assert_eq!(held_character(']', false), held_named(Named::PageUp));
+        assert_eq!(held_character('[', false), held_named(Named::Insert));
+        assert_eq!(held_character(';', false), held_named(Named::Home));
+        assert_eq!(held_character('\'', false), held_named(Named::End));
+        assert_eq!(held_named(Named::Space), None);
     }
 
     #[test]
