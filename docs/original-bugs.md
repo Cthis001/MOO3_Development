@@ -230,6 +230,20 @@ These original faults are corrected:
 * **Exchange Items lists planets the player has never seen**, by name, all but the other empire's
   capital (`0x430850`, `0x5b9630`). The port does the same (same page, "The order of the lists").
 
+* **The `m` key marks all of a screen's Master's Notes as seen**, also those not due until a later
+  turn, though it shows only the first (`0x4ee2b0`). The later ones then never open by themselves.
+  The port does the same ([masters-notes.md](reverse-engineering/masters-notes.md)).
+* **The arrows of a sideways scroll bar work by another sum than its track** (`0x706950`), so they
+  never reach the far end, and the first press there jumps: on turn 200 the HISTORY graph goes back
+  about 50 turns. The port does the same
+  ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The HISTORY graph").
+* **A click on the HISTORY graph cannot pick the newest turn** (`0x460a70`): the graph ends there.
+  The port does the same (same page).
+* Two Master's Notes shown one after the other (NEXT, or `m` on a screen with several) leave the
+  hover help off after CLOSE until the options are set again: `0x4ee2f0` keeps the help's switch
+  (`0x9361d4`) and turns it off, and the second time it keeps the "off". Read, not watched. The port
+  does not copy it.
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed

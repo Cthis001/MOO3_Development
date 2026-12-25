@@ -1,8 +1,7 @@
 # Plan: the `m` key and Victory's graph and Deploy button
 
 Faults 10, 11 and 12 of the controls audit (`docs/parity/controls-audit.md`,
-PR 568). B and C go first on a branch of their own from main; A goes on a
-second branch, on top of them and of `Session::view()`.
+PR 568), on one branch.
 
 ## B. The `m` key (fault 12)
 
@@ -31,12 +30,12 @@ second branch, on top of them and of `Session::view()`.
 
 ## A. Deploy Expedition (fault 10)
 
-1. Merge the branch that has `Session::view()`.
-2. `FormExpedition` in it, by the code the turn runs, with the numbers the
-   turn gives. Victory draws and clicks on the view; a second press must not
-   count ships twice.
-3. `Session::state` stays as it is until END TURN: hashes, saves and network
-   play the same with and without a look at the view.
+Changed on the way: `Session::view()` reached main first (PR 569) and carries
+out `FormExpedition` already. So this is a check, on the same branch.
+
+1. In the running client: the outbound line, its ship count, the size list and
+   the button after one press, two presses, no ships left and END TURN.
+2. Against `0x45e790` and `0x62d0a0`. Fix only what differs.
 
 ## Check
 

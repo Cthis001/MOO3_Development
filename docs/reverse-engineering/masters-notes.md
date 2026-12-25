@@ -53,6 +53,19 @@ it is filled from `MastersNotes.txt` (`0x4ed920`):
    options' `showMastersNotes` (`0x41efd0`, `0x4acc40`) both turn every
    note off or on (`0x4ee220`).
 
+6. That check (`0x4ee790`) also changes the button of a note that has a next
+   one: ticked, it says CLOSE and closes; unticked, NEXT again.
+7. The `m` key (small `m` only; the key table's `0x4a`) asks for the notes
+   again (`0x452620`). With a note up it presses the box's button. With none,
+   `0x4ee2b0` goes over the list from last to first and calls `0x4ee2f0` on
+   every note of the screen that asked last (manager `+0x18`, which `0x4ed8a0`
+   sets even with notes off). So the screen's first note is left showing and
+   all of them are marked seen, whatever `MinTurn`, the seen flags and the off
+   switch say. The galaxy map asks only as it is set up (`0x450220`), so on
+   the map after a screen has closed `m` shows that screen's notes, not the
+   map's. A screen that asks for none (Victory's HISTORY tab) leaves the
+   last one's.
+
 **What is saved.** The `MASTERSV` save section holds every note's number
 and its seen flag, in the file's order. `0x4ed770` writes it and
 `0x4ed810` reads it back, skipping any number the list does not have.
@@ -65,7 +78,8 @@ Notes change nothing in a turn.
 * `moo3_sim::masters_notes::MastersNotes` keeps the seen flags and the
   off switch. Its methods:
   * `due` and `open` (`0x4ed8a0`);
-  * `button`, `press_next` and `close`;
+  * `button`, `press_next` and `close`, and `tick` for the check;
+  * `again` (`0x4ee2b0`), the `m` key;
   * `saved` and `load_saved` (`MASTERSV`).
 * Its tests, and `masters_notes_from_the_install` in `tests/systems.rs`,
   run the Planet screen's chain. The chain shows Plan1, then Plan2 and
