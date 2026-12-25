@@ -37,7 +37,7 @@ with. QA could not get the original to show a gift it had received.
    counter-offer to its gift.
 2. `moo3-sim`: a gift read stays new and takes answers; the settling as above;
    the taker's product whoever reads. `moo3-client`: the list follows.
-3. A turn rule changes, so: `PastRules::gifts_take_no_answer`, `PROTOCOL` 40, a
+3. A turn rule changes, so: `PastRules::gifts_take_no_answer`, `PROTOCOL` 41, a
    new kept save.
 4. Notes (`diplomacy.md`, `ui-layouts.md`, `original-bugs.md`), row 8.4,
    `handoff.md`, PR, merge once Windows and Linux pass.

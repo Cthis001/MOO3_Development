@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the wheel](docs/handoffs/wheel-distance/handoff.md),
+([battles called off](docs/handoffs/called-off-battles-network/handoff.md),
+[the wheel](docs/handoffs/wheel-distance/handoff.md),
 [first contact](docs/handoffs/first-contact/handoff.md),
 [DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
@@ -17,7 +18,7 @@ Plan and trace: [`docs/plans/gift-message.md`](docs/plans/gift-message.md).
 * The original lists Refuse, Stall, Counter-offer and Accept for a gift. The
   port listed nothing; now it does. The gift is had whatever the answer
   (bug 178).
-* `PROTOCOL` is 40. The rule before is `PastRules::gifts_take_no_answer`.
+* `PROTOCOL` is 41. The rule before is `PastRules::gifts_take_no_answer`.
 
 ## Left
 

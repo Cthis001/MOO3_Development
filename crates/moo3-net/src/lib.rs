@@ -78,8 +78,10 @@ pub use turn::{
 /// phases end for everyone together, and the host's scheduler time; 38 empires
 /// meet through wormholes too, by who owned what before the turn's migration, and
 /// lose touch when no longer near; 39 a governor judges a farm or mine it may
-/// scrap by what it made; 40 a gift stays open once read, and takes answers.
-pub const PROTOCOL: u16 = 40;
+/// scrap by what it made; 40 a turn stops for its people's battles also when the
+/// computer's missions would call them off (no rule of the turn changed); 41 a gift
+/// stays open once read, and takes answers.
+pub const PROTOCOL: u16 = 41;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

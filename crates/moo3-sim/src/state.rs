@@ -270,7 +270,7 @@ pub struct PastRules {
     /// its last turn, as until network protocol 38.
     pub scraps_by_estimate: bool,
     /// A gift is done once it is read, and nobody can answer it, as until
-    /// network protocol 39.
+    /// network protocol 40.
     pub gifts_take_no_answer: bool,
 }
 
