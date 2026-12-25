@@ -63,6 +63,8 @@ pub struct Game<'a> {
     pub queued: &'a [Command],
     pub layouts: &'a Layouts,
     pub pictures: Option<&'a PlanetPictures>,
+    /// Whether a Shift key is down.
+    pub shift: bool,
 }
 
 impl<'a> Game<'a> {
@@ -475,6 +477,10 @@ pub enum Done {
     Back,
     /// Another planet.
     To(usize, u8),
+    /// The next or previous planet, in the order of what opened the screen.
+    Next {
+        back: bool,
+    },
     /// GO TO GROUND FORCE CREATION.
     Form,
 }
@@ -548,6 +554,8 @@ pub struct PlanetScreen {
     /// The ITEMIZED BUILD LIST open: 0 the military queue, 1 the
     /// planetary one.
     queue: Option<u8>,
+    /// The picked offer and how many; [`economics::GROUP`] is its own line,
+    /// not one of the numbers under it.
     build: Option<(economics::Choice, u8)>,
     /// The picked entry of the open queue.
     entry: Option<u8>,
@@ -597,7 +605,7 @@ impl PlanetScreen {
     }
 
     /// Forgets what was picked, for another planet; the open panel stays.
-    fn moved(&mut self) {
+    pub fn moved(&mut self) {
         *self = PlanetScreen {
             opener: self.opener,
             panel: self.panel,
@@ -904,7 +912,8 @@ impl PlanetScreen {
                 self.scroll.remove(TEXT_LIST);
             }
             Act::Build(c, count) | Act::Number(c, count) => {
-                self.pick_build(c, count);
+                let line = matches!(act, Act::Build(..));
+                self.pick_build(c, if line { economics::GROUP } else { count });
                 // The second press of a double click builds it, or opens or
                 // folds the branch on the line that has one (`0x5756d0`).
                 if last == Some(act) {
@@ -952,12 +961,10 @@ impl PlanetScreen {
         let done = match name {
             ms::PLANET_BACK => Done::Back,
             ms::PLANET_PREVIOUS | ms::PLANET_NEXT => {
-                let back = name == ms::PLANET_PREVIOUS;
-                let next = g
-                    .me()
-                    .and_then(|me| ms::step_planet(g.state, me, g.at(), back));
                 self.moved();
-                next.map_or(Done::Stay, |(s, o)| Done::To(s, o))
+                Done::Next {
+                    back: name == ms::PLANET_PREVIOUS,
+                }
             }
             "RnmePltR" => {
                 if self.rename.is_none() {

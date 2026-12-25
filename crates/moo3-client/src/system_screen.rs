@@ -223,18 +223,18 @@ impl SystemView {
     }
 
     /// The screen as a double click opens it: on SURVEY (`0x58bcd0`), with
-    /// the viewer's first planet in the system picked
+    /// the viewer's main planet in the system picked
     /// (`tSysViewSurveyMode_v12`, `0x491f80`: the empire's presence's
-    /// `+0x1c`), or none.
+    /// `+0x1c`), or none. That is the first it gained there, until it loses
+    /// it or finishes a system seat on another ([`collects`]).
+    ///
+    /// [`collects`]: moo3_sim::system::collects
     pub fn open(state: &GameState, star: usize, viewer: Option<EmpireId>) -> SystemView {
         let planet = viewer.and_then(|v| {
             let system = state.galaxy.systems.get(star)?.as_ref()?;
-            system
-                .planets
-                .iter()
-                .filter(|p| p.owner == Some(v))
-                .map(|p| p.orbit)
-                .min()
+            let held = &state.empire(v)?.holdings;
+            let at = moo3_sim::system::collects(system, v, star as u32, held)?;
+            system.planets.get(at).map(|p| p.orbit)
         });
         SystemView {
             star,
@@ -300,6 +300,17 @@ pub struct OrbitSpot {
     /// Its moons, by their places in its list, with their centres and
     /// widths.
     pub moons: Vec<(usize, [f32; 2], f32)>,
+}
+
+/// The colour of a planet's ring and name (`0x492190`): its holder's, grey
+/// where it is contested, or white (the map's colour 6, `0x769680`).
+pub fn orbit_colour(state: &GameState, s: &OrbitSpot) -> [u8; 3] {
+    let c = match s.owner {
+        Some(o) => crate::scene::empire_color(state, o),
+        None if s.contested => crate::scene::CONTESTED,
+        None => crate::scene::UNHELD,
+    };
+    [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 /// The ring picture's name for ring `n` (`orbitring%02d`).
@@ -1425,6 +1436,25 @@ pub fn button_order(
     }
 }
 
+/// What the first MY FORCES button says of the picked force
+/// (`0x589b60`): a task force is disbanded, a system ship scrapped, and a
+/// marked one let off.
+fn disband_words(
+    state: &GameState,
+    names: &Names,
+    picked: Option<Force>,
+    queued: &[Command],
+) -> String {
+    let marked = picked.and_then(|f| force_mark(state, f, queued)) == Some("pic_tfdisbanded");
+    let (key, plain) = match (picked, marked) {
+        (Some(Force::Ship(_)), false) => ("SYSSHSCR", "SCRAP SELECTED SYSTEM SHIP"),
+        (Some(Force::Ship(_)), true) => ("SYSSHUSC", "CANCEL SYSTEM SHIP SCRAP"),
+        (_, true) => ("SYSREBND", "CANCEL TASK FORCE DISBAND"),
+        _ => ("SYSDSBND", "DISBAND SELECTED TASK FORCE"),
+    };
+    word(names, key, plain)
+}
+
 /// The forces panel's texts: the title, the picked force's details and
 /// the buttons' words. One that cannot be pressed has its strip's fourth
 /// picture and grey words (`0x734790`).
@@ -1469,10 +1499,7 @@ pub fn forces_content(
         };
         set(
             DISBAND,
-            (
-                word(names, "SYSDSBND", "DISBAND SELECTED TASK FORCE"),
-                b.disband,
-            ),
+            (disband_words(state, names, view.picked, queued), b.disband),
         );
         set(SEND_COLONY, b.colony);
         set(SEND_OUTPOST, b.outpost);
@@ -1878,6 +1905,40 @@ mod tests {
         );
     }
 
+    /// The original opens on the empire's main planet in the system
+    /// (`0x491f80`), here its first there, not its innermost.
+    #[test]
+    fn opens_on_the_main_planet_on_the_turn_200_save() {
+        let Some((s, me, _)) = crate::main_screen::tests::turn_200() else {
+            return;
+        };
+        let opens = |name: &str| {
+            let star = s.galaxy.names.iter().position(|n| n == name).unwrap();
+            let orbit = SystemView::open(&s, star, Some(me)).planet.unwrap();
+            let (i, _) = planet_at(&s, star, orbit).unwrap();
+            crate::main_screen::planet_name(&s, star, i)
+        };
+        assert_eq!(
+            ["Drakka", "Tania"].map(opens),
+            ["Drakka V".to_owned(), "Tania IV".to_owned()]
+        );
+    }
+
+    /// A planet nobody has people on is white (`0x492190`, the map's
+    /// colour 6), not the grey of a contested one.
+    #[test]
+    fn an_unheld_planets_ring_is_white() {
+        let Some(s) = state() else {
+            return;
+        };
+        let (me, star) = home(&s);
+        let mut spot = orbit_spots(&s, star, Some(me)).remove(0);
+        (spot.owner, spot.contested) = (None, false);
+        assert_eq!(orbit_colour(&s, &spot), [255; 3]);
+        spot.contested = true;
+        assert_eq!(orbit_colour(&s, &spot), [123; 3]);
+    }
+
     /// The save's Achird V has a splinter colony already found: its name
     /// is gone, and so are the mark and the word.
     #[test]
@@ -2084,6 +2145,13 @@ mod tests {
         assert!(theirs.iter().all(|f| !mine.contains(f)));
         let mut v = SystemView::open(&s, star, Some(me));
         v.forces = true;
+        // The first button's words go by what is picked and marked
+        // (`0x589b60`).
+        let says = |v: &SystemView, q: &[Command]| {
+            let list = forces_content(&s, Some(me), &names, v, q).1;
+            list.view.texts[DISBAND].clone()
+        };
+        assert_eq!(says(&v, &[]), "DISBAND SELECTED TASK FORCE");
         // Nothing picked: DISBAND is greyed and gives no order.
         assert_eq!(button_order(&s, Some(me), &names, &v, &[], DISBAND), None);
         let tf = mine.iter().find_map(|f| match f {
@@ -2106,6 +2174,8 @@ mod tests {
                 Some(Command::KeepTaskForce { task_force: id }),
                 "the second press takes it back"
             );
+            assert_eq!(says(&v, &[]), "DISBAND SELECTED TASK FORCE");
+            assert_eq!(says(&v, &queued), "CANCEL TASK FORCE DISBAND");
             let details = force_details(&s, Some(me), &names, Force::TaskForce(id)).unwrap();
             assert!(details.starts_with("Name: "));
         }
@@ -2121,6 +2191,8 @@ mod tests {
             let queued = [scraps(true).unwrap()];
             assert_eq!(force_mark(&s, *f, &queued), Some("pic_tfdisbanded"));
             assert_eq!(order(&queued), scraps(false));
+            assert_eq!(says(&v, &[]), "SCRAP SELECTED SYSTEM SHIP");
+            assert_eq!(says(&v, &queued), "CANCEL SYSTEM SHIP SCRAP");
             v.picked = None;
         }
         for f in &mine {
