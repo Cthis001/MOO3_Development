@@ -119,6 +119,15 @@ impl Session {
                 .is_some_and(|t| self.state.turn.saturating_add(1) < t)
     }
 
+    /// Ctrl+2 while a turn is played (`0x4d22e0`): auto-run ends as the next
+    /// turn opens. The computer has the empire by then, so it is the player's
+    /// from the turn they end, as after a load. Whether there was an auto-run to
+    /// stop; the player's own turn takes no such key.
+    pub fn stop_auto_run(&mut self) -> bool {
+        let played = self.playing() || self.auto_running();
+        played && self.auto_run.take().is_some()
+    }
+
     /// Auto-run's system order for this turn, if any. The original makes
     /// the local player's type the computer's before turn 1 (`0x4ac6c0`) and
     /// a person's again as the auto-run turn opens (`0x4d0440`). Here the
@@ -383,8 +392,16 @@ impl Session {
     /// Whether the last turn can be played again with orders in its
     /// battles: it was played here, by the player.
     pub fn can_replay(&self) -> bool {
-        let last = self.last.as_ref();
-        self.player.is_some() && last.is_some_and(|(before, _)| !self.computer_plays(before))
+        let me = self.player;
+        // The computer's until the turn's own orders gave it back.
+        let back = |c: &Command| {
+            matches!(c, Command::SetController { empire, controller: Controller::Human }
+                if Some(*empire) == me)
+        };
+        me.is_some()
+            && self.last.as_ref().is_some_and(|(before, buffers)| {
+                !self.computer_plays(before) || buffers.iter().flat_map(|b| &b.commands).any(back)
+            })
     }
 
     /// A turn played over the network: keep its orders in the record.
@@ -1039,6 +1056,38 @@ mod tests {
         let report = s.end_turn();
         assert_eq!(report.rejected, []);
         assert_eq!(given(&report), orders[1..]);
+    }
+
+    /// Ctrl+2 while a turn is played: that turn goes on, and the next one is
+    /// the player's, orders and battles and all.
+    #[test]
+    fn auto_run_stopped_gives_the_player_the_next_turn() {
+        // Pressed in the turn auto-run starts in, and in one of the computer's.
+        for before in [0, 1] {
+            let mut s = session(true);
+            let me = s.player.unwrap();
+            s.auto_run = Some(9);
+            // Not while the player still has turn 1.
+            assert!(!s.stop_auto_run());
+            assert_eq!(s.auto_run, Some(9));
+            for _ in 0..before {
+                s.end_turn();
+            }
+            assert!(s.begin_turn());
+            assert!(s.stop_auto_run());
+            s.finish_turn(true).unwrap();
+            assert_eq!(s.state.turn, before + 1);
+            assert!(!s.auto_running() && !s.stop_auto_run());
+            s.queue(Command::SetOppression { level: 4 });
+            let report = s.end_turn();
+            assert_eq!(report.rejected, []);
+            let e = s.state.empire(me).unwrap();
+            assert_eq!((e.oppression, e.controller), (4, Controller::Human));
+            assert!(s.can_replay(), "it was the player's turn");
+        }
+        let mut s = session(true);
+        s.begin_turn();
+        assert!(!s.stop_auto_run(), "no auto-run to stop");
     }
 
     /// A game loaded that was saved while auto-run went on is the player's.
