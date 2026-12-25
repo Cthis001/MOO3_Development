@@ -2213,10 +2213,12 @@ fn saved_held_regions_leave_the_holders_technologies_out() {
         let system = s.galaxy.systems[star].as_ref().unwrap();
         system.planets[planet].body.regions[region].population
     };
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    let rules = builds.find(|p| p.holders_limits_whole).unwrap();
     let (mut differ, mut now, mut before) = (0, 0, 0);
     for (a, played, b) in played_turns() {
         let mut past = a.clone();
-        past.advance_by(&[], moo3_sim::PastRules::ALL[1]);
+        past.advance_by(&[], rules);
         for (si, system) in a.galaxy.systems.iter().enumerate() {
             for (pi, p) in system.iter().flat_map(|s| s.planets.iter().enumerate()) {
                 for (ri, r) in p.body.regions.iter().enumerate() {

@@ -261,16 +261,20 @@ pub struct PastRules {
     /// the empire that holds a region count in the planet's own figure of its
     /// limit, not in the moons' shares alone, as until network protocol 35.
     pub holders_limits_whole: bool,
+    /// Who an empire sees goes by star lanes alone, not wormholes, by who
+    /// owns what as the turn ends, and is never forgotten, as until network
+    /// protocol 37.
+    pub contact_by_lanes: bool,
     /// A governor judges a farm or mine it may scrap by an estimate that
     /// leaves out the planet's infrastructure, not by what the area made on
-    /// its last turn, as until network protocol 37.
+    /// its last turn, as until network protocol 38.
     pub scraps_by_estimate: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 12] = [
+    pub const ALL: [PastRules; 13] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -283,6 +287,22 @@ impl PastRules {
             back_without_advisers: false,
             before_kept_orders: false,
             holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -297,6 +317,7 @@ impl PastRules {
             back_without_advisers: false,
             before_kept_orders: false,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -311,6 +332,7 @@ impl PastRules {
             back_without_advisers: false,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -325,6 +347,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -339,6 +362,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -353,6 +377,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -367,6 +392,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -381,6 +407,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -395,6 +422,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -409,6 +437,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -423,6 +452,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
         PastRules {
@@ -437,6 +467,7 @@ impl PastRules {
             back_without_advisers: true,
             before_kept_orders: true,
             holders_limits_whole: true,
+            contact_by_lanes: true,
             scraps_by_estimate: true,
         },
     ];
@@ -2385,6 +2416,10 @@ impl GameState {
                     self.note_landing(l);
                 }
             }
+            if !self.past.contact_by_lanes {
+                crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
+                self.make_contact(rules, steps);
+            }
             let mut rng = self.take_dice();
             let reports = crate::specials::pay(
                 &mut self.fog.found,
@@ -3829,20 +3864,10 @@ impl GameState {
         mods.add(crate::modifiers::Tag::new(tag))
     }
 
-    /// Who has met whom, then the relations' turn (`0x5be770`, after the
-    /// treasury and the statistics). In the original each system marks
-    /// whom its owner has seen and each empire makes contact during the
-    /// objects' own turns; here both run just before the relations.
-    fn diplomacy_turn(&mut self, steps: &mut Steps) {
-        let Some(rules) = self.races.clone() else {
-            return;
-        };
-        if !self.past.gifts_cost_giver {
-            crate::exchange::revalue_gifts(self);
-        }
-        crate::exchange::revalue(&mut self.diplomacy, &self.empires, &self.galaxy);
-        crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
-        let parties = self.parties(&rules);
+    /// Who meets whom and who loses touch (`0x67b3b0`, in each empire's turn
+    /// after its systems marked whom it sees and its colony ships landed).
+    fn make_contact(&mut self, rules: &crate::homeworld::RaceRules, steps: &mut Steps) {
+        let parties = self.parties(rules);
         let met = crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
         // Losing contact (`0x5b1c20` with 0) also frees both sides' spies
         // in each other (office slots 64 and 68). Each pair's first
@@ -3861,6 +3886,23 @@ impl GameState {
             let freed = crate::spies::cut_off(&mut self.spies, a, b);
             self.reports.extend(freed);
         }
+    }
+
+    /// The senate's and the relations' turn (`0x5be770`, after the treasury
+    /// and the planets' ownership check).
+    fn diplomacy_turn(&mut self, steps: &mut Steps) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        if !self.past.gifts_cost_giver {
+            crate::exchange::revalue_gifts(self);
+        }
+        crate::exchange::revalue(&mut self.diplomacy, &self.empires, &self.galaxy);
+        if self.past.contact_by_lanes {
+            crate::diplomacy::mark_seen_by_lanes(&mut self.diplomacy, &self.galaxy);
+            self.make_contact(&rules, steps);
+        }
+        let parties = self.parties(&rules);
         steps.at(Step::Diplomacy, &self.reports);
         // The senate's turn comes first (`0x5be770`).
         let holdings: Vec<crate::senate::Holdings> =

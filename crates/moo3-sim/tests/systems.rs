@@ -2243,6 +2243,113 @@ fn settlers_at_home() -> (
     (s, me, home, orbit, tf)
 }
 
+/// Two people's empires far apart, nobody's ships about but one colony ship
+/// of the empire at `mover`, which stands at the other's home star, and the
+/// free planet there it is to settle.
+fn settler_abroad(
+    mover: usize,
+) -> (
+    moo3_sim::GameState,
+    [moo3_core::EmpireId; 2],
+    moo3_core::TaskForceId,
+    (moo3_core::StarId, u8),
+) {
+    let (mut s, ..) = settlers_at_home();
+    let ids = [s.empires[1].id, s.empires[2].id];
+    for e in &mut s.empires {
+        e.controller = moo3_sim::Controller::Human;
+    }
+    let me = s.empires[mover].id;
+    let mut tf = s.fleets.task_forces.iter();
+    let tf = tf.find(|t| t.name == "Fix Settlers").unwrap().id;
+    let there = s.empires[3 - mover].home.unwrap();
+    let crew = s.fleets.task_forces[tf.0 as usize].rings.core.clone();
+    for t in &mut s.fleets.task_forces {
+        t.disbanded = t.id != tf;
+    }
+    for x in &mut s.fleets.ships {
+        x.gone |= !crew.contains(&x.id);
+        x.owner = me;
+    }
+    // Only the first of them starts with ships.
+    s.empires[2].designs = s.empires[1].designs.clone();
+    s.fleets.task_forces[tf.0 as usize].owner = me;
+    s.fleets.task_forces[tf.0 as usize].star = there;
+    let system = s.galaxy.systems[there.0 as usize].as_ref().unwrap();
+    let mut free = system.planets.iter();
+    let free = free.find(|p| p.owner.is_none() && p.body.regions.len() > 1);
+    let to = (there, free.unwrap().orbit);
+    (s, ids, tf, to)
+}
+
+/// A colony ship puts its people down, and the planet is theirs at the
+/// ownership check (`0x69c8b0`), after every empire has made its contacts
+/// (`0x67b3b0`): contact comes the next turn, whichever empire landed.
+#[test]
+fn a_landing_makes_contact_the_turn_after() {
+    use moo3_sim::reports::kind;
+    let firsts = |r: &[moo3_sim::reports::Report]| {
+        r.iter().filter(|r| r.kind == kind::FIRST_CONTACT).count()
+    };
+    for mover in [1, 2] {
+        let (mut s, [a, b], tf, to) = settler_abroad(mover);
+        s.fleets.task_forces[tf.0 as usize].colonize = Some(to);
+        let met = |s: &moo3_sim::GameState| s.diplomacy.relation(a, b).is_some();
+        let mut old = s.clone();
+        let told = s.advance(&[]).reports;
+        let owner = Some(s.empires[mover].id);
+        assert_eq!(planet_at(&mut s, to.0, to.1).owner, owner);
+        assert!(!met(&s), "empire {mover} landed");
+        assert_eq!(firsts(&told), 0);
+        let told = s.advance(&[]).reports;
+        assert!(met(&s));
+        assert_eq!(firsts(&told), 2);
+        // Saves from before play as they did.
+        old.advance_by(&[], moo3_sim::PastRules::ALL[0]);
+        assert!(met(&old));
+    }
+}
+
+/// Empires that never met can fight, and a battle does not make them meet
+/// (nothing in battle, bombardment or invasion calls `0x5bd720`).
+#[test]
+fn a_battle_makes_no_contact() {
+    let (mut s, [a, b], tf, _) = settler_abroad(1);
+    // Off to war rather than to settle, so nobody calls the battle off.
+    s.fleets.task_forces[tf.0 as usize].mission = 1;
+    let mut fights = 0;
+    for _ in 0..3 {
+        let turn = s.advance(&[]);
+        fights += turn.battles.iter().filter(|x| x.empires == [a, b]).count();
+        assert!(s.diplomacy.relation(a, b).is_none());
+    }
+    assert!(fights > 0, "they fought");
+}
+
+/// Whom an empire sees is worked out afresh each turn (slot 9, `0x672960`,
+/// clears `+0x6b4`), so empires no longer near each other lose contact.
+#[test]
+fn empires_that_draw_apart_lose_contact() {
+    let (mut s, [a, b], tf, to) = settler_abroad(1);
+    s.fleets.task_forces[tf.0 as usize].colonize = Some(to);
+    s.advance(&[]);
+    s.advance(&[]);
+    let contact = |s: &moo3_sim::GameState| s.diplomacy.relation(a, b).unwrap().contact;
+    assert_eq!(contact(&s), 1);
+    let p = planet_at(&mut s, to.0, to.1);
+    p.owner = None;
+    for r in &mut p.body.regions {
+        (r.population, r.people, r.holder) = (moo3_core::Fixed::ZERO, None, None);
+    }
+    let mut old = s.clone();
+    let turn = s.advance(&[]);
+    assert_eq!(contact(&s), 0);
+    let lost = moo3_sim::reports::kind::LOSE_CONTACT;
+    assert_eq!(turn.reports.iter().filter(|r| r.kind == lost).count(), 2);
+    old.advance_by(&[], moo3_sim::PastRules::ALL[0]);
+    assert_eq!(contact(&old), 1);
+}
+
 /// An outpost leaves its planet unowned, as the original's does: its
 /// empire only holds the region. No second one lands, and a full unit of
 /// people makes it a colony.
@@ -2672,8 +2779,9 @@ fn a_holders_technologies_raise_the_moons_shares_only() {
     assert_eq!(grown(&s, more, today), plain);
     assert!(grown(&moon, more, today) > grown(&moon, None, today));
     // Saves from before play as they did.
-    let past = moo3_sim::PastRules::ALL[1];
-    assert!(past.holders_limits_whole && !past.before_kept_orders);
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    let past = builds.find(|p| p.holders_limits_whole).unwrap();
+    assert!(!past.before_kept_orders);
     assert!(grown(&s, more, past) > plain);
 }
 
@@ -9211,8 +9319,9 @@ fn a_planet_taken_on_the_ground_loses_its_queues_and_orbitals() {
     }];
     // Played by the rules of the build before, all of it stays.
     let mut past = s.clone();
-    let rules = moo3_sim::PastRules::ALL[4];
-    assert!(rules.before_lost_orbitals && !rules.lost_queue_keeps_places);
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    let rules = builds.find(|p| p.before_lost_orbitals).unwrap();
+    assert!(!rules.lost_queue_keeps_places);
     assert_eq!(past.advance_by(&[], rules).ground[0].result, CONQUERED);
     assert_eq!(planet_at(&mut past, star, orbit).owner, Some(me));
     assert_eq!(there(&past)[..2], [true; 2]);

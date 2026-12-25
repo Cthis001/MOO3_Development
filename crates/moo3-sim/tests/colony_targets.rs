@@ -719,8 +719,8 @@ fn ships_are_paid_for_on_the_turn_the_empire_is_mine_again() {
     assert_eq!(ships(&now), had);
 
     // Saves from before play as they did.
-    let past = moo3_sim::PastRules::ALL[3];
-    assert!(past.back_without_advisers);
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    let past = builds.find(|p| p.back_without_advisers).unwrap();
     let mut then = g.s.clone();
     assert!(told(&then.advance_by(&back, past)));
     assert!(ships(&then) < had);
