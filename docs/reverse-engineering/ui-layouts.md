@@ -2887,15 +2887,37 @@ written back by `0x4538b0`:
   reads the box into `0x9d942c` (0 when the box is empty or in a network
   game, `0x731180`), and `0x4542f0` sets `0x97a0fc` when it is not 0.
   Starting the game with `0x97a0fc` set makes the local player's type 3
-  (`0x4ac6c0`), the computer's. `tGameStatePlayingGame` slot 5
-  (`0x4d0440`) ends turns while the turn counter (`+0xa`) is below
-  `0x9d942c`; at that turn it clears both, posts an AI command (`0x8f3514`, with
-  100 at `+0x18`) and calls `0x624460` for the local empire. The turn is also
-  kept in `quickgame.dat`. The port hands the empire to the computer with
-  a system `SetController` order on turn 1 and back on the turn before the
-  auto-run turn (a change of hands takes effect from the next turn), so the
-  person plays from the auto-run turn; it remembers the turn as
-  `NumTrnsT` in `NewGame.ini`.
+  (`0x4aab60`), the computer's. The turn is also kept in `quickgame.dat`; the
+  port remembers it as `NumTrnsT` in `NewGame.ini`.
+
+**Auto-run's turns** (read from the code 2026-12-25). The computer's
+orders for the local empire are made as each turn opens (`0x4d0140`,
+`0x654780`), those of the other computers after END TURN (`0x4ac3c0`). An
+order the person gives while the type is 3 is carried out and logged like any
+other (`0x6faf70` does not look at the type), and the turn takes the log of
+every slot in use (`0x4a6480`). So:
+
+* **Turn 1** waits for the person's END TURN, and their orders count, on top of
+  the computer's. `tGameStatePlayingGame` slot 5 (`0x4d0440`) ends turns by
+  itself from turn 2, while the turn counter (`+0xa`) is below `0x9d942c`.
+* **At the auto-run turn** (never before turn 2) the computer has made its
+  orders once more. Slot 5 clears `0x9d942c` and `0x97a0fc`, gives order 100,
+  which makes the type a person's as the turn's orders are carried out
+  (`0x61cda0`), and calls `0x624460`: order 73 with mission -1 for every task force
+  but those sent to settle. The person plays that turn on top.
+* **A save** made meanwhile loads with auto-run off and the empire the person's
+  (`0x449690`, `0x4ac6c0`).
+* Ctrl+2 while a turn is processed (`0x4d22e0`) ends auto-run at the next turn.
+  Not in the port.
+
+The port (`Session::auto_run_order`) hands the empire over with the system order
+`Command::HandOver` as turn 1 ends, and back as the turn before the auto-run
+turn ends, without the task forces' duties. A loaded save made meanwhile is the
+person's from the turn they end. It differs from the original in that on turn 1
+and on the auto-run turn only the person's advisers give orders beside the
+person, not the whole computer player (its military and diplomacy): its orders
+would go in after the person had given theirs, and could move the design and
+queue numbers those name.
 
 **The turn timer.** Minutes per game turn (`0x9c7124`, 10 by
 `0x4c2a70`) apply unless "no game turn limit" (`0x9c7128`) is ticked, in
