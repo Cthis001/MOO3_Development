@@ -2455,27 +2455,26 @@ pub struct ScreenContent {
     pub tables: Vec<Table>,
 }
 
-/// Where a screen layout goes: where it says, except that screens made at
-/// the top-left corner go where the others start.
+/// Where a screen layout goes. The original puts the panel of every
+/// department at one place, whatever corner its layout gives (`0x423160`
+/// sets Finance's to 0, 0 first); the rest go where they say.
 pub fn screen_origin(screen: &moo3_data::layout::Layout) -> [f32; 2] {
-    let at_corner = screen
-        .roots()
-        .next()
-        .and_then(|r| r.position())
-        .is_some_and(|p| p == [0.0, 0.0]);
+    let root = screen.roots().next();
+    let at = root.and_then(|r| r.position()).unwrap_or_default();
     if screen.name == "Sitrep_screen" {
         // Its root sits at the frame's left edge, under the top bar.
         [0.0, FRAME_ORIGIN[1]]
-    } else if at_corner {
-        SCREEN_ORIGIN
+    } else if root.and_then(|r| r.size()) == Some(PANEL_SIZE) {
+        [SCREEN_ORIGIN[0] - at[0], SCREEN_ORIGIN[1] - at[1]]
     } else {
         [0.0, 0.0]
     }
 }
 
-/// Where most screen layouts put their top-left corner (`PlanetsS`,
-/// `BudgetSc`).
-pub const SCREEN_ORIGIN: [f32; 2] = [7.0, 26.0];
+/// Where the departments' panels have their top-left corner (seen on all
+/// eight), and their size.
+pub const SCREEN_ORIGIN: [f32; 2] = [6.0, 25.0];
+const PANEL_SIZE: [f32; 2] = [788.0, 524.0];
 
 /// Display names for the ids the simulation keeps, from the install's
 /// tables (the first cell of each row); ids stand in without them.

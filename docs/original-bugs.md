@@ -245,7 +245,7 @@ These original faults are corrected:
   about 50 turns. The port does the same
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The HISTORY graph").
 * **A click on the HISTORY graph cannot pick the newest turn** (`0x460a70`): the graph ends there.
-  The port does the same (same page).
+  Seen: on turn 200 its last pixel gives 199. The port does the same (same page).
 * Two Master's Notes shown one after the other (NEXT, or `m` on a screen with several) leave the
   hover help off after CLOSE until the options are set again: `0x4ee2f0` keeps the help's switch
   (`0x9361d4`) and turns it off, and the second time it keeps the "off". Read, not watched. The port

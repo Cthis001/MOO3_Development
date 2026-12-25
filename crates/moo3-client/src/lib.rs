@@ -35,6 +35,7 @@ pub mod foreign_matrix;
 pub mod formation_window;
 pub mod frame;
 pub mod ground_window;
+pub mod held;
 pub mod help_text;
 pub mod hotkeys;
 pub mod image;

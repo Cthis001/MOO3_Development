@@ -141,6 +141,7 @@ mod tests {
             rollover: None,
             local: [0.0, 0.0],
             lights: false,
+            repeats: false,
         }
     }
 

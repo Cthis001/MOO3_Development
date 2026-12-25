@@ -30,7 +30,9 @@ In the client with the original's files and the KLACKON turn 200 save. Pictures 
   presses add their lines at once (Antaran Task Force 4 and 5, 1 ship each); after END TURN the lines
   are the same. Of 60 presses 40 sent one, and the rest did nothing, as `0x62d0a0` does with no ships.
   The size list and the button do not change, as `0x45e790`.
-* The original's side is read from its code. It was not run.
+* The original's side is read from its code. It was not run. (Since watched: clicks on the graph, both
+  bars and every arrow, see [`victory-held-arrows`](../victory-held-arrows/handoff.md). The port's
+  screen lay a pixel off, so a click could pick the turn before.)
 
 ## For the next QA
 
