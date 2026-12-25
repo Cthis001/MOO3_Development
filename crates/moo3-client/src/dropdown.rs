@@ -308,6 +308,7 @@ impl Dropdown {
             rollover: Some(ROLLOVER),
             local: at,
             lights: true,
+            repeats: false,
         }
     }
 
@@ -329,6 +330,16 @@ impl Dropdown {
             })
         });
         DRAWN.with(|d| d.set(true));
+        // An open list takes every press; its bar goes on while held, as any
+        // scroll bar's track (`0x6fedc0` makes the same thumb).
+        crate::held::cover();
+        if self.scrolls() {
+            let wide = self.size[1];
+            let left = self.at[0] + self.size[0] - wide;
+            let [top, long] = live.thumb();
+            let track = [wide, live.tall()];
+            crate::held::note_track([left, self.at[1]], track, [[left, top], [wide, long]]);
+        }
         let look = look(self.of);
         let strip = look.as_ref().map(|l| &l.strip);
         let mut out = Vec::new();

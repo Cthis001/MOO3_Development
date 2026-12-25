@@ -4,7 +4,8 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoff before (SHIP
 DESIGN's last controls) is in
-[`docs/handoffs/ship-design-leftovers/`](docs/handoffs/ship-design-leftovers/handoff.md): its
+[`docs/handoffs/ship-design-leftovers/`](docs/handoffs/ship-design-leftovers/handoff.md) (and
+[`victory-held-arrows`](docs/handoffs/victory-held-arrows/handoff.md)): its
 "Left" still stands, and so do the older handoffs it names.
 
 ## What this thread did

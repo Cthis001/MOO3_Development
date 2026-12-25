@@ -1393,7 +1393,7 @@ fn a_held_bar_moves_as_the_originals_on_turn_200() {
             let step = ms(d.screen.repeats(false).unwrap());
             // The last pass is as the button is let go.
             for at in (200..held).step_by(200).chain([held]) {
-                let (due, then) = steps_due(next, start + ms(at), step);
+                let (due, then) = crate::held::steps_due(next, start + ms(at), step);
                 next = then;
                 for _ in 0..due {
                     let mut screen = d.screen.clone();

@@ -35,7 +35,6 @@ pub use economics::{system_panel, SystemPanel, SystemPress};
 #[cfg(test)]
 mod tests;
 
-pub use funds::steps_due;
 pub use info::{row_spots, RowSpot};
 pub use military::ForcePick;
 pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES};

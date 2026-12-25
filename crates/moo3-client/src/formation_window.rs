@@ -913,6 +913,7 @@ mod tests {
             rollover: None,
             local: at,
             lights: false,
+            repeats: false,
         };
         let mut all = vec![
             area(ORDERS, [0.0, 0.0], [200.0, 100.0], false),
