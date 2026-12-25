@@ -55,7 +55,8 @@ impl Waits {
             "SPCBKI32" => {
                 let mut last = hook.values.iter().rev().map(|v| {
                     let s = v.as_f32().filter(|s| (0.0..60.0).contains(s));
-                    s.map(Duration::from_secs_f32)
+                    // Whole milliseconds: an f32's 0.1 is a little more.
+                    s.map(|s| Duration::from_millis((s * 1000.0).round() as u64))
                 });
                 let (step, first) = (last.next()??, last.next()??);
                 Some(Waits::new(first, step.max(FRAME)))
@@ -230,7 +231,13 @@ pub(crate) fn hit(at: [f32; 2], size: [f32; 2], goes_on: bool) {
 /// The spot on top at `p` on the window.
 fn under(p: [f32; 2]) -> Option<Spot> {
     SPOTS.with(|s| {
-        let found = s.borrow().1.iter().rev().find(|s| inside(s.rect, p)).copied();
+        let found = s
+            .borrow()
+            .1
+            .iter()
+            .rev()
+            .find(|s| inside(s.rect, p))
+            .copied();
         found.filter(|s| s.waits.is_some())
     })
 }

@@ -27,8 +27,9 @@ What the original repeats goes by the button's class, and for one class by its l
    be clicked. So a screen drawn later has it without more code.
 3. A press on one is remembered. Each step due is the same click again, at the pointer's present
    place and with the present keys, through the same path as a press.
-4. It stands still while the pointer is off the button, and ends for good when the button is let go,
-   or the screen, turn or front changes, or a note, dialog or list comes up.
+4. A track stands still while the pointer is off it. An arrow goes on, as was then seen in the
+   original. Both end for good when the button is let go, or the screen, turn or front changes, or a
+   note, dialog or list comes up.
 5. A repeated tax or funding step must replace its order, not add one.
 6. Tests per behaviour, then a real window: a held button on each screen that repeats, and one that
    must not.

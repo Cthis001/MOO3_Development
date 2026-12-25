@@ -12986,7 +12986,11 @@ impl App {
         let waits = |wait: &dyn Fn(bool) -> Option<std::time::Duration>| {
             Some(Waits::new(wait(true)?, wait(false)?))
         };
-        if let Some(w) = self.hud.tech_held.and_then(|h| waits(&|first| h.wait(first))) {
+        if let Some(w) = self
+            .hud
+            .tech_held
+            .and_then(|h| waits(&|first| h.wait(first)))
+        {
             return Some((Holds::Slider, w));
         }
         if let Some(w) = waits(&|first| self.hud.budget_sliders.wait(first)) {
