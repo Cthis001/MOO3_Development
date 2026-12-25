@@ -38,3 +38,17 @@ player was attacked by an empire they had never met.
 * The original's autosaves: the turn each new pair met.
 * Kept saves and QA's save load with the same hashes; original-save tests; fmt,
   clippy, workspace tests.
+
+## Outcome (2026-12-25)
+
+* Played one turn from each of the original's saves 30 to 99 and set beside the
+  next save, every pair of living empires agrees on contact: 3,480 of 3,480
+  (3,471 by the earlier rule, which made contact early in 9). All 11 first
+  contacts come on the turn they do in the original.
+* The nine cases looked at first (saves 55, 59, 60, 66, 67, 78, 79 twice, 81):
+  all match now; six were a turn early.
+* QA's save from protocol 36 loads to turn 30 with every hash the same, by the
+  kept rule.
+* No pair in those saves loses contact, so forgetting rests on the code alone.
+* A landing test showed that the empires' order does not matter: a landing never
+  gives the planet, the ownership check does, after every empire's contacts.
