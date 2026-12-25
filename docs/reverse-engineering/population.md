@@ -90,8 +90,38 @@ slot `0x2ac` for the species VIEW BY names; at its first entry, Dominant,
 for the planet's main people, and where nobody lives for the viewer's own.
 Each region holds at least 1. In the port: `migration::room`, through
 `GameState::planet_room`, which takes VIEW BY's species.
-Other askers (`PlanetLists::new`) still add the asking empire's `MaxPop`
-on planets nobody owns.
+
+**In SURVEY** (`0x48ea50`) the same slot `0x2ac` is asked for the viewer's
+species (on the viewer's own planet for the people most of it are, slot
+`0x2a8`), but for the **planet's owner** (`+0x14`), not the viewer. On a
+planet nobody owns that is `0xff`, so no `MaxPop`, `MnMaxPop` or `TFormRin`
+counts, in the moons' shares either (`0x6b1e30`). So SURVEY and the planets
+list can differ on one planet. On another empire's planet the owner's
+technologies count. Drakka I, II and V on the turn-200 KLACKON save read
+31029, 9760 and 41868 in the original and the port
+(`GameState::survey_room`).
+
+**Who asks, and what the port does** (all through region slot 15):
+
+| Who | Asked for | The port |
+|---|---|---|
+| Planets list `0x4cbd8c` | VIEW BY's species, the viewer | same (`planet_room`) |
+| SURVEY `0x48ed53` | the viewer's or main species, the planet's owner | same (`survey_room`) |
+| Planet screen, Statistics `0x573274` | the viewer's own species, the viewer; own planets only | same (`planet_room`) |
+| Planet slot 174 `0x695b60` (crowding, Demographics), migration mark `0x698d70`, governor `0x64503f` | own planets: the owner | same (`crowding_for`) |
+| Growth `0x6bcd99`, spill `0x6b69f4`, emigrants `0x6b72e6` | the region's people, the empire holding it | same since protocol 36 (below) |
+| Planet pull `0x6b7d7c` | the leaving region's people and holder | same since protocol 36 |
+| Weight of a region to settle in `0x6b6b5f`, region pull `0x6b81bc` | the empire holding **that** region | the port asks for the migrants' empire where nobody owns the planet: its technologies count on the moons there. Not changed |
+| Region pull, an empty region (`0x6b81bc`, species `0xff`) | a moon's share is 0 for species 21 and up (`0x6b1e30`) | `empty_limit` still counts the moons' regions. Not changed |
+| Colony value `0x6c1ed8` (computer players' colony targets, homeworld search) | the race and empire that looks | `colony_regions` still adds the empire's `MaxPop` and `MnMaxPop` to the planet's own figure. Not changed |
+| Damage to a region `0x6c10b7` | the region's people and holder | `migration::rooms` counts no technologies on a planet nobody owns: the moons' shares miss the holder's. Not changed |
+| Region development `area_sites` | own planets only | nothing to differ |
+
+The four not changed are rules of the turn that the saves at hand cannot
+settle: they only weigh what is then drawn by dice, or need a battle. They are
+read from the program. A moon also keeps the last share it worked out, by
+species and empire (`+0xac` to `+0xb0`), so a new technology may count late
+there; the port does not.
 
 **The ecosystem is a modifier, and only on owned planets.** Region slot
 85 (`0x6c0040`) puts `MaxPop × EcosystemMods[density]` on the region's
@@ -250,12 +280,30 @@ ecosystem. Two landings in the saves give exactly the port's figures.
 ### Whose technologies count on a planet nobody owns
 
 Growth (`0x6bccc0`) asks the region's limit (`0x6bc420`) for the empire
-that holds the region (`+0x8`), also when the planet has no owner: that
-empire's `MaxPop`, `MnMaxPop` and `TFormRin` count, in the moons' share too
-(`0x6b1e30`). How fast people grow reads the planet's own chain only, so
-the holder's `mPopGrow` does not count until the planet is its own. Natives
-have no holder and read neither. The port: `homeworld::grow`,
-`PlanetLists::terms`.
+that holds the region (`+0x8`), also when the planet has no owner. That
+empire's `MaxPop`, `MnMaxPop` and `TFormRin` count in the moons' shares
+(`0x6b1e30`) and nowhere else: `0x6bc420` adds an asker's `MaxPop` to the
+planet's own figure on the Guardian's planets only, and `0x698f60` reads the
+`MnMaxPop` of the planet's owner. How fast people grow reads the planet's
+own chain only, so the holder's `mPopGrow` does not count until the planet is
+its own. Natives have no holder and read neither. The port:
+`homeworld::grow`, `PlanetLists::terms`.
+
+Until network protocol 35 the port counted the holder's `MaxPop` in the
+planet's own figure too. On the original's saves, held regions with people on
+planets nobody owns, a turn played by each rule against the next save, all
+regions and those where the two rules differ:
+
+| Saves | All, before | All, now | Differing, before | Differing, now |
+|---|---|---|---|---|
+| Turns 196 to 200 | 103 of 137 | 123 of 137 | 2 of 28 | 22 of 28 |
+| Turns 201 to 205, one game | 116 of 192 | 152 of 192 | 5 of 72 | 41 of 72 |
+| Turns 201 to 204, another | 84 of 154 | 113 of 154 | 4 of 64 | 33 of 64 |
+| Sixteen turns from 30 to 100 | 448 of 572 | the same | none differ | |
+
+Eleven regions agreed before and do not now. The save records migrants that
+turn on the planet of every one of them, and migrants come by dice. Test:
+`saved_held_regions_leave_the_holders_technologies_out`.
 
 ### Specials count twice on a planet nobody owns
 

@@ -34,3 +34,35 @@ two figures.
 
 If C and D show a turn rule that differs but the saves cannot prove, write it
 down here and leave the rule as it is.
+
+## Outcome (2026-12-25)
+
+The likely cause above was only half of it. SURVEY asks for the planet's
+**owner**, who is nobody, so the player's technologies count neither on the
+planet nor on its moons.
+
+| Planet | Original | Before | Now |
+|---|---|---|---|
+| Drakka I | 0 / 31029 | 0 / 43420 | 0 / 31029 |
+| Drakka II | 0 / 9760 | 0 / 13195 | 0 / 9760 |
+| Drakka V | 37833 / 41868 | the same | the same |
+
+* **C.** The table is in [`population.md`](../reverse-engineering/population.md),
+  "Who asks, and what the port does".
+* **D.** One turn rule changed: growth and migration of regions an empire holds
+  on a planet nobody owns leave the holder's `MaxPop` and `MnMaxPop` out of the
+  planet's own figure. PR 531's rule still holds for the moons' shares. The
+  counts are in `population.md`, "Whose technologies count on a planet nobody
+  owns". `original.rs` passes on the five save sets before and after; migration
+  marks went from 797 to 798 of 800 (turns 196 to 198) and from 1636 to 1640 of
+  1644 (the install's saves).
+* **E.** Protocol 36, `PastRules::holders_limits_whole`, `rules-36.moo3save`.
+  Every kept save loads.
+* Also the planet screen's most people: empty regions go by the player's own
+  species, not by the planet's main people.
+
+Not proved, so left as they were: the colony value, an empty region's moons,
+whose technologies count where migrants look for a place, and damage to a
+region on a planet nobody owns (all in that table). Not watched in the running
+original: SURVEY of another empire's planet, of the Guardian's, and any figure
+after a turn is played.
