@@ -1829,7 +1829,13 @@ row opens nothing. Its rows stack in `LawDtLst` and scroll in `LawDtRct`:
 points, and a text of more than one line asks for one line more. That line is
 the gap between a law's summary and "Proposed By", the blank end under the
 last voter, and the space between wrapped names in the lists
-(`screen::asked_height`).
+(`screen::asked_height`). A text is cut at each `/p` after one more is put at
+its end (`0x72c000`), so the blank lines a description ends in count too. The
+Master's notes box (`0x4ee2f0`) and Technology's Information (`0x458680`: 104
+for the picture and heading, then the description) are sized by it as well:
+System Stock Exchange's 23 lines of 12 make a list of 392. A line keeps the
+blanks it starts with, so the figures under a technology's description stand
+two blanks in.
 
 **Scroll bars** (`0x706c10`, `0x706950`). An arrow moves the thumb 5 pixels,
 a notch of the wheel 20 ("Lists that scroll by pixels"); the list goes the same part of its way, to its last
@@ -2377,6 +2383,11 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   `GCUTSpcM` is in two string files, "Marine" in `wsGroundCombat` and "Space
   Marines" in `wsTechnology`; the original's list shows the first.
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
+- **A building's name, words and picture** (`0x665270`, `0x574110`) come from
+  the technology its tag finds in the map of technologies (`0x47b430`, at
+  `0x9d9148` `+0x40`, `+0x3f8`). The map's keys are cut to eight letters as
+  the tag is, so `PlanetCm` finds `PlanetCmp`, Planetology Complex
+  (`Names::tech_id`).
 - A picture name's `-i` turns its colours round: the lock `but_lock-i` is
   white on the black heading.
 - The side buttons' picture `but_acdn-lg2_2pb` has five frames of 32, not
@@ -4114,7 +4125,7 @@ Compared with a picture of the original at turn 200
   there changes a project's funding, so the port's clicks for it are gone;
   the order (18) stays.
 * The information pane keeps the heading `TCHINFOR` (Information) over a
-  technology's description, and scrolls by lines, its picture with it.
+  technology's description, and scrolls by pixels, its picture with it.
 * Under an item's overview come last turn's events (`TCHPRJST`, `TCHEV`),
   newest first. An overrun shows here also when no report told of it.
 * The MATRIX tab's VIEW BY (`MatRaceB`) lists the player and every empire
