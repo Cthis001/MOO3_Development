@@ -3,11 +3,11 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoffs before
-([the gift's message](../../handoffs/gift-message/handoff.md),
-[battles called off](../../handoffs/called-off-battles-network/handoff.md),
-[the wheel](../../handoffs/wheel-distance/handoff.md),
-[first contact](../../handoffs/first-contact/handoff.md),
-[DEA figures](../../handoffs/dea-output-figures/handoff.md)) still stand for
+([the gift's message](../gift-message/handoff.md),
+[battles called off](../called-off-battles-network/handoff.md),
+[the wheel](../wheel-distance/handoff.md),
+[first contact](../first-contact/handoff.md),
+[DEA figures](../dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
 
 ## What this thread did
