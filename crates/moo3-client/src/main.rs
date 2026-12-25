@@ -6984,13 +6984,6 @@ impl Hud {
             self.ground_click(q, right, state);
             return (true, None);
         }
-        if self.encyclopedia.is_some() {
-            self.encyclopedia_click(q);
-            if let Some(picked) = self.encyclopedia.as_ref().and_then(|w| w.picked) {
-                self.encyclopedia_topic = Some(picked);
-            }
-            return (true, None);
-        }
         // The GAME MENU's list, while it is down: a click anywhere closes
         // it, and Quit Game asks whether to leave.
         if self.menu {
@@ -7034,6 +7027,21 @@ impl Hud {
                     );
                 }
                 _ => {}
+            }
+            return (true, None);
+        }
+        // The encyclopedia fills the screen between the bars, whose buttons
+        // still work, as over a department.
+        if let Some(window) = &mut self.encyclopedia {
+            let [lo, hi] = main_screen::MAP_BOX;
+            if (lo[1]..hi[1]).contains(&q[1]) {
+                self.encyclopedia_click(q);
+                if let Some(picked) = self.encyclopedia.as_ref().and_then(|w| w.picked) {
+                    self.encyclopedia_topic = Some(picked);
+                }
+            } else {
+                window.typing = false;
+                self.bars_click(&layout, q, right, state);
             }
             return (true, None);
         }
@@ -8088,6 +8096,22 @@ impl Hud {
         (used, None)
     }
 
+    /// A click at `q` on the bars while a screen fills the space between.
+    fn bars_click(
+        &mut self,
+        layout: &moo3_data::layout::Layout,
+        q: [f32; 2],
+        right: bool,
+        state: &GameState,
+    ) {
+        let view = View {
+            hide: main_screen::view_hidden(),
+            ..View::default()
+        };
+        let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &view);
+        self.bar_click(&areas, q, right, state);
+    }
+
     /// A click on the main screen's own buttons (`areas`): the top bar's
     /// and the tabs. Whether it was on one. The ASSEMBLY screens leave the
     /// bars in the open: a button that opens a screen closes them first.
@@ -8242,12 +8266,7 @@ impl Hud {
             if let Some(window) = &mut self.task_force {
                 window.stop_typing();
             }
-            let view = View {
-                hide: main_screen::view_hidden(),
-                ..View::default()
-            };
-            let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &view);
-            self.bar_click(&areas, q, right, state);
+            self.bars_click(layout, q, right, state);
             return None;
         }
         if self.formation.is_some() {
@@ -11401,6 +11420,19 @@ impl Hud {
         Some(order)
     }
 
+    /// Whether a text box in the game has the keys, of which the original
+    /// then lets only Escape through.
+    fn box_typing(&self) -> bool {
+        self.chat.open
+            || self.formation.as_ref().is_some_and(|f| f.typing())
+            || self.task_force.as_ref().is_some_and(|f| f.typing())
+            || self.encyclopedia.as_ref().is_some_and(|w| w.typing)
+            || self.star_typing()
+            || self.design_typing()
+            || (self.new_design_open() && self.new_design.panel.as_ref().is_some_and(|p| p.typing))
+            || (self.open.as_deref() == Some(main_screen::PLANET_INFO) && self.planet.typing())
+    }
+
     /// Whether the star's RENAME box takes the keys.
     fn star_typing(&self) -> bool {
         self.open.is_none()
@@ -12749,6 +12781,8 @@ struct App {
     scene: Scene,
     window: Option<Arc<Window>>,
     renderer: Option<render::Renderer>,
+    /// Shift+F4 was pressed: the next frame is saved as a picture.
+    picture_due: bool,
     cursor: [f32; 2],
     /// Whether the left button is held down on a front screen, dragging
     /// a scroll bar's thumb.
@@ -15150,6 +15184,20 @@ impl App {
         self.refresh();
     }
 
+    /// Whether this is a press of Shift+F4 that counts: not in a movie or
+    /// while a turn is played, nor while a text box has the keys. Held, it
+    /// goes on taking pictures.
+    fn asks_picture(&self, event: &WindowEvent) -> bool {
+        let WindowEvent::KeyboardInput { event, .. } = event else {
+            return false;
+        };
+        event.state == ElementState::Pressed
+            && hot_key(event, self.hud.keys).1 == Some(moo3_client::hotkeys::HotKey::Picture)
+            && self.movie.is_none()
+            && !self.session.playing()
+            && !self.hud.box_typing()
+    }
+
     fn redraw(&self) {
         if let Some(w) = &self.window {
             w.request_redraw();
@@ -15305,6 +15353,11 @@ impl ApplicationHandler for App {
         if stops_auto_run(&event, self.hud.keys) && self.session.stop_auto_run() {
             return;
         }
+        if self.asks_picture(&event) {
+            self.picture_due = true;
+            self.redraw();
+            return;
+        }
         // A press goes by what is on the screen.
         if matches!(
             event,
@@ -15348,6 +15401,11 @@ impl ApplicationHandler for App {
                     }
                     r.set_motion(detail, seconds);
                     r.draw(&self.camera);
+                    if std::mem::take(&mut self.picture_due) {
+                        if let Err(e) = save_picture(r, &self.camera) {
+                            eprintln!("could not save the picture: {e}");
+                        }
+                    }
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -16101,6 +16159,16 @@ fn stops_auto_run(event: &WindowEvent, mods: winit::keyboard::ModifiersState) ->
     two && event.state == ElementState::Pressed && mods.control_key()
 }
 
+/// Saves what `renderer` draws as a PNG file named by the time.
+fn save_picture(renderer: &mut render::Renderer, camera: &Camera) -> Result<(), String> {
+    let png = renderer.picture(camera)?.to_png()?;
+    let path = moo3_client::saves::picture_path(&jiff::Zoned::now());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// What the map does while the key pressed is held, and the hot key the
 /// press is, with the keys `mods` down.
 fn hot_key(
@@ -16816,6 +16884,7 @@ fn main() -> ExitCode {
         scene: Scene::default(),
         window: None,
         renderer: None,
+        picture_due: false,
         cursors,
         pointers: Pointers::default(),
         pointer_in: false,
@@ -17950,6 +18019,47 @@ mod tests {
             press(&mut hud, &state, me, HotKey::Encyclopedia);
         }
         assert!(hud.open.is_none() && hud.encyclopedia.is_none());
+    }
+
+    /// The bars' buttons work while it is open, as over a department: a tab
+    /// and SITREP open in its place, its own button closes it, GAME MENU
+    /// drops down over it and TURN ends the turn.
+    #[test]
+    fn the_games_bars_work_over_the_encyclopedia() {
+        let (mut hud, state) = bars_game();
+        let me = Some(EmpireId(1));
+        let click = |hud: &mut Hud, q| {
+            assert_eq!(hud.click(q, false, &state, me, &[]), (true, None));
+        };
+        let read = |hud: &mut Hud| {
+            hud.encyclopedia = None;
+            hud.open_encyclopedia();
+            assert!(hud.open.is_none() && hud.encyclopedia.is_some());
+        };
+        for (at, opens) in [
+            ([250.0, 580.0], EMPIRE),
+            ([170.0, 9.0], main_screen::SITREP),
+        ] {
+            read(&mut hud);
+            click(&mut hud, at);
+            assert_eq!(hud.open.as_deref(), Some(opens));
+            assert!(hud.encyclopedia.is_none(), "{opens}");
+        }
+        read(&mut hud);
+        click(&mut hud, [640.0, 9.0]);
+        assert!(hud.open.is_none() && hud.encyclopedia.is_none());
+
+        // The list lies over it, and a click off the list closes that alone.
+        read(&mut hud);
+        for down in [true, false] {
+            click(&mut hud, if down { [60.0, 9.0] } else { [400.0, 300.0] });
+            assert_eq!((hud.menu, hud.encyclopedia.is_some()), (down, true));
+        }
+        // The bars where no button is: nothing.
+        click(&mut hud, [650.0, 580.0]);
+        assert!(hud.encyclopedia.is_some() && hud.open.is_none());
+        click(&mut hud, [750.0, 9.0]);
+        assert!(hud.end_turn);
     }
 
     /// The keys that go somewhere on the map do nothing when a screen

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use moo3_client::image::Image;
 use moo3_client::{Camera, Placed, Scene, Shape};
 use winit::window::Window;
 
@@ -1099,6 +1100,22 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
     }
+    /// What [`Renderer::draw`] draws, as a picture.
+    pub fn picture(&mut self, camera: &Camera) -> Result<Image, String> {
+        let size = [self.config.width, self.config.height];
+        let (painter, stars, overlay) = (&mut self.painter, &mut self.stars, &mut self.overlay);
+        let queue = &self.queue;
+        read_back(
+            &self.device,
+            queue,
+            self.config.format,
+            size,
+            |encoder, view| {
+                painter.paint(queue, encoder, view, camera, stars);
+                overlay.paint(queue, encoder, view, camera.viewport);
+            },
+        )
+    }
 }
 
 /// Draws the map without a window and returns it as a 24-bit BMP file.
@@ -1111,16 +1128,44 @@ pub fn screenshot(
 ) -> Result<Vec<u8>, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let (_, device, queue) = adapter(&instance, None)?;
-    let width = camera.viewport[0].max(1.0) as u32;
-    let height = camera.viewport[1].max(1.0) as u32;
     let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut painter = Painter::new(&device, format);
+    painter.detail = detail;
+    painter.set_scene(&device, &queue, scene);
+    let mut under = Overlay::new(&device, format);
+    under.set(&device, &queue, stars);
+    let mut overlay = Overlay::new(&device, format);
+    overlay.set(&device, &queue, pictures);
+    let size = camera.viewport.map(|v| v.max(1.0) as u32);
+    let picture = read_back(&device, &queue, format, size, |encoder, view| {
+        painter.paint(&queue, encoder, view, camera, &mut under);
+        overlay.paint(&queue, encoder, view, camera.viewport);
+    })?;
+    Ok(bmp(&picture))
+}
+
+/// Has `paint` draw on a texture of `format` and reads it back, opaque.
+fn read_back(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    format: wgpu::TextureFormat,
+    [width, height]: [u32; 2],
+    paint: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView),
+) -> Result<Image, String> {
+    use wgpu::TextureFormat as F;
+    let blue_first = match format {
+        F::Rgba8Unorm | F::Rgba8UnormSrgb => false,
+        F::Bgra8Unorm | F::Bgra8UnormSrgb => true,
+        _ => return Err(format!("no picture of a {format:?} screen")),
+    };
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("screenshot"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
+        size,
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -1129,9 +1174,6 @@ pub fn screenshot(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    let mut painter = Painter::new(&device, format);
-    painter.detail = detail;
-    painter.set_scene(&device, &queue, scene);
     let row = (width * 4).div_ceil(256) * 256;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("screenshot"),
@@ -1143,12 +1185,7 @@ pub fn screenshot(
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("screenshot"),
     });
-    let mut under = Overlay::new(&device, format);
-    under.set(&device, &queue, stars);
-    painter.paint(&queue, &mut encoder, &view, camera, &mut under);
-    let mut overlay = Overlay::new(&device, format);
-    overlay.set(&device, &queue, pictures);
-    overlay.paint(&queue, &mut encoder, &view, camera.viewport);
+    paint(&mut encoder, &view);
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture: &texture,
@@ -1164,11 +1201,7 @@ pub fn screenshot(
                 rows_per_image: Some(height),
             },
         },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
+        size,
     );
     queue.submit([encoder.finish()]);
     let slice = buffer.slice(..);
@@ -1179,11 +1212,27 @@ pub fn screenshot(
     let data = slice
         .get_mapped_range()
         .map_err(|e| format!("reading the picture: {e}"))?;
-    Ok(bmp(&data, width, height, row))
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for line in data.chunks_exact(row as usize) {
+        for px in line[..width as usize * 4].chunks_exact(4) {
+            let [r, g, b] = if blue_first {
+                [px[2], px[1], px[0]]
+            } else {
+                [px[0], px[1], px[2]]
+            };
+            rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    Ok(Image {
+        width,
+        height,
+        rgba,
+    })
 }
 
-/// A 24-bit bottom-up BMP from RGBA rows of `row` bytes.
-fn bmp(rgba: &[u8], width: u32, height: u32, row: u32) -> Vec<u8> {
+/// A 24-bit bottom-up BMP.
+fn bmp(picture: &Image) -> Vec<u8> {
+    let (width, height) = (picture.width, picture.height);
     let line = (width * 3).div_ceil(4) * 4;
     let size = 54 + line * height;
     let mut out = Vec::with_capacity(size as usize);
@@ -1198,13 +1247,9 @@ fn bmp(rgba: &[u8], width: u32, height: u32, row: u32) -> Vec<u8> {
     for v in [0u32, line * height, 2835, 2835, 0, 0] {
         out.extend_from_slice(&v.to_le_bytes());
     }
-    for y in (0..height).rev() {
-        let start = (y * row) as usize;
-        for x in 0..width as usize {
-            let p = start + x * 4;
-            if let Some(px) = rgba.get(p..p + 3) {
-                out.extend_from_slice(&[px[2], px[1], px[0]]);
-            }
+    for row in picture.rgba.chunks_exact(width as usize * 4).rev() {
+        for px in row.chunks_exact(4) {
+            out.extend_from_slice(&[px[2], px[1], px[0]]);
         }
         out.resize(out.len() + (line - width * 3) as usize, 0);
     }

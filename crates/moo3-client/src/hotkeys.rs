@@ -61,6 +61,9 @@ pub enum HotKey {
     Note,
     /// The empires' borders on the map, on or off (`0x2e`).
     Borders,
+    /// Shift+F4: a picture of the screen, saved as a file (`0x777a10`). It
+    /// comes before the table (`0x4d0020`), in the menus and battles too.
+    Picture,
 }
 
 /// What the map does while a key is held (`0x567c00`).
@@ -132,6 +135,7 @@ pub fn named(key: Named, with: With) -> Option<HotKey> {
     }
     Some(match key {
         Named::Function(1) => HotKey::Encyclopedia,
+        Named::Function(4) if with.shift => HotKey::Picture,
         Named::Function(f @ 2..=9) => HotKey::Department(usize::from(f) - 2),
         Named::Space => HotKey::SitRep,
         Named::Enter if with.shift => HotKey::EndTurn,
@@ -247,6 +251,18 @@ mod tests {
         }
         assert_eq!(named(Named::Function(1), ALONE), Some(HotKey::Encyclopedia));
         assert_eq!(named(Named::Function(10), ALONE), None);
+        // Shift+F4 is a picture of the screen, with Ctrl too, but not Alt.
+        assert_eq!(named(Named::Function(4), SHIFT), Some(HotKey::Picture));
+        let all = With {
+            ctrl: true,
+            ..SHIFT
+        };
+        assert_eq!(named(Named::Function(4), all), Some(HotKey::Picture));
+        assert_eq!(named(Named::Function(4), With { alt: true, ..all }), None);
+        assert_eq!(
+            named(Named::Function(5), SHIFT),
+            Some(HotKey::Department(3))
+        );
         // Space is the situation report; only Shift and Enter end a turn.
         assert_eq!(named(Named::Space, ALONE), Some(HotKey::SitRep));
         assert_eq!(named(Named::Enter, ALONE), Some(HotKey::Level));
