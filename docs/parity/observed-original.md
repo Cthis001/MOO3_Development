@@ -280,9 +280,17 @@ Watched on the turn 200 Klackon save at 800x600.
   OFFICE, F7 Planets, F8 Shipyards and F9 Victory. The list says F6 Planets,
   F7 Shipyards, F8 Victory.
 * The program's key table (`0x41b6d8` to `0x41b99c`) agrees with that. It also
-  has `<` and `>` do what `,` and `.` do, the previous and next planet, where
-  the list says first and last; `g` closes every open screen; and Shift with
-  the middle mouse button ends the turn.
+  has `<` and `>` do what `,` and `.` do, the previous and next planet. The list
+  says first and last, which they are on a planet screen that `c` opened, where
+  Shift makes the arrows go to the ends. `g` closes every open screen; and Shift
+  with the middle mouse button ends the turn. All the keys:
+  [ui-layouts.md](../reverse-engineering/ui-layouts.md), "The main game's hot keys".
+* Seen by QA (2026-12-25, the same save): `s` goes Voross, Achird, Jobe,
+  Bleoberis, Drakka; `f` goes from fleet to fleet and opens the fleet panel; `c`
+  right after loading opens Voross III; `-` on a planet screen goes back to the
+  map; Escape with a star's box open asks whether to end the game, the box still
+  behind; `n` and `w` do nothing. With the borders on, the stars have their
+  owners' colours.
 * Going back to a department opens the tab it was last on.
 * The keys do nothing while a MASTER'S NOTES box is up.
 * Help text shows only when HELP POP-UP SPEED (`helpTextDelay`) is not Off,
