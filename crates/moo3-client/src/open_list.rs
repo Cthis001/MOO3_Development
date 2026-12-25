@@ -272,7 +272,7 @@ impl Hud {
                 return (policy != now).then_some(Command::SetBorderPolicy { empire, policy });
             }
             ListBox::Expedition => self.expedition_size = line,
-            ListBox::GraphBy => self.history.by = line,
+            ListBox::GraphBy => self.history.graph_by(line),
             ListBox::Matrix => {
                 // Its school's button is pressed again (`0x45ad40`).
                 self.matrix_empire = main_screen::matrix_empires(state, me?).get(line).copied();

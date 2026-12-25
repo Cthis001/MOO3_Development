@@ -16,6 +16,8 @@
 //!   (`0x4ee890`), so a screen's due notes follow each other anyway.
 //! * DON'T SHOW MASTER'S NOTES, and the game options' Master's notes
 //!   (`showMastersNotes`), turn them all off or on (`0x4ee220`).
+//! * The `m` key shows the notes of the screen that asked last again, seen
+//!   or not, due or not, notes off or on (`0x4ee2b0`).
 //! * The save keeps each note's number and whether it was seen
 //!   (`MASTERSV`, written by `0x4ed770`, read by `0x4ed810`, which skips
 //!   numbers the list does not have).
@@ -41,6 +43,8 @@ pub struct MastersNotes {
     pub off: bool,
     /// The note on screen, by number (manager `+4`).
     showing: Option<u32>,
+    /// The check on the note showing was ticked, so its button says CLOSE.
+    cut: bool,
 }
 
 impl MastersNotes {
@@ -51,6 +55,7 @@ impl MastersNotes {
             seen,
             off: false,
             showing: None,
+            cut: false,
         }
     }
 
@@ -90,6 +95,7 @@ impl MastersNotes {
         let i = self.index(number)?;
         self.seen[i] = true;
         self.showing = Some(number);
+        self.cut = false;
         Some(&self.notes[i])
     }
 
@@ -99,10 +105,31 @@ impl MastersNotes {
         self.show(number)
     }
 
+    /// The `m` key: `screen`'s notes again (`0x4ee2b0`). The original shows
+    /// every one of them, from the file's last to its first, whatever its
+    /// turn and whether it was seen or notes are off. So the first stays up,
+    /// and all count as seen, those of a later turn too (kept:
+    /// `docs/original-bugs.md`).
+    pub fn again(&mut self, screen: u8) -> Option<&Note> {
+        let of = self.notes.iter().filter(|n| n.screen == screen);
+        let numbers: Vec<u32> = of.map(|n| n.number).collect();
+        for &number in numbers.iter().rev() {
+            self.show(number);
+        }
+        self.show(*numbers.first()?)
+    }
+
+    /// The box's DON'T SHOW MASTER'S NOTES check (`0x4ee790`): notes off or
+    /// on, and a button that said NEXT says CLOSE, or NEXT again.
+    pub fn tick(&mut self, off: bool) {
+        self.off = off;
+        self.cut = off;
+    }
+
     /// The shown note's button.
     pub fn button(&self) -> Option<Button> {
         self.showing().map(|n| {
-            if n.next == 0 {
+            if n.next == 0 || self.cut {
                 Button::Close
             } else {
                 Button::Next
@@ -210,6 +237,35 @@ mod tests {
         m.off = true;
         assert_eq!(m.open(0, 1), None);
         assert!(!m.seen(4));
+    }
+
+    #[test]
+    fn the_key_shows_a_screens_notes_again_and_spends_them() {
+        let mut m = notes();
+        m.off = true;
+        assert_eq!(m.again(9), None);
+        assert_eq!(m.again(4).map(|n| n.number), Some(1));
+        // Its button follows the note, whatever the option says.
+        assert_eq!(m.button(), Some(Button::Next));
+        assert_eq!(m.press_next().map(|n| n.number), Some(2));
+        m.off = false;
+        assert_eq!(m.close(1), None);
+        // Note 3 was for turn 5: it will not come by itself now.
+        assert_eq!(m.open(4, 5), None);
+        assert!(m.seen(3) && !m.seen(4));
+        assert_eq!(m.again(4).map(|n| n.number), Some(1));
+    }
+
+    #[test]
+    fn the_check_makes_next_close() {
+        let mut m = notes();
+        m.open(4, 1);
+        m.tick(true);
+        assert_eq!(m.button(), Some(Button::Close));
+        m.tick(false);
+        assert_eq!(m.button(), Some(Button::Next));
+        m.tick(true);
+        assert_eq!(m.close(1), None);
     }
 
     #[test]

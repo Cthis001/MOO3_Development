@@ -37,6 +37,9 @@ pub enum HotKey {
     Hold(MapMove),
     /// The map back to how it opens, seen straight from above (`0x5678c0`).
     Level,
+    /// The Master's notes of the screen that asked last, seen or not, or a
+    /// note's button (`0x4a`, `0x4ee2b0`).
+    Note,
     /// The empires' borders on the map, on or off (`0x2e`).
     Borders,
 }
@@ -128,6 +131,8 @@ pub fn character(c: char) -> Option<HotKey> {
         'c' | 'C' => HotKey::Colony,
         'g' | 'G' => HotKey::Map,
         'b' => HotKey::Borders,
+        // The table has no capital M.
+        'm' => HotKey::Note,
         '=' => HotKey::Hold(MapMove::Zoom { out: false }),
         '-' => HotKey::Hold(MapMove::Zoom { out: true }),
         ';' => HotKey::Hold(MapMove::Tilt { back: false }),
@@ -178,6 +183,8 @@ mod tests {
         assert_eq!(character('>'), character('.'));
         assert_eq!(character('S'), Some(HotKey::System { back: true }));
         assert_eq!(character('b'), Some(HotKey::Borders));
+        assert_eq!(character('m'), Some(HotKey::Note));
+        assert_eq!(character('M'), None);
         assert_eq!(character('q'), None);
         assert_eq!(character(']'), named(Named::PageUp, false));
         assert_eq!(character(';'), named(Named::Home, false));

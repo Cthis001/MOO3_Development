@@ -1439,6 +1439,10 @@ struct Hud {
     note_list: Vec<moo3_data::rules::masters_notes::Note>,
     notes: moo3_sim::masters_notes::MastersNotes,
     notes_asked: Option<u8>,
+    /// The screen that asked last (manager `+0x18`), for the `m` key, and
+    /// the turn the galaxy map asked on: coming back to it asks nothing.
+    notes_last: u8,
+    notes_map: Option<i64>,
     notes_turn: i64,
     notes_scroll: usize,
     sitrep_waits: bool,
@@ -2623,6 +2627,8 @@ impl Hud {
                 .unwrap_or_default(),
             notes: Default::default(),
             notes_asked: None,
+            notes_last: 0,
+            notes_map: None,
             notes_turn: 1,
             notes_scroll: 0,
             sitrep_waits: false,
@@ -2815,7 +2821,8 @@ impl Hud {
             .at;
         let me = main_screen::shown_empire(state, player)?;
         let them = self.history_pick.unwrap_or(main_screen::Shown::Empire(me));
-        let content = main_screen::victory_history(state, me, them, &self.names, &self.history);
+        let mut content = main_screen::victory_history(state, me, them, &self.names, &self.history);
+        history_bars(&self.history, panel, at, state, me, &mut content.view);
         Some((outer, panel, at, content))
     }
 
@@ -3884,13 +3891,18 @@ impl Hud {
                 self.open_list(ListBox::GraphBy, a);
             } else {
                 let h = (&mut self.history, &mut self.history_pick);
-                history_press(h, self.keys, &parts, q, state, player);
+                if !right {
+                    history_press(h, self.keys, &parts, q, state, player);
+                }
             }
             return;
         }
         if let Some(Front::End(s)) = &mut self.front {
-            if s.press(&parts, q) == Some(moo3_client::end_game::Press::Quit) {
-                self.front_act = Some(FrontAct::EndGame);
+            use moo3_client::end_game::Press;
+            match s.press(&parts, q) {
+                Some(Press::Quit) => self.front_act = Some(FrontAct::EndGame),
+                Some(Press::History) => self.history.opens(),
+                _ => {}
             }
             return;
         }
@@ -4242,6 +4254,7 @@ impl Hud {
     /// so; but an election comes first.
     fn galaxy_opens(&mut self, state: &GameState, player: Option<EmpireId>) {
         self.notes_asked = None;
+        self.notes_map = None;
         self.sitrep_waits = false;
         self.sitrep_blink = None;
         // With nothing to show the map stays clear.
@@ -5042,7 +5055,9 @@ impl Hud {
         let content = if self.victory_tab == 1 {
             let me = main_screen::shown_empire(state, player)?;
             let them = self.history_pick.unwrap_or(main_screen::Shown::Empire(me));
-            main_screen::victory_history(state, me, them, &self.names, &self.history)
+            let mut c = main_screen::victory_history(state, me, them, &self.names, &self.history);
+            history_bars(&self.history, layout, at, state, me, &mut c.view);
+            c
         } else {
             main_screen::victory_status(state, player, &self.names, self.expedition_size)
         };
@@ -5054,8 +5069,53 @@ impl Hud {
     fn victory_opens(&mut self) {
         self.analysed = None;
         self.history_pick = None;
+        self.history.turn = None;
+        self.history.opens();
         self.list_open = None;
         self.expedition_size = 0;
+    }
+
+    /// Another of the victory screen's tabs.
+    fn show_victory_tab(&mut self, tab: usize) {
+        if tab == 1 && self.victory_tab != 1 {
+            self.history.opens();
+        }
+        self.victory_tab = tab;
+    }
+
+    /// The wheel turned `by` notches at `q` over a HISTORY panel. The graph
+    /// goes up or down, never sideways: the original asks the bar down its
+    /// side first (`0x6ed770`, `0x706c10`). The list goes by its rows.
+    fn history_wheel(
+        &mut self,
+        q: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return;
+        };
+        let parts = match self.end_history(state, player) {
+            Some((_, panel, at, c)) => moo3_client::screen::areas(panel, at, &c.view),
+            None => {
+                let open = self.open_content(state, player, &[]);
+                let panel = open.and_then(|(s, o, _)| self.victory_panel(s, o, state, player));
+                let Some((panel, at, c)) = panel else {
+                    return;
+                };
+                moo3_client::screen::areas(panel, at, &c.view)
+            }
+        };
+        let over = |name: &str| parts.iter().find(|a| a.name == name && a.contains(q));
+        if let Some(rect) = over(main_screen::GRAPH_RECT) {
+            let size = main_screen::history_graph(state, me, &self.history, rect.size).size;
+            let [_, down] = main_screen::graph_fits(size, rect.size);
+            self.history.down = self.history.down.step(by, down);
+        } else if over(main_screen::HISTORY_LIST).is_some() {
+            let rows = main_screen::history_list(state, me, self.history.all).len();
+            self.history.scroll(rows, by as i64);
+        }
     }
 
     /// The STATUS tab's lines on the expeditions, each laid out from its
@@ -5513,8 +5573,8 @@ impl Hud {
         Some((picks, None, false))
     }
 
-    /// The HISTORY graph in its rect (`PwGrfRct`), scrolled to its newest
-    /// turns and its bottom.
+    /// The HISTORY graph in its rect (`PwGrfRct`), as far as its two bars
+    /// scroll it.
     fn history_graph(
         &self,
         panel: &moo3_data::layout::Layout,
@@ -5536,7 +5596,7 @@ impl Hud {
         };
         let size = rect.size;
         let g = main_screen::history_graph(state, me, &self.history, size);
-        let off = [g.size[0] - size[0], g.size[1] - size[1]].map(|v| v.max(0.0));
+        let off = self.history.scrolled(g.size, size);
         let k = painter.scale;
         let px = size.map(|v| (v * k).round().max(1.0) as u32);
         let mut canvas = moo3_client::battle_canvas::Canvas::new(px);
@@ -5939,7 +5999,7 @@ impl Hud {
                 return;
             }
             Link::Research(ref app) if app.starts_with("AntarX") => {
-                self.open = Some("MainUI_VictoryPanel_Frame".to_owned());
+                self.open = Some(main_screen::VICTORY_FRAME.to_owned());
                 self.victory_tab = main_screen::VICTORY_TABS.len();
             }
             Link::Research(ref app) => {
@@ -6189,6 +6249,7 @@ impl Hud {
             }
         }
         self.notes_asked = None;
+        self.notes_map = None;
         self.notes_scroll = 0;
         self.sitrep_waits = false;
     }
@@ -6267,6 +6328,12 @@ impl Hud {
             return;
         }
         self.notes_asked = screen;
+        if screen != Some(0) || self.notes_map != Some(self.notes_turn) {
+            self.notes_last = screen.unwrap_or(self.notes_last);
+        }
+        if screen == Some(0) {
+            self.notes_map = Some(self.notes_turn);
+        }
         if self.notes.showing().is_some() {
             return;
         }
@@ -6291,7 +6358,7 @@ impl Hud {
             Click::Check => {
                 // DON'T SHOW MASTER'S NOTES, and the game options' setting
                 // with it (`0x4ee220`).
-                self.notes.off = !self.notes.off;
+                self.notes.tick(!self.notes.off);
                 self.settings.masters_notes = !self.notes.off;
                 let path = moo3_client::options::path();
                 if let Err(e) = self.settings.save(&path) {
@@ -6437,9 +6504,9 @@ impl Hud {
             return;
         };
         let (scale, at) = self.fit;
-        let down = q[1] - (from[1] - at[1]) / scale;
+        let by = [0, 1].map(|i| q[i] - (from[i] - at[i]) / scale);
         self.double = false;
-        moo3_client::thumb::again(down, || {
+        moo3_client::thumb::moved(by, || {
             self.click(from, false, state, player, queued);
         });
         moo3_client::screen::take_pressed();
@@ -6817,7 +6884,7 @@ impl Hud {
                         return (true, None);
                     }
                     if let Some(k) = main_screen::VICTORY_TABS.iter().position(|t| *t == o) {
-                        self.victory_tab = k + 1;
+                        self.show_victory_tab(k + 1);
                         return (true, None);
                     }
                 }
@@ -6830,6 +6897,7 @@ impl Hud {
                     }
                     let (mut h, mut pick) = (self.history.clone(), self.history_pick);
                     if self.victory_tab == 1
+                        && !right
                         && history_press((&mut h, &mut pick), self.keys, &parts, q, state, player)
                     {
                         (self.history, self.history_pick) = (h, pick);
@@ -7777,7 +7845,7 @@ impl Hud {
                 self.close_assembly();
                 true
             }
-            HotKey::EndTurn | HotKey::List => true,
+            HotKey::EndTurn | HotKey::List | HotKey::Note => true,
             _ => false,
         }
     }
@@ -7869,6 +7937,13 @@ impl Hud {
         }
     }
 
+    /// The `m` key: the notes of the screen that asked last, once more.
+    fn notes_again(&mut self) {
+        if self.notes.again(self.notes_last).is_some() {
+            self.notes_scroll = 0;
+        }
+    }
+
     /// The Master's note's button: the next page, or the box closes.
     fn notes_next(&mut self) {
         use moo3_sim::masters_notes::Button;
@@ -7914,7 +7989,7 @@ impl Hud {
             main_screen::SHIPYARDS_FRAME if self.ship_fleets => self.leave_fleets(state, player),
             main_screen::SHIPYARDS_FRAME => self.ship_fleets = true,
             "MainUI_VictoryPanel_Frame" => {
-                self.victory_tab = turn(self.victory_tab, main_screen::VICTORY_TABS.len() + 1);
+                self.show_victory_tab(turn(self.victory_tab, main_screen::VICTORY_TABS.len() + 1));
             }
             _ => {}
         }
@@ -14106,9 +14181,9 @@ impl App {
             return;
         }
         self.hud.close_list();
-        // A Master's note takes Space, its button, and no other key.
+        // A Master's note takes Space and `m`, its button, and no other key.
         if self.hud.notes.showing().is_some() {
-            if key == HotKey::SitRep {
+            if matches!(key, HotKey::SitRep | HotKey::Note) {
                 self.hud.notes_next();
                 self.refresh();
             }
@@ -14197,6 +14272,7 @@ impl App {
             }
             HotKey::Hold(_) => {}
             HotKey::Level => self.camera.level(),
+            HotKey::Note => self.hud.notes_again(),
             HotKey::Borders => self.hud.borders = !self.hud.borders,
         }
         if let Some((star, at)) = look.and_then(|s| Some((s, star_point(state, s)?))) {
@@ -14717,11 +14793,10 @@ impl ApplicationHandler for App {
                 if let Some(Front::End(s)) = &mut self.hud.front {
                     let by = (-steps).round() as isize;
                     if s.history {
+                        let (scale, at) = self.hud.fit;
+                        let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
                         let (state, me) = (self.session.view(), self.session.player);
-                        let me = main_screen::shown_empire(state, me);
-                        let rows =
-                            me.map_or(0, |me| main_screen::history_list(state, me, true).len());
-                        self.hud.history.scroll(rows, by as i64);
+                        self.hud.history_wheel(q, by, state, me);
                     } else {
                         s.scroll(by);
                     }
@@ -14767,15 +14842,15 @@ impl ApplicationHandler for App {
                     self.refresh_soon();
                     return;
                 }
-                // The HISTORY tab's list of empires.
-                if self.hud.open.as_deref() == Some(main_screen::VICTORY_SCREEN)
+                // The HISTORY tab's graph and its list of empires.
+                if self.hud.open.as_deref() == Some(main_screen::VICTORY_FRAME)
                     && self.hud.victory_tab == 1
                 {
-                    let state = self.session.view();
-                    if let Some(me) = main_screen::shown_empire(state, self.session.player) {
-                        let rows = main_screen::history_empires(state, me).len();
-                        self.hud.history.scroll(rows, (-steps).round() as i64);
-                    }
+                    let (scale, at) = self.hud.fit;
+                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+                    let (state, me) = (self.session.view(), self.session.player);
+                    let by = (-steps).round() as isize;
+                    self.hud.history_wheel(q, by, state, me);
                     self.refresh_soon();
                     return;
                 }
@@ -15937,6 +16012,63 @@ fn graph_box(
     moo3_client::screen::hit(parts, q).filter(|a| a.name == main_screen::GRAPH_BY)
 }
 
+/// Puts the bars of a HISTORY panel at `at` in its view: the graph's two and
+/// the list's.
+fn history_bars(
+    h: &main_screen::HistoryView,
+    panel: &moo3_data::layout::Layout,
+    at: [f32; 2],
+    state: &GameState,
+    me: EmpireId,
+    view: &mut View,
+) {
+    let parts = moo3_client::screen::areas(panel, at, view);
+    let part = |name: &str| parts.iter().find(|a| a.name == name);
+    if let Some(rect) = part(main_screen::GRAPH_RECT) {
+        let size = main_screen::history_graph(state, me, h, rect.size).size;
+        let [across, down] = main_screen::graph_fits(size, rect.size);
+        let [foot, side] = main_screen::GRAPH_THUMBS;
+        h.across.show_thumb(foot, across, view);
+        h.down.show_thumb(side, down, view);
+    }
+    if let Some(thumb) = moo3_client::screen::bar_name(panel, main_screen::HISTORY_LIST) {
+        let rows = main_screen::history_list(state, me, h.all).len();
+        if rows <= main_screen::HISTORY_ROWS {
+            view.still.push(thumb);
+        } else {
+            let part = |n: usize| n as f32 / rows as f32;
+            let to = [part(h.first), part(main_screen::HISTORY_ROWS)];
+            view.thumbs.insert(thumb, to);
+        }
+    }
+}
+
+/// A press at `q` on the HISTORY graph in `rect` or on its bars, one along
+/// its foot and one down its side, a pixel from it. Whether it was.
+fn graph_press(
+    h: &mut main_screen::HistoryView,
+    rect: &moo3_client::screen::Area,
+    q: [f32; 2],
+    state: &GameState,
+    me: EmpireId,
+) -> bool {
+    let on = [q[0] - rect.at[0], q[1] - rect.at[1]];
+    let inside = [0, 1].map(|i| (0.0..rect.size[i]).contains(&on[i]));
+    let bar = [0, 1].map(|i| {
+        let from = rect.size[i] + 1.0;
+        (from..from + scroll_bar::WIDE).contains(&on[i])
+    });
+    let size = main_screen::history_graph(state, me, h, rect.size).size;
+    let [across, down] = main_screen::graph_fits(size, rect.size);
+    match (inside, bar) {
+        ([true, true], _) => h.pick_turn(state, on[0], size, rect.size),
+        ([true, _], [_, true]) => h.across = h.across.press(on[0], across),
+        ([_, true], [true, _]) => h.down = h.down.press(on[1], down),
+        _ => return false,
+    }
+    true
+}
+
 /// A click at `q` on a HISTORY panel laid out as `parts`: its empires,
 /// then its arrows, grid and graph. Whether it was on one of them.
 fn history_press(
@@ -15977,8 +16109,23 @@ fn history_press(
             }
             return true;
         }
+        if scroll_bar::over(list, q) {
+            moo3_client::screen::hit(parts, q);
+            let rows = main_screen::history_list(state, me, history.all).len();
+            let y = q[1] - list.at[1];
+            let shown = main_screen::HISTORY_ROWS;
+            let by = moo3_client::screen::bar_step(y, list.size[1], history.first, rows, shown);
+            history.scroll(rows, by as i64);
+            return true;
+        }
     }
     let name = moo3_client::screen::hit(parts, q).map(|a| a.name.clone());
+    let rect = parts.iter().find(|a| a.name == main_screen::GRAPH_RECT);
+    if let (Some(rect), Some(me)) = (rect, main_screen::shown_empire(state, player)) {
+        if graph_press(history, rect, q, state, me) {
+            return true;
+        }
+    }
     name.is_some_and(|n| history_click(history, keys, &n, state))
 }
 
@@ -18448,6 +18595,110 @@ mod tests {
         assert_eq!(hud.notes.showing(), None);
         assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
         assert!(!hud.panel_click([5.0, 5.0]));
+    }
+
+    #[test]
+    fn the_notes_key_shows_the_last_screens_notes_again() {
+        let (mut hud, state) = notes_game();
+        let me = Some(EmpireId(1));
+        let shown = |hud: &Hud| hud.notes.showing().map(|n| n.number);
+        hud.ask_notes(&state, me);
+        press_button(&mut hud);
+        hud.notes_again();
+        assert_eq!(shown(&hud), Some(1));
+        hud.notes_next();
+        assert_eq!(shown(&hud), None);
+        hud.open = Some(main_screen::PLANET_INFO.to_owned());
+        hud.ask_notes(&state, me);
+        press_button(&mut hud);
+        press_button(&mut hud);
+        // Back on the map, which asks only as a turn starts: the planet
+        // screen's first note still.
+        hud.open = None;
+        hud.ask_notes(&state, me);
+        hud.notes_again();
+        assert_eq!(shown(&hud), Some(2));
+        hud.notes_next();
+        hud.notes_next();
+        assert_eq!(shown(&hud), None);
+        // The next turn it is the map's, with the notes turned off too.
+        hud.galaxy_opens(&state, me);
+        hud.settings.masters_notes = false;
+        hud.open = None;
+        hud.ask_notes(&state, me);
+        assert_eq!(shown(&hud), None);
+        hud.notes_again();
+        assert_eq!(shown(&hud), Some(1));
+    }
+
+    #[test]
+    fn the_history_graph_takes_clicks_drags_and_the_wheel() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let (_, mut state) = notes_game();
+        state.turn = 199;
+        // Two hundred turns of fifty planets each.
+        let held = moo3_sim::events::PowerTurn {
+            planets: [50; 32],
+            ..Default::default()
+        };
+        state.events.history = vec![held; 200];
+        let me = Some(EmpireId(1));
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.open = Some(main_screen::VICTORY_FRAME.to_owned());
+        hud.show_victory_tab(1);
+        let (rect, size) = {
+            let (s, o, _) = hud.open_content(&state, me, &[]).unwrap();
+            let (panel, at, c) = hud.victory_panel(s, o, &state, me).unwrap();
+            // Each of the graph's thumbs is placed by its own hook.
+            assert!(c.view.thumbs.contains_key(main_screen::GRAPH_THUMBS[0]));
+            let parts = moo3_client::screen::areas(panel, at, &c.view);
+            let rect = parts.iter().find(|a| a.name == main_screen::GRAPH_RECT);
+            let rect = rect.unwrap().clone();
+            let g = main_screen::history_graph(&state, EmpireId(1), &hud.history, rect.size);
+            (rect, g.size)
+        };
+        assert_eq!(rect.size, [518.0, 362.0]);
+        let across = |hud: &Hud| hud.history.scrolled(size, rect.size)[0];
+        let press = |hud: &mut Hud, q: [f32; 2], right| {
+            moo3_client::thumb::press(q, || hud.click(q, right, &state, me, &[]));
+        };
+        let on = |x: f32, y: f32| [rect.at[0] + x, rect.at[1] + y];
+        let end = size[0] - rect.size[0];
+        assert_eq!(across(&hud), end);
+        // A right click is not the graph's.
+        press(&mut hud, on(100.0, 100.0), true);
+        assert_eq!(hud.history.turn, None);
+        press(&mut hud, on(100.0, 100.0), false);
+        assert_eq!(hud.history.turn, Some(((end + 100.0) / 5.0) as u32));
+        // The bar along the foot: its track, then its thumb dragged past
+        // the end.
+        let foot = rect.size[1] + 5.0;
+        press(&mut hud, on(20.0, foot), false);
+        assert_eq!(across(&hud), 0.0);
+        press(&mut hud, on(30.0, foot), false);
+        assert!(moo3_client::thumb::held().is_some());
+        hud.drag_thumb(on(900.0, foot + 80.0), &state, me, &[]);
+        assert_eq!(across(&hud), end);
+        moo3_client::thumb::release();
+        // The wheel goes up, never across, once there is more to see.
+        hud.history.step_scale(false, false, true);
+        hud.history.step_scale(false, false, true);
+        let tall = |hud: &Hud| {
+            main_screen::history_graph(&state, EmpireId(1), &hud.history, rect.size).size
+        };
+        let was = hud.history.scrolled(tall(&hud), rect.size);
+        hud.history_wheel(on(100.0, 100.0), -2, &state, me);
+        let now = hud.history.scrolled(tall(&hud), rect.size);
+        assert_eq!(now[0], was[0]);
+        assert!(tall(&hud)[1] > rect.size[1] && now[1] < was[1]);
+        // Opened again it is at its end, on this turn.
+        hud.victory_opens();
+        assert_eq!((hud.history.turn, across(&hud)), (None, end));
     }
 
     #[test]
