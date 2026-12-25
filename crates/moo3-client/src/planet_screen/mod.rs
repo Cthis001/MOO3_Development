@@ -566,7 +566,7 @@ pub struct PlanetScreen {
     /// The funding sliders, once one was moved.
     funds: Option<funds::Funds>,
     /// Production and Research Points as they were when the larger
-    /// ECONOMICS opened, and the turn.
+    /// ECONOMICS opened, and the turn, until it closes by itself.
     points: Option<(u32, [i64; 2])>,
     /// The tax rate in force since the screen opened on this planet, once
     /// an arrow has moved the box's, and the turn.
@@ -659,10 +659,19 @@ impl PlanetScreen {
         };
     }
 
+    /// Opens `panel`, or closes the open one.
+    ///
+    /// Production and Research Points are worked out again only as ECONOMICS
+    /// closes by itself. Folded by another panel it finds no place for them:
+    /// the screen is then a still picture under that panel (`0x571f00`), and
+    /// `0x5782c0` looks for them once. So the old ones stay, also when that
+    /// panel closes in its turn.
     fn show(&mut self, panel: Option<Panel>) {
-        let rate = self.rate;
+        let alone = self.panel == Some(Panel::Economics) && panel.is_none();
+        let (rate, points) = (self.rate, self.points.filter(|_| !alone));
         self.moved();
         self.rate = rate;
+        self.points = points;
         self.panel = panel;
     }
 

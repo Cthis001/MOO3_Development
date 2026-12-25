@@ -167,7 +167,7 @@ impl PlanetScreen {
     /// Keeps Production and Research Points as they are, before a press on
     /// the larger ECONOMICS changes them. The original works them out as
     /// the small panel comes back (`0x5782c0`, set by `0x578540`), not with
-    /// the sliders. [`PlanetScreen::moved`] lets them go.
+    /// the sliders. [`PlanetScreen::show`] lets them go.
     pub(super) fn keep_points(&mut self, g: &Game) {
         let turn = g.state.turn;
         let kept = self.points.is_some_and(|(t, _)| t == turn);

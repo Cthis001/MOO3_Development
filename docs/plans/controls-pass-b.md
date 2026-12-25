@@ -30,6 +30,8 @@ show again is written down as such, not changed.
 | 15 | With a side panel open BACK and the arrows are covered | Drawn on top |
 | 16 | The enemy fleet list leaves out a half visible fifth row | Drawn cut |
 | 17 | A game loaded in the same session goes back to the start view | The map stays where it was |
+| 18 | Personnel, after going Espionage, Leaders, Espionage: RECRUIT THIS SPY TYPE stays lit | Greyed (on first opening it is lit in both) |
+| 19 | Ctrl+A in a name field (Save Game's) types "a" | Nothing |
 
 13 to 17 were seen once each: confirm them before anything else is done.
 Tax Income changing before END TURN was also on the list and is done (PR 578).

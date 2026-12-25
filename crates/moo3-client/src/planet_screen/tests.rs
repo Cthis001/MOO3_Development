@@ -1211,33 +1211,57 @@ fn the_sliders_arrows_step_a_percent_or_an_au_on_turn_200() {
 }
 
 /// Production and Research Points stand as they were while the larger
-/// ECONOMICS is open, and are worked out again as it closes (`0x5782c0`).
+/// ECONOMICS is open, and are worked out again as it closes by itself
+/// (`0x5782c0`).
 #[test]
 fn the_points_wait_until_economics_is_folded_on_turn_200() {
     achird(|d| {
-        let points = |d: &Desk| {
-            let t = d.view(0).texts;
-            ["ProdPtsR", "RsrcPtsR"].map(|r| t[&format!("{r}/EUINRect@121,0")].clone())
-        };
-        let before = points(d);
+        let before = shown_points(d);
         assert_eq!(before[0], BEFORE[4]);
         d.slide(1, 35.0);
         d.slide(5, 10.0);
-        assert_eq!(points(d), before, "while it is open");
+        assert_eq!(shown_points(d), before, "while it is open");
         assert_ne!(money(d)[0], BEFORE[0], "its own figures follow");
-        // Another panel folds it as well.
-        d.screen.show(Some(Panel::Military));
-        let after = points(d);
+        d.screen.show(None);
+        let after = shown_points(d);
         assert!(after[0] != before[0] && after[1] != before[1]);
         assert_eq!(after[0], money_points(d));
         // Opened again, it holds the new ones.
         d.screen.show(Some(Panel::Economics));
         d.slide(1, -20.0);
-        assert_eq!(points(d), after);
-        d.screen.show(None);
-        assert_ne!(points(d), after);
-        assert_eq!(points(d)[0], money_points(d));
+        assert_eq!(shown_points(d), after);
     });
+}
+
+/// Another panel folds the larger ECONOMICS too, but the screen is then a
+/// still picture under it (`0x571f00`), so the new figures find no place
+/// (`0x5782c0`): the old ones stay when that panel closes, until ECONOMICS
+/// is opened and closed by itself. QA saw 234 Research Points stay so.
+#[test]
+fn the_points_stay_old_when_another_panel_folds_economics_on_turn_200() {
+    achird(|d| {
+        let before = shown_points(d);
+        d.slide(1, 35.0);
+        d.slide(5, 10.0);
+        d.press("ToMlInf2");
+        assert_eq!(d.screen.panel, Some(Panel::Military));
+        assert_eq!(shown_points(d), before, "under MILITARY INFO");
+        d.screen.show(Some(Panel::Environment));
+        assert_eq!(shown_points(d), before, "under a third panel");
+        d.screen.show(None);
+        assert_eq!(shown_points(d), before, "all closed");
+        d.screen.show(Some(Panel::Economics));
+        assert_eq!(shown_points(d), before, "ECONOMICS again");
+        d.screen.show(None);
+        assert_eq!(shown_points(d)[0], money_points(d));
+        assert_ne!(shown_points(d)[1], before[1]);
+    });
+}
+
+/// Production and Research Points as the screen shows them.
+fn shown_points(d: &Desk) -> [String; 2] {
+    let t = d.view(0).texts;
+    ["ProdPtsR", "RsrcPtsR"].map(|r| t[&format!("{r}/EUINRect@121,0")].clone())
 }
 
 /// The AU view is the player's until they change it (`0x958fd0`): on
