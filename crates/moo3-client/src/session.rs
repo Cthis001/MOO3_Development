@@ -15,8 +15,9 @@ pub struct Session {
     seen: Option<Box<GameState>>,
     /// The number of the first task force in `seen` that is not made yet.
     first_new: usize,
-    /// The game so far, to save: its start and every turn's orders. `None`
-    /// where it is not kept (network games).
+    /// The game so far: its start and every turn's orders. `None` where it is
+    /// not kept. [`Session::keep`] takes one, and a save is
+    /// [`Session::save`], with this turn's orders.
     pub record: Option<SaveGame>,
     /// Auto-run: the computer plays the player's empire until this turn
     /// (as the original numbers turns, from 1), then hands it back.
@@ -29,6 +30,9 @@ pub struct Session {
     pub staged: bool,
     /// The turn being played on its own thread ([`Session::begin_turn`]).
     playing: Option<Playing>,
+    /// The orders that went out over the network with the turn, until it
+    /// comes back played.
+    sent: Vec<Command>,
 }
 
 /// A turn played on its own thread, so the window keeps drawing while a
@@ -60,7 +64,47 @@ impl Session {
             last: None,
             staged: false,
             playing: None,
+            sent: Vec::new(),
         }
+    }
+
+    /// Goes on from `record`, whose turns led to the state: the orders that
+    /// were waiting for the turn when it was saved wait again.
+    pub fn keep(&mut self, mut record: SaveGame) {
+        let me = self.player.map(Issuer::Empire);
+        let waiting = record.waiting.take();
+        if let Some(b) = waiting.filter(|b| Some(b.issuer) == me && b.turn == self.state.turn) {
+            self.queued = b.commands;
+            self.look_again();
+        }
+        self.record = Some(record);
+    }
+
+    /// The game as it is now, to save: the turns played, and the orders the
+    /// player has given since, which the original's saves hold done.
+    pub fn save(&self) -> Option<SaveGame> {
+        let mut save = self.record.clone()?;
+        save.waiting = self.player.map(|me| {
+            let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
+            b.commands.clone_from(&self.queued);
+            b
+        });
+        Some(save)
+    }
+
+    /// The turn that went out over the network was never played, as the host
+    /// is lost: its orders wait again. `before` is the state before it, where
+    /// its battles were shown already.
+    pub fn not_played(&mut self, before: Option<GameState>) {
+        if let Some(before) = before {
+            self.state = before;
+        }
+        // The time the turn took is told again when it ends.
+        let told = |c: &Command| matches!(c, Command::TurnTimeUsed { .. });
+        let sent = std::mem::take(&mut self.sent);
+        self.queued
+            .splice(..0, sent.into_iter().filter(|c| !told(c)));
+        self.look_again();
     }
 
     /// Whether the computer is still to play turns for the player: the
@@ -329,6 +373,7 @@ impl Session {
     /// A turn played over the network: keep its orders in the record.
     pub fn recorded(&mut self, orders: &[CommandBuffer], report: &TurnReport) {
         self.last = None;
+        self.sent.clear();
         if let Some(r) = &mut self.record {
             r.record(orders, report.hash.full);
         }
@@ -354,9 +399,18 @@ impl Session {
         ships.find_map(|s| self.state.fleets.ships.get(s.0 as usize)?.task_force)
     }
 
-    /// The player's orders for this turn as they go over the network,
-    /// emptying the queue; `None` when watching.
-    pub fn take_orders(&mut self) -> Option<CommandBuffer> {
+    /// The player's orders for this turn to send over the network
+    /// ([`Session::recorded`] or [`Session::not_played`] follows), emptying
+    /// the queue; `None` when watching.
+    pub fn send_orders(&mut self) -> Option<CommandBuffer> {
+        let orders = self.take_orders()?;
+        self.sent.clone_from(&orders.commands);
+        Some(orders)
+    }
+
+    /// The player's orders for this turn, emptying the queue; `None` when
+    /// watching.
+    fn take_orders(&mut self) -> Option<CommandBuffer> {
         let me = self.player?;
         let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
         for c in self.queued.drain(..) {
@@ -758,6 +812,104 @@ mod tests {
         assert_eq!(saved.turns.len(), 2);
         let back = saved.replay(|_| first.clone()).unwrap();
         assert_eq!(back.state_hash(), s.state.state_hash());
+    }
+
+    /// A game to save, begun in the state `s` is in.
+    fn recorded(s: &mut Session) {
+        let people = s.player.map(|me| (0, me.0 as u8, "Me".into()));
+        let start = moo3_net::StartGame {
+            settings: moo3_net::Settings::new("", None, 2),
+            seed: 5,
+            empires: Vec::new(),
+            people: people.into_iter().collect(),
+        };
+        s.record = Some(SaveGame::new([0; 32], [0; 32], start));
+    }
+
+    /// Saved before END TURN and loaded, the turn's orders wait as they did:
+    /// a new task force shows and is on its way, and the turn comes out the same.
+    #[test]
+    fn a_save_in_the_middle_of_a_turn_keeps_its_orders() {
+        use crate::orders::{planned_routes, send, task_forces_at};
+        let (mut s, made) = scouts();
+        let (me, home, ship) = made[2];
+        recorded(&mut s);
+        let first = s.state.clone();
+        s.queue(Command::SetOppression { level: 3 });
+        s.end_turn();
+        let old = task_forces_at(&s.state, me, home).len();
+        s.queue(form(home, ship));
+        let lane = s.state.galaxy.lanes.iter();
+        let mut ends = lane.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
+        let to = ends.find(|e| e.0 == home).unwrap().1;
+        for c in send(s.view(), me, home, to) {
+            s.queue(c);
+        }
+        s.queue(Command::SetOppression { level: 5 });
+        let bytes = s.save().unwrap().encode();
+
+        let save = SaveGame::decode(&bytes).unwrap();
+        let state = save.replay(|_| first).unwrap();
+        // The true game is as the last turn left it.
+        assert_eq!(state.state_hash(), s.state.state_hash());
+        let mut back = Session::new(state, Some(me));
+        back.keep(save);
+        assert_eq!(back.queued(), s.queued());
+        assert_eq!(back.view().state_hash(), s.view().state_hash());
+        let new = task_forces_at(back.view(), me, home)[old..].to_vec();
+        assert_eq!(new.len(), 1);
+        let routes = planned_routes(back.view(), back.queued());
+        assert!(routes.iter().any(|r| r.0 == new[0]));
+        // Saved again it is the same save, and the record itself holds no
+        // orders twice.
+        assert_eq!(back.save().unwrap().encode(), bytes);
+        let (a, b) = (s.end_turn(), back.end_turn());
+        assert!(b.rejected.is_empty(), "{:?}", b.rejected);
+        assert_eq!(a.hash, b.hash);
+        assert_eq!(back.made_as(new[0]), s.made_as(new[0]));
+        assert!(back.queued().is_empty());
+        assert_eq!(back.save(), s.save());
+        // One turn's orders do not go into another, nor another's to me.
+        for (issuer, turn) in [
+            (me, back.state.turn + 1),
+            (EmpireId(me.0 - 1), back.state.turn),
+        ] {
+            let mut save = back.save().unwrap();
+            let mut b = CommandBuffer::new(Issuer::Empire(issuer), turn);
+            b.push(Command::SetOppression { level: 1 });
+            save.waiting = Some(b);
+            let mut s = Session::new(back.state.clone(), Some(me));
+            s.keep(save);
+            assert!(s.queued().is_empty());
+        }
+    }
+
+    /// When the host is lost in a turn, its orders are there to save.
+    #[test]
+    fn a_turn_the_network_did_not_play_gives_its_orders_back() {
+        let (mut s, made) = scouts();
+        let (_, home, ship) = made[2];
+        recorded(&mut s);
+        let orders = [form(home, ship), Command::SetOppression { level: 5 }];
+        orders.iter().for_each(|c| s.queue(c.clone()));
+        let shown = s.view().state_hash();
+        s.queue(Command::TurnTimeUsed { segment: 2 });
+        let before = s.state.clone();
+        let sent = s.send_orders().unwrap();
+        assert_eq!(sent.commands.len(), 3);
+        assert!(s.queued().is_empty());
+        // Its battles were showing: the state was the one after it.
+        s.state.advance(&[sent]);
+        s.not_played(Some(before));
+        assert_eq!(s.queued(), orders);
+        assert_eq!(s.view().state_hash(), shown);
+        assert_eq!(s.save().unwrap().waiting.unwrap().commands, orders);
+        // Played, they are done with.
+        let sent = s.send_orders().unwrap();
+        let report = s.state.advance(std::slice::from_ref(&sent));
+        s.recorded(&[sent], &report);
+        s.not_played(None);
+        assert!(s.queued().is_empty());
     }
 
     #[test]
