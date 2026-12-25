@@ -17845,6 +17845,12 @@ mod tests {
         };
         let (_, mut state) = notes_game();
         state.turn = 199;
+        // Two hundred turns of fifty planets each.
+        let held = moo3_sim::events::PowerTurn {
+            planets: [50; 32],
+            ..Default::default()
+        };
+        state.events.history = vec![held; 200];
         let me = Some(EmpireId(1));
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
@@ -17886,8 +17892,8 @@ mod tests {
         assert_eq!(across(&hud), end);
         moo3_client::thumb::release();
         // The wheel goes up, never across, once there is more to see.
-        hud.history.scale = 6.0;
-        hud.history.graph_by(1);
+        hud.history.step_scale(false, false, true);
+        hud.history.step_scale(false, false, true);
         let tall = |hud: &Hud| {
             main_screen::history_graph(&state, EmpireId(1), &hud.history, rect.size).size
         };
