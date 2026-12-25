@@ -84,8 +84,9 @@ player's waiting orders already applied) would clear faults 1, 2, 3, 5 and
   anywhere on the turn it is made. Every new force loses a turn.
 - **Original**: ACCEPT (`0x4dd6f0`, set up in `0x4deef0`) makes the task
   force at once through `0x5a27d0` (the reserve's slot `+0x148` returns the
-  new force, then one order per ship is recorded). It is on the map as the
-  window closes and can be sent the same turn.
+  new force, then one order per ship is recorded). It is in SHIPYARDS and in
+  the star's lists at once. (Corrected after QA, 2026-12-25: it is not on the
+  star map, and cannot be sent, before END TURN or the `b` key.)
 - The same holds for ground forces put on transports or in a garrison from
   the GROUND FORCES window (`formation_window.rs:551`).
 - Confidence: read both.

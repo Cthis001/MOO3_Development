@@ -35,10 +35,30 @@ Windows, the real install, KLACKON turn 200 and a turn-60 game: one force and tw
 in one turn, colony ships settling, troops, two expeditions, a save after END
 TURN, and two clients in a network game with no desync over 3 turns.
 
+## After QA (2026-12-25)
+
+QA found that the original's star map does not show a new task force before END
+TURN. Its map keeps a list of ship pictures that is made again only at a new
+turn, a load, and the `b` key (read in the code, not watched). The port's map
+does the same now: `Hud::map_lists`, set by `Hud::list_fleets`. A new force is
+in SHIPYARDS, the star pop-up and MY FORCES at once, and can settle a planet of
+its own star; it can be sent elsewhere after `b` or END TURN. A new way to give
+orders on the map must leave out numbers from `map_lists` up.
+
+"The row does not pick" was no fault: the panel opens with every line picked,
+so a click on the only one takes the pick off, as in the original.
+
+Left for QA: in the original, ACCEPT, close the screen, press `b`: the ship
+picture should appear, and the force can be sent. The original also sends a
+task force whose ship picture is dragged onto a star (`0x49de40`, from
+`0x568777`; read, not watched). The port has no such drag.
+
+Tried in the running client on the KLACKON turn-200 save: hidden the turn it is
+made, sent to Tania after END TURN, on the map after a load, a colony ship
+settling at its own star. The keys `b` and `f` are covered by a test only.
+
 ## Left
 
-* A save made before END TURN does not hold the waiting orders, so a new task
-  force is gone when it is loaded. This was so for every order before (from the
-  code; not run on the build before), but shows more now.
+* Saves made before END TURN keep the waiting orders since PR 576.
 * `moo3-headless --load` refuses a KLACKON turn-203 save the client loads ("turn 1
   came out ..."). Not tried on the build before.
