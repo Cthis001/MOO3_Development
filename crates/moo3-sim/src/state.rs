@@ -275,12 +275,34 @@ pub struct PastRules {
     /// A battle does not start the count of a war's quiet turns again, so a
     /// war can lapse while it is fought, as until network protocol 41.
     pub battles_let_wars_lapse: bool,
+    /// A planet taken in a ground battle has the unrest of its regions rolled
+    /// that same turn, tells its new owner of it, and is lost at once when
+    /// nobody lives there, as until network protocol 42.
+    pub fallen_settle_at_once: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 15] = [
+    pub const ALL: [PastRules; 16] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -297,6 +319,7 @@ impl PastRules {
             scraps_by_estimate: false,
             gifts_take_no_answer: false,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -314,6 +337,7 @@ impl PastRules {
             scraps_by_estimate: false,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -331,6 +355,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -348,6 +373,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -365,6 +391,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -382,6 +409,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -399,6 +427,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -416,6 +445,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -433,6 +463,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -450,6 +481,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: false,
@@ -467,6 +499,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: true,
@@ -484,6 +517,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: true,
@@ -501,6 +535,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: true,
@@ -518,6 +553,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
         PastRules {
             migration_by_star: true,
@@ -535,6 +571,7 @@ impl PastRules {
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
+            fallen_settle_at_once: true,
         },
     ];
 }
@@ -2295,6 +2332,7 @@ impl GameState {
                     stood: &stood,
                     garrisons: &garrisons,
                     opening: self.opening,
+                    fallen: &self.ground.fallen,
                     lanes: &self.galaxy.lanes,
                     offroad: &self.galaxy.offroad,
                     lifted: &lifted,
@@ -2541,7 +2579,7 @@ impl GameState {
         self.lose_labourers();
         let growth = self.grow_planets(&unowned, &bare);
         steps.at(Step::Stars, &self.reports);
-        let unrest = crate::reports::unrest(&self.galaxy.systems);
+        let unrest = crate::reports::unrest(&self.galaxy.systems, &self.ground.fallen);
         self.reports.extend(unrest);
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
@@ -2553,6 +2591,7 @@ impl GameState {
         // revolt break away, and settlers take the planet they are on.
         self.drop_full_targets(&unowned);
         self.revolts();
+        self.ground.fallen.clear();
         self.drop_settled();
         // A planet its people settle becomes the empire's colony at the
         // ownership check, which tells it (`NewColony`).

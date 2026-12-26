@@ -731,7 +731,12 @@ climate class (`0x6b1430` over `0x6ca7d0`;
 
 Ported on the region itself (`Region::holder`, `held_by`), loaded from the
 original's saves too. The port gives a conquered planet over in the ground
-combat step, not at the later check of the same turn.
+combat step, not at the later check of the same turn. What would show of it is
+kept back until that check (`Ground::fallen`, 2026-12-25): no unrest is rolled
+or told there that turn, so every region taken is at Unrest2 after it, and
+whether anyone lives there, or all are in revolt, is asked from the next turn
+on (the check either hands a planet over or asks that, never both). Left: the
+turn's income and growth there are the new owner's.
 
 **What such a region earns.** The planet's sums take every region: none of
 them asks whose it is (region slot 25 is asked only by the scrapping step
@@ -1022,7 +1027,9 @@ A battle's entry is `0x74` bytes (`0x59c270`, `0x59c6c0`):
 | `+0x6c` | the result: 2 conquered, 1, 0, -1, -2 repulsed |
 
 The strengths are weighed on a Surface battleground of Plain terrain
-(`0x596480`), wherever the battle is fought. Once a battle is over the row's numbers
+(`0x596480`), wherever the battle is fought: the units' strengths added up
+(`0x595460`). MILITARY INFO's "Total Army Strength" is another figure, the number
+of the owner's units on the planet (planet slot 232, `0x6a1770`). Once a battle is over the row's numbers
 read "after / before", and its badge VICTORY, DEFEAT, GAINED GROUND, STALEMATE
 or LOST GROUND (`SCHVICTR`, `SCHDFEAT`, `SCHGRD0` to `2`), from the player's side.
 

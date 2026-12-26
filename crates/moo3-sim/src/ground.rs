@@ -1453,6 +1453,10 @@ pub struct Ground {
     pub plans: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, u8)>,
     /// Weapons authorized this turn, for the same step.
     pub weapons: Vec<WeaponsOrder>,
+    /// The planets taken in this turn's battles, until its ownership check:
+    /// the original hands them over only there (`0x69c8b0`), so nothing
+    /// between, nor the check itself, is said or rolled for the new owner.
+    pub fallen: Vec<(moo3_core::StarId, u8)>,
 }
 
 /// The highest collateral damage setting a side may order.
@@ -2253,6 +2257,8 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let rules = &races.ground;
     let seats_go = !state.past.before_lost_seats;
     let empties = !state.past.before_lost_orbitals;
+    let waits = !state.past.fallen_settle_at_once;
+    let mut fallen = Vec::new();
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
     let weapons = std::mem::take(&mut state.ground.weapons);
@@ -2598,6 +2604,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 crate::breakaway::lose_orbitals(&mut state.fleets, owner, star, orbit);
             }
             planet.owner = Some(attacker);
+            if waits {
+                fallen.push((siege.star, siege.orbit));
+            }
             // Every region goes to the new owner (`0x693c90`), and what was
             // subjugated settles at Unrest2 (`0x6bca90`).
             for region in &mut planet.body.regions {
@@ -2632,6 +2641,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         }
     }
     state.ground.sieges = kept;
+    state.ground.fallen = fallen;
     for (e, (_, pool)) in state.empires.iter_mut().zip(pools) {
         e.troop_pool = pool;
     }
