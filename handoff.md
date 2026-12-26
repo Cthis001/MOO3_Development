@@ -1,9 +1,10 @@
-# Handoff: the Finance figures (part of row 7.4), 2026-12-26
+# Handoff: the long game's money (part of row 7.4), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
+([the Finance figures](docs/handoffs/finance-leftovers/handoff.md),
+[the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
 [CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
 [the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
 [rebel planets](docs/handoffs/rebel-planets/handoff.md),
@@ -36,17 +37,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/finance-leftovers.md`](docs/plans/finance-leftovers.md).
+Plan, figures and evidence: [`docs/plans/long-game-money.md`](docs/plans/long-game-money.md).
 
-* The Finance ledger's totals and balances count the lines below 0 it does not show.
-* The top bar's estimate is the original's own sum: it counts what the
-  intelligence office was given, not the spies' upkeep, and follows trade below 0.
-* The research estimate follows this turn's budget and planet spending orders.
-* A treasury below 0 pulses.
-* A new game's first turn pays 1 AU for the starting ships, not 7. That is a rule
-  of how a game starts: `PROTOCOL` 47, `PastRules::starts_in_task_forces`.
+* Five rule differences fixed, one `PROTOCOL` (48) and one past rule
+  (`PastRules::before_prompt_footing`): who works a planet's moons, the kept cost
+  of clearing specials, last turn's spy money in the military's band, the war
+  footing from this turn's border policies, and which planet is last for the
+  research room.
+* The long game's gross income now matches the saves as often as the port's own
+  dice match each other, and the treasury nearly so. The gap is closed.
+* `crates/moo3-sim/tests/money_causes.rs` measures it: each turn 16 times with
+  other dice, every figure beside the save's. Compare a figure with how often two
+  runs agree, not with 654.
 
 ## Left
 
-* The rest of row 7.4: the long game's gross product and treasury, and what is
-  listed at the end of the row.
+* Row 7.4: the firing cadence and strike bombardment power, with row 8.1.
+* Two things not explained, in the plan's "What is left": money the New Orions
+  get in turns 90 to 99, and two turns when an empire's upkeep is 4% off. Also
+  where the exe counts spy money in the military's band.

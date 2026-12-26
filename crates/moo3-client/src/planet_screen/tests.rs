@@ -1829,7 +1829,7 @@ fn an_ordered_share_is_spent_and_kept_when_the_turn_is_played() {
         after.me = d.me;
         after.press("ToPF2Btn");
         assert_eq!(after.view(1).texts["RevnuRct/@16,194#2"], "55.5k AU");
-        assert_eq!(money(&after)[4], "3778");
+        assert_eq!(money(&after)[4], "3777");
     });
 }
 
