@@ -1,9 +1,10 @@
-# Handoff: ground landings (row 8.2), 2026-12-26
+# Handoff: where texts break and tabs under the pointer (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([when CONFIRM DESIGN is grey](docs/handoffs/confirm-design-grey/handoff.md),
+([the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
+[when CONFIRM DESIGN is grey](docs/handoffs/confirm-design-grey/handoff.md),
 [Stealth designs](docs/handoffs/stealth-auto-build/handoff.md),
 [what the item panels open on](docs/handoffs/engines-panel-opening/handoff.md),
 [landing with no troops left](docs/handoffs/landing-without-troops/handoff.md),
@@ -46,30 +47,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Two pull requests, from QA's comparison of one save (KLACKON, turn 202, the landing at
-Pinell) in both games.
+QA compared the whole Finance screen on the KLACKON turn 200 save and had two things left
+([plan](docs/plans/text-breaks-at-800-by-600.md)).
 
-* **The ground battle's screen and report** (#649,
-  [`ground-battle-report.md`](docs/plans/ground-battle-report.md)): intensity on Low, all
-  seven kinds of unit, the whole of BATTLE INFORMATION, the map's colours along its lines.
-* **Which planet a landing goes to** (protocol 50,
-  [`landing-target.md`](docs/plans/landing-target.md)): computer empires call back task
-  forces under way before forming new ones, threats count from the turn they arrive, and
-  the planet is drawn with the original's own dice. The port now shows 57 against 1 at
-  Pinell with Assault and Blockade only, and attacks Pinell IV, as the original does.
-* Shots count on the side that fires them, for the collateral damage and the radio.
-* "Troops: 38" with the transports lost is the original's own (bug 186). Bugs 190 to 193
-  are kept.
+* **Where a text breaks.** The port knew the original's rule but measured the words at the
+  window's size, so a line could take a word more in a larger window. It now measures as the
+  original does on its own 800 by 600 screen (`image::measured`, `Painter::measure`), for
+  every wrapped text.
+* **The red PLANETS tab** was the pointer: QA's capture tool rests it at 600,600, on that
+  tab. A tab with its panel shut lights in its own colour under the pointer. The port lit
+  buttons but no tab; now it lights tabs too, those inside the screens as well.
 
 ## Left
 
-* **Tania, the same turn:** the original's scheduler says 11 for our side, the port 10
-  (9 ships and 1 for the planets); 180 for the enemy in both. The changes here do not
-  move it, so it has another cause.
-* The New Orions' dice and each roll of 100 before a battle: the first now uses the
-  original's dice too, the second still a stream of the port's own.
-* An empire that breaks away in a game loaded from the original takes its own number as
-  its slot, not the original's next free one. It only seeds battles' dice.
-* To picture a landing without the window: `--battle undefended --battle-time 600` at
-  800x600 with clicks 750,9 183,566 400,400 120,150 718,168 665,324 753,576 690,566
-  120,150 718,168 opens GROUND COMBAT: PHASE 2; 739,387 fights it.
+* A text with flag `0x10` is measured by the original at twice its size, not four times
+  (`0x72bd40`), so a line may still break differently in one that comes within a pixel of
+  its box's width.
+* When a capture of the original shows something lit, ask where the pointer was first.

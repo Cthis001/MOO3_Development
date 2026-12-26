@@ -211,6 +211,12 @@ pub trait Painter {
     fn picture(&mut self, name: &str) -> Option<Image>;
     /// One line of text in the style's font and size.
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image>;
+    /// How wide the original takes a line to be when it breaks a text, in
+    /// layout pixels, whatever the window's size.
+    fn measure(&mut self, line: &str, style: &TextStyle) -> Option<f32> {
+        let k = self.scale();
+        self.text(line, style).map(|i| i.width as f32 / k)
+    }
     /// How much lower than its picture's own top the original sets a line,
     /// in layout pixels: the letters stand a point size under the line's
     /// top (`0x72d240`), whatever the font. GAME OPTIONS' value boxes put
@@ -575,6 +581,17 @@ fn text_lines(
     lines.into_iter().map(|(image, _)| image).collect()
 }
 
+/// The words of a text's lines in a rect of `size`.
+pub fn lines_of(
+    size: [f32; 2],
+    words: &str,
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+) -> Vec<String> {
+    let lines = broken_lines(size, words, style, paint);
+    lines.into_iter().map(|(_, words)| words).collect()
+}
+
 /// What stands at both ends of a link's name in a text ([`linked`]), and
 /// the blank inside one, where no line breaks. Neither is drawn.
 const LINK_END: char = '\u{2060}';
@@ -590,11 +607,16 @@ pub fn linked(name: &str) -> String {
 
 /// A line of a text drawn, without its links' marks.
 fn draw_line(line: &str, style: &TextStyle, paint: &mut dyn Painter) -> Option<Image> {
-    if !line.contains([LINK_END, LINK_BLANK]) {
-        return paint.text(line, style);
+    paint.text(&unmarked(line), style)
+}
+
+/// A line without its links' marks.
+fn unmarked(line: &str) -> std::borrow::Cow<'_, str> {
+    if line.contains([LINK_END, LINK_BLANK]) {
+        line.replace(LINK_END, "").replace(LINK_BLANK, " ").into()
+    } else {
+        line.into()
     }
-    let line = line.replace(LINK_END, "").replace(LINK_BLANK, " ");
-    paint.text(&line, style)
 }
 
 /// [`text_lines`], each with its words.
@@ -606,7 +628,13 @@ fn broken_lines(
 ) -> Vec<(Image, String)> {
     // "/p" breaks a line.
     let k = paint.scale();
-    let room = (size[0] - style.inset) * k;
+    // Measured as on the original's own screen, so that a text breaks at the
+    // same words in a window of any size.
+    let room = (size[0] - style.inset).round();
+    let fits = |t: &str, paint: &mut dyn Painter| {
+        let wide = paint.measure(&unmarked(t), style);
+        wide.is_some_and(|w| w < room)
+    };
     let mut lines: Vec<(Image, String)> = Vec::new();
     let joined;
     let words = if style.one_line {
@@ -641,14 +669,12 @@ fn broken_lines(
             continue;
         };
         let two_lines = size[1] * k >= 2.0 * whole.height as f32;
-        if !style.wrap || !(two_lines || style.breaks) || (whole.width as f32) < room {
+        if !style.wrap || !(two_lines || style.breaks) || fits(l, paint) {
             lines.push((whole, l.to_owned()));
             continue;
         }
         // Break between words: the longest run of words that fits.
-        for line in broken(l, style.breaks, &mut |t| {
-            draw_line(t, style, paint).is_some_and(|i| (i.width as f32) < room)
-        }) {
+        for line in broken(l, style.breaks, &mut |t| fits(t, paint)) {
             lines.extend(draw_line(&line, style, paint).map(|i| (i, line)));
         }
     }
@@ -2668,7 +2694,8 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
             area.rollover = rollover_sound(&class);
             area.repeats = crate::held::Waits::of(hook).is_some();
         }
-        if matches!(class.as_str(), "CALBKATO" | "CALBKI32") {
+        // A tab lights too while its panel is shut (`0x7371e0`).
+        if matches!(class.as_str(), "CALBKATO" | "CALBKI32" | "SMRTAPTR") {
             area.lights = true;
         }
     }
@@ -3643,7 +3670,7 @@ pub(crate) mod tests {
         }
         let mut c = Colours(Vec::new());
         lay_out(&l, [0.0; 2], &view, &mut c);
-        assert_eq!(c.0, [Some(TYPED_TEXT)]);
+        assert!(!c.0.is_empty() && c.0.iter().all(|c| *c == Some(TYPED_TEXT)));
     }
 
     /// A link's name is underlined where it stands, in the words' colour
@@ -4055,6 +4082,9 @@ pub(crate) mod tests {
                     .collect();
                 assert_eq!(ends.len(), 6, "{class} {kind}");
                 assert!(ends.iter().all(|p| p.size[0] == 2.0));
+                // The pointer on it lights it, a tab too.
+                let under = areas(&layout, [0.0, 0.0], &View::default());
+                assert!(under.iter().any(|a| a.lights), "{class}");
                 // One the size of its picture is drawn in one piece.
                 let mut own = layout.clone();
                 own.nodes[0] = rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [5.0, 3.0]);
