@@ -632,12 +632,14 @@ fn file<'a>(out: &mut Vec<Item>, kinds: &mut Vec<&'a str>, kind: &'a str, item: 
 /// args block's strings at `+0x10`, `+0x28`, `+0x40` and `+0x58`, that is
 /// `%subject%`, `%Value1%`, `%Value2%` and `%Value3%`, with their links as
 /// marked there. The original picks the text again with `rand()`; here
-/// `pick` does, by the line's place. Listed red, events, yellow, then
-/// green.
+/// `pick` does, by the line's place. What `player` was told as the game
+/// opened its turn (a warning of bankruptcy) follows, once if the save has
+/// it already. Listed red, events, yellow, then green.
 pub fn from_save(
     state: &GameState,
     names: &Names,
     items: &[moo3_data::gam::small::SitRepItem],
+    player: EmpireId,
 ) -> Vec<Item> {
     let read = |text: &str| {
         let to = |kind: &str, id: &str, name: &str| leads(state, names, kind, id, name);
@@ -672,6 +674,13 @@ pub fn from_save(
             own: false,
         };
         file(&mut out, &mut kinds, saved.kind.trim(), item);
+    }
+    for (i, r) in state.reports.iter().enumerate() {
+        let known = names.reports.is_empty() || names.reports.contains_key(&r.kind);
+        if r.empire == player && known {
+            let pick = (state.turn as usize).wrapping_add(i);
+            file(&mut out, &mut kinds, &r.kind, write(state, names, r, pick));
+        }
     }
     out.sort_by_key(|i| i.severity);
     out
@@ -993,7 +1002,22 @@ mod tests {
             saved("Landed", "2"),
             saved("Other", "1"),
         ];
-        assert_eq!(texts(from_save(&state, &names, &items)), want);
+        assert_eq!(texts(from_save(&state, &names, &items, me)), want);
+        // What the turn it opens tells comes after, once if saved already.
+        let mut state = state;
+        let other = Report::new(EmpireId(2), "Other");
+        state.reports = vec![told("Landed", 2), told("Landed", 3), other];
+        let want = [
+            "Landed at 1.",
+            "Landed at 2.",
+            "Landed at 1.",
+            "Landed at 3.",
+        ];
+        assert_eq!(texts(from_save(&state, &names, &items, me)), want);
+        assert_eq!(
+            texts(from_save(&state, &names, &[], me)),
+            ["Landed at 2.", "Landed at 3."]
+        );
     }
 
     /// `PendingMessages` links to the DIPLOMACY tab, in the turn's list and
@@ -1021,7 +1045,7 @@ mod tests {
             texts: Default::default(),
             field_last: 6,
         };
-        for list in [list, from_save(&state, &names, &[saved])] {
+        for list in [list, from_save(&state, &names, &[saved], me)] {
             assert_eq!(list.len(), 1, "{list:?}");
             assert_eq!(list[0].text, "Read the Letters soon.");
             let link = &list[0].links[0];
@@ -1084,6 +1108,7 @@ mod tests {
                 item("Stolen", "<H>#<Research>Netizens#Netizenship<H>", "HUMAN "),
                 item("NoRow", "", ""),
             ],
+            EmpireId(1),
         );
         let texts: Vec<_> = got.iter().map(|i| (i.severity, i.text.as_str())).collect();
         assert_eq!(
