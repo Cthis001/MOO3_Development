@@ -72,7 +72,9 @@ Orion 3`), so steps 1, 2 and 5 run there through Remote Control with
    turn reads must go into the state hash; that changes the golden hashes
    (`crates/moo3-sim/tests/turns.rs`, `systems.rs`), which is expected:
    update them and say so.
-5. **Re-measure.** Run `compare` again; the counts must go up (pass 169:
+5. **Re-measure.** Run `driver.sh parity`: it fails when a count dropped
+   (`docs/parity/floors.md` says how to raise the floors after a gain).
+   Run `compare` again; the counts must go up (pass 169:
    items 4 -> 22 of 40, treasury 4 -> 18 of 40). Note anything that got
    worse (pass 169: biomass 44 -> 42) rather than hiding it, and name the
    next gap.
@@ -87,7 +89,8 @@ Orion 3`), so steps 1, 2 and 5 run there through Remote Control with
 
 `driver.sh check` runs everything. Install-gated tests print
 `skipped: set MOO3_INSTALL_DIR ...` and pass, so a green run here says
-nothing about fidelity; `driver.sh saves-tests` on cthis's PC does.
+nothing about fidelity; `driver.sh saves-tests` and `driver.sh parity`
+(the counts' floors, `docs/parity/floors.md`) on cthis's PC do.
 
 ## Gotchas
 
