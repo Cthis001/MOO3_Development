@@ -1,9 +1,10 @@
-# Handoff: the still cruiser and the name box's cursor (row 7.14), 2026-12-25
+# Handoff: CREATE GAME after a cancelled resume (row 4.12), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([rebel planets](docs/handoffs/rebel-planets/handoff.md),
+([the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
+[rebel planets](docs/handoffs/rebel-planets/handoff.md),
 [sliding panels](docs/handoffs/sliding-panels/handoff.md),
 [the menu screens](docs/handoffs/menu-small-differences/handoff.md),
 [parity floors](docs/handoffs/parity-floors/handoff.md),
@@ -33,21 +34,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/turning-cruiser-and-cursor.md`](docs/plans/turning-cruiser-and-cursor.md).
+Plan and outcome: [`docs/plans/cancelled-resume.md`](docs/plans/cancelled-resume.md).
 
-* MILITARY INFO's SPACE tab: a picked ship turns, 40 degrees a second, tilted as
-  the original's. The layout has it still; the game sets the figures itself
-  (`0x57affa`).
-* The empire name box starts with the race's name and the space the original's strings
-  end it in, so the cursor stands a space after it, here and in RACE PICKS. The rule
-  for the cursor (PR 628) was right and has not changed.
+* MULTI-PLAYER SETUP: CANCEL, LAN and IP Address forget the saved game picked with
+  RESUME GAME, as the original's do (`0x4ef4e0`), so CREATE GAME makes a new game.
+  CANCEL of a hosted game takes GAME PARAMETERS down too. The port's own fault; the
+  original has none here.
+* The bytes in which two players' saves of one game differ are no fault: the player's
+  own empire, and after a rejoin the connection's number
+  ([`save-format.md`](docs/decisions/save-format.md)).
+* No turn rule, save version or `PROTOCOL` changed.
 
 ## Left
 
-* The original keeps that space in the empire's name for good (its saves are called
-  `KLACKON  Turn 0200.gam`). The port cuts it off when the race is chosen, on purpose: it
-  shows only as a doubled space in sentences and file names.
-* The original selects the whole name when CHOOSE RACE opens (`0x4276d0`, slot `0xb4`)
-  and in SAVE GAME (`0x44a620`). The port has no selected text in any box. Not seen
-  in the running game.
+* RESUME GAME in the original opens the LOAD GAME panel and takes the game's and the
+  player's names from the save; the port lists the saves in the games box.
+* The original greys CREATE GAME and RESUME GAME while IP Address is picked
+  (`0x4efeb0`); the port leaves them on, so that a host for internet players can use them.
