@@ -2206,12 +2206,24 @@ fn played_turns() -> Vec<(
         .collect()
 }
 
+/// `s` with other dice; 0 leaves the save's own.
+fn with_dice(s: &moo3_sim::GameState, die: u64) -> moo3_sim::GameState {
+    let mut s = s.clone();
+    let step = die.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    s.seed = s.seed.wrapping_add(step);
+    s
+}
+
 /// People of a region an empire holds on a planet nobody owns grow and move
 /// by a limit that counts the empire's `MaxPop` technologies on the moons
 /// alone (`0x6bc420`, `0x6b1e30`). Migrants come by dice, so not every
 /// region can agree; by the rule until network protocol 35 far fewer do.
+/// Counted over several dice: with one, chance alone failed it now and then
+/// by either way of placing areas (2026-12-26: 6 and 5 of 32 dice on turns
+/// 196 to 198).
 #[test]
 fn saved_held_regions_leave_the_holders_technologies_out() {
+    const DICE: u64 = 8;
     let people = |s: &moo3_sim::GameState, (star, planet, region): (usize, usize, usize)| {
         let system = s.galaxy.systems[star].as_ref().unwrap();
         system.planets[planet].body.regions[region].population
@@ -2221,30 +2233,41 @@ fn saved_held_regions_leave_the_holders_technologies_out() {
         holders_limits_whole: true,
         ..Default::default()
     };
-    let (mut differ, mut now, mut before) = (0, 0, 0);
-    for (a, played, b) in played_turns() {
-        let mut past = a.clone();
-        past.advance_by(&[], rules);
-        for (si, system) in a.galaxy.systems.iter().enumerate() {
-            for (pi, p) in system.iter().flat_map(|s| s.planets.iter().enumerate()) {
-                for (ri, r) in p.body.regions.iter().enumerate() {
-                    let held = p.owner.is_none() && r.holder.is_some();
-                    if !held || r.population <= moo3_core::Fixed::ZERO {
-                        continue;
+    let turns = played_turns();
+    let count = |die: u64| {
+        let (mut differ, mut now, mut before) = (0, 0, 0);
+        for (a, _, b) in &turns {
+            let (mut played, mut past) = (with_dice(a, die), with_dice(a, die));
+            played.advance(&[]);
+            past.advance_by(&[], rules);
+            for (si, system) in a.galaxy.systems.iter().enumerate() {
+                for (pi, p) in system.iter().flat_map(|s| s.planets.iter().enumerate()) {
+                    for (ri, r) in p.body.regions.iter().enumerate() {
+                        let held = p.owner.is_none() && r.holder.is_some();
+                        if !held || r.population <= moo3_core::Fixed::ZERO {
+                            continue;
+                        }
+                        let at = (si, pi, ri);
+                        let [n, o, saved] = [&played, &past, b].map(|s| people(s, at));
+                        differ += i32::from(n != o);
+                        now += i32::from(n != o && n == saved);
+                        before += i32::from(n != o && o == saved);
                     }
-                    let at = (si, pi, ri);
-                    let [n, o, saved] = [&played, &past, &b].map(|s| people(s, at));
-                    differ += i32::from(n != o);
-                    now += i32::from(n != o && n == saved);
-                    before += i32::from(n != o && o == saved);
                 }
             }
         }
-    }
-    println!("{now} of {differ} held regions, {before} by the rule before");
+        (now, before, differ)
+    };
+    let counts: Vec<_> = std::thread::scope(|s| {
+        let hands: Vec<_> = (0..DICE).map(|die| s.spawn(move || count(die))).collect();
+        hands.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let sum = |t: (i32, i32, i32), c: &(i32, i32, i32)| (t.0 + c.0, t.1 + c.1, t.2 + c.2);
+    let (now, before, differ) = counts.iter().fold((0, 0, 0), sum);
+    println!("{now} of {differ} held regions, {before} by the rule before, {DICE} dice");
     assert!(
         now * 2 >= differ && before * 4 <= now,
-        "{now} {before} of {differ}"
+        "{now} {before} of {differ}: {counts:?}"
     );
 }
 
@@ -2676,8 +2699,7 @@ fn areas_go_where_the_saves_have_them_by_either_rule() {
         let (mut areas, mut held) = ([[0u32; 2]; 9], [0u32; 3]);
         for (a, _, b) in &turns {
             let run = |holders_limits_whole: bool| -> GameState {
-                let mut s = a.clone();
-                s.seed = s.seed.wrapping_add(die.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                let mut s = with_dice(a, die);
                 let rules = PastRules {
                     owners_judge_sites: owners,
                     holders_limits_whole,

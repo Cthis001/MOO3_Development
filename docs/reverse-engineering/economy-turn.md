@@ -1094,6 +1094,10 @@ system's at `+0x50`. The port reads its region and planet lists here still; what
 objects at region `+0x50`/`+0x54` and planet `+0x130` hold was not traced.
 Until network protocol 49 the port judged every region by the owner's race
 (`PastRules::owners_judge_sites`).
+Set against the original's saves with the same dice, the areas queued in a turn
+went where the next save has them in 80% of cases by the owner's race and 86% by who
+lives there (the install's saves), 83% and 89% (turns 196 to 198), 80% and 97% (long run);
+every one of 910 mines went right, 755 of 856 before.
 
 **Ported** in `crates/moo3-sim/src/improvements.rs`: the order (new
 `BuildArea`, wire tag 32: star, orbit, kind and the queue place, which

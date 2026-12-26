@@ -53,3 +53,16 @@ by the turn that conquered Pinell IV, opened in both games.
   `PastRules::owners_judge_sites`).
 * **Production Points.** Buying is the same. The 85 follows from the mine being queued;
   with research queued the port shows 84.
+
+## Checked on the original's saves (PC, 2026-12-26)
+
+* `driver.sh parity`: no figure under its floor.
+* Areas queued in a turn, in the region the next save has them in, by the owner's race and
+  by who lives there: install 80.5% and 85.7%, turns 196 to 198 83.3% and 88.9%, long run
+  80.1% and 97.5%, early 91.5% both
+  (`areas_go_where_the_saves_have_them_by_either_rule`, ignored).
+* `saved_held_regions_leave_the_holders_technologies_out` failed by one count on the install's
+  saves. Over 32 dice both ways of placing areas give the same: the older limit's rule is
+  right in 68 of 864 regions and 68 of 874. With single dice the test failed 0 and 3 times
+  of 32 there, 6 and 5 on turns 196 to 198. So it was chance; the test now adds up eight dice,
+  its limits as they were.
