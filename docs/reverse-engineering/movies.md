@@ -32,6 +32,9 @@ program is needed.
 * A movie is drawn in the middle of the original's 800 x 600 screen at its own
   size (`0x466530`), so the 640 x 480 Infogrames logo has a border all round. The
   port keeps that border and scales the rest to the window.
+* The text of the endings ("THE GHOSTS OF YOUR PEOPLE CRY OUT..." in `defeat.bik`) is
+  part of the movie's picture; the game draws none. In the files it stays at least 32
+  of the 800 pixels clear of both sides, in all four endings.
 * Each movie is a game state of its own (`tGameStateFSMovie`, `0x4c3c60`): Escape,
   Space or a mouse event (kind 3, value 2; which button was not traced) ends it and
   the next one starts. Other keys do nothing. In the port any mouse button skips.
