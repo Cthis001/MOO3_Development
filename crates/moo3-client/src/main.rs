@@ -1820,6 +1820,13 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         ))
     }
 
+    fn measure(&mut self, line: &str, style: &TextStyle) -> Option<f32> {
+        let file = font_file(&self.assets.font_table, style.font);
+        let spacing = spacing(&file, style.size);
+        let font = self.font(&file)?;
+        Some(moo3_client::image::measured(font, &spacing, line))
+    }
+
     fn sink(&mut self, style: &TextStyle) -> f32 {
         // A line stands a point size under its top (`0x72d240`).
         let file = font_file(&self.assets.font_table, style.font);
@@ -19206,6 +19213,40 @@ mod tests {
             let last = (0..i.width).rev().find(inked).unwrap();
             let width = (last + 1 - first) as f32 / 4.0;
             assert!((width - seen).abs() <= 1.75, "{words}: {width}, not {seen}");
+        }
+    }
+
+    /// The Finance screen's SELECTED OPTION INFORMATION breaks at the words
+    /// the original's does, in a window of any size.
+    #[test]
+    fn a_text_breaks_where_the_originals_does() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut assets = Assets::open(&install).unwrap();
+        let words = "This setting allows the AI to spend between 33-67% of the empire \
+            income on military uses. Spending outside this range will cause some unrest.";
+        // From QA's capture of the original (800 by 600).
+        let seen = [
+            "This setting allows the AI to spend between 33-67% of the",
+            "empire income on military uses. Spending outside this range will",
+            "cause some unrest.",
+        ];
+        let layouts = Assets::layouts(&install).unwrap();
+        let mut all = layouts.iter().flat_map(|(_, file)| &file.layouts);
+        let budget = all.find(|l| l.name == "BudgetScreen_BigItems").unwrap();
+        let style = moo3_client::screen::text_style(budget, [6.0, 5.0]).unwrap();
+        for scale in [1.0, 4.0 / 3.0, 1.8, 2.0] {
+            let mut fonts = HashMap::new();
+            let mut painter = InstallPainter {
+                assets: &mut assets,
+                fonts: &mut fonts,
+                scale,
+            };
+            let size = [302.0, 117.0];
+            let lines = moo3_client::screen::lines_of(size, words, &style, &mut painter);
+            assert_eq!(lines, seen, "at {scale}");
         }
     }
 
