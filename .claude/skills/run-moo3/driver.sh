@@ -65,6 +65,23 @@ case "$cmd" in
     fi
     cargo test -p moo3-sim --release --test autosave_compare -- --ignored --nocapture "$@"
     ;;
+  parity)
+    # Fails when the port matches less of the original's saves than it did
+    # (docs/parity/floors.md). "parity raise" writes higher floors.
+    if [ -z "${MOO3_INSTALL_DIR:-}" ]; then
+      echo "parity: set MOO3_INSTALL_DIR to the original install (cthis's PC has it and the saves)" >&2
+      exit 2
+    fi
+    export MOO3_PARITY_DIR="${MOO3_PARITY_DIR:-${USERPROFILE:-$HOME}/MOO3_RE}"
+    if [ "${1:-}" = raise ]; then export MOO3_PARITY_RAISE=1; shift; fi
+    log="$(mktemp)"
+    trap 'rm -f "$log"' EXIT
+    cargo test -p moo3-sim --release --test parity_floors -- --nocapture "$@" 2>&1 | tee "$log"
+    if grep -q "skipped: parity floors" "$log"; then
+      echo "parity: some sets of saves were skipped, so they are not checked" >&2
+      exit 2
+    fi
+    ;;
   saves-tests)
     # The committed one-turn-against-the-next-save tests (natives, settlers,
     # migration targets) plus every other install-gated test.
@@ -72,6 +89,6 @@ case "$cmd" in
     ;;
   *)
     sed -n '2,4p' "$0"
-    echo "commands: setup build check soak [turns] hash [seed] [turns] screenshot [file.bmp] compare saves-tests"
+    echo "commands: setup build check soak [turns] hash [seed] [turns] screenshot [file.bmp] compare parity [raise] saves-tests"
     ;;
 esac

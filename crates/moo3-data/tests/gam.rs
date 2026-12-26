@@ -32,13 +32,17 @@ fn a_real_save_reads() {
 }
 
 /// Every `.gam` under the install's `SaveGameFiles` (none ship with the
-/// game, so this runs only where someone has saved).
+/// game, so this runs only where someone has saved), or under the folders
+/// of `MOO3_COMPARE_DIR` (split by `;`) when that is set.
 fn install_saves() -> Vec<std::path::PathBuf> {
-    let Some(dir) = std::env::var_os("MOO3_INSTALL_DIR") else {
-        return Vec::new();
+    let mut dirs: Vec<std::path::PathBuf> = match std::env::var("MOO3_COMPARE_DIR") {
+        Ok(other) => other.split(';').map(Into::into).collect(),
+        Err(_) => std::env::var_os("MOO3_INSTALL_DIR")
+            .map(|dir| std::path::Path::new(&dir).join("SaveGameFiles"))
+            .into_iter()
+            .collect(),
     };
     let mut out = Vec::new();
-    let mut dirs = vec![std::path::Path::new(&dir).join("SaveGameFiles")];
     while let Some(d) = dirs.pop() {
         let Ok(entries) = std::fs::read_dir(&d) else {
             continue;
@@ -73,9 +77,6 @@ fn every_section_reads_exactly() {
         assert!(!s.species.is_empty());
         // The power graph lists the New Orions and every player.
         assert_eq!(s.power.empires.len(), header.players.len() + 1, "{file}");
-        // A relation for every pair of empires that have met is at least
-        // the New Orions' with each player.
-        assert!(s.relations.len() >= header.players.len(), "{file}");
         assert_eq!(s.no_sync.notes.len(), 32);
         let t = save.technology(&file).unwrap_or_else(|e| panic!("{e}"));
         assert!(t.applications.len() > 100, "{file}");
@@ -112,6 +113,18 @@ fn every_section_reads_exactly() {
         // The New Orions first, then every player and the others.
         assert_eq!(p.first().map(|p| p.slot), Some(0), "{file}");
         assert!(p.len() > header.players.len(), "{file}");
+        // One relation for each two empires that have met, in slot order. The
+        // New Orions know someone from turn 1 on; how many depends on the
+        // map (one new game's turn 1 has a single relation).
+        assert!(s.relations.iter().any(|r| r.between.0 == 0), "{file}");
+        let mut met = std::collections::BTreeSet::new();
+        for (x, y) in s.relations.iter().map(|r| r.between) {
+            assert!(x < y && met.insert((x, y)), "{file}: {x} and {y}");
+            for e in [x, y] {
+                let known = p.iter().any(|p| u32::from(p.slot) == u32::from(e));
+                assert!(known, "{file}: no empire {e}");
+            }
+        }
         for h in &header.players {
             assert!(p.iter().any(|p| p.empire.name == h.empire), "{file}");
         }

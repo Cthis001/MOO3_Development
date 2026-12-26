@@ -187,8 +187,10 @@ The treasury misses that remain follow at least partly from these.
 
 ## Measured again on main (2026-12-18)
 
-Autosaves 6 to 10 are gone: a new game overwrote `AutoSaveHistory`, so
-the table above cannot be measured again. The compare was run on main
+A new game overwrote `AutoSaveHistory`, but a copy of autosaves 6 to 10 is
+in `MOO3_RE/savegames_backup`. Today's counts for it and three other games
+are the floors in `crates/moo3-sim/tests/floors` ([floors.md](floors.md)).
+The compare was run on main
 (`4ed2f9d`, after plan rows 5.10 and 5.11) on the two games that are
 kept. Exact matches of computer empires against the next save, with the
 count without empire turns a random event struck in brackets:
