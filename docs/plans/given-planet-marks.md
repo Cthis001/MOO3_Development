@@ -18,7 +18,8 @@ to an empire showed as Newly Conquered in the port. The original does not mark i
 Set against each other, turn by turn: the four sets of KLACKON saves in the project's
 files (turns 201 to 209; given planets, dice, colonies, the Devin's relations).
 
-* Ten gifts on turn 201, all from the player to the Devin (Voross I, IV and V). Each
+* Ten gifts sent on turn 200 (the giver's in save 201, the taker's in 202), all from the
+  player to the Devin (Voross I, IV and V). Each
   planet keeps its turn of settling (72, 39, 43) and has neither mark. It does start at
   the taker's tax rate, as in the port.
 * A planet settled from nobody notes the turn, and has neither mark.

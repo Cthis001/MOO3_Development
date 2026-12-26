@@ -716,7 +716,10 @@ fn a_given_planet_changes_the_takers_view_as_the_originals() {
         let system = state.galaxy.systems[star].as_ref().unwrap();
         let given = system.planets.iter().find(|p| p.orbit == 4).unwrap();
         let marks = (given.standing.acquired, given.standing.conquered);
-        assert_eq!((given.owner, given.standing.since), (Some(devin), 39));
+        // Sent on turn 200, it is still the giver's in the original's save
+        // of turn 201 and the taker's in that of 202.
+        let owner = if turn == 201 { me } else { devin };
+        assert_eq!((given.owner, given.standing.since), (Some(owner), 39));
         assert_eq!(marks, (false, false));
         println!(
             "turn {turn}: taker's gross product {before} to {}",
