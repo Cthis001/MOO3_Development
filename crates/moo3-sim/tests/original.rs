@@ -458,16 +458,21 @@ fn a_save_plays_on() {
         for r in &a.diplomacy.relations {
             let (one, two) = r.empires;
             for (side, own, other) in [(&r.sides[0], one, two), (&r.sides[1], two, one)] {
+                // Two people in a network game may share a name; those are
+                // left out.
                 let player = |id| {
                     let name = &a.empire(id).unwrap().name;
-                    players.iter().find(|p| &p.empire.name == name).unwrap()
+                    let mut named = players.iter().filter(|p| p.empire.name.trim_end() == name);
+                    named.next().filter(|_| named.next().is_none())
                 };
-                let ai = player(own).empire.unit.ai.as_ref();
-                let military = ai.and_then(|ai| ai.military.as_ref());
-                let seen = military.map_or(i32::from(r.stance.code()), |m| {
-                    m.field_b[usize::from(player(other).slot)] as i32
-                });
-                assert_eq!(i32::from(side.seen_stance), seen, "{file}");
+                if let (Some(own), Some(other)) = (player(own), player(other)) {
+                    let ai = own.empire.unit.ai.as_ref();
+                    let military = ai.and_then(|ai| ai.military.as_ref());
+                    let seen = military.map_or(i32::from(r.stance.code()), |m| {
+                        m.field_b[usize::from(other.slot)] as i32
+                    });
+                    assert_eq!(i32::from(side.seen_stance), seen, "{file}");
+                }
                 assert!(side.border_policy <= 3, "{file}");
             }
         }

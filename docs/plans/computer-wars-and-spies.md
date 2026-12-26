@@ -49,14 +49,31 @@ played through over 10 dice. Five differences were rules, and are fixed
 | Kept a floor of 0.2 of the average in the border policy's draw | Clears it to 0 (`0x637970`) ([`ai.md`](../reverse-engineering/ai.md)) | A war-like front without a war relaxed 7 times in 320, never in the port |
 | Gave `Increase Sanctions to Embargo` its own modifiers | Rolls `Impose Embargo`'s ([`diplomacy.md`](../reverse-engineering/diplomacy.md)) | -70 on each reaction, not -30 |
 | Let the New Orions, and senate members asked by an isolated empire, answer every proposal | Only peace offers (`0x5b78d0`) | 27 trade offers, none answered; the port took most. Messages with the New Orions 0.048 a turn, port 0.090 before, 0.052 after |
-| Weighed the risk of spying on a new contact a turn late | At once, for the higher empire of the two ([`spies.md`](../reverse-engineering/spies.md)) | RISKROW |
+| Weighed the risk of spying on a new contact a turn late | At once, for the higher empire of the two ([`spies.md`](../reverse-engineering/spies.md)) | Risk of a target +0.070 a turn, port +0.032 before (z -7.4), +0.073 after |
 
 **Dice.** From one turn to the next, wars begun and ended, offers, treaties, trade,
 relation, casus belli, and the spies' number, training and prison are all within
 chance of the original's. Played through (original, then the port's mean and
 the spread of its games):
 
-LONGTABLE
+| At turn | 40 | 70 | 100 |
+|---|---|---|---|
+| Wars | 1 / 1.1 (0.3) | 2 / 3.5 (1.1) | 5 / 5.2 (1.5) |
+| Pairs in contact | 10 / 10.0 (0.0) | 16 / 13.0 (0.8) | 20 / 17.7 (1.6) |
+| Treaties | 5 / 3.7 (0.8) | 7 / 5.8 (0.8) | 7 / 6.2 (1.0) |
+| Pairs that trade | 7 / 7.8 (0.4) | 9 / 7.7 (1.1) | 14 / 9.3 (1.6) |
+| Mean relation | 18.7 / 21.3 (6.0) | 13.8 / 7.2 (13.9) | -5.6 / -10.2 (11.3) |
+| Spies an empire | 0.8 / 0.9 (0.2) | 1.4 / 2.0 (0.2) | 2.2 / 2.8 (0.4) |
 
-One long game is one throw, and every row of it follows from the one before, so
-a row at two spreads is no proof of a rule. LEFTOVER
+Contacts, trade and spies stray furthest. They are not a rule in the diplomacy or
+the spy office: from the original's own saves the port makes each change as often.
+`stance_changes`, 70 turns: 10 first meetings (port 10.0), 8 wars out of no treaty
+(8.0), 2 out of a treaty (2.5), 7 wars ended (6.9), 7 treaties out of nothing (7.0),
+6 of them with trade (6.0); spies +0.027 a turn (0.030). Messages already on their
+way are in the save, so these counts test how they end; how often each is sent is
+`one_turn`'s `messages`, also within chance. The original's long game had more
+first meetings between turns 60 and 70 (12 pairs to 16; the port 11 to 13), and
+only pairs that met can trade. One game is one throw, and each of its turns follows from the one before.
+
+**Left.** The war score at war rises 1.61 a turn against 1.28 (z 6.0): battles raise
+it, and those are row 8.1's.

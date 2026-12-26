@@ -87,7 +87,7 @@ pub use turn::{
 /// two empires of one race are two peoples, and a planet that breaks away goes
 /// by who lives there; 46 a border policy relaxes and hardens by the smallest
 /// chances too, sanctions raised to an embargo weigh as an embargo, and the New
-/// Orions answer peace offers only.
+/// Orions answer peace offers only, and a new contact has its spying risk at once.
 pub const PROTOCOL: u16 = 46;
 
 /// The original game's port, so existing firewall rules keep working.

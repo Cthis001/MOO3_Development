@@ -6,6 +6,7 @@
 //! it. `z` is the difference over what the dice alone would make of it: within
 //! about 3 is chance, far outside is a rule. `long_run` plays one save on and
 //! sets where the games stand beside the original's saves of the same turns.
+//! `stance_changes` counts the wars, peaces, treaties and trade begun and ended.
 //!
 //! Measuring tools, not tests: they assert nothing.
 //!
@@ -470,105 +471,86 @@ fn messages() {
         println!("{line}");
     }
 }
-/// tmp
-#[derive(Default)]
-struct Life {
-    since: std::collections::BTreeMap<(String, String), (u8, u32)>,
-    n: std::collections::BTreeMap<String, f64>,
-}
-impl Life {
-    fn see(&mut self, s: &moo3_sim::GameState) {
-        for r in &s.diplomacy.relations {
-            let k = (r.empires.0 .0, r.empires.1 .0);
-            if k.0 == 0 || r.contact == 0 {
-                continue;
-            }
-            let alive = |e| s.empire(e).is_some_and(|e| e.alive);
-            if !alive(r.empires.0) || !alive(r.empires.1) {
-                continue;
-            }
-            let c = r.stance.code() as u8 * 10 + u8::from(!r.trade.is_empty());
-            let was = self.since.get(&k).copied();
-            let mut add = |x: String, v: f64| *self.n.entry(x).or_default() += v;
-            add(format!("state {c:02}"), 1.0);
-            if c == 20 {
-                let gave = r.sides.iter().filter(|s| s.gave_up).count();
-                let sanc = r.sides.iter().filter(|s| s.flags & 3 != 0).count();
-                add(
-                    format!("neutral rel band {}", r.relation.div_euclid(25)),
-                    1.0,
-                );
-                add(format!("neutral gave {gave} sanc {sanc}"), 1.0);
-                add("neutral rel sum".into(), f64::from(r.relation));
-                add(
-                    "neutral CRTrade sum".into(),
-                    f64::from(r.sides[0].reactions[2] + r.sides[1].reactions[2]),
-                );
-            }
-            match was {
-                Some((w, t)) if w != c => {
-                    add(format!("move {w:02}->{c:02}"), 1.0);
-                    add(format!("move {w:02}->{c:02} after"), f64::from(s.turn - t));
-                    self.since.insert(k.clone(), (c, s.turn));
-                }
-                None => {
-                    add(format!("new {c:02}"), 1.0);
-                    add("new rel".into(), f64::from(r.relation));
-                    self.since.insert(k, (c, s.turn));
-                }
-                _ => {}
-            }
-        }
+/// Stance and whether they trade, of each pair in contact by the empires'
+/// names: a new empire moves the later ones' numbers up.
+fn pairs(s: &GameState) -> BTreeMap<[&str; 2], (&'static str, bool)> {
+    let name = |e| s.empire(e).map_or("", |e| e.name.as_str());
+    let met = |r: &&Relation| r.contact != 0 && r.empires.0 != NEW_ORIONS;
+    let mut out = BTreeMap::new();
+    for r in s.diplomacy.relations.iter().filter(met) {
+        let mut key = [name(r.empires.0), name(r.empires.1)];
+        key.sort_unstable();
+        out.insert(key, (stance(r), !r.trade.is_empty()));
     }
+    out
 }
+
+/// How often a pair's stance or trade changes in a turn, by what it was and
+/// what it became: the original's count over its saves, and the port's mean and
+/// spread playing one turn from each of the same saves.
 #[test]
-#[ignore = "tmp"]
-fn tmp_trade() {
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn stance_changes() {
     let config = common::config();
-    let mut saves: Vec<_> = common::saves()
+    let mut saves: Vec<GameState> = common::saves()
         .iter()
         .map(|p| common::load(p, &config))
         .collect();
     saves.sort_by_key(|s| s.turn);
-    let mut o = Life::default();
-    for s in &saves {
-        o.see(s);
+    let steps: Vec<_> = saves
+        .windows(2)
+        .filter(|w| w[1].turn == w[0].turn + 1)
+        .collect();
+    let dice = number("MOO3_DICE", 12);
+    let count = |a: &GameState, b: &GameState, out: &mut BTreeMap<String, f64>| {
+        let show = |(s, t): (&str, bool)| format!("{s}{}", if t { " + trade" } else { "" });
+        let before = pairs(a);
+        for (key, is) in pairs(b) {
+            let was = before.get(&key);
+            if was != Some(&is) {
+                let was = was.map_or("strangers".to_string(), |w| show(*w));
+                *out.entry(format!("{was} -> {}", show(is))).or_default() += 1.0;
+            }
+        }
+    };
+    let mut original = BTreeMap::new();
+    for w in &steps {
+        count(&w[0], &w[1], &mut original);
     }
-    let dice = 10u64;
-    let first = &saves[0];
-    let last = saves.last().unwrap().turn;
-    let runs: Vec<Life> = std::thread::scope(|sc| {
-        let h: Vec<_> = (0..dice)
+    let runs: Vec<BTreeMap<String, f64>> = std::thread::scope(|sc| {
+        let games: Vec<_> = (1..=dice)
             .map(|d| {
+                let steps = &steps;
                 sc.spawn(move || {
-                    let mut s = first.clone();
-                    s.seed ^= (d + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-                    let mut l = Life::default();
-                    l.see(&s);
-                    while s.turn < last {
+                    let mut out = BTreeMap::new();
+                    for w in steps {
+                        let mut s = w[0].clone();
+                        s.seed ^= d.wrapping_mul(0x9e37_79b9_7f4a_7c15);
                         s.advance(&[]);
-                        l.see(&s);
+                        count(&w[0], &s, &mut out);
                     }
-                    l
+                    out
                 })
             })
             .collect();
-        h.into_iter().map(|h| h.join().unwrap()).collect()
+        games.into_iter().map(|g| g.join().unwrap()).collect()
     });
-    let mut keys: std::collections::BTreeSet<String> = o.n.keys().cloned().collect();
-    for r in &runs {
-        keys.extend(r.n.keys().cloned());
-    }
-    for k in keys {
-        let v: Vec<f64> = runs
-            .iter()
-            .map(|r| r.n.get(&k).copied().unwrap_or(0.0))
-            .collect();
-        let m = v.iter().sum::<f64>() / v.len() as f64;
-        let sd = (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+    let kinds: std::collections::BTreeSet<&String> = original
+        .keys()
+        .chain(runs.iter().flat_map(|r| r.keys()))
+        .collect();
+    println!(
+        "{} turns, {dice} dice; original / port's mean (its spread)",
+        steps.len()
+    );
+    for kind in kinds {
+        let of = |m: &BTreeMap<String, f64>| m.get(kind).copied().unwrap_or(0.0);
+        let mean = runs.iter().map(of).sum::<f64>() / runs.len() as f64;
+        let spread = runs.iter().map(|r| (of(r) - mean).powi(2)).sum::<f64>() / runs.len() as f64;
         println!(
-            "L {k:28} {:8.1} | {m:8.1} ({sd:.1})",
-            o.n.get(&k).copied().unwrap_or(0.0)
+            "{kind:36} {:5.1} / {mean:5.2} ({:.2})",
+            of(&original),
+            spread.sqrt()
         );
     }
 }
