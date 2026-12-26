@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([text panes](docs/handoffs/text-pane-heights/handoff.md),
+([attacks and relations](docs/handoffs/attacks-and-relations/handoff.md),
+[scrolling panes](docs/handoffs/scroll-pane-heights/handoff.md),
 [buildings by a cut code](docs/handoffs/building-tag-names/handoff.md),
 [who starts in the Senate](docs/handoffs/senate-start/handoff.md),
 [an orbital's details](docs/handoffs/orbital-details/handoff.md),
@@ -29,7 +30,7 @@ The rule: [`galaxy-generation.md`](docs/reverse-engineering/galaxy-generation.md
 * The draw is by the game's seed (`moo3_sim::start::computer_races`), made
   where a game is set up: `menu_game`, or the host's lobby in a network game.
 * Saves and the network's start message hold the races, so older saves load as
-  before and `PROTOCOL` stays 41.
+  before and `PROTOCOL` did not need to change.
 
 ## Left
 
