@@ -104,6 +104,10 @@ pub struct Card {
     pub race: i64,
     /// `RACE{species}_{race}`, as the original shows it (`HUMAN`).
     pub name: String,
+    /// The same as the strings have it, which ends in a space (`HUMAN `):
+    /// what the empire name box starts with, so the cursor and what is
+    /// typed go one space after the name (`0x4276d0`).
+    pub empire: String,
     /// `RACE{species}P{race}`: how to say it.
     pub pronounce: String,
     /// `RACE{species}D{race}` in the race descriptions.
@@ -153,9 +157,8 @@ impl Races {
                     break;
                 };
                 let key = |kind: &str| format!("RACE{}{kind}{:02}", r.species, r.race);
-                let name = words(&key("_"))
-                    .map(|w| w.trim().to_owned())
-                    .unwrap_or_else(|| r.name.clone());
+                let empire = words(&key("_")).unwrap_or_else(|| r.name.clone());
+                let name = empire.trim().to_owned();
                 let marked = traits
                     .iter()
                     .find(|(k, _)| *k == (r.species, r.race))
@@ -173,6 +176,7 @@ impl Races {
                     description: words(&key("D")).unwrap_or_default(),
                     picture: format!("pic_{}", name.to_ascii_lowercase()),
                     name,
+                    empire,
                     traits: marked
                         .iter()
                         .map(|t| format!("{}: {}", word(&t.attribute), word(&t.level)))
@@ -440,8 +444,9 @@ impl Screen {
 
     fn follow_race(&mut self) {
         if !self.named {
-            let title = self.races.title(self.choice).unwrap_or_default();
-            self.name = TextField::with(&title, NAME_CHARS);
+            let card = self.races.card(self.choice);
+            let own = card.map_or("", |c| c.empire.as_str());
+            self.name = TextField::with(own, NAME_CHARS);
         }
     }
 
@@ -477,13 +482,10 @@ impl Screen {
             CONFIRM => self.done(),
             BACK => Some(Done::Back),
             CUSTOMIZE => match self.done()? {
-                Done::Choose {
+                // RACE PICKS' box shows the name as it stands here.
+                Done::Choose { choice, banner, .. } => Some(Done::Customize {
                     choice,
-                    name,
-                    banner,
-                } => Some(Done::Customize {
-                    choice,
-                    name,
+                    name: self.name.text.clone(),
                     banner,
                 }),
                 other => Some(other),
@@ -662,7 +664,7 @@ mod tests {
     #[test]
     fn picking_a_species_then_a_race_and_choosing() {
         let mut s = Screen::new(races(), 0, "", false);
-        assert_eq!(s.name.text, "ALPHA");
+        assert_eq!(s.name.text, "ALPHA ");
         let v = s.content();
         assert_eq!(v.buttons["Specie0R"], FRAME_DOWN);
         assert_eq!(v.buttons["RaceCh0R"], FRAME_DOWN);
@@ -676,7 +678,7 @@ mod tests {
         // The second card: the name follows the race until typed.
         assert_eq!(s.click("RaceCh1R"), None);
         assert_eq!(s.choice, 8);
-        assert_eq!(s.name.text, "BETA");
+        assert_eq!(s.name.text, "BETA ");
         assert_eq!(s.content().texts[DESCRIPTION], "Betas are made up.");
         // Another species: its first race; a card it lacks does nothing.
         s.click("Specie1R");
@@ -715,13 +717,37 @@ mod tests {
     #[test]
     fn back_from_customize_the_name_still_follows_the_race() {
         // CUSTOMIZE and back reopens the screen with the race's own name.
-        let mut s = Screen::new(races(), 0, "ALPHA", false);
+        let mut s = Screen::new(races(), 0, "ALPHA ", false);
         s.click("RaceCh1R");
-        assert_eq!(s.name.text, "BETA");
+        assert_eq!(s.name.text, "BETA ");
+        // A game set up before had the name without its space.
+        let mut s = Screen::new(races(), 0, "ALPHA", false);
+        assert_eq!(s.name.text, "ALPHA ");
+        s.click("RaceCh1R");
+        assert_eq!(s.name.text, "BETA ");
         // A typed name stays.
         let mut s = Screen::new(races(), 0, "Zed", false);
         s.click("RaceCh1R");
         assert_eq!(s.name.text, "Zed");
+    }
+
+    /// The race's own name ends in a space, as its string does: the cursor
+    /// stands after it. The game gets the name without it, and RACE PICKS
+    /// the box as it is.
+    #[test]
+    fn the_cursor_stands_a_space_after_the_races_own_name() {
+        let mut s = Screen::new(races(), 0, "", false);
+        s.focus(Some(99));
+        let marked = format!("ALPHA {}", crate::setup::CARET);
+        assert_eq!(s.content().texts[NAME_BOX], marked);
+        let Some(Done::Choose { name, .. }) = s.click(CONFIRM) else {
+            panic!("not chosen");
+        };
+        assert_eq!(name, "ALPHA");
+        let Some(Done::Customize { name, .. }) = s.click(CUSTOMIZE) else {
+            panic!("no picks");
+        };
+        assert_eq!(name, "ALPHA ");
     }
 
     #[test]

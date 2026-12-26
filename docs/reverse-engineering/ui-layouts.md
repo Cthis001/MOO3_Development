@@ -2279,7 +2279,8 @@ where the small panel's was.
   Starvation always reads 0 (`original-bugs.md`).
 - **MILITARY INFO** (`0x57c750`): the bases, shield and defences, GROUND
   (`0x579cb0`) and SPACE (`0x57b860`) as trees, and the picked force or ship
-  (`0x57a6f0`; pictures `0x4b5b30`, `0x4dfe60`).
+  (`0x57a6f0`; pictures `0x4b5b30`, `0x4dfe60`). A picked ship's model turns 40
+  degrees a second (`0x57affa`), whatever the layout says ([3d-models.md](3d-models.md)).
 - **PLANETARY INFRASTRUCTURE** (`0x583430`, `0x5815e0`, `0x5802b0`,
   `0x57f570`): a block for the planet and one for each region, with its
   terrain, fertility leaf, specials, people, buildings and areas. An area's
@@ -5787,6 +5788,11 @@ is the game with the waiting design orders done, and the screens draw from it.
 - The cursor is a black line (the layout's value 15) as high as the text's rect, at
   the width of the letters before it, one pixel in with none, never past the rect's
   right edge. It changes every half second, lit first (`0x72ea40`).
+- Blanks at the words' end count (`0x730e70`). Every race's name ends in one in
+  `wStrings` (`RACE4_00 TRILARIAN `), and the empire name box starts with the name
+  as it is there (`0x4276d0`), so on CHOOSE PLAYER RACE and RACE PICKS the cursor
+  stands a space after it. The original never cuts it off: its saves are
+  `KLACKON  Turn 0200.gam`. The port does when the race is chosen.
 
 The port: `screen::caret` draws it where `setup::CARET` stands in the words,
 `App::blink_caret` blinks it, and the front screens' `focus` follows the clicks.
