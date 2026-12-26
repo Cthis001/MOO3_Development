@@ -2859,6 +2859,94 @@ mod tests {
         assert!(turns[0].heard().iter().any(|h| h.text == "a moment"));
     }
 
+    /// A ground battle between two people: nobody hears how it ends before
+    /// both have committed, and each side's orders count once.
+    #[test]
+    fn a_ground_battle_waits_for_both_players() {
+        use moo3_net::Landing;
+        use moo3_sim::ground::unit;
+        use moo3_sim::ground::{place_force, GroundForce, Trooper, UnitRows};
+        let Some(mut start) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let (a, b) = (start.empires[1].id, start.empires[2].id);
+        start.empires[1].controller = Controller::Human;
+        start.empires[2].controller = Controller::Human;
+        let star = start.empire(b).unwrap().home.unwrap();
+        let system = start.galaxy.systems[star.0 as usize].as_mut().unwrap();
+        let theirs = |p: &&mut moo3_sim::system::Planet| p.owner == Some(b);
+        let planet = system.planets.iter_mut().find(theirs).unwrap();
+        let orbit = planet.orbit;
+        let soldier = Trooper {
+            rows: UnitRows {
+                level: 1,
+                kind: unit::INFANTRY,
+                race_trait: 3,
+                species: 0,
+            },
+            experience: 0,
+            wounds: 0,
+            regroup: 0,
+        };
+        let force = GroundForce {
+            empire: a,
+            units: vec![soldier; 20],
+            breaking: false,
+            kind: 0,
+            formed: None,
+            fought: false,
+            name: String::new(),
+        };
+        place_force(planet, star, force, &mut start.ground);
+        let at = Landing { star, orbit };
+        let mut turns = battle_turns(&start);
+        let mut seen = turns.each_ref().map(|t| Some(first_shown(t)));
+        let mut none = None;
+        for _ in 1..moo3_net::PHASES {
+            for t in &turns {
+                t.battle_step(BattleStep::Done);
+            }
+            for t in &turns {
+                until(t, &mut none, |n| *n == BattleNews::PhaseOver);
+            }
+        }
+        // The defender leaves theirs to the computer; the attacker is still
+        // at the settings.
+        turns[1].battle_step(BattleStep::CommitGround(at));
+        let theirs = BattleNews::GroundCommitted(at, b.0 as u8);
+        until(&turns[1], &mut seen[1], |n| {
+            assert_ne!(*n, BattleNews::GroundOver(at));
+            *n == theirs
+        });
+        let record = |f: &Option<Fought>| {
+            let ground = &f.as_ref().unwrap().2.ground;
+            ground.iter().find(|g| Landing::of(g) == at).cloned()
+        };
+        let plan = |f: &Option<Fought>| record(f).unwrap().plans[0];
+        let other = if plan(&seen[0]) == 2 { 3 } else { 2 };
+        let order = |plan: usize| Command::GroundPlan {
+            star,
+            orbit,
+            plan: plan as u8,
+        };
+        turns[0].battle(vec![order(other)]);
+        turns[0].battle_step(BattleStep::CommitGround(at));
+        // Too late: they have committed.
+        turns[0].battle(vec![order(4)]);
+        for (t, last) in turns.iter().zip(&mut seen) {
+            until(t, last, |n| *n == BattleNews::GroundOver(at));
+            assert_eq!(plan(last), other);
+        }
+        for t in &turns {
+            t.battle_step(BattleStep::Done);
+        }
+        let results = turns.each_mut().map(|t| t.wait().unwrap().unwrap());
+        assert_eq!(results[0].0.state_hash(), results[1].0.state_hash());
+        let fought = results[0].1.ground.iter().find(|g| Landing::of(g) == at);
+        assert_eq!(fought.unwrap().plans[0], other);
+    }
+
     /// A player who leaves while the other waits for them to commit: the
     /// battle goes on without them.
     #[test]

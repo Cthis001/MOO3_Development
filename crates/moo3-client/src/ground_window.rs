@@ -309,6 +309,8 @@ pub struct Window {
     report: Option<Report>,
     /// READY has given the orders, and the turn is being played again.
     sent: bool,
+    /// Another player has yet to give theirs, in a network game.
+    waits: bool,
     /// The battle, as the turn was played last.
     battle: ground::GroundRecord,
 }
@@ -469,6 +471,7 @@ impl Window {
             scrolled: 0.0,
             report: None,
             sent: false,
+            waits: false,
             battle: battle.clone(),
         }
     }
@@ -481,6 +484,19 @@ impl Window {
         self.picked = None;
         self.folded.clear();
         self.report = Some(report);
+    }
+
+    /// READY's orders have gone to a network game: the window says DONE
+    /// while the battle waits for the other player (`0x441970`).
+    pub fn wait(&mut self) {
+        self.waits = true;
+        self.details = false;
+        self.picked = None;
+    }
+
+    /// The battle has been fought, or waits for the other player alone.
+    fn ordered(&self) -> bool {
+        self.waits || self.report.is_some()
     }
 
     /// Whether READY has been pressed.
@@ -646,9 +662,11 @@ impl Window {
     }
 
     /// Whether a click on `rect` closes the window: DONE,
-    /// once the battle is over.
+    /// once the battle is over, or in a network game as soon as READY has
+    /// been pressed (`0x441970` makes it DONE there and then), for the
+    /// other player may take their time.
     pub fn closes(&self, rect: &str) -> bool {
-        self.report.is_some() && rect == READY
+        self.ordered() && rect == READY
     }
 
     /// The open tab's panel.
@@ -861,7 +879,7 @@ impl Window {
             // Only whole lines are drawn, and none after the battle
             // (`0x441970` empties the list).
             let seen = (0.0..=127.0).contains(&(y - self.scrolled));
-            if !seen || self.report.is_some() {
+            if !seen || self.ordered() {
                 c.view.hide.push(rect);
             }
         }
@@ -907,7 +925,7 @@ impl Window {
         }
         // After the battle what tells of it takes the pre-battle list's
         // place ([`Window::information`]).
-        if self.report.is_some() {
+        if self.ordered() {
             // Neither tab opens any more, and READY says DONE.
             c.view
                 .hide

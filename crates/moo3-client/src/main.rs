@@ -3744,7 +3744,28 @@ impl Hud {
                     self.schedule[i].done = true;
                 }
             }
+            BattleNews::GroundCommitted(l, e) => {
+                if let Some(row) = self.invasion.row_at(l.star, l.orbit) {
+                    row.committed.push(EmpireId((*e).into()));
+                }
+            }
+            BattleNews::GroundOver(l) => {
+                if let Some(row) = self.invasion.row_at(l.star, l.orbit) {
+                    row.done = true;
+                }
+                if let Some(me) = self.phase.me {
+                    self.ground_fought(me, state);
+                }
+            }
             BattleNews::PhaseOver => {}
+        }
+    }
+
+    /// Tells the others the player has committed to the ground battle on a
+    /// planet, in a network game.
+    fn commit_ground(&mut self, battle: Option<moo3_net::Landing>) {
+        if let Some(l) = battle.filter(|_| self.shared) {
+            self.steps_out.push(moo3_net::BattleStep::CommitGround(l));
         }
     }
 
@@ -3878,7 +3899,9 @@ impl Hud {
             return self.ground = None;
         };
         let side = usize::from(battle.empires[0] != me);
-        if window.report().is_some() || !battle.ordered[side] {
+        // In a network game it waits for the other player's orders too.
+        let waits = !battle.ordered[side] || !self.invasion.fought();
+        if window.report().is_some() || waits {
             return;
         }
         let none = moo3_data::Strings::default();
@@ -4166,6 +4189,14 @@ impl Hud {
         match self.invasion.click(q) {
             Some(Click::Control(i, control)) => self.invasion.rows[i].control = control,
             Some(Click::Commit(i)) => {
+                // Only the first counts (`0x59c6c0`).
+                let row = self.invasion.rows.get(i);
+                if row.is_some_and(|r| player.is_some_and(|me| r.committed.contains(&me))) {
+                    return;
+                }
+                let ceded = row.filter(|r| !r.control);
+                let ceded = ceded.map(|r| moo3_net::Landing::of(&r.battle));
+                self.commit_ground(ceded);
                 let battle = self.invasion.commit(i);
                 let open = moo3_client::ground_window::Window::open;
                 self.ground = battle.zip(player).map(|(b, me)| open(b, me));
@@ -9972,6 +10003,11 @@ impl Hud {
             self.siege_cues
                 .push(window.noise(now.subsec_millis() as usize));
             self.mission_out.extend(orders);
+            if self.shared {
+                window.wait();
+            }
+            let battle = self.invasion.target().map(moo3_net::Landing::of);
+            self.commit_ground(battle);
         }
     }
 
@@ -15211,6 +15247,7 @@ impl App {
                             ..Default::default()
                         };
                         self.hud.shared = true;
+                        self.hud.invasion.shared = true;
                         self.hud.enter_phase(0);
                         self.fight = Some(Fight {
                             before,
@@ -22634,6 +22671,72 @@ mod tests {
         hud.open = None;
         hud.open_election(&state, me);
         assert_eq!(hud.open, None);
+    }
+
+    /// In a network game a ground battle's COMMIT is told to the others once,
+    /// and its row shows no result before the host says it is over.
+    #[test]
+    fn a_shared_ground_battle_waits_for_the_host() {
+        use moo3_client::invasion::Invasion;
+        use moo3_client::orbital::Click;
+        use moo3_net::{BattleNews, BattleStep, Landing};
+        use moo3_sim::ground::{Army, GroundRecord};
+        let me = EmpireId(1);
+        let state = GameState::new(5, &Default::default());
+        let battle = GroundRecord {
+            star: moo3_core::StarId(3),
+            orbit: 1,
+            empires: [EmpireId(2), me],
+            plans: [2, 25],
+            result: -99,
+            tallies: Default::default(),
+            strength: [0, 30],
+            forces: Vec::new(),
+            holders: Vec::new(),
+            turns: 0,
+            before: [Army::default(), Army::default()],
+            after: [Army::default(), Army::default()],
+            ordered: [false; 2],
+            person: true,
+            rating: [3, 3],
+            battleground: [1, 1],
+            region: 0,
+            terrain: 10,
+            field: 7,
+            attacker_first: true,
+            special: Default::default(),
+            species: [0, 1],
+            value: 0,
+            rng: moo3_core::rng::GameRng::new(5),
+        };
+        let at = Landing::of(&battle);
+        let mut hud = Hud::load(None, 1, None);
+        hud.shared = true;
+        hud.phase.me = Some(me);
+        hud.invasion = Invasion::new(&[battle], me, &Default::default());
+        hud.invasion.shared = true;
+        hud.enter_phase(2);
+        let all = std::iter::successors(Some([0.0f32, 0.0]), |p| {
+            let p = [p[0] + 4.0, p[1]];
+            let p = if p[0] < 800.0 { p } else { [0.0, p[1] + 4.0] };
+            (p[1] < 600.0).then_some(p)
+        });
+        let commit = all
+            .into_iter()
+            .find(|p| matches!(hud.invasion.click(*p), Some(Click::Commit(0))))
+            .unwrap();
+        hud.invasion_click(commit, Some(me));
+        assert_eq!(
+            std::mem::take(&mut hud.steps_out),
+            [BattleStep::CommitGround(at)]
+        );
+        assert!(!hud.invasion.rows[0].done);
+        hud.battle_news(&BattleNews::GroundCommitted(at, 1), &state);
+        // Only the first counts.
+        hud.invasion_click(commit, Some(me));
+        assert!(hud.steps_out.is_empty() && !hud.invasion.all_done());
+        hud.battle_news(&BattleNews::GroundOver(at), &state);
+        assert!(hud.invasion.all_done() && hud.at_phase(2));
     }
 
     /// In a network game COMMIT waits for the others, and what follows a

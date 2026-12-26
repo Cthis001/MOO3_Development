@@ -139,10 +139,26 @@ planet's specials) are dropped. They are not part of the state hash.
     planet under attack gives "terrible defeat", 0 percent
     ([original-bugs.md](../original-bugs.md), 179).
   * A battle cut short because a player dropped out (`0x475d00`) tells nobody.
-* **Ground battles:** no line for how one ends. None of the 291 rows is about
-  one and none of the calls comes from its end; the calls near it are
-  `GCTechCaptured` (`0x595cd0`), `GroundForceFormed` and `GroundForceDisband`.
-* **A planet taken by invasion:** no line, to the winner or the loser. The
+* **Ground battles:** one line to each side, attacker and defender, however it ended.
+  It is not in the report table: the battle's end (`0x5978a0`) files it itself
+  (`0x5879a0`, an event of no group with the picture `Infantry`), with its text in the program.
+  "Your forces have fought a battle against the %empire% empire on %planet%. %result%"
+  (`GSSRAttb`) or "... on %planet% against the invading forces of the %empire% empire.
+  %result%" (`GSSRDefb`). The result, by `+0xa0`:
+
+  | Result | Attacker | Defender |
+  |---|---|---|
+  | 99 | You have conquered the planet. | You have lost the planet. |
+  | 1 and up | You have gained n regions. | You have lost n regions. |
+  | 0 | Your invasion gained no ground. | Your defense held the enemy to no gains. |
+  | -1 and down | You have lost n regions. | You have gained n regions. |
+  | -99 | Your invasion has failed. | You have forced the enemy off the planet. |
+
+  "1 regions" is the original's own. No line tells of troops lost. The text file's
+  versions go by other ids (`GCSRAttb`, `GSSRDeff`), so the game does not find them.
+  As the line has no row, a save does not keep it. Seen by QA after a landing on
+  Pinell IV on 2026-12-26; this page said until then that there was no line.
+* **A planet taken by invasion:** no line of its own. The
   branch of the ownership check that hands it over (`0x69c8b0`: every region
   another empire's) calls `0x6a2c40`, `0x6761d0` and `0x698280`, and only the
   first can tell anything: forces breaking up, and an empire destroyed. Nor is
