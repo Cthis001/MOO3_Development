@@ -1157,7 +1157,11 @@ fades in the last. The mercator map beside it shows nothing of this.
 
 **The numbers (`0x43e400`)** fall once a second by a third of what the attack
 takes, bars and percentages with them, and the losses reach the report only
-when all three have arrived. The rest of the screen does not wait.
+when all three have arrived. The rest of the screen does not wait. On their way the
+ground forces and buildings are cut to whole numbers (`0x43e6cc`), and the people have two
+decimals. The percentages are whole and rounded, in the bars (`%.0f%%`) and in the report,
+whose `%buildings:0.0%` puts its `0.0` into C's `%0.0f` (`0x737d20`): it is a width and a
+precision of 0, not a pattern with one decimal.
 
 **Sounds** (`EnglishSound.mob`, `EnglishSound/GroundCombat/`). A press on ORBITAL
 ATTACK stops the music and fades the last sound over a second.
