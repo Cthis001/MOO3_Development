@@ -138,19 +138,31 @@ in `main.rs` holds them). Not carried over: letters past ASCII, drawn as `#`
 (`0x75d720`), and layout text with the `0x10` flag being measured at twice the size
 instead of four times (`0x72bd40`), which moves a centred line by up to a pixel.
 
-It lays lines out by the font's height at 96 pixels an inch, though: a
-line sits as low, and counts as tall, as it would at 4/3 a point, so the
-smaller drawn letters land lower. GAME OPTIONS' "Off", 12 point in a
-17-high box with flag `0x80` (top) and y offset 1, has its capitals 5
-pixels below the box's top, where drawing by the drawn size put them 2
-below. The client moves each line down by the difference of the two
-ascents and counts the difference of the two heights when centring or
-bottoming; texts on GAME OPTIONS and START NEW GAME then sit within a
-pixel of the original's. A picture drawn at its own size is put on whole
-window pixels, as the linear sampler blurred one at a fraction (small
-dark text came out grey and thin), and dark words' coverage is raised
-(`1 - (1 - c)^2.2`) since the window blends in linear light and the
-original in its screen's own values. The bold condensed TrueType font's
+**How a text is put on the screen (its weight).** Read from the code, and the port does
+the same (`Image::from_spaced_text`, `image::as_drawn`):
+
+* The letters are drawn four times as large in pixels that are on or off (`0x75d470` asks
+  FreeType for its one-bit pictures), in one picture as large as the ink. `0x749b80`
+  makes each shown pixel from 4 by 4 of these: it is as solid as the share that is on.
+* The squares of 16 are counted from the ink's own left and top edge, and the ink starts
+  at the text's x and at the base line less the ink's height cut to whole pixels
+  (`0x75e0a0`). So the first stem and the tops of the capitals are sharp. A blank counts as
+  ink at its place, which keeps leading blanks.
+* `0x75e0a0` draws the text **twice** over itself, so a pixel half covered ends three
+  quarters solid. The second time passes over a pixel that is already as high as the
+  words' colour, the two compared as 15-bit numbers with red highest (`0x749b80` keeps depth
+  and colour in one number). Light words on dark are therefore drawn twice and dark
+  words on light once.
+* The base line is a point size under the line's top (`0x72d240`), in every font.
+
+Without the second drawing the port's light texts had 10 to 18% less ink than the
+original's. In a window larger than 800 by 600 the edges' pixels are smaller, so twice would add
+less; the port makes the edges as much more solid as gives the original's gain, up to
+twice the size (`image::edge_power`). The original has no such window. Not carried over:
+FreeType's hinting of the large letters, a quarter pixel at most.
+
+A picture drawn at its own size is put on whole window pixels, as the linear sampler
+blurred one at a fraction. The bold condensed TrueType font's
 lines are set 15 apart at 14 point (GAME OPTIONS' two-line sitrep
 label), closer than its drawn height, and the client steps them so.
 

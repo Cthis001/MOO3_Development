@@ -219,6 +219,7 @@ impl Movie {
             self.done = true;
         }
         latest.map(|rgba| crate::Image {
+            words: 0,
             width: self.header.width,
             height: self.header.height,
             rgba,

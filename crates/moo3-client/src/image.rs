@@ -1,12 +1,20 @@
 //! Pictures as RGBA bytes: decoded from the original's PNG files, or
 //! drawn from text with the original's fonts.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 /// Straight (not premultiplied) RGBA, 8 bits a channel, rows top first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// For words, how large they are drawn, in hundredths of their size on
+    /// the original's screen, by which [`as_drawn`] makes them as heavy as
+    /// the original's; 0 for any other picture.
+    pub words: u16,
 }
 
 impl Image {
@@ -15,6 +23,7 @@ impl Image {
             width,
             height,
             rgba: vec![0; width as usize * height as usize * 4],
+            words: 0,
         }
     }
 
@@ -56,6 +65,7 @@ impl Image {
             }
         }
         Ok(Image {
+            words: 0,
             width: w,
             height: h,
             rgba,
@@ -82,6 +92,7 @@ impl Image {
         let w = w.min(self.width.saturating_sub(x));
         let h = h.min(self.height.saturating_sub(y));
         let mut out = Image::new(w, h);
+        out.words = self.words;
         for row in 0..h {
             let from = (((y + row) * self.width + x) * 4) as usize;
             let to = (row * w * 4) as usize;
@@ -165,19 +176,25 @@ impl Image {
 
     /// Text in one colour on a clear background, `px` pixels high, with
     /// the font's own spacing and kerning.
-    pub fn from_text(font: &ab_glyph::FontVec, px: f32, text: &str, color: [u8; 3]) -> Image {
+    pub fn from_text(font: &Face, px: f32, text: &str, color: [u8; 3]) -> Image {
         Image::from_spaced_text(font, px, None, text, color)
     }
 
-    /// The same with the letters set apart as `spacing` has them.
+    /// The same with the letters set apart as `spacing` has them. Drawn as
+    /// the original draws its texts (`0x75d610`, `0x749b80`): the letters
+    /// four times as large in pixels that are on or off, each shown pixel
+    /// as solid as the share of its 16 that is on. The squares of 16 are
+    /// counted from the ink's own left and top edge, so a text's first
+    /// stem and the tops of its capitals are sharp.
     pub fn from_spaced_text(
-        font: &ab_glyph::FontVec,
+        font: &Face,
         px: f32,
         spacing: Option<&Spacing>,
         text: &str,
         color: [u8; 3],
     ) -> Image {
         use ab_glyph::{Font, ScaleFont};
+        const N: i32 = DRAWN as i32;
         let scaled = font.as_scaled(px);
         // Advances and kerning in window pixels.
         let step = |id, ch| match spacing {
@@ -189,41 +206,247 @@ impl Image {
             None => scaled.kern(a, b),
         };
         let mut x = 0.0f32;
-        let mut glyphs = Vec::new();
+        let mut letters = Vec::new();
         let mut last = None;
+        // The ink's left and top edge, in large pixels from the pen's start
+        // and the base line. A blank has its place on the line.
+        let mut edge: Option<[i32; 2]> = None;
         for ch in text.chars() {
             let id = scaled.glyph_id(ch);
             if let Some(prev) = last {
                 x += kern(prev, id);
             }
-            glyphs.push(id.with_scale_and_position(px, ab_glyph::point(x, scaled.ascent())));
+            let pen = (x * DRAWN).round() as i32;
+            let letter = font.letter(id, px * DRAWN);
+            if letter.width > 0 || ch == ' ' {
+                let [l, t] = [pen + letter.left, letter.top];
+                edge = Some(edge.map_or([l, t], |e| [e[0].min(l), e[1].min(t)]));
+            }
+            letters.push((pen, letter));
             x += step(id, ch);
             last = Some(id);
         }
         let width = x.ceil().max(1.0) as u32;
         let height = (scaled.ascent() - scaled.descent()).ceil().max(1.0) as u32;
         let mut img = Image::new(width, height);
-        for g in glyphs {
-            let Some(outline) = font.outline_glyph(g) else {
-                continue;
-            };
-            let bounds = outline.px_bounds();
-            outline.draw(|gx, gy, coverage| {
-                let x = bounds.min.x as i64 + i64::from(gx);
-                let y = bounds.min.y as i64 + i64::from(gy);
-                if x < 0 || y < 0 || x >= i64::from(width) || y >= i64::from(height) {
-                    return;
+        let scale = spacing.map_or(1.0, |s| px / s.height(font));
+        img.words = (scale * 100.0).round().clamp(1.0, 10_000.0) as u16;
+        let [left, top] = edge.unwrap_or_default();
+        // The row the ink starts in: a part of a pixel over the base line
+        // is dropped, not rounded (`0x75e0a0`).
+        let from = base_row(font, px) + top / N;
+        let mut on = vec![0u8; width as usize * height as usize];
+        for (pen, letter) in letters {
+            for (i, _) in letter.on.iter().enumerate().filter(|(_, on)| **on) {
+                let (lx, ly) = ((i % letter.width) as i32, (i / letter.width) as i32);
+                let x = (pen + letter.left + lx - left) / N;
+                let y = from + (letter.top + ly - top) / N;
+                if (0..width as i32).contains(&x) && (0..height as i32).contains(&y) {
+                    on[y as usize * width as usize + x as usize] += 1;
                 }
-                let at = (y as usize * width as usize + x as usize) * 4;
-                if let Some(p) = img.rgba.get_mut(at..at + 4) {
-                    let c = coverage.clamp(0.0, 1.0);
-                    let a = (c * 255.0).round() as u8;
-                    p.copy_from_slice(&[color[0], color[1], color[2], p[3].max(a)]);
-                }
-            });
+            }
+        }
+        for (p, on) in img.rgba.chunks_exact_mut(4).zip(on) {
+            // Two letters may share a large pixel.
+            let a = f32::from(on.min(16)) / 16.0 * 255.0;
+            if on > 0 {
+                p.copy_from_slice(&[color[0], color[1], color[2], a.round() as u8]);
+            }
         }
         img
     }
+}
+
+/// The row of a text's picture its letters stand on, in a text `px` high.
+pub fn base_row(font: &Face, px: f32) -> i32 {
+    use ab_glyph::{Font, ScaleFont};
+    font.as_scaled(px).ascent().round() as i32
+}
+
+/// A font and the letters drawn from it so far.
+pub struct Face {
+    font: ab_glyph::FontVec,
+    letters: std::cell::RefCell<HashMap<(ab_glyph::GlyphId, u32), Rc<Letter>>>,
+}
+
+/// A letter in pixels that are on or off, placed from the pen on the base
+/// line (down is positive).
+struct Letter {
+    left: i32,
+    top: i32,
+    width: usize,
+    on: Vec<bool>,
+}
+
+impl std::ops::Deref for Face {
+    type Target = ab_glyph::FontVec;
+    fn deref(&self) -> &Self::Target {
+        &self.font
+    }
+}
+
+impl From<ab_glyph::FontVec> for Face {
+    fn from(font: ab_glyph::FontVec) -> Face {
+        Face {
+            font,
+            letters: Default::default(),
+        }
+    }
+}
+
+impl Face {
+    /// A letter `px` high.
+    fn letter(&self, id: ab_glyph::GlyphId, px: f32) -> Rc<Letter> {
+        // Letters kept at most: some hundred sizes of a font.
+        const KEPT: usize = 10_000;
+        let key = (id, px.to_bits());
+        if let Some(l) = self.letters.borrow().get(&key) {
+            return l.clone();
+        }
+        let letter = Rc::new(self.draw(id, px));
+        let mut kept = self.letters.borrow_mut();
+        if kept.len() >= KEPT {
+            kept.clear();
+        }
+        kept.insert(key, letter.clone());
+        letter
+    }
+
+    fn draw(&self, id: ab_glyph::GlyphId, px: f32) -> Letter {
+        use ab_glyph::Font;
+        let mut letter = Letter {
+            left: 0,
+            top: 0,
+            width: 0,
+            on: Vec::new(),
+        };
+        let placed = id.with_scale_and_position(px, ab_glyph::point(0.0, 0.0));
+        let Some(outline) = self.font.outline_glyph(placed) else {
+            return letter;
+        };
+        let bounds = outline.px_bounds();
+        let (w, h) = (bounds.width() as usize, bounds.height() as usize);
+        let mut on = vec![false; w * h];
+        outline.draw(|x, y, coverage| {
+            if let Some(p) = on.get_mut(y as usize * w + x as usize) {
+                *p = coverage >= 0.5;
+            }
+        });
+        // Down to its ink.
+        let inked = |x: usize| (0..h).any(|y| on[y * w + x]);
+        let (Some(l), Some(r)) = ((0..w).find(|x| inked(*x)), (0..w).rfind(|x| inked(*x))) else {
+            return letter;
+        };
+        let blank = on.iter().position(|p| *p).unwrap_or_default() / w;
+        letter.left = bounds.min.x as i32 + l as i32;
+        letter.top = bounds.min.y as i32 + blank as i32;
+        letter.width = r + 1 - l;
+        for row in on.chunks_exact(w).skip(blank) {
+            letter.on.extend_from_slice(&row[l..=r]);
+        }
+        letter
+    }
+}
+
+/// Picture `i` of `pictures` as it goes on the screen, with words as heavy
+/// as the original's. It draws each text twice over itself (`0x75e0a0`), so
+/// a pixel half covered ends three quarters the words' colour. The second
+/// time leaves alone what is already as high as the words' colour
+/// (`0x749b80` compares the two as 15-bit colours): light words on dark are
+/// drawn twice, dark ones on light once. `pictures` are in the order drawn;
+/// under them all is black.
+///
+/// In a larger window the pixels are smaller, and so is what the second time
+/// adds to a letter's edge. The edge is made as much more solid as brings
+/// the weight back ([`edge_power`]).
+pub fn as_drawn(pictures: &[Placed], i: usize) -> Cow<'_, Image> {
+    let p = &pictures[i];
+    if p.image.words == 0 {
+        return Cow::Borrowed(&p.image);
+    }
+    let mut image = p.image.clone();
+    let (at, size) = p.on_pixels();
+    let far = [at[0] + size[0], at[1] + size[1]];
+    let over = |u: &&Placed| (0..2).all(|i| u.at[i] < far[i] && u.at[i] + u.size[i] > at[i]);
+    let under: Vec<&Placed> = pictures[..i].iter().filter(over).collect();
+    let (w, h) = (image.width as usize, image.height as usize);
+    let power = edge_power(f32::from(p.image.words) / 100.0);
+    // How solid the words are inside, for those that fade.
+    let whole = image.rgba.iter().skip(3).step_by(4).max().copied();
+    let whole = f32::from(whole.unwrap_or(255)) / 255.0;
+    for (n, px) in image.rgba.chunks_exact_mut(4).enumerate() {
+        let [r, g, b, a] = [px[0], px[1], px[2], px[3]];
+        if a == 0 || a == 255 {
+            continue;
+        }
+        let words = [r, g, b].map(f32::from);
+        let q = [
+            at[0] + ((n % w) as f32 + 0.5) * size[0] / w as f32,
+            at[1] + ((n / w) as f32 + 0.5) * size[1] / h as f32,
+        ];
+        let share = f32::from(a) / 255.0;
+        // Nothing is lower than black; white over white shows nothing.
+        let light = match [r, g, b] {
+            [0, 0, 0] => false,
+            [255, 255, 255] => true,
+            _ => {
+                let ground = colour_at(&under, q);
+                let once = [0, 1, 2].map(|i| ground[i] + (words[i] - ground[i]) * share);
+                high(once) < high(words)
+            }
+        };
+        if light {
+            let share = whole * (1.0 - (1.0 - share / whole).powf(power / 2.0));
+            let twice = 1.0 - (1.0 - share) * (1.0 - share);
+            px[3] = (twice * 255.0).round() as u8;
+        }
+    }
+    Cow::Owned(image)
+}
+
+/// How many times words `scale` times their size on the original's screen
+/// would have to be drawn over themselves to gain what the original's gain
+/// from being drawn twice. A straight edge crosses its pixels anywhere, so
+/// `n` times make them `n / (n + 1)` solid on average where once makes them
+/// half: twice adds a sixth of a pixel, and `scale` sixths are wanted. Past
+/// twice the size the edges would lose their shades, so it stops there.
+fn edge_power(scale: f32) -> f32 {
+    let solid = 0.5 + scale.clamp(1.0, 2.0) / 6.0;
+    solid / (1.0 - solid)
+}
+
+/// A colour as the original's screen keeps it, five bits each of red, green
+/// and blue in that order, to compare two by.
+fn high(colour: [f32; 3]) -> u32 {
+    colour
+        .into_iter()
+        .fold(0, |all, c| all << 5 | (c.clamp(0.0, 255.0) as u32) >> 3)
+}
+
+/// The colour `pictures`, the last on top, show at `q`.
+fn colour_at(pictures: &[&Placed], q: [f32; 2]) -> [f32; 3] {
+    let mut colour = [0.0; 3];
+    let mut left = 1.0;
+    for p in pictures.iter().rev() {
+        let of = [p.image.width, p.image.height];
+        let at = [0, 1].map(|i| ((q[i] - p.at[i]) / p.size[i] * of[i] as f32).floor());
+        if (0..2).any(|i| at[i].is_nan() || at[i] < 0.0 || at[i] >= of[i] as f32) {
+            continue;
+        }
+        let from = (at[1] as usize * of[0] as usize + at[0] as usize) * 4;
+        let Some(c) = p.image.rgba.get(from..from + 4) else {
+            continue;
+        };
+        let share = left * f32::from(c[3]) / 255.0;
+        for i in 0..3 {
+            colour[i] += share * f32::from(c[i]);
+        }
+        left -= share;
+        if left < 0.01 {
+            break;
+        }
+    }
+    colour
 }
 
 /// How the original sets a text's letters apart (`0x75d610`): it draws
@@ -246,17 +469,17 @@ const DRAWN: f32 = 4.0;
 
 impl Spacing {
     /// The font's height at this size, which `ab_glyph` scales by.
-    pub fn height(&self, font: &ab_glyph::FontVec) -> f32 {
+    pub fn height(&self, font: &Face) -> f32 {
         use ab_glyph::Font;
         self.pixels(font, font.height_unscaled())
     }
 
-    fn pixels(&self, font: &ab_glyph::FontVec, units: f32) -> f32 {
+    fn pixels(&self, font: &Face, units: f32) -> f32 {
         use ab_glyph::Font;
         units * self.em / font.units_per_em().unwrap_or(1000.0)
     }
 
-    fn advance(&self, font: &ab_glyph::FontVec, id: ab_glyph::GlyphId, ch: char) -> f32 {
+    fn advance(&self, font: &Face, id: ab_glyph::GlyphId, ch: char) -> f32 {
         use ab_glyph::Font;
         let own = font.h_advance_unscaled(id);
         let units = self.space.filter(|_| ch == ' ').unwrap_or(own);
@@ -269,7 +492,7 @@ impl Spacing {
         whole / DRAWN
     }
 
-    fn kern(&self, font: &ab_glyph::FontVec, a: ab_glyph::GlyphId, b: ab_glyph::GlyphId) -> f32 {
+    fn kern(&self, font: &Face, a: ab_glyph::GlyphId, b: ab_glyph::GlyphId) -> f32 {
         use ab_glyph::Font;
         (self.pixels(font, font.kern_unscaled(a, b)) * DRAWN).floor() / DRAWN
     }
@@ -285,6 +508,18 @@ pub struct Placed {
 }
 
 impl Placed {
+    /// Where the picture goes in the window, and how large. One drawn at
+    /// its own size goes on whole pixels: at a fraction the linear sampler
+    /// blurs it, which made small text grey and thin.
+    pub fn on_pixels(&self) -> ([f32; 2], [f32; 2]) {
+        let own = [self.image.width as f32, self.image.height as f32];
+        if (0..2).all(|i| (self.size[i] - own[i]).abs() < 0.75) {
+            (self.at.map(f32::round), own)
+        } else {
+            (self.at, self.size)
+        }
+    }
+
     /// The picture `alpha` (0 to 1) as opaque as it was: for fades.
     pub fn fade(&mut self, alpha: f32) {
         self.image.fade(alpha);
@@ -408,6 +643,7 @@ mod tests {
     #[test]
     fn a_picture_survives_its_png() {
         let i = Image {
+            words: 0,
             width: 2,
             height: 1,
             rgba: vec![1, 2, 3, 255, 4, 5, 6, 255],
@@ -418,6 +654,7 @@ mod tests {
     #[test]
     fn flipped_turns_rows_over() {
         let i = Image {
+            words: 0,
             width: 1,
             height: 2,
             rgba: vec![1, 1, 1, 1, 2, 2, 2, 2],
@@ -450,5 +687,91 @@ mod tests {
         assert_eq!((img.width, img.height), (2, 1));
         assert_eq!(img.rgba, [255, 0, 0, 255, 0, 0, 255, 128]);
         assert!(Image::from_png(b"not a picture").is_err());
+    }
+
+    /// Light words gain from being drawn twice, dark ones do not, and a
+    /// larger window's edges are made up for its smaller pixels.
+    #[test]
+    fn words_are_as_heavy_as_the_originals() {
+        let placed = |rgba: [u8; 4], words| Placed {
+            image: Image {
+                width: 1,
+                height: 1,
+                rgba: rgba.to_vec(),
+                words,
+            },
+            at: [3.0, 4.0],
+            size: [1.0, 1.0],
+        };
+        let alpha = |ground: Option<[u8; 3]>, colour: [u8; 3], words| {
+            let [r, g, b] = colour;
+            let mut all = Vec::new();
+            all.extend(ground.map(|[r, g, b]| placed([r, g, b, 255], 0)));
+            // Another picture beside it counts for nothing.
+            all.push(placed([255; 4], 0));
+            all.last_mut().unwrap().at = [9.0, 4.0];
+            // The words' inside, then a pixel half covered.
+            let mut text = placed([r, g, b, 255], words);
+            text.image.width = 2;
+            text.image.rgba.extend([r, g, b, 128]);
+            text.image.rgba.rotate_left(4);
+            text.size = [2.0, 1.0];
+            all.push(text);
+            let drawn = as_drawn(&all, all.len() - 1);
+            assert_eq!(drawn.rgba[7], 255);
+            drawn.rgba[3]
+        };
+        let (white, black) = ([255; 3], [0; 3]);
+        assert_eq!(alpha(Some(black), white, 100), 192);
+        assert_eq!(alpha(None, white, 100), 192, "over the map");
+        assert_eq!(alpha(Some(white), black, 100), 128);
+        // Red counts before green and blue.
+        assert_eq!(alpha(Some([80, 255, 255]), [160, 0, 0], 100), 192);
+        assert_eq!(alpha(Some([160, 0, 0]), [80, 255, 255], 100), 128);
+        // Twice as large: as if drawn five times.
+        assert_eq!(alpha(Some(black), white, 200), 247);
+        assert_eq!(alpha(Some(white), black, 200), 128);
+        assert_eq!(alpha(Some(black), white, 0), 128, "not words");
+    }
+
+    /// No part of a letter falls outside its text's picture, and the first
+    /// stem and the capitals' tops are sharp, as the original's.
+    #[test]
+    fn letters_are_whole_and_start_on_a_pixel() {
+        use ab_glyph::Font;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut assets = crate::assets::Assets::open(&install).unwrap();
+        for file in [
+            "EUBC____.ttf",
+            "EurostileLTStd-Cn.otf",
+            "EurostileLTStd-BoldEx2.otf",
+            "EurostileLTStd-Ex2.otf",
+        ] {
+            let font = assets.font(file).unwrap();
+            for em in [10.0, 11.0, 12.0, 14.0, 18.0, 24.0] {
+                for scale in [1.0, 1.35, 2.0] {
+                    let spacing = Spacing {
+                        em,
+                        space: None,
+                        rounds: false,
+                    };
+                    let px = spacing.height(&font) * scale;
+                    let words = "Hoping, JUDGY (quay): j";
+                    let i = Image::from_spaced_text(&font, px, Some(&spacing), words, [9; 3]);
+                    let ink: f32 = i.rgba.chunks_exact(4).map(|p| f32::from(p[3])).sum();
+                    let ink = ink / 255.0 * 16.0;
+                    let of = |c| font.letter(font.glyph_id(c), px * DRAWN);
+                    let whole = |c| of(c).on.iter().filter(|on| **on).count();
+                    let whole = words.chars().map(whole).sum::<usize>() as f32;
+                    assert!(ink > whole * 0.995, "{file} {em} {scale}: {ink} of {whole}");
+                    // The H's stem starts with the first column.
+                    let first = |y: u32| i.rgba[((y * i.width) * 4 + 3) as usize];
+                    assert!((0..i.height).any(|y| first(y) > 128), "{file} {em} {scale}");
+                }
+            }
+        }
     }
 }
