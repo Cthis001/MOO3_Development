@@ -9173,6 +9173,145 @@ fn a_rebel_planet_joins_its_own_people_and_not_its_race() {
     assert_eq!((own(&s, mine), own(&s, twin)), (a, b));
 }
 
+/// A planet's moons help its mines by what most of its people make of them
+/// (planet slot 170), not its owner's race, and the upkeep a planet keeps for
+/// clearing its specials goes by the grants it got alone, as its taxes are
+/// not there yet. Until network protocol 47 neither was so.
+#[test]
+fn most_of_a_planets_people_work_its_moons_and_clearing_waits_for_taxes() {
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::specials::{outreach, Class, Extra, Special};
+    use moo3_sim::PastRules;
+    let past = PastRules::ALL[0];
+    assert!(past.before_prompt_footing);
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let mut rules = (**s.races.as_ref().unwrap()).clone();
+    let guest = moo3_sim::system::People {
+        species: 1,
+        race: 0,
+    };
+    let mut like = rules.habitability[0].clone();
+    like.species = 1;
+    rules.habitability.push(like);
+    rules.population.preferred_gravity[1] = 4;
+    s.races = Some(std::sync::Arc::new(rules));
+    let p = planet_at(&mut s, star, orbit);
+    let mut moon = p.body.clone();
+    p.body.regions[0].areas.0[0] = Some(moo3_sim::economy::AreaKind::Mine);
+    p.body.minerals = 0;
+    (moon.minerals, moon.gravity) = (5, p.body.gravity);
+    moon.regions.iter_mut().for_each(|r| r.terrain = 2);
+    p.moons = vec![moon];
+    let mines = |s: &moo3_sim::GameState, rules| {
+        let mut s = s.clone();
+        s.advance_by(&[], rules);
+        planet_at(&mut s, star, orbit).economy.minerals
+    };
+    let today = PastRules::default();
+    assert_eq!(mines(&s, today), mines(&s, past));
+    let mut held = s.clone();
+    let p = planet_at(&mut held, star, orbit);
+    p.body
+        .regions
+        .iter_mut()
+        .for_each(|r| r.people = Some(guest));
+    assert_ne!(mines(&held, today), mines(&held, past));
+
+    let p = planet_at(&mut s, star, orbit);
+    (p.budget.income, p.budget.granted) = (400, 60);
+    p.specials = vec![Special {
+        class: Class::Terraform,
+        name: Tag::new("spGas"),
+        description: Tag::new("spGasD"),
+        guard: 0,
+        durable: 100,
+        outreach: outreach::PLANET,
+        effect: Vec::new(),
+        discover: Vec::new(),
+        flags: [1, 0],
+        extra: Extra::Terraform {
+            elim_cost: 5000,
+            military: false,
+        },
+    }];
+    let kept = |rules| {
+        let mut s = s.clone();
+        s.advance_by(&[], rules);
+        planet_at(&mut s, star, orbit).budget.upkeep[4]
+    };
+    assert_eq!((kept(today), kept(past)), (3, 23));
+}
+
+/// A computer empire's war footing counts the border policies it has just
+/// ordered (`0x61e300` runs once they are carried out), and only the planet
+/// it came to have last has its research counted as bought (empire slot 51).
+/// Until network protocol 47 the footing followed a turn late, and the last
+/// planet was the one farthest out in the newest system.
+#[test]
+fn the_war_footing_and_research_room_go_by_what_stands_now() {
+    use moo3_sim::diplomacy::Stance;
+    use moo3_sim::{Command, PastRules};
+    let mut s = two_races();
+    let (me, foe) = (s.empires[1].id, s.empires[2].id);
+    let mut rules = (**s.races.as_ref().unwrap()).clone();
+    rules.military_build.border_policy = [1, 1, 1, 2];
+    rules.military_build.border_shift = [1000, -5000, -5000];
+    rules.dea.overdrive_research = vec![vec![Fixed::ONE]; 8];
+    s.races = Some(std::sync::Arc::new(rules));
+    s.empires[1].war_footing = 1;
+    for other in [moo3_core::EmpireId(0), foe] {
+        let Some(r) = s.diplomacy.relation_mut(me, other) else {
+            continue;
+        };
+        let war = other == foe;
+        r.stance = if war { Stance::War } else { r.stance };
+        let stance = r.stance.code() as i8;
+        let side = r.side_mut(me).unwrap();
+        side.seen_stance = if war { 1 } else { stance };
+        side.border_policy = 1;
+    }
+    let orders = |s: &moo3_sim::GameState| moo3_sim::ai::orders(s, me);
+    let policy = Command::SetBorderPolicy {
+        empire: foe,
+        policy: 2,
+    };
+    let footing = Command::SetWarFooting { level: 2 };
+    assert!(orders(&s).contains(&policy) && orders(&s).contains(&footing));
+    let after = |rules| {
+        let mut s = s.clone();
+        s.advance_by(&[], rules);
+        let side = s.diplomacy.relation(me, foe).and_then(|r| r.side(me));
+        (side.unwrap().border_policy, s.empires[1].war_footing)
+    };
+    let (today, past) = (PastRules::default(), PastRules::ALL[0]);
+    assert_eq!((after(today), after(past)), ((2, 2), (2, 1)));
+
+    let (star, orbit) = home_planet(&s, 1);
+    let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let second = system.planets.iter().find(|p| p.orbit != orbit).unwrap();
+    let second = second.orbit;
+    settle(&mut s, (star, second), me);
+    let mut room = |last: u8| {
+        let first = if last == orbit { second } else { orbit };
+        for o in [orbit, second] {
+            let p = planet_at(&mut s, star, o);
+            p.economy.research = moo3_core::Fixed::from_int(10);
+            p.economy.gross_product = 1000;
+            p.budget.shares = [0; moo3_sim::spending::CATEGORIES];
+        }
+        // Only the home planet spends on research.
+        let p = planet_at(&mut s, star, orbit);
+        p.budget.shares[moo3_sim::spending::RESEARCH] = 1000;
+        p.budget.balance = 1000;
+        s.empires[1].systems = vec![star];
+        s.empires[1].holdings = vec![(star.0, vec![first, last])];
+        let input = moo3_sim::finance_ai::input(&s, me, true, &[]);
+        input.unwrap().research_room
+    };
+    assert_eq!((room(second), room(orbit)), (20, 10));
+}
+
 /// Puts forces of recruits on a planet, in place of those there: each a
 /// name, an empire and a number of units.
 fn lay_troops(

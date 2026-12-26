@@ -40,24 +40,37 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     answer_messages(state, empire, &mut rng, &mut out);
     mark_held(state, empire, &mut out);
     let asks = planets(state, empire, true, &mut rng, &mut out);
+    // The original carries these out at once. The rest of the turn's
+    // orders know the new policies, which the war footing counts, and the
+    // footing itself; and the new designs and the places left in the
+    // queues: in the saves no colony is left with an old ship it has not
+    // begun, and none is ordered (plan 9.36).
+    let mut next = None;
+    let carry_out = |next: &mut Option<GameState>, orders: &[Command]| {
+        if !orders.is_empty() {
+            let next = next.get_or_insert_with(|| state.clone());
+            for c in orders {
+                let _ = next.apply(crate::Issuer::Empire(empire), c);
+            }
+        }
+    };
+    let at_once = !state.past.before_prompt_footing;
+    let from = out.len();
     border_policies(state, empire, &mut rng, &mut out);
-    // The original carries these out at once, so the rest of the turn's
-    // orders know the new designs and the places left in the queues: in
-    // the saves no colony is left with an old ship it has not begun, and
-    // none is ordered (plan 9.36).
-    let mut redesigned = None;
+    let changed = |c: &Command| matches!(c, Command::SetBorderPolicy { .. });
+    if at_once && out[from..].iter().any(changed) {
+        carry_out(&mut next, &out[from..]);
+    }
     let from = out.len();
     redesign(state, empire, &mut out);
-    if out.len() > from {
-        let mut next = state.clone();
-        for c in &out[from..] {
-            let _ = next.apply(crate::Issuer::Empire(empire), c);
-        }
-        redesigned = Some(next);
-    }
-    let state = redesigned.as_ref().unwrap_or(state);
+    carry_out(&mut next, &out[from..]);
     out.extend(crate::military_ai::oppression(state, empire));
-    out.extend(crate::military_ai::war_footing(state, empire));
+    let footing = crate::military_ai::war_footing(next.as_ref().unwrap_or(state), empire);
+    if at_once {
+        carry_out(&mut next, footing.as_slice());
+    }
+    out.extend(footing);
+    let state = next.as_ref().unwrap_or(state);
     // The finance adviser follows (`0x61e6d0`).
     let budget = crate::finance_ai::orders(state, empire, true, &out, &mut rng);
     out.extend(budget);

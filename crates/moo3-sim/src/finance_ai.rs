@@ -194,8 +194,9 @@ fn target(policy: u8, u: i64, m: i64) -> i64 {
 /// maintenance comes off.
 fn military(i: &Input, t: i64) -> (i64, i64, i64) {
     let items = &i.items;
-    let spending =
-        i.planet_spending + i.lost + items[1..=7].iter().sum::<i64>() + items[MAINTENANCE];
+    // `0x620010` adds the items up without item 8, but the saves only come
+    // out with last turn's spy money among them.
+    let spending = i.planet_spending + i.lost + items[1..].iter().sum::<i64>();
     let military = i.planet_military + items[MAINTENANCE] + items[1];
     let u = Fixed::from_int(i64::from((spending + t) as u32));
     let lo = Fixed::from_int(i.military_floor).div_int(100);
@@ -488,11 +489,25 @@ pub fn input(
             _ => {}
         }
     }
-    let systems = state.system_order(empire);
-    let planets = systems.iter().flat_map(|&star| {
-        let s = state.galaxy.systems.get(star.0 as usize);
-        let planets = s.and_then(Option::as_ref).into_iter();
-        planets.flat_map(|s| &s.planets).map(move |p| (star, p))
+    let systems = &state.galaxy.systems;
+    let system = |star: moo3_core::StarId| systems.get(star.0 as usize)?.as_ref();
+    // The planets as the empire came to have them: whose is last counts
+    // below.
+    let order = if state.past.before_prompt_footing {
+        let orbits = |s: &crate::StarSystem| s.planets.iter().map(|p| p.orbit).collect();
+        let stars = state.system_order(empire).into_iter();
+        stars
+            .map(|star| (star, system(star).map_or_else(Vec::new, orbits)))
+            .collect()
+    } else {
+        state.planet_order(empire)
+    };
+    let places = order
+        .iter()
+        .flat_map(|(star, orbits)| orbits.iter().map(move |&o| (*star, o)));
+    let planets = places.filter_map(|(star, orbit)| {
+        let mut planets = system(star)?.planets.iter();
+        Some((star, planets.find(|p| p.orbit == orbit)?))
     });
     for (star, p) in planets.filter(|(_, p)| p.owner == Some(empire)) {
         let l = &p.economy;
@@ -560,7 +575,9 @@ pub fn input(
     fixed[MAINTENANCE] = state.kept_unit_upkeep(empire);
     let mut items = [0; ITEMS];
     items[..crate::empire::BUDGET_ITEMS].copy_from_slice(&e.budget_items);
-    items[INTELLIGENCE] = state.spies.office(empire).map_or(0, |o| o.budget);
+    if !state.past.before_prompt_footing {
+        items[INTELLIGENCE] = state.spies.office(empire).map_or(0, |o| o.budget);
+    }
     items[MAINTENANCE] = e.maintenance;
     // Items 4 and 6 together.
     items[4] = e.owed;
@@ -724,6 +741,21 @@ mod tests {
         let items = plan(&i, &mut GameRng::new(1));
         assert_eq!(items[..4], [68, 73, 27, 0]);
         assert_eq!(items[4..], [0; 6]);
+    }
+
+    #[test]
+    fn spy_money_counts_in_the_militarys_band() {
+        let mut i = Input {
+            planet_spending: 1000,
+            planet_military: 100,
+            military_floor: 25,
+            military_cap: 50,
+            ..Input::default()
+        };
+        assert_eq!(military(&i, 1000), (400, 900, 900));
+        // A quarter and a half of last turn's spy money come on top.
+        i.items[INTELLIGENCE] = 400;
+        assert_eq!(military(&i, 1000), (500, 1100, 1100));
     }
 
     #[test]
