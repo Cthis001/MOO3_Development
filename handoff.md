@@ -1,9 +1,10 @@
-# Handoff: the FOREIGN MATRIX names only declared wars (part of row 9.57), 2026-12-26
+# Handoff: what ENGINES and DEFENSE open on (part of row 8.7), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
+([the FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
+[an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
 [AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
 [the Finance figures](docs/handoffs/finance-figures/handoff.md),
 [the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
@@ -39,16 +40,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/matrix-declared-wars.md`](docs/plans/matrix-declared-wars.md).
+Plan and outcome: [`docs/plans/engines-panel-opening.md`](docs/plans/engines-panel-opening.md).
 
-* "I am at war with" under Show Empires That, and the box a cell opens, now ask for a
-  declaration of war held, as the original does. The port went by the war stance, which a
-  war begun by an attack has too.
-* The lines, the DIPLOMACY frames and the exchange's strip are At War by the stance or a
-  declaration, as the original's (`0x42f1d0`).
+* ENGINES opens on the engine or warp drive last put in by CONFIRM or AUTO-BUILD, else the
+  first, and SELECT SHIELDS on the shield last put in. Both went by the design's own part.
+  They are remembered while SHIPYARDS is open (`design_panels::LastParts`).
+* STATISTICS is empty until a system drive has been put in the design, as in the original
+  (bugs 186 and 187 in [original-bugs.md](docs/original-bugs.md)).
+* WEAPONS, the armor boxes and SPECIALS already opened as the original's.
 * No turn rule, order or save changed.
 
 ## Left
 
-* The box itself has not been seen beside the original. For Horiririosio on the KLACKON
-  turn 200 save the original's code gives no At War row (Diplomatic Channels instead).
+* Only the ENGINES panel as it first opens was seen in the original (by QA). The shield boxes,
+  and ENGINES after CONFIRM or AUTO-BUILD, are read from the code.

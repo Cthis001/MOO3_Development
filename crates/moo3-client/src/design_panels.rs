@@ -152,6 +152,11 @@ pub struct Panel {
     warp: bool,
     engine: usize,
     speed: TextField,
+    /// The parts last put in, which the lists open on.
+    last: LastParts,
+    /// The engine STATISTICS shows: the last one picked that can go at
+    /// [`LastParts::speed`], or none (`0x506ea0`, `original-bugs.md`).
+    built: Option<usize>,
     /// The speed box takes the keys.
     pub typing: bool,
     /// DEFENSE: the armor's class and thickness, the shield's technology
@@ -168,6 +173,72 @@ pub struct Panel {
     open: Option<usize>,
     /// The spinner's arrow held down: which spinner, and whether up.
     held: Option<(usize, bool)>,
+}
+
+/// What the designer remembers of the parts put in by a panel's CONFIRM or
+/// by AUTO-BUILD, as places in the [`Catalog`]'s lists. ENGINES and SELECT
+/// SHIELDS open on these, not on the parts of the design shown. They stay
+/// until SHIPYARDS is closed (`0x51d1b0`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LastParts {
+    /// The system drive (`+0x4b4`) and the warp drive (`+0x4b0`).
+    engine: Option<usize>,
+    warp: Option<usize>,
+    /// The shield's technology and generator (`+0x4ac`, `+0x4a8`).
+    shield: Option<(usize, usize)>,
+    /// The speed the last system drive went in at (`+0x120`). Unlike the
+    /// rest it goes with the design: each new or copied one starts without
+    /// (`0x508d60`).
+    speed: Option<Fixed>,
+}
+
+impl LastParts {
+    /// Another design was started or copied (`0x508d60`).
+    pub fn new_design(self) -> LastParts {
+        LastParts {
+            speed: None,
+            ..self
+        }
+    }
+
+    /// CONFIRM put `part` in (`0x508810`, `0x507060`, `0x5087c0`).
+    fn put_in(&mut self, part: &HandPart) {
+        match *part {
+            HandPart::Engine { engine, speed } => {
+                (self.engine, self.speed) = (Some(engine), Some(speed));
+            }
+            HandPart::Warp { warp } => self.warp = Some(warp),
+            HandPart::Defense {
+                shield: Some(shield),
+                ..
+            } => self.shield = Some(shield),
+            _ => {}
+        }
+    }
+
+    /// AUTO-BUILD made `d` from nothing (`0x504480`): what it has was just
+    /// put in, and what it lacks stays as it was.
+    pub fn auto_built(&mut self, catalog: &Catalog, d: &moo3_data::ShipDesign) {
+        self.speed = None;
+        for c in &d.items {
+            match &c.item {
+                Item::Engine { standard, values } => {
+                    self.engine = place_of(&catalog.engines, &standard.base.application);
+                    self.speed = Some(Fixed::from_raw(values[0].raw()));
+                }
+                Item::Warp { standard, .. } => {
+                    self.warp = place_of(&catalog.warps, &standard.base.application);
+                }
+                // The part keeps its generator's technology in its tag
+                // (`0x506c20`).
+                Item::Shield { standard, tag, .. } => {
+                    let tech = place_of(&catalog.shields, &standard.base.application);
+                    self.shield = tech.zip(place_of(&catalog.shield_sizes, tag));
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// What a check box turns on.
@@ -216,8 +287,14 @@ fn place_of(list: &[Component], tag: &Tag) -> Option<usize> {
 }
 
 impl Panel {
-    /// Panel `kind` as its button opens it over design `d`.
-    pub fn open(kind: usize, catalog: &Catalog, d: &moo3_data::ShipDesign) -> Panel {
+    /// Panel `kind` as its button opens it over design `d`, when `last`
+    /// were the parts last put in.
+    pub fn open(
+        kind: usize,
+        catalog: &Catalog,
+        d: &moo3_data::ShipDesign,
+        last: &LastParts,
+    ) -> Panel {
         let mut speed = TextField::new(6);
         speed.digits = true;
         let mut p = Panel {
@@ -232,6 +309,8 @@ impl Panel {
             warp: false,
             engine: 0,
             speed,
+            last: last.clone(),
+            built: None,
             typing: false,
             armor: [0, 0],
             shield: [0, 0],
@@ -246,19 +325,15 @@ impl Panel {
             place_of(&catalog.armors, &d.armor_class).unwrap_or(0),
             place_of(&catalog.thicknesses, &d.armor_thickness).unwrap_or(0),
         ];
-        let shield = d.items.iter().find_map(|c| match &c.item {
-            Item::Shield { standard, tag, .. } => Some((standard.base.clone(), *tag)),
-            _ => None,
-        });
-        if let Some((base, size)) = shield {
-            // The part keeps its generator's technology in its tag
-            // (`0x506c20`).
-            p.shield = [
-                place_of(&catalog.shields, &base.application).unwrap_or(0),
-                place_of(&catalog.shield_sizes, &size).unwrap_or(0),
-            ];
+        // The design's own shield does not count (`0x51beb0`).
+        let (tech, size) = last.shield.unwrap_or((0, 0));
+        if tech < catalog.shields.len() {
+            p.shield[0] = tech;
         }
-        p.engine_type(false, catalog, d);
+        if size < catalog.shield_sizes.len() {
+            p.shield[1] = size;
+        }
+        p.engine_type(false, catalog);
         p
     }
 
@@ -273,18 +348,38 @@ impl Panel {
         self.count = 1;
     }
 
-    /// ENGINE TYPE picked: the design's own engine or warp drive, else the
+    /// ENGINE TYPE picked: the engine or warp drive last put in, else the
     /// first (`0x51b9e0`).
-    fn engine_type(&mut self, warp: bool, catalog: &Catalog, d: &moo3_data::ShipDesign) {
+    fn engine_type(&mut self, warp: bool, catalog: &Catalog) {
         self.warp = warp;
-        let own = d.items.iter().find_map(|c| match &c.item {
-            Item::Engine { standard, .. } if !warp => Some(standard.base.application),
-            Item::Warp { standard, .. } if warp => Some(standard.base.application),
-            _ => None,
-        });
-        let place = own.and_then(|t| place_of(self.engines(catalog), &t));
-        self.engine = place.unwrap_or(0);
+        let last = if warp {
+            self.last.warp
+        } else {
+            self.last.engine
+        };
+        let n = self.engines(catalog).len();
+        self.engine_picked(last.filter(|i| *i < n).unwrap_or(0), catalog);
+    }
+
+    /// Engine or warp drive `line` picked (`0x51b7f0`): its best speed goes
+    /// in the box. A system drive is made only at a speed one was put in
+    /// at, and not above its best (`0x506ea0`); if it is not, STATISTICS
+    /// keeps what it had.
+    fn engine_picked(&mut self, line: usize, catalog: &Catalog) {
+        self.engine = line;
+        let top = self.top(catalog);
+        if !self.warp && self.last.speed.zip(top).is_some_and(|(s, top)| s <= top) {
+            self.built = Some(line);
+        }
         self.best(catalog);
+    }
+
+    /// The picked system drive's best speed as it is, not rounded.
+    fn top(&self, catalog: &Catalog) -> Option<Fixed> {
+        match &catalog.engines.get(self.engine)?.item {
+            Item::Engine { values, .. } => Some(Fixed::from_raw(values[0].raw())),
+            _ => None,
+        }
     }
 
     fn engines<'a>(&self, catalog: &'a Catalog) -> &'a [Component] {
@@ -327,10 +422,7 @@ impl Panel {
     /// The speed the engine goes in at.
     fn wanted_speed(&self, catalog: &Catalog) -> Fixed {
         let wanted = self.speed.text.parse::<i64>().unwrap_or(0);
-        let best = match catalog.engines.get(self.engine).map(|c| &c.item) {
-            Some(Item::Engine { values, .. }) => Fixed::from_raw(values[0].raw()),
-            _ => Fixed::ZERO,
-        };
+        let best = self.top(catalog).unwrap_or(Fixed::ZERO);
         // The box shows the best speed rounded, which may be above it.
         if wanted >= self.most(catalog) {
             best
@@ -517,7 +609,7 @@ impl Panel {
     }
 
     /// Line `line` of drop-down `k` picked.
-    fn pick(&mut self, k: usize, line: usize, catalog: &Catalog, d: &moo3_data::ShipDesign) {
+    fn pick(&mut self, k: usize, line: usize, catalog: &Catalog) {
         match (self.kind, k) {
             // A technology clears its modifications' ticks; direct fire
             // goes back to the first mount and to one weapon as well,
@@ -535,11 +627,8 @@ impl Panel {
                 }
             }
             (0, _) => self.second = line,
-            (1, 0) => self.engine_type(line == 1, catalog, d),
-            (1, _) => {
-                self.engine = line;
-                self.best(catalog);
-            }
+            (1, 0) => self.engine_type(line == 1, catalog),
+            (1, _) => self.engine_picked(line, catalog),
             (2, 0 | 1) => self.armor[k] = line,
             (2, _) => self.shield[k - 2] = line,
             _ => {}
@@ -686,7 +775,11 @@ impl Panel {
         options: &[Vec<usize>; 2],
         names: &Names,
     ) -> Option<Figures> {
-        let one = self.part(catalog, options).one(catalog)?;
+        let one = if self.kind == 1 && !self.warp {
+            catalog.engines.get(self.built?)?.clone()
+        } else {
+            self.part(catalog, options).one(catalog)?
+        };
         let lines = main_screen::part_lines(names, &one)
             .into_iter()
             .filter(|l| FIGURES.contains(&l.0))
@@ -727,7 +820,6 @@ impl Panel {
         all: &Layouts,
         at: [f32; 2],
         catalog: &Catalog,
-        d: &moo3_data::ShipDesign,
         options: &mut [Vec<usize>; 2],
         names: &Names,
     ) -> Option<Act> {
@@ -735,7 +827,7 @@ impl Panel {
         // closes it.
         if let Some(list) = self.list(at, catalog, names) {
             if let (Some(k), Some(line)) = (self.open, list.line_at(q)) {
-                self.pick(k, line, catalog, d);
+                self.pick(k, line, catalog);
             }
             self.open = None;
             screen::set_pressed(dropdown::CLOSE);
@@ -1111,14 +1203,17 @@ pub fn click(
     }
     if let (Some(panel), Some(d)) = (&mut nd.panel, &mut nd.draft) {
         let options = &mut nd.chassis_options;
-        match panel.click(q, right, all, at, &catalog, &d.design, options, names) {
+        match panel.click(q, right, all, at, &catalog, options, names) {
             Some(Act::Nothing) => return true,
             Some(Act::Cancel) => {
                 nd.panel = None;
                 return true;
             }
             Some(Act::Confirm) => {
-                designer::add_by_hand(d, &catalog, &panel.part(&catalog, options));
+                let part = panel.part(&catalog, options);
+                if designer::add_by_hand(d, &catalog, &part) {
+                    nd.last_parts.put_in(&part);
+                }
                 nd.panel = None;
                 nd.stealth_box = nd.stealth;
                 nd.part_pick = 0;
@@ -1151,7 +1246,7 @@ pub fn click(
     }
     main_screen::start_design(state, player, nd);
     let d = nd.draft.as_ref().map(|d| &d.design);
-    nd.panel = d.map(|d| Panel::open(kind, &catalog, d));
+    nd.panel = d.map(|d| Panel::open(kind, &catalog, d, &nd.last_parts));
     true
 }
 
