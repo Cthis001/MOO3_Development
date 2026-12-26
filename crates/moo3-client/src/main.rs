@@ -2047,6 +2047,8 @@ struct Movers {
     menu: moo3_client::slide::Drawer<()>,
     chat: moo3_client::slide::Drawer<()>,
     trade: moo3_client::slide::Drawer<()>,
+    /// A new exchange was there at the last step.
+    exchanging: bool,
     /// The exchange as its trade pane last showed, for while that goes.
     traded: moo3_client::diplomacy_screen::Exchange,
 }
@@ -2120,9 +2122,16 @@ impl Hud {
                 self.movers.traded = self.fo_exchange.clone();
             }
             let want = trades.then_some(((), 1.0));
-            self.movers.trade.step(want, at, edge);
+            // A new exchange opens with its pane already in its place, out
+            // or in (`0x432480`); picking a message moves it.
+            let new = self.fo_exchange.is_new();
+            let was = std::mem::replace(&mut self.movers.exchanging, new);
+            let opens = new && !was;
+            let speed = if opens { slide::speed(0) } else { edge };
+            self.movers.trade.step(want, at, speed);
         } else {
             self.movers.trade = Default::default();
+            self.movers.exchanging = false;
         }
         sounds
     }
@@ -14112,6 +14121,8 @@ struct App {
     model_step: Option<std::time::Instant>,
     /// What the next drawing of the window has to do first.
     frame: moo3_client::frame::Frame,
+    /// The time the sliding panels go by.
+    slide_clock: moo3_client::slide::Clock,
     /// Whether a text box's cursor is on the screen, since when, and
     /// whether it is lit ([`App::blink_caret`]).
     caret_shown: bool,
@@ -14247,7 +14258,7 @@ impl App {
         }
         use moo3_client::slide;
         let speed = slide::speed(self.hud.settings.lists[2]);
-        let now = std::time::Instant::now();
+        let now = self.slide_clock.tick(std::time::Instant::now());
         let slides = self.hud.slides.get_or_insert_default();
         if self.hud.front.is_none() && self.hud.battle.is_none() {
             let open = self.hud.open.as_deref();
@@ -18567,6 +18578,7 @@ fn run() -> ExitCode {
         clips,
         model_step: None,
         frame: Default::default(),
+        slide_clock: Default::default(),
         caret_shown: false,
         caret_since: None,
         caret_lit: true,
@@ -22759,10 +22771,12 @@ mod tests {
         step(&mut hud, 140, normal);
         assert!(Movers::part(&hud.movers.menu).unwrap() < part);
         step(&mut hud, 300, normal);
+        // The chat panel has come all the way; it is at rest a picture later.
+        step(&mut hud, 310, normal);
         assert!(!hud.sliding());
         // With the animations off it is there at once.
         hud.menu = true;
-        step(&mut hud, 310, off);
+        step(&mut hud, 320, off);
         assert!(!hud.sliding());
     }
 
@@ -22804,7 +22818,9 @@ mod tests {
         hud.press_department("MainUI_TechPanel_Frame", &state);
         assert_eq!(hud.open.as_deref(), Some(main_screen::SHIPYARDS_FRAME));
         // Once it is there they work.
-        let sounds = hud.slide_on(at(900), normal, &state, me, &[]);
+        assert!(hud.slide_on(at(900), normal, &state, me, &[]).is_empty());
+        assert!(hud.tabs_wait(), "it is empty for one picture more");
+        let sounds = hud.slide_on(at(910), normal, &state, me, &[]);
         assert_eq!(sounds, [moo3_client::screen::PANEL_OPENS]);
         assert!(!hud.tabs_wait());
         hud.press_department("MainUI_TechPanel_Frame", &state);

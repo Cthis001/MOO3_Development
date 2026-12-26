@@ -53,3 +53,20 @@ With UI ANIMATION SPEED on Normal, then on Off:
 
 `MOO3_SCREEN_AT=0.05` with `--screenshot` pictures the last click's panel that
 many seconds on its way.
+
+## After QA, 2026-12-26
+
+QA saw PROPOSE NEW BILL, the gift list and the game menu appear at once. They did
+slide in the port, but a large window was slower to draw than the slide lasted, so
+none of the way was seen. Slides now go at most a thirtieth of a second from one
+picture to the next, so a slow window shows them, taking longer over it. Every
+panel behind a tab or heading is also empty for one picture at its full size, as in
+the original.
+
+A new diplomatic exchange is right to appear at once: the original puts its panes
+straight in their places. Only picking Gift, Demand or Exchange Items (or leaving
+them) slides the trade pane. The port does the same now for an exchange opened
+again on an offer already sent, whose pane used to slide in (read from the code,
+not pictured).
+
+To look at: the three above in a maximised window, on Normal, Slowest and Off.

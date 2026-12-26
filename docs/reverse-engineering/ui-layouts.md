@@ -1135,6 +1135,17 @@ fifteenth of a second whatever the option says: a law's and a bill's, the game
 menu (`0x44e98d` down, `0x44e756` up), the chat panel (`0x44f106`) and the trade
 pane of a diplomatic exchange (`0x431750`, from its left edge). Each is cut to its
 place. In the port the option's Off puts these there at once too.
+A new exchange opens with its trade pane already in its place (`0x432480` writes
+the place itself); only picking a message moves the pane.
+
+**A panel is empty for a picture at its full size.** The headings' effect finds the
+panel is as large as it gets on one picture (state 1) and puts the contents in on
+the next (state 2). PROPOSE NEW BILL is such a heading.
+
+**How far from one picture to the next** (`0x76c1e0`): the time since the last
+picture, with no limit. The port's clock for slides (`slide::Clock`) goes at most a
+thirtieth of a second a picture. A maximised window takes about 60 ms a picture, so
+a slide of 67 ms was over by its second picture and looked as if it was not there.
 
 Not ported: a department told to shut, or another tab of its screen, first shuts a
 sliding panel open inside it (`0x7356c0`); the port takes it away with its

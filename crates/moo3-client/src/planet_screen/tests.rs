@@ -340,6 +340,8 @@ fn the_panels_slide_one_after_another() {
     d.press("ToPlEnv2");
     assert_eq!(d.screen.panel, Some(Panel::Economics));
     d.screen.step(on(100), 10.0);
+    assert!(d.screen.moving(), "as high as it gets, and empty");
+    d.screen.step(on(110), 10.0);
     assert!(!d.screen.moving(), "ECONOMICS opens in one part");
     // Its build list, out of its tab.
     d.press(queue);
@@ -348,7 +350,8 @@ fn the_panels_slide_one_after_another() {
     assert_eq!((slit[0], size), (383.0, [2.0, 50.0]));
     d.press(queue);
     assert_eq!(d.screen.queue, Some(0), "the tab does nothing");
-    assert_eq!(d.screen.step(on(400), 10.0), [PANEL_OPENS]);
+    assert!(d.screen.step(on(400), 10.0).is_empty());
+    assert_eq!(d.screen.step(on(410), 10.0), [PANEL_OPENS]);
     assert!(!d.screen.moving());
     // The heading shuts the list first, then the panel.
     d.press("ToPF1Btn");
@@ -368,6 +371,7 @@ fn the_panels_slide_one_after_another() {
     assert_eq!((tile, at[1], size[1]), ("c1vii_wb_2pb", 54.0, 454.0));
     assert!((size[0] - 390.0).abs() < 0.1, "{size:?}");
     d.screen.step(on(1100), 10.0);
+    d.screen.step(on(1110), 10.0);
     assert!(!d.screen.moving());
     // With the animations off all is gone and there at once.
     let off = crate::slide::speed(0);
