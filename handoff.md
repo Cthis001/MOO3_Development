@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([where texts break](docs/handoffs/text-breaks-and-lit-tabs/handoff.md),
+([the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
+[where texts break](docs/handoffs/text-breaks/handoff.md),
 [the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
 [when CONFIRM DESIGN is grey](docs/handoffs/confirm-design-grey/handoff.md),
 [Stealth designs](docs/handoffs/stealth-auto-build/handoff.md),
