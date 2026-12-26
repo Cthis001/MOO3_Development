@@ -1,0 +1,34 @@
+# Floors of `parity_floors`; docs/parity/floors.md says how to raise one.
+# The saves measured, then: figure, floor, mean match, mean compared.
+5 saves, 8396530 bytes
+battle bases	-0.374	0.094	0.094
+battle ships	-0.326	0.062	0.094
+battle survivors	-0.374	0.094	0.094
+empire gross	29.185	31.281	36.000
+empire item 0 grants	29.553	30.906	36.000
+empire item 1 mil grants	29.618	31.062	36.000
+empire item 2 research	29.553	30.906	36.000
+empire item 3 unrest	33.751	34.688	36.000
+empire maintenance	36.000	36.000	36.000
+empire region unrest	31.885	33.438	36.000
+empire tax empire	36.000	36.000	36.000
+empire tax planet	36.000	36.000	36.000
+empire tax system	36.000	36.000	36.000
+empire taxes in	29.234	31.344	36.000
+empire treasury	23.639	26.031	36.000
+near stars	40.000	40.000	40.000
+planet balance	29.999	31.750	48.000
+planet gift	48.000	48.000	48.000
+planet gift on	48.000	48.000	48.000
+planet granted	41.553	42.906	48.000
+planet gross	40.936	43.188	48.000
+planet income	40.921	43.219	48.000
+planet industry	42.264	44.500	48.000
+planet infrastructure	27.000	27.000	68.000
+planet ledger au	41.029	43.219	48.000
+planet research	44.771	46.188	48.000
+planet tax rate	68.000	68.000	68.000
+planet unrest	66.270	67.594	68.000
+planet upkeep	38.635	40.312	48.000
+shared stars	40.000	40.000	40.000
+trade size	2.000	2.000	2.000
