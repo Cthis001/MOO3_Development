@@ -288,7 +288,8 @@ pub struct PastRules {
     /// a border policy never comes up; and `Increase Sanctions to Embargo`
     /// has its own row's modifiers, not `Impose Embargo`'s. The New Orions
     /// answer every proposal, and members of the senate those of an empire it
-    /// isolates. As until network protocol 45.
+    /// isolates. No spy office weighs the risk of an empire on the turn they
+    /// meet. As until network protocol 45.
     pub before_seen_stances: bool,
 }
 
@@ -659,7 +660,10 @@ impl PastRules {
     ];
 
     /// The rules of diplomacy, with these earlier ones switched on.
-    fn diplomacy(self, rules: &moo3_data::rules::diplomacy::DiplomacyRules) -> std::borrow::Cow<'_, moo3_data::rules::diplomacy::DiplomacyRules> {
+    fn diplomacy(
+        self,
+        rules: &moo3_data::rules::diplomacy::DiplomacyRules,
+    ) -> std::borrow::Cow<'_, moo3_data::rules::diplomacy::DiplomacyRules> {
         let mut by = std::borrow::Cow::Borrowed(rules);
         if self.gifts_cost_giver {
             by.to_mut().gifts_cost_giver = true;
@@ -1734,7 +1738,10 @@ impl GameState {
             let waiting = waiting.and_then(|r| r.side(m.to));
             let waiting = waiting.map_or(0, |s| s.inbox.len() as u64);
             let key = [5, u64::from(m.from.0), u64::from(m.to.0), waiting];
-            m.roll_lists(&self.past.diplomacy(&rules.diplomacy), &mut self.diplomacy_rng(&key));
+            m.roll_lists(
+                &self.past.diplomacy(&rules.diplomacy),
+                &mut self.diplomacy_rng(&key),
+            );
         }
         self.diplomacy.send(m)
     }
@@ -4127,6 +4134,9 @@ impl GameState {
             })
             .collect();
         steps.at(Step::Contact, &self.reports);
+        if !self.past.before_seen_stances {
+            self.weigh_new_contacts(&met);
+        }
         self.reports.extend(met);
         for (a, b) in lost {
             let freed = crate::spies::cut_off(&mut self.spies, a, b);
@@ -4880,6 +4890,47 @@ impl GameState {
         self.keep_dice(rng);
     }
 
+    /// What `me`'s border policy towards `other` and the powers add to the
+    /// risk of spying on it, none for strangers and under enforced peace.
+    fn spy_risk(
+        diplomacy: &crate::diplomacy::Diplomacy,
+        events: &crate::events::Events,
+        me: EmpireId,
+        other: EmpireId,
+    ) -> Option<i64> {
+        let r = diplomacy
+            .relation(me, other)
+            .filter(|r| r.stance != crate::diplomacy::Stance::EnforcedPeace)?;
+        let policy = r.side(me).map_or(0, |s| match s.border_policy {
+            0 => -1,
+            p @ 1..=3 => i64::from(p),
+            _ => 0,
+        });
+        Some(policy + crate::spies::power_risk(events, me, other))
+    }
+
+    /// The original plays each empire's whole turn before the next one's, so
+    /// an office that starts after a lower empire made contact already weighs
+    /// the risk of that empire (`0x6736f0`: the office, then `0x67b3b0`). The
+    /// others weigh it from the next turn on.
+    fn weigh_new_contacts(&mut self, met: &[crate::reports::Report]) {
+        let first = |r: &&crate::reports::Report| r.kind == crate::reports::kind::FIRST_CONTACT;
+        let told: Vec<_> = met.iter().filter(first).collect();
+        // Both empires are told, the one that made contact first.
+        for pair in told.chunks(2) {
+            let [by, with] = pair else { continue };
+            let (by, with) = (by.empire, with.empire);
+            if by > with {
+                continue;
+            }
+            let base = Self::spy_risk(&self.diplomacy, &self.events, with, by);
+            let office = self.spies.office_mut(with);
+            if let (Some(base), Some(&edge)) = (base, office.advantage.get(by.0 as usize)) {
+                office.risk[by.0 as usize] = crate::spies::risk(base, edge);
+            }
+        }
+    }
+
     /// The start of each empire's turn: its office's edges, risks and
     /// spies' luck.
     fn spies_start_turn(
@@ -4907,17 +4958,8 @@ impl GameState {
             // numbers with relation values); this empire's border policy
             // towards it does, and so do the powers.
             let alive = |id: EmpireId| empires.iter().any(|o| o.id == id && o.alive);
-            let risk = |id: EmpireId| {
-                let r = diplomacy
-                    .relation(e.id, id)
-                    .filter(|r| r.stance != crate::diplomacy::Stance::EnforcedPeace && alive(id))?;
-                let policy = r.side(e.id).map_or(0, |s| match s.border_policy {
-                    0 => -1,
-                    p @ 1..=3 => i64::from(p),
-                    _ => 0,
-                });
-                Some(policy + crate::spies::power_risk(events, e.id, id))
-            };
+            let risk =
+                |id: EmpireId| alive(id).then(|| Self::spy_risk(diplomacy, events, e.id, id))?;
             let office = spies.office_mut(e.id);
             crate::spies::start_turn(&world, office, e.id, &risk, reports, rng);
         }

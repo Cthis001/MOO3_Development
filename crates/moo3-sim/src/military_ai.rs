@@ -3065,13 +3065,29 @@ mod tests {
     fn a_new_stance_starts_from_the_default() {
         let d = diplomacy(Stance::War, 2, 0, 0);
         let mut rng = GameRng::new(1);
-        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
+        let c = border_policy(
+            &rules(),
+            &BARS,
+            &d,
+            EmpireId(1),
+            EmpireId(2),
+            Fixed::ZERO,
+            &mut rng,
+        );
         assert_eq!(c.note_stance, Some(3));
         // From total war: keep 8, raise 7 + 2 - 8, lower 3 + 8 - 10, so
         // mostly it stays at 2, ordered over the 0 it had.
         assert!(matches!(c.policy, Some(1..=3)), "{c:?}");
         // No record: nothing.
-        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(3), Fixed::ZERO, &mut rng);
+        let c = border_policy(
+            &rules(),
+            &BARS,
+            &d,
+            EmpireId(1),
+            EmpireId(3),
+            Fixed::ZERO,
+            &mut rng,
+        );
         assert_eq!(c, PolicyChange::default());
     }
 
@@ -3081,14 +3097,30 @@ mod tests {
         for _ in 0..50 {
             // Defensive under enforced peace: keep or lower, never raise.
             let d = diplomacy(Stance::EnforcedPeace, 0, 1, 0);
-            let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
+            let c = border_policy(
+                &rules(),
+                &BARS,
+                &d,
+                EmpireId(1),
+                EmpireId(2),
+                Fixed::ZERO,
+                &mut rng,
+            );
             assert_eq!(c.note_stance, None);
             assert!(matches!(c.policy, None | Some(0)), "{c:?}");
         }
         // Total war under enforced peace can only come down (with a
         // casus belli high enough to lower it at all: band 9).
         let d = diplomacy(Stance::EnforcedPeace, 0, 2, 50);
-        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
+        let c = border_policy(
+            &rules(),
+            &BARS,
+            &d,
+            EmpireId(1),
+            EmpireId(2),
+            Fixed::ZERO,
+            &mut rng,
+        );
         assert_eq!(c.policy, Some(1));
     }
 
@@ -3099,7 +3131,15 @@ mod tests {
         for (i, cb) in [-200, 200].into_iter().enumerate() {
             for _ in 0..200 {
                 let d = diplomacy(Stance::Neutral, 2, 1, cb);
-                let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
+                let c = border_policy(
+                    &rules(),
+                    &BARS,
+                    &d,
+                    EmpireId(1),
+                    EmpireId(2),
+                    Fixed::ZERO,
+                    &mut rng,
+                );
                 if c.policy == Some(2) {
                     up[i] += 1;
                 }
@@ -3120,7 +3160,15 @@ mod tests {
             (0..200)
                 .filter(|_| {
                     let d = diplomacy(stance, seen, TOTAL_WAR_FRONT, cb);
-                    let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
+                    let c = border_policy(
+                        &rules(),
+                        &BARS,
+                        &d,
+                        EmpireId(1),
+                        EmpireId(2),
+                        Fixed::ZERO,
+                        &mut rng,
+                    );
                     c.policy == Some(HOLY_WAR_FRONT)
                 })
                 .count()
@@ -3132,7 +3180,15 @@ mod tests {
         // It never goes higher.
         for _ in 0..200 {
             let d = diplomacy(Stance::War, 3, HOLY_WAR_FRONT, -200);
-            let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
+            let c = border_policy(
+                &rules(),
+                &BARS,
+                &d,
+                EmpireId(1),
+                EmpireId(2),
+                Fixed::ZERO,
+                &mut rng,
+            );
             assert_eq!(c.policy, None);
         }
     }

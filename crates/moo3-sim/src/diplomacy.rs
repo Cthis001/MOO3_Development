@@ -4130,6 +4130,14 @@ mod tests {
             .unwrap();
         turn(&mut d);
         assert_eq!(d.relations[0].sides[1].flags, 0);
+        // The embargo is gone, but not the message that raised the sanctions,
+        // which weighs the same.
+        let kept = &mut d.relations[0].pronouncements;
+        assert!(kept.iter().all(|m| m.kind != IMPOSE_EMBARGO));
+        assert_eq!(turn(&mut d), 0);
+        d.relations[0]
+            .pronouncements
+            .retain(|m| m.kind != SANCTIONS_TO_EMBARGO);
         assert_eq!(turn(&mut d), 40);
         // Ending all trade agreements breaks an oath.
         d.send(Message::new(END_TRADE_AGREEMENTS, b.id, a.id, 3, true))

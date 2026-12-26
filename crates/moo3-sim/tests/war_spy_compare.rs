@@ -119,8 +119,14 @@ fn moves(a: &GameState, b: &GameState) -> Vec<(String, Figures)> {
         let line = |o: &moo3_sim::spies::Office| o.queue.iter().flatten().count() as f64;
         let mut f: Figures = vec![
             ("spies".into(), count(n, &|_| true) - count(o, &|_| true)),
-            ("bench".into(), count(n, &|s| s == 0) - count(o, &|s| s == 0)),
-            ("prison".into(), count(n, &|s| s == 4) - count(o, &|s| s == 4)),
+            (
+                "bench".into(),
+                count(n, &|s| s == 0) - count(o, &|s| s == 0),
+            ),
+            (
+                "prison".into(),
+                count(n, &|s| s == 4) - count(o, &|s| s == 4),
+            ),
             ("training".into(), line(n) - line(o)),
             ("budget".into(), (n.budget - o.budget) as f64),
         ];
@@ -156,10 +162,8 @@ fn one_turn() {
     let wanted = std::env::var("MOO3_FIGURE").ok();
     let turns = common::each_turn(&saves, &config, |turn| {
         let truth = moves(&turn.a, &turn.b);
-        let mut sums: Vec<Vec<[f64; 2]>> = truth
-            .iter()
-            .map(|(_, f)| vec![[0.0; 2]; f.len()])
-            .collect();
+        let mut sums: Vec<Vec<[f64; 2]>> =
+            truth.iter().map(|(_, f)| vec![[0.0; 2]; f.len()]).collect();
         let mut played = 0.0;
         for d in 0..dice {
             let mut s = turn.a.clone();
@@ -198,8 +202,8 @@ fn one_turn() {
                 t.of += 1.0;
                 t.original += v;
                 t.port += mean;
-                t.var += (s[1] / played - mean * mean) * played / (played - 1.0)
-                    * (1.0 + 1.0 / played);
+                t.var +=
+                    (s[1] / played - mean * mean) * played / (played - 1.0) * (1.0 + 1.0 / played);
             }
         }
         out
@@ -241,7 +245,8 @@ fn standing(s: &GameState) -> [f64; 11] {
         .filter(|r| r.contact != 0 && r.empires.0 != NEW_ORIONS)
         .collect();
     let n = pairs.len().max(1) as f64;
-    let mean = |f: &dyn Fn(&Relation) -> i32| pairs.iter().map(|r| f64::from(f(r))).sum::<f64>() / n;
+    let mean =
+        |f: &dyn Fn(&Relation) -> i32| pairs.iter().map(|r| f64::from(f(r))).sum::<f64>() / n;
     let count = |f: &dyn Fn(&Relation) -> bool| pairs.iter().filter(|r| f(r)).count() as f64;
     let offices: Vec<_> = s
         .empires
@@ -294,7 +299,11 @@ fn long_run() {
             .chunks(part)
             .map(|c| {
                 let config = &config;
-                scope.spawn(move || c.iter().map(|p| common::load(p, config)).collect::<Vec<_>>())
+                scope.spawn(move || {
+                    c.iter()
+                        .map(|p| common::load(p, config))
+                        .collect::<Vec<_>>()
+                })
             })
             .collect();
         loads.into_iter().flat_map(|l| l.join().unwrap()).collect()
@@ -461,26 +470,105 @@ fn messages() {
         println!("{line}");
     }
 }
-#[test]
-#[ignore = "tmp"]
-fn tmp_risk() {
-    let saves = common::saves();
-    let config = common::config();
-    common::each_turn(&saves, &config, |turn| {
-        let mut s = turn.a.clone();
-        s.advance(&[]);
-        for e in &turn.a.empires {
-            if !e.alive || e.controller != Controller::Ai || e.id == NEW_ORIONS { continue; }
-            let i = e.id.0 as usize;
-            let (oa, ob, op) = (&turn.a.spies.offices[i], &turn.b.spies.offices[i], &s.spies.offices[i]);
-            for j in 0..turn.a.empires.len() {
-                if i == j || (oa.risk[j] == ob.risk[j] && op.risk[j] == ob.risk[j]) { continue; }
-                let o = turn.a.empires[j].id;
-                let pol = |g: &moo3_sim::GameState| g.diplomacy.relation(e.id, o).and_then(|r| r.side(e.id)).map_or(9, |s| s.border_policy);
-                let st = |g: &moo3_sim::GameState| g.diplomacy.relation(e.id, o).map(|r| r.stance);
-                let pw = |g: &moo3_sim::GameState| moo3_sim::spies::power_risk(&g.events, e.id, o);
-                println!("R {} {i}->{j}: risk a {} b {} port {} | policy {} {} {} | power {} {} {} | edge {} {} {} | {:?} {:?} {:?}", turn.a.turn + 1, oa.risk[j], ob.risk[j], op.risk[j], pol(&turn.a), pol(&turn.b), pol(&s), pw(&turn.a), pw(&turn.b), pw(&s), oa.advantage[j], ob.advantage[j], op.advantage[j], st(&turn.a), st(&turn.b), st(&s));
+/// tmp
+#[derive(Default)]
+struct Life {
+    since: std::collections::BTreeMap<(String, String), (u8, u32)>,
+    n: std::collections::BTreeMap<String, f64>,
+}
+impl Life {
+    fn see(&mut self, s: &moo3_sim::GameState) {
+        for r in &s.diplomacy.relations {
+            let k = (r.empires.0 .0, r.empires.1 .0);
+            if k.0 == 0 || r.contact == 0 {
+                continue;
+            }
+            let alive = |e| s.empire(e).is_some_and(|e| e.alive);
+            if !alive(r.empires.0) || !alive(r.empires.1) {
+                continue;
+            }
+            let c = r.stance.code() as u8 * 10 + u8::from(!r.trade.is_empty());
+            let was = self.since.get(&k).copied();
+            let mut add = |x: String, v: f64| *self.n.entry(x).or_default() += v;
+            add(format!("state {c:02}"), 1.0);
+            if c == 20 {
+                let gave = r.sides.iter().filter(|s| s.gave_up).count();
+                let sanc = r.sides.iter().filter(|s| s.flags & 3 != 0).count();
+                add(
+                    format!("neutral rel band {}", r.relation.div_euclid(25)),
+                    1.0,
+                );
+                add(format!("neutral gave {gave} sanc {sanc}"), 1.0);
+                add("neutral rel sum".into(), f64::from(r.relation));
+                add(
+                    "neutral CRTrade sum".into(),
+                    f64::from(r.sides[0].reactions[2] + r.sides[1].reactions[2]),
+                );
+            }
+            match was {
+                Some((w, t)) if w != c => {
+                    add(format!("move {w:02}->{c:02}"), 1.0);
+                    add(format!("move {w:02}->{c:02} after"), f64::from(s.turn - t));
+                    self.since.insert(k.clone(), (c, s.turn));
+                }
+                None => {
+                    add(format!("new {c:02}"), 1.0);
+                    add("new rel".into(), f64::from(r.relation));
+                    self.since.insert(k, (c, s.turn));
+                }
+                _ => {}
             }
         }
+    }
+}
+#[test]
+#[ignore = "tmp"]
+fn tmp_trade() {
+    let config = common::config();
+    let mut saves: Vec<_> = common::saves()
+        .iter()
+        .map(|p| common::load(p, &config))
+        .collect();
+    saves.sort_by_key(|s| s.turn);
+    let mut o = Life::default();
+    for s in &saves {
+        o.see(s);
+    }
+    let dice = 10u64;
+    let first = &saves[0];
+    let last = saves.last().unwrap().turn;
+    let runs: Vec<Life> = std::thread::scope(|sc| {
+        let h: Vec<_> = (0..dice)
+            .map(|d| {
+                sc.spawn(move || {
+                    let mut s = first.clone();
+                    s.seed ^= (d + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    let mut l = Life::default();
+                    l.see(&s);
+                    while s.turn < last {
+                        s.advance(&[]);
+                        l.see(&s);
+                    }
+                    l
+                })
+            })
+            .collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
     });
+    let mut keys: std::collections::BTreeSet<String> = o.n.keys().cloned().collect();
+    for r in &runs {
+        keys.extend(r.n.keys().cloned());
+    }
+    for k in keys {
+        let v: Vec<f64> = runs
+            .iter()
+            .map(|r| r.n.get(&k).copied().unwrap_or(0.0))
+            .collect();
+        let m = v.iter().sum::<f64>() / v.len() as f64;
+        let sd = (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+        println!(
+            "L {k:28} {:8.1} | {m:8.1} ({sd:.1})",
+            o.n.get(&k).copied().unwrap_or(0.0)
+        );
+    }
 }
