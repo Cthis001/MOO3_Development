@@ -20797,7 +20797,10 @@ mod tests {
         hud.design_name().unwrap().key(&Key::Text("My ship".into()));
         hud.design_name().unwrap().key(&Key::Enter);
         assert!(hud.design_typing());
-        assert_eq!(words(&hud, &s), format!("My ship{}", moo3_client::setup::CARET));
+        assert_eq!(
+            words(&hud, &s),
+            format!("My ship{}", moo3_client::setup::CARET)
+        );
         let long = "012345678901234567890123".to_owned();
         hud.design_name().unwrap().key(&Key::Text(long));
         assert_eq!(hud.new_design.name.field.text, "My ship0123456789012");
@@ -20936,7 +20939,7 @@ mod tests {
         // What is typed on this tab names nothing.
         click(&mut hud, &mut s, NAME);
         hud.design_name().unwrap().key(&Key::Text("zz".into()));
-        assert!(words(&hud, &s).ends_with("zz_"));
+        assert!(words(&hud, &s).ends_with(&format!("zz{}", moo3_client::setup::CARET)));
         click(&mut hud, &mut s, [280.0, 145.0]);
         assert!(!words(&hud, &s).contains("zz"));
 
