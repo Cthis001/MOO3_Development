@@ -498,6 +498,54 @@ impl Spacing {
     }
 }
 
+/// How wide the original takes a text to be when it breaks lines, in pixels
+/// of its 800 by 600 screen (`0x72be70`, `0x778bc0`, `0x75d610`): from the
+/// first letter's left edge to the last one's right, in whole pixels, and one
+/// more. A blank at the end counts as the difference between "x x" and "xx"
+/// (`0x93aa58`), whose letters are a blank apart.
+pub fn measured(font: &Face, spacing: &Spacing, text: &str) -> f32 {
+    let wide = |t: &str| ink_width(font, spacing, t);
+    let blank = if text.ends_with(' ') {
+        wide("x x") - wide("xx")
+    } else {
+        0
+    };
+    (wide(text) + blank) as f32
+}
+
+fn ink_width(font: &Face, spacing: &Spacing, text: &str) -> i32 {
+    use ab_glyph::Font;
+    const N: i32 = DRAWN as i32;
+    // In large pixels, as the letters' own measures are cut.
+    let edge = |units: f32| {
+        let large = spacing.pixels(font, units) * DRAWN;
+        let whole = if spacing.rounds {
+            large.round()
+        } else {
+            large.floor()
+        };
+        whole as i32
+    };
+    let mut pen = 0.0f32;
+    let mut last = None;
+    let mut ink: Option<[i32; 2]> = None;
+    for ch in text.chars() {
+        let id = font.glyph_id(ch);
+        if let Some(prev) = last {
+            pen += spacing.kern(font, prev, id);
+        }
+        let at = (pen * DRAWN).round() as i32;
+        let [l, r] = match font.outline(id).filter(|_| ch != ' ') {
+            Some(o) => [edge(o.bounds.min.x), edge(o.bounds.max.x)].map(|x| at + x),
+            None => [at, at],
+        };
+        ink = Some(ink.map_or([l, r], |i| [i[0].min(l), i[1].max(r)]));
+        pen += spacing.advance(font, id, ch);
+        last = Some(id);
+    }
+    ink.map_or(0, |[l, r]| (r - l + N - 1).div_euclid(N) + 1)
+}
+
 /// A picture placed on the screen: its top-left pixel and the size it is
 /// drawn at (stretched if that differs from its own).
 #[derive(Debug, Clone, PartialEq)]

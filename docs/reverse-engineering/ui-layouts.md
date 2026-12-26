@@ -133,6 +133,14 @@ cut at the letter. CHOOSE PLAYER RACE's Human text breaks before "claim" by this
 Every line is drawn, past the rect's bottom too (`0x72d240`, `0x72db40`): the
 three PLANETARY BASES texts of MILITARY INFO run over each other.
 
+A line's width there (`0x72be70`, `0x778bc0`, `0x75d610`) is its ink from the first
+letter's left edge to the last one's right at four times the size, brought up to a whole
+shown pixel, and one more; a blank at the end adds the width of "x x" less that of "xx".
+All of it is in pixels of the 800 by 600 screen, and the port measures so in any window
+(`image::measured`): "This setting ... 33-67% of the empire " is 302, not less than its
+box's 302, so "empire" goes to the next line. Measured at a larger window's size it was a
+fraction less and stayed.
+
 With both, 13 texts of the original's screenshots come out within 1.75 pixels (a test
 in `main.rs` holds them). Not carried over: letters past ASCII, drawn as `#`
 (`0x75d720`), and layout text with the `0x10` flag being measured at twice the size
@@ -194,6 +202,11 @@ words when open and black ones when not, whatever its layout copy's
 colour (the original's MATRIX and LEDGER tabs are black on grey; the
 layouts give them 15855, a mid grey). Any button in its pressed frame has
 white words (the chosen species on CHOOSE PLAYER RACE, whose texts are 0).
+
+**A tab under the pointer** draws its second frame, as a button does, while its panel is
+shut (`0x7371e0`); in the bottom bar that is the screen's own colour (PLANETS red, VICTORY
+green, EMPIRE dark blue), the same as pressed. Nothing else colours a tab: a red PLANETS in
+QA's captures was the pointer, parked at 600,600. The port lit no tab until 2026-12-26.
 
 A drop-down (`DDMENUTX`, 156 of them) draws its picture (`pulldn_menu`,
 `pulldn_menu_1pb`): seven rows stacked, the box (a fill and a down arrow
