@@ -1,9 +1,10 @@
-# Handoff: an empire fallen to revolt (rows 5.7, 9.20), 2026-12-26
+# Handoff: the FOREIGN MATRIX names only declared wars (part of row 9.57), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
+([an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
+[AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
 [the Finance figures](docs/handoffs/finance-figures/handoff.md),
 [the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
 [CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
@@ -38,14 +39,16 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/empire-fallen-to-revolt.md`](docs/plans/empire-fallen-to-revolt.md).
+Plan and outcome: [`docs/plans/matrix-declared-wars.md`](docs/plans/matrix-declared-wars.md).
 
-* QA's empire that fell to revolt three turns after a big tax rise fell by the
-  original's own rules. The unrest, the revolts and the SitRep lines are the same.
-* The end game screen shows a fallen empire's figures as it died, as the original
-  does, not those of the turn before. Client only: no rule and no `PROTOCOL` change.
+* "I am at war with" under Show Empires That, and the box a cell opens, now ask for a
+  declaration of war held, as the original does. The port went by the war stance, which a
+  war begun by an attack has too.
+* The lines, the DIPLOMACY frames and the exchange's strip are At War by the stance or a
+  declaration, as the original's (`0x42f1d0`).
+* No turn rule, order or save changed.
 
 ## Left
 
-* Nothing of this. No capture of the original's end game screen exists, so its
-  figures were read from the code, not compared on screen.
+* The box itself has not been seen beside the original. For Horiririosio on the KLACKON
+  turn 200 save the original's code gives no At War row (Diplomatic Channels instead).

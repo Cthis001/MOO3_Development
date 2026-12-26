@@ -1768,14 +1768,18 @@ unanswered message shows, else the in-box.
   (`FlagRect`, made at run time) goes at 76,0 of a cell and 88,4 of the
   middle. The names stand 4 higher than the layout has them.
 * **Show Empires That** (`0x436d00`, `0x42f350`) lists names under it by the
-  *player's* relations, whoever is in the middle. "I have enforced peace
+  *player's* relations, whoever is in the middle. It goes by the agreements
+  held (`0x5b2a90`) and not by the stance: alliance (22, 23), pact (21), trade
+  (25 to 30), any contact, and a declaration of war (14, relation `+0x1c`).
+  So a war that began with an attack, which nobody declared, has a red line
+  but is not listed. "I have enforced peace
   with" looks for an agreement of a kind that does not exist, so it is always
   empty in the original; the port lists them.
 * **`FO_DiplomaticInfo`** (`0x435d90`) opens from a cell, at the cell's right
   edge less a pixel and no lower than the black panel's foot. The cell is held
   down, its name white, and both drop-downs are greyed. Pressing the cell
-  again or CLOSE closes it. Its rows are At War (`MTXRL`) with the middle empire's
-  rules of engagement (`BRDRP`), Trade Agreement with each (`MTXTA`), and
+  again or CLOSE closes it. Its rows are At War (`MTXRL`), only for a declared
+  war as in the list above, with the middle empire's rules of engagement (`BRDRP`), Trade Agreement with each (`MTXTA`), and
   Non-Aggression Pact with the treaty (`MTXTR`): an alliance stands under that
   heading too. With none, Diplomatic Channels. A row is 19 high and its
   lines, with 5 between rows.
@@ -4119,7 +4123,9 @@ each empire the viewer is in contact with. The boxes stack across
 | 2 | Trade Agreement (0x19 to 0x1e) |
 | 3 | Diplomatic Channels |
 | 4 | Enforced Peace |
-| 5 | At War |
+| 5 | At War (stance 3, or a declaration of war held) |
+
+War is looked at first, then enforced peace (stance 0), then the agreements.
 
 `0x43bb50` sets their colours at `0x957b18` to:
 

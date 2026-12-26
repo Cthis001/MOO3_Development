@@ -229,6 +229,8 @@ These original faults are corrected:
 * "I have enforced peace with" in the FOREIGN MATRIX (`0x42f350`) looks for a kind of agreement that
   does not exist and never names anyone. The port names them
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The foreign matrix").
+* "I am at war with" there, and the box a cell opens (`0x435d90`), leave out a war that nobody
+  declared, though its line is red. The port does the same (same page).
 
 * A spy taken out of training on a later turn is refunded at its full price (`0x6cd8c0`), though
   `SpyCost` changed what was paid (`0x6cda80`): with a cheaper `SpyCost` the empire gains. The port

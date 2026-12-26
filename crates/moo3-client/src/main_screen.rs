@@ -7159,13 +7159,14 @@ pub fn relation_colour(level: usize) -> [u8; 3] {
         .map(|v| (u16::from(v) * 255 / 31) as u8)
 }
 
-/// How the foreign office's legend names a relation (`0x42f1d0`): short of
-/// war and an enforced peace, by the agreements held, not by the stance,
+/// How the foreign office's legend names a relation (`0x42f1d0`): at war by
+/// the stance or a declaration held; short of that and an enforced peace, by the agreements held, not by the stance,
 /// which can say treaty (1) when none is.
 pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
     use moo3_sim::diplomacy::{Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE, NON_AGGRESSION_PACT};
     match (r.stance, r.treaty.as_ref().map(|t| t.kind)) {
         (Stance::War, _) => "At War",
+        _ if r.war_declaration.is_some() => "At War",
         (Stance::EnforcedPeace, _) => "Enforced Peace",
         (_, Some(DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) => "Alliance",
         (_, Some(NON_AGGRESSION_PACT)) => "Non-Aggression Pact",
@@ -10004,6 +10005,10 @@ pub(crate) mod tests {
             false,
         ));
         assert_eq!(stance_label(&r), "Alliance");
+        let declared = Message::new(d::DECLARE_WAR, EmpireId(1), EmpireId(2), 0, false);
+        r.war_declaration = Some(declared);
+        assert_eq!(stance_label(&r), "At War");
+        r.war_declaration = None;
         r.stance = Stance::War;
         assert_eq!(stance_label(&r), "At War");
         // With no contacts every cell and line is left out.
