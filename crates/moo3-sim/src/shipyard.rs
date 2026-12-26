@@ -17,7 +17,7 @@ use moo3_core::{Fixed, StableHash, StateHasher};
 pub const MAX_BATCH: u8 = 10;
 
 /// One item in a ship queue (a `0x28`-byte queue entry).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BuildItem {
     /// Index into the owner's designs (entry id, type 1).
     pub design: u16,

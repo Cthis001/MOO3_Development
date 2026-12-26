@@ -7,7 +7,9 @@ use moo3_data::modifier::{Modifier as DataModifier, Op, Value};
 
 /// An 8-character modifier name, as the original stores it: shorter names
 /// are padded with spaces on the left (`" MineCap"`, `"  MaxPop"`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Tag(pub [u8; 8]);
 
 impl Tag {
@@ -32,7 +34,7 @@ impl std::fmt::Display for Tag {
 }
 
 /// How an entry combines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Combine {
     Add,
     Sub,
@@ -54,7 +56,7 @@ impl Combine {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entry {
     pub tag: Tag,
     pub op: Combine,
@@ -99,7 +101,7 @@ impl Entry {
 }
 
 /// A list of modifier entries from any number of sources.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Modifiers(pub Vec<Entry>);
 
 impl Modifiers {

@@ -31,6 +31,9 @@ pub struct Session {
     /// The last turn played here: the state before it and its orders, so
     /// it can be played again with an order given in one of its battles.
     last: Option<(GameState, Vec<CommandBuffer>)>,
+    /// The state before the last turn, where that was not played here: over
+    /// the network, or before the game was loaded ([`Session::before_last`]).
+    pub came_from: Option<GameState>,
     /// `--battle` staged a battle in it ([`moo3_sim::staging`]): its
     /// record would replay without the staging, so it is not saved.
     pub staged: bool,
@@ -72,6 +75,7 @@ impl Session {
             record: None,
             auto_run: None,
             last: None,
+            came_from: None,
             staged: false,
             playing: None,
             sent: Vec::new(),
@@ -128,6 +132,13 @@ impl Session {
             b
         });
         Some(save)
+    }
+
+    /// The state before the last turn, for a save to hold
+    /// ([`SaveGame::store`], which checks that it is).
+    pub fn before_last(&self) -> Option<&GameState> {
+        let here = self.last.as_ref().map(|(before, _)| before);
+        here.or(self.came_from.as_ref())
     }
 
     /// The turn that went out over the network was never played, as the host
@@ -544,6 +555,8 @@ impl Session {
     /// the queue; `None` when watching.
     pub fn send_orders(&mut self) -> Option<CommandBuffer> {
         let orders = self.take_orders()?;
+        self.last = None;
+        self.came_from = Some(self.state.clone());
         self.sent.clone_from(&orders.commands);
         Some(orders)
     }

@@ -1772,7 +1772,7 @@ fn exposure(
 /// A planet the garrison step may send troops to (an entry of the
 /// military's lists at `+0x2b0`, `+0x2bc` and `+0x2c8`, made by
 /// `0x628440` and `0x6284f0`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Post {
     pub star: StarId,
     pub orbit: u8,

@@ -616,7 +616,7 @@ impl Made {
 /// `seed` and `turn` that most of its steps share ([`GameState::take_dice`]),
 /// and the rest derive a stream of their own from those and their own keys,
 /// so the state is just data.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GameState {
     pub seed: u64,
     /// Turns completed so far; orders submitted now are for this turn.
@@ -625,14 +625,18 @@ pub struct GameState {
     pub empires: Vec<Empire>,
     /// Race rules the turn reads (not part of the state hash: they never
     /// change during a game).
+    #[serde(skip)]
     pub races: Option<Arc<RaceRules>>,
     pub fleets: crate::fleet::Fleets,
     /// Ship and travel rules (not hashed: they never change).
+    #[serde(skip)]
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
     /// Steps a test leaves out (not hashed or saved: set for a whole run).
+    #[serde(skip)]
     pub skip: Skip,
     /// The rules of the turn being played ([`GameState::advance_by`]).
     /// Today's between turns, so neither saved nor hashed.
+    #[serde(skip)]
     pub(crate) past: PastRules,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
@@ -659,14 +663,17 @@ pub struct GameState {
     /// True only while the new game ages the galaxy once (see
     /// [`GameState::with_empires`]): its random streams take turn key 0,
     /// which no turn uses, so they differ from the first turn's.
+    #[serde(skip)]
     opening: bool,
     /// The turn's shared dice, while a turn is played and no step holds
     /// them ([`GameState::take_dice`]). `None` between turns, so they are
     /// neither saved nor hashed.
+    #[serde(skip)]
     dice: Option<GameRng>,
     /// True only while a person's advisers' orders are carried out: what
     /// they build is their planets' governors' order
     /// ([`crate::shipyard::BuildItem::governor`]).
+    #[serde(skip)]
     advising: bool,
     /// What each person's units cost when their turn opened, before their
     /// advisers' orders were applied (`+0x2bc` and `+0x2c0`, kept by the

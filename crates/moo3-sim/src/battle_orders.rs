@@ -31,7 +31,9 @@ use moo3_core::{EmpireId, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use crate::battle_map::Point;
 
 /// What moves or is fired at as one in a battle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Party {
     TaskForce(TaskForceId),
     /// A ship in no task force.
@@ -41,7 +43,7 @@ pub enum Party {
 }
 
 /// The command panel's orders (`0x4d7960`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Order {
     /// Go there (`0x535820`).
     Move(Point),
@@ -57,7 +59,7 @@ pub enum Order {
 }
 
 /// An order given in the battle at `star`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Given {
     pub by: EmpireId,
     pub star: StarId,
@@ -70,7 +72,7 @@ pub struct Given {
 /// The orders people gave in the turn's battles. A side nobody controls
 /// ([`Part`]) is the computer's to fight, and there a task force with no
 /// order goes on as the computer has it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BattleOrders {
     pub given: Vec<Given>,
     /// The missions people chose in the combat scheduler.
@@ -84,7 +86,7 @@ pub struct BattleOrders {
 /// way it runs to the whole combat timer (`0x467cf9`). A side a person
 /// controls holds where it is until it is told otherwise, and does not
 /// retreat of itself (`0x5434e0`, `0x544340`). A battle ceded has none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Part {
     pub by: EmpireId,
     pub star: StarId,
@@ -97,7 +99,7 @@ pub struct Part {
 /// A person's mission for their side of the battle at `star` against
 /// `against` (the combat scheduler's action, `tCombatSchedulerActions`
 /// kind 3). See [`crate::battle_missions`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Chosen {
     pub by: EmpireId,
     pub star: StarId,

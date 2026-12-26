@@ -216,7 +216,7 @@ pub fn best_range(own: impl Fn(Fixed) -> Fixed, theirs: impl Fn(Fixed) -> Fixed)
 }
 
 /// A task force, a ship in none, or a planet on the map.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Piece {
     pub side: u8,
     /// Planets do not move, and count as nearer than they are.
@@ -253,7 +253,7 @@ pub struct Piece {
 /// (`tSCAI_IndirectFireAndCarrierAttack`, `0x54bb20`): it does not close
 /// in, but keeps behind its side's ships and planets, away from the
 /// enemy's guns, and shoots at the nearest enemy from there.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Cover {
     /// The enemy it shoots at.
     pub aim: Option<usize>,
@@ -697,7 +697,7 @@ fn search_bearing(left: impl Fn(i64) -> i128, half: i64) -> i64 {
 }
 
 /// The pieces of a battle and where they are.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Map {
     pub pieces: Vec<Piece>,
     /// The combat clock it stands at.

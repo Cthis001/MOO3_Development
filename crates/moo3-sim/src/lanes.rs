@@ -75,7 +75,7 @@ impl LaneConfig {
 
 /// A lane between two stars. Lanes are two-way; `from` is the star that
 /// made it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Lane {
     pub from: StarId,
     pub to: StarId,

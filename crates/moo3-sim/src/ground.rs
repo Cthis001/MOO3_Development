@@ -242,7 +242,7 @@ fn weighted_draw<T: Copy>(
 }
 
 /// Which row of each stat table a ground unit uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct UnitRows {
     /// Experience, Recruit (0) to Elite (5) (`+0x26`).
     pub level: usize,
@@ -338,7 +338,7 @@ pub const ATTACKER_SURRENDERS: usize = 1;
 pub const DEFENDER_SURRENDERS: usize = 24;
 
 /// How a ground battle opens (`0x597620`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Opening {
     /// The attacker's and defender's shares from `BattlePlanMatrix`
     /// (`+0x88`, `+0x178`): the cell and 200 minus it.
@@ -401,7 +401,7 @@ pub fn open_battle(
 /// A unit in a ground battle: its battle stats (`0x59ea80`, stats 0 to
 /// 10 by [`moo3_data::rules::ground::stat`]) and how it stands. The
 /// caller works the stats out; [`base_stat`] is their first part.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Fighter {
     pub stats: [i64; 11],
     /// Experience level (`+0x26`).
@@ -430,7 +430,7 @@ pub struct Fighter {
 }
 
 /// What a side suffered (its battle record `+0x3c` to `+0x50`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Tally {
     pub shots_at: u32,
     pub missed: u32,
@@ -1101,7 +1101,7 @@ pub fn transfer_regions(owners: &mut [u8], winner: u8, count: usize, start: usiz
 }
 
 /// A ground unit as the game keeps it between battles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Trooper {
     pub rows: UnitRows,
     /// Experience points (`+0x28`). They never count less than its level
@@ -1184,7 +1184,7 @@ impl moo3_core::StableHash for Trooper {
 
 /// One empire's ground units together (`tGroundForce`): on a planet or
 /// aboard a task force.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GroundForce {
     /// Its empire (`+0x1c`).
     pub empire: moo3_core::EmpireId,
@@ -1321,7 +1321,7 @@ impl moo3_core::StableHash for GroundForce {
 
 /// A planet with another empire's troops on it: an entry of the galaxy's
 /// ground battle list (galaxy `+0x7c`, 0x74-byte entries).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Siege {
     pub star: moo3_core::StarId,
     pub orbit: u8,
@@ -1439,7 +1439,7 @@ fn weighed(rules: &moo3_data::rules::GroundRules, force: &Force, gravity: usize)
 }
 
 /// Ground war state kept between turns.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Ground {
     /// Planets to fight over, first listed first.
     pub sieges: Vec<Siege>,
@@ -1464,7 +1464,7 @@ pub const HIGH_COLLATERAL: u8 = 2;
 
 /// What a side may use in this turn's ground battle for a planet (order
 /// `0x59c6c0`'s weapon flags and collateral setting).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WeaponsOrder {
     pub empire: moo3_core::EmpireId,
     pub star: moo3_core::StarId,
@@ -1516,7 +1516,7 @@ pub fn plan_allowed(plan: usize, attacker: bool) -> bool {
 }
 
 /// A bombardment ordered by an empire's task force.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Bombardment {
     pub empire: moo3_core::EmpireId,
     pub task_force: moo3_core::TaskForceId,

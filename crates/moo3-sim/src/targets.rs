@@ -27,7 +27,7 @@ use crate::system::Planet;
 pub const COVERED: u8 = 100;
 
 /// A planet on one of the lists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Target {
     pub star: StarId,
     pub orbit: u8,

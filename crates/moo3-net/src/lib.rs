@@ -32,7 +32,7 @@ pub use discovery::{discover, parse_address, Beacon, Found, GameInfo, Listing, L
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
-pub use save::{LastTurn, LoadError, SaveGame, SavedTurn};
+pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{
     client_heartbeat, client_listen, client_listen_news, client_say, client_turn,
@@ -83,8 +83,8 @@ pub use turn::{
 /// computer's missions would call them off (no rule of the turn changed); 41 a gift
 /// stays open once read, and takes answers; 42 a battle keeps the war it is
 /// part of from lapsing; 43 a planet taken on the ground keeps Unrest2 until
-/// the turn after.
-pub const PROTOCOL: u16 = 43;
+/// the turn after; 44 the state a save may hold, which `Resync` sends too.
+pub const PROTOCOL: u16 = 44;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

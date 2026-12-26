@@ -30,7 +30,7 @@ use moo3_data::ships::Item;
 
 /// One request to an empire's research ministry (`0x18` bytes: the stat's
 /// tag at `+0`, the research job at `+0xc`, the weight at `+0x10`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ResearchRequest {
     /// The stat to raise.
     pub tag: Tag,
@@ -116,7 +116,7 @@ pub fn requests(best: [Fixed; 4], theirs: [Fixed; 4]) -> Vec<ResearchRequest> {
 
 /// What the research ministry settled on this turn (order 19; empire
 /// `+0x350` the tag, `+0x358` the weight; empire slot 211 reads them).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Goal {
     /// The stat no project of the empire's serves yet, when a request won
     /// the lottery and nothing shown or under way raises it.
@@ -420,7 +420,7 @@ pub fn short_fields(rules: &ResearchRules, research: &Research, app: usize) -> V
 
 /// The ministry's goal for the turn and the project it leans its sliders
 /// toward (`tAIResearch` slot 10, `0x654ee0`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
     pub goal: Goal,
     /// Index into [`ResearchRules::applications`].

@@ -22,7 +22,7 @@ use crate::modifiers::Tag;
 use moo3_core::{EmpireId, StarId};
 
 /// A value a report's text shows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Value {
     /// A planet, by its star and orbit (`0x587170`: a link to it).
     Planet { star: StarId, orbit: u8 },
@@ -60,7 +60,7 @@ pub enum Value {
 }
 
 /// One report for one empire.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Report {
     /// Who is told.
     pub empire: EmpireId,
