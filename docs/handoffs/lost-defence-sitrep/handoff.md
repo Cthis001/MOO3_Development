@@ -2,20 +2,20 @@
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
-[`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([star names](docs/handoffs/star-names-lost-contact/handoff.md),
-[stray marks](docs/handoffs/diplomacy-stray-marks/handoff.md),
-[the gift's message](docs/handoffs/gift-message/handoff.md),
-[battles called off](docs/handoffs/called-off-battles-network/handoff.md),
-[the wheel](docs/handoffs/wheel-distance/handoff.md),
-[first contact](docs/handoffs/first-contact/handoff.md),
-[DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
+[`docs/project-plan.md`](../../project-plan.md). The handoffs before
+([star names](../star-names-lost-contact/handoff.md),
+[stray marks](../diplomacy-stray-marks/handoff.md),
+[the gift's message](../gift-message/handoff.md),
+[battles called off](../called-off-battles-network/handoff.md),
+[the wheel](../wheel-distance/handoff.md),
+[first contact](../first-contact/handoff.md),
+[DEA figures](../dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
 Plan and outcome:
-[`docs/plans/lost-defence-sitrep.md`](docs/plans/lost-defence-sitrep.md).
+[`docs/plans/lost-defence-sitrep.md`](../../plans/lost-defence-sitrep.md).
 
 * "Terrible defeat ... Allied Casualties: 0 percent" when a colony ship is
   turned back from a planet under attack is the original's own (bug 179). QA
