@@ -322,8 +322,8 @@ pub struct PastRules {
     /// race, not by the people who live there, as until network protocol 50.
     pub owners_judge_sites: bool,
     /// A planet that goes from one empire to another without a ground battle
-    /// (given, exchanged or broken away) is marked conquered and starts its
-    /// turns again, as until network protocol 52.
+    /// (given, exchanged or broken away) is marked conquered, with this turn
+    /// as the one it was taken in, as until network protocol 52.
     pub gifts_count_as_conquests: bool,
 }
 
@@ -2331,7 +2331,8 @@ impl GameState {
     /// The colony also notes the turn (colony `+0x78`, the ownership check
     /// `0x69c8b0`): settled from nobody it is new, taken in a ground battle
     /// conquered, and lost it keeps neither mark (see [`crate::classes`]).
-    /// Given away, exchanged or broken away, it keeps its turn and its marks.
+    /// Given away or exchanged, it keeps its turn and its marks; one in
+    /// revolt had them set as it went ([`GameState::revolts`]).
     fn new_rates(&mut self, before: &[Vec<Option<EmpireId>>]) {
         let now = self.original_turn();
         for (system, before) in self.galaxy.systems.iter_mut().zip(before) {
@@ -2361,7 +2362,7 @@ impl GameState {
     /// save holds the turn one above [`GameState::turn`], and the
     /// original's counter is already the next save's (colonies settled
     /// in the turn that writes save 30 note turn 30).
-    fn original_turn(&self) -> u16 {
+    pub(crate) fn original_turn(&self) -> u16 {
         u16::try_from(self.turn.saturating_add(2)).unwrap_or(u16::MAX)
     }
 

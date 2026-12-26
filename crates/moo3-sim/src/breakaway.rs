@@ -620,6 +620,15 @@ impl GameState {
                         .value1(crate::reports::Value::Planet { star, orbit }),
                 );
             }
+            // The check notes the turn and clears the marks as if settled anew
+            // (`0x69d565`), just before the planet goes. A planet given away or
+            // lost by a bankrupt empire keeps both.
+            if !self.past.gifts_count_as_conquests {
+                let now = self.original_turn();
+                if let Some(p) = self.planet_mut(star, orbit) {
+                    p.standing.taken(now, false);
+                }
+            }
             self.break_away(star, orbit, reason::REVOLT);
         }
     }

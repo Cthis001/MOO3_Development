@@ -62,9 +62,10 @@ const NEW_TURNS: i32 = 15;
 pub struct Standing {
     /// Colony `+0x10` and `+0x14`.
     pub classes: [u8; 2],
-    /// The turn the planet was settled or conquered (colony `+0x78`), counted
-    /// as the original counts (from 1, so one more than the port's turn number
-    /// after the turn it happened in). A planet given away keeps it.
+    /// The turn the planet was settled, conquered or broke away in a revolt
+    /// (colony `+0x78`), counted as the original counts (from 1, so one more
+    /// than the port's turn number after the turn it happened in). A planet
+    /// given away keeps it.
     pub since: u16,
     /// Colony `+0x7a`: the planet was acquired. Nothing in the original's
     /// turn sets it; a save can.
@@ -92,8 +93,8 @@ pub struct Standing {
 pub const STRUCK: u8 = 5;
 
 impl Standing {
-    /// A planet with a new owner (`0x69c8b0`): settled from nobody, or
-    /// conquered. One given away does not come here.
+    /// A planet with a new owner (`0x69c8b0`): settled from nobody, broken
+    /// away in a revolt, or conquered. One given away does not come here.
     pub fn taken(&mut self, now: u16, conquered: bool) {
         self.since = now;
         self.acquired = false;

@@ -10039,6 +10039,35 @@ fn a_planet_is_given_away() {
     assert!(!s.hand_over(star, orbit, from, to));
 }
 
+/// A planet whose regions are all in revolt has its turn and marks written
+/// just before it goes (`0x69d565`): this turn and neither mark, whether or
+/// not it was conquered before. Until network protocol 52 it was marked
+/// conquered.
+#[test]
+fn a_planet_that_breaks_away_counts_as_settled_that_turn() {
+    use moo3_sim::government::REVOLT;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let owner = s.empires[1].id;
+    for r in &mut planet_at(&mut s, star, orbit).body.regions {
+        r.unrest_state = REVOLT;
+    }
+    planet_at(&mut s, star, orbit).standing.taken(1, true);
+    let past = moo3_sim::PastRules {
+        gifts_count_as_conquests: true,
+        ..Default::default()
+    };
+    let now = u16::try_from(s.turn + 2).unwrap();
+    for (rules, conquered) in [(Default::default(), false), (past, true)] {
+        let mut s = s.clone();
+        s.advance_by(&[], rules);
+        let p = planet_at(&mut s, star, orbit);
+        assert!(p.owner.is_some_and(|o| o != owner), "{:?}", p.owner);
+        let marks = (p.standing.since, p.standing.acquired, p.standing.conquered);
+        assert_eq!(marks, (now, false, conquered));
+    }
+}
+
 /// The items of an exchange come in the original's order: planets as the
 /// empire came to have them (`0x6763b0`), one gained since at the end of its
 /// system, and technologies by id, the last letter counting most

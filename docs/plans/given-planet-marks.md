@@ -23,3 +23,23 @@ files (turns 201 to 209; given planets, dice, colonies, the Devin's relations).
   the taker's tax rate, as in the port.
 * A planet settled from nobody notes the turn, and has neither mark.
 * A planet lost to no one keeps its turn.
+* Two planets that went over in a revolt (the long run, Ching orbits 2 and 5, Aequaanor to
+  Neea, turns 67 and 69) note that turn and have neither mark. That they were revolts is
+  inferred from their regions' unrest.
+* No kept save has a planet given away while marked conquered, a bankruptcy, or a revolt
+  that founds an empire.
+
+## What the program does (read 2026-12-26)
+
+| A planet | Turn `+0x78` | Acquired `+0x7a` | Conquered `+0x7b` | Where |
+|---|---|---|---|---|
+| conquered on the ground | this turn | 0 | 1 | `0x69ca13` |
+| settled from nobody | this turn | 0 | 0 | `0x69d0b4` |
+| breaking away in a revolt | this turn | 0 | 0 | `0x69d565`, before the heir is looked for |
+| lost for too few people | kept | 0 | 0 | `0x69cded` |
+| given or exchanged (`0x69d840`) | kept | kept | kept | nothing writes them |
+| of a bankrupt empire (`0x675e50`) | kept | kept | kept | nothing writes them |
+
+All of the first four are in the ownership check (`0x69c8b0`). Otherwise only the colony's
+constructor (`0x6923c0`) and the load (`0x60a0c0`) write them. A planet given away soon after
+it was conquered therefore stays Newly Conquered for its new owner.

@@ -99,7 +99,8 @@ pub use turn::{
 /// dice, and a ground battle's collateral damage goes by the shots a side fired; 51
 /// a region is judged for a farm or a mine by the people who live there; 52 a ground battle is over
 /// once everyone in it has committed, and the news of it; 53 a planet given to
-/// another empire keeps the turn it was settled and is not marked conquered.
+/// another empire keeps the turn it was settled and is not marked conquered, nor is
+/// one that breaks away.
 pub const PROTOCOL: u16 = 53;
 
 /// The original game's port, so existing firewall rules keep working.
