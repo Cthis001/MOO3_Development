@@ -229,9 +229,8 @@ fn a_chassis_option_stays_on_with_its_box_unticked() {
         (vec![0], vec![1])
     );
     let c = d.catalog();
-    let design = d.nd.draft.as_ref().unwrap().design.clone();
     // A technology clears the modifications alone.
-    p.pick(0, 0, &c, &design);
+    p.pick(0, 0, &c);
     assert!(p.mods.is_empty() && !p.ticks[0] && p.ticks[4]);
     p.open_tab(MISSILES);
     assert_eq!((p.ticks, options[MISSILES].len()), ([false; 8], 1));
@@ -411,4 +410,155 @@ fn a_held_count_arrow_goes_on() {
     // A press elsewhere holds nothing.
     d.press_tab([7.0, 30.0]);
     assert!(!holding(&d.nd));
+}
+
+/// The game with every technology known to the player.
+fn with_all_known(mut state: GameState) -> GameState {
+    use moo3_sim::projects::state::COMPLETE;
+    let me = state.empires.iter_mut().find(|e| Some(e.id) == ME);
+    for app in &mut me.unwrap().tech.apps {
+        app.project.get_or_insert_default().state = COMPLETE;
+    }
+    state
+}
+
+impl Desk<'_> {
+    /// The figures under STATISTICS.
+    fn figures(&self) -> Option<Vec<String>> {
+        let p = self.panel();
+        let f = p.figures(&self.catalog(), &self.nd.chassis_options, &self.names)?;
+        Some(f.lines.into_iter().map(|l| l.1).collect())
+    }
+
+    /// The figures of system drive `i`.
+    fn of_engine(&self, i: usize) -> Option<Vec<String>> {
+        let one = HandPart::Engine {
+            engine: i,
+            speed: Fixed::ZERO,
+        };
+        let lines = main_screen::part_lines(&self.names, &one.one(&self.catalog())?);
+        let shown = lines.into_iter().filter(|l| FIGURES.contains(&l.0));
+        Some(shown.map(|l| l.2).collect())
+    }
+
+    /// Picks the last of a list of `n` lines.
+    fn last_line(&mut self, at: [f32; 2], n: usize) {
+        self.press(at);
+        self.line(n - 1);
+    }
+}
+
+const TECHNOLOGY: [f32; 2] = [150.0, 55.0];
+
+/// ENGINES opens on the first system drive without figures, whatever the
+/// design has, until one is put in (`0x51b9e0`, `0x506ea0`).
+#[test]
+fn engines_open_on_the_first_without_figures() {
+    let Some((state, all)) = desk() else { return };
+    let state = with_all_known(state);
+    let mut d = new(&state, &all);
+    let c = d.catalog();
+    let n = c.engines.len();
+    assert!(n > 2 && c.warps.len() > 1);
+    // The design's own is the best one.
+    main_screen::start_design(&state, ME, &mut d.nd);
+    let best = HandPart::Engine {
+        engine: n - 1,
+        speed: Fixed::from_int(1),
+    };
+    assert!(designer::add_by_hand(
+        d.nd.draft.as_mut().unwrap(),
+        &c,
+        &best
+    ));
+    d.button(1);
+    assert_eq!(d.panel().engine, 0);
+    let first = designer::best_speed(&c.engines[0]).to_string();
+    assert_eq!(d.panel().speed.text, first);
+    assert_eq!(d.figures(), None);
+    // Picking another writes its speed, but no figures yet.
+    d.last_line(TECHNOLOGY, n);
+    let most = designer::best_speed(&c.engines[n - 1]).to_string();
+    assert_eq!(d.panel().speed.text, most);
+    assert_eq!(d.figures(), None);
+    // A warp drive has its figures always; none is left behind.
+    d.press([150.0, 20.0]);
+    d.line(1);
+    assert!(d.figures().is_some());
+    d.press([150.0, 20.0]);
+    d.line(0);
+    assert_eq!((d.panel().engine, d.figures()), (0, None));
+
+    // Put in, it is what the panel opens on, with its figures.
+    d.last_line(TECHNOLOGY, n);
+    d.press(CONFIRM[1]);
+    d.button(1);
+    assert_eq!(d.panel().engine, n - 1);
+    assert_eq!(d.figures(), d.of_engine(n - 1));
+    // One too slow for that speed leaves the old figures there.
+    d.press(TECHNOLOGY);
+    d.line(0);
+    assert_eq!(d.panel().engine, 0);
+    assert_eq!(d.panel().speed.text, first);
+    assert_eq!(d.figures(), d.of_engine(n - 1));
+    assert_ne!(d.of_engine(0), d.of_engine(n - 1));
+    // CANCEL does not make it the one the panel opens on.
+    d.press(CANCEL[1]);
+    d.button(1);
+    assert_eq!(d.panel().engine, n - 1);
+    d.press(CANCEL[1]);
+    // Another design keeps the pick, not the figures.
+    main_screen::seed_new_design(&state, ME, &mut d.nd);
+    d.button(1);
+    assert_eq!((d.panel().engine, d.figures()), (n - 1, None));
+}
+
+/// SELECT SHIELDS opens on the shield last put in, not the design's own
+/// (`0x51beb0`); AUTO-BUILD puts its engine and shield in as CONFIRM does
+/// (`0x504480`), also when its design does not show.
+#[test]
+fn shields_and_auto_build_are_remembered() {
+    let Some((state, all)) = desk() else { return };
+    let state = with_all_known(state);
+    let mut d = new(&state, &all);
+    let c = d.catalog();
+    let (n, sizes) = (c.shields.len(), c.shield_sizes.len());
+    assert!(n > 1 && sizes > 1);
+    let shield = |tech, size| HandPart::Defense {
+        armor: 0,
+        thickness: 0,
+        shield: Some((tech, size)),
+    };
+    main_screen::start_design(&state, ME, &mut d.nd);
+    let draft = d.nd.draft.as_mut().unwrap();
+    assert!(designer::add_by_hand(draft, &c, &shield(n - 1, sizes - 1)));
+    d.button(2);
+    assert_eq!(d.panel().shield, [0, 0]);
+    let boxes = d.panel().boxes(&c, &d.names);
+    let tech = boxes[2].at;
+    d.press(tech);
+    d.line(1);
+    assert_eq!(d.panel().shield, [1, 0]);
+    d.press(CONFIRM[2]);
+    d.button(2);
+    assert_eq!(d.panel().shield, [1, 0]);
+    d.press(CANCEL[2]);
+
+    for confirmed in [false, true] {
+        d.nd = NewDesign::default();
+        // A star ship with an engine, a warp drive and shields.
+        let last = c.styles.len() - 1;
+        set_design_box(1, last, &state, ME, &mut d.nd);
+        d.nd.confirmed = confirmed;
+        main_screen::new_design_click(3, &state, ME, &mut d.nd);
+        assert_eq!(d.nd.name.field.text.is_empty(), confirmed);
+        let kept = d.nd.last_parts.clone();
+        assert_eq!(kept.engine, Some(c.engines.len() - 1));
+        assert_eq!(kept.warp, Some(c.warps.len() - 1));
+        assert!(kept.speed.is_some());
+        d.nd.confirmed = false;
+        d.button(1);
+        assert_eq!(d.panel().engine, c.engines.len() - 1);
+        assert_eq!(d.figures(), d.of_engine(c.engines.len() - 1));
+    }
 }

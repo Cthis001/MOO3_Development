@@ -5400,19 +5400,26 @@ warhead's delay times it, which is why a Nuclear Warhead shows 0.09 sec.
 ### Engines
 
 ENGINE TYPE is System Drive or Warp Engines (`SDSTXT62`, `63`) and opens on
-the first. The technology opens on the design's own engine (`+0x118`) or warp
-drive (`+0x128`), else the first (`0x51b9e0`). Picking one (`0x51b7f0`) writes
-its best speed, rounded, after MAXIMUM SPEED and into the speed
+the first. The technology opens on the system drive **last put in** (`+0x4b4`)
+or the warp drive last put in (`+0x4b0`), else the first (`0x51b9e0`); the
+design's own engine does not count (see "What the panels remember"). Picking one
+(`0x51b7f0`) writes its best speed, rounded, after MAXIMUM SPEED and into the speed
 box. The box (`0x51b780`) turns a number above the best into the best; for a
 warp drive it always goes back to the best.
 STATISTICS shows Cost and Space Used of the part as listed, so the space is its
-share of the hull (`+0x38`) and does not follow the speed box.
+share of the hull (`+0x38`) and does not follow the speed box. For a system drive
+they are the figures of the engine the designer has made (`+0x108`), and picking
+one makes it (`0x506ea0`) only at a speed that is there already (`+0x120`, -1 in a
+new design) and is not above its best. So STATISTICS is empty until a system
+drive has been put in, and a slower one picked after that keeps the old
+engine's figures (`original-bugs.md`). A warp drive's come from the list and
+always show.
 
 ### Defense
 
-Opens on the design's armour class and thickness and its shield technology
-and generator (`+0x130`, `+0x12c`, `+0x114`, `+0x110`), else the first of
-each. ADD SHIELDS opens **ticked**. With no shield technology both shield
+Opens on the design's armour class and thickness (`+0x130`, `+0x12c`), and on the
+shield technology and generator last put in (`+0x4ac`, `+0x4a8`), else the first
+of each. ADD SHIELDS opens **ticked**. With no shield technology both shield
 boxes and ADD SHIELDS are greyed; with no generator the generator box and ADD
 SHIELDS are.
 
@@ -5420,6 +5427,19 @@ SHIELDS are.
 
 `0x51c650` lists the catalog's specials with the first picked; the name and
 description of the picked one show beside it (`0x51c480`).
+
+### What the panels remember
+
+The parts last put in are kept at `+0x4a8` to `+0x4b4` of the designer, -1 as it
+is made (`0x4fa270`). CONFIRM writes them (`0x5087c0`, `0x507060`, `0x508810`),
+and so does AUTO-BUILD, which adds its parts by the same functions (`0x504480`),
+also when its design does not show. A new or copied design (`0x508d60`) clears
+the engine made and its speed but not these. The designer is freed as SHIPYARDS
+closes (`0x51d1b0`), and all of it is forgotten then. The WEAPONS and SPECIALS
+lists open on their first line and remember nothing but the chassis options.
+
+Seen by QA on the KLACKON turn 200 save, whose last design has Hydrogen Fuel
+Cells: ENGINES opens on Thrusters, 1500, with STATISTICS empty.
 
 ### The Size, Class and Mission boxes
 

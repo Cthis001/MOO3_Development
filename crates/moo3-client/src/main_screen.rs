@@ -3990,6 +3990,8 @@ pub struct NewDesign {
     /// The fighter and missile chassis options turned on: they stay on
     /// when WEAPONS is opened again (`original-bugs.md`).
     pub chassis_options: [Vec<usize>; 2],
+    /// The engine and shield last put in, which their panels open on.
+    pub last_parts: crate::design_panels::LastParts,
     /// The design as the details lines still show it after a box changed
     /// its size, class or mission (`original-bugs.md`).
     pub stale: Option<Box<moo3_data::ShipDesign>>,
@@ -5169,15 +5171,7 @@ pub fn new_design_click(
         seed_new_design(state, player, nd);
     }
     match target {
-        // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
-        // shows: only the words go (`0x516b40`, `original-bugs.md`).
-        3 if nd.confirmed => {
-            nd.name = NameBox::of("");
-            nd.stale = None;
-            None
-        }
         3 => {
-            nd.changed = false;
             let row = missions.get(nd.mission as usize)?;
             let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
             let n = moo3_sim::designer::design_count(e.designs.iter().map(|d| d.name.as_str()));
@@ -5207,6 +5201,15 @@ pub fn new_design_click(
                     &catalog, row, nd.mission, hull, style, owner, n, nd.stealth,
                 )
             });
+            nd.last_parts.auto_built(&catalog, &d.design);
+            // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
+            // shows: only the words go (`0x516b40`, `original-bugs.md`).
+            if nd.confirmed {
+                nd.name = NameBox::of("");
+                nd.stale = None;
+                return None;
+            }
+            nd.changed = false;
             moo3_sim::designer::recompute(&mut d.design);
             nd.stealth_box = nd.stealth;
             nd.name = NameBox::of(&d.design.name);
@@ -5694,6 +5697,7 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
         started: true,
         pane: nd.pane.take(),
         chassis_options: std::mem::take(&mut nd.chassis_options),
+        last_parts: std::mem::take(&mut nd.last_parts).new_design(),
         ..NewDesign::default()
     };
     let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
