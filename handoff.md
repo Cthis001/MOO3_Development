@@ -1,9 +1,10 @@
-# Handoff: which list ESPIONAGE opens on (row 7.14), 2026-12-26
+# Handoff: the ground battle's screen against the original (row 8.2), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
+([which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),
+[the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
 [where texts break](docs/handoffs/text-breaks/handoff.md),
 [the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
 [when CONFIRM DESIGN is grey](docs/handoffs/confirm-design-grey/handoff.md),
@@ -49,19 +50,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA found Personnel's ESPIONAGE tab open on LIST OF SPIES in the port and on AGENTS IN THE
-FIELD in the original ([plan](docs/plans/espionage-opens-on-agents.md)).
+QA set the pictures of one landing (turn 202) in both games side by side
+([plan](docs/plans/ground-battle-screen.md)).
 
-* The original makes the page anew each time the screen or the tab opens, on AGENTS IN THE
-  FIELD, with the first spy picked. The port kept the last list for as long as the program
-  ran, and a SitRep's link to a spy opened LIST OF SPIES. Both now do as the original.
-* The link's spy is picked only when LIST OF SPIES is opened next, and by the wrong number,
-  so as a rule no spy is picked (bug 197, kept). This was read in the program, not watched.
+* **Militia strength.** The original's militia fight with the attacker's equipment, its own
+  mistake ([bug 198](docs/original-bugs.md)). Kept. Protocol 54.
+* **The unit table and the map count down** while the report plays, as the original's do.
+* **A network battle's report** never came for a player who had a space battle first that
+  turn: the end of the space phase forgot who the player was. Both sides are told now.
+* Small things: the planet's shading, COMPLETE under its check mark, no "None" for a planet
+  without specials, a computer opponent's name in green, the "Notes:" list.
 
 ## Left
 
-* Bug 197 watched in the original: follow a spy's link, then open LIST OF SPIES. Nothing
-  should be picked, with the figures at 0, until a line is clicked.
-* Other screens' picks also last as long as the program in the port. In the original a page
-  is destroyed when its tab shuts, so anything not kept in a global starts again. Not checked
-  for the other screens.
+* The defender's planet had 24 buildings in one game and 23 in the other. The original leaves
+  destroyed buildings out of the count (`0x43e140`), so most likely the space battle before it
+  destroyed one more there. Not proven; it belongs to row 8.1.
+* The network fix is tested on the window's own code for both sides, not yet played in two
+  windows.
+* The map's grid lines are the same dot for dot at 800 by 600. Compare pictures only from a
+  window of exactly that size; any other is scaled and looks blurred.

@@ -2,8 +2,10 @@
 //! wrapped round a ball with its clouds over it (`0x4f3b70`, `0x4f4350`,
 //! `0x4f3e40`). It is lit from the left: seven tenths of the way across
 //! is in full light, and the rest falls to no less than 20 parts of 32.
-//! The battles' and the planet screen's turning planets are drawn by
-//! others (`battle_canvas::Canvas::globe`).
+//! The turning planets of ORBITAL ATTACK and GROUND COMBAT: PHASE 2
+//! ([`crate::siege_globe`]) are drawn so too, darker on the dark side. The
+//! battles' and the planet screen's are drawn by others
+//! (`battle_canvas::Canvas::globe`).
 
 use std::f32::consts::PI;
 
@@ -12,8 +14,7 @@ use crate::image::Image;
 /// Light is counted to 31 (full).
 const FULL: u32 = 31;
 /// The least the ground and the clouds get, of 32.
-const LEAST_GROUND: u32 = 20;
-const LEAST_CLOUDS: u32 = 24;
+const LEAST: [u32; 2] = [20, 24];
 
 /// One column of a row of the ball: where its part of the map starts,
 /// how many of the map's columns it covers, and its light.
@@ -98,6 +99,12 @@ fn sample(map: &Image, y: u32, from: u32, wide: u32) -> [f32; 3] {
 /// A planet as tall as its `map`, with `clouds` over it, turned so that
 /// column `turn` of the map is at the left.
 pub fn draw(map: &Image, clouds: Option<&Image>, turn: u32) -> Image {
+    draw_lit(map, clouds, turn, LEAST)
+}
+
+/// [`draw`] with the `least` light, of 32, the ground and the clouds get.
+/// Clouds given all 32 are never in shadow.
+pub fn draw_lit(map: &Image, clouds: Option<&Image>, turn: u32, least: [u32; 2]) -> Image {
     let tall = map.height;
     let mut out = Image::new(tall, tall);
     if map.width == 0 || tall == 0 {
@@ -121,7 +128,7 @@ pub fn draw(map: &Image, clouds: Option<&Image>, turn: u32) -> Image {
             .iter()
             .map(|c| {
                 let ground = sample(map, y, c.from + gap + turn, c.wide.min(3));
-                lit(ground, c.light, LEAST_GROUND)
+                lit(ground, c.light, least[0])
             })
             .collect();
         soften(&mut row, false);
@@ -129,7 +136,7 @@ pub fn draw(map: &Image, clouds: Option<&Image>, turn: u32) -> Image {
             let cy = y * over.height / tall;
             for (colour, c) in row.iter_mut().zip(&across) {
                 let cloud = sample(over, cy, c.from + gap + turn, c.wide);
-                let cloud = lit(cloud, c.light, LEAST_CLOUDS);
+                let cloud = lit(cloud, c.light, least[1]);
                 // The brighter a cloud, the less shows through.
                 let thick = cloud[0].max(cloud[2]) / 255.0;
                 *colour = [0, 1, 2].map(|i| cloud[i] * thick + colour[i] * (1.0 - thick));

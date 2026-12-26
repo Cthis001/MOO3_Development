@@ -325,12 +325,42 @@ pub struct PastRules {
     /// (given, exchanged or broken away) is marked conquered, with this turn
     /// as the one it was taken in, as until network protocol 52.
     pub gifts_count_as_conquests: bool,
+    /// A planet's militia fight with its owner's equipment, not with the
+    /// attacker's, as until network protocol 53.
+    pub militia_bear_own_arms: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 24] = [
+    pub const ALL: [PastRules; 25] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -356,6 +386,7 @@ impl PastRules {
             older_landings: false,
             owners_judge_sites: false,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -382,6 +413,7 @@ impl PastRules {
             older_landings: false,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -408,6 +440,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -434,6 +467,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -460,6 +494,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -486,6 +521,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -512,6 +548,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -538,6 +575,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -564,6 +602,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -590,6 +629,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -616,6 +656,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -642,6 +683,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -668,6 +710,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -694,6 +737,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -720,6 +764,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -746,6 +791,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -772,6 +818,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -798,6 +845,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -824,6 +872,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: false,
@@ -850,6 +899,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: true,
@@ -876,6 +926,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: true,
@@ -902,6 +953,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: true,
@@ -928,6 +980,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
         PastRules {
             migration_by_star: true,
@@ -954,6 +1007,7 @@ impl PastRules {
             older_landings: true,
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
+            militia_bear_own_arms: true,
         },
     ];
 
