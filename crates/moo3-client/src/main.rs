@@ -16279,6 +16279,17 @@ fn system_pointer(kind: moo3_client::cursors::Kind) -> winit::window::CursorIcon
     }
 }
 
+/// Whether the pointer is in the window after `event`, if it `was` before.
+fn pointer_in(was: bool, event: &WindowEvent) -> bool {
+    match event {
+        WindowEvent::CursorMoved { .. } => true,
+        // The place it was last at is not where it is in the new window, and
+        // not every system says that it left: only a move tells.
+        WindowEvent::CursorLeft { .. } | WindowEvent::Resized(_) => false,
+        _ => was,
+    }
+}
+
 /// Wakes the event loop by `next`, or sooner if another part of the
 /// window wants it.
 fn wake_by(event_loop: &ActiveEventLoop, next: std::time::Instant) {
@@ -16383,9 +16394,8 @@ impl ApplicationHandler for App {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         self.load_planet();
+        self.pointer_in = pointer_in(self.pointer_in, &event);
         match event {
-            WindowEvent::CursorMoved { .. } => self.pointer_in = true,
-            WindowEvent::CursorLeft { .. } => self.pointer_in = false,
             WindowEvent::KeyboardInput { ref event, .. }
                 if event.state == ElementState::Released =>
             {
@@ -16434,8 +16444,7 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                self.camera
-                    .resize([size.width.max(1) as f32, size.height.max(1) as f32]);
+                self.camera.resize([size.width as f32, size.height as f32]);
                 if let Some(r) = &mut self.renderer {
                     r.resize(size.width, size.height);
                 }
@@ -18385,6 +18394,22 @@ fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QA: after a resize the map ran off towards where the pointer was
+    /// before it.
+    #[test]
+    fn a_resize_forgets_where_the_pointer_was() {
+        let moved = WindowEvent::CursorMoved {
+            device_id: winit::event::DeviceId::dummy(),
+            position: winit::dpi::PhysicalPosition::new(900.0, 400.0),
+        };
+        let resized = |w, h| WindowEvent::Resized(winit::dpi::PhysicalSize::new(w, h));
+        assert!(pointer_in(false, &moved));
+        assert!(!pointer_in(true, &resized(700, 860)));
+        assert!(!pointer_in(true, &resized(0, 0)));
+        assert!(pointer_in(true, &WindowEvent::Focused(true)));
+        assert!(pointer_in(pointer_in(true, &resized(700, 860)), &moved));
+    }
 
     /// A task force of `owner` at `star`, on no errand.
     fn force(state: &mut GameState, owner: u32, star: u32) -> moo3_core::TaskForceId {

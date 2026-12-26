@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([SHIP DESIGN's preview](docs/handoffs/ship-design-preview/handoff.md),
+([resizing the window](docs/handoffs/resize-keeps-the-map/handoff.md),
+[the turning ship](docs/handoffs/ship-design-preview/handoff.md),
 [a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
 [os error 997](docs/handoffs/net-os-error-997/handoff.md),
 [computer players' races](docs/handoffs/computer-players-races/handoff.md),
