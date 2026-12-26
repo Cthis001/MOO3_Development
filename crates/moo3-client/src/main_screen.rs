@@ -5176,31 +5176,11 @@ pub fn new_design_click(
             let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
             let n = moo3_sim::designer::design_count(e.designs.iter().map(|d| d.name.as_str()));
             let (hull, style) = (nd.hull, nd.style);
-            let mut made = None;
-            if !nd.stealth {
-                made = moo3_sim::designer::auto_design(
-                    &catalog,
-                    row,
-                    nd.mission,
-                    Some(hull),
-                    Some(style),
-                    owner,
-                    n,
-                )
-                // Colony and outpost ships go on the smallest hull that
-                // holds their part (`0x506130`), as the computer's redesign
-                // does.
-                .or_else(|| {
-                    moo3_sim::designer::smallest_design(&catalog, row, nd.mission, style, owner, n)
-                });
-            }
-            // One that stops short shows as far as it got, never the parts
-            // that were there before.
-            let mut d = made.unwrap_or_else(|| {
-                moo3_sim::designer::shown_design(
-                    &catalog, row, nd.mission, hull, style, owner, n, nd.stealth,
-                )
-            });
+            // Never the parts that were there before; one over its hull's
+            // capacity goes on the smallest hull that holds it.
+            let mut d = moo3_sim::designer::person_design(
+                &catalog, row, nd.mission, hull, style, owner, n, nd.stealth,
+            );
             nd.last_parts.auto_built(&catalog, &d.design);
             // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
             // shows: only the words go (`0x516b40`, `original-bugs.md`).
@@ -5212,6 +5192,8 @@ pub fn new_design_click(
             nd.changed = false;
             moo3_sim::designer::recompute(&mut d.design);
             nd.stealth_box = nd.stealth;
+            // The size box names the hull the design is on.
+            nd.hull = d.hull.unwrap_or(hull);
             nd.name = NameBox::of(&d.design.name);
             nd.draft = Some(d);
             nd.stale = None;
@@ -10483,6 +10465,67 @@ pub(crate) mod tests {
                 assert_eq!(nd.name.field.text, d.design.name);
             }
         }
+    }
+
+    /// AUTO-BUILD never goes over the hull's capacity, for any size, class
+    /// and mission, with the Stealth box ticked or not. The unarmed ships
+    /// carry their part, and a stealth part when ticked, on the size picked
+    /// or a larger one, which the size box then names.
+    #[test]
+    fn auto_build_moves_up_to_a_hull_that_fits() {
+        use moo3_sim::designer::{base_of, check, total, total_of};
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let (catalog, missions) =
+            design_catalog(&state, state.empire(EmpireId(1)).unwrap()).unwrap();
+        let has = |d: &moo3_data::ShipDesign, want: &str| {
+            let want = moo3_sim::designer::tag(want);
+            d.items.iter().any(|c| match &c.item {
+                moo3_data::ships::Item::Empty(s) | moo3_data::ships::Item::Standard(s) => {
+                    s.modifiers.iter().any(|m| m.target == want)
+                }
+                _ => false,
+            })
+        };
+        let (mut moved, mut plain) = (0, Vec::new());
+        for stealth in [false, true] {
+            for (m, row) in missions.iter().enumerate() {
+                for style in 0..catalog.styles.len() {
+                    for hull in 0..catalog.hulls.len() {
+                        let mut nd = NewDesign::default();
+                        for (which, line) in [(0, hull), (1, style), (2, m)] {
+                            set_design_box(which, line, &state, me, &mut nd);
+                        }
+                        (nd.stealth, nd.stealth_box) = (stealth, stealth);
+                        new_design_click(3, &state, me, &mut nd);
+                        let at = format!("{stealth} {} {style} {hull}", row.name);
+                        let draft = nd.draft.as_ref().unwrap();
+                        let d = &draft.design;
+                        assert!(
+                            total_of(d, total::USED) <= total_of(d, total::CAPACITY),
+                            "{at}"
+                        );
+                        assert!(check(d, &catalog), "{at}");
+                        assert_eq!(draft.hull, Some(nd.hull), "{at}");
+                        assert!(nd.hull >= hull, "{at}");
+                        assert!(base_of(&catalog.hulls[nd.hull].item)
+                            .is_some_and(|b| b.application == d.hull));
+                        if !row.mandatory.starts_with("Info") {
+                            assert!(has(d, &row.mandatory), "{at}");
+                            if stealth && !has(d, "DefTgtRg") {
+                                plain.push(at);
+                            }
+                            moved += usize::from(stealth && nd.hull > hull);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(moved > 0);
+        assert!(plain.is_empty(), "{plain:?}");
     }
 
     /// The Stealth box, AUTO-BUILD with it, and the Stealth filter, as the

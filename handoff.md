@@ -1,9 +1,10 @@
-# Handoff: what ENGINES and DEFENSE open on (part of row 8.7), 2026-12-26
+# Handoff: Stealth designs move up a hull (part of row 8.7), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([landing with no troops left](docs/handoffs/landing-without-troops/handoff.md),
+([what ENGINES opens on](docs/handoffs/engines-panel-opening/handoff.md),
+[landing with no troops left](docs/handoffs/landing-without-troops/handoff.md),
 [the Senate's percent signs](docs/handoffs/senate-percent-signs/handoff.md),
 [the long game's money](docs/handoffs/long-game-money/handoff.md),
 [FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
@@ -43,17 +44,16 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/engines-panel-opening.md`](docs/plans/engines-panel-opening.md).
+Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md).
 
-* ENGINES opens on the engine or warp drive last put in by CONFIRM or AUTO-BUILD, else the
-  first, and SELECT SHIELDS on the shield last put in. Both went by the design's own part.
-  They are remembered while SHIPYARDS is open (`design_panels::LastParts`).
-* STATISTICS is empty until a system drive has been put in the design, as in the original
-  (bugs 187 and 188 in [original-bugs.md](docs/original-bugs.md)).
-* WEAPONS, the armor boxes and SPECIALS already opened as the original's.
-* No turn rule, order or save changed.
+* cthis chose to correct bug 185: with the Stealth box ticked, AUTO-BUILD takes the
+  smallest hull, from the size picked up, that holds the pod and a stealth part. It no
+  longer goes over capacity (`designer::person_design`).
+* The size box names the hull the design is on.
+* No turn rule, order or save changed: the computers use `auto_design` and
+  `smallest_design`, untouched.
 
 ## Left
 
-* Only the ENGINES panel as it first opens was seen in the original (by QA). The shield boxes,
-  and ENGINES after CONFIRM or AUTO-BUILD, are read from the code.
+* A ship moved up flies at a tenth of its engine's top speed, as the computers' colony
+  ships do (`0x506130`). ENGINES sets it higher where there is room.
