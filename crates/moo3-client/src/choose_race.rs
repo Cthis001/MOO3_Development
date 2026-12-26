@@ -255,6 +255,9 @@ pub struct Screen {
     /// Whether the player has typed a name: until then it follows the
     /// race.
     pub named: bool,
+    /// Whether the name box has the focus: from a click in it to one
+    /// anywhere else, as the original's boxes (`0x70bdb0`).
+    pub typing: bool,
     pub multiplayer: bool,
     /// A line for the player, such as why a button does nothing yet.
     pub note: Option<String>,
@@ -284,6 +287,7 @@ impl Screen {
             choice,
             name: TextField::with(name, NAME_CHARS),
             named,
+            typing: false,
             multiplayer,
             note: None,
             flag: 1,
@@ -309,6 +313,13 @@ impl Screen {
     /// How the row of flags fits a box `width` wide.
     fn flag_fit(width: f32) -> Fit {
         Fit::even(usize::from(FLAGS), FLAG_CELL[0], width)
+    }
+
+    /// A click gave the name box the focus, `letters` into the name, or
+    /// (`None`) was somewhere else.
+    pub fn focus(&mut self, letters: Option<usize>) {
+        self.typing = letters.is_some();
+        self.name.put_cursor(letters.unwrap_or(self.name.cursor));
     }
 
     /// A click at `p` (the screen's own coordinates) with the screen laid
@@ -496,14 +507,14 @@ impl Screen {
         })
     }
 
-    /// A key: typing goes to the name box; Enter chooses; Escape (`None`)
+    /// A key: typing goes to the name box once it is clicked; Enter chooses; Escape (`None`)
     /// goes back.
     pub fn key(&mut self, key: Option<&Key>) -> Option<Done> {
         match key {
             None => Some(Done::Back),
             Some(Key::Enter) => self.done(),
             Some(k) => {
-                if self.name.key(k) {
+                if self.typing && self.name.key(k) {
                     self.named = true;
                 }
                 None
@@ -551,7 +562,8 @@ impl Screen {
             view.sizes.insert(DESCRIPTION.into(), DESCRIPTION_SIZE);
             view.scroll.insert(DESCRIPTION.into(), self.about);
         }
-        view.texts.insert(NAME_BOX.into(), self.name.shown(true));
+        view.texts
+            .insert(NAME_BOX.into(), self.name.shown(self.typing));
         // The row's template is drawn by `extras`, flag by flag.
         view.hide.push("PFlagTmp".into());
         // The flag row's thumb shows which flags are in view.
@@ -671,8 +683,18 @@ mod tests {
         assert_eq!(s.choice, 1);
         s.click("RaceCh2R");
         assert_eq!(s.choice, 1);
+        // The name box takes nothing, and shows no cursor, until clicked.
+        s.key(Some(&Key::Text("x".into())));
+        assert_eq!(
+            (s.content().texts[NAME_BOX].as_str(), s.named),
+            ("GAMMA", false)
+        );
+        s.focus(Some(0));
+        assert!(s.content().texts[NAME_BOX].starts_with(crate::setup::CARET));
         s.key(Some(&Key::End));
         s.key(Some(&Key::Text(" Union".into())));
+        s.focus(None);
+        assert_eq!(s.content().texts[NAME_BOX], "GAMMA Union");
         s.click("Specie0R");
         assert_eq!(s.name.text, "GAMMA Union");
         assert_eq!(
@@ -707,6 +729,7 @@ mod tests {
         let mut s = Screen::new(races(), 99, "Zed", true);
         assert_eq!(s.choice, 0, "not a race: the first");
         assert_eq!(s.layout(), LAYOUT_MP);
+        s.focus(Some(3));
         for _ in 0..3 {
             s.key(Some(&Key::Backspace));
         }

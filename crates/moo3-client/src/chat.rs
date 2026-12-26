@@ -256,7 +256,8 @@ mod tests {
         // No empty heading over them, which pushed the newest line out.
         assert!(content.tables[0].headings.is_empty());
         assert_eq!(content.tables[0].rows, [["A: 2"], ["A: 3"], ["A: 4"]]);
-        assert_eq!(content.view.texts[ENTRY_TEXT], "hi_");
+        let marked = format!("hi{}", crate::setup::CARET);
+        assert_eq!(content.view.texts[ENTRY_TEXT], marked);
         assert_eq!(content.view.texts[TO_EMPIRE], "Testers");
         assert_eq!(content.view.radio[SEND_TO], 3);
     }

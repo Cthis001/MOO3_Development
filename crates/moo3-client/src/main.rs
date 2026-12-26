@@ -4563,11 +4563,22 @@ impl Hud {
             }
             return;
         }
+        let screen = (&layout, [0.0, 0.0]);
         if let Some(Front::Race(s)) = &mut self.front {
+            let fonts = (&mut self.assets, &mut self.fonts);
+            // The colour menu lies over the box.
+            let open = s.menu.is_some();
+            let letter = letter_clicked(fonts, screen, q, &s.name.text);
+            s.focus(letter.filter(|_| !open));
             self.front_act = s.click_at(&parts, q).map(FrontAct::Race);
             return;
         }
         if let Some(Front::NewGame(s)) = &mut self.front {
+            let fonts = (&mut self.assets, &mut self.fonts);
+            // An open list lies over the box.
+            let words = s.auto_run.as_ref().filter(|_| s.open.is_none());
+            let letter = words.and_then(|f| letter_clicked(fonts, screen, q, &f.text));
+            s.focus(letter);
             self.front_act = s.click(&parts, q, right).map(FrontAct::NewGame);
             self.game_choices = s.choices.clone();
             return;
@@ -4581,6 +4592,8 @@ impl Hud {
                     .unwrap_or_default(),
             );
             if let Some(Front::RacePicks(s)) = &mut self.front {
+                let fonts = (&mut self.assets, &mut self.fonts);
+                s.focus(letter_clicked(fonts, screen, q, &s.name.text));
                 self.front_act = s.click_at(&parts, q).map(FrontAct::RacePicks);
             }
             return;
@@ -4673,6 +4686,12 @@ impl Hud {
                 image.map_or(0.0, |i| i.width as f32 / scale)
             };
             let lines = wrapped(&t.rows.concat(), room, width);
+            // The box's bar goes while everything fits (`0x40` in its
+            // thumb's flags).
+            if lines.len() <= setup::SHOWN_LINES {
+                let bar = scroll_bar::Bar::default();
+                content.view.scroll.insert(setup::MESSAGE_LIST.into(), bar);
+            }
             let first = lines.len().saturating_sub(setup::SHOWN_LINES);
             t.rows = lines[first..].iter().map(|l| vec![l.clone()]).collect();
         }
@@ -4762,6 +4781,9 @@ impl Hud {
             }
             _ => (Vec::new(), None),
         };
+        // A click takes the focus from the box that has it, and gives it to
+        // the one it is in (`0x70bdb0`).
+        setup.focus = None;
         let action = if let Some(a) = hit(&parts, q) {
             setup.click(&a.name, &a.label, which)
         } else if let Some(field) = parts
@@ -4800,12 +4822,25 @@ impl Hud {
                 if let Some(a) = area {
                     picked = setup.games_click([q[0] - a.at[0], q[1] - a.at[1]], a.size);
                 }
-                if setup.focus.is_none() {
-                    setup.focus_on(Field::Chat);
-                }
                 picked
             }
         };
+        // The relay's box shows only the end of its words.
+        if let Some(field) = setup.focus.filter(|f| *f != Field::Relay) {
+            let words = setup.field(field).text.clone();
+            let fonts = (&mut self.assets, &mut self.fonts);
+            let boxes = [
+                panel.as_ref().map(|(l, _)| (l, panel_at)),
+                Some((&screen, [0.0, 0.0])),
+            ];
+            let letter = boxes
+                .into_iter()
+                .flatten()
+                .find_map(|l| letter_clicked((&mut *fonts.0, &mut *fonts.1), l, q, &words));
+            if let Some(letter) = letter {
+                setup.field(field).put_cursor(letter);
+            }
+        }
         self.setup_actions.extend(action);
     }
 
@@ -7503,6 +7538,10 @@ impl Hud {
                 let list = parts
                     .iter()
                     .find(|a| a.name == moo3_client::saves::LIST && a.contains(q));
+                if panel.ask.is_none() {
+                    let fonts = (&mut self.assets, &mut self.fonts);
+                    panel.focus(letter_clicked(fonts, (l, [0.0, 0.0]), q, &panel.name.text));
+                }
                 match (list, panel.ask) {
                     (Some(a), None) => {
                         let at = [q[0] - a.at[0], q[1] - a.at[1]];
@@ -9137,6 +9176,11 @@ impl Hud {
         if let Some(mode) = panel {
             self.close_list();
             self.open_saves(mode, state, me);
+            // By the key the name box has the focus at once (`0x44a620`);
+            // from the menu the click that opened it takes it away again.
+            if let Some(p) = self.saves.as_mut().filter(|p| p.mode == Mode::Save) {
+                p.focus(Some(p.name.text.chars().count()));
+            }
             return KeyDone::Shown(None);
         }
         self.settle();
@@ -11145,7 +11189,6 @@ impl Hud {
     /// How many letters of `words` lie left of `x` in the NAME box, to the
     /// nearest gap between two.
     fn name_letter(&mut self, words: &str, x: f32) -> usize {
-        use moo3_client::screen::Painter;
         let letters = words.chars().count();
         let style = self
             .all
@@ -11159,18 +11202,7 @@ impl Hud {
             fonts: &mut self.fonts,
             scale: 1.0,
         };
-        let mut before = 0.0;
-        for (i, (at, c)) in words.char_indices().enumerate() {
-            let upto = &words[..at + c.len_utf8()];
-            let wide = painter
-                .text(upto, &style)
-                .map_or(before, |t| t.width as f32);
-            if x < (before + wide) / 2.0 {
-                return i;
-            }
-            before = wide;
-        }
-        letters
+        moo3_client::screen::letters_before(words, x, &style, &mut painter)
     }
 
     /// Whether the design panel's NAME box takes the keys.
@@ -13637,6 +13669,11 @@ struct App {
     model_step: Option<std::time::Instant>,
     /// What the next drawing of the window has to do first.
     frame: moo3_client::frame::Frame,
+    /// Whether a text box's cursor is on the screen, since when, and
+    /// whether it is lit ([`App::blink_caret`]).
+    caret_shown: bool,
+    caret_since: Option<std::time::Instant>,
+    caret_lit: bool,
     /// When the nebulae started turning.
     map_start: std::time::Instant,
     /// When the battle being watched was last drawn, and the button that
@@ -13720,6 +13757,7 @@ impl App {
     /// Lays out what the window shows, for the next drawing.
     fn lay_out(&mut self) {
         self.frame.laid_out();
+        self.caret_shown = false;
         self.hud.catch_up(
             self.session.view(),
             self.session.player,
@@ -13770,6 +13808,7 @@ impl App {
             self.session.queued(),
             &self.camera,
         );
+        self.caret_shown = moo3_client::screen::caret_seen();
         self.frame.show(pictures, true);
         if let Some(w) = &self.window {
             w.set_title(&self.title());
@@ -13881,6 +13920,28 @@ impl App {
         if changed {
             self.refresh();
         }
+    }
+
+    /// The cursor of a text box with the focus blinks: half a second on,
+    /// half a second off (`0x72ea40`).
+    fn blink_caret(&mut self, event_loop: &ActiveEventLoop) {
+        const HALF: std::time::Duration = std::time::Duration::from_millis(500);
+        if !self.caret_shown {
+            if self.caret_since.take().is_some() {
+                moo3_client::screen::light_caret(true);
+                self.caret_lit = true;
+            }
+            return;
+        }
+        let since = *self.caret_since.get_or_insert_with(std::time::Instant::now);
+        let halves = (since.elapsed().as_millis() / HALF.as_millis()) as u32;
+        let lit = halves.is_multiple_of(2);
+        if lit != self.caret_lit {
+            self.caret_lit = lit;
+            moo3_client::screen::light_caret(lit);
+            self.refresh();
+        }
+        wake_by(event_loop, since + HALF * (halves + 1));
     }
 
     /// While a message is viewed, its ambassador talks: each picture as
@@ -16252,6 +16313,7 @@ impl ApplicationHandler for App {
         self.move_map(event_loop);
         self.slide_frames(event_loop);
         self.blink_buttons(event_loop);
+        self.blink_caret(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);
         self.play_siege(event_loop);
@@ -17843,6 +17905,9 @@ fn main() -> ExitCode {
         clips,
         model_step: None,
         frame: Default::default(),
+        caret_shown: false,
+        caret_since: None,
+        caret_lit: true,
         map_start: std::time::Instant::now(),
         battle_step: None,
         report_step: None,
@@ -18143,6 +18208,32 @@ fn label(
     let image = painter.text(words, &style)?;
     let size = [image.width, image.height].map(|v| v as f32 / painter.scale);
     Some(Placed { image, at, size })
+}
+
+/// Which letter of `words`, in the text box of a layout (laid out where the
+/// second says) under `q`, a click there puts the cursor before; `None` with
+/// no box there.
+#[allow(clippy::type_complexity)]
+fn letter_clicked(
+    (assets, fonts): (
+        &mut Option<Assets>,
+        &mut HashMap<String, Option<ab_glyph::FontVec>>,
+    ),
+    (layout, origin): (&moo3_data::layout::Layout, [f32; 2]),
+    q: [f32; 2],
+    words: &str,
+) -> Option<usize> {
+    let (x, style) = moo3_client::screen::edit_at(layout, origin, q)?;
+    let Some(assets) = assets else {
+        return Some(words.chars().count());
+    };
+    let mut painter = InstallPainter {
+        assets,
+        fonts,
+        scale: 1.0,
+    };
+    let letters = moo3_client::screen::letters_before(words, x, &style, &mut painter);
+    Some(letters)
 }
 
 /// One colour over `at`/`size`.

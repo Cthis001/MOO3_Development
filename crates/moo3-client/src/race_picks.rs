@@ -210,6 +210,9 @@ pub struct Screen {
     pub bars: [Bar; 2],
     pub detail: Bar,
     pub name: TextField,
+    /// Whether the name box has the focus: from a click in it to one
+    /// anywhere else, as the original's boxes (`0x70bdb0`).
+    pub typing: bool,
     /// Opened from GAME MENU over a game (`0x95788c`): it only shows the
     /// picks, and its one button closes it.
     pub shows_only: bool,
@@ -230,6 +233,7 @@ impl Screen {
             bars: Default::default(),
             detail: Bar::default(),
             name: TextField::with(name, NAME_CHARS),
+            typing: false,
             shows_only: false,
         }
     }
@@ -318,6 +322,14 @@ impl Screen {
             }
         }
         out
+    }
+
+    /// A click gave the name box the focus, `letters` into the name, or
+    /// (`None`) was somewhere else. Over a game in play it takes none.
+    pub fn focus(&mut self, letters: Option<usize>) {
+        let letters = letters.filter(|_| !self.shows_only);
+        self.typing = letters.is_some();
+        self.name.put_cursor(letters.unwrap_or(self.name.cursor));
     }
 
     /// A click at `p`; `areas` holds the screen's rects and the option
@@ -412,13 +424,13 @@ impl Screen {
         }
     }
 
-    /// A key: typing goes into the name; Enter confirms and Escape
+    /// A key: typing goes into the name once its box is clicked; Enter confirms and Escape
     /// (`None`) goes back.
     pub fn key(&mut self, key: Option<&Key>) -> Option<Done> {
         match key {
             None => Some(Done::Back),
             Some(Key::Enter) => self.can_confirm().then_some(Done::Confirm),
-            Some(_) if self.shows_only => None,
+            Some(_) if !self.typing => None,
             Some(k) => {
                 self.name.key(k);
                 None
@@ -532,7 +544,7 @@ impl Screen {
             .insert(format!("{PICTURE_NAME}#2"), self.card.pronounce.clone());
         view.texts.insert(TOTAL.into(), self.left().to_string());
         view.texts
-            .insert(NAME_BOX.into(), self.name.shown(!self.shows_only));
+            .insert(NAME_BOX.into(), self.name.shown(self.typing));
         view
     }
 }
@@ -622,6 +634,15 @@ mod tests {
         assert_eq!(s.left(), 5);
         assert_eq!(s.click(CONFIRM), Some(Done::Confirm));
         assert!(!s.content().buttons.contains_key(CONFIRM));
+        // The name box takes nothing, and shows no cursor, until clicked.
+        s.key(Some(&Key::Text("x".into())));
+        assert_eq!(s.content().texts[NAME_BOX], "Testers");
+        s.focus(Some(7));
+        s.key(Some(&Key::Text("!".into())));
+        assert_eq!(s.name.text, "Testers!");
+        assert!(s.content().texts[NAME_BOX].ends_with(crate::setup::CARET));
+        s.focus(None);
+        assert_eq!(s.content().texts[NAME_BOX], "Testers!");
         // A name is needed too.
         s.name = TextField::with("", NAME_CHARS);
         assert_eq!(s.key(Some(&Key::Enter)), None);
@@ -698,6 +719,7 @@ mod tests {
         assert_eq!(s.click("RBtnR003"), None);
         assert_eq!(s.click(RESET), None);
         assert_eq!(s.click(BACK), None);
+        s.focus(Some(0));
         assert_eq!(s.key(Some(&Key::Text("x".into()))), None);
         assert_eq!(
             (s.picks.as_slice(), s.name.text.as_str()),
