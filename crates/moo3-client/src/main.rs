@@ -15725,9 +15725,7 @@ impl App {
                 Action::Back => {
                     keep_address(setup);
                     if self.lobby.take().is_some() {
-                        setup.hosting = false;
-                        setup.joining = false;
-                        setup.say("Left the game.");
+                        setup.left_game();
                     } else if self.menu_home {
                         // Back to the main menu it came from.
                         self.hud.setup = None;

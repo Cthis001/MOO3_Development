@@ -2976,7 +2976,9 @@ join. RESUME GAME lists the saved games in the same box instead (a
 second click goes back); one picked, CREATE GAME hosts it, and LAUNCH
 waits until as many players as the save had have joined. That list is the port's:
 the original opens its LOAD GAME panel (`0x4f1510`, `0x44a8d0`), then GAME PARAMETERS
-with the save's game name and its first empire's name (`0x4f1da0`). Long lines
+with the save's game name and its first empire's name (`0x4f1da0`). CANCEL there
+(`0x4ef4e0`), and picking LAN or IP Address, forget the save, so that CREATE GAME
+makes a new game; the port does the same (`Setup::forget_save`). Long lines
 of the message box wrap: each row grows with its text (`0x4eeb40`). The screen's state
 and its clicks and keys are `moo3_client::setup`. The lobby runs on its
 own thread (`moo3_client::net::host_lobby`, `join_lobby`): players are

@@ -431,6 +431,31 @@ impl Setup {
         self.say("Press LAUNCH when everyone has joined.");
     }
 
+    /// The game hosted or joined is left. A hosted one's CANCEL takes its
+    /// panel down too.
+    pub fn left_game(&mut self) {
+        self.hosting = false;
+        self.joining = false;
+        self.forget_save();
+        if self.panel == Some(Panel::Create) {
+            self.close_create();
+        }
+        self.say("Left the game.");
+    }
+
+    /// No saved game goes on: CANCEL and each choice of the radio empty the
+    /// save's name, so that CREATE GAME makes a new game (`0x4ef4e0`).
+    fn forget_save(&mut self) {
+        self.saves = None;
+        self.resume = None;
+    }
+
+    /// GAME PARAMETERS goes: back to what the connection shows.
+    fn close_create(&mut self) {
+        self.panel = (self.connect != Connect::Lan).then_some(Panel::Join);
+        self.focus = self.panel.map(|_| Field::YourName);
+    }
+
     /// Add a status or chat line.
     pub fn say(&mut self, line: impl Into<String>) {
         self.lines.push(line.into());
@@ -626,17 +651,22 @@ impl Setup {
             (None, "RBtnR001") => {
                 // LAN empties the panel (`0x4ef4e0`).
                 self.connect = Connect::Lan;
+                self.forget_save();
                 self.panel = None;
                 self.focus = None;
                 Some(Action::Refresh)
             }
             (None, "RBtnR002") => {
                 self.connect = Connect::Address;
+                self.forget_save();
                 self.panel = Some(Panel::Join);
                 self.focus = Some(Field::Octet(0));
                 None
             }
             (None, "0" | "1" | "2" | "3") => {
+                if self.connect != Connect::Address {
+                    self.forget_save();
+                }
                 self.connect = Connect::Address;
                 self.panel = Some(Panel::Join);
                 self.focus = name.parse().ok().map(Field::Octet);
@@ -662,8 +692,7 @@ impl Setup {
             }
             (None, "resumeR") if self.hosting || self.joining => None,
             (None, "resumeR") if self.saves.is_some() => {
-                self.saves = None;
-                self.resume = None;
+                self.forget_save();
                 self.say("A new game, then.");
                 None
             }
@@ -680,21 +709,22 @@ impl Setup {
                 if self.hosting {
                     Some(Action::Back)
                 } else {
-                    // Back to what the connection shows.
-                    self.panel = (self.connect != Connect::Lan).then_some(Panel::Join);
-                    self.focus = self.panel.map(|_| Field::YourName);
+                    self.forget_save();
+                    self.close_create();
                     None
                 }
             }
             (Some(Panel::Join), "joinR") => self.join(),
             (Some(Panel::Join), "refreshR") => {
                 self.connect = Connect::Lan;
+                self.forget_save();
                 Some(Action::Refresh)
             }
             (Some(Panel::Join), _) if label == "CANCEL" => {
                 if self.joining {
                     Some(Action::Back)
                 } else {
+                    self.forget_save();
                     self.picked = None;
                     None
                 }
@@ -1115,6 +1145,50 @@ mod tests {
         // A second click goes back to a new game.
         assert_eq!(s.click("resumeR", "RESUME GAME", None), None);
         assert!(s.saves.is_none() && s.resume.is_none());
+    }
+
+    /// QA, 2026-12-25: a cancelled RESUME GAME hosted the save again
+    /// (`0x4ef4e0` forgets it).
+    #[test]
+    fn cancel_forgets_the_saved_game() {
+        let picked = || {
+            let mut s = Setup::new("Ann", "Ann's game");
+            s.show_saves(vec![("Ours".into(), 4)]);
+            s.pick_game(0);
+            s
+        };
+        let new_game = |s: &mut Setup| {
+            assert!(s.saves.is_none() && s.rows().is_empty());
+            s.click("createR", "CREATE GAME", None);
+            match s.click("createR", "CREATE", Some(Panel::Create)) {
+                Some(Action::Create { resume, .. }) => assert_eq!(resume, None),
+                other => panic!("{other:?}"),
+            }
+        };
+        // Before it is hosted.
+        let mut s = picked();
+        assert_eq!(s.click("closeR", "CANCEL", Some(Panel::Create)), None);
+        assert_eq!(s.panel, None);
+        new_game(&mut s);
+        // While it is hosted: the window takes the game down.
+        let mut s = picked();
+        s.hosting = true;
+        let cancel = s.click("closeR", "CANCEL", Some(Panel::Create));
+        assert_eq!(cancel, Some(Action::Back));
+        s.left_game();
+        assert_eq!((s.hosting, s.panel), (false, None));
+        assert_eq!(s.lines.last().unwrap(), "Left the game.");
+        new_game(&mut s);
+        // Picking the way in does as CANCEL does.
+        for radio in ["RBtnR001", "RBtnR002", "0"] {
+            let mut s = picked();
+            s.click(radio, "", None);
+            new_game(&mut s);
+        }
+        // CREATE GAME alone does not: the save picked stays.
+        let mut s = picked();
+        s.click("createR", "CREATE GAME", None);
+        assert_eq!(s.resume.as_deref(), Some("Ours"));
     }
 
     #[test]

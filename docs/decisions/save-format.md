@@ -104,6 +104,14 @@ on the player's own game, so its saves hold what the order did.
   for that turn again, unless they load their own save alone.
 * A player who comes back into a running game (`Door`) gets the turns played; the
   orders they had not sent are gone with their client.
+* Two players' saves of one game (2026-12-26): with nothing ordered yet and the same
+  notes seen, they differ in one byte, the issuer of the waiting orders, which is
+  the player's own empire. It comes after the turns, so its offset grows with the game.
+  Once a player has dropped and come back there is a second, near the start: their
+  client number in `StartGame::people`. The host gives each connection a new number and
+  sends it to the one who comes back; the others keep the first. Nothing reads it
+  after the start but a new host, which numbers everyone again (`net::renumber`), as
+  RESUME GAME does (`net::reseat`). It is not in the state or its hash.
 * When the host is lost in the middle of a turn, the game goes on alone from
   before that turn with its orders waiting (`Session::not_played`), so it can
   be saved whole.
