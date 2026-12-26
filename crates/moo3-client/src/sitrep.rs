@@ -87,9 +87,18 @@ pub enum Link {
     },
     /// `<Leaders>` (`0x587500`): the Personnel screen's LEADERS tab.
     Leaders,
-    /// `<Spies>` (`0x5876b0`): its ESPIONAGE tab at the spy, by its row in
-    /// `OperativeNames`.
-    Spy(i64),
+    /// `<Spies>` (`0x5876b0`): its ESPIONAGE tab.
+    Spy(SpyLink),
+}
+
+/// The number in a link to a spy: its place in the office (`+0x0`), which
+/// LIST OF SPIES takes for the number of a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpyLink {
+    /// The number itself.
+    Line(usize),
+    /// That of the spy with this row of `OperativeNames`.
+    Named(i64),
 }
 
 /// What a link to the player's own planet opens on its screen (`0x90fb78`).
@@ -189,7 +198,7 @@ fn read_links(text: &str, to: &dyn Fn(&str, &str, &str) -> Option<Link>) -> Writ
 
 /// Where a link of the original's own leads. A saved one names its object
 /// by the original's number, which the port does not keep: planets,
-/// stars, spies and bills are found by the name it shows.
+/// stars and bills are found by the name it shows.
 fn leads(state: &GameState, names: &Names, kind: &str, id: &str, name: &str) -> Option<Link> {
     let planet = |shows| {
         let systems = state.galaxy.systems.iter().enumerate();
@@ -225,13 +234,7 @@ fn leads(state: &GameState, names: &Names, kind: &str, id: &str, name: &str) -> 
             })
         }
         "Leaders" => Some(Link::Leaders),
-        "Spies" => {
-            let ids = state.races.as_ref().map_or(0, |r| r.spies.name_texts.len());
-            let shown = |n: &i64| crate::personnel::operative_name(state, *n);
-            (0..ids as i64)
-                .find(|n| shown(n).trim() == name)
-                .map(Link::Spy)
-        }
+        "Spies" => Some(Link::Spy(SpyLink::Line(id.trim().parse().ok()?))),
         _ => None,
     }
 }
@@ -528,6 +531,9 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
     }
 }
 
+/// The report of a spy that finished training.
+const SPY_BUILT: &str = "SpyBuilt";
+
 /// A value as the original writes it into a report of `kind`: its name, a
 /// link where the original makes one. Planets are always links, to the
 /// queue for what was built (`0x665980`); an empire is in the reports the
@@ -560,7 +566,10 @@ fn value_written(state: &GameState, names: &Names, kind: &str, v: &Value) -> Wri
             })
         }
         Value::Leader(_) if kind != kind::LEADER_DIED => Some(Link::Leaders),
-        Value::Spy(n) => Some(Link::Spy(*n)),
+        // The report of a new spy is written before the spy has its place
+        // (`0x68a050`), so its link always says 0.
+        Value::Spy(_) if kind == SPY_BUILT => Some(Link::Spy(SpyLink::Line(0))),
+        Value::Spy(n) => Some(Link::Spy(SpyLink::Named(*n))),
         _ if kind == kind::SENATE_ELECTION_STARTS => Some(Link::Senate),
         _ => None,
     };
@@ -1299,7 +1308,8 @@ mod tests {
             kind::BILL_FAIL,
             "LW01SSIT",
             "SpyDeadKilledCapturedE",
-            "SpyBuilt",
+            "SpyDeadKilledCaptured",
+            SPY_BUILT,
         ];
         for k in kinds {
             let kind = Kind {
@@ -1371,8 +1381,10 @@ mod tests {
             leads("SpyDeadKilledCapturedE", &them, None),
             [Some(Link::Diplomacy)]
         );
-        let spy = leads("SpyBuilt", &Value::Spy(7), Some(&them));
-        assert_eq!(spy, [Some(Link::Spy(7))]);
+        let spy = leads(SPY_BUILT, &Value::Spy(7), Some(&them));
+        assert_eq!(spy, [Some(Link::Spy(SpyLink::Line(0)))]);
+        let spy = leads("SpyDeadKilledCaptured", &Value::Spy(7), Some(&them));
+        assert_eq!(spy[0], Some(Link::Spy(SpyLink::Named(7))));
         // The screen gets the names marked.
         let r = Report::new(EmpireId(1), kind::ENTOURAGE_LEADER).value1(leader);
         let item = write(&state, &names, &r, 0);

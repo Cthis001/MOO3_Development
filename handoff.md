@@ -1,9 +1,10 @@
-# Handoff: the ground battle's screen against the original (row 8.2), 2026-12-26
+# Handoff: which spy a SitRep's link picks (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),
+([the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
+[which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),
 [the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
 [where texts break](docs/handoffs/text-breaks/handoff.md),
 [the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
@@ -50,23 +51,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA set the pictures of one landing (turn 202) in both games side by side
-([plan](docs/plans/ground-battle-screen.md)).
+QA watched [bug 197](docs/original-bugs.md) in the original and it was not as written here
+([plan](docs/plans/spy-link-picks-a-line.md)).
 
-* **Militia strength.** The original's militia fight with the attacker's equipment, its own
-  mistake ([bug 198](docs/original-bugs.md)). Kept. Protocol 54.
-* **The unit table and the map count down** while the report plays, as the original's do.
-* **A network battle's report** never came for a player who had a space battle first that
-  turn: the end of the space phase forgot who the player was. Both sides are told now.
-* Small things: the planet's shading, COMPLETE under its check mark, no "None" for a planet
-  without specials, a computer opponent's name in green, the "Notes:" list.
+* The number in a spy's link is the spy's place in the office (`+0x0`), not its row in
+  `OperativeNames`. LIST OF SPIES takes it for a line, so the link can pick another spy.
+* A new spy's report is written before the spy has a place, so its link says 0 and picks the
+  first line. That is what QA saw. The port does the same.
 
 ## Left
 
-* The defender's planet had 24 buildings in one game and 23 in the other. The original leaves
-  destroyed buildings out of the count (`0x43e140`), so most likely the space battle before it
-  destroyed one more there. Not proven; it belongs to row 8.1.
-* The network fix is tested on the window's own code for both sides, not yet played in two
-  windows.
-* The map's grid lines are the same dot for dot at 800 by 600. Compare pictures only from a
-  window of exactly that size; any other is scaled and looks blurred.
+* Watch a link whose spy is not on the first line. From the code, a new spy's link picks the
+  first line all the same (with a spy abroad, that one is on top), and the link in another
+  report, such as a failed mission's, picks the line numbered as the spy's place, from 0.
+* The port keeps no place for a spy who is gone: its link leaves the pick as it was, where
+  the original picks the line of the old place. It would need the place in the report's state.
