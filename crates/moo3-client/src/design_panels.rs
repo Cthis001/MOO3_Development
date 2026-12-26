@@ -47,6 +47,8 @@ const STRUTS: [&str; 4] = [
 ];
 /// Where the panels go.
 const PANEL_AT: &str = "ItemRect";
+/// The panels' ground.
+const GROUND: &str = "c1viii2_1pb";
 /// The CURRENT DESIGNS tab, greyed while a panel is open, and its words.
 pub const OTHER_TAB: &str = "@189,0";
 pub const OTHER_TAB_WORDS: &str = "@189,0/@17,3";
@@ -960,7 +962,7 @@ fn panel_at(design: &Layout, origin: [f32; 2]) -> Option<[f32; 2]> {
 /// Greys and lights the screen under an open panel (`0x51b170`): +, - and
 /// REMOVE ITEM, AUTO-BUILD, CONFIRM DESIGN and the CURRENT DESIGNS tab
 /// cannot be used, and the panel's own button is lit.
-pub fn cover(v: &mut View, panel: &Panel) {
+pub fn cover(v: &mut View, kind: usize) {
     let greyed = main_screen::PART_BUTTONS.into_iter().chain([
         main_screen::AUTO_BUILD,
         main_screen::CONFIRM_AT,
@@ -971,7 +973,43 @@ pub fn cover(v: &mut View, panel: &Panel) {
     }
     v.colours
         .insert(OTHER_TAB_WORDS.into(), screen::GREYED_WORDS);
-    v.buttons.insert(PANEL_BUTTONS[panel.kind].into(), 2);
+    v.buttons.insert(PANEL_BUTTONS[kind].into(), 2);
+}
+
+/// The kind of the panel that is there, open or on its way: it covers the
+/// screen until it is shut.
+pub fn held(nd: &NewDesign) -> Option<usize> {
+    let open = nd.panel.as_ref().map(|p| p.kind);
+    nd.slide.way().map_or(open, |(kind, _)| Some(*kind))
+}
+
+/// Moves the panels on to `at`: whether one is now open, or shut.
+pub fn step(nd: &mut NewDesign, at: std::time::Instant, speed: f32) -> Option<bool> {
+    let want = nd.panel.as_ref().map(|p| (p.kind, crate::slide::OPEN));
+    nd.slide.step(want, at, speed).done
+}
+
+/// Where the panel on its way is, laid out with the screen at `origin`.
+fn sliding(
+    all: &Layouts,
+    (design, origin): (&Layout, [f32; 2]),
+    nd: &NewDesign,
+) -> Option<crate::slide::Place> {
+    let (&kind, way) = nd.slide.way()?;
+    let areas = screen::areas(design, origin, &View::default());
+    let room = areas.iter().find(|a| a.name == PANEL_AT)?;
+    let (node, at) = button(design, origin, kind)?;
+    let size = |name: &str| find(all, name)?.roots().next()?.size();
+    let strut = size(STRUTS[kind])?;
+    let aperture = crate::slide::Aperture {
+        room: (room.at, room.size),
+        tab: (at, node.size()?),
+        panel: (room.at, size(PANELS[kind])?),
+        // The tabs' flags `0x100` and `0x200` make the slit three longer.
+        strut: strut.map(|s| s + 3.0),
+        sideways: true,
+    };
+    Some(aperture.at(way))
 }
 
 /// The open panel's pictures, with its strip and its button over them.
@@ -984,7 +1022,7 @@ pub fn pieces(
     nd: &NewDesign,
     paint: &mut dyn Painter,
 ) -> Vec<Placed> {
-    let Some(panel) = &nd.panel else {
+    let Some(kind) = held(nd) else {
         return Vec::new();
     };
     let catalog = main_screen::shown_empire(state, player)
@@ -994,14 +1032,26 @@ pub fn pieces(
         return Vec::new();
     };
     let mut out = Vec::new();
-    if let Some(strut) = find(all, STRUTS[panel.kind]) {
+    if let Some(strut) = find(all, STRUTS[kind]) {
         out.extend(screen::lay_out(strut, at, &View::default(), paint));
     }
-    if let Some((button, at)) = button(design, origin, panel.kind) {
+    if let Some((button, at)) = button(design, origin, kind) {
         let mut view = View::default();
-        cover(&mut view, panel);
+        cover(&mut view, kind);
         out.extend(screen::lay_out_node_at(design, button, at, &view, paint));
     }
+    // On its way a panel is only its ground.
+    if nd.slide.moving() {
+        let ground = paint.picture(GROUND);
+        if let Some((ground, (at, size))) = ground.zip(sliding(all, (design, origin), nd)) {
+            screen::cover_rect(at, size);
+            out.extend(Placed::nine_slice(&ground, at, size));
+        }
+        return out;
+    }
+    let Some(panel) = &nd.panel else {
+        return out;
+    };
     out.extend(panel.pieces(all, at, &catalog, &nd.chassis_options, names, paint));
     out
 }
@@ -1049,6 +1099,16 @@ pub fn click(
     let (Some((catalog, _)), Some(at)) = (catalog, panel_at(design, origin)) else {
         return false;
     };
+    // While a panel is on its way it takes what falls on it, and the tabs
+    // and what it greys do nothing (`0x736700`, `0x51b170`).
+    if nd.slide.moving() {
+        let slab = sliding(all, (design, origin), nd);
+        let areas = screen::areas(design, origin, &View::default());
+        let on = screen::hit(&areas, q);
+        let tab = |a: &Area| a.opens.as_deref().is_some_and(|o| PANELS.contains(&o));
+        return slab.is_some_and(|(at, size)| inside(q, at, size))
+            || on.is_some_and(|a| tab(a) || greyed(a));
+    }
     if let (Some(panel), Some(d)) = (&mut nd.panel, &mut nd.draft) {
         let options = &mut nd.chassis_options;
         match panel.click(q, right, all, at, &catalog, &d.design, options, names) {
@@ -1147,6 +1207,9 @@ pub fn wheel(
     player: Option<EmpireId>,
     nd: &mut NewDesign,
 ) -> bool {
+    if nd.slide.moving() {
+        return false;
+    }
     let (Some(at), Some(panel)) = (panel_at(design, origin), &mut nd.panel) else {
         return false;
     };

@@ -357,10 +357,11 @@ left behind, and the first owner of a planet with people on it. Before,
 a conquered people turned into the conqueror's. Saves bring other
 empires' people in, on planets with an owner or without.
 
-Two things differ. The port names a people by the race table's species and
-race, so two empires of one race are one people to it. And a people living
-under another empire has its race's own modifiers without the picks of the
-empire it came from.
+Since protocol 45 the port gives each starting empire a number of its own too
+(`homeworld::Peoples`), so two empires of one race are two peoples: a planet one
+takes from the other keeps its people as strangers. An empire that broke away
+shares its people's number (`Empire::kin`). Older saves play on by the race
+table's number (`PastRules::peoples_by_race`).
 
 **Seen in the saves.** The last autosave has an empire's people on a planet
 nobody owns yet: the next section.

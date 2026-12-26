@@ -38,6 +38,8 @@ pub struct RaceRules {
     pub picks: moo3_data::rules::race::RacePicks,
     /// The races players changed with CUSTOMIZE, one per empire.
     pub custom: Vec<CustomRace>,
+    /// This game's peoples: whose are whose.
+    pub peoples: Peoples,
     pub habitability: Vec<SpeciesHabitability>,
     pub homeworlds: Homeworlds,
     pub population: PopulationTables,
@@ -127,6 +129,7 @@ impl RaceRules {
             races: rules.races.clone(),
             picks: rules.race_picks.clone(),
             custom: Vec::new(),
+            peoples: Peoples::default(),
             habitability: rules.habitability.clone(),
             homeworlds: rules.homeworlds.clone(),
             population: rules.population.clone(),
@@ -216,10 +219,18 @@ impl RaceRules {
 
     /// The rules of a people wherever it lives: its row of the race table,
     /// or for the people of an empire changed with CUSTOMIZE its picks
-    /// ([`CustomRace::people`]).
+    /// ([`CustomRace::people`]). An empire's number ([`Peoples`]) stands for
+    /// the race it started with.
     pub fn people(&self, people: crate::system::People) -> Option<RaceInfo<'_>> {
         if let Some(c) = self.custom.iter().find(|c| c.people() == people) {
             return self.custom_info(c);
+        }
+        if let Some(choice) = self.peoples.choice(people.race) {
+            let info = self.race(choice)?;
+            return Some(RaceInfo {
+                people_race: Some(people.race),
+                ..info
+            });
         }
         let race = self
             .races
@@ -229,11 +240,33 @@ impl RaceRules {
     }
 
     /// An empire's race: its own picks if a player changed them with
-    /// CUSTOMIZE, otherwise its race choice's.
+    /// CUSTOMIZE, otherwise its race choice's. An empire that broke away
+    /// has its people's ([`Peoples`]).
     pub fn race_for(&self, empire: EmpireId, choice: u8) -> Option<RaceInfo<'_>> {
-        match self.custom.iter().find(|c| c.empire == empire) {
+        let kin = self.peoples.kin(empire);
+        match self.custom.iter().find(|c| c.empire == kin) {
             Some(c) => self.custom_info(c),
-            None => self.race(choice),
+            None => Some(RaceInfo {
+                people_race: self.peoples.number(kin),
+                ..self.race(choice)?
+            }),
+        }
+    }
+
+    /// `people` by the race table's own number, as one race's peoples were
+    /// all named until network protocol 44. A race changed with CUSTOMIZE
+    /// keeps its number.
+    pub fn by_table(&self, people: People) -> People {
+        if self.custom.iter().any(|c| c.people() == people) {
+            return people;
+        }
+        let started = self.peoples.started(people.race);
+        let race = started.and_then(|(_, choice)| self.race(choice));
+        People {
+            race: race
+                .and_then(|i| u8::try_from(i.race.race).ok())
+                .unwrap_or(people.race),
+            ..people
         }
     }
 
@@ -376,6 +409,67 @@ impl RaceRules {
     }
 }
 
+/// Whose people are whose. The original gives every empire of a new game a
+/// race record of its own, numbered by its slot plus 4 (`0x6cb3a0`), so two
+/// empires that start with one race are two peoples. An empire that breaks
+/// away keeps its people's number (`0x4adbf0`): it is one people with the
+/// empire they came from, and with every other such.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Peoples {
+    /// The empires the game started with and their race choices. A number
+    /// stays good when its empire is long dead.
+    pub starters: Vec<(EmpireId, u8)>,
+    /// The empires that broke away, and whose people theirs are
+    /// ([`crate::Empire::kin`]).
+    pub(crate) kin: Vec<(EmpireId, EmpireId)>,
+    /// Peoples go by the race table's numbers, all of one race the same, as
+    /// until network protocol 44 ([`crate::PastRules::peoples_by_race`]).
+    pub(crate) by_table: bool,
+}
+
+impl Peoples {
+    /// The first number of an empire (`0x6cb3a0`); those below are rows of
+    /// the race table.
+    const FIRST: u8 = 4;
+
+    /// Whose people `empire`'s are: its own, unless it broke away.
+    pub fn kin(&self, empire: EmpireId) -> EmpireId {
+        let of = self.kin.iter().find(|k| k.0 == empire);
+        of.map_or(empire, |k| k.1)
+    }
+
+    /// Takes down whose people the empires' are.
+    pub(crate) fn follow(&mut self, empires: &[crate::Empire]) {
+        let others = empires.iter().filter(|e| e.kin != e.id);
+        self.kin = others.map(|e| (e.id, e.kin)).collect();
+    }
+
+    /// The number of the people `empire` started with, where the game
+    /// knows it.
+    fn number(&self, empire: EmpireId) -> Option<u8> {
+        let known = !self.by_table && self.starters.iter().any(|s| s.0 == empire);
+        known.then(|| u8::try_from(empire.0).map_or(u8::MAX, |id| id.saturating_add(Self::FIRST)))
+    }
+
+    /// The empire that started with the people of `number`, and its race
+    /// choice.
+    pub(crate) fn started(&self, number: u8) -> Option<(EmpireId, u8)> {
+        let id = EmpireId(u32::from(number.checked_sub(Self::FIRST)?));
+        self.starters.iter().find(|s| s.0 == id).copied()
+    }
+
+    /// The race choice of the people of `number`.
+    fn choice(&self, number: u8) -> Option<u8> {
+        let started = self.started(number).filter(|_| !self.by_table);
+        started.map(|s| s.1)
+    }
+
+    /// Whether peoples go by the race table's numbers.
+    pub fn by_table(&self) -> bool {
+        self.by_table
+    }
+}
+
 /// A race a player changed with CUSTOMIZE, for one empire.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CustomRace {
@@ -391,9 +485,7 @@ pub struct CustomRace {
 impl CustomRace {
     /// Its people, apart from any other empire's of the race. The original
     /// numbers every player's own race record by the player's slot plus 4
-    /// (`0x6cb3a0`), so its picks go wherever its people do. The port does
-    /// so for races with picks of their own; without them, two empires of
-    /// one race are one people.
+    /// (`0x6cb3a0`), so its picks go wherever its people do ([`Peoples`]).
     pub fn people(&self) -> People {
         People {
             species: u8::try_from(self.race.species).unwrap_or(u8::MAX),

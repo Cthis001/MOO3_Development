@@ -5,10 +5,11 @@
 //! A planet breaks away when every region with people is in revolt (the
 //! planet's ownership check, slot 360, from the star's end-of-turn step)
 //! and when its empire goes bankrupt (empire slot 284, from the end of
-//! the turn). It joins an empire of its owner's race that has a planet in
+//! the turn). It joins an empire of its people that has a planet in
 //! the same system, or else in a system one star lane away; failing that
 //! it founds an empire of its own, a computer empire that starts with
-//! what its old empire knew.
+//! what its old empire knew. Two empires that start with one race are two
+//! peoples ([`crate::homeworld::Peoples`]).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -45,14 +46,21 @@ pub(crate) fn leave_targets(planet: &mut crate::system::Planet, why: u8) {
 }
 
 /// The empire a planet at `star` leaving `owner` joins (`0x69d5b0`): the
-/// first other empire alive of the owner's race with a planet in the same
+/// first other empire alive whose people are those most of the planet is
+/// (slot 170, `0x6958a0`), whoever owned it, with a planet in the same
 /// system; failing that, the first in a system one star lane away, lanes
 /// in the galaxy's order. Within a system, planets go by orbit (the
 /// original goes by its list of who is present, in the order they came).
-pub fn heir(state: &GameState, star: StarId, owner: EmpireId) -> Option<EmpireId> {
-    let race = state.empire(owner)?.race;
-    let fits =
-        |id: EmpireId| id != owner && state.empire(id).is_some_and(|e| e.alive && e.race == race);
+pub fn heir(state: &GameState, star: StarId, orbit: u8, owner: EmpireId) -> Option<EmpireId> {
+    let old = state.empire(owner)?;
+    let who = state.lives_there(star, orbit);
+    let fits = |id: EmpireId| {
+        let other = state.empire(id).filter(|e| e.alive && id != owner);
+        other.is_some_and(|e| match state.races.as_ref() {
+            Some(r) if !r.peoples.by_table() => who.is_some() && state.own_people(id) == who,
+            _ => e.race == old.race,
+        })
+    };
     let present = |s: StarId| -> Option<EmpireId> {
         state
             .galaxy
@@ -97,7 +105,7 @@ impl GameState {
     /// through ground combat, records a war loss).
     pub fn break_away(&mut self, star: StarId, orbit: u8, why: u8) -> Option<EmpireId> {
         let owner = self.planet_mut(star, orbit)?.owner?;
-        let heir = heir(self, star, owner);
+        let heir = heir(self, star, orbit, owner);
         self.leave(star, orbit, owner, why, heir);
         let to = match heir {
             Some(h) => Some(h),
@@ -222,6 +230,7 @@ impl GameState {
     /// (slot 341).
     pub fn found_empire(&mut self, parent: EmpireId, star: StarId, orbit: u8) -> Option<EmpireId> {
         let p = self.empire(parent)?.clone();
+        let (kin, race) = self.founders(&p, star, orbit);
         let id = if self.empires.len() < MAX_EMPIRES {
             EmpireId(self.empires.len() as u32)
         } else {
@@ -230,8 +239,15 @@ impl GameState {
             id
         };
         let mut rng = self.rng(crate::state::streams::BREAKAWAY, u64::from(id.0));
-        let mut e = Empire::new(id, String::new(), Controller::Ai, p.race, Some(star));
+        let mut e = Empire::new(id, String::new(), Controller::Ai, race, Some(star));
         e.capital = Some(orbit);
+        // Known before the rules are asked for its race.
+        e.kin = kin.unwrap_or(id);
+        if let Some(rules) = &mut self.races {
+            let kin = &mut std::sync::Arc::make_mut(rules).peoples.kin;
+            kin.retain(|k| k.0 != id);
+            kin.extend((e.kin != id).then_some((id, e.kin)));
+        }
         // Its player record draws a flag and a colour (`0x6b3980`,
         // `0x6b39e0`), as a computer player's at the start of a game.
         let others = || self.empires.iter().filter(|o| o.id != id);
@@ -374,6 +390,91 @@ impl GameState {
             if e.smackdown == Some(id) {
                 e.smackdown = None;
             }
+        }
+    }
+
+    /// The people most of a planet is, its owner's own among them.
+    fn lives_there(&self, star: StarId, orbit: u8) -> Option<crate::system::People> {
+        let system = self.galaxy.systems.get(star.0 as usize)?.as_ref()?;
+        let planet = system.planets.iter().find(|p| p.orbit == orbit)?;
+        let own = planet.owner.and_then(|o| self.own_people(o));
+        crate::migration::main_people(&planet.body.regions, own)
+    }
+
+    /// Whose people an empire founded on a planet of `parent`'s is, and its
+    /// race: those most of the planet is (`0x4adbf0`), or the parent's own
+    /// where natives or nobody lives there.
+    fn founders(&self, parent: &Empire, star: StarId, orbit: u8) -> (Option<EmpireId>, u8) {
+        let Some(peoples) = self.races.as_ref().map(|r| &r.peoples) else {
+            return (Some(parent.kin), parent.race);
+        };
+        if peoples.by_table() {
+            return (None, parent.race);
+        }
+        let who = self.lives_there(star, orbit);
+        match who.and_then(|w| peoples.started(w.race)) {
+            Some((kin, race)) => (Some(kin), race),
+            None => (Some(parent.kin), parent.race),
+        }
+    }
+
+    /// Tells the race rules whose people each empire's are
+    /// ([`Empire::kin`]) and how peoples are numbered.
+    pub fn name_peoples(&mut self) {
+        let Some(races) = &mut self.races else {
+            return;
+        };
+        let mut peoples = races.peoples.clone();
+        peoples.by_table = self.peoples_by_race;
+        peoples.follow(&self.empires);
+        if races.peoples != peoples {
+            std::sync::Arc::make_mut(races).peoples = peoples;
+        }
+    }
+
+    /// Goes over to naming peoples by the race table, or back to each
+    /// empire's own number. The way back cannot tell the peoples of one race
+    /// apart: they count as the first such empire's, and an empire that broke
+    /// away meanwhile as its race's first.
+    pub(crate) fn rename_peoples(&mut self, by_race: bool) {
+        if self.peoples_by_race == by_race {
+            return;
+        }
+        let Some(old) = self.races.clone() else {
+            self.peoples_by_race = by_race;
+            return;
+        };
+        let owners: Vec<_> = self.empires.iter().map(|e| self.own_people(e.id)).collect();
+        self.peoples_by_race = by_race;
+        let starters = &old.peoples.starters;
+        for e in &mut self.empires {
+            let started = starters.iter().any(|s| s.0 == e.id);
+            let first = starters.iter().find(|s| s.1 == e.race);
+            e.kin = match first {
+                Some(s) if !by_race && !started => s.0,
+                _ => e.id,
+            };
+        }
+        self.name_peoples();
+        let now: Vec<_> = self.empires.iter().map(|e| self.own_people(e.id)).collect();
+        let other = |who: crate::system::People| {
+            if by_race {
+                return old.by_table(who);
+            }
+            let same = owners.iter().position(|o| *o == Some(who));
+            same.and_then(|i| now[i]).unwrap_or(who)
+        };
+        for p in self.galaxy.systems.iter_mut().flatten() {
+            for p in &mut p.planets {
+                let own = p.owner.and_then(|o| now.get(o.0 as usize).copied()?);
+                for r in &mut p.body.regions {
+                    r.people = r.people.map(other).filter(|&w| Some(w) != own);
+                }
+            }
+        }
+        for s in &mut self.fleets.ships {
+            let own = now.get(s.owner.0 as usize).copied().flatten();
+            s.people = s.people.map(other).filter(|&w| Some(w) != own);
         }
     }
 

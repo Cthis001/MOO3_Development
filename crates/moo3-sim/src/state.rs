@@ -279,12 +279,35 @@ pub struct PastRules {
     /// that same turn, tells its new owner of it, and is lost at once when
     /// nobody lives there, as until network protocol 42.
     pub fallen_settle_at_once: bool,
+    /// All empires of one race are one people: a planet that breaks away can
+    /// join any of them, and one that founds an empire is of its old
+    /// owner's race whoever lives there, as until network protocol 44.
+    pub peoples_by_race: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 16] = [
+    pub const ALL: [PastRules; 17] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -302,6 +325,7 @@ impl PastRules {
             gifts_take_no_answer: false,
             battles_let_wars_lapse: false,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -320,6 +344,7 @@ impl PastRules {
             gifts_take_no_answer: false,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -338,6 +363,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -356,6 +382,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -374,6 +401,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -392,6 +420,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -410,6 +439,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -428,6 +458,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -446,6 +477,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -464,6 +496,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -482,6 +515,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: false,
@@ -500,6 +534,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: true,
@@ -518,6 +553,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: true,
@@ -536,6 +572,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: true,
@@ -554,6 +591,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
         PastRules {
             migration_by_star: true,
@@ -572,6 +610,7 @@ impl PastRules {
             gifts_take_no_answer: true,
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
+            peoples_by_race: true,
         },
     ];
 }
@@ -624,7 +663,8 @@ pub struct GameState {
     pub galaxy: Galaxy,
     pub empires: Vec<Empire>,
     /// Race rules the turn reads (not part of the state hash: they never
-    /// change during a game).
+    /// change during a game, but for whose people an empire's are, which
+    /// [`GameState::name_peoples`] copies from the empires).
     #[serde(skip)]
     pub races: Option<Arc<RaceRules>>,
     pub fleets: crate::fleet::Fleets,
@@ -638,6 +678,10 @@ pub struct GameState {
     /// Today's between turns, so neither saved nor hashed.
     #[serde(skip)]
     pub(crate) past: PastRules,
+    /// The peoples are named by the race table, as a turn played by
+    /// [`PastRules::peoples_by_race`] leaves them until the next turn. Not
+    /// hashed: the names it is about are.
+    pub(crate) peoples_by_race: bool,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
@@ -773,6 +817,7 @@ impl GameState {
         let orion = crate::original::new_orions_star(&players);
         let mut galaxy = crate::original::galaxy(&g, orion);
         let mut e = crate::original::empires(&header, &players, &g, &races, &mut galaxy);
+        let races = e.races.clone();
         if past.before_kept_orders {
             e.empires.iter_mut().for_each(|x| x.kept_orders.clear());
         }
@@ -909,6 +954,7 @@ impl GameState {
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
             past: PastRules::default(),
+            peoples_by_race: false,
             fog,
             hired,
             ground: Default::default(),
@@ -1038,8 +1084,17 @@ impl GameState {
         let mut prefs: Vec<_> = setups.iter().map(|e| e.start).collect();
         let mut custom_config;
         let config = match &config.races {
-            Some(races) if setups.iter().any(|s| s.picks.is_some()) => {
+            Some(races) if !setups.is_empty() => {
                 let mut rules = (**races).clone();
+                let players = setups.iter().map(|s| s.race);
+                rules.peoples = crate::homeworld::Peoples {
+                    starters: std::iter::once(crate::empire::ELDER_RACE)
+                        .chain(players)
+                        .enumerate()
+                        .map(|(i, race)| (EmpireId(i as u32), race))
+                        .collect(),
+                    ..Default::default()
+                };
                 for (i, s) in setups.iter().enumerate() {
                     let Some(picks) = &s.picks else {
                         continue;
@@ -1367,6 +1422,7 @@ impl GameState {
             fleet_rules: config.fleet.clone(),
             skip: Skip::default(),
             past: PastRules::default(),
+            peoples_by_race: false,
             fog,
             hired: Default::default(),
             ground: Default::default(),
@@ -1675,6 +1731,7 @@ impl GameState {
     /// Run one turn. `orders` may come in any order; they are sorted by
     /// issuer here, so every machine applies them identically.
     pub fn advance(&mut self, orders: &[CommandBuffer]) -> TurnReport {
+        self.rename_peoples(self.past.peoples_by_race);
         // The turn's ageing clears what loading counted twice.
         self.loaded = false;
         let first_draw = moo3_core::rng::draws();
@@ -3613,7 +3670,7 @@ impl GameState {
     /// conqueror feels `MoralOutrage` `CulturalGenocide` towards it
     /// (`0x5befa0`: the `Senate` column when both sit in the senate, else
     /// `NonSenate`; halved when the two empires are of one species family
-    /// and race, three quarters when of one family only); the conqueror
+    /// and one people, three quarters when of one family only); the conqueror
     /// holds every artifact the victim held (`0x464fc0`, not from the New
     /// Orions); and it is told `EmpireKilled`, and the others in contact
     /// with the victim `EmpireDied`.
@@ -3628,7 +3685,12 @@ impl GameState {
         let (vp, bp) = (self.party(&rules, v), self.party(&rules, b));
         let mut scale = Fixed::ONE;
         if vp.species == bp.species {
-            scale = if v.race == b.race {
+            let one = if rules.peoples.by_table() {
+                v.race == b.race
+            } else {
+                v.kin == b.kin
+            };
+            scale = if one {
                 scale.div_int(2)
             } else {
                 Fixed::from_int(3).div_int(4)
@@ -4916,7 +4978,15 @@ impl GameState {
                 })
                 .filter(|(p, _)| p.owner == Some(e.id))
                 .collect();
-            crate::labour::empire_turn(&rules.labour, &owner, &mut e.labourers, &mut planets, rng);
+            let named = |p| rules.by_table(p);
+            crate::labour::empire_turn(
+                &rules.labour,
+                &owner,
+                &mut e.labourers,
+                &mut planets,
+                &named,
+                rng,
+            );
         }
     }
 

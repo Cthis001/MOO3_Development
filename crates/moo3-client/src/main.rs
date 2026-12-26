@@ -1291,6 +1291,7 @@ struct Hud {
     /// The department frame sliding open or shut, in the game's window
     /// (a screenshot shows screens open).
     slides: Option<moo3_client::slide::Slides>,
+    movers: Movers,
     /// The map's stars, banners and ship pictures as last laid out, which
     /// go under its nebulae.
     stars: Vec<Placed>,
@@ -1952,7 +1953,9 @@ fn personnel_press(
             p.spy_list = false;
             p.inserting = false;
         }
-        (_, Some(personnel::INSERTION)) => p.inserting = personnel::can_insert(office, p),
+        (_, Some(personnel::INSERTION)) => {
+            p.inserting = !p.inserting && personnel::can_insert(office, p);
+        }
         (personnel::INSERT, _) => {
             let acts = office.insert(p);
             // Greyed until an empire is picked.
@@ -2003,7 +2006,124 @@ fn fleet_fit(layout: &moo3_data::layout::Layout, n: usize) -> scroll_bar::Fit {
     }
 }
 
+/// The smaller panels on their way: AGENT INSERTION behind its tab, and
+/// those that move in from an edge.
+#[derive(Default)]
+struct Movers {
+    insertion: moo3_client::slide::Drawer<()>,
+    menu: moo3_client::slide::Drawer<()>,
+    chat: moo3_client::slide::Drawer<()>,
+    trade: moo3_client::slide::Drawer<()>,
+    /// The exchange as its trade pane last showed, for while that goes.
+    traded: moo3_client::diplomacy_screen::Exchange,
+}
+
+impl Movers {
+    /// How far in a panel from an edge is, while it moves.
+    fn part(drawer: &moo3_client::slide::Drawer<()>) -> Option<f32> {
+        drawer.way().map(|(_, way)| way)
+    }
+}
+
+/// `pictures`, whose place at rest is `at` and `size`, moved by `by` and cut
+/// to that place.
+fn moved_in(
+    pictures: Vec<Placed>,
+    (at, size): moo3_client::slide::Place,
+    by: [f32; 2],
+) -> Vec<Placed> {
+    let far = [at[0] + size[0], at[1] + size[1]];
+    let cut = pictures.into_iter().filter_map(|mut p| {
+        p.at = [p.at[0] + by[0], p.at[1] + by[1]];
+        moo3_client::image::clipped(p, at, far)
+    });
+    cut.collect()
+}
+
 impl Hud {
+    /// Moves every panel that slides on to `at`, and gives the sounds that
+    /// makes. `speed` is the UI ANIMATION SPEED's.
+    fn slide_on(
+        &mut self,
+        at: std::time::Instant,
+        speed: f32,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Vec<&'static str> {
+        use moo3_client::{planet_screen::tab_sound, slide};
+        let mut sounds = Vec::new();
+        self.fo_bills.step(at, speed);
+        if self.open.as_deref() == Some(main_screen::PLANET_INFO) {
+            sounds.extend(self.planet.step(at, speed));
+        }
+        // What is in a department waits until its frame is open.
+        let framed = self.slides.as_ref().is_some_and(|s| s.moving());
+        if self.new_design_open() && !framed {
+            let done = design_panels::step(&mut self.new_design, at, speed);
+            sounds.extend(done.map(tab_sound));
+        }
+        if self.spies_shown() && !framed {
+            let want = self.personnel.inserting.then_some(((), slide::OPEN));
+            let done = self.movers.insertion.step(want, at, speed).done;
+            sounds.extend(done.map(tab_sound));
+        } else {
+            self.movers.insertion = Default::default();
+        }
+        let edge = slide::edge(speed);
+        let menu = self.menu.then_some(((), 1.0));
+        self.movers.menu.step(menu, at, edge);
+        let chat = self.chat.open.then_some(((), 1.0));
+        self.movers.chat.step(chat, at, edge);
+        if self.fo_diplomacy && self.foreign_office_open() && !framed {
+            let game = moo3_client::diplomacy_screen::Game {
+                state,
+                names: &self.names,
+                player,
+                queued,
+            };
+            let trades = self.fo_exchange.trades(&game);
+            if trades {
+                self.movers.traded = self.fo_exchange.clone();
+            }
+            let want = trades.then_some(((), 1.0));
+            self.movers.trade.step(want, at, edge);
+        } else {
+            self.movers.trade = Default::default();
+        }
+        sounds
+    }
+
+    /// Puts every panel where it is going, for a picture.
+    fn rest(&mut self, state: &GameState, player: Option<EmpireId>, queued: &[Command]) {
+        let (now, off) = (std::time::Instant::now(), moo3_client::slide::speed(0));
+        self.slide_on(now, off, state, player, queued);
+        self.fo_bills.settle();
+    }
+
+    /// Whether anything that slides is on its way.
+    fn sliding(&self) -> bool {
+        let m = &self.movers;
+        self.tabs_wait()
+            || self.fo_bills.moving()
+            || [&m.menu, &m.chat, &m.trade].iter().any(|d| d.moving())
+    }
+
+    /// Whether a panel is on its way out of its tab or back: no tab does
+    /// anything until it is there (`0x736700`).
+    fn tabs_wait(&self) -> bool {
+        let planet = self.open.as_deref() == Some(main_screen::PLANET_INFO);
+        self.slides.as_ref().is_some_and(|s| s.moving())
+            || planet && self.planet.moving()
+            || self.new_design_open() && self.new_design.slide.moving()
+            || self.spies_shown() && self.movers.insertion.moving()
+    }
+
+    /// Whether the Personnel screen shows its LIST OF SPIES.
+    fn spies_shown(&self) -> bool {
+        self.open.as_deref() == Some("MainUI_LeadersPanel_Frame") && self.personnel.spy_list
+    }
+
     /// The fleet panel while it shows: its layout, where it goes, its
     /// texts and button states, and its task forces.
     #[allow(clippy::type_complexity)]
@@ -2776,6 +2896,7 @@ impl Hud {
             star_pictures,
             star_labels: Default::default(),
             slides: None,
+            movers: Movers::default(),
             stars: Vec::new(),
             nav_icons: Default::default(),
             balls: Default::default(),
@@ -5503,13 +5624,59 @@ impl Hud {
             .map(|a| a.at);
         out.push((list, at, content));
         if let (true, Some(at), Some(panel)) = (
-            p.inserting,
+            p.inserting && !self.movers.insertion.moving(),
             inside,
             self.all.get(&personnel::INSERTION.to_ascii_lowercase()),
         ) {
             let mut content = personnel::insertion_content(&office, p);
             office.bars(panel, p, &mut content.view);
             out.push((panel, at, content));
+        }
+        out
+    }
+
+    /// The strut that joins AGENT INSERTION, in its place at `at`, to its
+    /// tab.
+    fn insertion_strut(&self, at: [f32; 2], painter: &mut InstallPainter<'_>) -> Vec<Placed> {
+        self.layout_named(personnel::INSERTION_STRUT)
+            .map(|strut| lay_out(strut, at, &View::default(), painter))
+            .unwrap_or_default()
+    }
+
+    /// AGENT INSERTION on its way: its ground and its strut.
+    fn sliding_insertion(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let slab = || {
+            let (_, way) = self.movers.insertion.way()?;
+            let areas = |l, at| moo3_client::screen::areas(l, at, &View::default());
+            let page = areas(screen, origin);
+            let page = page.iter().find(|a| a.name == personnel::RIGHT_AT)?.at;
+            let list = areas(self.layout_named(personnel::SPIES_TAB)?, page);
+            let room = list.iter().find(|a| a.name == personnel::INSERTION_AT)?;
+            let opens =
+                |a: &&moo3_client::screen::Area| a.opens.as_deref() == Some(personnel::INSERTION);
+            let tab = list.iter().find(opens)?;
+            let size = |name: &str| self.layout_named(name)?.roots().next()?.size();
+            let aperture = moo3_client::slide::Aperture {
+                room: (room.at, room.size),
+                tab: (tab.at, tab.size),
+                panel: (room.at, size(personnel::INSERTION)?),
+                strut: size(personnel::INSERTION_STRUT)?,
+                sideways: false,
+            };
+            Some((room.at, aperture.at(way)))
+        };
+        let Some((room, (at, size))) = slab() else {
+            return Vec::new();
+        };
+        let mut out = self.insertion_strut(room, painter);
+        moo3_client::screen::cover_rect(at, size);
+        if let Some(ground) = moo3_client::screen::Painter::picture(painter, "c1vii_2_2pb") {
+            out.extend(Placed::nine_slice(&ground, at, size));
         }
         out
     }
@@ -5572,6 +5739,9 @@ impl Hud {
         queued: &[Command],
     ) -> Option<Option<Command>> {
         let hit = self.personnel_hit(q, state, player, queued)?;
+        if hit.opens.is_some() && self.tabs_wait() {
+            return Some(None);
+        }
         let mut p = std::mem::take(&mut self.personnel);
         let office = self.office(state, player, queued);
         let double = self.double && !right;
@@ -7868,6 +8038,12 @@ impl Hud {
         if let Some(order) = self.personnel_click(q, right, state, player, queued) {
             return (true, order);
         }
+        // A department's screen is not there until its frame is open.
+        let framed = self.slides.as_ref().is_some_and(|s| s.moving());
+        let [lo, hi] = main_screen::MAP_BOX;
+        if framed && self.open.is_some() && (lo[1]..hi[1]).contains(&q[1]) {
+            return (true, None);
+        }
         // The emphasis list of a diplomatic exchange hangs over the bottom
         // bar's tabs, and a click anywhere closes it.
         if self.fo_exchange.menu_open() && self.fo_diplomacy && self.foreign_office_open() {
@@ -8936,7 +9112,7 @@ impl Hud {
         let Some(area) = moo3_client::screen::hit(areas, q) else {
             return false;
         };
-        if let Some(target) = &area.opens {
+        if let Some(target) = area.opens.as_ref().filter(|_| !self.tabs_wait()) {
             self.close_assembly();
             self.press_department(target, state);
         }
@@ -9378,6 +9554,9 @@ impl Hud {
 
     /// A department's button: its screen opens, or closes when it is open.
     fn press_department(&mut self, target: &str, state: &GameState) {
+        if self.tabs_wait() {
+            return;
+        }
         let same = self.open.as_deref() == Some(target);
         self.open = (!same).then(|| target.to_owned());
         self.encyclopedia = None;
@@ -10324,13 +10503,15 @@ impl Hud {
             return out;
         }
         out.extend(self.encyclopedia_pieces(painter));
-        if self.menu {
+        let way = Movers::part(&self.movers.menu);
+        if self.menu || way.is_some() {
             let view = View::default();
             let list = moo3_client::screen::areas(layout, [0.0, 0.0], &view)
                 .into_iter()
                 .find(|a| a.name == main_screen::GAME_MENU_LIST);
-            if let Some(list) = list {
-                out.push(dark_backing(list.at, list.size));
+            let mut menu = Vec::new();
+            if let Some(list) = &list {
+                menu.push(dark_backing(list.at, list.size));
             }
             let words = moo3_client::screen::lay_out_rect(
                 layout,
@@ -10339,7 +10520,13 @@ impl Hud {
                 &view,
                 painter,
             );
-            out.extend(words);
+            menu.extend(words);
+            // It comes down out of the bar and goes up into it.
+            if let Some((way, list)) = way.zip(list) {
+                let up = (way - 1.0) * list.size[1];
+                menu = moved_in(menu, (list.at, list.size), [0.0, up]);
+            }
+            out.extend(menu);
         }
         if self.resolving.is_some() && !self.waiting {
             if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
@@ -10382,8 +10569,14 @@ impl Hud {
                 out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
             }
         }
-        if let Some(at) = self.chat_at() {
+        // On its way the panel still shows after it is told to shut.
+        let way = Movers::part(&self.movers.chat);
+        let resting = self.waiting && !self.playing && !self.shared;
+        let way = way.filter(|_| !resting && !self.phase_shown());
+        let sliding = way.map(|_| [0.0; 2]);
+        if let Some(at) = self.chat_at().or(sliding) {
             use moo3_client::chat;
+            let before = out.len();
             let (_, others) = chat_people(state, player);
             let content = self.chat.content(&others);
             out.extend(moo3_client::screen::lay_out_rect(
@@ -10399,9 +10592,16 @@ impl Hud {
                     out.extend(table(painter, area, t));
                 }
             }
+            let panel = areas.iter().find(|a| a.name == chat::PANEL);
+            if let Some((way, panel)) = way.zip(panel) {
+                let up = (1.0 - way) * chat::SHUT[1];
+                let pictures = out.split_off(before);
+                out.extend(moved_in(pictures, (panel.at, panel.size), [0.0, up]));
+            }
         }
         // Shut, only the panel's tab shows.
-        if let Some(at) = self.chat_tab_at().filter(|_| !self.chat.open) {
+        let shut = !self.chat.open && way.is_none();
+        if let Some(at) = self.chat_tab_at().filter(|_| shut) {
             use moo3_client::chat;
             let mut view = View::default();
             if self.chat_lit {
@@ -10657,18 +10857,20 @@ impl Hud {
         let slides = self.slides.as_ref()?;
         let frame = |name: &str| self.all.get(&name.to_ascii_lowercase());
         let origin = main_screen::FRAME_ORIGIN;
-        // The middle of the bar's tab that opens it.
-        let tab = |name: &str| {
-            let bar = self.layout.as_ref().map(|l| {
-                moo3_client::screen::areas(l, [0.0, 0.0], &View::default())
-                    .into_iter()
-                    .find(|a| a.opens.as_deref() == Some(name))
-            });
-            bar.flatten()
-                .map_or(50.0, |a| a.at[0] + a.size[0] / 2.0 - origin[0])
-        };
+        let (name, way) = slides.way()?;
+        // The bar's tab that opens it.
+        let bar = moo3_client::screen::areas(self.layout.as_ref()?, [0.0; 2], &View::default());
+        let tab = bar.iter().find(|a| a.opens.as_deref() == Some(name));
+        let tab = tab.map_or(([10.0, 600.0], [80.0, 0.0]), |a| (a.at, a.size));
         let full = ([6.0, 4.0], [788.0, 524.0]);
-        let (name, at, size) = slides.place(tab, main_screen::FRAME_SIZE, full)?;
+        let (at, size) = moo3_client::slide::Aperture {
+            room: ([0.0; 2], main_screen::FRAME_SIZE),
+            tab: ([tab.0[0] - origin[0], tab.0[1] - origin[1]], tab.1),
+            panel: full,
+            strut: moo3_client::slide::STRUT,
+            sideways: false,
+        }
+        .at(way);
         let root = frame(name)?.roots().next()?.name.text();
         let mut view = View::default();
         view.sizes.insert(root.clone(), size);
@@ -10857,7 +11059,16 @@ impl Hud {
                 player,
                 queued,
             };
-            out.extend(self.fo_exchange.pieces(&game, &self.all, at, painter));
+            let way = Movers::part(&self.movers.trade);
+            let x = &self.fo_exchange;
+            out.extend(x.pieces(&game, &self.all, at, way.is_none(), painter));
+            if let Some(way) = way {
+                let pane = self.movers.traded.pane(&game, &self.all, at, painter);
+                if let Some((place, pictures)) = pane {
+                    let by = (way - 1.0) * place.1[0];
+                    out.extend(moved_in(pictures, place, [by, 0.0]));
+                }
+            }
         }
         if let Some(at) = self.senate_at(screen, origin) {
             let game = moo3_client::senate_screen::Game {
@@ -10881,9 +11092,13 @@ impl Hud {
             out.extend(office.pieces(p, &self.all, place, &content.view, painter));
             for (panel, at, content) in self.personnel_panels(screen, origin, state, player, queued)
             {
+                if panel.name == personnel::INSERTION {
+                    out.extend(self.insertion_strut(at, painter));
+                }
                 out.extend(content_pictures(panel, at, &content, painter));
                 out.extend(office.pieces(p, &self.all, (panel, at), &content.view, painter));
             }
+            out.extend(self.sliding_insertion(screen, origin, painter));
         }
         out
     }
@@ -13895,14 +14110,26 @@ impl App {
                 &self.camera,
             );
         }
-        let speed = moo3_client::slide::speed(self.hud.settings.lists[2]);
+        use moo3_client::slide;
+        let speed = slide::speed(self.hud.settings.lists[2]);
+        let now = std::time::Instant::now();
         let slides = self.hud.slides.get_or_insert_default();
         if self.hud.front.is_none() && self.hud.battle.is_none() {
             let open = self.hud.open.as_deref();
-            let want = open.map(|o| (o, moo3_client::slide::slides(o)));
-            slides.step(want, std::time::Instant::now(), speed);
+            let parts = |o: &str| f32::from(u8::from(slide::slides(o))) * slide::OPEN;
+            let want = open.map(|o| (o.to_owned(), parts(o)));
+            slides.step(want, now, speed);
+            let sounds = self.hud.slide_on(
+                now,
+                speed,
+                self.session.view(),
+                self.session.player,
+                self.session.queued(),
+            );
+            if let Some(a) = &self.audio {
+                sounds.into_iter().for_each(|s| a.play(s));
+            }
         }
-        self.hud.fo_bills.step(std::time::Instant::now(), speed);
         let fighting = self.fight.as_ref().is_some_and(|f| !f.done);
         self.hud.lead = (self.session.can_replay() && self.net.is_none()) || fighting;
         let pictures = self.hud.pictures(
@@ -13976,19 +14203,17 @@ impl App {
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
     }
 
-    /// While a department's frame or a panel of the senate's slides open or
-    /// shut, draw it a little further on every sixtieth of a second.
+    /// While a department's frame or a smaller panel slides open or shut,
+    /// draw it a little further on every sixtieth of a second.
     fn slide_frames(&mut self, event_loop: &ActiveEventLoop) {
         use winit::event_loop::ControlFlow;
-        let moving = |h: &Hud| {
-            let frame = h.slides.as_ref().is_some_and(|s| s.moving());
-            h.front.is_none() && h.battle.is_none() && (frame || h.fo_bills.moving())
-        };
-        if self.movie.is_some() || !moving(&self.hud) {
+        let hud = &self.hud;
+        let still = hud.front.is_some() || hud.battle.is_some() || !hud.sliding();
+        if self.movie.is_some() || still {
             return;
         }
-        self.refresh();
-        if moving(&self.hud) && event_loop.control_flow() != ControlFlow::Poll {
+        self.refresh_soon();
+        if event_loop.control_flow() != ControlFlow::Poll {
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 std::time::Instant::now() + std::time::Duration::from_millis(16),
             ));
@@ -17056,6 +17281,10 @@ impl ApplicationHandler for App {
                     self.refresh_soon();
                     return;
                 }
+                // Nor is there anything to scroll in a frame on its way.
+                if self.hud.slides.as_ref().is_some_and(|s| s.moving()) {
+                    return;
+                }
                 if self.hud.open.as_deref() == Some(main_screen::SITREP) {
                     self.hud.sitrep_wheel(far);
                     self.refresh_soon();
@@ -17847,7 +18076,7 @@ fn run() -> ExitCode {
                 continue;
             }
             hud.ready_siege(session.view());
-            hud.fo_bills.settle();
+            hud.rest(session.view(), player, session.queued());
             // Laying out first places the screens for the click.
             hud.pictures(session.view(), player, session.queued(), &camera);
             hud.double = double;
@@ -18063,13 +18292,13 @@ fn run() -> ExitCode {
         if let Some(moved) = moved {
             let speed = moo3_client::slide::speed(hud.settings.lists[2]);
             let now = std::time::Instant::now();
-            hud.fo_bills.step(now, speed);
-            hud.fo_bills.step(now + moved, speed);
+            hud.slide_on(now, speed, session.view(), player, session.queued());
+            hud.slide_on(now + moved, speed, session.view(), player, session.queued());
             hud.sitrep_blink = hud
                 .sitrep_blink
                 .map(|_| now.checked_sub(moved).unwrap_or(now));
         } else {
-            hud.fo_bills.settle();
+            hud.rest(session.view(), player, session.queued());
         }
         hud.lead = session.can_replay() && net.is_none();
         camera.turn_by(args.turn[0] / 360.0, args.turn[1] / 360.0);
@@ -22206,6 +22435,81 @@ mod tests {
         hud.scheduling = false;
         hud.orbital.up = true;
         assert_eq!((hud.chat_at(), hud.chat_tab_at()), (None, None));
+    }
+
+    #[test]
+    fn the_menu_and_the_chat_move_in_and_out_and_a_quick_press_turns_them() {
+        let (mut hud, state) = notes_game();
+        let start = std::time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let (normal, off) = (moo3_client::slide::speed(2), moo3_client::slide::speed(0));
+        let step = |hud: &mut Hud, ms, speed| hud.slide_on(at(ms), speed, &state, None, &[]);
+        step(&mut hud, 0, normal);
+        assert!(!hud.sliding());
+        hud.menu = true;
+        hud.chat.open = true;
+        step(&mut hud, 100, normal);
+        step(&mut hud, 130, normal);
+        let part = Movers::part(&hud.movers.menu).unwrap();
+        assert!((0.3..0.6).contains(&part), "{part}");
+        assert!(Movers::part(&hud.movers.chat).is_some() && hud.sliding());
+        // Neither is behind a tab, so the tabs still work.
+        assert!(!hud.tabs_wait());
+        // Shut again halfway, it goes back from where it is.
+        hud.menu = false;
+        step(&mut hud, 140, normal);
+        assert!(Movers::part(&hud.movers.menu).unwrap() < part);
+        step(&mut hud, 300, normal);
+        assert!(!hud.sliding());
+        // With the animations off it is there at once.
+        hud.menu = true;
+        step(&mut hud, 310, off);
+        assert!(!hud.sliding());
+    }
+
+    #[test]
+    fn tabs_and_presses_wait_while_a_panel_of_ship_design_moves() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let (state, me, _, _) =
+            load_game(&first.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
+        let start = std::time::Instant::now();
+        let at = |ms: u64| start + std::time::Duration::from_millis(ms);
+        let normal = moo3_client::slide::speed(2);
+        hud.slide_on(at(0), normal, &state, me, &[]);
+        let click = |hud: &mut Hud, q| hud.click(q, false, &state, me, &[]).0;
+        let (weapons, engines, inside) = ([95.0, 300.0], [95.0, 338.0], [300.0, 330.0]);
+        assert!(click(&mut hud, weapons));
+        let open = hud.new_design.panel.clone();
+        assert!(open.is_some());
+        hud.slide_on(at(100), normal, &state, me, &[]);
+        hud.slide_on(at(150), normal, &state, me, &[]);
+        assert!(hud.tabs_wait());
+        // Another tab, a press on the panel and a department do nothing.
+        for q in [engines, weapons, inside] {
+            click(&mut hud, q);
+            assert_eq!(hud.new_design.panel, open, "{q:?}");
+        }
+        hud.press_department("MainUI_TechPanel_Frame", &state);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SHIPYARDS_FRAME));
+        // Once it is there they work.
+        let sounds = hud.slide_on(at(900), normal, &state, me, &[]);
+        assert_eq!(sounds, [moo3_client::screen::PANEL_OPENS]);
+        assert!(!hud.tabs_wait());
+        hud.press_department("MainUI_TechPanel_Frame", &state);
+        assert_eq!(hud.open.as_deref(), Some("MainUI_TechPanel_Frame"));
     }
 
     #[test]

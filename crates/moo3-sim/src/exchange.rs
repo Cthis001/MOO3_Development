@@ -216,9 +216,15 @@ pub fn technologies(
     let research = &rules.research;
     let people = |e: &crate::empire::Empire| {
         let info = rules.race_for(e.id, e.race);
-        info.map(|i| (i.race.species, i.race.race))
+        info.map(|i| match rules.peoples.by_table() {
+            true => (i.race.species, i.race.race),
+            false => {
+                let who = crate::migration::people_of(&i);
+                (who.species.into(), who.race.into())
+            }
+        })
     };
-    // How alike the two empires' people are: the same race, only the same
+    // How alike the two empires' people are: one people, only the same
     // species, or neither.
     let alike = match (people(g), people(t)) {
         (Some(a), Some(b)) if a == b => Fixed::ONE,

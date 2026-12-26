@@ -42,6 +42,8 @@ pub const AGENTS_PANEL: &str = "espAIFRc";
 /// goes.
 pub const INSERTION: &str = "Leaders_Esp_AgtIns";
 pub const INSERTION_AT: &str = "espAgIDR";
+/// The strut between the two.
+pub const INSERTION_STRUT: &str = "Leaders_Esp_AIStrut";
 
 /// The espionage tab's rects.
 pub const CIRCLE_BOX: &str = "espRMCDD";

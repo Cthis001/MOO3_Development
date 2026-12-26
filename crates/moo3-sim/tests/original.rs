@@ -1027,12 +1027,6 @@ fn saved_natives_come_in_and_grow_as_saved() {
                 .find(|p| &p.empire.name == name)
                 .map(|p| p.empire.field_80)
         };
-        // The race of the empire whose people number is `n`.
-        let race_of = |n: &[u8]| {
-            let p = players.iter().find(|p| p.empire.field_80[..] == n[..2])?;
-            let e = state.empires.iter().find(|e| e.name == p.empire.name)?;
-            Some(e.race)
-        };
         for (star, system) in g.stars.iter().zip(&state.galaxy.systems) {
             let Some(system) = system else { continue };
             for (saved, planet) in star.planets.iter().zip(&system.planets) {
@@ -1057,12 +1051,9 @@ fn saved_natives_come_in_and_grow_as_saved() {
                             .owner
                             .and_then(own)
                             .is_some_and(|o| o[..] != r.field_18[..2])
-                        && planet.owner.map(|o| state.empires[o.0 as usize].race)
-                            != race_of(&r.field_18)
                     {
-                        // Another empire's people, of another race, on a
-                        // planet it does not hold: a mixed planet. (People
-                        // of the owner's own race are the owner's.)
+                        // Another empire's people on a planet it does not
+                        // hold: a mixed planet.
                         assert!(region.others().is_some(), "{file}");
                         assert_eq!(region.population.raw(), r.field_10, "{file}");
                     } else {
@@ -2213,8 +2204,11 @@ fn saved_held_regions_leave_the_holders_technologies_out() {
         let system = s.galaxy.systems[star].as_ref().unwrap();
         system.planets[planet].body.regions[region].population
     };
-    let mut builds = moo3_sim::PastRules::ALL.into_iter();
-    let rules = builds.find(|p| p.holders_limits_whole).unwrap();
+    // That rule alone, with today's others.
+    let rules = moo3_sim::PastRules {
+        holders_limits_whole: true,
+        ..Default::default()
+    };
     let (mut differ, mut now, mut before) = (0, 0, 0);
     for (a, played, b) in played_turns() {
         let mut past = a.clone();
