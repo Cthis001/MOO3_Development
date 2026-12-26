@@ -1060,7 +1060,31 @@ or LOST GROUND (`SCHVICTR`, `SCHDFEAT`, `SCHGRD0` to `2`), from the player's sid
 COMMIT on Control Combat opens GROUND COMBAT: PHASE 2 (`0x442d60`). READY
 (`0x441970`) takes the plan and the weapons and stops the music; its sounds are in
 "The planet under fire" below. After the battle the window loses its other tab, its
-list is headed `GRCBTLIF` "BATTLE INFORMATION:" and READY says `CMNDONE` "DONE".
+list is headed `GRCBTLIF` "BATTLE INFORMATION:" and READY says `CMNDONE` "DONE". The
+picked unit's details are emptied (`0x441970`).
+
+The list (`0x43ff70`) then has, one under another:
+
+1. `GroundCombat_Phase2BattleReport_First`, 90 high: the theater (`GRCREGTH` with the
+   region counted from 0, `+0x270`), the terrain's column (`+0x3c`) and the
+   battleground's (`+0x40`; 0 says "Zero-G"), and who went first (`+0x268`,
+   `GRCINIAT` or `GRCINIDF`);
+2. each line of the radio report as it is heard, in
+   `GroundCombat_Phase2BattleInfo_Template`, a row 10 higher than its words ask for;
+3. when the report is over, the ten lines of the side's own account, which `0x5978a0`
+   writes in English from the program (`+0x29c` the attacker's, `+0x2a8` the
+   defender's, `0x59acc0`): units before and after, both plans with "result: Succeeded"
+   (`0x599980`, `0x599a40`: another word only for plan 0 or 23, which no battle has),
+   the special weapons, the battleground, the shots and hits both ways, and what is
+   left of each type on both sides.
+
+It goes to its end with each of them. **The shots count for the side that fires**
+(`0x59ee20` raises `+0x3c` of the shooter's side, the other counts of the target's),
+so "Shots fired" is right.
+
+The unit types are the battle's own list (`+0x2b4`, the end of `0x596a40`): the six
+fighting ones by `GCUTInfn` to `GCUTMili` of `wsGroundCombat.txt`, then "Support"
+(`GCUTSupp`), into which `0x5954a0` and `0x595580` count every later type.
 
 NEXT PHASE ends the phase with `SCHWAIT2`, asking `CEDEALL` first when a battle
 is left. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
@@ -1069,9 +1093,8 @@ bug 134), and is greyed once every battle is over.
 **In the port** (`moo3_client::invasion`) the turn is played before the page
 shows, with the plans the computer draws, so a row on AI Control is over at
 COMMIT. READY's orders (`GroundPlan`, `GroundWeapons`) play the turn again.
-The window lists every type of unit in one order for both sides (`0x441480`), the
-militia sixth, below the five rows in view: a colony with militia alone shows 0/0 until
-the list is scrolled.
+The window lists seven types of unit in one order for both sides (`0x441480`), the
+militia sixth, at the foot of the list. `Window::information` is the list after the battle.
 `GroundRecord` keeps what the page and the window show: the forces and the
 regions' holders before the battle, both sides' numbers before and after, and which
 side gave orders. The orders were asked for before the turn until now; the original
