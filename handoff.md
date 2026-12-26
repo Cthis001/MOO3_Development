@@ -1,9 +1,10 @@
-# Handoff: both logos and the intro at the start (row 6.7), 2026-12-25
+# Handoff: the encyclopedia's links and list (row 9.30), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([resizing the window](docs/handoffs/window-resize/handoff.md),
+([the opening movies](docs/handoffs/startup-movies/handoff.md),
+[resizing the window](docs/handoffs/window-resize/handoff.md),
 [SHIP DESIGN's ship](docs/handoffs/ship-design-preview/handoff.md),
 [a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
 [os error 997](docs/handoffs/net-os-error-997/handoff.md),
@@ -25,28 +26,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/startup-movies.md`](docs/plans/startup-movies.md).
+Plan and cause: [`docs/plans/encyclopedia-lists.md`](docs/plans/encyclopedia-lists.md).
+All three differences of QA's 2182f81 report were read in the original's
+program and are now the same in the port.
 
-* The start now plays the Infogrames logo, the Quicksilver logo and the intro
-  (154 seconds). The port could always play them, but starting one movie threw
-  away the rest of the queue. An ending movie behind a turn's movie was lost the
-  same way, and now plays.
-* Escape, Space or a click skips one movie, not all, as the original's code does.
-  From the first logo it takes three to reach the menu. Other keys do nothing.
-* The Infogrames logo has the original's border instead of filling the window.
-* The opening plays only when the game opens on the main menu. `--load`, `--play`,
-  `--host`, `--join`, `--multiplayer`, `--battle`, `--screenshot` and
-  the headless program do not wait for it. QA launchers that open the menu can add
-  `--no-movies`.
+* See Also links stand one a line, without commas.
+* The contents list ends 4 pixels into its top row, not 6, and a row's words
+  start where the original's do, so the top row is whole.
+* SUBJECT INDEX stays as far down as TABLE OF CONTENTS was, and the other way
+  round. From the end of the contents it is empty, as in the original (bug 183).
 
-The other movies in the original's folder are wired already (rows 5.10, 6.7):
-`spaceending`, `fifth_x_win` and `Senatewin` for the three wins, `defeat`,
-`senate_election`, and `first_x_` to `fifth_x_` for the Antaran X finds. Nothing
-was changed about when they play, and none was watched in the game this time.
+## What QA should look at
+
+KLACKON turn 200, ENCYCLOPEDIA, beside the original, 800 by 600:
+
+1. Technology Overview: three links under See Also, one a line. Each opens its
+   topic.
+2. TABLE OF CONTENTS to the very end: the top row, "Great War: Act One", is whole.
+3. From there SUBJECT INDEX: an empty list, its thumb at the foot. One click on
+   the up arrow, or one notch of the wheel, brings the index's last rows. A
+   click on the track over the thumb goes up by a box from the empty place, to T
+   to W.
+4. The contents scrolled only part of the way, then SUBJECT INDEX: it opens in
+   the middle, not at A. FIND IT always starts at the top.
 
 ## Left
 
-* Which mouse button skips a movie in the original was not traced (value 2 of
-  mouse event kind 3 in `0x4c3c60`). In the port any button does.
-* The sound was not listened to: the checks ran with `--mute`. The sound tracks
-  decode, and are tested against FFmpeg (row 9.54).
+* The pictures checked were the port's own and QA's; the original was not run.
+  Step 3's arrow, wheel and track are read from the program, not watched.
+* Read, not changed: after FIND IT the original lights no row for the topic
+  shown until one is picked (`0x4b7890`, `0x4b7ee0`); the port lights it if it is
+  listed.

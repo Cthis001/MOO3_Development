@@ -4302,7 +4302,19 @@ the original's screen:
   commas of `EGK_KEY`, in any letters) are listed, set in like headings,
   jokes too. Neither radio button is pressed then.
 * **See Also** (`0x4b7240`): the related topics by title, each a link
-  (`0x4b7a10`).
+  (`0x4b7a10`) on a line of its own (`/p` after all but the last). No topic
+  has more than four, which fit the box.
+* **The list's end.** Its `SCRRHOOK` is on `ListRect`, 395 high, not on the
+  393 inside the frame, so at its end the list stands 4 pixels into its top
+  row (`0x7046c0`). A row's words start 4 down (12 points in the middle of a
+  rect of 20), so none is cut.
+* **From one list to the other** (`0x4b7af0`) the rows change, but the list
+  stays as many pixels down as it was. The index is shorter, so from the end of
+  the contents it shows nothing. A thumb past its new way is pulled back
+  (`0x706c10`), which does not move the list; an arrow, the wheel or a held
+  thumb then puts the list where the thumb says (`0x706950`), and the track
+  moves it a box's height from where it stands (`0x704070`). FIND IT goes to
+  the top (`0x4b7890`).
 * The screen behind is dimmed, and a text that fits greys its bar's arrows.
 * The texts hold the line ends of their files (643 of the strings do); the
   original shows none of them, and the port draws them as a blank
