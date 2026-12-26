@@ -14817,17 +14817,13 @@ impl App {
     fn next_movie(&mut self) {
         self.stop_movie();
         if let Some(dir) = &self.movie_from {
-            while let Some(name) = self.movies.pop_front() {
-                match moo3_client::movie::Movie::open(&dir.join(name)) {
-                    Ok(m) => {
-                        self.movie = Some((m, std::time::Instant::now(), None));
-                        break;
-                    }
-                    Err(e) => eprintln!("movie {name}: {e}"),
-                }
-            }
+            let next = moo3_client::movie::next_of(&mut self.movies, |name| {
+                moo3_client::movie::Movie::open(&dir.join(name))
+                    .map_err(|e| eprintln!("movie {name}: {e}"))
+                    .ok()
+            });
+            self.movie = next.map(|m| (m, std::time::Instant::now(), None));
         }
-        self.movies.clear();
         self.refresh();
     }
 
@@ -16315,7 +16311,11 @@ impl ApplicationHandler for App {
             }
         }
         self.open_view();
-        self.play_movies(&moo3_client::movie::OPENING);
+        // Not in a run told what to play, as the original skips them when
+        // it is started with arguments.
+        if self.menu_home {
+            self.play_movies(&moo3_client::movie::OPENING);
+        }
         self.refresh();
     }
 
@@ -16450,7 +16450,8 @@ impl ApplicationHandler for App {
                     self.refresh();
                 }
             }
-            // A click or a key skips the movie; Escape skips them all.
+            // A click, Escape or Space skips the movie playing, not the
+            // ones after it; other keys do nothing.
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
@@ -16458,10 +16459,9 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. }
                 if self.movie.is_some() && event.state == ElementState::Pressed =>
             {
-                if event.logical_key == Key::Named(NamedKey::Escape) {
-                    self.movies.clear();
+                if !event.repeat && moo3_client::movie::skips(&event.logical_key) {
+                    self.next_movie();
                 }
-                self.next_movie();
             }
             WindowEvent::MouseInput { .. } if self.movie.is_some() => {}
             // Escape closes an open list before anything else on the screens
