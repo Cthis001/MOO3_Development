@@ -3922,9 +3922,16 @@ pub struct NewDesign {
     pub draft: Option<moo3_sim::designer::Draft>,
     /// AUTO-BUILD found no design for the choices.
     pub failed: bool,
-    /// The open item panel, and the picked line of the design's parts.
+    /// The open item panel.
     pub panel: Option<crate::design_panels::Panel>,
-    pub part_pick: Option<usize>,
+    /// The picked line of the parts box (`0x958e84`). Only opening the tab
+    /// and an item panel's CONFIRM go back to the armour line; it may be past
+    /// the end of a design's parts, and then none is lit.
+    pub part_pick: usize,
+    /// The design and the line SELECTED ITEM INFORMATION was last written
+    /// for. Its words stay until a line is lit again (`0x516630`), on both
+    /// tabs ([`NewDesign::light`], [`light_current`]).
+    pub pane: Option<(Box<moo3_data::ShipDesign>, usize)>,
     /// The fighter and missile chassis options turned on: they stay on
     /// when WEAPONS is opened again (`original-bugs.md`).
     pub chassis_options: [Vec<usize>; 2],
@@ -3940,10 +3947,10 @@ pub struct NewDesign {
     /// leaving asks DISCARD CHANGES?. Another size, class, mission or name
     /// does not count.
     pub changed: bool,
-    /// The design just confirmed and the line of it that was picked: the
-    /// DESIGN CONFIRMED strip is up, and there is no design to work on
-    /// until a box is picked or the tab opens again (`0x958e80` clear).
-    pub confirmed: Option<(Box<moo3_data::ShipDesign>, Option<usize>)>,
+    /// A design was just confirmed: the DESIGN CONFIRMED strip is up, and
+    /// there is no design to work on until a box is picked or the tab opens
+    /// again (`0x958e80` clear).
+    pub confirmed: bool,
     /// The box over the screen, if one is up.
     pub asks: Option<DesignAsk>,
     /// The Stealth box's setting (`+0x4c0`), which AUTO-BUILD reads, and
@@ -3951,6 +3958,19 @@ pub struct NewDesign {
     /// (`original-bugs.md`).
     pub stealth: bool,
     pub stealth_box: bool,
+}
+
+impl NewDesign {
+    /// The parts listed again (`0x516b40`): the picked line is lit and told
+    /// in SELECTED ITEM INFORMATION. Past the end of the parts there is none
+    /// to light, and the old words stay.
+    pub fn light(&mut self) {
+        if let Some(d) = &self.draft {
+            if self.part_pick < bucket_len(&d.design) {
+                self.pane = Some((Box::new(d.design.clone()), self.part_pick));
+            }
+        }
+    }
 }
 
 /// The NAME box of the design panel (`tSRTextEditField`), and whether it
@@ -4052,6 +4072,7 @@ pub fn start_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDes
         d.name(n);
         nd.name = NameBox::of(&d.design.name);
         nd.draft = Some(d);
+        nd.light();
     }
 }
 
@@ -4128,9 +4149,12 @@ pub fn new_design_parts(
     }
     let Some(d) = nd.draft.as_mut() else { return };
     // The parts box's line r shows item r; line 0 is the armour.
-    let item = nd.part_pick.filter(|r| *r > 0 && *r < d.design.items.len());
+    let item = Some(nd.part_pick).filter(|r| *r > 0 && *r < d.design.items.len());
     match click {
-        PartClick::Line(r) => nd.part_pick = Some(r),
+        PartClick::Line(r) => {
+            nd.part_pick = r;
+            nd.light();
+        }
         PartClick::More | PartClick::Fewer => {
             if let Some(at) = item {
                 let now = d.design.items.get(at).map_or(0, designer::count_of);
@@ -4140,6 +4164,7 @@ pub fn new_design_parts(
                     now.saturating_sub(1).max(1)
                 };
                 d.set_count(at, next);
+                nd.light();
                 nd.stealth_box = nd.stealth;
                 nd.stale = None;
                 nd.changed = true;
@@ -4148,7 +4173,12 @@ pub fn new_design_parts(
         PartClick::Remove => {
             if let Some(at) = item {
                 if designer::remove_by_hand(d, &catalog, at) {
-                    nd.part_pick = None;
+                    // The next part has its line now; the last one's goes
+                    // to the part above (`0x518960`).
+                    if nd.part_pick >= bucket_len(&d.design) {
+                        nd.part_pick -= 1;
+                    }
+                    nd.light();
                     nd.stealth_box = nd.stealth;
                     nd.stale = None;
                     nd.changed = true;
@@ -5087,7 +5117,7 @@ pub fn new_design_click(
     match target {
         // Right after CONFIRM DESIGN the design AUTO-BUILD makes never
         // shows: only the words go (`0x516b40`, `original-bugs.md`).
-        3 if nd.confirmed.is_some() => {
+        3 if nd.confirmed => {
             nd.name = NameBox::of("");
             nd.stale = None;
             None
@@ -5128,8 +5158,8 @@ pub fn new_design_click(
                 nd.name = NameBox::of(&d.design.name);
                 nd.draft = made;
                 nd.stale = None;
+                nd.light();
             }
-            nd.part_pick = Some(0);
             None
         }
         4 => {
@@ -5143,9 +5173,8 @@ pub fn new_design_click(
             design.name.clone_from(name);
             let data = design.to_bytes();
             // The words of the panel stay as they were; the design goes.
-            let design = Box::new(design);
-            nd.stale.get_or_insert_with(|| design.clone());
-            nd.confirmed = Some((design, nd.part_pick.take()));
+            nd.stale.get_or_insert_with(|| Box::new(design));
+            nd.confirmed = true;
             nd.draft = None;
             nd.changed = false;
             nd.failed = false;
@@ -5170,6 +5199,11 @@ pub struct BucketLine {
 
 /// The original's parts box keeps at most this many lines (`0x516b40`).
 pub const BUCKET_LINES: usize = 24;
+
+/// How many lines [`bucket_lines`] gives design `d`.
+fn bucket_len(d: &moo3_data::ShipDesign) -> usize {
+    d.items.len().clamp(1, BUCKET_LINES)
+}
 
 /// What the parts box lists for design `d`, as `0x5094c0` does: the armour
 /// class and thickness on one line ("Titanium Very Light Armor"), then
@@ -5318,6 +5352,8 @@ pub const ITEM_INFO_LINE: &str = "ShipDesign_ItemInfoLine";
 pub const ITEM_INFO_STEP: f32 = 17.0;
 pub const ITEM_INFO_LIST: &str = "SRSDInfo";
 pub const ITEM_INFO_THUMB: &str = "SHSDInfo";
+/// Its bar: the arrows and the track, which go while everything fits.
+pub const ITEM_INFO_BAR_PARTS: [&str; 3] = ["@216,0", "@216,15", "@216,152"];
 /// The list's box and its scroll bar, from the list's corner.
 pub const ITEM_INFO_BOX: [f32; 2] = [231.0, 167.0];
 pub const ITEM_INFO_BAR: f32 = 216.0;
@@ -5480,8 +5516,8 @@ pub(crate) fn part_lines(
     out
 }
 
-/// The lines SELECTED ITEM INFORMATION shows on NEW DESIGN: the picked
-/// line's of the design being made.
+/// The lines SELECTED ITEM INFORMATION shows on NEW DESIGN: what it was last
+/// written with, or what the tab opens on.
 pub fn new_design_info(
     state: &GameState,
     player: Option<EmpireId>,
@@ -5495,21 +5531,35 @@ pub fn new_design_info(
         seed_new_design(state, player, &mut opening);
         &opening
     };
-    let (d, line) = match (&nd.draft, &nd.confirmed) {
-        (Some(d), _) => (&d.design, nd.part_pick),
-        (None, Some((d, line))) => (&**d, *line),
-        (None, None) => return Vec::new(),
-    };
-    let Some(line) = line else {
-        return Vec::new();
-    };
-    match bucket_lines(names, d).get(line) {
-        Some(l) => item_info(names, d, l.item),
-        None => Vec::new(),
+    pane_info(names, nd).unwrap_or_default()
+}
+
+/// What the pane was last written with ([`NewDesign::pane`]), if it was.
+pub fn pane_info(names: &Names, nd: &NewDesign) -> Option<Vec<(String, String)>> {
+    let (d, line) = nd.pane.as_ref()?;
+    let lines = bucket_lines(names, d);
+    Some(item_info(names, d, lines.get(*line)?.item))
+}
+
+/// CURRENT DESIGNS lists the picked design's parts (`0x517c10`): the picked
+/// line is lit and told as [`NewDesign::light`] does. An empty list lights
+/// nothing.
+pub fn light_current(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+    nd: &mut NewDesign,
+) {
+    let design = picked_design(state, player, picks);
+    if let Some(d) = design.and_then(|(_, d)| d.data.as_deref()) {
+        if picks.part < bucket_len(d) {
+            nd.pane = Some((Box::new(d.clone()), picks.part));
+        }
     }
 }
 
-/// The same on CURRENT DESIGNS, for the picked design's picked part.
+/// The same for CURRENT DESIGNS' picked design and part, before anything
+/// was lit there.
 pub fn current_design_info(
     state: &GameState,
     player: Option<EmpireId>,
@@ -5590,7 +5640,7 @@ pub const CONFIRM_AT: &str = "_confirm@273,399";
 pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
     *nd = NewDesign {
         started: true,
-        part_pick: Some(0),
+        pane: nd.pane.take(),
         chassis_options: std::mem::take(&mut nd.chassis_options),
         ..NewDesign::default()
     };
@@ -5628,6 +5678,7 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     nd.mission = last.mission;
     nd.name = NameBox::of(&last.name);
     nd.draft = Some(d);
+    nd.light();
 }
 
 /// The NEW DESIGN tab's boxes and the design being made: its name in the
@@ -5704,7 +5755,7 @@ pub fn new_design_view(
     }
     match &nd.draft {
         Some(d) => {
-            parts = show_design(&mut v, names, &d.design, nd.part_pick).0;
+            parts = show_design(&mut v, names, &d.design, Some(nd.part_pick)).0;
         }
         None => {
             grey_part_buttons(&mut v, None);
@@ -5880,7 +5931,6 @@ pub fn pick_filter(which: usize, line: usize, picks: &mut CurrentPicks) {
         _ => picks.stealth = place.map(|i| i == 0),
     }
     picks.design = 0;
-    picks.part = 0;
 }
 
 /// MARK OBSOLETE (`0x518140`): the order that flips the picked design's
@@ -5899,7 +5949,7 @@ pub fn mark_obsolete_order(
 
 /// What is picked once `picks`' design has been marked, or its mark taken
 /// off: the same line of the list, or the first when that is past its end
-/// (`0x517cd0`), and its armour line.
+/// (`0x517cd0`), and the same line of its parts.
 pub fn picks_after_mark(
     state: &GameState,
     player: Option<EmpireId>,
@@ -5912,7 +5962,6 @@ pub fn picks_after_mark(
         .saturating_sub(usize::from(picks.hide_obsolete));
     CurrentPicks {
         design: if picks.design < left { picks.design } else { 0 },
-        part: 0,
         last: last.or(picks.last),
         ..picks
     }
@@ -11705,6 +11754,23 @@ pub(crate) mod tests {
         assert_eq!(nd.draft.as_ref().unwrap().design.items.len(), before);
         let (view, _) = new_design_view(&state, me, &names, &nd).unwrap();
         assert!(view.texts["_capacit/@38,14"].contains('/'));
+        // The next part has the picked line now, and the pane tells it.
+        let told = |nd: &NewDesign| {
+            let (d, line) = nd.pane.as_ref().unwrap();
+            (d.items.len(), *line)
+        };
+        assert_eq!((nd.part_pick, told(&nd)), (1, (before, 1)));
+        // Taking off the last one goes to the part above.
+        let d = nd.draft.as_mut().unwrap();
+        d.design.items.truncate(1);
+        assert!(moo3_sim::designer::add_by_hand(d, &catalog, &weapon));
+        new_design_parts(PartClick::Line(1), &state, me, &mut nd);
+        new_design_parts(PartClick::Remove, &state, me, &mut nd);
+        assert_eq!((nd.part_pick, told(&nd)), (0, (1, 0)));
+        // Past the end nothing is lit and the words stay.
+        nd.part_pick = 9;
+        nd.light();
+        assert_eq!(told(&nd), (1, 0));
     }
 
     #[test]

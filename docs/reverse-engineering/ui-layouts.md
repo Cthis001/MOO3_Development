@@ -5161,8 +5161,8 @@ has that list, so in NEW DESIGN it returns at once.
   item is skipped. At most 24 lines. Each line keeps a kind: 0 for the
   armour line and required systems (`ShReqSys`), 2 for parts that stack
   (`ShWepSys`, `TAMISRAK`, `FtrChass`, `ShpMItem`), 1 for the rest.
-- **Picked line** (`0x516630`, `0x958e84`, reset to 0 by `0x517320`, so
-  the armour line is picked as a tab opens): lit with `c4white_semi`;
+- **Picked line** (`0x516630`, `0x958e84`; one for both tabs, see "The
+  picked part goes along (8.7)"): lit with `c4white_semi`;
   kind 0 greys +, - and REMOVE ITEM (`SDButn07`-`09`), kind 1 greys + and
   -, kind 2 greys + at 999 and - at 1. It also fills SELECTED ITEM
   INFORMATION (`0x500b80` writes the part's description template with
@@ -5407,6 +5407,29 @@ from the `SDEI` strings: for the armour line its cost, thickness, points and
 threshold; for a part its cost, space and own figures, its modifications
 last. The capacity bar's red part stops short of the top by the space still
 free (`0x516410`), and the figures turn red when the parts do not fit.
+
+### The picked part goes along (8.7)
+
+`0x958e84` is one number for both tabs, and the pane's words are written only
+when a line is lit (`0x516630`): by a click, or as `0x516b40` lists the parts
+and comes to that line.
+
+- It goes back to 0, the armour, when NEW DESIGN opens or starts again after
+  CONFIRM DESIGN (`0x517320`), and at an item panel's CONFIRM.
+- CURRENT DESIGNS opening (`0x5182b0`), another design (`0x517c10`), the
+  filters, Hide Obsolete, MARK OBSOLETE, + and -, and AUTO-BUILD keep it. So
+  CURRENT DESIGNS opens on the line that was picked on NEW DESIGN.
+- REMOVE ITEM (`0x518960`) keeps it too, so the next part is picked; past the
+  end it goes one up.
+- A design with fewer lines lights none, its three buttons are grey, and the
+  pane keeps the words of the part before.
+- CONFIRM DESIGN (`0x5185f0`) leaves `0x516b40` before the parts, so the pane
+  keeps its words under DESIGN CONFIRMED.
+- The pane's thumb (`SHSDInfo`) has `0x40` in its flags: while the lines fit,
+  the whole bar is gone, arrows and all (`0x706c10`).
+
+QA's pictures of the original show the second, the fifth and the last. In the
+port: `NewDesign::part_pick`, `NewDesign::pane`, `light_current`.
 
 ## FLEETS: system rows, places and cut words (copy B, KLACKON turn 200)
 
