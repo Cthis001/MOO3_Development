@@ -2529,11 +2529,11 @@ pub fn fight_scheduled_battles(
                 }
             }
         }
-        // A task force that lost ships loses the troops it no longer has
-        // room for (`0x4998c0`).
+        // The troops aboard lost ships are still there for the landings and go
+        // as the turn ends (`GameState::clear_lost_task_forces`).
         hit.sort_unstable();
         hit.dedup();
-        for t in hit {
+        for t in hit.into_iter().filter(|_| state.past.troops_die_with_ships) {
             let owner = state.fleets.task_forces[t].owner;
             if let Some(e) = state.empires.iter().find(|e| e.id == owner) {
                 state.fleets.cap_troops(t, &e.designs);

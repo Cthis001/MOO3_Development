@@ -166,8 +166,9 @@ pub struct TurnReport {
     pub attacks: Vec<crate::bombardment::Attack>,
     /// The ground battles fought, in the order fought.
     pub ground: Vec<crate::ground::GroundRecord>,
-    /// The situation reports raised since the last turn's report (those
-    /// of the game's setup come with the first turn), in the order raised.
+    /// The situation reports of the turn that opens, in the order raised.
+    /// Those a game opens with are in [`GameState::reports`] until its
+    /// first turn is played.
     pub reports: Vec<crate::reports::Report>,
     /// The full-screen movies the turn set, in the order set: an
     /// empire's last one is the one it sees at the end of the turn
@@ -306,12 +307,39 @@ pub struct PastRules {
     /// through a system's planets by orbit, not as they were gained. As until
     /// network protocol 47.
     pub before_prompt_footing: bool,
+    /// Troops aboard ships lost in a space battle are lost with them at once,
+    /// not as the turn ends, and a force that leaves empty can still land,
+    /// as until network protocol 48.
+    pub troops_die_with_ships: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 20] = [
+    pub const ALL: [PastRules; 21] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -333,6 +361,7 @@ impl PastRules {
             before_seen_stances: false,
             starts_in_task_forces: false,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -355,6 +384,7 @@ impl PastRules {
             before_seen_stances: false,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -377,6 +407,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -399,6 +430,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -421,6 +453,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -443,6 +476,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -465,6 +499,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -487,6 +522,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -509,6 +545,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -531,6 +568,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -553,6 +591,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -575,6 +614,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -597,6 +637,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -619,6 +660,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -641,6 +683,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: false,
@@ -663,6 +706,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: true,
@@ -685,6 +729,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: true,
@@ -707,6 +752,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: true,
@@ -729,6 +775,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
         PastRules {
             migration_by_star: true,
@@ -751,6 +798,7 @@ impl PastRules {
             before_seen_stances: true,
             starts_in_task_forces: true,
             before_prompt_footing: true,
+            troops_die_with_ships: true,
         },
     ];
 
@@ -1914,6 +1962,10 @@ impl GameState {
         self.rename_peoples(self.past.peoples_by_race);
         // The turn's ageing clears what loading counted twice.
         self.loaded = false;
+        // What was told as the turn opened went with its SitRep, which the
+        // original empties as the turn ends (`0x4d0760`, `0x587ca0`). Only a
+        // game just made or loaded still has any here.
+        self.reports.clear();
         let first_draw = moo3_core::rng::draws();
         // Which of the original's steps each report belongs to.
         let mut steps = Steps::default();
@@ -3678,6 +3730,8 @@ impl GameState {
     /// before the space battles and again at the end of its turn, so one
     /// lost in a battle is still there for the bombardment and the ground
     /// battles. Those on an expedition are not on the list.
+    /// The troops one with ships left has no room for any more go too
+    /// (`0x49ba50`).
     fn clear_lost_task_forces(&mut self) {
         for i in self.fleets.drop_dead_ships() {
             self.end_settling(i);
@@ -3691,6 +3745,18 @@ impl GameState {
             tf.disbanding = false;
             tf.scrapping = false;
             tf.disbanded = true;
+        }
+        if self.past.troops_die_with_ships {
+            return;
+        }
+        for i in 0..self.fleets.task_forces.len() {
+            let tf = &self.fleets.task_forces[i];
+            if !tf.active() || tf.troops.is_empty() {
+                continue;
+            }
+            if let Some(e) = self.empires.iter().find(|e| e.id == tf.owner) {
+                self.fleets.cap_troops(i, &e.designs);
+            }
         }
     }
 
@@ -5326,7 +5392,10 @@ impl GameState {
                     // Refusals are reported with the turn's other orders.
                     let _ = self.apply(b.issuer, c);
                     if !self.past.back_without_advisers {
+                        // What they are told is of the turn that ends.
+                        let told = self.reports.len();
                         opened.push((*empire, self.open_turn_for(*empire)));
+                        self.reports.truncate(told);
                     }
                 }
             }

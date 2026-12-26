@@ -91,8 +91,12 @@ pub struct Figures {
     pub ships: usize,
     /// The strength of the troops aboard the person's own (`0x59e160`).
     pub troops: i64,
-    /// How many of the side's task forces carry troops.
+    /// How many of the side's task forces carry troops, those the battle
+    /// destroyed too: what a lost ship carried goes only as the turn ends.
     pub carriers: usize,
+    /// How many of the carriers have a ship left. With none as the screen
+    /// opens, LAND TROOPS is not offered (`0x442050`).
+    pub landers: usize,
     /// Buildings and economy areas standing (`0x43e140`).
     pub buildings: usize,
     /// The strength of the owner's troops on the planet.
@@ -191,6 +195,8 @@ struct Place<'a> {
     orbit: u8,
     /// How many of the side's task forces came with troops.
     carrying: usize,
+    /// Whether the screen offers the landings.
+    offered: bool,
 }
 
 impl Place<'_> {
@@ -208,6 +214,13 @@ impl Place<'_> {
         let all = task_forces(state, whose, self.star).into_iter();
         all.filter(|t| !state.fleets.task_forces[t.0 as usize].troops.is_empty())
             .collect()
+    }
+
+    /// How many of the side's carriers have a ship left.
+    fn landers(&self, state: &GameState) -> usize {
+        let all = self.carriers(state, self.side).into_iter();
+        all.filter(|t| !state.fleets.task_forces[t.0 as usize].rings.is_empty())
+            .count()
     }
 
     /// The strength of the troops aboard the person's task forces
@@ -239,6 +252,7 @@ impl Place<'_> {
             ships: ships.sum(),
             troops: self.aboard(state),
             carriers: self.carriers(state, self.side).len(),
+            landers: self.landers(state),
             ..Figures::default()
         };
         let Some(p) = self.planet(state).filter(|p| p.owner.is_some()) else {
@@ -313,7 +327,8 @@ impl Place<'_> {
         }
     }
 
-    /// The computer's step at a planet its side won (`0x637080`):
+    /// The computer's step at a planet its side won (`0x637080`). It does not
+    /// ask whether the ships with the troops are left (original bug 186).
     ///
     /// * nothing at a planet with ships or bases of its own, or its own;
     /// * with no troops aboard and none of its or its allies' on the
@@ -394,7 +409,10 @@ impl Place<'_> {
             Act::Destroy => {
                 self.destroy(state, rng);
             }
-            // Whose troops they are is not asked: an ally's land too.
+            Act::Land | Act::LandAll if !self.offered => {}
+            // Whose troops they are is not asked, nor whether their ships
+            // are left: an ally's land too, and those of a task force the
+            // battle destroyed (original bugs 107 and 186).
             Act::Land if count(Act::Land) < PRESSES => {
                 let last = count(Act::Land) + 1 == PRESSES;
                 let most = if last {
@@ -506,8 +524,10 @@ pub fn phase(
             star,
             orbit,
             carrying: 0,
+            offered: false,
         };
         place.carrying = place.carriers(state, &side).len();
+        place.offered = state.past.troops_die_with_ships || place.landers(state) > 0;
         let mine = |o: &&Ordered| (o.by, o.star, o.orbit) == (by, star, orbit);
         let mut acts: Vec<Act> = orders.iter().filter(mine).map(|o| o.act).collect();
         if acts.is_empty() {

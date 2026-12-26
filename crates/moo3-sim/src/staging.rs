@@ -7,7 +7,7 @@
 //! battle and ground combat screens on demand. Deterministic: it uses no
 //! random draws and no clock.
 
-use moo3_core::{EmpireId, StarId};
+use moo3_core::{EmpireId, StarId, TaskForceId};
 
 use crate::diplomacy::{Stance, TOTAL_WAR_FRONT};
 use crate::empire::NEW_ORIONS;
@@ -187,6 +187,7 @@ pub fn stage_battle(
             fought: false,
             name: String::new(),
         }];
+        make_room(state, attacker, chosen[0]);
     }
     // As arriving there would: the attacker explores the system and sees
     // its planets' surfaces (who owns them), so it can order a landing.
@@ -199,6 +200,25 @@ pub fn stage_battle(
         orbit: orbit.filter(|_| staging.invades()),
         escorts,
     })
+}
+
+/// Gives the design of one of the task force's ships room for the staged
+/// troops: those past what the ships carry go before the battles.
+fn make_room(state: &mut GameState, attacker: EmpireId, task_force: TaskForceId) {
+    let rings = &state.fleets.task_forces[task_force.0 as usize].rings;
+    let mut ships = rings
+        .core
+        .iter()
+        .chain(&rings.escorts)
+        .chain(&rings.pickets);
+    let ship = ships.find_map(|s| state.fleets.ships.get(s.0 as usize).filter(|s| !s.gone));
+    let Some(design) = ship.map(|s| usize::from(s.design)) else {
+        return;
+    };
+    let attacker = state.empires.iter_mut().find(|e| e.id == attacker);
+    if let Some(d) = attacker.and_then(|e| e.designs.get_mut(design)) {
+        d.troop_capacity = d.troop_capacity.max(TROOPS as i64);
+    }
 }
 
 /// Takes away all that could keep `attacker` from winning at `star`: every

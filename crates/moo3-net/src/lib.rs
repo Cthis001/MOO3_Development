@@ -92,8 +92,10 @@ pub use turn::{
 /// costs are kept; 48 moons are worked by the people most of a planet is, and
 /// the upkeep a planet keeps for clearing its specials leaves out its taxes, and
 /// the finance adviser's military band counts last turn's spy money, and
-/// a computer empire's war footing goes by this turn's border policies.
-pub const PROTOCOL: u16 = 48;
+/// a computer empire's war footing goes by this turn's border policies; 49
+/// troops aboard ships lost in a space battle are lost as the turn ends, after the
+/// landings.
+pub const PROTOCOL: u16 = 49;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

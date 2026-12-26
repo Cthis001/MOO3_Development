@@ -28,7 +28,7 @@ a speed has been set. Traced in `ui-layouts.md`, "Ship Design: the item panels (
 1. `LastParts` in `design_panels`: the parts last put in, kept while SHIPYARDS is
    open, and the last engine's speed, forgotten with the design.
 2. CONFIRM and AUTO-BUILD write it; ENGINES and SELECT SHIELDS open on it.
-3. STATISTICS follows the engine made (bugs 186 and 187, kept).
+3. STATISTICS follows the engine made (bugs 187 and 188, kept).
 4. Tests, and pictures of the panels on the KLACKON save.
 
 No turn rule, order or save changes, so the protocol number stays.

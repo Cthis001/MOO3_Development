@@ -807,8 +807,11 @@ the task force updates (`0x49bb90`), when it loses a ship that carried
 troops (`0x4998c0`), and before a task force is deleted (`0x499fc0`),
 which then hands every unit left aboard back to the empire's pool (slot
 231, no regroup wait) and deletes the forces. Shipped designs: only the
-Troop Ship carries troops (4). Ported as `Design::troop_capacity`,
-`Fleets::troop_capacity` and `Fleets::cap_troops` (after space battles);
+Troop Ship carries troops (4). A space battle is not among those moments: its
+results only mark the ships dead ("Troops of ships the battle destroyed"
+below). Ported as `Design::troop_capacity`,
+`Fleets::troop_capacity` and `Fleets::cap_troops` (as the sectors clear their
+lists, `GameState::clear_lost_task_forces`);
 `LoadTroops` refuses units past the room instead of loading them to be
 deleted.
 
@@ -987,6 +990,27 @@ every row, those already committed too (original bug 106).
 The landings take the allies' carriers with the player's own (original bug
 107). Troops that land fight in the turn's ground combat, not here.
 
+**Troops of ships the battle destroyed.** The battle's results
+(`0x468970`) only mark a ship dead (`0x4622b0`). What it carried is taken off when
+sector slot 70 clears the lists (`0x49cb30`, `0x49bb90`, `0x49ba50`): in turn
+step 8, before the space battles, and in step 14, after the ground battles. In
+between, a transport shot down still has its troops aboard.
+
+* The screen asks as it opens (`0x442050`). LAND TROOPS and LAND ALL TROOPS are
+  lit when some task force of the side has forces aboard and was not destroyed in
+  the battle (`+0x1e`, set by `0x46cde0` when its last ship goes). Greyed, they
+  say nothing.
+* A press asks no such thing (`0x43ec70`): with one transport task force left,
+  those destroyed land too, and count for the quarter.
+* AI Control does not ask at all (`0x637660`, `0x637770`, only for a task force not
+  yet cleared, `+0x75`): it weighs the troops of destroyed transports and lands
+  them. The page's troops figure (`0x479bf0`) has them as well, its ships (`0x4999c0`)
+  not (original bug 186).
+
+Seen by reading the code; no save of the original at hand shows it happen. The port
+took the troops away right after the battle until protocol 49, left the force empty,
+offered the landing for it and fought a ground battle of 0 units.
+
 **In the port** the turn is played whole before the scheduler shows, with AI
 Control for every planet (`moo3_sim::bombardment::phase`). A computer
 empire's side takes the same step at the planet it won, and only there
@@ -1045,6 +1069,9 @@ bug 134), and is greyed once every battle is over.
 **In the port** (`moo3_client::invasion`) the turn is played before the page
 shows, with the plans the computer draws, so a row on AI Control is over at
 COMMIT. READY's orders (`GroundPlan`, `GroundWeapons`) play the turn again.
+The window lists every type of unit in one order for both sides (`0x441480`), the
+militia sixth, below the five rows in view: a colony with militia alone shows 0/0 until
+the list is scrolled.
 `GroundRecord` keeps what the page and the window show: the forces and the
 regions' holders before the battle, both sides' numbers before and after, and which
 side gave orders. The orders were asked for before the turn until now; the original

@@ -370,6 +370,29 @@ fn punishments_follow_the_laws_in_blue() {
     assert_eq!(rows[1].colour, [0, 0, 255]);
 }
 
+/// The strings of the laws write a percent sign twice, for the original's
+/// statement generator to make one (QA: "by 5%%.").
+#[test]
+fn a_bills_words_have_single_percent_signs() {
+    let state = GameState::new(1, &moo3_sim::GalaxyConfig::default());
+    assert_eq!(about(&state, " by 5%%. ", None), "by 5%.");
+    let Some(g) = game() else { return };
+    let desk = Desk::new(&g);
+    let laws = g.0.races.as_ref().unwrap().senate.laws.len();
+    let mut signs = 0;
+    for row in 0..laws {
+        let bill = Bill::new(BillId::Law(u16::try_from(row).unwrap()), None, None);
+        for words in bill_words(&desk.game(), &bill) {
+            assert!(!words.contains("%%"), "{words}");
+            signs += words.matches('%').count();
+        }
+        for (_, words) in law_words(&desk.game(), &bill, ME) {
+            assert!(!words.contains("%%"), "{words}");
+        }
+    }
+    assert!(signs > 0);
+}
+
 fn a_law(proposer: Option<EmpireId>, turns: i64) -> Bill {
     let mut l = Bill::new(BillId::Law(4), proposer, None);
     l.turns = turns;
