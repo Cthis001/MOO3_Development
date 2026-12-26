@@ -1,9 +1,10 @@
-# Handoff: which spy a SitRep's link picks (row 7.14), 2026-12-26
+# Handoff: the bombardment screen against the original (row 8.2), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
+([a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
+[the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
 [which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),
 [the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
 [where texts break](docs/handoffs/text-breaks/handoff.md),
@@ -51,18 +52,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA watched [bug 197](docs/original-bugs.md) in the original and it was not as written here
-([plan](docs/plans/spy-link-picks-a-line.md)).
+QA compared the bombardment screens at Pinell IV
+([plan](docs/plans/bombardment-screen.md)).
 
-* The number in a spy's link is the spy's place in the office (`+0x0`), not its row in
-  `OperativeNames`. LIST OF SPIES takes it for a line, so the link can pick another spy.
-* A new spy's report is written before the spy has a place, so its link says 0 and picks the
-  first line. That is what QA saw. The port does the same.
+* The report's percentages are whole, as in the original, and the counts are cut, not
+  rounded, while they fall.
+* The planet's dark side was already in main since PR 658.
 
 ## Left
 
-* Watch a link whose spy is not on the first line. From the code, a new spy's link picks the
-  first line all the same (with a spy abroad, that one is on top), and the link in another
-  report, such as a failed mission's, picks the line numbered as the spy's place, from 0.
-* The port keeps no place for a spy who is gone: its link leaves the pick as it was, where
-  the original picks the line of the old place. It would need the place in the report's state.
+* **24 buildings against 23, for row 8.1.** The save has 24 and none is marked destroyed. The
+  original most likely loses Pinell IV's one space base in the battle just before. In the
+  port's battle the fleet beats the empty planet beside its target (list place 4, target 3),
+  so the target keeps its base. Look at which planet an assaulting fleet shoots at. To prove
+  it, look at the planet's bases in the original right after that battle.

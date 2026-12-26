@@ -436,6 +436,18 @@ pub fn shares(a: &Attack, now: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|i| left(was[i], now[i]))
 }
 
+/// A percentage as the bars and the report have it (`0.0` in the report's
+/// texts is `%0.0f`, `0x737d20`): whole, a half going up.
+fn percent(v: f64) -> String {
+    format!("{:.0}", v.round())
+}
+
+/// Ground forces or buildings on their way down, cut to a whole number
+/// (`0x43e6cc`).
+fn counted([now, was]: [f64; 2]) -> String {
+    format!("{:.0} / {:.0}", now.trunc(), was.trunc())
+}
+
 /// The report's entries so far: after each attack what is gone since the
 /// screen opened, and the landings.
 fn report(a: &Attack, told: usize, strings: &Strings) -> Vec<String> {
@@ -472,7 +484,7 @@ fn report(a: &Attack, told: usize, strings: &Strings) -> Vec<String> {
                     let gone = (1.0 - left[i]) * 100.0;
                     if before[i] && gone > 0.0 {
                         let words = strings.get(key).unwrap_or(plain);
-                        let words = words.replace(field, &format!("{gone:.1}"));
+                        let words = words.replace(field, &percent(gone));
                         out.push(words.replace("%%", "%"));
                     }
                 }
@@ -526,11 +538,8 @@ pub fn screen_content(
     let t = &mut v.texts;
     let [forces, buildings, people] = count.shown;
     let was = numbers(a.before);
-    t.insert("GFrcCntR#2".into(), format!("{forces:.0} / {:.0}", was[0]));
-    t.insert(
-        "DevlCntR#2".into(),
-        format!("{buildings:.0} / {:.0}", was[1]),
-    );
+    t.insert("GFrcCntR#2".into(), counted([forces, was[0]]));
+    t.insert("DevlCntR#2".into(), counted([buildings, was[1]]));
     t.insert("PoplCntR#2".into(), format!("{people:.2} / {:.2}", was[2]));
     let (at, name) = planet(state, a).unwrap_or_default();
     t.insert("PlntNmeR#2".into(), name);
@@ -557,7 +566,7 @@ pub fn screen_content(
     }
     let left = shares(a, count.shown);
     for (rect, share) in ["GrdFrceR", "DevelopR", "PopulatR"].into_iter().zip(left) {
-        t.insert(rect.into(), format!("{:.0}%", share * 100.0));
+        t.insert(rect.into(), format!("{}%", percent(share * 100.0)));
     }
     t.insert(REPORT.into(), report(a, count.told, strings).concat());
     v.scroll.insert(REPORT.into(), bar);
@@ -721,6 +730,13 @@ mod tests {
     }
 
     #[test]
+    fn percentages_are_whole_and_counts_are_cut() {
+        assert_eq!(percent(79.2), "79");
+        assert_eq!(percent(12.5), "13");
+        assert_eq!(counted([166.67, 200.0]), "166 / 200");
+    }
+
+    #[test]
     fn the_report_tells_what_is_gone_since_the_screen_opened() {
         let mut a = attack(1);
         let step = |act, after| Step { act, after };
@@ -748,9 +764,9 @@ mod tests {
         assert_eq!(
             told,
             [
-                "25.0% of ground forces destroyed./p/p",
-                "50.0% of ground forces destroyed./p/p",
-                "25.0% of buildings destroyed./p/p",
+                "25% of ground forces destroyed./p/p",
+                "50% of ground forces destroyed./p/p",
+                "25% of buildings destroyed./p/p",
                 "Deployed ground forces have established a beachhead./p/p",
             ]
         );
