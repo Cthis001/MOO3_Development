@@ -345,6 +345,14 @@ touched. Left: the port has no sectors, so all disbands come before all
 construction (they have different colours), and what the intelligence
 agreements reveal comes after the relations' reports.
 
+## When it empties
+
+`0x587ca0` empties the reporter's lists. It has two callers: the map's state as it ends
+(`tGameStatePlayingGame` slot 6, `0x4d0760`, when the player ends the turn) and loading a
+save (`0x588430`, which then posts the saved lines). So what a person's own AI turn told
+on the map (`EmpireBankrupt`) goes with that turn. The port does the same:
+`GameState::advance` starts with no reports, and a game that opens lists its own at once.
+
 ## When it opens by itself
 
 As the galaxy map comes up, `0x450220` counts the reports that the list would

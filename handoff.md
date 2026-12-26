@@ -1,9 +1,10 @@
-# Handoff: the long game's money (part of row 7.4), 2026-12-26
+# Handoff: Senate percent signs and a warning told twice (rows 8.5 and 8.8), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
+([the long game's money](docs/handoffs/long-game-money/handoff.md),
+[FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
 [an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
 [AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
 [the Finance figures](docs/handoffs/finance-figures/handoff.md),
@@ -40,22 +41,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan, figures and evidence: [`docs/plans/long-game-money.md`](docs/plans/long-game-money.md).
+Plan and evidence: [`docs/plans/senate-percent-late-warning.md`](docs/plans/senate-percent-late-warning.md).
 
-* Five rule differences fixed, one `PROTOCOL` (48) and one past rule
-  (`PastRules::before_prompt_footing`): who works a planet's moons, the kept cost
-  of clearing specials, last turn's spy money in the military's band, the war
-  footing from this turn's border policies, and which planet is last for the
-  research room.
-* The long game's gross income now matches the saves as often as the port's own
-  dice match each other, and the treasury nearly so. The gap is closed.
-* `crates/moo3-sim/tests/money_causes.rs` measures it: each turn 16 times with
-  other dice, every figure beside the save's. Compare a figure with how often two
-  runs agree, not with 654.
+* A bill's words show "5%", not "5%%". Every law with a percent sign in its
+  strings had the fault (LW02 to LW25, closing words and proposal).
+* What a person was told as a turn opened no longer comes again a turn late. It
+  only happened in the first turn played after a game was made or loaded.
+* A new game's SitRep now has its first turn's news (a warning of bankruptcy).
+* No turn rule, order or save changed.
 
 ## Left
 
-* Row 7.4: the firing cadence and strike bombardment power, with row 8.1.
-* Two things not explained, in the plan's "What is left": money the New Orions
-  get in turns 90 to 99, and two turns when an empire's upkeep is 4% off. Also
-  where the exe counts spy money in the military's band.
+* The treasury and income of QA's turn 2 differ a little from the original's
+  (row 7.4).
+* The SitRep of a new game has not been seen beside the original's.

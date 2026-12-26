@@ -1007,9 +1007,17 @@ mod tests {
         let mut state = state;
         let other = Report::new(EmpireId(2), "Other");
         state.reports = vec![told("Landed", 2), told("Landed", 3), other];
-        let want = ["Landed at 1.", "Landed at 2.", "Landed at 1.", "Landed at 3."];
+        let want = [
+            "Landed at 1.",
+            "Landed at 2.",
+            "Landed at 1.",
+            "Landed at 3.",
+        ];
         assert_eq!(texts(from_save(&state, &names, &items, me)), want);
-        assert_eq!(texts(from_save(&state, &names, &[], me)), ["Landed at 2.", "Landed at 3."]);
+        assert_eq!(
+            texts(from_save(&state, &names, &[], me)),
+            ["Landed at 2.", "Landed at 3."]
+        );
     }
 
     /// `PendingMessages` links to the DIPLOMACY tab, in the turn's list and
