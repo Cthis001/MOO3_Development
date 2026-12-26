@@ -38,7 +38,7 @@ mod tests;
 
 pub use info::{row_spots, RowSpot};
 pub use military::ForcePick;
-pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES};
+pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES, SHIP_POSE};
 
 /// Layouts by lowercase name.
 pub type Layouts = HashMap<String, Layout>;

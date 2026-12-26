@@ -497,6 +497,7 @@ mod tests {
             species: 0,
             race: 0,
             name: "TESTERS".into(),
+            empire: "TESTERS ".into(),
             pronounce: String::new(),
             description: "They test.".into(),
             picture: "pic_testers".into(),

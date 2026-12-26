@@ -116,6 +116,12 @@ pub(crate) fn ship_picture(
     ship_icon(family_of(state, owner), design)
 }
 
+/// How a picked ship's model turns, stands and is scaled on MILITARY INFO
+/// (`0x57affa`) and in the task force window (`0x4df490`), whatever their
+/// layouts say.
+pub(crate) const SHIP_POSE: ([f32; 3], [f32; 3], f32) =
+    ([0.0, 0.0, 40.0], [-20.0, 0.0, 180.0], 0.5);
+
 /// The hull's place in the ship size box, as the models go by it.
 fn hull_place(design: &moo3_sim::fleet::Design) -> usize {
     usize::try_from(design.hull_size - 1).unwrap_or(0).min(13)
@@ -559,6 +565,7 @@ impl PlanetScreen {
                         let file = moo3_data::model::ships_file(species(g, s.owner), true);
                         let object = moo3_data::model::ship_object(hull_place(d));
                         l.view.models.insert("ShipVoxR".into(), (file, object));
+                        l.view.poses.insert("ShipVoxR".into(), SHIP_POSE);
                     }
                 }
             }

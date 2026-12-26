@@ -1463,12 +1463,22 @@ fn space_matches_the_original_on_the_turn_200_save() {
     // An orbital's figures, as QA read them off the original: the hull's
     // size and the speed inside a system (`0x57adc5`, `0x57ae08`).
     let ships = &state.fleets.ships;
-    let named = |s: &&moo3_sim::fleet::Ship| {
-        let designs = state.empire(s.owner).map(|e| &e.designs);
-        let d = designs.and_then(|d| d.get(usize::from(s.design)));
-        !s.gone && d.is_some_and(|d| d.name == "OrbCruIF209")
+    let named = |name: &str| {
+        let named = |s: &&moo3_sim::fleet::Ship| {
+            let designs = state.empire(s.owner).map(|e| &e.designs);
+            let d = designs.and_then(|d| d.get(usize::from(s.design)));
+            !s.gone && s.star == star && d.is_some_and(|d| d.name == name)
+        };
+        ships.iter().find(named).unwrap().id
     };
-    let orbital = ships.iter().find(named).unwrap().id;
+    // The I.F. Det's Light Cruiser turns, though the layout has it still.
+    let cruiser = named("StrLcrIF109");
+    screen.act(&g, Act::Force(ForcePick::Ship(cruiser)), false, None);
+    let layers = screen.layers(&g);
+    let mut views = layers.iter().map(|l| &l.view);
+    let ship = views.find(|v| v.models.contains_key("ShipVoxR")).unwrap();
+    assert_eq!(ship.poses["ShipVoxR"].0, [0.0, 0.0, 40.0]);
+    let orbital = named("OrbCruIF209");
     screen.act(&g, Act::Force(ForcePick::Ship(orbital)), false, None);
     let layers = screen.layers(&g);
     let mut views = layers.iter().map(|l| &l.view);
