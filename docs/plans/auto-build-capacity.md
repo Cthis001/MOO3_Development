@@ -22,7 +22,7 @@ look at the answer, so the design shows. CONFIRM DESIGN refuses it. (Read from t
 ## Done
 
 1. AUTO-BUILD that stops short shows the design as far as it got, never the one before
-   (`designer::shown_design`). "No design fits these choices", the port's own words, are
+   (`designer::person_design`). "No design fits these choices", the port's own words, are
    gone.
 2. The original's overfilling is bug 185 in [original-bugs.md](../original-bugs.md).
    cthis chose to correct it (2026-12-26): with the Stealth box ticked too, AUTO-BUILD
