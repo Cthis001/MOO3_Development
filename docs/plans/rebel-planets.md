@@ -29,3 +29,17 @@ No. Confirmed in the code:
    comparisons, and put right those that went by race.
 4. Keep the old rule (`PastRules::peoples_by_race`), raise `PROTOCOL`, keep a save.
 5. Test, write it up, merge when Windows and Linux pass.
+
+## Outcome
+
+Done as planned (protocol 45, `rules-45.moo3save`).
+
+* Compared by race before, by people now: the heir of a rebel planet, whose names people keep
+  when a planet changes hands, migration's own-people rows, the worth of a technology, the
+  outrage at an empire's fall.
+* A turn by the older rules goes over to the race table's numbers and back, so a save of an
+  earlier build plays its turns as that build did.
+* The long game's saves (turns 30 to 100) have two empires of one race, so they test the rule. Of
+  281,050 regions 258,074 have exactly the next save's people, 258,063 by the rule before. Of the
+  239 regions where the two rules differ, 88 agree with the save now and 77 before; the rest is
+  migration's dice, which the port does not share with the original.
