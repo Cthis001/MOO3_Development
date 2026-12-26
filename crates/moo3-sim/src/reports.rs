@@ -99,6 +99,11 @@ impl Report {
         self
     }
 
+    pub fn value3(mut self, v: Value) -> Self {
+        self.value3 = Some(v);
+        self
+    }
+
     pub fn subject(mut self, v: Value) -> Self {
         self.subject = Some(v);
         self
@@ -160,6 +165,30 @@ pub fn battle(b: &crate::battle::BattleRecord, assault: Option<Assault>) -> Vec<
             )
         })
         .collect()
+}
+
+/// What a ground battle tells each side (`0x5978a0`), whatever came of it:
+/// value 1 is the other empire, value 2 the planet, value 3 how many
+/// regions changed hands. The original has these in the program, not in the
+/// report table.
+pub fn ground(b: &crate::ground::GroundRecord) -> [Report; 2] {
+    use crate::ground::{CONQUERED, REPULSED};
+    let kinds = match b.result {
+        CONQUERED => [kind::GROUND_ATTACK_WON, kind::GROUND_DEFENCE_LOST],
+        REPULSED => [kind::GROUND_ATTACK_LOST, kind::GROUND_DEFENCE_WON],
+        1.. => [kind::GROUND_ATTACK_GAIN, kind::GROUND_DEFENCE_LOSS],
+        0 => [kind::GROUND_ATTACK_HELD, kind::GROUND_DEFENCE_HELD],
+        _ => [kind::GROUND_ATTACK_LOSS, kind::GROUND_DEFENCE_GAIN],
+    };
+    [0, 1].map(|i| {
+        Report::new(b.empires[i], kinds[i])
+            .value1(Value::Empire(b.empires[1 - i]))
+            .value2(Value::Planet {
+                star: b.star,
+                orbit: b.orbit,
+            })
+            .value3(Value::Number(b.result.abs()))
+    })
 }
 
 /// The planet a battle was fought for.
@@ -535,6 +564,18 @@ pub mod kind {
     pub const THEIR_PLANET_DEFENSELESS: &str = "TheirPlanetDefenseless";
     pub const OUR_PLANET_DEFENSELESS: &str = "OurPlanetDefenseless";
     pub const SB_DRAW: &str = "SBDraw";
+    /// How a ground battle ended ([`super::ground`]), for the attacker and
+    /// for the planet's owner. The names are the port's.
+    pub const GROUND_ATTACK_WON: &str = "GroundAttackWon";
+    pub const GROUND_ATTACK_LOST: &str = "GroundAttackLost";
+    pub const GROUND_ATTACK_GAIN: &str = "GroundAttackGain";
+    pub const GROUND_ATTACK_LOSS: &str = "GroundAttackLoss";
+    pub const GROUND_ATTACK_HELD: &str = "GroundAttackHeld";
+    pub const GROUND_DEFENCE_WON: &str = "GroundDefenceWon";
+    pub const GROUND_DEFENCE_LOST: &str = "GroundDefenceLost";
+    pub const GROUND_DEFENCE_GAIN: &str = "GroundDefenceGain";
+    pub const GROUND_DEFENCE_LOSS: &str = "GroundDefenceLoss";
+    pub const GROUND_DEFENCE_HELD: &str = "GroundDefenceHeld";
     pub const SB_NO_FIGHT: &str = "SBNoFight";
     /// A queue item finished ([`super::built`]).
     pub const CONSTRUCTION_COMPLETE: &str = "ConstructionComplete";
@@ -717,6 +758,30 @@ mod tests {
                 (b, kind::SB_SYSTEM_WON.to_string(), percent(86)),
             ]
         );
+    }
+
+    #[test]
+    fn both_sides_hear_how_a_ground_battle_ended() {
+        use crate::ground::{CONQUERED, REPULSED};
+        let mut b = crate::radio::tests::even();
+        let mut told = |result| {
+            b.result = result;
+            let r = ground(&b);
+            assert_eq!([r[0].empire, r[1].empire], b.empires);
+            assert_eq!(r[0].value1, Some(Value::Empire(b.empires[1])));
+            let n = r[1].value3.clone();
+            (r.map(|r| r.kind), n)
+        };
+        for (result, kinds) in [
+            (CONQUERED, ["GroundAttackWon", "GroundDefenceLost"]),
+            (REPULSED, ["GroundAttackLost", "GroundDefenceWon"]),
+            (2, ["GroundAttackGain", "GroundDefenceLoss"]),
+            (0, ["GroundAttackHeld", "GroundDefenceHeld"]),
+            (-2, ["GroundAttackLoss", "GroundDefenceGain"]),
+        ] {
+            let number = Some(Value::Number(result.abs()));
+            assert_eq!(told(result), (kinds.map(String::from), number));
+        }
     }
 
     #[test]

@@ -2142,6 +2142,8 @@ impl GameState {
                     if !self.skip.ground_battles {
                         report.ground = crate::ground::fight_ground_battles(self);
                     }
+                    let told = report.ground.iter().flat_map(crate::reports::ground);
+                    self.reports.extend(told);
                     self.capture_technologies(&report.ground);
                     // The turn's last state step (slot 18): every empire's
                     // capital check.

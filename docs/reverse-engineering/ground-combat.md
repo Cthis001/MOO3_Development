@@ -1090,9 +1090,27 @@ NEXT PHASE ends the phase with `SCHWAIT2`, asking `CEDEALL` first when a battle
 is left. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
 bug 134), and is greyed once every battle is over.
 
+**With two people in it** a battle runs only when both have given their orders.
+COMMIT on AI Control and READY both send the side's plan and weapons
+(`0x595a50`, a `tGroundCombatEvent`); its handler (`0x59c6c0`) takes the first of
+each side and ignores any later, and fights once `+0x10` and `+0x11` are both set. CEDE
+ALL sends them for every battle the player has not (`0x59be60`), and a computer's
+side has given them from the start (`0x59c5e0`). COMMIT also turns the player's name
+green on everyone's page (`0x4688d0`, `0x487ea0`). Until the battle is fought its row
+stays as it was, with no result (`0x487020`), and READY has already become DONE, so the
+player can go back to the page and wait there.
+
+**In the port** a network game keeps to that with `BattleStep::CommitGround`: the host
+takes no orders from someone who has committed, and tells everyone
+(`BattleNews::GroundOver`) once every person in the battle has, or is done with the
+phase, or has left. Before protocol 52 the turn's first outcome, with the computer's
+plans on both sides, showed at once. Unlike the original, a row the player has
+committed to does nothing when COMMIT is pressed again; there the settings open again
+and their READY is ignored.
+
 **In the port** (`moo3_client::invasion`) the turn is played before the page
-shows, with the plans the computer draws, so a row on AI Control is over at
-COMMIT. READY's orders (`GroundPlan`, `GroundWeapons`) play the turn again.
+shows, with the plans the computer draws, so in a game alone a row on AI Control is
+over at COMMIT. READY's orders (`GroundPlan`, `GroundWeapons`) play the turn again.
 The window lists seven types of unit in one order for both sides (`0x441480`), the
 militia sixth, at the foot of the list. `Window::information` is the list after the battle.
 `GroundRecord` keeps what the page and the window show: the forces and the
