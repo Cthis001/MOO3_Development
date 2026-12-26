@@ -89,8 +89,12 @@ pub use turn::{
 /// chances too, sanctions raised to an embargo weigh as an embargo, and the New
 /// Orions answer peace offers only, and a new contact has its spying risk at once;
 /// 47 a new game forms the people's starting task forces once their first turn's
-/// costs are kept; 49 troops aboard ships lost in a space battle are lost as the
-/// turn ends, after the landings (48 was another branch's).
+/// costs are kept; 48 moons are worked by the people most of a planet is, and
+/// the upkeep a planet keeps for clearing its specials leaves out its taxes, and
+/// the finance adviser's military band counts last turn's spy money, and
+/// a computer empire's war footing goes by this turn's border policies; 49
+/// troops aboard ships lost in a space battle are lost as the turn ends, after the
+/// landings.
 pub const PROTOCOL: u16 = 49;
 
 /// The original game's port, so existing firewall rules keep working.

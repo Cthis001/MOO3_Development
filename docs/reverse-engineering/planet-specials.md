@@ -362,7 +362,9 @@ have their money:
    (`+0x19`) is deleted, the rest add their `ElimCost` to the military
    sum (slot 20 is 1) or the terraforming one (0). With both sums 0 the
    cost is 0; otherwise it is their total, capped by a twentieth of the
-   planet's income (slot 34), compared unsigned.
+   planet's income (slot 34), compared unsigned. In the upkeep kept at
+   the end of a turn that is the last grant alone (`economy-turn.md`,
+   "Planet upkeep").
 2. **Paying** (slot 328, `0x6acd70`), with what is left of the money
    available (slot 246, less the build queues' and the military's
    amounts), up to the cost. The specials that cost more than 0 are

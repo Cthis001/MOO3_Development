@@ -27,6 +27,6 @@ So the fault is the port's early loss of the troops, and its offer not asking wh
    what lands by AI Control.
 2. Take a lost ship's troops away where the original does, and light the buttons by the
    survivors.
-3. Protocol 49 (48 is another thread's), the old rule kept in `PastRules`, a
+3. Protocol 49, the old rule kept in `PastRules`, a
    `rules-49.moo3save`.
 4. QA's save again, the parity floors, a soak.
