@@ -311,12 +311,43 @@ pub struct PastRules {
     /// not as the turn ends, and a force that leaves empty can still land,
     /// as until network protocol 48.
     pub troops_die_with_ships: bool,
+    /// As until network protocol 49: a computer empire defends its systems
+    /// against all that is on its way as if it were there, and takes only
+    /// task forces at a star for that, none on a lane; which planet an
+    /// assault aims at is drawn with the game's dice, over the planets by
+    /// orbit; and a ground battle's collateral damage from a side goes by
+    /// the shots fired at it.
+    pub older_landings: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 21] = [
+    pub const ALL: [PastRules; 22] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -339,6 +370,7 @@ impl PastRules {
             starts_in_task_forces: false,
             before_prompt_footing: false,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -362,6 +394,7 @@ impl PastRules {
             starts_in_task_forces: false,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -385,6 +418,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -408,6 +442,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -431,6 +466,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -454,6 +490,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -477,6 +514,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -500,6 +538,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -523,6 +562,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -546,6 +586,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -569,6 +610,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -592,6 +634,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -615,6 +658,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -638,6 +682,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -661,6 +706,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -684,6 +730,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: false,
@@ -707,6 +754,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: true,
@@ -730,6 +778,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: true,
@@ -753,6 +802,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: true,
@@ -776,6 +826,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
         PastRules {
             migration_by_star: true,
@@ -799,6 +850,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            older_landings: true,
         },
     ];
 

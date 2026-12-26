@@ -159,13 +159,22 @@ pub fn pick_troop(
 /// any whose squared weight is below `floor` x the average squared
 /// weight (rounded up) is left out. One roll of `rng` in `[0, sum)`.
 pub fn weighted_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
-    weighted_draw(entries, floor, true, rng)
+    weighted_draw(entries, floor, true, |sum| rng.range_i64(0, sum))
+}
+
+/// [`weighted_pick`] with a roll in `[0, sum)` of the caller's own.
+pub fn weighted_pick_by<T: Copy>(
+    entries: &[(T, i64)],
+    floor: Fixed,
+    roll: impl FnOnce(i64) -> i64,
+) -> Option<T> {
+    weighted_draw(entries, floor, true, roll)
 }
 
 /// [`weighted_pick`] with the list's "squared" flag clear: each entry
 /// counts with its weight as it is.
 pub fn plain_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
-    weighted_draw(entries, floor, false, rng)
+    weighted_draw(entries, floor, false, |sum| rng.range_i64(0, sum))
 }
 
 /// The original's weighted list made by `0x420090` with 0 or 1: each
@@ -200,7 +209,7 @@ fn weighted_draw<T: Copy>(
     entries: &[(T, i64)],
     floor: Fixed,
     squared: bool,
-    rng: &mut GameRng,
+    roll: impl FnOnce(i64) -> i64,
 ) -> Option<T> {
     if entries.is_empty() {
         return None;
@@ -226,7 +235,7 @@ fn weighted_draw<T: Copy>(
         .map(|&(_, w)| sq(w))
         .filter(|&s| s >= threshold)
         .sum();
-    let roll = rng.range_i64(0, sum);
+    let roll = roll(sum);
     let mut acc = 0;
     for &(t, w) in entries.iter().rev() {
         let s = sq(w);
@@ -429,10 +438,12 @@ pub struct Fighter {
     pub unit: usize,
 }
 
-/// What a side suffered (its battle record `+0x3c` to `+0x50`).
+/// A side's battle record (`+0x3c` to `+0x50`): the shots it fired, and what
+/// came of those fired at it. The original counts the first on the shooter's
+/// record and the rest on the target's (`0x59ee20`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Tally {
-    pub shots_at: u32,
+    pub fired: u32,
     pub missed: u32,
     pub stopped: u32,
     pub wounded: u32,
@@ -516,7 +527,10 @@ impl Fighter {
 /// `[0, AttackStrength + Armor)` and wounds under its `AttackStrength`,
 /// shaking the target. The target is out once its wounds reach its
 /// `Hits`.
-fn fire(shooter: &Fighter, target: &mut Fighter, tally: &mut Tally, rng: &mut GameRng) {
+///
+/// `tally` is the target's side's record. Returns how many shots it fired,
+/// for the shooter's.
+fn fire(shooter: &Fighter, target: &mut Fighter, tally: &mut Tally, rng: &mut GameRng) -> u32 {
     use moo3_data::rules::ground::stat;
     let accuracy = shooter.stat(stat::ACCURACY, target.shielded);
     let strength = shooter.stat(stat::ATTACK_STRENGTH, target.shielded);
@@ -524,9 +538,10 @@ fn fire(shooter: &Fighter, target: &mut Fighter, tally: &mut Tally, rng: &mut Ga
     let evade = target.stat(stat::EVADE, shooter.shielded);
     let armor = target.stat(stat::ARMOR, shooter.shielded);
     let hits = target.stat(stat::HITS, shooter.shielded);
+    let mut fired = 0;
     for _ in 0..attacks.max(0) {
         let roll = rng.range_i64(0, accuracy + evade);
-        tally.shots_at += 1;
+        fired += 1;
         if roll >= accuracy {
             tally.missed += 1;
             continue;
@@ -542,9 +557,10 @@ fn fire(shooter: &Fighter, target: &mut Fighter, tally: &mut Tally, rng: &mut Ga
         if target.wounds >= hits {
             target.dead = true;
             tally.killed += 1;
-            return;
+            break;
         }
     }
+    fired
 }
 
 /// How many times a unit goes into its side's target pool (`0x59f1b0`):
@@ -617,7 +633,8 @@ pub fn ground_round(
             let pick = rng.range_i64(0, pools[o].len() as i64) as usize;
             let t = pools[o][pick];
             let shooter = sides[s][i].clone();
-            fire(&shooter, &mut sides[o][t], &mut tallies[o], rng);
+            let shots = fire(&shooter, &mut sides[o][t], &mut tallies[o], rng);
+            tallies[s].fired += shots;
             if sides[o][t].dead {
                 pools[o].retain(|&x| x != t);
             }
@@ -2268,6 +2285,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let seats_go = !state.past.before_lost_seats;
     let empties = !state.past.before_lost_orbitals;
     let waits = !state.past.fallen_settle_at_once;
+    let by_target = state.past.older_landings;
     let mut fallen = Vec::new();
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
@@ -2490,7 +2508,8 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
         );
         let max = rooms.get(outcome.region).copied().unwrap_or(Fixed::ONE);
         for (s, &setting) in settings.iter().enumerate() {
-            let shots = outcome.tallies[s].shots_at;
+            // By the side that fired them, or once by the side fired at.
+            let shots = outcome.tallies[if by_target { 1 - s } else { s }].fired;
             let strength = battle_collateral(shots, setting, outcome.special[s]);
             crate::planet_buildings::collateral(
                 &races.research,
@@ -2822,11 +2841,11 @@ pub struct Outcome {
 }
 
 /// The strength of a side's collateral damage to the battlefield region
-/// after a ground battle (`0x594fa0`): the shots fired at the side
+/// after a ground battle (`0x594fa0`): the shots the side fired
 /// (`+0x3c`) times 2/3 for the side's collateral setting 0, 1 for 1 and
 /// 3/2 for 2 (side `+0x68`, from its orders; the default orders set 0),
 /// and 3/2 again for each of its special attacks in play, truncated.
-pub fn battle_collateral(shots_at: u32, setting: u32, special: [bool; 3]) -> u32 {
+pub fn battle_collateral(fired: u32, setting: u32, special: [bool; 3]) -> u32 {
     let (mut num, mut den) = match setting {
         0 => (2u64, 3u64),
         2 => (3, 2),
@@ -2836,7 +2855,7 @@ pub fn battle_collateral(shots_at: u32, setting: u32, special: [bool; 3]) -> u32
         num *= 3;
         den *= 2;
     }
-    u32::try_from(u64::from(shots_at) * num / den).unwrap_or(u32::MAX)
+    u32::try_from(u64::from(fired) * num / den).unwrap_or(u32::MAX)
 }
 
 /// Build a unit for battle: its stats on this battlefield (`field_stat`)
@@ -3388,14 +3407,18 @@ mod tests {
         assert_eq!(
             tallies[1],
             Tally {
-                shots_at: 2,
+                fired: 0,
                 missed: 0,
                 stopped: 0,
                 wounded: 2,
                 killed: 1,
             }
         );
-        assert_eq!(tallies[0], Tally::default());
+        let fired = Tally {
+            fired: 2,
+            ..Tally::default()
+        };
+        assert_eq!(tallies[0], fired);
     }
 
     #[test]
@@ -3410,7 +3433,7 @@ mod tests {
         let mut sides = [vec![blind, weak], vec![target]];
         let mut tallies = [Tally::default(); 2];
         ground_round(&rules, [2, 25], &mut sides, &mut tallies, &mut rng);
-        assert_eq!(tallies[1].shots_at, 6);
+        assert_eq!(tallies[0].fired, 6);
         assert_eq!(tallies[1].missed, 3);
         assert_eq!(tallies[1].stopped, 3);
         assert_eq!(sides[1].len(), 1);
@@ -3825,7 +3848,7 @@ mod tests {
             let mut rng = GameRng::new(seed);
             let o = fight_invasion(&rules, [&big, &small], &mut owners, &terrain, 2, &mut rng);
             assert!((2..17).contains(&o.plans[0]) && (25..40).contains(&o.plans[1]));
-            assert!(o.tallies[1].shots_at > 0);
+            assert!(o.tallies[0].fired > 0);
             let held = owners.iter().filter(|&&e| e == 1).count() as i64;
             match o.result {
                 CONQUERED => assert_eq!(held, 6),

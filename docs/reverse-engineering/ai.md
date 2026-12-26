@@ -1090,16 +1090,22 @@ systems (`0x63b920`) swaps the last one that goes before the best so far
 into each place, so a deployment centre is looked after first only when
 its star comes later in the list. The port does the same
 (`military_ai::defence_order`). At each arrival turn `t` of the
-threats (`0x62f990`), the defense is the defenders and guards there by
-turn `t`, so with what the system defends itself with.
+threats (`0x62f990`; a threat arrives when it reaches the end of its lane,
+`0x49cc80`), the threat is all that is there by turn `t` and the defense is
+the defenders and guards there by then, with what the system defends itself with.
 While it is less than the want, the military acts in two steps.
 
 1. **It sends free task forces** (`0x62fde0` → `0x62ef00`), in map order
-   (destination star, then arrival turn). A task force is skipped when it
-   is in transit, when half its strength is more than what is still
-   needed, or when it has no way there. It is also skipped when its
-   current lane plus the way there take more than `t + 4` turns. Each
-   one sent gets order 73 (kind 3, the system) and its route (order 64).
+   (destination star, then arrival turn). A task force is skipped when half
+   its strength is more than what is still needed, or when it has no way
+   there. One under way is not skipped: it counts from the star it is
+   heading for (`0x49cbf0`). The port left those alone until protocol 50, and
+   so formed new task forces where the original calls others back (KLACKON's
+   save of turn 202: 14 ships at Pinell; see
+   [`landing-target.md`](../plans/landing-target.md)). It is skipped when
+   the turns left on its lane (`0x49cc20`) plus the way there, which counts
+   that lane once more (`0x49cda0`; original bug 193), are more than `t + 4`.
+   Each one sent gets order 73 (kind 3, the system) and its route (order 64).
 2. **It forms new task forces** at the nearest of the systems it gathers
    its fleets at (empire slot `0x330` over a tree from empire slot
    `0x334`'s systems, slot 205 `0x67c810`). Those are the stars of its
