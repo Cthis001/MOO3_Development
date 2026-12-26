@@ -24,7 +24,7 @@ mod wait;
 pub mod wire;
 
 pub use battles::{
-    BattleMove, BattleNews, BattleSide, BattleStep, Meeting, NoBattles, TakesPart, PHASES,
+    BattleMove, BattleNews, BattleSide, BattleStep, Landing, Meeting, NoBattles, TakesPart, PHASES,
 };
 pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
 pub use conn::{Connection, Host, NetError, Versions};
@@ -96,8 +96,10 @@ pub use turn::{
 /// troops aboard ships lost in a space battle are lost as the turn ends, after the
 /// landings; 50 a computer empire calls back task forces under way to defend
 /// its systems, the planet an assault aims at is drawn with the original's own
-/// dice, and a ground battle's collateral damage goes by the shots a side fired.
-pub const PROTOCOL: u16 = 50;
+/// dice, and a ground battle's collateral damage goes by the shots a side fired; 51
+/// a region is judged for a farm or a mine by the people who live there; 52 a ground battle is over
+/// once everyone in it has committed, and the news of it.
+pub const PROTOCOL: u16 = 52;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

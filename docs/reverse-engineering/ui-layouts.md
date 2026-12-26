@@ -2292,7 +2292,9 @@ where the small panel's was.
   name with no letter is refused, and its first letter is made a capital.
 - **ENVIRONMENT** (`0x57e290`, `0x57e790`): the ground, the rings of a
   species group round its ideal climate, a cross for the climate the planet
-  began with and one for what it has, the frame, a dot for each moon. Across
+  began with and one for what it has, the frame, a dot for each moon. The
+  species is at first that of the planet's most numerous people (slot `0x2a8`), not
+  the owner's; the drop-down starts there and lists species 0 to 19. Across
   is the temperature index (10 to 100), up the atmosphere (10 to 120). TYPE
   is the climate's `PLTYP`.
 - **PLANET CLASSIFICATIONS** (`0x5846d0`): each drop-down offers what the
@@ -2320,7 +2322,9 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   banks from 10,000 AU, their parts from 100,000 AU, in both panels.
 - **Tax Income** (`0x69d930`): the planet's gross product and trade at its
   rate, by its own `mTaxColl` and `gTaxColl`; where the planet collects for
-  its system, also the system's (`0x6da4c0`). Right after a load each
+  its system, also the system's (`0x6da4c0`), from the product summed in the
+  turn (system `+0x34`). A planet conquered in that turn was handed over after
+  the sum, so its system's tax leaves it out until the next turn. Right after a load each
   government area is counted twice (`original-bugs.md`, row 148).
   The areas push with the colony factor the turn worked with (colony
   `+0x1f8`, saved), not one for the people there now.
@@ -5978,7 +5982,8 @@ shields, and before any weapon, it puts in the special with the largest
 `DefTgtRg` that fits in all the free space (`0x50b900`). ECM II went in on turn
 200 and ECM I in a new game (seen). With none that fits AUTO-BUILD stops there,
 and `0x5179a0` does not look at its answer: the design shows with its engine,
-armour and shields and no weapon (from the code). It is the same, ticked or
+armour and shields, and neither a weapon nor the mission's own part (seen for the
+four unarmed missions; `original-bugs.md`, 196). It is the same, ticked or
 not, when no weapon for the mission is known or fits. A pod or scanner too large
 for the space left goes in before AUTO-BUILD stops, so the design shows over
 capacity (`original-bugs.md`; the port takes the smallest hull that holds it

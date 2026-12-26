@@ -423,6 +423,13 @@ mod tests {
         }
     }
 
+    fn landing() -> crate::battles::Landing {
+        crate::battles::Landing {
+            star: moo3_core::StarId(7),
+            orbit: 3,
+        }
+    }
+
     fn all() -> Vec<Message> {
         vec![
             Message::Hello {
@@ -565,6 +572,21 @@ mod tests {
                 turn: 9,
                 orders: orders(),
                 step: Some(BattleStep::Closed(meeting())),
+            },
+            Message::BattleInput {
+                turn: 9,
+                orders: orders(),
+                step: Some(BattleStep::CommitGround(landing())),
+            },
+            Message::BattleTick {
+                turn: 9,
+                orders: orders(),
+                news: Some(BattleNews::GroundCommitted(landing(), 2)),
+            },
+            Message::BattleTick {
+                turn: 9,
+                orders: orders(),
+                news: Some(BattleNews::GroundOver(landing())),
             },
             Message::BattleTick {
                 turn: 9,

@@ -46,7 +46,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Two pull requests, from QA's comparison of one save (KLACKON, turn 202, the landing at
+Three pull requests, the first two from QA's comparison of one save (KLACKON, turn 202, the landing at
 Pinell) in both games.
 
 * **The ground battle's screen and report** (#649,
@@ -57,6 +57,13 @@ Pinell) in both games.
   forces under way before forming new ones, threats count from the turn they arrive, and
   the planet is drawn with the original's own dice. The port now shows 57 against 1 at
   Pinell with Assault and Blockade only, and attacks Pinell IV, as the original does.
+* **A ground battle between two people** (protocol 52,
+  [`ground-battle-two-players.md`](../../plans/ground-battle-two-players.md)): from QA's
+  network game. The defender saw a result before the attacker pressed READY; now nobody
+  does until both have committed.
+* **The SitRep's line for a ground battle:** the attacker and the defender each hear how
+  it ended. The text is in the program, not the report table, so look there too
+  before saying the original has no such line.
 * Shots count on the side that fires them, for the collateral damage and the radio.
 * "Troops: 38" with the transports lost is the original's own (bug 186). Bugs 190 to 193
   are kept.
@@ -70,6 +77,9 @@ Pinell) in both games.
   original's dice too, the second still a stream of the port's own.
 * An empire that breaks away in a game loaded from the original takes its own number as
   its slot, not the original's next free one. It only seeds battles' dice.
+* The wait for the other player was tested with two connected players and no window.
+  QA has yet to play it in two windows, and never compared a network game of the original.
 * To picture a landing without the window: `--battle undefended --battle-time 600` at
   800x600 with clicks 750,9 183,566 400,400 120,150 718,168 665,324 753,576 690,566
-  120,150 718,168 opens GROUND COMBAT: PHASE 2; 739,387 fights it.
+  120,150 718,168 opens GROUND COMBAT: PHASE 2; 739,387 fights it. 739,387 690,566 5,300 more
+  end the phase and open the SitRep with its line.

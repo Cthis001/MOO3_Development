@@ -377,8 +377,89 @@ pub fn load_names(names: &mut Names, types: &[ReportType], strings: &moo3_data::
                 },
             )
         })
+        .chain(ground_kinds(strings))
         .collect();
     names.strings = strings.clone();
+}
+
+/// How a ground battle ended, which the report table has no rows for: the
+/// program files the line itself (`0x5978a0`), as an event with the infantry's
+/// picture. Its texts have string ids, but the game's own text file names
+/// most of them otherwise (`GCSRAttb` for `GSSRAttb`), so the program's
+/// words show.
+fn ground_kinds(strings: &moo3_data::Strings) -> impl Iterator<Item = (String, Kind)> {
+    let word = |(id, plain): (&str, &str)| {
+        let found = strings.get(id).filter(|s| !s.is_empty());
+        found.unwrap_or(plain).trim().to_owned()
+    };
+    let attack = word((
+        "GSSRAttb",
+        "Your forces have fought a battle against the %empire% empire on \
+         <H>#<Planet>%SystemName%:%Orbit%,%MoonNum%#%planet%<H>. %result%",
+    ));
+    let defence = word((
+        "GSSRDefb",
+        "Your forces have fought a battle on \
+         <H>#<Planet>%SystemName%:%Orbit%,%MoonNum%#%planet%<H> against the \
+         invading forces of the %empire% empire. %result%",
+    ));
+    let gain = word(("GSSRGain", "You have gained %number% regions."));
+    let loss = word(("GSSRLoss", "You have lost %number% regions."));
+    let results = [
+        (
+            kind::GROUND_ATTACK_WON,
+            word(("GSSRAttw", "You have conquered the planet.")),
+        ),
+        (
+            kind::GROUND_ATTACK_LOST,
+            word(("GSSRAttl", "Your invasion has failed.")),
+        ),
+        (
+            kind::GROUND_ATTACK_HELD,
+            word(("GSSRAtts", "Your invasion gained no ground.")),
+        ),
+        (kind::GROUND_ATTACK_GAIN, gain.clone()),
+        (kind::GROUND_ATTACK_LOSS, loss.clone()),
+        (
+            kind::GROUND_DEFENCE_WON,
+            word(("GSSRDefw", "You have forced the enemy off the planet.")),
+        ),
+        (
+            kind::GROUND_DEFENCE_LOST,
+            word(("GSSRDefl", "You have lost the planet.")),
+        ),
+        (
+            kind::GROUND_DEFENCE_HELD,
+            word(("GSSRDefs", "Your defense held the enemy to no gains.")),
+        ),
+        (kind::GROUND_DEFENCE_GAIN, gain),
+        (kind::GROUND_DEFENCE_LOSS, loss),
+    ];
+    results
+        .into_iter()
+        .enumerate()
+        .map(move |(i, (k, result))| {
+            let text = if i < 5 { &attack } else { &defence };
+            // The planet's value is a link of its own.
+            let mut text = text.replace("%result%", &result);
+            while let Some(from) = text.find("<H>") {
+                let Some(to) = text[from + 3..].find("<H>") else {
+                    break;
+                };
+                text.replace_range(from..from + to + 6, "%value2%");
+            }
+            let text = text
+                .replace("%planet%", "%value2%")
+                .replace("%empire%", "%value1%")
+                .replace("%number%", "%value3%");
+            let kind = Kind {
+                priority: Some(Priority::Event),
+                class: 0,
+                icon: "Infantry".into(),
+                texts: vec![text],
+            };
+            (k.to_owned(), kind)
+        })
 }
 
 fn severity(p: Option<Priority>) -> Severity {
@@ -1018,6 +1099,40 @@ mod tests {
             texts(from_save(&state, &names, &[], me)),
             ["Landed at 2.", "Landed at 3."]
         );
+    }
+
+    /// Both sides are told of a ground battle, however it ended.
+    #[test]
+    fn a_ground_battle_tells_both_sides() {
+        let me = EmpireId(1);
+        let state = GameState::new(3, &GalaxyConfig::default());
+        let mut names = Names::default();
+        load_names(&mut names, &[], &moo3_data::Strings::default());
+        let line = |k: &str, n| {
+            let r = Report::new(me, k)
+                .value1(Value::Empire(EmpireId(2)))
+                .value2(Value::Planet {
+                    star: moo3_core::StarId(4),
+                    orbit: 0,
+                })
+                .value3(Value::Number(n));
+            write(&state, &names, &r, 0)
+        };
+        let won = line(kind::GROUND_ATTACK_WON, 99);
+        let at = &won.links[0];
+        let planet = &won.text[at.at.clone()];
+        let front = "Your forces have fought a battle against the Empire 2 empire on";
+        let want = format!("{front} {planet}. You have conquered the planet.");
+        assert_eq!(won.text, want);
+        assert_eq!(
+            (won.severity, won.icon.as_str(), won.own),
+            (Severity::Event, "Infantry", false)
+        );
+        assert!(matches!(at.to, Some(Link::Planet { star: 4, .. })));
+        let lost = line(kind::GROUND_DEFENCE_LOSS, 2).text;
+        let front = format!("Your forces have fought a battle on {planet} against the");
+        let end = "invading forces of the Empire 2 empire. You have lost 2 regions.";
+        assert_eq!(lost, format!("{front} {end}"));
     }
 
     /// `PendingMessages` links to the DIPLOMACY tab, in the turn's list and

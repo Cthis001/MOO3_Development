@@ -39,7 +39,11 @@
 //!
 //! What a person does in the bombardment phase (`Command::OrbitalAttack`)
 //! goes the same way, and so do their orders in the ground phase
-//! (`Command::GroundPlan` and `Command::GroundWeapons`).
+//! (`Command::GroundPlan` and `Command::GroundWeapons`). A ground battle is
+//! over once every person in it has committed
+//! ([`BattleStep::CommitGround`]), as in the original (`0x59c6c0`): each
+//! gives their orders once, and nobody sees how it ends before
+//! ([`BattleNews::GroundOver`]).
 
 use crate::conn::Connection;
 use crate::message::Message;
@@ -48,12 +52,16 @@ use crate::turn::{dropped, listen_seat, unexpected, Heard, Seat, TurnError};
 use crate::wire::{Reader, WireError, Writer};
 use moo3_core::{EmpireId, StarId};
 use moo3_sim::battle_missions::Scheduled;
+use moo3_sim::ground::GroundRecord;
 use moo3_sim::{Command, CommandBuffer, GameState, Issuer, TurnReport};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 /// Space combat, bombardment and ground combat.
 pub const PHASES: u8 = 3;
+
+/// The last of them.
+const GROUND: u8 = 2;
 
 /// A space battle of the turn: where, and the main empire of each side
 /// ([`Scheduled::empires`]).
@@ -68,6 +76,22 @@ impl Meeting {
         Meeting {
             star: row.star,
             empires: row.empires,
+        }
+    }
+}
+
+/// A ground battle of the turn: its planet, which has one at most.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Landing {
+    pub star: StarId,
+    pub orbit: u8,
+}
+
+impl Landing {
+    pub fn of(battle: &GroundRecord) -> Landing {
+        Landing {
+            star: battle.star,
+            orbit: battle.orbit,
         }
     }
 }
@@ -87,6 +111,8 @@ pub enum BattleStep {
     Commit(Meeting, TakesPart),
     /// They have closed a battle they watched or controlled.
     Closed(Meeting),
+    /// They have committed to a ground battle, their orders for it given.
+    CommitGround(Landing),
     /// They have nothing more to do in this phase.
     Done,
 }
@@ -100,8 +126,24 @@ pub enum BattleNews {
     Started(Meeting, Vec<u8>),
     /// It is over.
     Settled(Meeting),
+    /// A person (by empire) has committed to a ground battle.
+    GroundCommitted(Landing, u8),
+    /// Everyone in a ground battle has: it is over.
+    GroundOver(Landing),
     /// Everyone is done with the phase.
     PhaseOver,
+}
+
+fn put_landing(w: &mut Writer, l: &Landing) {
+    w.u32(l.star.0);
+    w.u8(l.orbit);
+}
+
+fn get_landing(r: &mut Reader) -> Result<Landing, WireError> {
+    Ok(Landing {
+        star: StarId(r.u32()?),
+        orbit: r.u8()?,
+    })
 }
 
 fn put_meeting(w: &mut Writer, m: &Meeting) {
@@ -131,6 +173,10 @@ pub(crate) fn put_step(w: &mut Writer, step: Option<&BattleStep>) {
             put_meeting(w, m);
         }
         Some(BattleStep::Done) => w.u8(3),
+        Some(BattleStep::CommitGround(l)) => {
+            w.u8(4);
+            put_landing(w, l);
+        }
     }
 }
 
@@ -149,6 +195,7 @@ pub(crate) fn get_step(r: &mut Reader) -> Result<Option<BattleStep>, WireError> 
         }
         2 => BattleStep::Closed(get_meeting(r)?),
         3 => BattleStep::Done,
+        4 => BattleStep::CommitGround(get_landing(r)?),
         b => return Err(r.err(format!("battle step {b}"))),
     }))
 }
@@ -171,6 +218,15 @@ pub(crate) fn put_news(w: &mut Writer, news: Option<&BattleNews>) {
             put_meeting(w, m);
         }
         Some(BattleNews::PhaseOver) => w.u8(4),
+        Some(BattleNews::GroundCommitted(l, e)) => {
+            w.u8(5);
+            put_landing(w, l);
+            w.u8(*e);
+        }
+        Some(BattleNews::GroundOver(l)) => {
+            w.u8(6);
+            put_landing(w, l);
+        }
     }
 }
 
@@ -181,6 +237,8 @@ pub(crate) fn get_news(r: &mut Reader) -> Result<Option<BattleNews>, WireError> 
         2 => BattleNews::Started(get_meeting(r)?, r.bytes()?.to_vec()),
         3 => BattleNews::Settled(get_meeting(r)?),
         4 => BattleNews::PhaseOver,
+        5 => BattleNews::GroundCommitted(get_landing(r)?, r.u8()?),
+        6 => BattleNews::GroundOver(get_landing(r)?),
         b => return Err(r.err(format!("battle news {b}"))),
     }))
 }
@@ -321,6 +379,10 @@ struct Kept {
 #[derive(Debug, Default)]
 struct Table {
     battles: BTreeMap<Meeting, Kept>,
+    /// Who has committed to each ground battle.
+    ground: BTreeMap<Landing, BTreeSet<u8>>,
+    /// The ground battles that are over.
+    fought: BTreeSet<Landing>,
     /// Who is done with this phase.
     done: BTreeSet<u8>,
     phase: u8,
@@ -348,10 +410,10 @@ fn film_length(report: &TurnReport, m: &Meeting) -> Option<i64> {
 
 impl Table {
     /// A person's step, and what there is to tell of it.
-    fn step(&mut self, empire: u8, step: BattleStep, schedule: &[Scheduled]) -> Option<BattleNews> {
+    fn step(&mut self, empire: u8, step: BattleStep, report: &TurnReport) -> Option<BattleNews> {
         match step {
             BattleStep::Commit(m, part) => {
-                let row = schedule.iter().find(|r| Meeting::of(r) == m)?;
+                let row = report.schedule.iter().find(|r| Meeting::of(r) == m)?;
                 let me = BTreeSet::from([empire]);
                 if self.phase != 0 || people_in(row, &me).is_empty() {
                     return None;
@@ -368,6 +430,15 @@ impl Table {
                     k.open.remove(&empire);
                 }
                 None
+            }
+            BattleStep::CommitGround(l) => {
+                let mut all = report.ground.iter();
+                let battle = all.find(|b| Landing::of(b) == l)?;
+                if self.phase != GROUND || !battle.empires.contains(&EmpireId(empire.into())) {
+                    return None;
+                }
+                let first = self.ground.entry(l).or_default().insert(empire);
+                first.then_some(BattleNews::GroundCommitted(l, empire))
             }
             BattleStep::Done => {
                 self.leaves(empire);
@@ -411,6 +482,17 @@ impl Table {
                 true
             }
             Command::TakePart { .. } => false,
+            // A person's first orders for a ground battle count, given
+            // before they commit to it.
+            Command::GroundPlan { star, orbit, .. }
+            | Command::GroundWeapons { star, orbit, .. } => {
+                let at = Landing {
+                    star: *star,
+                    orbit: *orbit,
+                };
+                let there = self.ground.get(&at);
+                !there.is_some_and(|who| who.contains(&empire))
+            }
             _ => true,
         });
     }
@@ -440,6 +522,26 @@ impl Table {
             let sees = |(e, p): (&u8, &TakesPart)| *p != TakesPart::Cede && busy(e);
             (!parts.iter().any(sees)).then_some((m, parts))
         })
+    }
+
+    /// The ground battles everyone in them has committed to since the last
+    /// call: who is done with the phase, or gone, has.
+    fn ground_over(&mut self, battles: &[GroundRecord], people: &BTreeSet<u8>) -> Vec<Landing> {
+        let mut out = Vec::new();
+        for b in battles {
+            let at = Landing::of(b);
+            let there = self.ground.get(&at);
+            let mut here = b.empires.iter().filter_map(|e| u8::try_from(e.0).ok());
+            let all = here.all(|e| {
+                !people.contains(&e)
+                    || self.done.contains(&e)
+                    || there.is_some_and(|who| who.contains(&e))
+            });
+            if all && self.fought.insert(at) {
+                out.push(at);
+            }
+        }
+        out
     }
 
     /// The battles that have come to their end since the last call.
@@ -555,7 +657,7 @@ pub(crate) fn host_round(
             if !orders.commands.is_empty() {
                 fight(round, seats, side, orders);
             }
-            let news = step.and_then(|s| table.step(empire, s, &round.report.schedule));
+            let news = step.and_then(|s| table.step(empire, s, &round.report));
             if let Some(news) = news {
                 tell(seats, side, news);
             }
@@ -597,6 +699,11 @@ pub(crate) fn host_round(
             }
             for m in table.over(&round.report) {
                 tell(seats, side, BattleNews::Settled(m));
+            }
+        }
+        if table.phase == GROUND {
+            for l in table.ground_over(&round.report.ground, &people) {
+                tell(seats, side, BattleNews::GroundOver(l));
             }
         }
         // The phase ends for everyone together, its battles over.
@@ -735,6 +842,12 @@ mod tests {
         assert_eq!(battle_orders(&b).ok(), Some(2));
     }
 
+    fn turn<const N: usize>(rows: [Scheduled; N]) -> TurnReport {
+        let mut report = GameState::new(5, &Default::default()).advance(&[]);
+        report.schedule = rows.to_vec();
+        report
+    }
+
     fn row(star: u32, other: u32) -> Scheduled {
         use moo3_sim::battle_missions::Came;
         Scheduled {
@@ -754,23 +867,24 @@ mod tests {
     #[test]
     fn a_battle_waits_for_everyone_in_it() {
         // Empires 2 and 6 are people; 4 is the computer's.
-        let schedule = [row(3, 4), row(7, 6)];
+        let turn = turn([row(3, 4), row(7, 6)]);
+        let schedule = &turn.schedule;
         let [alone, both] = [0, 1].map(|i| Meeting::of(&schedule[i]));
         let people = BTreeSet::from([2, 6]);
         let mut t = Table::default();
-        assert_eq!(t.ready(&schedule, &people), None);
+        assert_eq!(t.ready(schedule, &people), None);
         let commit = |m, p| BattleStep::Commit(m, p);
-        let news = t.step(2, commit(both, TakesPart::Control), &schedule);
+        let news = t.step(2, commit(both, TakesPart::Control), &turn);
         assert_eq!(news, Some(BattleNews::Committed(both, 2)));
-        assert_eq!(t.ready(&schedule, &people), None);
+        assert_eq!(t.ready(schedule, &people), None);
         // Not theirs to commit to.
-        assert_eq!(t.step(6, commit(alone, TakesPart::Watch), &schedule), None);
+        assert_eq!(t.step(6, commit(alone, TakesPart::Watch), &turn), None);
         // CEDE ALL takes back what has not started.
-        let mut ceded = t.step(2, BattleStep::Done, &schedule);
+        let mut ceded = t.step(2, BattleStep::Done, &turn);
         assert_eq!(ceded.take(), None);
         t.done.clear();
-        t.step(6, commit(both, TakesPart::Watch), &schedule);
-        let (m, parts) = t.ready(&schedule, &people).unwrap();
+        t.step(6, commit(both, TakesPart::Watch), &turn);
+        let (m, parts) = t.ready(schedule, &people).unwrap();
         assert_eq!(
             (m, parts[&2], parts[&6]),
             (both, TakesPart::Cede, TakesPart::Watch)
@@ -778,29 +892,31 @@ mod tests {
         // A person who is gone holds nobody up.
         let left = BTreeSet::from([6]);
         let mut t = Table::default();
-        t.step(6, commit(both, TakesPart::Control), &schedule);
-        assert_eq!(t.ready(&schedule, &people), None);
-        assert_eq!(t.ready(&schedule, &left).unwrap().0, both);
+        t.step(6, commit(both, TakesPart::Control), &turn);
+        assert_eq!(t.ready(schedule, &people), None);
+        assert_eq!(t.ready(schedule, &left).unwrap().0, both);
     }
 
     #[test]
     fn a_battle_waits_while_its_person_sees_another() {
-        let schedule = [row(3, 4), row(7, 6)];
+        let turn = turn([row(3, 4), row(7, 6)]);
+        let schedule = &turn.schedule;
         let [first, next] = [0, 1].map(|i| Meeting::of(&schedule[i]));
         let people = BTreeSet::from([2, 6]);
         let mut t = Table::default();
-        t.step(2, BattleStep::Commit(next, TakesPart::Watch), &schedule);
-        t.step(6, BattleStep::Commit(next, TakesPart::Cede), &schedule);
+        t.step(2, BattleStep::Commit(next, TakesPart::Watch), &turn);
+        t.step(6, BattleStep::Commit(next, TakesPart::Cede), &turn);
         let kept = t.battles.entry(first).or_default();
         (kept.started, kept.open) = (Some(Instant::now()), BTreeSet::from([2]));
-        assert_eq!(t.ready(&schedule, &people), None);
-        t.step(2, BattleStep::Closed(first), &schedule);
-        assert_eq!(t.ready(&schedule, &people).unwrap().0, next);
+        assert_eq!(t.ready(schedule, &people), None);
+        t.step(2, BattleStep::Closed(first), &turn);
+        assert_eq!(t.ready(schedule, &people).unwrap().0, next);
     }
 
     #[test]
     fn missions_count_until_the_start_and_orders_from_then() {
-        let schedule = [row(7, 6)];
+        let turn = turn([row(7, 6)]);
+        let schedule = &turn.schedule;
         let m = Meeting::of(&schedule[0]);
         let mission = Command::BattleMission {
             star: StarId(7),
@@ -814,7 +930,7 @@ mod tests {
             order: Order::Halt,
         };
         let mut t = Table::default();
-        t.step(2, BattleStep::Commit(m, TakesPart::Control), &schedule);
+        t.step(2, BattleStep::Commit(m, TakesPart::Control), &turn);
         let all = || buffer(2, 5, vec![mission.clone(), orders(10), orders(90_000)]);
         let mut b = all();
         t.sift(&mut b, 2);
@@ -834,5 +950,30 @@ mod tests {
             .collect();
         assert_eq!((b.commands.len(), at[1]), (2, 90_000));
         assert!((400..90_000).contains(&at[0]), "{at:?}");
+    }
+
+    #[test]
+    fn a_persons_first_orders_for_a_ground_battle_count() {
+        let at = Landing {
+            star: StarId(3),
+            orbit: 1,
+        };
+        let plan = |orbit| Command::GroundPlan {
+            star: at.star,
+            orbit,
+            plan: 5,
+        };
+        let mut t = Table::default();
+        let left = |t: &Table, empire| {
+            let mut b = buffer(empire, 5, vec![plan(1), plan(2)]);
+            t.sift(&mut b, empire);
+            b.commands.len()
+        };
+        assert_eq!(left(&t, 2), 2);
+        // No such battle, or not the phase for it.
+        let none = turn([]);
+        assert_eq!(t.step(2, BattleStep::CommitGround(at), &none), None);
+        t.ground.entry(at).or_default().insert(2);
+        assert_eq!((left(&t, 2), left(&t, 6)), (1, 2));
     }
 }

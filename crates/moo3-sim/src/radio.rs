@@ -221,7 +221,7 @@ pub fn capture(value: u32, known: &[usize], rng: &mut GameRng) -> Option<usize> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ground::Tally;
     use moo3_data::rules::radio::{Tags, ERROR};
@@ -251,7 +251,7 @@ mod tests {
 
     /// Two even sides on a planet that suits both, the attacker gaining
     /// ground with Massed Assault (2) against Pronged Attack (26).
-    fn even() -> GroundRecord {
+    pub(crate) fn even() -> GroundRecord {
         let tally = Tally {
             fired: 100,
             missed: 50,

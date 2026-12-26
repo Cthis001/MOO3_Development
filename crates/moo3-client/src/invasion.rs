@@ -8,8 +8,12 @@
 //! The turn was played with the computer leading both sides, so a row on
 //! AI Control is finished as it stands; what READY orders on the other
 //! screen plays the turn again.
+//!
+//! In a network game a battle is over only once everyone in it has
+//! committed (`0x59c6c0`): until then its row stays as it was, with the
+//! names of those who have in green (`0x487ea0`).
 
-use moo3_core::EmpireId;
+use moo3_core::{EmpireId, StarId};
 use moo3_data::Strings;
 use moo3_sim::ground::{Army, GroundRecord, CONQUERED, REPULSED};
 use moo3_sim::GameState;
@@ -27,6 +31,8 @@ pub struct Row {
     pub battle: GroundRecord,
     /// Control Combat is picked.
     pub control: bool,
+    /// Who has committed to it, in a network game.
+    pub committed: Vec<EmpireId>,
     /// Committed and fought.
     pub done: bool,
 }
@@ -35,6 +41,8 @@ pub struct Row {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Invasion {
     pub rows: Vec<Row>,
+    /// A network game's: a battle waits for the other player.
+    pub shared: bool,
     /// The page is up, or the battle's own window over it.
     pub up: bool,
     /// The row whose battle the player leads in its window.
@@ -55,6 +63,7 @@ impl Invasion {
             Row {
                 battle: b.clone(),
                 control: was.is_some_and(|r| r.control),
+                committed: was.map(|r| r.committed.clone()).unwrap_or_default(),
                 done: was.is_some_and(|r| r.done),
             }
         };
@@ -85,11 +94,12 @@ impl Invasion {
 
     /// Row `i`'s COMMIT (`0x488010`): AI Control is done at once, for the
     /// turn was played with it. Control Combat gives the battle whose
-    /// window opens.
+    /// window opens. In a network game one on AI Control waits for the
+    /// other player; [`Self::over`] ends it.
     pub fn commit(&mut self, i: usize) -> Option<&GroundRecord> {
         let row = self.rows.get_mut(i)?;
         if !row.control {
-            row.done = true;
+            row.done |= !self.shared;
             return None;
         }
         self.open = Some(i);
@@ -101,10 +111,24 @@ impl Invasion {
         Some(&self.rows.get(self.open?)?.battle)
     }
 
-    /// DONE on the battle's window: back to the page, the row finished.
+    /// Row `i`'s battle, by its planet.
+    pub fn row_at(&mut self, star: StarId, orbit: u8) -> Option<&mut Row> {
+        let mut rows = self.rows.iter_mut();
+        rows.find(|r| (r.battle.star, r.battle.orbit) == (star, orbit))
+    }
+
+    /// Whether the battle whose window is open has been fought: at once in
+    /// a game alone, else when everyone in it has committed.
+    pub fn fought(&self) -> bool {
+        let row = self.open.and_then(|i| self.rows.get(i));
+        !self.shared || row.is_some_and(|r| r.done)
+    }
+
+    /// DONE on the battle's window: back to the page, the row finished
+    /// unless it waits for another player.
     pub fn close(&mut self) {
         if let Some(r) = self.open.take().and_then(|i| self.rows.get_mut(i)) {
-            r.done = true;
+            r.done |= !self.shared;
         }
     }
 }
@@ -153,6 +177,12 @@ pub fn row_content(state: &GameState, row: &Row, me: EmpireId, strings: &Strings
         t.insert(format!("{who}NumR#2"), units);
         t.insert(format!("{who}StrR#2"), strength);
     }
+    // `0x487ea0`: committed.
+    for (who, side) in [("Ally", mine), ("Enem", 1 - mine)] {
+        if !row.done && row.committed.contains(&b.empires[side]) {
+            v.colours.insert(format!("{who}NmeR#2"), sch::COMPUTER);
+        }
+    }
     v.radio.insert("ParModeR".into(), usize::from(row.control));
     if row.done {
         let result = if mine == 0 { b.result } else { -b.result };
@@ -173,7 +203,6 @@ pub fn row_content(state: &GameState, row: &Row, me: EmpireId, strings: &Strings
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use moo3_core::StarId;
 
     fn battle(star: u32, empires: [u32; 2], result: i64) -> GroundRecord {
         let army = |units, strength| Army {
@@ -233,6 +262,35 @@ mod tests {
     }
 
     #[test]
+    fn a_network_battle_waits_for_the_other_player() {
+        let me = EmpireId(1);
+        let all = [battle(1, [2, 1], 0), battle(3, [1, 2], 1)];
+        let mut i = Invasion::new(&all, me, &Invasion::default());
+        i.shared = true;
+        // Left to the computer: nothing is told yet.
+        assert!(i.commit(0).is_none());
+        assert!(!i.rows[0].done);
+        i.rows[0].committed.push(me);
+        let state = GameState::new(5, &Default::default());
+        let v = row_content(&state, &i.rows[0], me, &Strings::default()).view;
+        assert_eq!(v.texts["AllyNumR#2"], "9");
+        assert!(v.hide.contains(&"BitmapsR".to_owned()));
+        assert_eq!(v.colours.get("AllyNmeR#2"), Some(&sch::COMPUTER));
+        assert_eq!(v.colours.get("EnemNmeR#2"), None);
+        // Led: its window can close before the battle is over.
+        i.rows[1].control = true;
+        assert!(i.commit(1).is_some());
+        assert!(!i.fought());
+        i.close();
+        assert!(!i.rows[1].done);
+        // Played again, that is as it was.
+        let mut i = Invasion::new(&all, me, &i);
+        assert_eq!(i.rows[0].committed, [me]);
+        i.row_at(StarId(1), 1).unwrap().done = true;
+        assert!(i.rows[0].done && !i.all_done());
+    }
+
+    #[test]
     fn a_row_shows_the_players_side_first() {
         let state = GameState::new(5, &Default::default());
         let me = EmpireId(1);
@@ -240,6 +298,7 @@ mod tests {
             let row = Row {
                 battle: b,
                 control: false,
+                committed: Vec::new(),
                 done,
             };
             row_content(&state, &row, me, &Strings::default()).view
