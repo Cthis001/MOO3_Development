@@ -963,7 +963,12 @@ impl GameState {
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pa, pb, 1);
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pb, pa, 1);
         }
-        crate::original::relations(&small.relations, &|s| e.of_slot(s), &mut state.diplomacy);
+        crate::original::relations(
+            &small.relations,
+            &players,
+            &|s| e.of_slot(s),
+            &mut state.diplomacy,
+        );
         crate::original::spies(&players, &|s| e.of_slot(s), &mut state.spies);
         crate::original::ground_forces(
             &players,
