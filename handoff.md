@@ -1,9 +1,10 @@
-# Handoff: SHIP DESIGN's turning ship and item panel (row 8.7), 2026-12-25
+# Handoff: resizing the window leaves the map where it is (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
+([the turning ship](docs/handoffs/ship-design-preview/handoff.md),
+[a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
 [os error 997](docs/handoffs/net-os-error-997/handoff.md),
 [computer players' races](docs/handoffs/computer-players-races/handoff.md),
 [attacks and relations](docs/handoffs/attacks-and-relations/handoff.md),
@@ -23,32 +24,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/ship-design-preview.md`](docs/plans/ship-design-preview.md).
+Plan and cause:
+[`docs/plans/resize-keeps-the-map.md`](docs/plans/resize-keeps-the-map.md).
 
-* The turning ship had the right model, colours and light but was tilted and
-  turned the wrong way, so another side of it showed. SHIP DESIGN, the planet's
-  space forces and SHIP TASK FORCE draw it through the same code. Battles have
-  code of their own and are unchanged.
-* The picked line of a design's parts is one number for both tabs, and SELECTED
-  ITEM INFORMATION keeps its words until a line is lit again. So the last part's
-  details stay after CONFIRM DESIGN, and CURRENT DESIGNS opens on that line. On
-  a design with fewer parts the old words stay (bug 182); QA should not report
-  it.
-* The item panel has no scroll bar while its lines fit.
+* The view was always kept on a resize. What moved it was the scroll at the
+  window's edge: a pointer whose last place lay outside the smaller window
+  counted as at its edge, and the map ran to the last star. Now such a pointer
+  is at no edge, a resize forgets where the pointer was until it moves
+  (`pointer_in` in `main.rs`), and a minimised window leaves the view alone.
+* The zoom goes with the size the screen is shown at, as before: the same stars
+  fill the map whatever the window's size.
+* Looked at in the running client, turn 200: QA's sizes, minimise, maximise, a
+  window as big as the screen (the game has no full screen of its own), a paused
+  battle and SHIP DESIGN's ship. All stay put.
 
 ## Left
 
-* The light on ships in a battle is still the port's own guess
-  ([combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md)). The
-  original's comes from `0x5a9ca0`: tables at `0x9d95c4` and `0x9db5c4` read by
-  the ship's heading less `0x800`, a fixed height of -0.7, and direct and
-  ambient light from `0x90c680` to `0x90c698`.
-* On CURRENT DESIGNS the original's +, - and REMOVE ITEM seem to work and to
-  light CONFIRM DESIGN (`0x90b080`). The port only picks lines there. Not traced
-  to the end.
-
-Code the game never runs is noted where it was found, and is not listed
-above. (`0x6b6aa0` was once given here as an example. It is not dead:
-the decompiler loses its caller, and it weighs where a region's growth
-settles. See rows 37 and 38.)
+* This was played on Windows, with the pointer's places posted to the window;
+  the old build then runs off as in QA's pictures. QA should repeat the sizes
+  under Wine, and see there that the map still scrolls with the pointer at the
+  edge. The probe could not show that scroll, in the old build either; the unit
+  tests cover it.
+* `MOO3_RE/resize/resize.py EXE OUT SCRIPT` opens a client window and resizes
+  it (`b.py` QA's sizes, `m.py` minimise and maximise, `bt.py` a battle with
+  `XARGS="--battle space"`, `sd.py` SHIP DESIGN). OUT needs `Settings.ini`.
