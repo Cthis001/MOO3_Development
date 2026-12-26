@@ -1074,9 +1074,59 @@ its full width in as long, and after a few frames shows what is in it.
 Shutting hides that first and goes the same way back; another tab of the
 same set waits until it is shut. The bottom bar's eight tabs have flag 2
 only, so the department frames slide; tabs inside screens have `0x60` and
-do not. Ported for the department frames (`moo3_client::slide`). A few
-smaller panels also lack `0x20` (the build queue, the ship designer's weapon
-and defence panels, the unrest charts) and open at once in the port.
+do not. Ported (`moo3_client::slide`).
+
+**Which way a panel goes** (`0x735830`). The middle of the tab is measured
+against the rect the panel goes in: the nearer of its left and right edges
+against the nearer of its top and bottom. The panel starts at the nearest of
+the four, two pixels along that axis and as long as the strut along the other,
+and opens along the first axis first; sideways when the two are equal. Flag 4
+makes it sideways whatever is nearer, flag 8 up or down. `0x100`, `0x200` and
+`0x400` add 1, 2 and 4 to the strut's size for the slit.
+
+**While any of them moves** a press on any aperture tab is lost (`0x736700`
+looks at the count `0x9d8eac`). Only the panel's ground and the whole strut
+show; what is in it comes once it is open and goes first when it shuts. A tab
+with flag 2 shuts its panel on a second press. The sounds come when it is there:
+`APRTOPEN` open, `APRTCLSE` shut.
+
+The tabs without `0x20`, besides the eight departments:
+
+| Tab | Panel | Flags | Way |
+|---|---|---|---|
+| `Planet_information` `PStrBtnR` | `Planetary_structures_panel` | 2 | from the right edge, then up and down |
+| `Planet_economics_2` `MiltBQuR`, `PlntBQuR` | `PlanetBuildQueue` | 6 | from the left edge |
+| `SystemSurvey_PlanetEcon_Panel`'s two | `SystemSurvey_BuildQueue_Panel` | 6 | the port opens the planet screen's list instead |
+| `ShipDesign_Ship`'s four item buttons | `AddWeaponsPanel` and the others | `0x306` | from the left edge, the slit 3 longer |
+| `Leaders_Esp_ListSpy` `espRApAI` | `Leaders_Esp_AgtIns` | 2 | from the edge nearest its tab |
+
+Ship Design keeps what its open panel greys until the panel is shut
+(`0x51b170` does nothing while one moves). The charts `UnrestByLocation` and
+`UnrestByFactors` are on SOCIAL RELATIONS alone, which the original never opens
+(row 11.1); the tabs of DEMOGRAPHIC INFO have `0x60` and do not slide.
+
+**The planet screen's headings** (`LSACRBTN`, `0x729190`, step `0x728c60`)
+unfold instead. The small panel's ground grows upward from its foot to the
+larger one's height in one over the speed seconds, its heading on top. For
+ECONOMICS and ENVIRONMENT that is all. For MILITARY INFO, PLANET
+CLASSIFICATIONS and DEMOGRAPHIC INFO the background then widens out of that
+column in as long (`tAnimateComponentExpansion`, `0x709800`, made in
+`0x584060`), and only then the contents come. Shutting goes the same way back.
+`ACRDOPEN` or `ACRDCLSE` sounds as it starts. A heading pressed with another
+panel open shuts that one first and opens after it (`0x9d8b98`); a press while
+one moves is lost. ECONOMICS shuts its build list before itself (`0x578060`).
+A screen opened on a panel or a queue presses the heading, then the tab, as it
+opens (`0x5723d0`, `0x90fb78`), so these slide too.
+
+**Panels that move in from an edge** (`0x70aec0`, step `0x70af40`) take a
+fifteenth of a second whatever the option says: a law's and a bill's, the game
+menu (`0x44e98d` down, `0x44e756` up), the chat panel (`0x44f106`) and the trade
+pane of a diplomatic exchange (`0x431750`, from its left edge). Each is cut to its
+place. In the port the option's Off puts these there at once too.
+
+Not ported: a department told to shut, or another tab of its screen, first shuts a
+sliding panel open inside it (`0x7356c0`); the port takes it away with its
+screen.
 
 ### The map's opening view (QA v10)
 

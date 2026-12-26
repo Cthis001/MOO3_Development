@@ -64,11 +64,10 @@ const FRAMES: [&str; 2] = ["LawsRect", "BllsRect"];
 const GROUND: &str = "NwBilRct";
 const HEADING: &str = "NewBllR1";
 pub const PROPOSE_OPEN: &str = "ToNwBll2";
-/// How many times over a law's or bill's panel slides its way in a second
-/// (`0x70af40`, from `0x438220`, `0x438f20` and `0x437fe0`), whatever the
-/// UI ANIMATION SPEED; and PROPOSE NEW BILL when that sets none
-/// (`0x728c60`, the button's own `+0x84`).
-const SLIDE: f32 = 15.0;
+/// How many times over PROPOSE NEW BILL slides its way in a second when the
+/// UI ANIMATION SPEED sets none (`0x728c60`, the button's own `+0x84`). A
+/// law's or bill's panel has its own speed ([`crate::slide::edge`], called
+/// from `0x438220`, `0x438f20` and `0x437fe0`).
 const UNROLL: f32 = 7.0;
 /// The panel's words: its title, the line in the blue box, and its two
 /// scrolling texts (box, list).
@@ -459,7 +458,7 @@ impl Tab {
                 .last
                 .map_or(0.0, |l| at.duration_since(l).as_secs_f32());
             let speed = match (self.proposing, speed > 0.0) {
-                (false, _) => SLIDE,
+                (false, _) => crate::slide::edge(speed),
                 (true, true) => speed,
                 (true, false) => UNROLL,
             };
