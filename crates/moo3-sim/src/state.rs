@@ -166,8 +166,9 @@ pub struct TurnReport {
     pub attacks: Vec<crate::bombardment::Attack>,
     /// The ground battles fought, in the order fought.
     pub ground: Vec<crate::ground::GroundRecord>,
-    /// The situation reports raised since the last turn's report (those
-    /// of the game's setup come with the first turn), in the order raised.
+    /// The situation reports of the turn that opens, in the order raised.
+    /// Those a game opens with are in [`GameState::reports`] until its
+    /// first turn is played.
     pub reports: Vec<crate::reports::Report>,
     /// The full-screen movies the turn set, in the order set: an
     /// empire's last one is the one it sees at the end of the turn
@@ -1863,6 +1864,10 @@ impl GameState {
         self.rename_peoples(self.past.peoples_by_race);
         // The turn's ageing clears what loading counted twice.
         self.loaded = false;
+        // What was told as the turn opened went with its SitRep, which the
+        // original empties as the turn ends (`0x4d0760`, `0x587ca0`). Only a
+        // game just made or loaded still has any here.
+        self.reports.clear();
         let first_draw = moo3_core::rng::draws();
         // Which of the original's steps each report belongs to.
         let mut steps = Steps::default();
@@ -5274,7 +5279,10 @@ impl GameState {
                     // Refusals are reported with the turn's other orders.
                     let _ = self.apply(b.issuer, c);
                     if !self.past.back_without_advisers {
+                        // What they are told is of the turn that ends.
+                        let told = self.reports.len();
                         opened.push((*empire, self.open_turn_for(*empire)));
+                        self.reports.truncate(told);
                     }
                 }
             }

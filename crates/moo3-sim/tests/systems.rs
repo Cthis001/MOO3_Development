@@ -10297,6 +10297,21 @@ fn the_flag_alone_does_not_bankrupt_an_empire_that_can_pay() {
     assert!(!s.empires[1].bankrupt, "working the count out clears it");
 }
 
+/// What a person was told as the turn opened went with that turn's SitRep
+/// (`0x4d0760` empties it as the turn ends): a game just opened warned of
+/// bankruptcy twice, once a turn late (QA, turn 2 of a HUMAN save).
+#[test]
+fn a_warning_from_the_turn_a_game_opened_on_is_not_told_again() {
+    use moo3_sim::reports::{kind, Report, Value};
+    let mut s = two_races();
+    let me = s.empires[1].id;
+    s.reports
+        .push(Report::new(me, kind::EMPIRE_BANKRUPT).value1(Value::Number(8)));
+    let told = s.advance(&[]).reports;
+    let old = |r: &&Report| r.empire == me && r.value1 == Some(Value::Number(8));
+    assert_eq!(told.iter().find(old), None);
+}
+
 #[test]
 fn players_get_their_picked_banner_and_the_rest_are_drawn_apart() {
     use moo3_sim::empire::{draw_colour, draw_flag, Banner, COLOURS, FLAGS};

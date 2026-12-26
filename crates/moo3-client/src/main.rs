@@ -7440,9 +7440,9 @@ impl Hud {
         self.sitrep_waits = false;
     }
 
-    /// A loaded game's SitRep: of the last turn played, or the one an
-    /// original save kept for its player (`SITREPSV`); empty for a new
-    /// game.
+    /// A game's SitRep as it opens: of the last turn played, or the one an
+    /// original save kept for its player (`SITREPSV`), with what the opening
+    /// turn told; a new game has only that.
     fn saved_sitrep(
         &mut self,
         record: Option<&moo3_net::SaveGame>,
@@ -7456,20 +7456,19 @@ impl Hud {
             self.sitrep = moo3_client::sitrep::changes(state, &last.report, me, &self.names);
             return;
         }
-        let Some((bytes, me)) = record
-            .filter(|r| r.turns.is_empty())
-            .and_then(|r| Some((r.original.as_ref()?, player?)))
-        else {
+        let (Some(record), Some(me)) = (record.filter(|r| r.turns.is_empty()), player) else {
             return;
         };
-        let saved = moo3_data::gam::Save::parse("save", bytes)
-            .and_then(|s| s.small_sections("save"))
-            .map(|s| s.sit_rep);
-        if let Ok(saved) = saved {
-            if u32::from(saved.field_global) == me.0 {
-                self.sitrep = moo3_client::sitrep::from_save(state, &self.names, &saved.items);
-            }
-        }
+        let saved = record.original.as_ref().and_then(|bytes| {
+            moo3_data::gam::Save::parse("save", bytes)
+                .and_then(|s| s.small_sections("save"))
+                .ok()
+        });
+        let items = saved
+            .map(|s| s.sit_rep)
+            .filter(|s| u32::from(s.field_global) == me.0)
+            .map_or_else(Vec::new, |s| s.items);
+        self.sitrep = moo3_client::sitrep::from_save(state, &self.names, &items, me);
     }
 
     /// The Master's notes' screen number for what is up.
@@ -15564,8 +15563,15 @@ impl App {
         self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
         self.net = None;
         self.hud.leave_game();
+        self.opening_news();
         self.scene = Scene::build_for(self.session.view(), self.session.player);
         self.open_view();
+    }
+
+    /// The SitRep of a game that opens with no turn played.
+    fn opening_news(&mut self) {
+        let (record, me) = (self.session.record.as_ref(), self.session.player);
+        self.hud.saved_sitrep(record, None, self.session.view(), me);
     }
 
     /// Saves the turn the game is at by itself.
@@ -16008,6 +16014,7 @@ impl App {
         if new {
             self.autosave();
         }
+        self.opening_news();
         self.scene = Scene::build_for(self.session.view(), Some(me));
         if opens_on_home(new, self.map_seen) {
             self.open_view();

@@ -236,12 +236,14 @@ fn bill_icon(bill: &Bill, me: EmpireId) -> &'static str {
     }
 }
 
-/// A bill's words with the empire it is about in for `%empire%`.
+/// A bill's words with the empire it is about in for `%empire%`. The strings
+/// write a percent sign twice (`by 5%%.`), as the original's statement
+/// generator makes one of two.
 fn about(state: &GameState, words: &str, target: Option<EmpireId>) -> String {
     let name = target
         .and_then(|e| state.empire(e))
         .map_or("UNKNOWN", |e| &e.name);
-    words.trim().replace("%empire%", name)
+    words.trim().replace("%%", "%").replace("%empire%", name)
 }
 
 /// A bill's closing words and what it proposes (its class' slots `+0x10`
