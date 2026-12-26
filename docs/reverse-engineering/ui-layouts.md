@@ -1678,9 +1678,14 @@ parsec the share is also multiplied by half the zoom. Sizes fitted to 14
 stars on the capture of the first turn agree to a pixel or two. The name is
 12 high, centred, its foot `picture height x (share - 0.4) / 2 + 15` below
 the star. (QA v15's 0.55 came from the flares' bright part and is gone.)
-The star at the map's `+0xc0` is drawn 0.4 larger with a name 10 high; the
-port shows the selection marker instead, and which star that is was not
-traced. The Planets LOCATION map keeps its measured size
+The star under the pointer (the map's `+0xc0`) is drawn 0.4 of its own size
+larger at every zoom, with a name 10 high whose foot is 15 below the larger
+picture's; its halo grows with it, and there is no other glow. `0x567c00` finds
+it each frame: the nearest within 16 pixels, explored or not and whoever holds
+it, unless a ship picture is nearer (`+0xc4`, which grows by the same 0.4). No
+button is asked. With the pointer on something over the map the last star stays
+lit. The name of the star picked is written too, under its panel. Ported
+(`Hud::point_map`, `map_stars`). The Planets LOCATION map keeps its measured size
 (`PLANETS_MAP_STAR`).
 
 ## Foreign office: diplomacy

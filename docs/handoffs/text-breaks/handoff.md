@@ -1,0 +1,66 @@
+# Handoff: where texts break and tabs under the pointer (row 7.14), 2026-12-26
+
+This file holds only the last thread's notes for the next one. Each thread
+replaces it; it is not a log. Status lives in
+[`docs/project-plan.md`](../../project-plan.md). The handoffs before
+([the landing at Pinell](../landing-at-pinell/handoff.md),
+[when CONFIRM DESIGN is grey](../confirm-design-grey/handoff.md),
+[Stealth designs](../stealth-auto-build/handoff.md),
+[what the item panels open on](../engines-panel-opening/handoff.md),
+[landing with no troops left](../landing-without-troops/handoff.md),
+[the Senate's percent signs](../senate-percent-signs/handoff.md),
+[the long game's money](../long-game-money/handoff.md),
+[FOREIGN MATRIX](../matrix-declared-wars/handoff.md),
+[an empire fallen to revolt](../empire-fallen-to-revolt/handoff.md),
+[AUTO-BUILD](../auto-build-capacity/handoff.md),
+[the Finance figures](../finance-figures/handoff.md),
+[the computers' wars and spies](../computer-wars-and-spies/handoff.md),
+[CREATE GAME after a cancelled resume](../cancelled-resume/handoff.md),
+[the turning cruiser](../turning-cruiser/handoff.md),
+[rebel planets](../rebel-planets/handoff.md),
+[sliding panels](../sliding-panels/handoff.md),
+[the menu screens](../menu-small-differences/handoff.md),
+[parity floors](../parity-floors/handoff.md),
+[the weight of the text](../text-weight/handoff.md),
+[the encyclopedia's lists](../encyclopedia-lists/handoff.md),
+[late saves](../late-saves/handoff.md),
+[the opening movies](../startup-movies/handoff.md),
+[resizing the window](../window-resize/handoff.md),
+[the turning ship](../ship-design-preview/handoff.md),
+[a planet taken by invasion](../conquered-planet/handoff.md),
+[os error 997](../net-os-error-997/handoff.md),
+[computer players' races](../computer-players-races/handoff.md),
+[attacks and relations](../attacks-and-relations/handoff.md),
+[scrolling panes](../scroll-pane-heights/handoff.md),
+[building names](../building-tag-names/handoff.md),
+[the Senate's start](../senate-start/handoff.md),
+[orbital stations](../orbital-details/handoff.md),
+[a lost defence](../lost-defence-sitrep/handoff.md),
+[star names](../star-names-lost-contact/handoff.md),
+[stray marks](../diplomacy-stray-marks/handoff.md),
+[the gift's message](../gift-message/handoff.md),
+[battles called off](../called-off-battles-network/handoff.md),
+[the wheel](../wheel-distance/handoff.md),
+[first contact](../first-contact/handoff.md),
+[DEA figures](../dea-output-figures/handoff.md)) still stand for
+what they list under "Left", as do the older ones they name.
+
+## What this thread did
+
+QA compared the whole Finance screen on the KLACKON turn 200 save and had two things left
+([plan](../../plans/text-breaks-at-800-by-600.md)).
+
+* **Where a text breaks.** The port knew the original's rule but measured the words at the
+  window's size, so a line could take a word more in a larger window. It now measures as the
+  original does on its own 800 by 600 screen (`image::measured`, `Painter::measure`), for
+  every wrapped text.
+* **The red PLANETS tab** was the pointer: QA's capture tool rests it at 600,600, on that
+  tab. A tab with its panel shut lights in its own colour under the pointer. The port lit
+  buttons but no tab; now it lights tabs too, those inside the screens as well.
+
+## Left
+
+* A text with flag `0x10` is measured by the original at twice its size, not four times
+  (`0x72bd40`), so a line may still break differently in one that comes within a pixel of
+  its box's width.
+* When a capture of the original shows something lit, ask where the pointer was first.

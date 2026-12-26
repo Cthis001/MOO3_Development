@@ -1,9 +1,10 @@
-# Handoff: where texts break and tabs under the pointer (row 7.14), 2026-12-26
+# Handoff: the star under the pointer (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
+([where texts break](docs/handoffs/text-breaks/handoff.md),
+[the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
 [when CONFIRM DESIGN is grey](docs/handoffs/confirm-design-grey/handoff.md),
 [Stealth designs](docs/handoffs/stealth-auto-build/handoff.md),
 [what the item panels open on](docs/handoffs/engines-panel-opening/handoff.md),
@@ -47,20 +48,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA compared the whole Finance screen on the KLACKON turn 200 save and had two things left
-([plan](docs/plans/text-breaks-at-800-by-600.md)).
+Plan and rule: [`docs/plans/star-under-the-pointer.md`](docs/plans/star-under-the-pointer.md).
 
-* **Where a text breaks.** The port knew the original's rule but measured the words at the
-  window's size, so a line could take a word more in a larger window. It now measures as the
-  original does on its own 800 by 600 screen (`image::measured`, `Painter::measure`), for
-  every wrapped text.
-* **The red PLANETS tab** was the pointer: QA's capture tool rests it at 600,600, on that
-  tab. A tab with its panel shut lights in its own colour under the pointer. The port lit
-  buttons but no tab; now it lights tabs too, those inside the screens as well.
+* A star under the pointer is drawn 0.4 of its own size larger, and its name 10
+  high under the larger picture, at every zoom, explored or not. A ship picture
+  that is nearer lights up instead, as before. `Hud::point_map` finds both, for
+  the window and for `--hover` in a screenshot.
+* The name of the star picked is written under its panel, as in the original;
+  the port left it out.
+* A right click adds nothing in the original, and there is no glow besides the
+  picture's own halo.
 
 ## Left
 
-* A text with flag `0x10` is measured by the original at twice its size, not four times
-  (`0x72bd40`), so a line may still break differently in one that comes within a pixel of
-  its box's width.
-* When a capture of the original shows something lit, ask where the pointer was first.
+* Beside QA's close-ups of Voross at 800 by 600 the names' feet are within about
+  a pixel. The original rounds the picture's corners to whole pixels.
+* Not compared with a picture of the original: an unexplored star, and the picked
+  star's name at other zooms. Both are read in the program.
