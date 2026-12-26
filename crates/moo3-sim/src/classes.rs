@@ -76,6 +76,14 @@ pub struct Standing {
     /// [`STRUCK`] down. While 2 or more its people are not too few to
     /// keep it ([`crate::breakaway::few_people`]).
     pub struck: u8,
+    /// The planet was conquered in the turn just played. The original works
+    /// out the planet's own unrest state (planet `+0x14c`) before it hands
+    /// the planet over and its regions settle, so until the next turn the
+    /// planet still counts as Subjugated ([`crate::system::Planet::worst_unrest`]),
+    /// and its system's product (`+0x34`) is still without it. For looking at
+    /// only: no rule of the turn reads it, and it is not hashed.
+    #[serde(default)]
+    pub just_fallen: bool,
 }
 
 /// What any collateral damage sets [`Standing::struck`] to (`0x6af100`,
@@ -96,6 +104,7 @@ impl Standing {
     pub fn lost(&mut self) {
         self.acquired = false;
         self.conquered = false;
+        self.just_fallen = false;
     }
 
     /// `0x6a65b0`: the turn's classes, each written unless it or the one

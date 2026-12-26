@@ -134,7 +134,10 @@ population (`+0x10`, compared with `0x6f44d0`) is above 0 and its state
 The caller is planet slot 359 (`0x699630`, the star step): after the
 forced labourers' cause (kind 9) it runs every region's slot 3 (the
 regions at `+0xfc` to `+0x100`), summing the counts, and sets planet
-`+0x14c` to the highest state. If the planet's owner is the local player
+`+0x14c` to the highest state. (The ownership check hands a conquered planet over
+later in the turn and puts its regions at Unrest2, so for that one turn `+0x14c`
+says 5, Subjugated, and so do the screens; seen in an original save,
+2026-12-26.) If the planet's owner is the local player
 and the count is above 0 it posts `RevoltDestroyBuildings` (string
 `0x92a234`, referenced at `0x6997b3`) through `0x587170` with the planet
 as `%Value1%` and the count (`0x6e9b40`) as `%Value2%`. The sitrep texts

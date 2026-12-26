@@ -1080,6 +1080,25 @@ product `q`: `+20a`, `-10b`; `+20p²` when `p > 1`, `-(60 - 40p²)` when
 lost the operands of the subtractions, `0x6f43f0`; they come from the
 disassembly.)
 
+**Whose farm and mine** (2026-12-26, read in the disassembly). The species is
+that of the region's people (region slot `0x60`, `0x6bf9c0`), in an empty
+region the planet's most numerous (planet slot `0x2a8`): fertility, the farm's
+terrain bonus, the skill with minerals (in an empty region too) and gravity
+go by it. The modifiers are not theirs alone. The owner's race row counts
+for both (all four calls to empire slot 46, `0x6763f0`, pass 1). The people's
+row counts on top of it for the farm (`0x66b166`, `0x66afdb`), never for the mine. So
+where the owner's own people live, their row counts twice for the farm.
+Real output does neither ("Whose race counts" above). Of the lists, both read region slot
+`0xa8` and the empire's own: not the region's list at `+0x70`, nor the planet's and the
+system's at `+0x50`. The port reads its region and planet lists here still; what the
+objects at region `+0x50`/`+0x54` and planet `+0x130` hold was not traced.
+Until network protocol 50 the port judged every region by the owner's race
+(`PastRules::owners_judge_sites`).
+Set against the original's saves with the same dice, the areas queued in a turn
+went where the next save has them in 80% of cases by the owner's race and 86% by who
+lives there (the install's saves), 83% and 89% (turns 196 to 198), 80% and 97% (long run);
+every one of 910 mines went right, 755 of 856 before.
+
 **Ported** in `crates/moo3-sim/src/improvements.rs`: the order (new
 `BuildArea`, wire tag 32: star, orbit, kind and the queue place, which
 the governor uses; past the end means last), the cost, the queue paid by category 1, the

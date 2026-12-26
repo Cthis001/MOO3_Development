@@ -318,12 +318,40 @@ pub struct PastRules {
     /// orbit; and a ground battle's collateral damage from a side goes by
     /// the shots fired at it.
     pub older_landings: bool,
+    /// How good a region is for a farm or a mine goes by the planet's owner's
+    /// race, not by the people who live there, as until network protocol 50.
+    pub owners_judge_sites: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 22] = [
+    pub const ALL: [PastRules; 23] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -347,6 +375,7 @@ impl PastRules {
             before_prompt_footing: false,
             troops_die_with_ships: false,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -371,6 +400,7 @@ impl PastRules {
             before_prompt_footing: false,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -395,6 +425,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -419,6 +450,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -443,6 +475,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -467,6 +500,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -491,6 +525,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -515,6 +550,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -539,6 +575,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -563,6 +600,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -587,6 +625,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -611,6 +650,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -635,6 +675,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -659,6 +700,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -683,6 +725,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -707,6 +750,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -731,6 +775,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -755,6 +800,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -779,6 +825,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -803,6 +850,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -827,6 +875,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -851,6 +900,7 @@ impl PastRules {
             before_prompt_footing: true,
             troops_die_with_ships: true,
             older_landings: true,
+            owners_judge_sites: true,
         },
     ];
 
@@ -2014,6 +2064,11 @@ impl GameState {
         self.rename_peoples(self.past.peoples_by_race);
         // The turn's ageing clears what loading counted twice.
         self.loaded = false;
+        // And it works every planet's unrest state out again (`0x699630`).
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        for p in planets.flat_map(|s| &mut s.planets) {
+            p.standing.just_fallen = false;
+        }
         // What was told as the turn opened went with its SitRep, which the
         // original empties as the turn ends (`0x4d0760`, `0x587ca0`). Only a
         // game just made or loaded still has any here.
@@ -2254,16 +2309,19 @@ impl GameState {
     pub fn planet_class(&self, star: usize, orbit: u8) -> Option<[u8; 2]> {
         let system = self.galaxy.systems.get(star)?.as_ref()?;
         let at = system.planets.iter().position(|p| p.orbit == orbit)?;
-        self.planet_classes(self.races.as_deref()?)
-            .into_iter()
-            .find(|&(s, i, _)| (s, i) == (star, at))
-            .map(|(_, _, c)| c)
+        self.planet_classes(self.races.as_deref()?, Some((star, at)))
+            .first()
+            .map(|&(_, _, c)| c)
     }
 
     /// Every owned colony's classes this turn (the planet turn's
     /// `0x6a65b0`, after its value), from what the turn's economy left,
-    /// as `(star, planet index, classes)`.
-    fn planet_classes(&self, rules: &RaceRules) -> Vec<(usize, usize, [u8; 2])> {
+    /// as `(star, planet index, classes)`; or one planet's alone.
+    fn planet_classes(
+        &self,
+        rules: &RaceRules,
+        only: Option<(usize, usize)>,
+    ) -> Vec<(usize, usize, [u8; 2])> {
         let now = self.original_turn();
         let values = crate::planet_value::Valuer::new(self);
         let worst_state = |p: &crate::system::Planet| {
@@ -2278,6 +2336,9 @@ impl GameState {
         for (star, system) in self.galaxy.systems.iter().enumerate() {
             let Some(system) = system else { continue };
             for (i, p) in system.planets.iter().enumerate() {
+                if only.is_some_and(|o| o != (star, i)) {
+                    continue;
+                }
                 let Some(e) = p.owner.and_then(|o| self.empire(o)) else {
                     continue;
                 };
@@ -2660,6 +2721,7 @@ impl GameState {
                     // person's, also when they left since.
                     viceroys_ran: self.kept_upkeep.iter().any(|k| k.0 == e.id),
                     owners_work_moons: self.past.before_prompt_footing,
+                    owners_judge_sites: self.past.owners_judge_sites,
                     // Paid with the orders (`pay_budget_items`), which do
                     // not come while a game is made.
                     military_grants: if e.alive && !self.opening {
@@ -2815,7 +2877,7 @@ impl GameState {
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
-            for (star, i, classes) in self.planet_classes(rules) {
+            for (star, i, classes) in self.planet_classes(rules, None) {
                 if let Some(Some(system)) = self.galaxy.systems.get_mut(star) {
                     system.planets[i].standing.set(classes);
                 }
@@ -4702,7 +4764,8 @@ impl GameState {
             mods.0
                 .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
         }
-        let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+        let sites =
+            crate::homeworld::area_sites(rules, &info, &mods, planet, self.past.owners_judge_sites);
         let code =
             crate::planet_buildings::place_code(app, planet, &rules.placement, &sites.regions);
         if code == 0 {
@@ -7069,7 +7132,13 @@ impl GameState {
                     mods.0
                         .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
                 }
-                let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+                let sites = crate::homeworld::area_sites(
+                    rules,
+                    &info,
+                    &mods,
+                    planet,
+                    self.past.owners_judge_sites,
+                );
                 let (region, asked) =
                     crate::zoning::queue_area(planet, area, &sites, &rules.placement).ok_or_else(
                         || Rejection::Invalid(format!("no place for area {kind} on that planet")),
