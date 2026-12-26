@@ -985,6 +985,48 @@ fn starting_ships_and_task_forces() {
     assert_eq!(in_forces, 3, "the guards stay in the system");
 }
 
+/// A new game's first ledger has the starting ships at what they cost in the
+/// reserve, though they are in task forces when the turn opens: the
+/// military forms those once the turn's costs are kept (`0x6383b0`). Earlier
+/// builds formed them first, and their games start so again.
+#[test]
+fn the_first_turn_pays_for_ships_in_the_reserve() {
+    use moo3_data::rules::fleet::upkeep;
+    use moo3_sim::{Controller, EmpireSetup, GameState, PastRules};
+    let mut config = fleet_config();
+    let fleet = std::sync::Arc::make_mut(config.fleet.as_mut().unwrap());
+    // What a ship costs in the reserve and in service.
+    fleet.maintenance = [moo3_core::Fixed::ZERO; 10];
+    fleet.maintenance[upkeep::SHIPS_IN_RESERVE] = moo3_core::Fixed::parse_decimal("0.1").unwrap();
+    fleet.maintenance[upkeep::SHIPS_IN_SERVICE] = moo3_core::Fixed::parse_decimal("0.5").unwrap();
+    let setup = EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    };
+    let begun = |past| GameState::with_empires_by(5, &config, std::slice::from_ref(&setup), past);
+    let now = begun(PastRules::default());
+    let me = &now.empires[1];
+    let forces = |s: &GameState| {
+        s.fleets
+            .task_forces
+            .iter()
+            .filter(|t| t.owner == me.id)
+            .count()
+    };
+    assert_eq!(forces(&now), 2);
+    assert!(me.maintenance > 0);
+    assert_eq!(me.maintenance, now.kept_unit_upkeep(me.id));
+    assert!(me.maintenance < now.unit_upkeep(me.id));
+    let past = PastRules::ALL.into_iter().find(|p| p.starts_in_task_forces);
+    let before = begun(past.unwrap());
+    assert_eq!(forces(&before), 2);
+    assert_eq!(before.empires[1].maintenance, before.unit_upkeep(me.id));
+}
+
 /// Forming a task force takes the empire's free starships at the star;
 /// with none there (the guards are system ships) it is refused.
 #[test]

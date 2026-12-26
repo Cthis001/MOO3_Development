@@ -297,8 +297,9 @@ impl SaveGame {
     }
 
     /// [`Self::replay_to_last`] from what `start` makes: the first state as
-    /// today's build makes it or, for a game begun from one of the original's
-    /// saves on a build that read less of it, as that build did. `told` hears
+    /// today's build makes it or, for a game begun on a build that made it
+    /// otherwise or read less of one of the original's saves, as that build
+    /// did. `told` hears
     /// how many turns are played and how many there are to play, before each
     /// one.
     pub fn replay_started(
@@ -308,10 +309,12 @@ impl SaveGame {
     ) -> Result<(GameState, Option<LastTurn>), String> {
         let first = start(PastRules::default())?;
         let today = self.replay_told(first, told);
-        if today.is_err() && self.original.is_some() {
+        if today.is_err() {
             // The newest build of each other start, the newest first.
-            let starts: [fn(&PastRules) -> bool; 2] =
-                [|p| p.before_seen_stances, |p| p.before_kept_orders];
+            let starts: &[fn(&PastRules) -> bool] = match self.original {
+                Some(_) => &[|p| p.before_seen_stances, |p| p.before_kept_orders],
+                None => &[|p| p.starts_in_task_forces],
+            };
             for other in starts {
                 let Some(past) = PastRules::ALL.into_iter().find(other) else {
                     continue;

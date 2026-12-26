@@ -394,7 +394,12 @@ fn start_state_by(
             state.fleets.relist();
             Ok(state)
         }
-        None => Ok(GameState::with_empires(start.seed, &config, &start.empires)),
+        None => Ok(GameState::with_empires_by(
+            start.seed,
+            &config,
+            &start.empires,
+            past,
+        )),
     }
 }
 
@@ -1691,6 +1696,10 @@ struct Hud {
     /// shut, and whether it was last drawn lit.
     sitrep_blink: Option<std::time::Instant>,
     sitrep_lit: bool,
+    /// Since when the treasury is below 0 and flashes, and the step it was
+    /// last drawn at.
+    debt_since: Option<std::time::Instant>,
+    debt_step: u128,
     notes_shape: std::cell::Cell<Option<moo3_client::masters_box::Shape>>,
 }
 
@@ -3104,6 +3113,8 @@ impl Hud {
             sitrep_waits: false,
             sitrep_blink: None,
             sitrep_lit: false,
+            debt_since: None,
+            debt_step: 0,
             notes_shape: std::cell::Cell::new(None),
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -13763,6 +13774,18 @@ impl Hud {
                 if self.sitrep_lit {
                     v.buttons.insert(main_screen::SITREP.into(), 1);
                 }
+                // A treasury below 0 pulses while the bar shows.
+                let owes = main_screen::shown_empire(state, player)
+                    .and_then(|id| state.empire(id))
+                    .is_some_and(|e| e.treasury < 0);
+                if owes && self.system_view.is_none() {
+                    let since = *self.debt_since.get_or_insert_with(std::time::Instant::now);
+                    self.debt_step = since.elapsed().as_millis() / main_screen::PULSE_STEP_MS;
+                    let lit = main_screen::pulse(self.debt_step);
+                    v.dim.insert(main_screen::TREASURY.into(), lit);
+                } else {
+                    self.debt_since = None;
+                }
                 // A star system has no bar of the empire's figures.
                 if self.system_view.is_some() {
                     v.hide.push(main_screen::FIGURES_BAR.into());
@@ -14248,6 +14271,23 @@ impl App {
         if changed {
             self.refresh();
         }
+    }
+
+    /// While the treasury is below 0 and shows, draw it at each step of its
+    /// pulse.
+    fn flash_debt(&mut self, event_loop: &ActiveEventLoop) {
+        let hud = &self.hud;
+        if !hud.main || hud.front.is_some() || hud.battle.is_some() || self.movie.is_some() {
+            return;
+        }
+        let Some(since) = hud.debt_since else { return };
+        let step = since.elapsed().as_millis() / main_screen::PULSE_STEP_MS;
+        if step != hud.debt_step {
+            self.refresh_soon();
+        }
+        let next = (step + 1) * main_screen::PULSE_STEP_MS;
+        let next = std::time::Duration::from_millis(u64::try_from(next).unwrap_or(0));
+        wake_by(event_loop, since + next);
     }
 
     /// The cursor of a text box with the focus blinks: half a second on,
@@ -16746,6 +16786,7 @@ impl ApplicationHandler for App {
         self.move_map(event_loop);
         self.slide_frames(event_loop);
         self.blink_buttons(event_loop);
+        self.flash_debt(event_loop);
         self.blink_caret(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);

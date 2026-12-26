@@ -304,6 +304,9 @@ These original faults are corrected:
   and name take its holder's colour, or its only settler's, without asking whether the player has
   scanned the planet or met the empire. The port does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md),
   "The view").
+* **The treasury flashes at any debt**, not only a deep one (`0x4506ab`): the limit, minus the
+  empire's gross product, is negated as an unsigned number and becomes a very large one. The port
+  does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), the top bar).
 
 ## Dead code, not a fault
 

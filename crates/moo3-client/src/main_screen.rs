@@ -1844,18 +1844,80 @@ pub fn save_name(empire: &str, turn: u32) -> String {
 /// The bar of the empire's figures over the map.
 pub const FIGURES_BAR: &str = "GalShlfR";
 
-/// The top bar's estimate (empire slot `0x468`, `0x678030`): the ledger's
-/// income less its expenses, without the planets' gifts, which the finance
-/// screen's NET SURPLUS/DEFICIT counts. It follows a budget order at once:
-/// the game's loop writes it anew whenever it changes (`0x4516b0`). An
-/// empire tax order too: its taxes are worked out from the rate as it
-/// stands (`0x678050`), where the ledger's are those of the last turn.
-pub fn balance_estimate(state: &GameState, empire: EmpireId, queued: &[Command]) -> i64 {
-    let (mut income, expenses) = ledger(state, empire, queued);
-    if let Some(e) = state.empire(empire) {
-        income[0] = taxes_now(state, e, queued);
+/// The treasury in that bar.
+pub const TREASURY: &str = "EmpBudgR";
+
+/// How long a pulsing text (flag `0x1000` of its hook, `0x72b960`) stays at
+/// each step of its opacity.
+pub const PULSE_STEP_MS: u128 = 50;
+
+/// A pulsing text's opacity at a step (`0x72db40`): down from 1 by a tenth
+/// at a time, turned at a quarter, and back up. The treasury pulses while it
+/// is below 0. The original means it to at a debt of the empire's gross product
+/// (`0x450220`), but takes the limit's sign for a very large number, so
+/// any debt will do.
+pub fn pulse(step: u128) -> f32 {
+    let n = (step % 16) as f32;
+    if n < 8.0 {
+        1.0 - n * 0.1
+    } else {
+        0.25 + (n - 8.0) * 0.1
     }
-    net_estimate(&income, &expenses)
+}
+
+/// The top bar's estimate (empire slot `0x468`, `0x678030`): what the
+/// empire takes in a turn (`0x678050`) less what it pays (`0x678120`). It is
+/// near the finance screen's NET SURPLUS/DEFICIT but not the same sum: the
+/// planets' gifts are left out, and the spies count as what the intelligence
+/// office was given (item 8), not as their upkeep. It follows a budget order
+/// at once: the game's loop writes it anew whenever it changes (`0x4516b0`).
+/// An empire tax order too: its taxes are worked out from the rate as it
+/// stands, where the ledger's are those of the last turn.
+pub fn balance_estimate(state: &GameState, empire: EmpireId, queued: &[Command]) -> i64 {
+    let Some(e) = state.empire(empire) else {
+        return 0;
+    };
+    let (paid, taken) = state.cash_flow(empire);
+    let (_, items) = budget_items(state, e, queued);
+    let ordered = items.iter().sum::<i64>() - e.budget_items.iter().sum::<i64>();
+    let taxes = taxes_now(state, e, queued) - e.ledger.taxes;
+    // Neither side goes below 0.
+    (taken + taxes).max(0) - (paid + ordered).max(0)
+}
+
+/// The research points next turn as things stand
+/// ([`moo3_sim::spending::research_estimate`]) with this turn's orders for the
+/// budget's additional research and for the planets' spending, which the
+/// game's loop follows at once too (`0x4516b0`).
+pub fn research_next(state: &GameState, empire: EmpireId, queued: &[Command]) -> i64 {
+    let Some(e) = state.empire(empire) else {
+        return 0;
+    };
+    let (_, items) = budget_items(state, e, queued);
+    let mut shares = std::collections::BTreeMap::new();
+    for c in queued {
+        if let Command::SetSpendingShare {
+            star,
+            orbit,
+            category,
+            share,
+        }
+        | Command::PushSpendingShare {
+            star,
+            orbit,
+            category,
+            share,
+        } = c
+        {
+            shares.insert((star.0, *orbit, usize::from(*category)), *share);
+        }
+    }
+    moo3_sim::spending::research_estimate_by(
+        state,
+        empire,
+        items[moo3_sim::empire::ADDITIONAL_RESEARCH],
+        &shares,
+    )
 }
 
 /// What the empire rate, as ordered, raises from the planets as they are.
@@ -1879,13 +1941,6 @@ fn owned_planets(
     let planets = state.galaxy.systems.iter().flatten();
     let planets = planets.flat_map(|s| &s.planets);
     planets.filter(move |p| p.owner == Some(empire))
-}
-
-fn net_estimate(income: &[i64; 7], expenses: &[i64; 9]) -> i64 {
-    // The last line of income is the gifts.
-    let total_in: i64 = income[..6].iter().filter(|v| **v >= 0).sum();
-    let total_out: i64 = expenses.iter().filter(|v| **v >= 0).sum();
-    total_in - total_out
 }
 
 /// The main screen's texts for `player`'s empire (or, watching, the first
@@ -1916,7 +1971,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> 
     } else {
         format!("(+{})", short(net))
     };
-    text("EmpBudgR", short(empire.treasury));
+    text(TREASURY, short(empire.treasury));
     text("EmpCEstR", est);
     // Food and minerals are `%s / %s`, made and needed, red when short
     // (`FoodPrdT`, `MinrPrdT`).
@@ -1931,7 +1986,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> 
     text("IndProdR", short(industry));
     // Research points this turn and as things stand next turn
     // (`RPCOUNTF`, empire slots `0x33c` and `0x340`).
-    let next = moo3_sim::spending::research_estimate(state, empire.id);
+    let next = research_next(state, empire.id, queued);
     text(
         "RschPrdR",
         format!("{} ({})", short(empire.research), short(next)),
@@ -2666,7 +2721,7 @@ pub fn screen_content(
             // The labels stay the layout's; the figures go in the box at
             // their right (`EUINRect` at 275, 0), as the original's, with
             // the estimate for next turn (empire slot `0x340`).
-            let next = moo3_sim::spending::research_estimate(state, id);
+            let next = research_next(state, id, queued);
             for (rect, n) in [("RPAvailR", e.research), ("RPExpecR", next)] {
                 c.view
                     .texts
@@ -7190,7 +7245,8 @@ pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64;
 }
 
 /// One side of the ledger: a row a line, then the total. A line below 0
-/// is left out, as the original does. [`crate::ledger::rows`] draws it.
+/// is left out but counts in the total, as the original does (`0x420d70`,
+/// `0x420da0`). [`crate::ledger::rows`] draws it.
 fn ledger_table(rect: &'static str, lines: &[String], figures: &[i64], total: &str) -> Table {
     let au = |n: i64| format!("{} AU", crate::amounts::grouped(n));
     let mut t = Table::new(rect, &[40, 720], &["", ""]);
@@ -7201,7 +7257,7 @@ fn ledger_table(rect: &'static str, lines: &[String], figures: &[i64], total: &s
             .unwrap_or_else(|| format!("{}", i + 1));
         t.rows.push(vec![name, au(v)]);
     }
-    let sum: i64 = figures.iter().filter(|v| **v >= 0).sum();
+    let sum: i64 = figures.iter().sum();
     t.rows.push(vec![total.to_owned(), au(sum)]);
     t
 }
@@ -7215,8 +7271,8 @@ fn finance(
     c: &mut ScreenContent,
 ) {
     let (income, expenses) = ledger(state, e.id, queued);
-    let total_in: i64 = income.iter().filter(|v| **v >= 0).sum();
-    let total_out: i64 = expenses.iter().filter(|v| **v >= 0).sum();
+    let total_in: i64 = income.iter().sum();
+    let total_out: i64 = expenses.iter().sum();
     let start = e.ledger.start_treasury;
     let end = start + total_in - total_out;
     for (template, v) in [
@@ -8513,18 +8569,27 @@ pub fn map_box(viewport: [f32; 2]) -> ([f32; 2], [f32; 2]) {
 pub(crate) mod tests {
     use super::*;
 
-    /// The KLACKON game's turns 200 and 201 in the original: the ledger's
-    /// net is 31,331 and 33,466, and the top bar shows (+9.6k) and (+9.1k).
+    /// One pulse of the treasury: 0.8 seconds.
     #[test]
-    fn the_estimate_leaves_the_planets_gifts_out() {
-        for (total_in, total_out, gifts, shown) in [
-            (73_311, 41_980, 21_744, 9_587),
-            (76_076, 42_610, 24_347, 9_119),
-        ] {
-            let income = [total_in - gifts, 0, 0, 0, 0, 0, gifts];
-            let expenses = [total_out, 0, 0, 0, 0, 0, 0, 0, 0];
-            assert_eq!(net_estimate(&income, &expenses), shown);
-        }
+    fn the_treasury_pulses_down_to_a_quarter_and_back() {
+        let near = |step, to: f32| (pulse(step) - to).abs() < 1e-5;
+        assert!(near(0, 1.0) && near(1, 0.9) && near(7, 0.3));
+        assert!(near(8, 0.25) && near(9, 0.35) && near(15, 0.95) && near(16, 1.0));
+    }
+
+    /// A line of the ledger below 0 is not shown, but the total has it
+    /// (`0x420d70`).
+    #[test]
+    fn a_ledger_line_below_0_counts_in_the_total() {
+        let lines = ["a", "b", "c"].map(String::from);
+        let t = ledger_table(crate::ledger::INCOME, &lines, &[1_200, -150, 7], "Total");
+        let row = |a: &str, b: &str| vec![a.to_owned(), b.to_owned()];
+        let rows = [
+            row("a", "1,200 AU"),
+            row("c", "7 AU"),
+            row("Total", "1,057 AU"),
+        ];
+        assert_eq!(t.rows, rows);
     }
 
     #[test]
@@ -13797,6 +13862,23 @@ mod policy_tests {
         assert_eq!(net(&opened) - net(&queued), cost(share) - cost(shares[3]));
     }
 
+    /// The top bar's estimate counts what the intelligence office was given
+    /// where the ledger has the spies' upkeep (`0x678120`), and neither its
+    /// income nor its costs go below 0.
+    #[test]
+    fn the_estimate_counts_the_intelligence_budget() {
+        let (mut s, e) = rich();
+        let me = e.id;
+        let before = balance_estimate(&s, me, &[]);
+        let (_, paid) = ledger(&s, me, &[]);
+        s.spies.office_mut(me).budget += 40;
+        assert_eq!(balance_estimate(&s, me, &[]), before - 40);
+        assert_eq!(ledger(&s, me, &[]).1, paid);
+        s.empires[me.0 as usize].tribute_received = -1_000_000;
+        s.spies.office_mut(me).budget = -1_000_000;
+        assert_eq!(balance_estimate(&s, me, &[]), 0);
+    }
+
     /// QA's figures of the original on the KLACKON save of turn 200: Grants
     /// to Planets before and after five clicks on its right arrow, and the
     /// ledger's net surplus after them.
@@ -13850,6 +13932,32 @@ mod policy_tests {
         assert_eq!(ledger(&s, me, &up), ledger(&s, me, &[]));
         let back = [up[0].clone(), press(false, &up)];
         assert_eq!(balance_estimate(&s, me, &back), 9_587);
+        // The research estimate follows the budget and the planets' spending.
+        assert_eq!(research_next(&s, me, &[]), 7_931);
+        let more = |share| Command::SetBudgetShare {
+            item: moo3_sim::empire::ADDITIONAL_RESEARCH as u8,
+            share,
+        };
+        assert!(research_next(&s, me, &[more(0)]) < 7_931);
+        assert!(research_next(&s, me, &[more(0), more(500)]) > 7_931);
+        let spent = owned_planets(&s, me).map(|p| p.budget.shares[moo3_sim::spending::RESEARCH]);
+        assert!(spent.max() > Some(0));
+        let none: Vec<_> = s
+            .galaxy
+            .systems
+            .iter()
+            .enumerate()
+            .flat_map(|(star, s)| s.iter().map(move |s| (star, s)))
+            .flat_map(|(star, s)| s.planets.iter().map(move |p| (star, p)))
+            .filter(|(_, p)| p.owner == Some(me))
+            .map(|(star, p)| Command::PushSpendingShare {
+                star: moo3_core::StarId(star as u32),
+                orbit: p.orbit,
+                category: moo3_sim::spending::RESEARCH as u8,
+                share: 0,
+            })
+            .collect();
+        assert!(research_next(&s, me, &none) < 7_931);
     }
 
     #[test]

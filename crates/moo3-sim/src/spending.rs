@@ -758,6 +758,20 @@ pub fn production_points(state: &crate::state::GameState, empire: moo3_core::Emp
 /// gained them ([`crate::empire::Empire::holdings`]), which decides which
 /// one is last.
 pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::EmpireId) -> i64 {
+    let extra = state
+        .empire(empire)
+        .map_or(0, |e| e.budget_items[crate::empire::ADDITIONAL_RESEARCH]);
+    research_estimate_by(state, empire, extra, &Default::default())
+}
+
+/// [`research_estimate`] with `extra` as the additional research's money and
+/// these spending shares ordered, by star, orbit and category.
+pub fn research_estimate_by(
+    state: &crate::state::GameState,
+    empire: moo3_core::EmpireId,
+    extra: i64,
+    ordered: &std::collections::BTreeMap<(u32, u8, usize), u16>,
+) -> i64 {
     let (Some(rules), Some(e)) = (state.races.as_deref(), state.empire(empire)) else {
         return 0;
     };
@@ -774,23 +788,24 @@ pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::Emp
         orbits
             .iter()
             .filter_map(move |o| system?.planets.iter().find(|p| p.orbit == *o))
+            .map(move |p| (*star, p))
     });
-    for p in planets {
+    for (star, p) in planets {
         let (b, l) = (&p.budget, &p.economy);
         let tubes = l.research.trunc();
-        let money = split(to_split(b, l.gross_product), &b.shares, tubes);
+        let mut shares = b.shares;
+        for (category, share) in shares.iter_mut().enumerate() {
+            if let Some(now) = ordered.get(&(star, p.orbit, category)) {
+                *share = *now;
+            }
+        }
+        let money = split(to_split(b, l.gross_product), &shares, tubes);
         let (bought, at) = buy_in_tiers(prices, level, tubes, money[RESEARCH]);
         points += bought;
         capacity += tubes;
         tiers = at;
     }
-    let extra = additional_research(
-        prices,
-        level,
-        capacity,
-        &tiers,
-        e.budget_items[crate::empire::ADDITIONAL_RESEARCH],
-    );
+    let extra = additional_research(prices, level, capacity, &tiers, extra);
     points + extra + add("AddReseE").trunc() + e.research_brought
 }
 

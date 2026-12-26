@@ -266,7 +266,8 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
     let all = moo3_sim::PastRules::ALL;
     let before = all.into_iter().find(|p| p.before_kept_orders).unwrap();
     let today = moo3_sim::PastRules::default();
-    for past in [today, all[0], before] {
+    let seen = all.into_iter().find(|p| p.before_seen_stances).unwrap();
+    for past in [today, seen, before] {
         let mut state = start(past).unwrap();
         let mut save = SaveGame::new([1; 32], [2; 32], self::start());
         save.original = Some(Vec::new());
@@ -285,6 +286,33 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         save.turns[1].hash ^= 1;
         assert!(save.replay_started(start, &|_, _| {}).is_err());
     }
+}
+
+/// A new game begun on a build that made its start otherwise, with the
+/// people's ships in task forces from the first, loads from that start.
+#[test]
+fn a_game_begun_with_task_forces_formed_loads() {
+    let start = |past: moo3_sim::PastRules| {
+        let mut state = first(&self::start());
+        if past.starts_in_task_forces {
+            state.empires[1].maintenance += 6;
+        }
+        Ok(state)
+    };
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.starts_in_task_forces).unwrap();
+    let mut state = start(before).unwrap();
+    let mut save = SaveGame::new([1; 32], [2; 32], self::start());
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        save.record(&[], report.hash.full);
+    }
+    assert!(save.replay(first).is_err(), "today's start is another");
+    let (loaded, _) = save.replay_started(start, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    // A damaged one still stops.
+    save.turns[1].hash ^= 1;
+    assert!(save.replay_started(start, &|_, _| {}).is_err());
 }
 
 /// This build plays and writes the kept save of its own [`PROTOCOL`]

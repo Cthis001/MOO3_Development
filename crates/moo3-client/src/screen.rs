@@ -344,6 +344,9 @@ pub struct View {
     /// Texts, by their rect's name (`name#2` for its second), drawn off
     /// their place by so much, where the original was measured to.
     pub nudge: std::collections::BTreeMap<String, [f32; 2]>,
+    /// Rects, by name, whose words are drawn this opaque besides what the
+    /// layout says ([`text_opacity`]): the treasury, pulsing in debt.
+    pub dim: std::collections::BTreeMap<String, f32>,
     /// Colours the game gives a picture at run time (`+0x4c` of its hook),
     /// which leave only how bright it is
     /// ([`coloured`](crate::system_screen::coloured)): a rect's `BINFODSP`
@@ -1587,7 +1590,7 @@ fn place(
             let start = out.len();
             if !words.is_empty() {
                 place_text(at, size, &words, &style, paint, out);
-                let alpha = text_opacity(hook);
+                let alpha = text_opacity(hook) * view.dim.get(&name).unwrap_or(&1.0);
                 if alpha < 1.0 {
                     for p in &mut out[start..] {
                         p.fade(alpha);

@@ -432,8 +432,7 @@ each line after it. The heights are the layout's own: 30 for the income,
   comma every three digits (`0x6eb010`; mode 2 of `0x5641b0`). The four
   balances use the same writer. A minus sign comes first.
 * The totals (`0x420d70`, `0x420da0`) add up every line, those below 0
-  that are left out too. The port's totals skip them (not changed here:
-  the amounts are other work).
+  that are left out too, and so do the port's.
 
 Ported in `moo3_client::ledger`. Checked against cthis's turn-20 picture
 of the original at 800 by 600: the first and last rows of both boxes and
@@ -1432,8 +1431,12 @@ kept theirs.
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
-empire slot `0x468`, the cycle's net without the planets' gifts. The port
-shows the finance ledger's net less the gifts there.
+empire slot `0x468` (`0x678030`): income (`0x678050`) less costs
+(`0x678120`), neither below 0. It is not quite the finance ledger's net. The
+planets' gifts are left out, the taxes are worked out from the rate as it
+stands, and the costs have budget item 8, what the intelligence office was
+given, where the ledger has the spies' upkeep. Ported
+(`main_screen::balance_estimate`).
 
 Every figure of the bar goes through the short number writer ("The short
 number writer" above) with one decimal: the treasury, the estimate, food
@@ -1448,8 +1451,12 @@ end of cycle read 1,920,765. At exactly 0 the treasury is white
 `0x450220` makes the treasury's rect as wide as its words
 (`ledger::follow_treasury`).
 
-Not ported: the treasury flashes when the debt is deep (below minus half
-of slot `0x448`).
+The treasury flashes while it is below 0 (`0x4506ab`). It was meant to only
+in deep debt, below minus half of slot `0x448` (twice the gross product), but
+the limit is negated as an unsigned number, so every debt is below it. The flash
+is text flag `0x1000` (`0x72b960`, drawn by `0x72db40`): every 0.05 seconds
+the opacity goes down by a tenth, from 1; below a quarter it is set to a quarter
+and goes up again, to 1: 0.8 seconds a pulse. Ported (`main_screen::pulse`).
 
 * `FoodPrdT` and `MinrPrdT` are `%s / %s`: summed over the empire's
   planets, the rounded fields `+0x20` and `+0x00` + `+0x10` of the record
