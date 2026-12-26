@@ -62,9 +62,10 @@ const NEW_TURNS: i32 = 15;
 pub struct Standing {
     /// Colony `+0x10` and `+0x14`.
     pub classes: [u8; 2],
-    /// The turn the owner took the planet (colony `+0x78`), counted as the
-    /// original counts (from 1, so one more than the port's turn number
-    /// after the turn it happened in).
+    /// The turn the planet was settled, conquered or broke away in a revolt
+    /// (colony `+0x78`), counted as the original counts (from 1, so one more
+    /// than the port's turn number after the turn it happened in). A planet
+    /// given away keeps it.
     pub since: u16,
     /// Colony `+0x7a`: the planet was acquired. Nothing in the original's
     /// turn sets it; a save can.
@@ -80,8 +81,9 @@ pub struct Standing {
     /// out the planet's own unrest state (planet `+0x14c`) before it hands
     /// the planet over and its regions settle, so until the next turn the
     /// planet still counts as Subjugated ([`crate::system::Planet::worst_unrest`]),
-    /// and its system's product (`+0x34`) is still without it. For looking at
-    /// only: no rule of the turn reads it, and it is not hashed.
+    /// and its system's product (`+0x34`) is still without it. For looking at,
+    /// and in the turn it happens for telling a conquest from a gift. Each
+    /// turn clears it first, so it is not hashed.
     #[serde(default)]
     pub just_fallen: bool,
 }
@@ -91,8 +93,8 @@ pub struct Standing {
 pub const STRUCK: u8 = 5;
 
 impl Standing {
-    /// A planet with a new owner (`0x69c8b0`): settled from nobody, or
-    /// taken from another empire.
+    /// A planet with a new owner (`0x69c8b0`): settled from nobody, broken
+    /// away in a revolt, or conquered. One given away does not come here.
     pub fn taken(&mut self, now: u16, conquered: bool) {
         self.since = now;
         self.acquired = false;

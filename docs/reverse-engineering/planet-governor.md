@@ -712,7 +712,10 @@ first outside 2 to 5, it becomes the size class.
 `+0x78` (the original's counter, already the next save's number) when a
 planet is settled from nobody (`+0x7a` and `+0x7b` cleared) and when all
 its regions are another empire's (`+0x7b` set: conquered); a lost planet
-has both cleared. Nothing in the turn sets `+0x7a`.
+has both cleared. One in revolt notes the turn and has both cleared just before
+it breaks away (`0x69d565`). Nothing in the turn sets `+0x7a`. A planet given to
+another empire, or lost by a bankrupt one, keeps its turn and marks
+([`given-planet-marks.md`](../plans/given-planet-marks.md)).
 
 **On a border** (slot `0x538`, `0x6a6320`): the planet's star (system
 `+0x60`, a `tStar`) keeps a list of the empires with a system there
