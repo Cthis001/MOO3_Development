@@ -208,11 +208,11 @@ fn account(
         format!("Battleground: {}", column(record.field)),
         format!(
             "Shots fired: {} Hits on enemy: {} Hits deflected by enemy: {}",
-            theirs.shots_at, theirs.wounded, theirs.stopped
+            mine.fired, theirs.wounded, theirs.stopped
         ),
         format!(
             "Enemy Shots fired: {} Hits deflected by us: {} Hits damaging us: {}",
-            mine.shots_at, mine.stopped, mine.wounded
+            theirs.fired, mine.stopped, mine.wounded
         ),
         format!("Our forces: {}", left(me)),
         format!("Their forces: {}", left(them)),
@@ -1136,14 +1136,14 @@ mod tests {
         record.after[0].kinds[unit::MOBILE] = (21, 458);
         record.after[0].kinds[unit::PSYOPS] = (4, 8);
         record.after[0].kinds[unit::COUNT - 1] = (5, 9);
-        let tally = |shots_at, missed, stopped, wounded| ground::Tally {
-            shots_at,
+        let tally = |fired, missed, stopped, wounded| ground::Tally {
+            fired,
             missed,
             stopped,
             wounded,
             killed: 0,
         };
-        record.tallies = [tally(9, 4, 3, 2), tally(50, 20, 10, 20)];
+        record.tallies = [tally(50, 4, 3, 2), tally(9, 20, 10, 20)];
         let strings = moo3_data::Strings::default();
         let ours = account(&record, true, NAMED, &strings);
         assert_eq!(

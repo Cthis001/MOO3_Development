@@ -286,8 +286,8 @@ wraps up (not decoded yet). All rolls use the battle's stream
 A unit's battle stats come from `0x59ea80` (stat numbers as in the
 tables: 0 `Initiative` to 10 `Rally`). Per unit: `+0x2c` hits taken,
 `+0x30` shaken, `+0x31` routed, `+0x32` out, `+0x44` this round's
-initiative. Each side's record (unit `+4`) counts shots at it (`+0x3c`),
-misses (`+0x40`), shots stopped by armor (`+0x44`), wounds (`+0x48`) and
+initiative. Each side's record (unit `+4`) counts the shots it fired (`+0x3c`),
+misses at it (`+0x40`), shots at it stopped by armor (`+0x44`), wounds (`+0x48`) and
 losses (`+0x50`).
 
 A round (`0x597060`):
@@ -686,7 +686,7 @@ routine above) from each side's strength.
 the battlefield region's slot 64 (`+0x270`) once for each side, the
 attacker (`+0x54`) first, on the battle's stream (`+0x18`), with no
 empire for the event (-1). The target class is the side's `+0x6c`
-(`0x595030`) and the strength `0x594fa0`: the shots fired at the side
+(`0x595030`) and the strength `0x594fa0`: the shots the side fired
 (its record `+0x3c`) times 2/3, 1 or 3/2 for the side's collateral
 setting (`+0x68`) 0, 1 or 2, and 3/2 again for each special attack in
 play (`+0xd8`, `+0xd9`, `+0xda`), in integers. Both values come from the
@@ -1223,9 +1223,9 @@ order, the report is:
    listener (rows 0 to 5) or the opponent (6 to 11), from the side's
    record:
    * Cannot Hit: misses at the side (`+0x94`, `+0x184`) above 0.95 of
-     the shots at it (`+0x90`, `+0x180`);
+     the shots it fired itself (`+0x90`, `+0x180`; original bug 192);
    * Cannot Damage: hits stopped by armor (`+0x98`, `+0x188`) above
-     0.95 of the shots that did not miss;
+     0.95 of those shots less the misses at it;
    * Grossly Outnumbered: attacker strength (`+0xc8`) under three times
      the defender's (`+0x1b8`) for the attacker's side, and three times
      the attacker's above the defender's for the defender's;

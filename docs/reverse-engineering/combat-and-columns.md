@@ -1213,9 +1213,9 @@ its colony at the star). Then:
 
 **The computer's choice** (`0x634c50`, for both sides, a person's
 included). It gives a code and a planet. It has a random stream of its
-own, seeded with a byte of the game (`+10` of `0x9d8d94`), the star, and
-the byte sum of both sides' empire ids; both sides' calls start it the
-same. Its figures:
+own (`0x6f64b0`), seeded with the turn counter (`+0xa` of `0x9d8d94`, one
+more than the turn just played), the star (0 counts as 255) and the byte sum
+of both sides' empire slots; both sides' calls start it the same. Its figures:
 
 * `M`, the side's strength (`0x632550` plus `0x6326e0`): the hull points
   (design `+0x80`) of the warships (design `+0x48` below 7) in its task
@@ -1342,14 +1342,16 @@ above, before each battle in `fight_battles`. What is simpler or a guess:
 
 * the strengths leave out the technology factor, which is 1 (bug 77);
 * the target's planets are the ones of the enemy's empires in the
-  system, their value from `planet_value`, their weights at most
+  system in the order they came to have them, their value from `planet_value`, their weights at most
   100,000,000, so the squares cannot overflow;
 * the port's task forces have no exploring duty, so step 4 clears none;
 * busy task forces (`+0x75`) are not known and count;
 * the New Orions' duty names a star and an empire, not a planet, so their
   aim's planet is the first of that empire's at the star;
-* the stream is the port's combat stream for the star and the sum of the
-  empire ids, and each roll of 100 its own stream for the star;
+* the dice are the original's (`Dice::of_battle`, since protocol 50), so a
+  save of the original's gives the same planet: KLACKON's landing of turn 202
+  goes to Pinell IV in both. A game begun in the port uses its own empire
+  numbers as slots. Each roll of 100 has a stream of the port's for the star;
 * the won-at-once check counts the planet's side's ships in the battle,
   and the planet's list at slot `0x27c` is not read.
 

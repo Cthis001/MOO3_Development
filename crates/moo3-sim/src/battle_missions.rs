@@ -10,6 +10,7 @@
 //! battle is then set up from them ([`setup`], `0x46b480`): whether it is
 //! fought at a planet, and which sides hold the planets.
 
+use moo3_core::rng::OriginalRng;
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 
 use crate::diplomacy::{Stance, NO_POLICY};
@@ -40,6 +41,37 @@ const MONSTERS: EmpireId = crate::guardian::GUARDIAN;
 /// weights are whole numbers it squares; the port holds them here so the
 /// squares cannot overflow.
 const MOST_WEIGHT: i64 = 100_000_000;
+
+/// The dice a side's choice is made with.
+pub enum Dice {
+    /// The original's own (`0x634c50`): the same turn, star and empires
+    /// always give the same choice.
+    Original(OriginalRng),
+    /// The game's, as until network protocol 49.
+    Game(GameRng),
+}
+
+impl Dice {
+    /// The original's dice for the battle at `star` between empires whose
+    /// slots add up to `slots`. The turn's number has gone up by the time
+    /// battles are found, and the port counts turns from 0.
+    pub fn of_battle(turn: u32, star: StarId, slots: u8) -> Dice {
+        let star = match star.0 as u8 {
+            0 => 0xff,
+            s => s,
+        };
+        let turn = turn.wrapping_add(2) as u8;
+        Dice::Original(OriginalRng::seeded(turn, star, slots))
+    }
+
+    /// A number in `[0, n)`.
+    fn roll(&mut self, n: i64) -> i64 {
+        match self {
+            Dice::Original(d) => d.range_i64(0, n),
+            Dice::Game(rng) => rng.range_i64(0, n),
+        }
+    }
+}
 
 /// The missions each side may take (`0x4d0a50`), from whether each side
 /// has planets in the system that count and whether it has a task force
@@ -364,7 +396,7 @@ fn target(
     (me, them): (&Side, &Side),
     need: Fixed,
     (m, e): (Fixed, Fixed),
-    rng: &mut GameRng,
+    dice: &mut Dice,
 ) -> (Option<usize>, bool) {
     let Some(system) = state
         .galaxy
@@ -377,8 +409,21 @@ fn target(
     let research = state.races.as_deref().map(|r| &r.research);
     let mut ahead: Vec<(usize, i64)> = Vec::new();
     let mut behind: Vec<(usize, i64)> = Vec::new();
+    // Each empire's planets here in the order it came to have them.
+    let of = |owner: EmpireId| -> Vec<usize> {
+        if state.past.older_landings {
+            return them.planets.clone();
+        }
+        let held = state.planet_order(owner);
+        let here = held.into_iter().find(|(s, _)| *s == star);
+        here.into_iter()
+            .flat_map(|(_, orbits)| orbits)
+            .filter_map(|o| system.planets.iter().position(|p| p.orbit == o))
+            .filter(|p| them.planets.contains(p))
+            .collect()
+    };
     for &owner in &them.empires {
-        for &p in &them.planets {
+        for p in of(owner) {
             let Some(planet) = system.planets.get(p) else {
                 continue;
             };
@@ -420,10 +465,16 @@ fn target(
     }
     let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
     if !ahead.is_empty() {
-        return (crate::ground::weighted_pick(&ahead, floor, rng), true);
+        return (
+            crate::ground::weighted_pick_by(&ahead, floor, |n| dice.roll(n)),
+            true,
+        );
     }
     if !behind.is_empty() {
-        return (crate::ground::weighted_pick(&behind, floor, rng), false);
+        return (
+            crate::ground::weighted_pick_by(&behind, floor, |n| dice.roll(n)),
+            false,
+        );
     }
     (None, false)
 }
@@ -437,7 +488,7 @@ pub fn choose(
     star: StarId,
     (me, them): (&Side, &Side),
     open: &Open,
-    rng: &mut GameRng,
+    dice: &mut Dice,
 ) -> (u8, Option<usize>) {
     let ours = me.planets.len();
     let theirs = them.planets.len();
@@ -455,7 +506,7 @@ pub fn choose(
         })
     };
     if me.empires.contains(&NEW_ORIONS) {
-        return new_orions(state, star, (me, them), open, (m, e), rng);
+        return new_orions(state, star, (me, them), open, (m, e), dice);
     }
     if theirs == 0 && them.empires.contains(&NEW_ORIONS) {
         return (prefer(BLOCKADE, open), None);
@@ -471,7 +522,7 @@ pub fn choose(
         return (prefer(BLOCKADE, open), None);
     }
     let need = advantage(policy);
-    let (planet, found) = target(state, star, (me, them), need, (m, e), rng);
+    let (planet, found) = target(state, star, (me, them), need, (m, e), dice);
     if policy == crate::diplomacy::DEFENSIVE_FRONT && ours == 0 {
         let sent = me.task_forces.iter().any(|&t| {
             state
@@ -504,7 +555,7 @@ pub fn choose(
     if policy == NO_POLICY {
         let d = diplomatic_modifier(state, &me.empires);
         let list = [(1u8, d + 1), (0u8, 4 - d)];
-        if crate::foreign_ai::plain_draw(&list, rng) == Some(1) {
+        if crate::foreign_ai::plain_draw_by(&list, |n| dice.roll(n)) == Some(1) {
             return (prefer(BLOCKADE, open), planet);
         }
     }
@@ -548,7 +599,7 @@ fn new_orions(
     (me, them): (&Side, &Side),
     open: &Open,
     strengths: (Fixed, Fixed),
-    rng: &mut GameRng,
+    dice: &mut Dice,
 ) -> (u8, Option<usize>) {
     let need = Fixed::parse_decimal("0.9").unwrap_or(Fixed::ONE);
     let ours = me.planets.len();
@@ -568,7 +619,7 @@ fn new_orions(
             return (prefer(BLOCKADE, open), None);
         }
         if theirs > 0 {
-            let (p, _) = target(state, star, (me, them), need, strengths, rng);
+            let (p, _) = target(state, star, (me, them), need, strengths, dice);
             if p.is_some() {
                 return (prefer(ASSAULT, open), p);
             }
@@ -590,14 +641,14 @@ fn new_orions(
         if against.is_some_and(|a| them.empires.contains(&a)) {
             return (prefer(ASSAULT, open), aimed);
         }
-        let (p, _) = target(state, star, (me, them), need, strengths, rng);
+        let (p, _) = target(state, star, (me, them), need, strengths, dice);
         let code = if p.is_some() { ASSAULT } else { INTERCEPT };
         return (prefer(code, open), p);
     }
     if aim_star != star && ours != 0 {
         return (prefer(INTERCEPT, open), None);
     }
-    let (p, found) = target(state, star, (me, them), need, strengths, rng);
+    let (p, found) = target(state, star, (me, them), need, strengths, dice);
     let o = owner(p);
     let takes = if aim_star != star {
         o.is_some() && (o == against || (found && o.is_some_and(|o| at_war(state, NEW_ORIONS, o))))
@@ -618,6 +669,16 @@ mod tests {
     use super::*;
 
     const ALL: Open = [true; 5];
+
+    #[test]
+    fn a_battles_dice_are_the_originals() {
+        // KLACKON's save of turn 202 (201 here), slots 1 and 27 at Pinell;
+        // star 0 counts as 255.
+        assert_eq!(Dice::of_battle(201, StarId(1), 28).roll(1000), 307);
+        assert_eq!(Dice::of_battle(0, StarId(0), 28).roll(1000), 614);
+        // A turn's number is a byte.
+        assert_eq!(Dice::of_battle(457, StarId(1), 28).roll(1000), 307);
+    }
 
     #[test]
     fn missions_open_by_planets_and_fleets() {

@@ -4,7 +4,7 @@
 //! "flotsam" points over the galaxy's own shape: the map's 15 settings
 //! (`0x9572bc`, [`moo3_sim::galaxy::Galaxy::settings`]) drive the same
 //! bulge, arms and sprinkle as the star generator (`0x40bdd0`), but with
-//! the original's small random numbers ([`OriginalRng`]) seeded from the
+//! the original's small random numbers ([`dice`]) seeded from the
 //! first nebula's roll, as the nebulae's clouds are. Each point
 //! (`0x565ab0`) has a place and one of three pictures,
 //! `Graphics/Junk/FlotsamTest1` to `3` (8 by 8 white specks, loaded by
@@ -16,7 +16,7 @@
 //! speck is at full brightness; above it the brightness comes from a
 //! slowly turning cosine table, so the dust twinkles ([`brightness`]).
 
-use crate::nebula::OriginalRng;
+use crate::nebula::dice;
 
 /// One speck of dust.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,7 +42,7 @@ fn trig(a: u32) -> (f32, f32) {
 /// `0x566900`: the dust for a galaxy with these settings, seeded with
 /// `roll` (the first nebula's), when `stars` stars are on the map.
 pub fn motes(settings: &[u32; 15], roll: u16, stars: usize) -> Vec<Mote> {
-    let mut rng = OriginalRng::from_roll(roll);
+    let mut rng = dice(roll);
     let mut out = Vec::new();
     let s = |i: usize| settings[i] as i32;
     let total = s(0);

@@ -83,15 +83,16 @@ pub fn report_with(
         count += 1;
     };
     let [a, d] = record.tallies;
-    // Shots at a side that mostly miss (`0.95`, `0x914340`).
-    if f64::from(a.missed) > f64::from(a.shots_at) * 0.95 {
+    // Shots at a side that mostly miss (`0.95`, `0x914340`), against those
+    // the side itself fired (original bug 192).
+    if f64::from(a.missed) > f64::from(a.fired) * 0.95 {
         set(&mut flags, CANNOT_HIT, true);
     }
-    if f64::from(d.missed) > f64::from(d.shots_at) * 0.95 {
+    if f64::from(d.missed) > f64::from(d.fired) * 0.95 {
         set(&mut flags, CANNOT_HIT, false);
     }
     // Hits that armor mostly stopped.
-    let landed = |t: crate::ground::Tally| f64::from(t.shots_at.wrapping_sub(t.missed));
+    let landed = |t: crate::ground::Tally| f64::from(t.fired.wrapping_sub(t.missed));
     if f64::from(a.stopped) > landed(a) * 0.95 {
         set(&mut flags, CANNOT_DAMAGE, true);
     }
@@ -252,7 +253,7 @@ mod tests {
     /// ground with Massed Assault (2) against Pronged Attack (26).
     fn even() -> GroundRecord {
         let tally = Tally {
-            shots_at: 100,
+            fired: 100,
             missed: 50,
             stopped: 10,
             wounded: 40,
