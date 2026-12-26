@@ -708,6 +708,8 @@ pub struct Empires {
     pub empires: Vec<Empire>,
     /// The original's slot of each empire, by id.
     pub slots: Vec<u8>,
+    /// The race rules, which know these empires' peoples.
+    pub races: std::sync::Arc<RaceRules>,
 }
 
 impl Empires {
@@ -1195,12 +1197,13 @@ pub fn empires(
     header: &Header,
     players: &[Player],
     g: &gam::Galaxy,
-    races: &RaceRules,
+    races: &std::sync::Arc<RaceRules>,
     galaxy: &mut Galaxy,
 ) -> Empires {
     let mut out = Empires {
         empires: Vec::new(),
         slots: Vec::new(),
+        races: races.clone(),
     };
     let mut chosen: Vec<&Player> = players.iter().filter(|p| p.slot == 0).collect();
     chosen.extend(
@@ -1375,6 +1378,25 @@ pub fn empires(
         out.empires.push(m);
         out.slots.push(p.slot);
     }
+    // Whose people each empire's are (`+0x80`, `+0x81`): of those that share
+    // a number, as one that broke away does, the first stands for them all.
+    let own: Vec<_> = out
+        .slots
+        .iter()
+        .map(|s| players.iter().find(|p| p.slot == *s))
+        .map(|p| p.map(|p| p.empire.field_80))
+        .collect();
+    for i in 0..out.empires.len() {
+        if let Some(first) = own.iter().position(|p| p.is_some() && *p == own[i]) {
+            out.empires[i].kin = EmpireId(first as u32);
+        }
+    }
+    let mut rules = (**races).clone();
+    let started = out.empires.iter().filter(|e| e.kin == e.id);
+    rules.peoples.starters = started.map(|e| (e.id, e.race)).collect();
+    rules.peoples.follow(&out.empires);
+    out.races = std::sync::Arc::new(rules);
+    let races = &*out.races.clone();
     // Whom the New Orions mean to punish (their military's `+0x27c`).
     let marked = players
         .iter()

@@ -25,7 +25,7 @@ use moo3_core::{Fixed, GameRng, StateHasher};
 use moo3_data::rules::LabourRules;
 
 use crate::economy::AreaKind;
-use crate::system::Planet;
+use crate::system::{People, Planet};
 
 /// Labourer kinds (`0x682a30`): Mine, Bio, Com, Manu, Mick, Econ, Gov,
 /// Hapy, Sci.
@@ -169,13 +169,15 @@ pub fn expire(
 /// of random kinds. Then each FLU generator among its regions' specials
 /// (`SpFLUGen`, found or not) gives `Domestic Special` labourers
 /// (truncated) of its race and kind, after a roll below that number that
-/// is not used. The original leaves out a generator of the owner's race
+/// is not used. `named` gives a people's name on a labourer, which keeps the
+/// race table's number: nothing reads it. The original leaves out a generator of the owner's race
 /// number, but an empire's number is its slot plus 4 (`0x6cb3a0`) and a
 /// generator's a row of the race table, so that never happens.
 fn recruit(
     rules: &LabourRules,
     owner: &Owner,
     planets: &[(&mut Planet, Facts)],
+    named: &dyn Fn(People) -> People,
     rng: &mut GameRng,
 ) -> Vec<Labourer> {
     let mut out = Vec::new();
@@ -196,6 +198,7 @@ fn recruit(
                 .find(|r| r.population > Fixed::ZERO)
                 .and_then(|r| r.people)
                 .unwrap_or(owner.people);
+            let who = named(who);
             for _ in 0..n {
                 let kind = u8::try_from(rng.range_i64(0, KINDS as i64)).unwrap_or(0);
                 out.push(Labourer {
@@ -412,6 +415,7 @@ pub fn empire_turn(
     owner: &Owner,
     pool: &mut Vec<Labourer>,
     planets: &mut [(&mut Planet, Facts)],
+    named: &dyn Fn(People) -> People,
     rng: &mut GameRng,
 ) {
     if !owner.allowed {
@@ -422,7 +426,7 @@ pub fn empire_turn(
     // The empire's own labourers may be lost here (`0x673550`); an area's
     // are at the end of the turn ([`expire`]).
     pool.retain(|_| survives(rules, owner.slave_oppression, rng));
-    let new = recruit(rules, owner, planets, rng);
+    let new = recruit(rules, owner, planets, named, rng);
     let mut want: Vec<[i64; KINDS]> = planets.iter().map(|(p, f)| wants(p, f)).collect();
     let mut lists: [Vec<(usize, i64)>; KINDS] = Default::default();
     for (p, ((_, facts), w)) in planets.iter().zip(&want).enumerate() {
@@ -571,7 +575,7 @@ mod tests {
             slave_oppression: 0,
         };
         let list = vec![(&mut p, Facts::default())];
-        let new = recruit(&rules(), &owner, &list, &mut GameRng::new(5));
+        let new = recruit(&rules(), &owner, &list, &|p| p, &mut GameRng::new(5));
         assert_eq!(new.len(), 18);
         for (i, l) in new.iter().enumerate() {
             let race = if i < 9 { 1 } else { 0 };
@@ -686,7 +690,7 @@ mod tests {
                 ),
                 (&mut b, Facts::default()),
             ];
-            empire_turn(&rules(), &owner, &mut pool, &mut list, &mut rng);
+            empire_turn(&rules(), &owner, &mut pool, &mut list, &|p| p, &mut rng);
             for (region, &c) in a.body.regions.iter_mut().zip(&cap) {
                 expire(&rules(), Some(0), region, c, &mut rng);
             }
@@ -727,7 +731,7 @@ mod tests {
             allowed: false,
             ..owner
         };
-        empire_turn(&rules(), &freed, &mut pool, &mut list, &mut rng);
+        empire_turn(&rules(), &freed, &mut pool, &mut list, &|p| p, &mut rng);
         assert!(pool.is_empty());
         assert!(a
             .body

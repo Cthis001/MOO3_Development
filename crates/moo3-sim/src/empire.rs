@@ -163,6 +163,10 @@ pub struct Empire {
     pub capital_lost: u8,
     /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
+    /// Whose people its own are (empire `+0x81`): itself, or for an empire
+    /// that broke away the one its people started in, dead or alive. After
+    /// a change call [`crate::GameState::name_peoples`].
+    pub kin: EmpireId,
     /// Its flag (player `+0x1c`, 1 to [`FLAGS`]) and colour (player
     /// `+0x1a`, an index into the player colours): only shown, so not
     /// hashed.
@@ -512,6 +516,7 @@ impl Empire {
             alive: true,
             home,
             race,
+            kin: id,
             flag: 1,
             colour: 0,
             government: 0,
@@ -611,6 +616,11 @@ impl StableHash for Empire {
         h.u8(self.controller.code());
         h.bool(self.alive);
         h.u8(self.race);
+        // Only another's people are hashed, so other games hash as before.
+        if self.kin != self.id {
+            h.u8(0x4b);
+            h.value(&self.kin);
+        }
         h.u8(self.government);
         h.value(&self.taxes);
         h.i64(self.oppression);

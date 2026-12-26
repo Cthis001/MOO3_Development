@@ -271,7 +271,12 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
             let report = state.advance_by(&[], past);
             save.record(&[], report.hash.full);
         }
-        let (loaded, _) = save.replay_started(start, &|_, _| {}).unwrap();
+        let (mut loaded, _) = save.replay_started(start, &|_, _| {}).unwrap();
+        // The newest rules that fit are taken, which may name the peoples
+        // otherwise until the next turn.
+        assert_eq!(loaded.state_hash(), state.state_hash(), "{past:?}");
+        loaded.advance(&[]);
+        state.advance(&[]);
         assert_eq!(loaded, state, "{past:?}");
         // A damaged one still stops.
         save.turns[1].hash ^= 1;
