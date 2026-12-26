@@ -46,3 +46,12 @@ takes that state, plays the last turn, and compares both hashes with the saved o
 5. A panel with the turn being played while a load runs, also from `--load`.
 6. QA's save before and after; a loaded game played on beside the unloaded one; docs, plan
    row, handoff, pull request, merge on green Windows and Linux.
+
+## Outcome (2026-12-25, release build, the PC busy with other work)
+
+* QA's turn 230 save: 88 s, as before, but with the window open and counting. The autosave of the next
+  turn opens in 6.5 to 10 s, where a new game of that size takes 7 to 9 s at the same time.
+* QA's game played on to turn 232 after the slow load, and after a quick load of its turn
+  231, wrote the same saves byte for byte, stored states included; so did turn 233 from two quick loads.
+* The state is 0.4 MB on turn 1 and 2 to 4 MB late, made and read in 0.1 to 0.6 s.
+* Saves of every earlier build kept in `crates/moo3-net/tests/saves/` load as before.

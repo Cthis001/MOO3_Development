@@ -4450,7 +4450,7 @@ impl Hud {
         let (scale, at) = main_screen::fit(window);
         self.fit = (scale, at);
         let text = match self.loading {
-            Some((done, of)) if of > 1 => format!("Loading Game\nTurn {} of {of}", done + 1),
+            Some((done, of)) if of > 1 => format!("Loading: Turn {} of {of}", done + 1),
             _ => "Loading Game".to_owned(),
         };
         let layout = self.layout_named(main_screen::WAITING).cloned();

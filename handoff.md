@@ -32,7 +32,7 @@ works and what to mind when the state changes:
 
 * Loading played every turn of the game again: 88 seconds for QA's turn 230 autosave, and
   the time grows faster than the turns. A save now also holds the state before its last
-  turn, and loading plays that turn alone: about LOADTIME for the same game.
+  turn, and loading plays that turn alone: under 10 seconds for the same game on a busy PC, of which a new game takes most.
 * The orders are still the save. A stored state that does not fit (an earlier build's save,
   a changed state, a damaged file) is passed over and every turn is played again, as before.
 * Late saves are 2 to 4 MB instead of 4 KB. The small save is written at once and a
