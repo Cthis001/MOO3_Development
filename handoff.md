@@ -1,10 +1,9 @@
-# Handoff: the weight of the text (row 7.14), 2026-12-25
+# Handoff: the encyclopedia's links and list (row 9.30), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the encyclopedia's lists](docs/handoffs/encyclopedia-lists/handoff.md),
-[late saves](docs/handoffs/late-saves/handoff.md),
+([late saves](docs/handoffs/late-saves/handoff.md),
 [the opening movies](docs/handoffs/startup-movies/handoff.md),
 [resizing the window](docs/handoffs/window-resize/handoff.md),
 [SHIP DESIGN's ship](docs/handoffs/ship-design-preview/handoff.md),
@@ -28,30 +27,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan, outcome and measurements: [`docs/plans/text-weight.md`](docs/plans/text-weight.md). How
-the original draws its letters: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md),
-"How a text is put on the screen".
+Plan and cause: [`docs/plans/encyclopedia-lists.md`](docs/plans/encyclopedia-lists.md).
+All three differences of QA's 2182f81 report were read in the original's
+program and are now the same in the port.
 
-* The original draws each text twice over itself where it is lighter than what is under it, and
-  starts its letters on a whole pixel. The port drew it once and anywhere, so light text was
-  10 to 18% too thin and soft. It does the same now, in every text.
-* Larger windows keep the same weight.
-* Text widths, line breaks and rows are as before. The ink sits up to a pixel higher and
-  further left, where the original has it.
+* See Also links stand one a line, without commas.
+* The contents list ends 4 pixels into its top row, not 6, and a row's words
+  start where the original's do, so the top row is whole.
+* SUBJECT INDEX stays as far down as TABLE OF CONTENTS was, and the other way
+  round. From the end of the contents it is empty, as in the original (bug 183).
 
 ## What QA should look at
 
-Compare at 800 by 600, and once in a large window:
+KLACKON turn 200, ENCYCLOPEDIA, beside the original, 800 by 600:
 
-* White on dark: GAME OPTIONS' labels, CHOOSE PLAYER RACE, FINANCE's Policy Options.
-* Black on light, which should not have grown bolder: GAME OPTIONS' value boxes, the
-  species buttons, EMPIRE's texts.
-* Coloured words: the main menu, the galaxy map's star names, the green and red figures.
-* Text that fades or is greyed, underlined links in the SitRep, and text cursors.
+1. Technology Overview: three links under See Also, one a line. Each opens its
+   topic.
+2. TABLE OF CONTENTS to the very end: the top row, "Great War: Act One", is whole.
+3. From there SUBJECT INDEX: an empty list, its thumb at the foot. One click on
+   the up arrow, or one notch of the wheel, brings the index's last rows. A
+   click on the track over the thumb goes up by a box from the empty place, to T
+   to W.
+4. The contents scrolled only part of the way, then SUBJECT INDEX: it opens in
+   the middle, not at A. FIND IT always starts at the top.
 
 ## Left
 
-* The original's letters are fitted to its large pixels by its font code (hinting). The port's
-  are not, which can move an edge by a quarter pixel.
-* Black thin text in a window twice as large has 90% of the original's ink ("Don't
-  remind"), as it had before.
+* The pictures checked were the port's own and QA's; the original was not run.
+  Step 3's arrow, wheel and track are read from the program, not watched.
+* Read, not changed: after FIND IT the original lights no row for the topic
+  shown until one is picked (`0x4b7890`, `0x4b7ee0`); the port lights it if it is
+  listed.
