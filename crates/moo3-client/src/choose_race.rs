@@ -187,6 +187,11 @@ impl Races {
         }
     }
 
+    /// Every race choice in the list, which computer players draw from.
+    pub fn choices(&self) -> Vec<u8> {
+        self.cards.iter().map(|c| c.choice).collect()
+    }
+
     /// The races of an install, if its rules and strings read.
     pub fn load(install: &moo3_data::Install) -> Option<Races> {
         let rules = install.rules().ok()?;
