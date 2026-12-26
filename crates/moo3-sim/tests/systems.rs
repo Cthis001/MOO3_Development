@@ -8876,7 +8876,7 @@ fn real_conquest_records_the_planets_value() {
         let info = races.race_for(s.empires[i].id, s.empires[i].race).unwrap();
         moo3_sim::system::People {
             species: info.race.species as u8,
-            race: info.race.race as u8,
+            race: info.people_race.unwrap(),
         }
     };
     let (mine, theirs) = (people(1), people(2));
@@ -8990,10 +8990,114 @@ fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
     assert_eq!(planet.owner, Some(to));
     // A second planet of the old empire nearby joins the new one, which
     // is of its race, rather than founding another.
-    assert_eq!(moo3_sim::breakaway::heir(&s, star, parent), Some(to));
+    let other = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let other = other.planets.iter().find(|pl| pl.orbit != orbit).unwrap();
+    let other = other.orbit;
+    let mut near = s.clone();
+    settle(&mut near, (star, other), parent);
+    assert_eq!(
+        moo3_sim::breakaway::heir(&near, star, other, parent),
+        Some(to)
+    );
     // The game goes on with the new empire in it.
     s.advance_turn();
     assert!(s.empires[to.0 as usize].alive);
+}
+
+/// Gives a planet with regions to an empire, whose own people live there.
+fn settle(
+    s: &mut moo3_sim::GameState,
+    (star, orbit): (moo3_core::StarId, u8),
+    to: moo3_core::EmpireId,
+) {
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let home = system.planets.iter().find(|p| !p.body.regions.is_empty());
+    let region = home.unwrap().body.regions[0].clone();
+    let p = system
+        .planets
+        .iter_mut()
+        .find(|p| p.orbit == orbit)
+        .unwrap();
+    p.owner = Some(to);
+    p.body.regions = vec![region];
+    let r = &mut p.body.regions[0];
+    (r.population, r.people, r.holder) = (Fixed::from_int(3), None, None);
+}
+
+/// Two empires that start with one race are two peoples (`0x6cb3a0`): a
+/// planet that breaks away does not join the other, though it is right
+/// beside it. It joins the empire of whoever lives there (`0x69d5b0`).
+#[test]
+fn a_rebel_planet_joins_its_own_people_and_not_its_race() {
+    use moo3_sim::breakaway::{heir, reason};
+    use moo3_sim::PastRules;
+    let mut s = some_races(4);
+    // Empires 1 and 3 are of one race.
+    let (mine, twin) = (s.empires[1].id, s.empires[3].id);
+    assert_eq!(s.empires[1].race, s.empires[3].race);
+    let own = |s: &moo3_sim::GameState, e: moo3_core::EmpireId| {
+        let race = s.empires[e.0 as usize].race;
+        let races = s.races.as_ref().unwrap();
+        moo3_sim::migration::people_of(&races.race_for(e, race).unwrap())
+    };
+    let (a, b) = (own(&s, mine), own(&s, twin));
+    assert_eq!((a.species, a.race, b.race), (b.species, 5, 7));
+    let races = s.races.clone().unwrap();
+    assert_eq!(races.people(a).unwrap().race, races.people(b).unwrap().race);
+
+    let (star, orbit) = home_planet(&s, 1);
+    let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let beside = system.planets.iter().find(|p| p.orbit != orbit).unwrap();
+    let beside = beside.orbit;
+    settle(&mut s, (star, beside), twin);
+    assert_eq!(heir(&s, star, orbit, mine), None);
+    let mut alone = s.clone();
+    let to = alone.break_away(star, orbit, reason::REVOLT).unwrap();
+    assert_ne!(to, twin);
+    // The new empire is of the old one's people still.
+    assert_eq!(alone.empires[to.0 as usize].kin, mine);
+    assert_eq!(own(&alone, to), a);
+
+    // The twin's planet taken by this empire goes back to the twin, for its
+    // people do, and with none of them near founds an empire of theirs.
+    let planet = |s: &mut moo3_sim::GameState, o: u8, f: &dyn Fn(&mut moo3_sim::system::Planet)| {
+        let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+        f(system.planets.iter_mut().find(|p| p.orbit == o).unwrap());
+    };
+    let mut taken = s.clone();
+    planet(&mut taken, orbit, &|p| {
+        p.body.regions.iter_mut().for_each(|r| r.people = Some(b));
+    });
+    assert_eq!(heir(&taken, star, orbit, mine), Some(twin));
+    planet(&mut taken, beside, &|p| p.owner = None);
+    let to = taken.break_away(star, orbit, reason::REVOLT).unwrap();
+    assert_eq!(
+        (taken.empires[to.0 as usize].kin, own(&taken, to)),
+        (twin, b)
+    );
+
+    // The game goes on, and comes back whole from a stored state.
+    alone.advance_turn();
+    let bytes = alone.to_snapshot().unwrap();
+    assert_eq!(
+        moo3_sim::GameState::from_snapshot(&bytes, &s).unwrap(),
+        alone
+    );
+
+    // A turn by the rule until protocol 44 names both peoples alike, and the
+    // next one by today's tells them apart again.
+    let past = PastRules {
+        peoples_by_race: true,
+        ..PastRules::default()
+    };
+    s.advance_by(&[], past);
+    assert_eq!(own(&s, mine), own(&s, twin));
+    assert_eq!(own(&s, mine).race, races.people(a).unwrap().race.race as u8);
+    let bytes = s.to_snapshot().unwrap();
+    let again = moo3_sim::GameState::from_snapshot(&bytes, &alone).unwrap();
+    assert_eq!(own(&again, mine), own(&again, twin));
+    s.advance_turn();
+    assert_eq!((own(&s, mine), own(&s, twin)), (a, b));
 }
 
 /// Puts forces of recruits on a planet, in place of those there: each a
@@ -9094,6 +9198,8 @@ fn forces_on_a_planet_that_leaves_its_owner_break_up() {
     // It joins the other empire, now of its race and with a planet beside
     // it: that one's force stays.
     s.empires[0].race = s.empires[1].race;
+    s.empires[0].kin = s.empires[1].id;
+    s.name_peoples();
     let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
     let beside = system.planets.iter_mut().find(|p| p.orbit != orbit);
     beside.unwrap().owner = Some(other);
@@ -10008,11 +10114,9 @@ fn people_left_behind_keep_their_name() {
     use moo3_sim::breakaway::reason;
     let mut s = two_races();
     let (star, orbit) = home_planet(&s, 1);
-    let race = &s.races.as_ref().unwrap().races[usize::from(s.empires[1].race)];
-    let them = moo3_sim::system::People {
-        species: race.species as u8,
-        race: race.race as u8,
-    };
+    let races = s.races.clone().unwrap();
+    let info = races.race_for(s.empires[1].id, s.empires[1].race).unwrap();
+    let them = moo3_sim::migration::people_of(&info);
     let names = |s: &moo3_sim::GameState| -> Vec<_> {
         let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
         let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
@@ -10024,7 +10128,7 @@ fn people_left_behind_keep_their_name() {
     assert!(names(&s).iter().all(|p| p.is_none()), "its owner's own");
     let mut rebels = s.clone();
     rebels.break_away(star, orbit, reason::REVOLT).unwrap();
-    // The new empire is of their race, so they are its own.
+    // The new empire is of their people, so they are its own.
     assert!(names(&rebels).iter().all(|p| p.is_none()));
     s.abandon(star, orbit, reason::DEPOPULATED);
     assert!(names(&s).iter().all(|p| *p == Some(them)));
