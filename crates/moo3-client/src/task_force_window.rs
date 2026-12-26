@@ -13,7 +13,7 @@
 use crate::dropdown::{Dropdown, Item};
 use crate::formation_window::{rule_words, Game, Piece};
 use crate::main_screen::ScreenContent;
-use crate::planet_screen::{ship_picture, FAMILIES};
+use crate::planet_screen::{ship_picture, FAMILIES, SHIP_POSE};
 use crate::screen::{self, Area, View};
 use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
@@ -58,8 +58,6 @@ const TOTAL: &str = "shpTotal";
 const FORMATION: &str = "FormatnR";
 const STEALTH: &str = "ReservsR/stealth";
 const MODEL: &str = "ShipVoxR";
-/// How the picked ship's model turns, stands and is scaled (`0x4df490`).
-const POSE: ([f32; 3], [f32; 3], f32) = ([0.0, 0.0, 40.0], [-20.0, 0.0, 180.0], 0.5);
 /// How far the pointer goes, across and down together, before a pressed
 /// ship is dragged.
 const DRAG: f32 = 2.0;
@@ -1156,7 +1154,7 @@ impl Window {
         if let Some(d) = d {
             v.models
                 .insert(MODEL.into(), ship_model(game.state, game.viewer, d));
-            v.poses.insert(MODEL.into(), POSE);
+            v.poses.insert(MODEL.into(), SHIP_POSE);
         }
         self.bar.show_thumb(THUMB, self.heights().1, v);
         for (button, on) in [

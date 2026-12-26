@@ -125,7 +125,10 @@ left-handed and clears `+0x7c`, and then `0x7b4bd0` negates every angle it is
 given. (Read without that until 2026-12-25, which showed another side of the
 ship, brown where the original's is green, turning the wrong way. QA's two
 pictures of the original's destroyer settle it.) Direct and ambient
-light are both 0.6. The shipyards' hook tilts the ship 20 degrees and
+light are both 0.6. The task force window (`0x4df490`) and MILITARY INFO (`0x57affa`)
+have hooks that stand still, and the game writes its own figures over them when a ship
+is picked: 40 degrees a second about the upright, angles -20, 0, 180, half a pixel a
+voxel (`planet_screen::SHIP_POSE`). The shipyards' hook tilts the ship 20 degrees and
 turns it 10 degrees a second. The colours are the model file's own palette;
 there is no texture, glow or environment map. Two slips are kept, rows 70 and 71 in
 [original-bugs.md](../original-bugs.md).

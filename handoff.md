@@ -1,9 +1,15 @@
-# Handoff: the menu screens' small differences (row 7.14), 2026-12-25
+# Handoff: CREATE GAME after a cancelled resume (row 4.12), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the encyclopedia's lists](docs/handoffs/encyclopedia-lists/handoff.md),
+([the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
+[rebel planets](docs/handoffs/rebel-planets/handoff.md),
+[sliding panels](docs/handoffs/sliding-panels/handoff.md),
+[the menu screens](docs/handoffs/menu-small-differences/handoff.md),
+[parity floors](docs/handoffs/parity-floors/handoff.md),
+[the weight of the text](docs/handoffs/text-weight/handoff.md),
+[the encyclopedia's lists](docs/handoffs/encyclopedia-lists/handoff.md),
 [late saves](docs/handoffs/late-saves/handoff.md),
 [the opening movies](docs/handoffs/startup-movies/handoff.md),
 [resizing the window](docs/handoffs/window-resize/handoff.md),
@@ -28,43 +34,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/menu-small-differences.md`](docs/plans/menu-small-differences.md).
+Plan and outcome: [`docs/plans/cancelled-resume.md`](docs/plans/cancelled-resume.md).
 
-* A text box's cursor is the original's thin black line, half a second on and
-  half off, in every box of the game. CHOOSE PLAYER RACE, RACE PICKS, SAVE GAME,
-  SAVE DEV PLAN and START NEW GAME's auto-run box show it, and take typing, only
-  after a click in the box; a click elsewhere ends it. A click puts it at the
-  letter clicked.
-* Multi-player Setup: SEND MESSAGE is grey until the box has words and a game is
-  hosted or joined. The chat pane has no scroll bar while its lines fit.
-* Looked at and right already, so QA need not report them again: the last IP
-  address (kept on BACK and REQUEST JOIN; QA's port had none yet), the volume
-  bars' colours in GAME OPTIONS (lit and unlit bars match; most likely the two
-  copies had different volumes set), LOAD GAME's frame (white from 78, dark
-  border from 68, as the original's SAVE GAME), Master's Notes (on in a fresh
-  install).
+* MULTI-PLAYER SETUP: CANCEL, LAN and IP Address forget the saved game picked with
+  RESUME GAME, as the original's do (`0x4ef4e0`), so CREATE GAME makes a new game.
+  CANCEL of a hosted game takes GAME PARAMETERS down too. The port's own fault; the
+  original has none here.
+* The bytes in which two players' saves of one game differ are no fault: the player's
+  own empire, and after a rejoin the connection's number
+  ([`save-format.md`](docs/decisions/save-format.md)).
+* No turn rule, save version or `PROTOCOL` changed.
 
 ## Left
 
-* **Text weight, every screen.** The port's bold condensed text is not bolder:
-  at 800 by 600 it has 10 to 13% less ink than the original's (AVAILABLE GAMES
-  453 against 519, MUSIC VOLUME 409 against 458), with softer edges and up to a
-  pixel lower and further right, which can read as heavier. The likely cause:
-  the original draws a text at four times its size and halves it twice
-  (`0x75d610`), while `Image::from_spaced_text` draws the outlines at the shown
-  size. How the original's halving weighs its pixels is not traced. It touches
-  every text, so it was left for a thread of its own: PR 631.
-* Ctrl+S opens the original's SAVE GAME with the whole name selected, so typing
-  replaces it (`0x44a620`). The port gives the box the focus with the cursor at
-  the end; it has no selected text.
-* In the original a click on IP Address or CREATE GAME gives no box the focus;
-  the port still puts it in the first one.
-* LOAD GAME's header: its white top line starts at 116, not 107, with a black
-  tick at its left end (also in
-  [small screen gaps](docs/handoffs/small-screen-gaps/handoff.md)).
-
-Code the game never runs is noted where it was found, and is not listed
-above. (`0x6b6aa0` was once given here as an example. It is not dead:
-the decompiler loses its caller, and it weighs where a region's growth
-settles. See rows 37 and 38.)
+* RESUME GAME in the original opens the LOAD GAME panel and takes the game's and the
+  player's names from the save; the port lists the saves in the games box.
+* The original greys CREATE GAME and RESUME GAME while IP Address is picked
+  (`0x4efeb0`); the port leaves them on, so that a host for internet players can use them.
