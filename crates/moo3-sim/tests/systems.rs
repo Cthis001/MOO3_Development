@@ -6416,6 +6416,24 @@ fn real_computer_empires_defend_their_systems() {
         matches!(orders.first(), Some(Command::SetDuty { task_force, kind: 3, target, against: None }) if *task_force == free && *target == home),
         "{orders:?}"
     );
+    // One under way is called back too, if it can be there soon enough: it
+    // counts from the star it is heading for (`0x62ef00`).
+    let called_back = |left: i64| {
+        let mut s = s.clone();
+        let mut own = s.fleets.task_forces.iter_mut();
+        own.find(|t| t.id == free).unwrap().travel = Some(moo3_sim::travel::Leg {
+            to: home,
+            progress: moo3_core::Fixed::ZERO,
+            total: moo3_core::Fixed::from_int(left),
+        });
+        moo3_sim::military_ai::deploy(&s, me, &[], &mut moo3_core::GameRng::new(3))
+            .iter()
+            .any(|c| {
+                matches!(c, Command::SetDuty { task_force, kind: 3, .. } if *task_force == free)
+            })
+    };
+    assert!(called_back(5), "nearly there");
+    assert!(!called_back(100_000), "too far off");
     let sent = orders
         .iter()
         .filter(|c| matches!(c, Command::SetDuty { kind: 3, target, .. } if *target == home))

@@ -3921,7 +3921,7 @@ mod tests {
     /// there, and in an empty one by who is most of the planet
     /// (`0x6bf9c0`). The owner's race row counts for both whoever lives
     /// there; the people's counts on top for the farm alone (`0x66b0c0`,
-    /// `0x66e080`). Until network protocol 49 it was all the owner's.
+    /// `0x66e080`). Until network protocol 50 it was all the owner's.
     #[test]
     fn a_region_is_judged_for_farm_and_mine_by_who_lives_there() {
         use moo3_data::modifier::{Modifier, Op, Value};

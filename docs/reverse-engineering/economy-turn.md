@@ -1092,7 +1092,7 @@ Real output does neither ("Whose race counts" above). Of the lists, both read re
 `0xa8` and the empire's own: not the region's list at `+0x70`, nor the planet's and the
 system's at `+0x50`. The port reads its region and planet lists here still; what the
 objects at region `+0x50`/`+0x54` and planet `+0x130` hold was not traced.
-Until network protocol 49 the port judged every region by the owner's race
+Until network protocol 50 the port judged every region by the owner's race
 (`PastRules::owners_judge_sites`).
 Set against the original's saves with the same dice, the areas queued in a turn
 went where the next save has them in 80% of cases by the owner's race and 86% by who

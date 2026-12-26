@@ -630,11 +630,19 @@ impl View<'_> {
 /// thresholds, `0x420760`): one roll in `[0, total)`, the entries walked
 /// last to first.
 pub(crate) fn plain_draw<T: Copy>(list: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
+    plain_draw_by(list, |total| rng.range_i64(0, total))
+}
+
+/// [`plain_draw`] with a roll in `[0, total)` of the caller's own.
+pub(crate) fn plain_draw_by<T: Copy>(
+    list: &[(T, i64)],
+    roll: impl FnOnce(i64) -> i64,
+) -> Option<T> {
     let total: i64 = list.iter().map(|e| e.1.max(0)).sum();
     if total <= 0 {
         return None;
     }
-    let roll = rng.range_i64(0, total);
+    let roll = roll(total);
     let mut acc = 0;
     for &(t, w) in list.iter().rev() {
         if w <= 0 {

@@ -2672,7 +2672,7 @@ fn turn_200_routes_pass_where_people_were_settled_over() {
 
 /// Measures, with many dice, whether judging a region for a farm or a mine by
 /// who lives there comes nearer the saves than judging it by the owner's race
-/// (until network protocol 49), and how far chance moves the count of
+/// (until network protocol 50), and how far chance moves the count of
 /// [`saved_held_regions_leave_the_holders_technologies_out`].
 /// `RULE_DICE` says how many (32).
 #[test]

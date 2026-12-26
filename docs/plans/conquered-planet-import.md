@@ -49,7 +49,7 @@ by the turn that conquered Pinell IV, opened in both games.
   the original's: of 30 draws from this save about 10 build research, always in
   region 2 as the original did; the save's own draw builds a mine. The port did judge
   regions by the owner's race, not by who lives there. That is
-  corrected, with the original's double counting (network protocol 50,
+  corrected, with the original's double counting (network protocol 51,
   `PastRules::owners_judge_sites`).
 * **Production Points.** Buying is the same. The 85 follows from the mine being queued;
   with research queued the port shows 84.

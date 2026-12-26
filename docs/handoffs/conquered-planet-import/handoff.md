@@ -8,7 +8,7 @@ Status lives in [`docs/project-plan.md`](../../project-plan.md). Plan, findings 
 * QA's save of turn 203, Pinell IV: Subjugated, Newly Conquered and Frontier, Tax Income
   56 and the rings of the people who live there, as in the original.
 * A region is judged for a farm or a mine by who lives there. That is a turn rule: network
-  protocol 50, `PastRules::owners_judge_sites`, kept save `rules-50.moo3save`.
+  protocol 51, `PastRules::owners_judge_sites`, kept save `rules-51.moo3save`.
 * `crates/moo3-sim/tests/conquered_planet.rs` (ignored) measures it on the real save:
   `MOO3_INSTALL_DIR=... CONQUERED_SAVE=... cargo test --release -p moo3-sim --test
   conquered_planet -- --ignored --nocapture`.
