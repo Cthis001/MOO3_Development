@@ -21,7 +21,7 @@ order. The fields we know:
 | `+0x10` | Relation, -200 to 200 (`RelationBar` names its 17 bands, `0x5c07d0`) |
 | `+0x12` | Base relation, which the relation drifts back to |
 | `+0x14` | Every change to the relation is added here too |
-| `+0x16` | Turns at war since the last act of war; after a lapse, a countdown |
+| `+0x16` | Turns at war since the last battle or act of war ("Attacks and relations", below); after a lapse, a countdown |
 | `+0x18` | Turns of enforced peace left |
 | `+0x1c` | The declaration of war (a message object) |
 | `+0x24`/`+0x28`, `+0x38`/`+0x3c` | Lists of agreements (types 6, 8 and 15 are counted by `0x5b2fb0`, `0x5b2f20`, `0x5b3030`) |
@@ -85,6 +85,46 @@ unless the stance is enforced peace, or a treaty with the treaty object at
 So empires that have met and signed nothing (stance 2) fight, as do
 empires at war. `0x5be1d0` is the opposite question with one difference:
 an empire is at peace with itself.
+
+### Attacks and relations (QA's questions, 2026-12-25)
+
+**Who may attack whom.** One rule for everyone, `0x5be180` above, asked when
+battles are found (`0x4d0a50`). The matrix's Diplomatic Channels (no treaty) and
+Trade Agreement do not stop a fight; a non-aggression pact, an alliance or
+enforced peace does. Nothing looks at the relation again: the scheduler offers
+Assault Planet to a side with ships when the other has planets, and the bombardment
+step (`0x637080`) asks nothing of it but for the New Orions.
+
+**Computer empires** go on attacking someone they trade with. Their choice of an
+enemy (`0x630d20`, [ai.md](ai.md), "Attacks") asks `0x5be180` and for a border
+policy above a quiet front; a trade agreement only divides the weight by 4, and
+war doubles it. The task forces already there fight each turn the two are
+hostile. In the original's saves (71 turns of one game) two pairs with a trade
+agreement and no treaty had losses from each other, one on turns 87, 88, 92,
+96, 97 and 99 and the other on 86 to 88, and stayed as they were.
+
+**What an attack does to the relation.** It never declares war and never breaks an
+agreement. The stance becomes war at one place, `0x5b34a0`, called only by a
+declaration of war as it is read (`0x5c91b0`). All that the fighting code calls
+in the diplomacy code is:
+
+* the losses (`0x5becb0`, `0x5bed00`; "Pass 47: war losses"), which lower the
+  victim's casus belli when not at war and raise its "means war" count, so that
+  a computer victim comes to declare war by a message of its own;
+* moral outrage at a planet destroyed (`0x5bed30`);
+* **the quiet turns start again**: the results of every battle
+  (`tCombatResultsForPlayer` slot 11, at `0x469310`) call `0x5bec80` ->
+  `0x5b3490` for every empire of one side against every one of the other, which
+  puts `+0x16` at 0. It does not ask the stance or who won, and a battle called off
+  has results too. So a war lapses only after more than `PreLapse` (4) turns with
+  no battle.
+
+The port left the last one out until network protocol 42, so wars lapsed while they
+were fought: in QA's game the Githi's war, begun on turn 60, ended on 69 with
+battles on 63, 64 and 65 (`Diplomacy::note_battles`,
+`PastRules::battles_let_wars_lapse`). Playing single turns from the original's saves
+40 to 79, the count of a pair at war that fought is the next save's in 22 of 23
+cases, 3 of 23 before.
 
 ### Meeting other empires
 
