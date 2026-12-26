@@ -1024,8 +1024,8 @@ enum FrontAct {
 
 /// What is drawn over the map: the original's main screen (or another
 /// layout) when the install is there, else a turn bar.
-/// A star name as drawn: its words, colour and the scale's bits.
-type LabelKey = (String, [u8; 3], u32);
+/// A star name as drawn: its words, colour, height and the scale's bits.
+type LabelKey = (String, [u8; 3], u32, u32);
 
 /// The galaxy map's fleet panel (`MainUI_Fleets_Panel`), opened by a
 /// click on a ship picture: one empire's task forces at a star, or one
@@ -1263,6 +1263,15 @@ fn star_name_foot(tall: f32, size: f32) -> f32 {
     tall * (size - 0.4) * 0.5 + 15.0
 }
 
+/// How much of its own size a star picture gains under the pointer, at any
+/// zoom (`0x90f2f0`), and how high its name is then (`0x90f224`). The name's
+/// foot goes 15 below the larger picture's (`0x5688c0`).
+const STAR_LIT: f32 = 0.4;
+const STAR_LIT_NAME: f32 = 10.0;
+fn star_lit_foot(tall: f32, size: f32) -> f32 {
+    tall * size * 0.5 + 15.0
+}
+
 /// The fleet panel's layout and its parts.
 const FLEET_PANEL: &str = "MainUI_Fleets_Panel";
 const FLEET_ROW_TEMPLATE: &str = "MainUI_Fleet_Template";
@@ -1336,6 +1345,8 @@ struct Hud {
     /// it while the fleet panel is open.
     map_fleet: Option<(moo3_core::StarId, EmpireId, FleetPlace)>,
     map_star: Option<moo3_core::StarId>,
+    /// The star the map shows larger: the one last under the pointer.
+    lit_star: Option<moo3_core::StarId>,
     /// Where the selected star's panel was last laid out (its origin), so
     /// that clicks find its parts.
     panel_at: std::cell::Cell<Option<[f32; 2]>>,
@@ -2431,6 +2442,32 @@ impl Hud {
         moo3_client::scene::star_at(state, camera, p, MAP_REACH * scale)
     }
 
+    /// The pointer is at window point `p`, on the map itself if `free`: finds
+    /// the ship picture or the star under it (`0x567c00`). Over a panel the
+    /// star that was last lit stays so. Whether anything changed.
+    fn point_map(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        camera: &Camera,
+        p: [f32; 2],
+        free: bool,
+    ) -> bool {
+        let (mut fleet, mut star, mut lit) = (None, None, self.lit_star);
+        if free {
+            fleet = self
+                .fleet_at(state, player, queued, camera, p)
+                .map(|f| (f.star, f.owner, f.place));
+            lit = self.star_under(state, player, queued, camera, p);
+            star = lit.filter(|_| self.fleet_panel.is_some());
+        }
+        let now = (fleet, star, lit);
+        let changed = now != (self.map_fleet, self.map_star, self.lit_star);
+        (self.map_fleet, self.map_star, self.lit_star) = now;
+        changed
+    }
+
     /// The turns the task forces picked in the open fleet panel need to the
     /// star under the pointer, for a click there: "ETA: 5 turn(s)", or
     /// "3 - 5" when they differ (`TFRCSETA`, `0x44d290`).
@@ -2939,6 +2976,7 @@ impl Hud {
             panel_held: None,
             map_fleet: None,
             map_star: None,
+            lit_star: None,
             panel_at: Default::default(),
             panel_civs: Default::default(),
             end_turn: false,
@@ -13485,9 +13523,15 @@ impl Hud {
                 (scene::star_picture(star.kind, spectral), None)
             };
             let mut foot = STAR_NAME * 2.0;
+            let lit = self.lit_star == Some(star.id);
             if let Some(p) = self.star_pictures.get(name) {
-                let share = map_star_scale(depth, camera.zoom, s);
-                foot = star_name_foot(p.height as f32, share);
+                let mut share = map_star_scale(depth, camera.zoom, s);
+                if lit {
+                    share += STAR_LIT;
+                    foot = star_lit_foot(p.height as f32, share);
+                } else {
+                    foot = star_name_foot(p.height as f32, share);
+                }
                 let k = scale * share;
                 let size = [p.width as f32 * k, p.height as f32 * k];
                 let image = match tint {
@@ -13515,18 +13559,21 @@ impl Hud {
             let (Some(c), Some(style)) = (label, style.as_ref()) else {
                 continue;
             };
-            if self.selected == Some(star.id) && self.open.is_none() {
+            // The small marker has the name; the panel goes over it.
+            let marked = self.selected == Some(star.id) && self.panel_at.get().is_none();
+            if marked && self.open.is_none() {
                 continue;
             }
+            let high = if lit { STAR_LIT_NAME } else { STAR_NAME };
             let words = moo3_client::system_screen::star_name(state, star.id.0 as usize, queued);
             let words = &scene::star_words(state, star.id, player, &words);
             let colour = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-            let key = (words.clone(), colour, scale.to_bits());
+            let key = (words.clone(), colour, high.to_bits(), scale.to_bits());
             let mut labels = self.star_labels.borrow_mut();
             if !labels.contains_key(&key) {
                 let mut st = style.clone();
                 st.colour = Some(colour);
-                st.size = STAR_NAME;
+                st.size = high;
                 if let Some(img) = moo3_client::screen::Painter::text(painter, words, &st) {
                     labels.insert(key.clone(), img);
                 }
@@ -16574,24 +16621,17 @@ impl App {
     /// grows, and with task forces picked in the fleet panel the way to the
     /// star under it shows.
     fn point_at(&mut self, p: [f32; 2]) {
-        let free = self.over_map(p);
-        let (mut fleet, mut star) = (None, None);
-        if free {
-            let (state, player) = (self.session.view(), self.session.player);
-            let (queued, camera) = (self.session.queued(), &self.camera);
-            fleet = self
-                .hud
-                .fleet_at(state, player, queued, camera, p)
-                .map(|f| (f.star, f.owner, f.place));
-            if self.hud.fleet_panel.is_some() {
-                star = self.hud.star_under(state, player, queued, camera, p);
-            }
-        }
-        if (fleet, star) != (self.hud.map_fleet, self.hud.map_star) {
-            self.hud.map_fleet = fleet;
-            self.hud.map_star = star;
+        if self.find_under(p) {
             self.refresh();
         }
+    }
+
+    /// Finds what of the map is under the pointer at `p`. Whether it changed.
+    fn find_under(&mut self, p: [f32; 2]) -> bool {
+        let free = self.over_map(p);
+        let (state, player) = (self.session.view(), self.session.player);
+        let (queued, camera) = (self.session.queued(), &self.camera);
+        self.hud.point_map(state, player, queued, camera, p, free)
     }
 
     fn poll_net(&mut self, event_loop: &ActiveEventLoop) {
@@ -16772,6 +16812,7 @@ impl App {
             self.session.view(),
             self.session.player,
         );
+        self.hud.lit_star = None;
         // Not the galaxy behind the main menu.
         self.map_seen |= self.hud.front.is_none();
     }
@@ -16779,8 +16820,12 @@ impl App {
     /// After a pan or zoom: the selection marker follows its star.
     /// The map moved or zoomed: the stars, names and ship pictures are
     /// placed again with the lanes (QA saw the lanes zoom while the stars
-    /// stayed put until the next click, plan 7.14, C3).
+    /// stayed put until the next click, plan 7.14, C3). Another star or ship
+    /// picture can come under a pointer that rests.
     fn moved_map(&mut self) {
+        if self.pointer_in {
+            self.find_under(self.cursor);
+        }
         self.refresh();
     }
 
@@ -18447,12 +18492,13 @@ fn run() -> ExitCode {
                 hud.help.at(at, under, None, std::time::Instant::now());
                 hud.help.ask();
             }
-            // The way and the turns to a star, with task forces picked.
-            if hud.fleet_panel.is_some() {
-                hud.map_star =
-                    hud.star_under(session.view(), player, session.queued(), &camera, at);
-                scene.routes = hud.routes(session.view(), player, session.queued(), &camera);
-            }
+            // The star or ship picture there, and the way and the turns to a
+            // star, with task forces picked.
+            let free = hud.open.is_none()
+                && moo3_client::screen::shown_under(at).is_none()
+                && !hud.on_panel(at);
+            hud.point_map(session.view(), player, session.queued(), &camera, at, free);
+            scene.routes = hud.routes(session.view(), player, session.queued(), &camera);
         }
         if let Some(view) = &mut hud.battle {
             view.time = args.battle_time;
@@ -19746,6 +19792,94 @@ mod tests {
         let labels = hud.star_labels.borrow();
         assert!(labels.values().any(|l| has(&over, l) > 0));
         assert!(labels.values().all(|l| has(&hud.stars, l) == 0));
+    }
+
+    /// `0x5688c0` on a picture 64 high in the map's plane, 25/31 of its size:
+    /// 25.6 further down than an unlit star's name.
+    #[test]
+    fn a_lit_stars_name_stands_under_its_larger_picture() {
+        let size = map_star_scale(0.0, 6.0, 1.0);
+        let down = star_lit_foot(64.0, size + STAR_LIT) - star_name_foot(64.0, size);
+        assert!((down - 25.6).abs() < 1e-3, "{down}");
+    }
+
+    /// The star under the pointer is drawn 0.4 of its size larger, its name 10
+    /// high: explored or not, at any zoom, and still with the pointer on a
+    /// panel. A ship picture that is nearer lights up instead.
+    #[test]
+    fn the_star_under_the_pointer_lights_up() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        let viewer = me.unwrap();
+        let point = |s| moo3_client::scene::star_point(&state, s).unwrap();
+        let mut camera = Camera::new([800.0, 600.0]);
+        let voross = star_named(&state, "Voross");
+        let unknown = state
+            .galaxy
+            .stars
+            .iter()
+            .map(|s| s.id)
+            .find(|s| moo3_client::scene::star_label(&state, *s, me).is_none())
+            .expect("a star the player knows nothing of");
+        for (star, zoom) in [(voross, 6.0), (voross, 1.5), (unknown, 6.0)] {
+            camera.center = [0, 1].map(|i| point(star)[i]);
+            camera.zoom = zoom;
+            let at = camera.to_screen(point(star));
+            // Among the stars, the one whose picture's middle is there.
+            let wide = |hud: &Hud| {
+                let mid =
+                    |p: &&Placed| (0..2).all(|i| (p.at[i] + p.size[i] / 2.0 - at[i]).abs() < 0.01);
+                let p = hud.stars.iter().find(mid).unwrap();
+                p.size[0] / p.image.width as f32
+            };
+            hud.lit_star = None;
+            hud.pictures(&state, me, &[], &camera);
+            let before = wide(&hud);
+            assert!(hud.point_map(&state, me, &[], &camera, [at[0] + 9.0, at[1]], true));
+            assert_eq!(hud.lit_star, Some(star));
+            hud.pictures(&state, me, &[], &camera);
+            assert!((wide(&hud) - before - 0.4).abs() < 1e-4);
+        }
+        assert!(hud
+            .star_labels
+            .borrow()
+            .keys()
+            .any(|k| k.0.contains("Voross") && k.2 == STAR_LIT_NAME.to_bits()));
+        // On a panel it stays, and off every star it goes.
+        assert!(!hud.point_map(&state, me, &[], &camera, [1.0, 1.0], false));
+        assert_eq!(hud.lit_star, Some(unknown));
+        let far = [-9000.0; 2];
+        assert!(hud.point_map(&state, me, &[], &camera, far, true));
+        assert_eq!(hud.lit_star, None);
+        // A ship picture at a star, nearer the pointer than the star.
+        camera.center = [0, 1].map(|i| point(voross)[i]);
+        let all = ([f32::MIN; 2], [f32::MAX; 2]);
+        let spots = fleet_spots(&state, me, &[], hud.map_lists, &camera, all);
+        let spot = spots.iter().find(|s| s.owner == viewer).unwrap();
+        hud.point_map(&state, me, &[], &camera, spot.centre, true);
+        assert_eq!((hud.lit_star, hud.map_fleet.is_some()), (None, true));
+    }
+
+    /// The map writes the picked star's name under its panel (`0x5688c0`
+    /// asks nothing of the star picked).
+    #[test]
+    fn the_picked_star_keeps_its_name() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        let star = star_named(&state, "Voross");
+        let mut camera = Camera::new([800.0, 600.0]);
+        let at = moo3_client::scene::star_point(&state, star).unwrap();
+        camera.center = [at[0], at[1]];
+        camera.zoom = 6.0;
+        hud.selected = Some(star);
+        let over = hud.pictures(&state, me, &[], &camera);
+        assert!(hud.panel_at.get().is_some());
+        let labels = hud.star_labels.borrow();
+        let name = labels.iter().find(|(k, _)| k.0.contains("Voross"));
+        let name = name.expect("its name is written").1;
+        assert!(over.iter().any(|p| p.image == *name));
     }
 
     /// Tegmine lies under Achird's panel: a click there is the map's, for a
