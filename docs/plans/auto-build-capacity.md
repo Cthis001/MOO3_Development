@@ -24,10 +24,15 @@ look at the answer, so the design shows. CONFIRM DESIGN refuses it. (Read from t
 1. AUTO-BUILD that stops short shows the design as far as it got, never the one before
    (`designer::shown_design`). "No design fits these choices", the port's own words, are
    gone.
-2. The original's overfilling is bug 185 in [original-bugs.md](../original-bugs.md), kept.
-   cthis is asked whether to correct it.
+2. The original's overfilling is bug 185 in [original-bugs.md](../original-bugs.md).
+   cthis chose to correct it (2026-12-26): with the Stealth box ticked too, AUTO-BUILD
+   goes from the size picked up to the first hull that holds the pod and a stealth part,
+   at a tenth of the engine's speed as the unticked one does (`designer::person_design`).
+3. The size box names the hull the design is on.
 
 ## Checks
 
-`auto_build_without_the_weapon_drops_the_old_parts`, on every size and class. The
+`auto_build_without_the_weapon_drops_the_old_parts`, on every size and class, and
+`auto_build_moves_up_to_a_hull_that_fits`, on every size, class and mission of a new
+game, ticked and not. The
 computers' designs (`auto_design`) are untouched, so there is no new protocol number.
