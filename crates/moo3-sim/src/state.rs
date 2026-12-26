@@ -1962,6 +1962,11 @@ impl GameState {
         self.rename_peoples(self.past.peoples_by_race);
         // The turn's ageing clears what loading counted twice.
         self.loaded = false;
+        // And it works every planet's unrest state out again (`0x699630`).
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        for p in planets.flat_map(|s| &mut s.planets) {
+            p.standing.just_fallen = false;
+        }
         // What was told as the turn opened went with its SitRep, which the
         // original empties as the turn ends (`0x4d0760`, `0x587ca0`). Only a
         // game just made or loaded still has any here.

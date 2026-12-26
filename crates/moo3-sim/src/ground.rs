@@ -2604,6 +2604,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 crate::breakaway::lose_orbitals(&mut state.fleets, owner, star, orbit);
             }
             planet.owner = Some(attacker);
+            planet.standing.just_fallen = true;
             if waits {
                 fallen.push((siege.star, siege.orbit));
             }

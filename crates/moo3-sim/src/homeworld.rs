@@ -1798,10 +1798,16 @@ pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64
     if crate::system::collects(system, empire.id, star as u32, &empire.holdings) != Some(index) {
         return own;
     }
-    let held = system.planets.iter().filter(|p| p.owner == planet.owner);
-    let (product, trade) = held.fold((0, 0), |(g, t), p| {
-        (g + p.economy.gross_product, t + p.economy.trade)
-    });
+    // The system's product is the last turn's sum (`+0x34`), from before a
+    // planet conquered in that turn was handed over.
+    let summed = |p: &&Planet| p.owner == planet.owner && !p.standing.just_fallen;
+    let (product, trade) = system
+        .planets
+        .iter()
+        .filter(summed)
+        .fold((0, 0), |(g, t), p| {
+            (g + p.economy.gross_product, t + p.economy.trade)
+        });
     own + system_taxes(product, trade, empire.taxes.system, mods)
 }
 
