@@ -25,6 +25,46 @@ random streams). Step 8 is ported: the choice of starting stars and
 moving each empire's best system there (2026-12-18). The Guardian is not
 yet.
 
+## The computer players' races (`0x6c9410`)
+
+The people's empires are made first, each from its player's choices
+(`0x4aab60`), then the computers', one after another (`0x4c62d0`, seats 32 - n
+to 31, asking `0x4adaf0` for race `0xff`). For those `0x6c9410` draws one:
+
+1. It counts how many empires each species and each race has so far. People
+   count (`0x6cb230`, `0x6cb250`), with the race they chose even when
+   customised, and so does every computer already made. The counts are cleared
+   for each new game (`0x6cba50`).
+2. Only species 0 to 7 are looked at (`0x92dea0` is 8): the race list's, the
+   Ithkul among them. The New Orions (species 19) are given their race by
+   number, and natives' species never come up.
+3. It keeps the species with the lowest count: those with none, else those
+   with one, with two, with three.
+4. Every race of those species goes in the draw once (up to three a species,
+   `0x92dea4`), unless two empires have it already; three when all species have
+   three. A species with no second race has its first put in again whatever its
+   count, so the Silicoids and the Ithkul weigh 2, as a species of two races
+   does, and the Humans' and the Sakkra's families 3.
+5. One is drawn with the game's shared generator (`0x420760`), which every
+   machine of a network game has in the same state. With an empty draw the race
+   is 0, Human; 16 computers never get there.
+
+So two computers can share a race, and one can have the player's, but no
+species comes twice before all eight have come. Nothing on the setup screens
+fixes a computer's race; only a debug start (`0x97a0e4` = 0x14) names them.
+
+The original's saves agree. Species by seat, the people first:
+
+| Game | People | Computers |
+|---|---|---|
+| Human, turn 1 | 0 | 1 7 5 3 2 4 6, then 7 |
+| Human, long game | 0 | 7 5 1 4 3 2 6, then 2 |
+| Klackon, turn 200 | 6 | 0 1 4 2 3 5 7, then 0 |
+| LAN, two Humans | 0 0 | 2 5 3 4 7 6 1, then 3 |
+
+**Ported** as `start::computer_races`, from a stream of the game's seed. The
+machine that sets the game up draws; the start message and saves hold the races.
+
 ## Settings
 
 `0x409400` fills 15 integers from the shape row:

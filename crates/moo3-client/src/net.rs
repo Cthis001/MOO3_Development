@@ -289,7 +289,8 @@ pub enum LobbyOrder {
     },
     /// The host set up the game (START NEW GAME): it starts once every
     /// player has chosen a race. `computers` computer players take the
-    /// open seats, the k-th of them on `races[k]` (cycling). `senate` is
+    /// open seats, on races drawn from `races` (the race list) by the
+    /// game's seed ([`moo3_sim::start::computer_races`]). `senate` is
     /// [`Races::senate`](crate::choose_race::Races::senate).
     Start {
         settings: Settings,
@@ -568,10 +569,15 @@ pub fn host_lobby(
             let ready = if all_chosen { plan.take() } else { None };
             if let Some((settings, computers, races, senate)) = ready {
                 lobby.state.settings = settings;
-                lobby.seat_computers(usize::from(computers), |k| match races.len() {
-                    0 => 0,
-                    n => races[k % n],
-                });
+                // The players' races count as taken.
+                let people = lobby.state.slots.iter();
+                let people: Vec<u8> = people
+                    .filter(|s| matches!(s.seat, moo3_net::Seat::Person { .. }))
+                    .map(|s| s.race)
+                    .collect();
+                let n = usize::from(computers);
+                let drawn = moo3_sim::start::computer_races(seed, &people, n, &races);
+                lobby.seat_computers(n, |k| drawn[k]);
                 let started = lobby
                     .start(seed, |c| {
                         address_of(guests.iter().find(|g| g.1 == c).map(|g| &g.0))
@@ -1072,9 +1078,9 @@ fn last_turn((turn, orders): &LastTurn) -> Message {
 
 /// The last turn the other machine has played.
 fn hear_last(conn: &mut Connection, wait: Duration) -> Result<LastTurn, NetError> {
-    conn.set_timeout(Some(wait))?;
+    conn.set_timeout(Some(wait));
     let m = conn.recv()?;
-    conn.set_timeout(None)?;
+    conn.set_timeout(None);
     match m {
         Message::TurnOrders { turn, orders } => {
             Ok((turn, orders.into_iter().map(|(b, _)| b).collect()))
@@ -1848,7 +1854,11 @@ mod tests {
             .iter()
             .map(|e| (e.name.as_str(), e.race))
             .collect();
-        assert_eq!(empires, [("Ann's Empire", 9), ("Bo", 2), ("", 4), ("", 5)]);
+        // The computers' races are drawn by the seed, the players' counted.
+        let drawn = moo3_sim::start::computer_races(seed, &[9, 2], 2, &[4, 5]);
+        let [a, b] = drawn[..] else { unreachable!() };
+        assert!([[4, 5], [5, 4]].contains(&[a, b]));
+        assert_eq!(empires, [("Ann's Empire", 9), ("Bo", 2), ("", a), ("", b)]);
         let picks: Vec<_> = me.start.empires.iter().map(|e| e.picks.clone()).collect();
         assert_eq!(picks, [None, Some(vec![1, 2, 3]), None, None]);
         // The game plays on the connections the lobby made.

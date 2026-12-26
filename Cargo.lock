@@ -993,6 +993,7 @@ dependencies = [
  "moo3-core",
  "moo3-data",
  "moo3-sim",
+ "rustix 1.1.6",
 ]
 
 [[package]]

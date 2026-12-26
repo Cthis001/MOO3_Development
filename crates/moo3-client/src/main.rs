@@ -630,20 +630,16 @@ fn noted() -> Placed {
 /// Two clicks on a star closer together than this are a double click.
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// A single-player game's empires: eight, the first the player's (with
-/// their race and empire name) when there is a player.
 /// A new game's empires: the player's (if any) first, then `computers`
-/// computer empires. The n-th empire plays the n-th race of `races` (the
-/// race choices on offer), or race n when none are given.
+/// computer empires on `races`, in order. Without them, the n-th empire
+/// plays race n.
 fn new_game_empires(
     player: Option<(u8, &str, moo3_sim::empire::Banner)>,
     computers: u8,
     races: &[u8],
 ) -> Vec<EmpireSetup> {
-    let race = |i: usize| match races.len() {
-        0 => i as u8,
-        n => races[i % n],
-    };
+    let people = usize::from(player.is_some());
+    let race = |i: usize| races.get(i - people).copied().unwrap_or(i as u8);
     (0..=usize::from(computers))
         .map(|i| match player.filter(|_| i == 0) {
             Some((race, name, banner)) => EmpireSetup {
@@ -839,9 +835,13 @@ fn menu_game(
         settings.lanes = None;
     }
     let config = game_config(&settings, install_dir)?;
-    // Computer empires take each species' first race, then the next.
-    let mut others: Vec<u8> = races.cards.iter().map(|c| c.choice).collect();
-    others.sort_unstable();
+    let others = match races.choices() {
+        list if list.is_empty() => list,
+        list => {
+            let n = usize::from(choices.computers());
+            moo3_sim::start::computer_races(seed, &[choice], n, &list)
+        }
+    };
     let mut empires = new_game_empires(Some((choice, name, banner)), choices.computers(), &others);
     // The player's own race picks (RACE PICKS), if any.
     if let Some(e) = empires.first_mut() {
@@ -15055,16 +15055,13 @@ impl App {
                 };
                 match &self.lobby {
                     Some(l) => {
-                        let mut races: Vec<u8> =
-                            self.hud.race_list.cards.iter().map(|c| c.choice).collect();
-                        races.sort_unstable();
                         l.order(LobbyOrder::Start {
                             settings: moo3_net::Settings {
                                 scheduler: u32::try_from(self.hud.settings.scheduler).ok(),
                                 ..s.choices.settings()
                             },
                             computers: s.choices.computers(),
-                            races,
+                            races: self.hud.race_list.choices(),
                             senate: self.hud.race_list.senate.clone(),
                         });
                         self.hud.front = None;
@@ -22723,6 +22720,21 @@ mod tests {
             assert!(!never || state.senate.seats[e.id.0 as usize] == -1);
         }
         assert!(state.empires[2..].iter().any(|e| e.race == ithkul));
+        // Every species comes twice before one comes a third time, the
+        // player's race counted, and another seed draws other races.
+        for species in 0..moo3_sim::empire::SPECIES_GROUPS {
+            let first = state.empires[1..17].iter();
+            let of = first.filter(|e| e.race % moo3_sim::empire::SPECIES_GROUPS == species);
+            assert_eq!(of.count(), 2, "species {species}");
+        }
+        let drawn = |seed| {
+            let me = (choice, "Testers", Default::default());
+            let (_, _, r) = menu_game(None, seed, &races, me, None, &choices).unwrap();
+            r.start.empires.iter().map(|e| e.race).collect::<Vec<_>>()
+        };
+        let own: Vec<_> = record.start.empires.iter().map(|e| e.race).collect();
+        assert_eq!(drawn(9), own);
+        assert_ne!(drawn(10), own);
         // The computer empires have names of their races.
         for e in &state.empires[2..] {
             println!("{} (race {})", e.name, e.race);

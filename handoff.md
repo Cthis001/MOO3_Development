@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([attacks and relations](docs/handoffs/attacks-and-relations/handoff.md),
+([os error 997](docs/handoffs/net-os-error-997/handoff.md),
+[computer players' races](docs/handoffs/computer-players-races/handoff.md),
+[attacks and relations](docs/handoffs/attacks-and-relations/handoff.md),
 [scrolling panes](docs/handoffs/scroll-pane-heights/handoff.md),
 [building names](docs/handoffs/building-tag-names/handoff.md),
 [the Senate's start](docs/handoffs/senate-start/handoff.md),

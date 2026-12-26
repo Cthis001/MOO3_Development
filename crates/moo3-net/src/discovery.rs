@@ -5,6 +5,7 @@
 //! its game's name, seats and TCP port. The answer is only a hint: the
 //! TCP handshake still checks the build and rule files.
 
+use crate::wait::readable;
 use crate::wire::{Reader, WireError, Writer};
 use crate::{DEFAULT_PORT, PROTOCOL};
 use std::io;
@@ -122,8 +123,9 @@ impl Beacon {
     /// Like [`poll`](Self::poll), reading the info only once a probe has
     /// come, so the answer is current. `None` sends no answer.
     fn poll_with(&self, wait: Duration, info: impl Fn() -> Option<GameInfo>) -> io::Result<bool> {
-        self.socket
-            .set_read_timeout(Some(wait.max(Duration::from_millis(1))))?;
+        if !readable(&self.socket, wait.max(Duration::from_millis(1)))? {
+            return Ok(false);
+        }
         let mut buf = [0; 64];
         match self.socket.recv_from(&mut buf) {
             Ok((n, from)) if is_probe(&buf[..n]) => match info() {
@@ -298,7 +300,10 @@ pub fn discover_at(targets: &[SocketAddr], wait: Duration) -> io::Result<Vec<Fou
             again = now + ASK_AGAIN;
         }
         let quiet_for = left.min(again.saturating_duration_since(now));
-        socket.set_read_timeout(Some(quiet_for.max(Duration::from_millis(1))))?;
+        if !readable(&socket, quiet_for.max(Duration::from_millis(1)))? {
+            // Time to ask again.
+            continue;
+        }
         match socket.recv_from(&mut buf) {
             Ok((n, from)) => {
                 if let Ok(info) = read_answer(&buf[..n]) {
@@ -308,8 +313,8 @@ pub fn discover_at(targets: &[SocketAddr], wait: Duration) -> io::Result<Vec<Fou
                     }
                 }
             }
-            // Time to ask again, or a reset about an earlier datagram:
-            // keep listening until the deadline.
+            // A reset about an earlier datagram: keep listening until the
+            // deadline.
             Err(e) if quiet(&e) => {}
             Err(e) => return Err(e),
         }
@@ -418,12 +423,13 @@ mod tests {
     #[test]
     fn a_search_asks_again() {
         let host = UdpSocket::bind("127.0.0.1:0").unwrap();
-        host.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let addr = host.local_addr().unwrap();
         let thread = std::thread::spawn(move || {
             let mut buf = [0; 64];
             // The first is lost.
+            assert!(readable(&host, Duration::from_secs(5)).unwrap());
             host.recv_from(&mut buf).unwrap();
+            assert!(readable(&host, Duration::from_secs(5)).unwrap());
             let (n, from) = host.recv_from(&mut buf).unwrap();
             assert!(is_probe(&buf[..n]));
             host.send_to(&answer(&info()), from).unwrap();

@@ -124,9 +124,9 @@ impl Seat {
     /// [`host_turn_heard`] drops). Only a player already gone has a
     /// message cut by it.
     fn recv(&mut self) -> Result<Message, NetError> {
-        self.conn.set_timeout(Some(self.silence))?;
+        self.conn.set_timeout(Some(self.silence));
         let m = self.conn.recv();
-        self.conn.set_timeout(None)?;
+        self.conn.set_timeout(None);
         if m.is_ok() {
             self.heard_at = Instant::now();
         }

@@ -18,6 +18,7 @@
 //! over hosting, it opens the same room again by asking for its code.
 
 use crate::conn::{Connection, NetError};
+use crate::wait::{readable, Timed};
 use crate::wire::{Reader, Writer};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -58,12 +59,20 @@ fn send_blob(s: &mut TcpStream, body: &[u8]) -> io::Result<()> {
     s.write_all(&out)
 }
 
-fn read_blob(s: &mut TcpStream) -> io::Result<Vec<u8>> {
+fn read_blob(s: &mut impl Read) -> io::Result<Vec<u8>> {
     let mut len = [0; 2];
     s.read_exact(&mut len)?;
     let mut body = vec![0; usize::from(u16::from_le_bytes(len))];
     s.read_exact(&mut body)?;
     Ok(body)
+}
+
+/// [`read_blob`], failing after [`GREETING_TIMEOUT`] with nothing said.
+fn read_greeting(stream: &TcpStream) -> io::Result<Vec<u8>> {
+    read_blob(&mut Timed {
+        stream,
+        wait: Some(GREETING_TIMEOUT),
+    })
 }
 
 fn greeting(op: u8, code: &str, ticket: u32) -> Vec<u8> {
@@ -103,10 +112,8 @@ pub fn parse_relay(text: &str) -> io::Result<SocketAddr> {
 
 /// Send a greeting and read the relay's answer.
 fn ask(s: &mut TcpStream, op: u8, code: &str, ticket: u32) -> Result<String, NetError> {
-    s.set_read_timeout(Some(GREETING_TIMEOUT))?;
     send_blob(s, &greeting(op, code, ticket))?;
-    let body = read_blob(s)?;
-    s.set_read_timeout(None)?;
+    let body = read_greeting(s)?;
     let mut r = Reader::new(&body);
     let ok = r.u8()? == 0;
     let text = r.string()?;
@@ -195,23 +202,13 @@ impl RelayRoom {
             self.control.write_all(&[0])?;
             self.spoke = Instant::now();
         }
-        self.control
-            .set_read_timeout(Some(Duration::from_millis(1)))?;
-        match self.control.peek(&mut [0]) {
-            Ok(0) => return Err(refused("the relay closed the room")),
-            Ok(_) => {}
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                return Ok(None)
-            }
-            Err(e) => return Err(e.into()),
+        if !readable(&self.control, Duration::from_millis(1))? {
+            return Ok(None);
         }
-        self.control.set_read_timeout(Some(GREETING_TIMEOUT))?;
-        let body = read_blob(&mut self.control)?;
+        if self.control.peek(&mut [0])? == 0 {
+            return Err(refused("the relay closed the room"));
+        }
+        let body = read_greeting(&self.control)?;
         let ticket = Reader::new(&body).u32()?;
         let taken = connect(self.relay).and_then(|mut s| {
             ask(&mut s, TAKE, &self.code, ticket)?;
@@ -290,8 +287,7 @@ fn new_code(rooms: &HashMap<String, Room>) -> String {
 
 fn serve(mut s: TcpStream, rooms: &Rooms) -> Result<(), NetError> {
     s.set_nodelay(true)?;
-    s.set_read_timeout(Some(GREETING_TIMEOUT))?;
-    let body = read_blob(&mut s)?;
+    let body = read_greeting(&s)?;
     let mut r = Reader::new(&body);
     if r.take(5)? != MAGIC {
         return Err(refused("not a relay greeting"));
@@ -332,7 +328,6 @@ fn serve(mut s: TcpStream, rooms: &Rooms) -> Result<(), NetError> {
             send_blob(&mut s, &reply(Ok(&code)))?;
             // The room lasts as long as this line. Nothing more is
             // expected on it, so wait for it to close.
-            s.set_read_timeout(None)?;
             let mut sink = [0; 64];
             while matches!(s.read(&mut sink), Ok(n) if n > 0) {}
             lock()?.remove(&code);
@@ -363,7 +358,6 @@ fn serve(mut s: TcpStream, rooms: &Rooms) -> Result<(), NetError> {
                 send_blob(&mut s, &reply(Err("the host has gone")))?;
                 return Ok(());
             }
-            s.set_read_timeout(None)?;
             send_blob(&mut s, &reply(Ok("")))?;
             room.waiting.insert(ticket, s);
             Ok(())
@@ -376,7 +370,6 @@ fn serve(mut s: TcpStream, rooms: &Rooms) -> Result<(), NetError> {
                 send_blob(&mut s, &reply(Err("no such player waiting")))?;
                 return Ok(());
             };
-            s.set_read_timeout(None)?;
             send_blob(&mut s, &reply(Ok("")))?;
             splice(s, player)?;
             Ok(())
