@@ -412,7 +412,7 @@ pub fn lit(a: &Attack, act: Act) -> bool {
         Act::Destroy => a.destroyer,
         Act::Bombard | Act::Unload => a.count(Act::Unload) == 0 && a.count(Act::Bombard) < PRESSES,
         Act::Land | Act::LandAll => {
-            a.before.carriers > 0 && a.count(Act::LandAll) == 0 && a.count(Act::Land) < PRESSES
+            a.before.landers > 0 && a.count(Act::LandAll) == 0 && a.count(Act::Land) < PRESSES
         }
         Act::Control | Act::Auto => false,
     }
@@ -622,6 +622,7 @@ mod tests {
             ships: 9,
             troops: 40,
             carriers,
+            landers: carriers,
             buildings,
             defenders,
             population: Fixed::from_int(4),
@@ -649,6 +650,19 @@ mod tests {
             _ => panic!("not an attack"),
         };
         orders.iter().map(act).collect()
+    }
+
+    /// The battle destroyed every task force with troops: they still count
+    /// among what came, but there is nothing to order (`0x442050`).
+    #[test]
+    fn no_landing_is_offered_once_the_transports_are_lost() {
+        let mut a = attack(1);
+        a.before.landers = 0;
+        assert!(!lit(&a, Act::Land) && !lit(&a, Act::LandAll));
+        assert!(lit(&a, Act::Bombard));
+        // One left lights both.
+        a.before.landers = 1;
+        assert!(lit(&a, Act::Land) && lit(&a, Act::LandAll));
     }
 
     #[test]

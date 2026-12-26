@@ -89,8 +89,9 @@ pub use turn::{
 /// chances too, sanctions raised to an embargo weigh as an embargo, and the New
 /// Orions answer peace offers only, and a new contact has its spying risk at once;
 /// 47 a new game forms the people's starting task forces once their first turn's
-/// costs are kept.
-pub const PROTOCOL: u16 = 47;
+/// costs are kept; 49 troops aboard ships lost in a space battle are lost as the
+/// turn ends, after the landings (48 was another branch's).
+pub const PROTOCOL: u16 = 49;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

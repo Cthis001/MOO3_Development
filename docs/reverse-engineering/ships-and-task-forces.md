@@ -164,7 +164,8 @@ same two points.
 ends a task force that has an order even if other ships live (`0x4998c0`,
 `0x49a340`): they go to the reserve, and the troops still alive to the pool.
 The port does so for sabotage (`Fleets::destroy_drawn`) but not after a space
-battle, where the escorts stay a task force and the troops are lost.
+battle, where the escorts stay a task force and the troops past its room are
+lost as the turn ends.
 
 ## Starting task forces (`0x6383b0`)
 

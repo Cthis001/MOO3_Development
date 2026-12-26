@@ -1,9 +1,10 @@
-# Handoff: the FOREIGN MATRIX names only declared wars (part of row 9.57), 2026-12-26
+# Handoff: landing with no troops left (part of row 8.2), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
+([the FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
+[an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
 [AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
 [the Finance figures](docs/handoffs/finance-figures/handoff.md),
 [the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
@@ -39,16 +40,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/matrix-declared-wars.md`](docs/plans/matrix-declared-wars.md).
+Plan and findings: [`docs/plans/landing-without-troops.md`](docs/plans/landing-without-troops.md).
 
-* "I am at war with" under Show Empires That, and the box a cell opens, now ask for a
-  declaration of war held, as the original does. The port went by the war stance, which a
-  war begun by an attack has too.
-* The lines, the DIPLOMACY frames and the exchange's strip are At War by the stance or a
-  declaration, as the original's (`0x42f1d0`).
-* No turn rule, order or save changed.
+* ORBITAL ATTACK offers LAND TROOPS and LAND ALL TROOPS only when a task force with troops
+  has a ship left, as the original does. No ground battle of 0 units opens any more.
+* Troops aboard ships lost in a space battle go as the turn ends, not right after the
+  battle. So AI Control, and every computer empire, can still land the troops of a transport
+  that was shot down: the original's own fault, kept as bug 186
+  ([original-bugs.md](docs/original-bugs.md)).
+* The defender's 9 units that showed as 0/0 are militia, the sixth line of the list, below
+  the rows in view. The original's list has the same order. Nothing changed there.
+* Protocol 49, `PastRules::troops_die_with_ships`, `rules-49.moo3save`. 48 was left for the
+  long game's income thread.
 
 ## Left
 
-* The box itself has not been seen beside the original. For Horiririosio on the KLACKON
-  turn 200 save the original's code gives no At War row (Diplomatic Channels instead).
+* Bug 186 was read from the code. No save of the original at hand shows troops landing from
+  a lost transport.
+* The original ends a task force with an order once its last transport is lost, though
+  escorts live ([ships-and-task-forces.md](docs/reverse-engineering/ships-and-task-forces.md),
+  "Not ported"). The port still does that for sabotage only.

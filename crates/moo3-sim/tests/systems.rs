@@ -2925,6 +2925,10 @@ fn invasion_setup(
         t.star = target;
         t.travel = None;
     }
+    // Room for them all.
+    for d in &mut s.empires[1].designs {
+        d.troop_capacity = units.len() as i64;
+    }
     s.fleets.task_forces[mine[0].0 as usize].troops = vec![GroundForce {
         empire: me,
         units,
@@ -14888,6 +14892,105 @@ fn troops_land_in_the_bombardment_phase() {
     let (_, r) = orbital_turn(&s, &[Act::Control, Act::Land]);
     assert_eq!(r.attacks[0].now().troops, 0, "a quarter of one is one");
     assert_eq!(r.ground.len(), 1);
+}
+
+/// What a transport shot down in the space battle carried is lost only as the
+/// turn ends (`0x49ba50`, from sector slot 70), so the landing still finds it
+/// (original bug 186). ORBITAL ATTACK offers no landing then (`0x442050`).
+#[test]
+fn troops_of_a_transport_shot_down_can_still_land() {
+    use moo3_core::Fixed;
+    use moo3_sim::bombardment::Act;
+    let (mut s, me, star, orbit) = orbital_setup(12);
+    let them = s.empires[2].id;
+    let far = Fixed::from_int(20_000);
+    let gun = |damage| moo3_sim::combat::Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: far,
+        accuracy_end: far + far,
+        near_damage: Fixed::from_int(damage),
+        far_damage: Fixed::from_int(damage),
+        damage_start: far,
+        damage_end: far + far,
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+        visual: 0,
+    };
+    let lost = s
+        .fleets
+        .task_forces
+        .iter()
+        .position(|t| t.owner == me && !t.troops.is_empty())
+        .unwrap();
+    // The warships cannot be hurt; the transports fall to one hit, and the
+    // enemy's ships to many.
+    let speed = Fixed::from_int(1500);
+    for d in &mut s.empires[1].designs {
+        d.combat.speed = speed;
+        d.combat.defenses.hull = Fixed::from_int(1_000_000);
+        d.combat.mounts = vec![gun(200)];
+    }
+    let rings = s.fleets.task_forces[lost].rings.clone();
+    let aboard = rings
+        .core
+        .iter()
+        .chain(&rings.escorts)
+        .chain(&rings.pickets);
+    let aboard: Vec<_> = aboard.copied().collect();
+    let design = s.fleets.ships[aboard[0].0 as usize].design;
+    let mut weak = s.empires[1].designs[usize::from(design)].clone();
+    weak.combat.defenses.hull = Fixed::ONE;
+    weak.combat.mounts.clear();
+    let weak_at = s.empires[1].designs.len() as u16;
+    s.empires[1].designs.push(weak);
+    for ship in &aboard {
+        s.fleets.ships[ship.0 as usize].design = weak_at;
+    }
+    for d in &mut s.empires[2].designs {
+        d.combat.speed = speed;
+        d.combat.defenses.hull = Fixed::from_int(20_000);
+        d.combat.mounts = vec![gun(5); 40];
+    }
+    // Time enough to win.
+    s.fleets.combat_timer = Some(60);
+    // Three ships of theirs meet them.
+    let mut guard = s.fleets.task_forces[lost].clone();
+    guard.id = moo3_core::TaskForceId(s.fleets.task_forces.len() as u32);
+    guard.owner = them;
+    guard.troops.clear();
+    guard.rings = Default::default();
+    for _ in 0..3 {
+        let mut ship = s.fleets.ships[aboard[0].0 as usize].clone();
+        ship.id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+        ship.owner = them;
+        ship.design = 0;
+        ship.task_force = Some(guard.id);
+        guard.rings.core.push(ship.id);
+        s.fleets.ships.push(ship);
+    }
+    s.fleets.task_forces.push(guard);
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let p = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    p.unwrap().troops.clear();
+
+    let (after, r) = orbital_turn(&s, &[Act::Control]);
+    let a = &r.attacks[0];
+    let gone = |x: &moo3_core::ShipId| after.fleets.ships[x.0 as usize].gone;
+    assert!(aboard.iter().all(gone), "{:?}", r.battles);
+    assert!(a.before.troops > 0, "{a:?}");
+    assert_eq!((a.before.carriers, a.before.landers), (1, 0));
+    assert!(r.ground.is_empty());
+    assert!(!after.fleets.task_forces[lost].active());
+    assert!(after.fleets.task_forces[lost].troops.is_empty());
+    // An order to land that the screen does not offer lands nothing.
+    let (_, r) = orbital_turn(&s, &[Act::Control, Act::LandAll]);
+    assert!(r.ground.is_empty(), "{:?}", r.ground);
+    // The computer's step does not ask who is left.
+    let (_, r) = orbital_turn(&s, &[]);
+    assert_eq!(r.ground.len(), 1);
+    assert_eq!(r.ground[0].before[0].units, 12);
 }
 
 /// With all 32 slots used, a breakaway empire takes the lowest a dead
