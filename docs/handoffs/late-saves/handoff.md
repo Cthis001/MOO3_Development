@@ -3,25 +3,25 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoffs before
-([the opening movies](../../handoffs/startup-movies/handoff.md),
-[resizing the window](../../handoffs/window-resize/handoff.md),
-[SHIP DESIGN's ship](../../handoffs/ship-design-preview/handoff.md),
-[a planet taken by invasion](../../handoffs/conquered-planet/handoff.md),
-[os error 997](../../handoffs/net-os-error-997/handoff.md),
-[computer players' races](../../handoffs/computer-players-races/handoff.md),
-[attacks and relations](../../handoffs/attacks-and-relations/handoff.md),
-[scrolling panes](../../handoffs/scroll-pane-heights/handoff.md),
-[building names](../../handoffs/building-tag-names/handoff.md),
-[the Senate's start](../../handoffs/senate-start/handoff.md),
-[orbital stations](../../handoffs/orbital-details/handoff.md),
-[a lost defence](../../handoffs/lost-defence-sitrep/handoff.md),
-[star names](../../handoffs/star-names-lost-contact/handoff.md),
-[stray marks](../../handoffs/diplomacy-stray-marks/handoff.md),
-[the gift's message](../../handoffs/gift-message/handoff.md),
-[battles called off](../../handoffs/called-off-battles-network/handoff.md),
-[the wheel](../../handoffs/wheel-distance/handoff.md),
-[first contact](../../handoffs/first-contact/handoff.md),
-[DEA figures](../../handoffs/dea-output-figures/handoff.md)) still stand for
+([the opening movies](../startup-movies/handoff.md),
+[resizing the window](../window-resize/handoff.md),
+[SHIP DESIGN's ship](../ship-design-preview/handoff.md),
+[a planet taken by invasion](../conquered-planet/handoff.md),
+[os error 997](../net-os-error-997/handoff.md),
+[computer players' races](../computer-players-races/handoff.md),
+[attacks and relations](../attacks-and-relations/handoff.md),
+[scrolling panes](../scroll-pane-heights/handoff.md),
+[building names](../building-tag-names/handoff.md),
+[the Senate's start](../senate-start/handoff.md),
+[orbital stations](../orbital-details/handoff.md),
+[a lost defence](../lost-defence-sitrep/handoff.md),
+[star names](../star-names-lost-contact/handoff.md),
+[stray marks](../diplomacy-stray-marks/handoff.md),
+[the gift's message](../gift-message/handoff.md),
+[battles called off](../called-off-battles-network/handoff.md),
+[the wheel](../wheel-distance/handoff.md),
+[first contact](../first-contact/handoff.md),
+[DEA figures](../dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
 
 ## What this thread did

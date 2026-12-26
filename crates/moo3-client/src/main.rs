@@ -9609,11 +9609,11 @@ impl Hud {
             return;
         }
         if find(ency::CONTENTS_BUTTON).is_some() {
-            w.list(ency::Listed::Contents);
+            w.list(ency::Listed::Contents, book);
             return;
         }
         if find(ency::INDEX_BUTTON).is_some() {
-            w.list(ency::Listed::Index);
+            w.list(ency::Listed::Index, book);
             return;
         }
         if let Some(a) = find(ency::LIST) {
@@ -9622,7 +9622,7 @@ impl Hud {
                 a.at[1] + ency::LIST_INSIDE[1],
             ];
             if q[0] >= inside[0] + ency::LIST_WIDTH {
-                w.bar = w.bar.press(q[1] - a.at[1], w.fit(book));
+                w.press_bar(q[1] - a.at[1], book);
             } else {
                 w.list_click(book, inside, q);
             }
