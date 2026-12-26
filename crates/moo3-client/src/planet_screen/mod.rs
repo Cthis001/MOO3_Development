@@ -25,11 +25,13 @@ use crate::main_screen::{self as ms, Names};
 use crate::screen::{self, Align, Area, Painter, TextStyle, View};
 use crate::scroll_bar::{self, Bar, Fit};
 use crate::setup::{Key, TextField};
+use crate::slide::Drawer;
 
 mod economics;
 mod funds;
 mod info;
 mod military;
+mod slides;
 mod structures;
 
 pub use economics::{system_panel, SystemPanel, SystemPress};
@@ -39,6 +41,7 @@ mod tests;
 pub use info::{row_spots, RowSpot};
 pub use military::ForcePick;
 pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES};
+pub use slides::tab_sound;
 
 /// Layouts by lowercase name.
 pub type Layouts = HashMap<String, Layout>;
@@ -293,7 +296,8 @@ struct Layer<'a> {
 impl<'a> Layer<'a> {
     /// Where the layer is.
     fn whole(&self) -> Option<([f32; 2], [f32; 2])> {
-        self.areas().into_iter().next().map(|a| (a.at, a.size))
+        let first = self.areas().into_iter().next().map(|a| (a.at, a.size));
+        first.or(self.under.map(|(_, at, size)| (at, size)))
     }
 
     /// The layout `name` with its first rect's corner at `corner`.
@@ -569,6 +573,9 @@ pub struct PlanetScreen {
     foot: structures::Foot,
     /// Where the bar of each scrolling box is.
     scroll: BTreeMap<&'static str, Bar>,
+    /// The larger panels and the build lists, sliding open and shut.
+    panels: Drawer<Panel>,
+    lists: Drawer<u8>,
 }
 
 impl PlanetScreen {
@@ -646,6 +653,8 @@ impl PlanetScreen {
             panel: self.panel,
             unrest: self.unrest,
             by_money: self.by_money,
+            panels: self.panels.clone(),
+            lists: self.lists.clone(),
             ..Default::default()
         };
     }
@@ -709,7 +718,11 @@ impl PlanetScreen {
     fn layers<'a>(&self, g: &Game<'a>) -> Vec<Layer<'a>> {
         let mut out = Vec::new();
         out.extend(self.main(g));
-        let more = match self.panel {
+        if let Some(slab) = self.sliding(g) {
+            out.push(slab);
+            return out;
+        }
+        let more = match self.held() {
             None => self.rename_layer(g).map(|l| vec![l]),
             Some(Panel::Economics) => self.economics(g),
             Some(Panel::Military) => self.military(g),
@@ -860,7 +873,7 @@ impl PlanetScreen {
                 return Some(done);
             }
             let mut areas = l.areas();
-            if depth == 0 && self.panel.is_some() {
+            if depth == 0 && self.held().is_some() {
                 areas.retain(|a| !info::stilled(&a.name));
             }
             if let Some(a) = screen::hit(&areas, q) {
@@ -1035,6 +1048,13 @@ impl PlanetScreen {
     /// nothing here.
     fn button(&mut self, g: &Game, a: &Area, right: bool) -> Option<Done> {
         let name = a.name.as_str();
+        // The headings and the tabs do nothing while a panel is on its way
+        // (`0x736700`).
+        let slides = |n: &str| CLOSERS.contains(&n) || OPENERS.iter().any(|(o, _)| *o == n);
+        let tab = slides(name) || economics::list_tab(name).is_some();
+        if self.moving() && (tab || a.opens.is_some()) {
+            return Some(Done::Stay);
+        }
         if let Some((_, p)) = OPENERS.iter().find(|(n, _)| *n == name) {
             self.show(Some(*p));
             return Some(Done::Stay);
@@ -1086,7 +1106,7 @@ impl PlanetScreen {
     }
 
     fn panel_button(&mut self, g: &Game, a: &Area, right: bool) -> Option<Done> {
-        match self.panel? {
+        match self.held()? {
             Panel::Environment => (a.name == "EUINRect" && a.size[1] == 17.0).then(|| {
                 if !right {
                     self.menu = Some(Menu::Species);

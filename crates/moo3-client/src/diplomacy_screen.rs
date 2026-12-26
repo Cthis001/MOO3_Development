@@ -1103,6 +1103,11 @@ impl Exchange {
     }
 
     /// Whether the trade pane shows, over the ambassador.
+    pub fn trades(&self, game: &Game) -> bool {
+        let x = self.now(game);
+        x.panel != Panel::Inbox && x.pair(game).is_some() && x.trading(game)
+    }
+
     fn trading(&self, game: &Game) -> bool {
         self.sides(game).is_some() || self.draft.traded
     }
@@ -1296,12 +1301,14 @@ impl Exchange {
         }
     }
 
-    /// Draws the panel over the DIPLOMACY tab at `at`.
+    /// Draws the panel over the DIPLOMACY tab at `at`, with its trade pane
+    /// unless that is on its way ([`Exchange::pane`]).
     pub fn pieces(
         &self,
         game: &Game,
         layouts: &Layouts,
         at: [f32; 2],
+        pane: bool,
         paint: &mut dyn Painter,
     ) -> Vec<Placed> {
         let x = self.now(game);
@@ -1313,11 +1320,15 @@ impl Exchange {
             return out;
         };
         let mut view = x.view(game);
+        let trading = pane && x.trading(game);
+        if !trading {
+            view.hide.push(TRADE.into());
+        }
         let areas = screen::areas(panel, at, &view);
         // Each list's thumb, then its rows over the panel.
         let types = x.type_lines(game, layouts);
         let items = [0, 1].map(|s| {
-            if x.trading(game) {
+            if trading {
                 x.item_lines(game, layouts, s)
             } else {
                 Vec::new()
@@ -1352,7 +1363,7 @@ impl Exchange {
         // (`PlyFlag1` and `PlyFlag3`).
         if let Some((me, them)) = x.pair(game) {
             let mut owners = vec![them, them];
-            if x.trading(game) {
+            if trading {
                 owners.extend([me, them]);
             }
             let boxes = areas
@@ -1368,6 +1379,48 @@ impl Exchange {
             }
         }
         out
+    }
+
+    /// The trade pane alone, of the panel at `at`, and where it is.
+    pub fn pane(
+        &self,
+        game: &Game,
+        layouts: &Layouts,
+        at: [f32; 2],
+        paint: &mut dyn Painter,
+    ) -> Option<(crate::slide::Place, Vec<Placed>)> {
+        let x = self.now(game);
+        let panel = layouts.get(&EXCHANGE.to_ascii_lowercase())?;
+        let mut view = x.view(game);
+        let areas = screen::areas(panel, at, &view);
+        let place = named(&areas, TRADE)?;
+        let mut lists = Vec::new();
+        for s in 0..2 {
+            let Some(area) = named(&areas, TRADE_LIST[s]) else {
+                continue;
+            };
+            let lines = x.item_lines(game, layouts, s);
+            let rows = measure(TRADE_LIST[s], &lines, layouts, paint);
+            let bar = x.draft.scroll[s + 1];
+            bar.show(
+                panel,
+                TRADE_LIST[s],
+                scroll_bar::fit(area, &rows),
+                &mut view,
+            );
+            draw_list(&lines, bar, area, layouts, paint, &mut lists);
+        }
+        let mut out = screen::lay_out_rect(panel, TRADE, at, &view, paint);
+        out.append(&mut lists);
+        // Its flags come after the two beside the emphasis.
+        let (me, them) = x.pair(game)?;
+        let boxes = areas
+            .iter()
+            .filter(|a| a.name == "EUINRect" && a.size == [34.0, 34.0]);
+        for (b, who) in boxes.skip(2).zip([me, them]) {
+            out.extend(flag(game.state, who, b.at, b.size, paint));
+        }
+        Some(((place.at, place.size), out))
     }
 
     /// Whether the emphasis list is down.

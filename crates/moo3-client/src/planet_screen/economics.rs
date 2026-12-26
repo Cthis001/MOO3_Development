@@ -18,12 +18,23 @@ pub(super) enum Choice {
 }
 
 /// Where the panel, the build list and its two struts go.
-const AT: [f32; 2] = [2.0, 49.0];
-const LIST_AT: [f32; 2] = [383.0, 52.0];
+pub(super) const AT: [f32; 2] = [2.0, 49.0];
+pub(super) const LIST_AT: [f32; 2] = [383.0, 52.0];
 const STRUTS: [(&str, &str, f32); 2] = [
     ("Planet_MilitaryBQ_Strut", "MiltBQuR", 329.0),
     ("Planet_PlanetaryBQ_Strut", "PlntBQuR", 374.0),
 ];
+
+/// The build queue whose tab is `name`.
+pub(super) fn list_tab(name: &str) -> Option<usize> {
+    STRUTS.iter().position(|(_, tab, _)| *tab == name)
+}
+
+/// The layout of a build list's strut, and its tab.
+pub(super) fn list_strut(which: u8) -> (&'static str, &'static str) {
+    let (strut, tab, _) = STRUTS[usize::from(which.min(1))];
+    (strut, tab)
+}
 
 /// The categories whose sliders show how hard the planet is driven.
 const INDUSTRIAL: [usize; 3] = [
@@ -446,9 +457,12 @@ impl PlanetScreen {
         self.revenue(g, &p, &mut l);
         self.queues(g, &p, &mut l);
         let mut out = vec![l];
-        if let Some(which) = self.queue {
+        if let Some(which) = self.list_held() {
             let (strut, _, y) = STRUTS[usize::from(which.min(1))];
-            out.extend(self.build_list(g, &p, which));
+            match self.sliding_list(g) {
+                Some(slab) => out.push(slab),
+                None => out.extend(self.build_list(g, &p, which)),
+            }
             let mut l = Layer::seated(g, strut, [LIST_AT[0] - 10.0, y])?;
             // Its picture is wider than its rect, which cuts it.
             let (node, a) = (l.layout.roots().next()?, l.areas().into_iter().next()?);
@@ -550,7 +564,7 @@ impl PlanetScreen {
                 l.spots.push((Act::Funding(k, up), at, [13.0, a.size[1]]));
             }
         }
-        if let Some(which) = self.queue {
+        if let Some(which) = self.list_held() {
             let name = STRUTS[usize::from(which.min(1))].1;
             l.view.buttons.insert(name.into(), 2);
         }
@@ -710,7 +724,7 @@ impl PlanetScreen {
     }
 
     pub(super) fn economics_button(&mut self, g: &Game, a: &Area) -> Option<Done> {
-        if let Some(k) = STRUTS.iter().position(|(_, b, _)| *b == a.name) {
+        if let Some(k) = list_tab(&a.name) {
             let which = Some(k as u8);
             self.open_queue(which.filter(|w| self.queue != Some(*w)));
             return Some(Done::Stay);
