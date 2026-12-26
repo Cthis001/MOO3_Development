@@ -454,9 +454,16 @@ impl Message {
     }
 
     /// Roll its four lists, once: the original does it as it makes a
-    /// message (slot 0, `0x5b5f20`).
+    /// message (slot 0, `0x5b5f20`). `Increase Sanctions to Embargo` is made
+    /// as an `Impose Embargo` and becomes itself once rolled (`0x5b6346`,
+    /// `0x5c7f84`), so it has that row's modifiers. The shipped rows differ:
+    /// -70 on each core reaction, not -30.
     pub(crate) fn roll_lists(&mut self, rules: &DiplomacyRules, rng: &mut GameRng) {
-        let Some(kind) = rules.messages.get(usize::from(self.kind)) else {
+        let row = match self.kind {
+            SANCTIONS_TO_EMBARGO if !rules.raised_sanctions_own_row => IMPOSE_EMBARGO,
+            kind => kind,
+        };
+        let Some(kind) = rules.messages.get(usize::from(row)) else {
             return;
         };
         if self.mods.is_empty() {
@@ -2697,8 +2704,8 @@ pub fn message_value(r: &Relation, m: &Message) -> i32 {
 /// share of the emphasis's `EmphasisModifiers` value. A roll of 1 to 100
 /// plus that plus [`message_value`] is compared with the kind's
 /// `MaxRefuse` (refuse), `MaxNoAns` (no answer), `MaxStall` (stall) and
-/// `MaxCounter` (counter); above that it is accepted. (In the original
-/// slot 0, which is not a player, answers only peace offers.)
+/// `MaxCounter` (counter); above that it is accepted. Who gives no answer
+/// whatever the roll is up to the caller (`ai::answer_messages`).
 pub fn reply_roll(
     rules: &DiplomacyRules,
     r: &Relation,
@@ -3207,6 +3214,26 @@ mod tests {
         m.roll_lists(&r, &mut rng);
         assert_eq!(m, made);
         assert_eq!(rng.next_u64(), GameRng::new(2).next_u64(), "no roll");
+    }
+
+    /// Sanctions raised to an embargo carry `Impose Embargo`'s modifiers, as
+    /// the original's saves show them.
+    #[test]
+    fn raised_sanctions_weigh_as_an_embargo() {
+        let list = |v: &str| moo3_data::rules::diplomacy::modifiers(&format!("CRTreaty+={v}"));
+        let mut r = rules();
+        r.messages[usize::from(SANCTIONS_TO_EMBARGO)].receive = list("-30");
+        r.messages[usize::from(IMPOSE_EMBARGO)].receive = list("-70");
+        let weight = |r: &DiplomacyRules| {
+            let mut m = Message::new(SANCTIONS_TO_EMBARGO, EmpireId(0), EmpireId(1), 3, false);
+            m.roll_lists(r, &mut GameRng::new(1));
+            assert_eq!(m.kind, SANCTIONS_TO_EMBARGO);
+            m.list(1)[0].value
+        };
+        assert_eq!(weight(&r), Fixed::from_int(-70));
+        // As until network protocol 45.
+        r.raised_sanctions_own_row = true;
+        assert_eq!(weight(&r), Fixed::from_int(-30));
     }
 
     #[test]
@@ -4103,6 +4130,14 @@ mod tests {
             .unwrap();
         turn(&mut d);
         assert_eq!(d.relations[0].sides[1].flags, 0);
+        // The embargo is gone, but not the message that raised the sanctions,
+        // which weighs the same.
+        let kept = &mut d.relations[0].pronouncements;
+        assert!(kept.iter().all(|m| m.kind != IMPOSE_EMBARGO));
+        assert_eq!(turn(&mut d), 0);
+        d.relations[0]
+            .pronouncements
+            .retain(|m| m.kind != SANCTIONS_TO_EMBARGO);
         assert_eq!(turn(&mut d), 40);
         // Ending all trade agreements breaks an oath.
         d.send(Message::new(END_TRADE_AGREEMENTS, b.id, a.id, 3, true))

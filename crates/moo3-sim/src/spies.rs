@@ -1888,6 +1888,17 @@ pub fn power_risk(events: &crate::events::Events, me: EmpireId, other: EmpireId)
     }
 }
 
+/// How risky an empire is to spy on, 0 to 3 (`0x689810`): what the border
+/// policy and the powers add up to, and the office's `edge` over it.
+pub fn risk(base: i64, edge: i64) -> i64 {
+    let edge = if edge < 0 {
+        -Fixed::from_int(-edge).div_int(5).round()
+    } else {
+        Fixed::from_int(edge).div_int(10).round()
+    };
+    ((base + edge) / 4).clamp(0, 3)
+}
+
 /// Office slot 11 (`0x68c8b0`), at the start of the empire's turn: the
 /// office's edge over every other, how risky each is, and each spy's luck.
 /// A spy who runs out of it leaves (slot 9), told on `reports`.
@@ -1923,15 +1934,7 @@ pub fn start_turn(
     for i in 0..EMPIRES {
         let id = EmpireId(i as u32);
         office.risk[i] = match (i == owner.0 as usize, risk_in(id)) {
-            (false, Some(base)) => {
-                let a = office.advantage[i];
-                let edge = if a < 0 {
-                    -Fixed::from_int(-a).div_int(5).round()
-                } else {
-                    Fixed::from_int(a).div_int(10).round()
-                };
-                ((base + edge) / 4).clamp(0, 3)
-            }
+            (false, Some(base)) => risk(base, office.advantage[i]),
             _ => 0,
         };
     }

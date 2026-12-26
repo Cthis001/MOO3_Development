@@ -923,7 +923,7 @@ record starts both sides at 1 (`0x5b5500`).
 3. A person's empire just takes that policy, and may change it on the
    Victory screen (Rules of Engagement, `0x4616d0`) until the stance next
    changes. A computer empire draws
-   from a squared list (`"0.2"` of the average, the AI stream) of keep,
+   from a squared list (the AI stream) of keep,
    raise and lower (`BorderPolicyModificationPref`, 8, 7, 3, `0x6868a0`):
    raising only up to the default and lowering only from it (-5000
    otherwise); under enforced peace a defensive front cannot rise and
@@ -937,7 +937,13 @@ record starts both sides at 1 (`0x5b5500`).
 | 2 | `+ 2 − b` | `+ b − 10` |
 | 3 | never | `+ b − 8` |
 
-   Entries above 0 go in; the draw raises or lowers by one.
+   Entries above 0 go in; the draw raises or lowers by one. The list is
+   made with a floor of `"0.2"` of the average, but the function clears it
+   to 0 before it draws (`0x637970`, assigned at `0x637ca0`), so the
+   smallest chance counts too: a total war front without a war, casus belli
+   band 8, relaxes 1 time in 65. The port kept the floor until network
+   protocol 45, and such a front never relaxed. In the long game's saves that
+   row relaxed 7 times in 320.
 4. If the policy changed, order 32.
 
 Every 16th turn a computer empire also refreshes its ship designs

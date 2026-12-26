@@ -309,8 +309,13 @@ impl SaveGame {
         let first = start(PastRules::default())?;
         let today = self.replay_told(first, told);
         if today.is_err() && self.original.is_some() {
-            // The newest build whose start was another.
-            if let Some(past) = PastRules::ALL.into_iter().find(|p| p.before_kept_orders) {
+            // The newest build of each other start, the newest first.
+            let starts: [fn(&PastRules) -> bool; 2] =
+                [|p| p.before_seen_stances, |p| p.before_kept_orders];
+            for other in starts {
+                let Some(past) = PastRules::ALL.into_iter().find(other) else {
+                    continue;
+                };
                 let first = start(past)?;
                 if let Ok(played) = self.replay_told(first, told) {
                     return Ok(played);

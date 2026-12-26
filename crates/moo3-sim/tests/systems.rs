@@ -2319,6 +2319,37 @@ fn a_landing_makes_contact_the_turn_after() {
     }
 }
 
+/// Each empire's whole turn comes before the next one's (`0x6736f0`): when the
+/// lower one makes contact, the higher one's spy office has not started its
+/// turn yet and weighs the risk at once. The lower one's does a turn later.
+#[test]
+fn a_new_contact_has_its_risk_the_same_turn_for_the_higher_empire() {
+    let (mut s, [a, b], tf, to) = settler_abroad(1);
+    s.fleets.task_forces[tf.0 as usize].colonize = Some(to);
+    s.advance(&[]);
+    assert!(s.diplomacy.relation(a, b).is_none());
+    // Level places, far apart in power: the risk is the highest both ways.
+    let (ia, ib) = (a.0 as usize, b.0 as usize);
+    s.events.power[ib] = moo3_core::Fixed::from_int(90);
+    s.events.ranks = [1; 32];
+    let risks = |s: &moo3_sim::GameState| {
+        let of = |i: usize, j: usize| s.spies.offices.get(i).map_or(0, |o| o.risk[j]);
+        (of(ia, ib), of(ib, ia))
+    };
+    let mut old = s.clone();
+    s.advance(&[]);
+    assert!(s.diplomacy.relation(a, b).is_some());
+    assert_eq!(risks(&s), (0, 3));
+    // As until network protocol 45.
+    let past = moo3_sim::PastRules {
+        before_seen_stances: true,
+        ..Default::default()
+    };
+    old.advance_by(&[], past);
+    assert!(old.diplomacy.relation(a, b).is_some());
+    assert_eq!(risks(&old), (0, 0));
+}
+
 /// Empires that never met can fight, and a battle does not make them meet
 /// (nothing in battle, bombardment or invasion calls `0x5bd720`).
 #[test]
