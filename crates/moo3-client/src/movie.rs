@@ -4,9 +4,11 @@
 
 use crate::mixer::Sound;
 use moo3_data::bink::{self, Header};
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 use std::sync::Arc;
+use winit::keyboard::{Key, NamedKey};
 
 /// The movies at start-up, in the order they play. `0x4c52e2` queues
 /// them from the start-up state, unless the movie switch (`0x97a061`) is
@@ -42,11 +44,46 @@ pub fn frame_at(seconds: f64, fps: f64) -> u32 {
     }
 }
 
+/// Take movies off `queue` until one opens. The ones that do not are
+/// passed over, as the original does with a missing file (`0x4c3cb0`);
+/// the ones behind it stay queued.
+pub fn next_of<T>(
+    queue: &mut VecDeque<&'static str>,
+    mut open: impl FnMut(&'static str) -> Option<T>,
+) -> Option<T> {
+    while let Some(name) = queue.pop_front() {
+        if let Some(movie) = open(name) {
+            return Some(movie);
+        }
+    }
+    None
+}
+
+/// Whether a press of `key` ends the movie playing: Escape and Space, as
+/// in the original (`0x4c3c60`). The next one queued then starts.
+pub fn skips(key: &Key) -> bool {
+    match key {
+        Key::Named(k) => matches!(k, NamedKey::Escape | NamedKey::Space),
+        Key::Character(c) => c == " ",
+        _ => false,
+    }
+}
+
+/// The original's screen, which it draws a movie in the middle of at the
+/// movie's own size (`0x466530`).
+const SCREEN: [f32; 2] = [800.0, 600.0];
+
 /// Where a `w` x `h` picture goes in a `screen`: as large as fits,
-/// centred, its shape kept (black bars on the rest).
+/// centred, its shape kept (black bars on the rest). One smaller than the
+/// original's screen both ways keeps the border it had there.
 pub fn fit(w: u32, h: u32, screen: [f32; 2]) -> ([f32; 2], [f32; 2]) {
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
-    let scale = (screen[0] / w).min(screen[1] / h);
+    let within = if w < SCREEN[0] && h < SCREEN[1] {
+        SCREEN
+    } else {
+        [w, h]
+    };
+    let scale = (screen[0] / within[0]).min(screen[1] / within[1]);
     let size = [w * scale, h * scale];
     (
         [(screen[0] - size[0]) / 2.0, (screen[1] - size[1]) / 2.0],
@@ -224,6 +261,43 @@ mod tests {
         let (at, size) = fit(800, 600, [1600.0, 900.0]);
         assert_eq!(size, [1200.0, 900.0]);
         assert_eq!(at, [200.0, 0.0]);
+    }
+
+    #[test]
+    fn a_small_logo_keeps_its_border() {
+        let (at, size) = fit(640, 480, [1600.0, 1200.0]);
+        assert_eq!(size, [1280.0, 960.0]);
+        assert_eq!(at, [160.0, 120.0]);
+    }
+
+    #[test]
+    fn the_opening_plays_in_turn() {
+        let mut queue = VecDeque::from(OPENING);
+        for name in OPENING {
+            assert_eq!(next_of(&mut queue, Some), Some(name));
+        }
+        assert_eq!(next_of(&mut queue, Some), None);
+    }
+
+    #[test]
+    fn a_missing_movie_is_passed_over() {
+        let open = |name| (name != OPENING[1]).then_some(name);
+        let mut queue = VecDeque::from(OPENING);
+        assert_eq!(next_of(&mut queue, open), Some(OPENING[0]));
+        assert_eq!(next_of(&mut queue, open), Some(OPENING[2]));
+        assert_eq!(next_of(&mut queue, open), None);
+        let mut queue = VecDeque::from(OPENING);
+        assert_eq!(next_of(&mut queue, |_| None::<()>), None);
+        assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn escape_and_space_skip() {
+        assert!(skips(&Key::Named(NamedKey::Escape)));
+        assert!(skips(&Key::Named(NamedKey::Space)));
+        assert!(skips(&Key::Character(" ".into())));
+        assert!(!skips(&Key::Named(NamedKey::Enter)));
+        assert!(!skips(&Key::Character("a".into())));
     }
 
     /// Real install: a short movie plays its pictures and its sound.

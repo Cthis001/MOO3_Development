@@ -1,9 +1,10 @@
-# Handoff: resizing the window leaves the map where it is (row 7.14), 2026-12-25
+# Handoff: both logos and the intro at the start (row 6.7), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the turning ship](docs/handoffs/ship-design-preview/handoff.md),
+([resizing the window](docs/handoffs/window-resize/handoff.md),
+[SHIP DESIGN's ship](docs/handoffs/ship-design-preview/handoff.md),
 [a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
 [os error 997](docs/handoffs/net-os-error-997/handoff.md),
 [computer players' races](docs/handoffs/computer-players-races/handoff.md),
@@ -24,27 +25,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and cause:
-[`docs/plans/resize-keeps-the-map.md`](docs/plans/resize-keeps-the-map.md).
+Plan and outcome: [`docs/plans/startup-movies.md`](docs/plans/startup-movies.md).
 
-* The view was always kept on a resize. What moved it was the scroll at the
-  window's edge: a pointer whose last place lay outside the smaller window
-  counted as at its edge, and the map ran to the last star. Now such a pointer
-  is at no edge, a resize forgets where the pointer was until it moves
-  (`pointer_in` in `main.rs`), and a minimised window leaves the view alone.
-* The zoom goes with the size the screen is shown at, as before: the same stars
-  fill the map whatever the window's size.
-* Looked at in the running client, turn 200: QA's sizes, minimise, maximise, a
-  window as big as the screen (the game has no full screen of its own), a paused
-  battle and SHIP DESIGN's ship. All stay put.
+* The start now plays the Infogrames logo, the Quicksilver logo and the intro
+  (154 seconds). The port could always play them, but starting one movie threw
+  away the rest of the queue. An ending movie behind a turn's movie was lost the
+  same way, and now plays.
+* Escape, Space or a click skips one movie, not all, as the original's code does.
+  From the first logo it takes three to reach the menu. Other keys do nothing.
+* The Infogrames logo has the original's border instead of filling the window.
+* The opening plays only when the game opens on the main menu. `--load`, `--play`,
+  `--host`, `--join`, `--multiplayer`, `--battle`, `--screenshot` and
+  the headless program do not wait for it. QA launchers that open the menu can add
+  `--no-movies`.
+
+The other movies in the original's folder are wired already (rows 5.10, 6.7):
+`spaceending`, `fifth_x_win` and `Senatewin` for the three wins, `defeat`,
+`senate_election`, and `first_x_` to `fifth_x_` for the Antaran X finds. Nothing
+was changed about when they play, and none was watched in the game this time.
 
 ## Left
 
-* This was played on Windows, with the pointer's places posted to the window;
-  the old build then runs off as in QA's pictures. QA should repeat the sizes
-  under Wine, and see there that the map still scrolls with the pointer at the
-  edge. The probe could not show that scroll, in the old build either; the unit
-  tests cover it.
-* `MOO3_RE/resize/resize.py EXE OUT SCRIPT` opens a client window and resizes
-  it (`b.py` QA's sizes, `m.py` minimise and maximise, `bt.py` a battle with
-  `XARGS="--battle space"`, `sd.py` SHIP DESIGN). OUT needs `Settings.ini`.
+* Which mouse button skips a movie in the original was not traced (value 2 of
+  mouse event kind 3 in `0x4c3c60`). In the port any button does.
+* The sound was not listened to: the checks ran with `--mute`. The sound tracks
+  decode, and are tested against FFmpeg (row 9.54).
