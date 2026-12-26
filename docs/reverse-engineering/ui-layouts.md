@@ -5810,6 +5810,15 @@ thumb and grey arrows; an empty one has lit arrows and no thumb.
 `List` the five lists, each row drawn from its template. `Session::withdraw` takes an
 order back.
 
+**Which list ESPIONAGE opens on.** AGENTS IN THE FIELD, always. Its tab has the "open by
+itself" bit (field `+0x88` bit 0; 97 in the layouts, LIST OF SPIES has 96), shutting a tab
+destroys its page (`0x735ea0`), and no code opens LIST OF SPIES. The screen remembers only
+LEADERS or ESPIONAGE (`0x448420`, `0x4484b0`), and as it opens the first spy is picked
+(`0x447240`). A SitRep's link to a spy (`0x457061`) opens ESPIONAGE and leaves its number in
+`0x8f7ec8` for LIST OF SPIES to pick when next opened (`0x445b70`). The number is the spy's
+row in `OperativeNames` (`0x5876b0`) but is taken for a row of the list, so as a rule no spy
+is picked (bug 197).
+
 **The two tabs** (`espRApAF`, `espRApLS`) lie in `espRRght` beside the slot `espApDst`, not
 in the pages. A page's rect starts 20 pixels above the slot, so LIST OF SPIES lies over
 them. Clicks on them that the page has no button or list for go to the tabs.

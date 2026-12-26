@@ -1,9 +1,10 @@
-# Handoff: the star under the pointer (row 7.14), 2026-12-26
+# Handoff: which list ESPIONAGE opens on (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([where texts break](docs/handoffs/text-breaks/handoff.md),
+([the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
+[where texts break](docs/handoffs/text-breaks/handoff.md),
 [the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
 [when CONFIRM DESIGN is grey](docs/handoffs/confirm-design-grey/handoff.md),
 [Stealth designs](docs/handoffs/stealth-auto-build/handoff.md),
@@ -48,20 +49,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and rule: [`docs/plans/star-under-the-pointer.md`](docs/plans/star-under-the-pointer.md).
+QA found Personnel's ESPIONAGE tab open on LIST OF SPIES in the port and on AGENTS IN THE
+FIELD in the original ([plan](docs/plans/espionage-opens-on-agents.md)).
 
-* A star under the pointer is drawn 0.4 of its own size larger, and its name 10
-  high under the larger picture, at every zoom, explored or not. A ship picture
-  that is nearer lights up instead, as before. `Hud::point_map` finds both, for
-  the window and for `--hover` in a screenshot.
-* The name of the star picked is written under its panel, as in the original;
-  the port left it out.
-* A right click adds nothing in the original, and there is no glow besides the
-  picture's own halo.
+* The original makes the page anew each time the screen or the tab opens, on AGENTS IN THE
+  FIELD, with the first spy picked. The port kept the last list for as long as the program
+  ran, and a SitRep's link to a spy opened LIST OF SPIES. Both now do as the original.
+* The link's spy is picked only when LIST OF SPIES is opened next, and by the wrong number,
+  so as a rule no spy is picked (bug 197, kept). This was read in the program, not watched.
 
 ## Left
 
-* Beside QA's close-ups of Voross at 800 by 600 the names' feet are within about
-  a pixel. The original rounds the picture's corners to whole pixels.
-* Not compared with a picture of the original: an unexplored star, and the picked
-  star's name at other zooms. Both are read in the program.
+* Bug 197 watched in the original: follow a spy's link, then open LIST OF SPIES. Nothing
+  should be picked, with the figures at 0, until a line is clicked.
+* Other screens' picks also last as long as the program in the port. In the original a page
+  is destroyed when its tab shuts, so anything not kept in a global starts again. Not checked
+  for the other screens.
