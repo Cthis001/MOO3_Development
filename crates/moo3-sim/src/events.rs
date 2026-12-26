@@ -29,7 +29,7 @@ use crate::modifiers::{Combine, Entry};
 pub const SLOTS: usize = 32;
 
 /// What an event does (the effect classes of `0x9274d8`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Effect {
     /// `EvEmpMod`: modifiers on the empire.
     Empire(Vec<Entry>),
@@ -70,7 +70,7 @@ const CLASSES: [&str; 20] = [
 pub const SPECIAL: usize = usize::MAX;
 
 /// One event under way (`tRandomEvent`, `0x20` bytes).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Event {
     /// Its row in the loaded table (`+8`); [`SPECIAL`] for one a planet
     /// special started.
@@ -89,7 +89,7 @@ pub struct Event {
 }
 
 /// The events under way, and last turn's power ranking.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Events {
     pub active: Vec<Event>,
     /// The game's "random events" setting (`0x9c711b`): 0 to 2, 1 by
@@ -113,7 +113,7 @@ pub struct Events {
 /// the history screens still show it. Its part of
 /// [`Events::history`] is its slot's, in the snapshots from `from` up to
 /// `until`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fallen {
     /// The slot it had.
     pub empire: EmpireId,
@@ -128,7 +128,7 @@ pub struct Fallen {
 }
 
 /// One snapshot of the power graph (`tPowerGraphEntry`), by empire id.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PowerTurn {
     /// Power (`+8`), the Score.
     pub power: [Fixed; SLOTS],

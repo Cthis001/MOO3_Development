@@ -8,8 +8,11 @@
 //! still knows ([`PastRules`]).
 //!
 //! The host sends this to clients to resume a game, and to a machine that
-//! desynced to repair it (`Resync`). Snapshot saves, which load without
-//! replaying, come with save and load in 7.1.
+//! desynced to repair it (`Resync`).
+//!
+//! A long game takes minutes to play again, so a save can also hold the
+//! state before its last turn ([`SaveGame::store`]). It is a short cut and no
+//! more: where it does not read or does not fit, the turns are played.
 
 use crate::lobby::{get_start_game_of, put_start_game, StartGame};
 use crate::message::Digest;
@@ -61,7 +64,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// ([`SaveGame::waiting`]); older saves have none.
 /// Version 21 added the host's time for the combat scheduler to the settings;
 /// older saves have no limit.
-pub(crate) const VERSION: u16 = 21;
+/// Version 22 added the state before the last turn ([`SaveGame::stored`]);
+/// older saves have none.
+pub(crate) const VERSION: u16 = 22;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +91,17 @@ pub struct SaveGame {
     /// is whose game was saved: in a network game a machine knows no other
     /// player's orders before the turn. [`Self::replay`] leaves them be.
     pub waiting: Option<CommandBuffer>,
+    /// The state after one of the turns, to go on from it ([`Self::store`]).
+    pub stored: Option<Stored>,
+}
+
+/// A state on the way through a save's turns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stored {
+    /// How many of the save's turns led to it.
+    pub played: u32,
+    /// [`GameState::to_snapshot`].
+    pub state: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,17 +161,46 @@ impl SaveGame {
             turns: Vec::new(),
             notes: Vec::new(),
             waiting: None,
+            stored: None,
         }
     }
 
     /// Record a turn just played: its orders and the hash it ended with.
-    /// Nothing waits any more.
+    /// Nothing waits any more, and no state is stored for it yet.
     pub fn record(&mut self, orders: &[CommandBuffer], hash: u64) {
         self.turns.push(SavedTurn {
             orders: orders.to_vec(),
             hash,
         });
         self.waiting = None;
+        self.stored = None;
+    }
+
+    /// Keeps `before`, the state before the last turn, so that loading plays
+    /// that turn alone. Returns whether it did: not where `before` is not that
+    /// state, nor for a game of one turn, which is as quick from its start.
+    pub fn store(&mut self, before: &GameState) -> bool {
+        let played = self.turns.len().saturating_sub(1);
+        let hash = played.checked_sub(1).map(|last| self.turns[last].hash);
+        if hash != Some(before.state_hash().full) {
+            return false;
+        }
+        self.stored = before.to_snapshot().ok().map(|state| Stored {
+            played: played as u32,
+            state,
+        });
+        self.stored.is_some()
+    }
+
+    /// The stored state and how many turns led to it, where there is one this
+    /// build can read and it is the one the turns led to. `first` has the
+    /// game's rules.
+    fn stored_state(&self, first: &GameState) -> Option<(GameState, usize)> {
+        let stored = self.stored.as_ref()?;
+        let played = stored.played as usize;
+        let hash = self.turns.get(played.checked_sub(1)?)?.hash;
+        let state = GameState::from_snapshot(&stored.state, first).ok()?;
+        (state.state_hash().full == hash).then_some((state, played))
     }
 
     /// The empire whose player saved the game, where the save tells.
@@ -177,8 +222,9 @@ impl SaveGame {
     }
 
     /// Rebuild the game: `build` turns the start message into the first
-    /// state (the caller loads the rules from its install), then every
-    /// saved turn is played again and its hash checked.
+    /// state (the caller loads the rules from its install), then the saved
+    /// turns are played again, those after the stored state or else all of
+    /// them, and their hashes checked.
     pub fn replay(
         &self,
         build: impl FnOnce(&StartGame) -> GameState,
@@ -192,12 +238,36 @@ impl SaveGame {
         &self,
         build: impl FnOnce(&StartGame) -> GameState,
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
-        let mut state = build(&self.start);
+        self.replay_told(build(&self.start), &|_, _| {})
+    }
+
+    /// [`Self::replay_to_last`] from the `first` state. `told` hears how many
+    /// turns are played and how many there are to play, before each one.
+    fn replay_told(
+        &self,
+        first: GameState,
+        told: &dyn Fn(usize, usize),
+    ) -> Result<(GameState, Option<LastTurn>), LoadError> {
+        if let Some((state, played)) = self.stored_state(&first) {
+            if let Ok(done) = Self::play(state, &self.turns[played..], told) {
+                return Ok(done);
+            }
+        }
+        Self::play(first, &self.turns, told)
+    }
+
+    /// Plays `turns` again from the state before them.
+    fn play(
+        mut state: GameState,
+        turns: &[SavedTurn],
+        told: &dyn Fn(usize, usize),
+    ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         let mut last = None;
         // The rules the last turn came out by. The next one was mostly
         // played by the same build, so they are tried first.
         let mut by = PastRules::default();
-        for t in &self.turns {
+        for (i, t) in turns.iter().enumerate() {
+            told(i, turns.len());
             let before = state.clone();
             let mut report = state.advance_by(&t.orders, by);
             if report.hash.full != t.hash {
@@ -228,18 +298,21 @@ impl SaveGame {
 
     /// [`Self::replay_to_last`] from what `start` makes: the first state as
     /// today's build makes it or, for a game begun from one of the original's
-    /// saves on a build that read less of it, as that build did.
+    /// saves on a build that read less of it, as that build did. `told` hears
+    /// how many turns are played and how many there are to play, before each
+    /// one.
     pub fn replay_started(
         &self,
         start: impl Fn(PastRules) -> Result<GameState, String>,
+        told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), String> {
         let first = start(PastRules::default())?;
-        let today = self.replay_to_last(|_| first);
+        let today = self.replay_told(first, told);
         if today.is_err() && self.original.is_some() {
             // The newest build whose start was another.
             if let Some(past) = PastRules::ALL.into_iter().find(|p| p.before_kept_orders) {
                 let first = start(past)?;
-                if let Ok(played) = self.replay_to_last(|_| first) {
+                if let Ok(played) = self.replay_told(first, told) {
                     return Ok(played);
                 }
             }
@@ -278,6 +351,14 @@ impl SaveGame {
             Some(b) => {
                 w.u8(1);
                 w.bytes(&b.encode());
+            }
+            None => w.u8(0),
+        }
+        match &self.stored {
+            Some(s) => {
+                w.u8(1);
+                w.u32(s.played);
+                w.bytes(&s.state);
             }
             None => w.u8(0),
         }
@@ -326,6 +407,13 @@ impl SaveGame {
             }
             _ => None,
         };
+        let stored = match version >= 22 {
+            true if r.u8()? != 0 => Some(Stored {
+                played: r.u32()?,
+                state: r.bytes()?.to_vec(),
+            }),
+            _ => None,
+        };
         r.end()?;
         Ok(Self {
             build,
@@ -335,6 +423,7 @@ impl SaveGame {
             turns,
             notes,
             waiting,
+            stored,
         })
     }
 }
@@ -422,9 +511,9 @@ mod tests {
         let r = state.advance(std::slice::from_ref(&b));
         save.record(&[b], r.hash.full);
         assert_eq!(save.waiting, None);
-        // Version 19 was the same but for these and the scheduler's time,
-        // the last of the settings.
-        let mut old = without[..without.len() - 1].to_vec();
+        // Version 19 was the same but for these, the stored state and the
+        // scheduler's time, the last of the settings.
+        let mut old = without[..without.len() - 2].to_vec();
         let mut settings = Writer::default();
         crate::lobby::put_settings(&mut settings, &start().settings);
         old.remove(8 + 2 + 32 + 32 + settings.0.len() - 1);
@@ -559,8 +648,9 @@ mod tests {
         old.extend_from_slice(&plain.0[settings.0.len()..]);
         // Nor the original's save (version 4): skip its flag byte. Nor the
         // Master's notes (version 8): leave off their empty list's count. Nor
-        // orders waiting (version 20): leave off their flag.
-        old.extend_from_slice(&bytes[at + full.0.len() + 1..bytes.len() - 5]);
+        // orders waiting (version 20) and a stored state (version 22): leave off
+        // their flags.
+        old.extend_from_slice(&bytes[at + full.0.len() + 1..bytes.len() - 6]);
         let back = SaveGame::decode(&old).unwrap();
         assert_eq!(back.start.settings.events, Settings::EVENTS);
         assert_eq!(back.start.settings.victories, Settings::VICTORIES);

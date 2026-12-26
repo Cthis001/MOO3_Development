@@ -7,11 +7,13 @@ rust-version.workspace = true
 publish = false
 repository.workspace = true
 
-# No outside dependencies on purpose: the .mob archives are uncompressed ZIPs
+# No outside dependencies for reading, on purpose: the .mob archives are uncompressed ZIPs
 # and the rule tables are plain text, so a small reader we own is simpler to
-# audit than a general ZIP crate. moo3-core supplies the fixed-point type.
+# audit than a general ZIP crate. moo3-core supplies the fixed-point type, and serde
+# only lets the types a game's state holds go into a save.
 [dependencies]
 moo3-core.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

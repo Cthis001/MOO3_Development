@@ -25,7 +25,7 @@ use crate::modifiers::fixed_from_f64;
 
 /// A weapon's combat numbers, as the original copies them into the
 /// weapon component when a ship enters combat.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Weapon {
     pub max_accuracy: Fixed,
     pub accuracy_start: Fixed,
@@ -127,7 +127,7 @@ impl Weapon {
 
 /// A missile rack: the warhead its missiles carry, how many launches it
 /// has and what a missile is made of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Rack {
     /// The warhead; its fire delay is also the rack's reload time (the
     /// original uses the same value, `+0xa0`, for both). Its shots are
@@ -156,7 +156,7 @@ impl Rack {
 }
 
 /// A fighter bay: the fighter it launches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Bay {
     /// The fighter's weapon, which it fires again and again.
     pub weapon: Weapon,
@@ -396,7 +396,7 @@ pub struct HitResult {
 }
 
 /// A ship's shield generator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Shield {
     pub strength: Fixed,
     pub max: Fixed,
@@ -408,7 +408,7 @@ pub struct Shield {
     pub last_hit: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Armor {
     pub points: Fixed,
     pub max: Fixed,
@@ -417,7 +417,7 @@ pub struct Armor {
 }
 
 /// A ship in combat: what stands between a hit and its hull.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Defenses {
     pub shield: Option<Shield>,
     pub armor: Armor,

@@ -29,7 +29,7 @@ use moo3_data::ShipDesigns;
 use std::sync::Arc;
 
 /// Where a design's ships live (`0x49f150`, from the hull style code).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum HullKind {
     /// `Orbital`: stays at a planet.
     Orbital,
@@ -59,7 +59,7 @@ impl HullKind {
 }
 
 /// What the simulation keeps of a ship design.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Design {
     pub name: String,
     pub kind: HullKind,
@@ -104,7 +104,7 @@ pub struct Design {
 }
 
 /// A design's weapons and defenses as combat builds them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CombatProfile {
     /// One weapon per mount.
     pub mounts: Vec<crate::combat::Weapon>,
@@ -494,7 +494,7 @@ impl FleetRules {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ship {
     pub id: ShipId,
     pub owner: EmpireId,
@@ -609,7 +609,7 @@ impl StableHash for Ship {
 }
 
 /// A task force's three rings of ships.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Rings {
     pub core: Vec<ShipId>,
     pub escorts: Vec<ShipId>,
@@ -643,7 +643,7 @@ impl Rings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TaskForce {
     pub id: TaskForceId,
     pub owner: EmpireId,
@@ -706,7 +706,7 @@ pub struct TaskForce {
 
 /// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
 /// kind and `+0x26` star).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Duty {
     /// 2 guard, 3 defend a threatened system, 5 attack; see
     /// [`duty`](self::duty).
@@ -814,7 +814,7 @@ impl StableHash for TaskForce {
 }
 
 /// Every ship and task force in the game.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fleets {
     /// A ship's id is its index.
     pub ships: Vec<Ship>,

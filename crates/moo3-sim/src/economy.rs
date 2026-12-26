@@ -45,7 +45,9 @@ use crate::system::{Body, Planet, Region};
 
 /// An economy area's type, numbered as the original numbers them
 /// (`0x669720`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum AreaKind {
     Farm = 1,
     Mine = 2,
@@ -85,7 +87,7 @@ impl AreaKind {
 
 /// A region's economy areas: two general slots and a spaceport slot
 /// (region `+0x64`, `+0x68`, `+0x6c`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Areas(pub [Option<AreaKind>; 3]);
 
 impl Areas {
@@ -182,7 +184,7 @@ impl BaseValues {
 /// What a planet produced and needs this turn: the sum of its regions'
 /// ledgers (`0x6b5ba0`), then the food balance and industry. Fields carry
 /// the original's ledger offsets (the ledger sits at colony `+0xd0`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Ledger {
     /// `+0x00`: population × the race's `BioFood` share.
     pub bio_food_needed: Fixed,
@@ -815,7 +817,7 @@ pub fn region_rates(
 
 /// What an economy area made on its last turn, as the area keeps it
 /// (`+0x40` on; [`Region::kept`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct AreaFigures {
     /// Food, minerals, industry or test tubes, by the area's kind (slot
     /// 26); a spaceport's local travel and its share of the planet's trade.

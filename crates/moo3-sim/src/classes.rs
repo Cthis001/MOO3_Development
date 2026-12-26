@@ -58,7 +58,7 @@ pub const LAST_CLASS: u8 = 35;
 const NEW_TURNS: i32 = 15;
 
 /// A colony's classifications and when its owner took it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Standing {
     /// Colony `+0x10` and `+0x14`.
     pub classes: [u8; 2],
@@ -272,7 +272,7 @@ pub fn classify(f: &Facts) -> [u8; 2] {
 
 /// An empire's development plans (empire `+0x214`): for each class, up to
 /// three plans by `Type_ID` (empty slots are `None`).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Plans(pub Vec<(u8, [Option<Tag>; 3])>);
 
 impl Plans {

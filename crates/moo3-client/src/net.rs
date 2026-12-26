@@ -11,7 +11,7 @@ use moo3_net::{
     client_listen_news, client_say, client_turn_fought, host_listen_news, host_say,
     host_turn_fought, relay, BattleMove, BattleNews, BattleSide, BattleStep, Connection, GameInfo,
     Heard, Host, Listing, Lobby, LobbyChoice, Message, NetError, News, Recipients, RelayRoom,
-    SaveGame, SavedTurn, Settings, StartGame, Versions,
+    SaveGame, SavedTurn, Settings, StartGame, Stored, Versions,
 };
 use moo3_sim::{Command, CommandBuffer, GameState, StartPreference, TurnReport};
 
@@ -44,6 +44,8 @@ pub struct Joined {
     pub waiting: Option<CommandBuffer>,
     /// The Master's notes a resumed game's save says were seen.
     pub notes: Vec<(u32, bool)>,
+    /// The state the save holds, to go on from it.
+    pub stored: Option<Stored>,
     pub empire: u8,
     pub role: Role,
     /// The host's way back in for players who drop.
@@ -122,6 +124,9 @@ pub struct Door {
     entrance: Entrance,
     host: Host,
     record: SaveGame,
+    /// The state before the last turn played, for a returning player to go on
+    /// from ([`SaveGame::store`]).
+    before: Option<GameState>,
     /// How the local network finds the game, where it may.
     listing: Option<Listing>,
 }
@@ -163,6 +168,11 @@ impl Door {
         person.0 = client;
         person.2 = address;
         let empire = person.1;
+        // Without it a long game takes them longer to play again than the
+        // table waits for a silent player (`moo3_net::DROP_AFTER`).
+        if let (None, Some(before)) = (&self.record.stored, &self.before) {
+            self.record.store(before);
+        }
         if conn
             .send(&Message::Resync(Box::new(self.record.clone())))
             .is_ok()
@@ -224,6 +234,7 @@ pub fn host_game(
         original: None,
         waiting: None,
         notes: Vec::new(),
+        stored: None,
         role: Role::Host(seats),
         door: None,
         room: None,
@@ -244,6 +255,7 @@ pub fn join_game(mut conn: Connection, versions: &Versions, name: &str) -> Resul
                     original: None,
                     waiting: None,
                     notes: Vec::new(),
+                    stored: None,
                     role: Role::Guest(conn),
                     door: None,
                     room: None,
@@ -499,6 +511,7 @@ pub fn host_lobby(
                             original: save.original,
                             waiting: save.waiting,
                             notes: save.notes,
+                            stored: save.stored,
                             role: Role::Host(seats),
                             door: None,
                             room: room.clone(),
@@ -597,6 +610,7 @@ pub fn host_lobby(
                             original: None,
                             waiting: None,
                             notes: Vec::new(),
+                            stored: None,
                             role: Role::Host(seats),
                             door: None,
                             room: room.clone(),
@@ -775,6 +789,7 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                         original: None,
                         waiting: None,
                         notes: Vec::new(),
+                        stored: None,
                         role: Role::Guest(conn),
                         door: None,
                         room,
@@ -789,6 +804,7 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                         original: save.original,
                         waiting: save.waiting,
                         notes: save.notes,
+                        stored: save.stored,
                         role: Role::Guest(conn),
                         door: None,
                         room,
@@ -836,7 +852,9 @@ fn with_door(
             notes: Vec::new(),
             turns: joined.turns.clone(),
             waiting: None,
+            stored: joined.stored.clone(),
         },
+        before: None,
         listing,
     };
     if let Role::Host(seats) = &joined.role {
@@ -1051,6 +1069,8 @@ pub struct Successor {
     /// The game so far: a new host sends it to players who come back, and
     /// its last turn's orders to one the old host left a turn behind.
     pub record: SaveGame,
+    /// The state before its last turn, as the [`Door`] keeps it.
+    before: Option<GameState>,
 }
 
 /// How a game goes on after its host is lost.
@@ -1128,7 +1148,9 @@ impl Successor {
                 turns: joined.turns.clone(),
                 notes: Vec::new(),
                 waiting: None,
+                stored: joined.stored.clone(),
             },
+            before: None,
         }
     }
 
@@ -1274,6 +1296,7 @@ impl Successor {
             entrance,
             host,
             record,
+            before: self.before.clone(),
             listing: self.listed_at.map(|at| Listing::open(at, info).0),
         };
         Ok((seats, Some(Box::new(door)), missed(mine, latest)))
@@ -1514,6 +1537,7 @@ impl NetTurns {
                             last = state.clone();
                             if let Some(d) = &mut door {
                                 d.record.record(&p.orders, p.report.hash.full);
+                                d.before = Some(start.clone());
                             }
                             if let Some(s) = &mut successor {
                                 // The turn gave the empires of those gone to
@@ -1523,6 +1547,7 @@ impl NetTurns {
                                     s.gone.clear();
                                 }
                                 s.record.record(&p.orders, p.report.hash.full);
+                                s.before = Some(start);
                             }
                         }
                         host_heard = std::time::Instant::now();
@@ -2006,10 +2031,12 @@ mod tests {
         let back = join_lobby(found.addr.to_string(), versions(), "Bo".into());
         let again = started(&back);
         assert_eq!((again.empire, again.turns.len()), (theirs, 2));
-        let mut guest_state = build(&again.start);
-        for t in &again.turns {
-            guest_state.advance(&t.orders);
-        }
+        // It comes with the state before the last turn: they play that one.
+        let mut far = SaveGame::new([0; 32], [0; 32], again.start.clone());
+        far.turns = again.turns.clone();
+        far.stored = again.stored.clone();
+        assert_eq!(far.stored.as_ref().map(|s| s.played), Some(1));
+        let mut guest_state = far.replay(build).unwrap();
         assert_eq!(guest_state.state_hash(), state.state_hash());
         let mut guest_turns = NetTurns::spawn(again.role, theirs, &guest_state, again.door);
         host_turns.end_turn(state.clone(), empire(mine, &state));
@@ -2038,6 +2065,7 @@ mod tests {
             versions: versions(),
             room: None,
             listed_at: None,
+            before: None,
             gone: Vec::new(),
             record: SaveGame::new(
                 [0; 32],
@@ -2278,6 +2306,8 @@ mod tests {
         assert_eq!((last, back.empire), (1, empires[1]));
         let mut game = SaveGame::new([0; 32], [0; 32], back.start.clone());
         game.turns = back.turns.clone();
+        game.stored = back.stored.clone();
+        assert_eq!(game.stored.as_ref().map(|s| s.played), Some(4));
         let mut theirs = game.replay(build).unwrap();
         assert_eq!(theirs.state_hash(), after.state_hash());
         let who = back.empire;
@@ -2536,8 +2566,10 @@ mod tests {
                 });
                 orders.push(b);
             }
+            let before = state.clone();
             let report = state.advance(&orders);
             save.record(&orders, report.hash.full);
+            assert_eq!(save.store(&before), t == 1);
         }
         // The second person saved it, with an order waiting.
         let waiting = |e: u32| {
@@ -2615,8 +2647,11 @@ mod tests {
         assert_eq!(me.turns.len(), 2);
         assert_eq!(me.start, them.start);
         assert_eq!(me.turns, them.turns);
+        assert!(me.stored.is_some());
+        assert_eq!(me.stored, them.stored);
         let mut resumed = SaveGame::new([0; 32], [0; 32], them.start.clone());
         resumed.turns = them.turns.clone();
+        resumed.stored = them.stored.clone();
         let again = resumed.replay(build).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
         assert_eq!(again.empires[2].name, "Turn 1 empire 2");

@@ -64,7 +64,7 @@ pub const NOWHERE: u8 = 0xff;
 
 /// A building marked to be pulled down (building `+0x1e`). Two of a kind
 /// in one place are one and the same, so a mark names no more than that.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Condemned {
     /// Its region, or [`NOWHERE`] for one of the planet's own.
     pub region: u8,

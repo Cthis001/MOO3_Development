@@ -32,7 +32,7 @@ pub fn add_draws(n: u64) {
     DRAWS.with(|d| d.set(d.get().wrapping_add(n)));
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GameRng {
     state: u64,
 }

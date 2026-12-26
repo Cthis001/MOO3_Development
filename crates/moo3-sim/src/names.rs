@@ -45,7 +45,7 @@ const NONE: i64 = -999;
 
 /// A leader's names (`0x6908f0` fills the leader's `+0x14` first name,
 /// `+0x2c` last name, `+0x44` nickname and `+0x5c` title).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LeaderName {
     pub first: String,
     pub last: String,

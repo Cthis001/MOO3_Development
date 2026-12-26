@@ -123,7 +123,7 @@ pub mod state {
 }
 
 /// One empire's project for a technology (`tApplicationResearchProgress`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Project {
     /// See [`state`].
     pub state: u8,
@@ -184,7 +184,7 @@ pub struct Scores {
 }
 
 /// One technology in one empire's tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct App {
     /// Whether the empire can ever research it (bit of `+0x1e8`).
     pub in_tree: bool,
