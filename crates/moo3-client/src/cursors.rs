@@ -105,8 +105,12 @@ pub fn pick(now: Now) -> Pointer {
 const EDGE: f32 = 2.0;
 
 /// The way the map scrolls with the pointer at `p` in a window of `size`
-/// pixels, drawn at `scale`: -1 for left and up, 1 for right and down.
+/// pixels, drawn at `scale`: -1 for left and up, 1 for right and down. A
+/// pointer outside the window is at no edge of it.
 pub fn edge(p: [f32; 2], size: [f32; 2], scale: f32) -> Option<[i8; 2]> {
+    if (0..2).any(|i| p[i] < 0.0 || p[i] >= size[i]) {
+        return None;
+    }
     // The last pixel is always in, however small the window.
     let near = (EDGE * scale).max(1.0);
     let way = [0, 1].map(|i| {
@@ -382,6 +386,11 @@ mod tests {
         assert_eq!(edge([4.0, 600.0], size, 2.0), None);
         assert_eq!(edge([1599.0, 1199.0], size, 2.0), Some([1, 1]));
         assert_eq!(edge([199.0, 9.0], [200.0, 150.0], 0.25), Some([1, 0]));
+        // Outside the window is not at its edge (QA: the map ran off after
+        // the window shrank from under the pointer).
+        assert_eq!(edge([900.0, 400.0], [700.0, 860.0], 0.875), None);
+        assert_eq!(edge([900.0, 700.0], [1560.0, 560.0], 0.93), None);
+        assert_eq!(edge([-1.0, 400.0], [700.0, 860.0], 0.875), None);
         assert!((scroll_speed(50, 1.0) - 50.0).abs() < 1e-3);
         assert!((scroll_speed(50, 100.0) - 78.25).abs() < 0.01);
     }
