@@ -3975,8 +3975,6 @@ pub struct NewDesign {
     pub style: usize,
     pub mission: u32,
     pub draft: Option<moo3_sim::designer::Draft>,
-    /// AUTO-BUILD found no design for the choices.
-    pub failed: bool,
     /// The open item panel.
     pub panel: Option<crate::design_panels::Panel>,
     /// The item panels sliding open and shut, by kind.
@@ -4181,7 +4179,6 @@ pub fn set_design_box(
         _ => false,
     };
     if done {
-        nd.failed = false;
         nd.stale.get_or_insert_with(|| Box::new(before));
     }
 }
@@ -5183,16 +5180,11 @@ pub fn new_design_click(
             nd.changed = false;
             let row = missions.get(nd.mission as usize)?;
             let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
-            // Colony and outpost ships go on the smallest hull that holds
-            // their part (`0x506130`), as the computer's redesign does.
             let n = moo3_sim::designer::design_count(e.designs.iter().map(|d| d.name.as_str()));
             let (hull, style) = (nd.hull, nd.style);
-            let made = if nd.stealth {
-                Some(moo3_sim::designer::stealth_design(
-                    &catalog, row, nd.mission, hull, style, owner, n,
-                ))
-            } else {
-                moo3_sim::designer::auto_design(
+            let mut made = None;
+            if !nd.stealth {
+                made = moo3_sim::designer::auto_design(
                     &catalog,
                     row,
                     nd.mission,
@@ -5201,22 +5193,26 @@ pub fn new_design_click(
                     owner,
                     n,
                 )
+                // Colony and outpost ships go on the smallest hull that
+                // holds their part (`0x506130`), as the computer's redesign
+                // does.
                 .or_else(|| {
                     moo3_sim::designer::smallest_design(&catalog, row, nd.mission, style, owner, n)
-                })
+                });
             }
-            .map(|mut d| {
-                moo3_sim::designer::recompute(&mut d.design);
-                d
+            // One that stops short shows as far as it got, never the parts
+            // that were there before.
+            let mut d = made.unwrap_or_else(|| {
+                moo3_sim::designer::shown_design(
+                    &catalog, row, nd.mission, hull, style, owner, n, nd.stealth,
+                )
             });
-            nd.failed = made.is_none();
+            moo3_sim::designer::recompute(&mut d.design);
             nd.stealth_box = nd.stealth;
-            if let Some(d) = &made {
-                nd.name = NameBox::of(&d.design.name);
-                nd.draft = made;
-                nd.stale = None;
-                nd.light();
-            }
+            nd.name = NameBox::of(&d.design.name);
+            nd.draft = Some(d);
+            nd.stale = None;
+            nd.light();
             None
         }
         4 => {
@@ -5234,7 +5230,6 @@ pub fn new_design_click(
             nd.confirmed = true;
             nd.draft = None;
             nd.changed = false;
-            nd.failed = false;
             nd.stealth = false;
             Some(Command::AddDesign { data })
         }
@@ -5828,12 +5823,6 @@ pub fn new_design_view(
         }
     }
     v.texts.insert(DESIGN_NAME.into(), nd.name.shown());
-    if nd.failed {
-        v.texts.insert(
-            format!("DetlRect/{}", DETAIL_LINES[4]),
-            "No design fits these choices".into(),
-        );
-    }
     if let Some(kind) = crate::design_panels::held(nd) {
         crate::design_panels::cover(&mut v, kind);
     }
@@ -7170,13 +7159,14 @@ pub fn relation_colour(level: usize) -> [u8; 3] {
         .map(|v| (u16::from(v) * 255 / 31) as u8)
 }
 
-/// How the foreign office's legend names a relation (`0x42f1d0`): short of
-/// war and an enforced peace, by the agreements held, not by the stance,
+/// How the foreign office's legend names a relation (`0x42f1d0`): at war by
+/// the stance or a declaration held; short of that and an enforced peace, by the agreements held, not by the stance,
 /// which can say treaty (1) when none is.
 pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
     use moo3_sim::diplomacy::{Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE, NON_AGGRESSION_PACT};
     match (r.stance, r.treaty.as_ref().map(|t| t.kind)) {
         (Stance::War, _) => "At War",
+        _ if r.war_declaration.is_some() => "At War",
         (Stance::EnforcedPeace, _) => "Enforced Peace",
         (_, Some(DEFENSIVE_ALLIANCE | FULL_ALLIANCE)) => "Alliance",
         (_, Some(NON_AGGRESSION_PACT)) => "Non-Aggression Pact",
@@ -10015,6 +10005,10 @@ pub(crate) mod tests {
             false,
         ));
         assert_eq!(stance_label(&r), "Alliance");
+        let declared = Message::new(d::DECLARE_WAR, EmpireId(1), EmpireId(2), 0, false);
+        r.war_declaration = Some(declared);
+        assert_eq!(stance_label(&r), "At War");
+        r.war_declaration = None;
         r.stance = Stance::War;
         assert_eq!(stance_label(&r), "At War");
         // With no contacts every cell and line is left out.
@@ -10445,6 +10439,48 @@ pub(crate) mod tests {
         assert_eq!(v.colours[CAPACITY], [255, 0, 0]);
     }
 
+    /// AUTO-BUILD for a mission whose weapon the empire has not learned
+    /// (`0x5179a0`): the hull with its engine, armour and shields, and not
+    /// the parts of the larger design that was there.
+    #[test]
+    fn auto_build_without_the_weapon_drops_the_old_parts() {
+        use moo3_sim::designer::{base_of, check, total, total_of};
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let (catalog, missions) =
+            design_catalog(&state, state.empire(EmpireId(1)).unwrap()).unwrap();
+        let destroyer = missions.iter().position(|m| m.maximize == "PntDstWp");
+        let over = |nd: &NewDesign| {
+            let d = &nd.draft.as_ref().unwrap().design;
+            total_of(d, total::USED) > total_of(d, total::CAPACITY)
+        };
+        for style in 0..catalog.styles.len() {
+            for hull in 0..catalog.hulls.len() {
+                let mut nd = NewDesign::default();
+                set_design_box(0, catalog.hulls.len() - 1, &state, me, &mut nd);
+                set_design_box(1, style, &state, me, &mut nd);
+                set_design_box(2, 1, &state, me, &mut nd);
+                new_design_click(3, &state, me, &mut nd);
+                assert!(!over(&nd));
+                // The parts stay for a new size, and may be too much for it.
+                set_design_box(0, hull, &state, me, &mut nd);
+                set_design_box(2, destroyer.unwrap(), &state, me, &mut nd);
+                assert_eq!(over(&nd), hull + 1 < catalog.hulls.len());
+                new_design_click(3, &state, me, &mut nd);
+                let d = nd.draft.as_ref().unwrap();
+                assert!(!over(&nd) && check(&d.design, &catalog), "{style} {hull}");
+                assert_eq!((d.hull, d.style), (Some(hull), Some(style)));
+                assert!(!d.design.items.iter().any(|c| {
+                    base_of(&c.item).is_some_and(|b| b.category.as_str() == "ShWepSys")
+                }));
+                assert_eq!(nd.name.field.text, d.design.name);
+            }
+        }
+    }
+
     /// The Stealth box, AUTO-BUILD with it, and the Stealth filter, as the
     /// original was seen to work.
     #[test]
@@ -10583,7 +10619,7 @@ pub(crate) mod tests {
         // AUTO-BUILD makes a buildable design for the first mission; its
         // parts take the place of the design list.
         assert_eq!(new_design_click(3, &state, me, &mut nd), None);
-        assert!(nd.draft.is_some() && !nd.failed);
+        assert!(nd.draft.is_some());
         let (v, parts) = new_design_view(&state, me, &names, &nd).unwrap();
         assert!(parts.rows.len() > 1);
         assert!(v.texts["DetlRect/@9,74"].starts_with("Cost: "));

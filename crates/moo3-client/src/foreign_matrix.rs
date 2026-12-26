@@ -149,7 +149,8 @@ impl Game<'_> {
 
     /// The empires line `criterion` of Show Empires That names
     /// (`0x42f350`): always the player's own relations, whoever is in the
-    /// middle.
+    /// middle. A war counts only when it was declared; one that began with
+    /// an attack has a red line but is not named.
     fn meeting(&self, criterion: usize) -> Vec<String> {
         let mut out = Vec::new();
         for (e, r) in self.contacts(self.me) {
@@ -162,7 +163,7 @@ impl Game<'_> {
                 // The original looks for an agreement of this kind, and
                 // there is none, so its list is always empty.
                 4 => r.stance == Stance::EnforcedPeace,
-                _ => r.stance == Stance::War,
+                _ => r.war_declaration.is_some(),
             };
             if shows {
                 out.push(self.name(e));
@@ -172,12 +173,12 @@ impl Game<'_> {
     }
 
     /// The box's rows on what `centre` has with `other`: a relationship and
-    /// the lines under it.
+    /// the lines under it. Here too only a declared war shows.
     fn rows(&self, centre: EmpireId, other: EmpireId) -> Vec<(String, Vec<String>)> {
         let kind = |n| listed(self.names, "MTXRL", n, &RELATIONSHIPS);
         let mut rows = Vec::new();
         if let Some(r) = self.relation(centre, other) {
-            if r.stance == Stance::War {
+            if r.war_declaration.is_some() {
                 let front = r.side(centre).map_or(d::NO_POLICY, |s| s.border_policy);
                 let front = listed(self.names, "BRDRP", usize::from(front), &FRONTS);
                 rows.push((kind(5), vec![front]));
@@ -662,6 +663,9 @@ mod tests {
         assert_eq!(rows(&state, me, them), agreed);
         let r = &mut state.diplomacy.relations[0];
         (r.trade, r.treaty, r.stance) = (Vec::new(), None, Stance::War);
+        // A war nobody declared does not show here.
+        assert_eq!(rows(&state, me, them), [bare("Diplomatic Channels")]);
+        state.diplomacy.relations[0].war_declaration = Some(message(d::DECLARE_WAR));
         // The middle empire's own rules of engagement.
         let war = |front| [row("At War", &[front])];
         assert_eq!(rows(&state, me, them), war("Defensive Front"));
@@ -699,8 +703,19 @@ mod tests {
         // The list is always the player's own.
         m.criterion = 3;
         assert_eq!(filled(&m).texts[LIST], "E2/pE3");
+        // A war that began with an attack has a red line, but only a
+        // declared one is listed.
         m.criterion = 5;
-        assert_eq!(filled(&m).texts[LIST], "E3");
+        assert_eq!(filled(&m).texts[LIST], "");
+        let mut declared = state.clone();
+        declared.diplomacy.relations[1].war_declaration = Some(message(d::DECLARE_WAR));
+        let game = Game {
+            state: &declared,
+            ..game
+        };
+        let mut view = View::default();
+        m.fill(&game, &mut view);
+        assert_eq!(view.texts[LIST], "E3");
         // An open box holds its cell down and greys the drop-downs.
         m.info = Some(EmpireId(4));
         let view = filled(&m);

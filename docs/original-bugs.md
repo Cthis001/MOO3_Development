@@ -195,6 +195,7 @@ finds another one.
 | 182 | **SELECTED ITEM INFORMATION can tell of a part of another design.** The two SHIP DESIGN tabs share the number of the picked line. A design with fewer parts than that lights none, and the panel keeps the words of the part before. | `0x958e84`, `0x516630`, `0x516b40` | Kept (`NewDesign::pane`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "The picked part goes along (8.7)" |
 | 183 | **The encyclopedia's SUBJECT INDEX can come up empty.** Going from TABLE OF CONTENTS to SUBJECT INDEX and back fills the list anew but leaves it as far down as it was. The index is the shorter, so from the end of the contents it shows nothing until its bar is used: an arrow, the wheel or the thumb brings the rows back, the track a box's height at a time. Seen by QA. | `0x4b7af0`, `0x7046c0` | Kept (`encyclopedia::Window::list`) | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Galactic Encyclopedia" |
 | 184 | **Raising sanctions to an embargo weighs as much as an embargo from nothing.** `Increase Sanctions to Embargo` has milder modifiers of its own in `ForeignRelations.txt` (-30 on each core reaction), but the message is made as an `Impose Embargo` and rolled before it becomes itself, so it carries that row's (-70). | `0x5b6346`, `0x5c7f84` | Kept (`Message::roll_lists`) | [diplomacy.md](reverse-engineering/diplomacy.md), "Pass 49" |
+| 185 | **AUTO-BUILD puts in a part that is too large.** For Recon, Transport, Colony and Outpost, a scanner or pod larger than the space left goes in all the same, so the design is over its hull's capacity and CONFIRM DESIGN calls it invalid. In a new game with the Stealth box ticked, that is every size of colony star ship. | `0x504480` adds the part and answers "failed"; `0x5179a0` does not look at the answer | Kept with the Stealth box ticked (`designer::shown_design`). Without it the port takes the smallest hull that holds the part (`0x506130`), if there is one | [ui-layouts.md](reverse-engineering/ui-layouts.md), "Ship Design: stealth, held buttons and the wheel (8.7)" |
 
 ## Fixed rather than kept
 
@@ -228,6 +229,8 @@ These original faults are corrected:
 * "I have enforced peace with" in the FOREIGN MATRIX (`0x42f350`) looks for a kind of agreement that
   does not exist and never names anyone. The port names them
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The foreign matrix").
+* "I am at war with" there, and the box a cell opens (`0x435d90`), leave out a war that nobody
+  declared, though its line is red. The port does the same (same page).
 
 * A spy taken out of training on a later turn is refunded at its full price (`0x6cd8c0`), though
   `SpyCost` changed what was paid (`0x6cda80`): with a cheaper `SpyCost` the empire gains. The port
