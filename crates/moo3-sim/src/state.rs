@@ -321,12 +321,42 @@ pub struct PastRules {
     /// How good a region is for a farm or a mine goes by the planet's owner's
     /// race, not by the people who live there, as until network protocol 50.
     pub owners_judge_sites: bool,
+    /// A planet that goes from one empire to another without a ground battle
+    /// (given, exchanged or broken away) is marked conquered and starts its
+    /// turns again, as until network protocol 52.
+    pub gifts_count_as_conquests: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 23] = [
+    pub const ALL: [PastRules; 24] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -351,6 +381,7 @@ impl PastRules {
             troops_die_with_ships: false,
             older_landings: false,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -376,6 +407,7 @@ impl PastRules {
             troops_die_with_ships: false,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -401,6 +433,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -426,6 +459,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -451,6 +485,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -476,6 +511,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -501,6 +537,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -526,6 +563,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -551,6 +589,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -576,6 +615,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -601,6 +641,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -626,6 +667,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -651,6 +693,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -676,6 +719,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -701,6 +745,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -726,6 +771,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -751,6 +797,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -776,6 +823,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: false,
@@ -801,6 +849,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: true,
@@ -826,6 +875,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: true,
@@ -851,6 +901,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: true,
@@ -876,6 +927,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
         PastRules {
             migration_by_star: true,
@@ -901,6 +953,7 @@ impl PastRules {
             troops_die_with_ships: true,
             older_landings: true,
             owners_judge_sites: true,
+            gifts_count_as_conquests: true,
         },
     ];
 
@@ -2276,8 +2329,9 @@ impl GameState {
     /// settled, conquered or gone over (planet slot 138, `0x693c90`).
     ///
     /// The colony also notes the turn (colony `+0x78`, the ownership check
-    /// `0x69c8b0`): taken from nobody it is new, taken from another empire
+    /// `0x69c8b0`): settled from nobody it is new, taken in a ground battle
     /// conquered, and lost it keeps neither mark (see [`crate::classes`]).
+    /// Given away, exchanged or broken away, it keeps its turn and its marks.
     fn new_rates(&mut self, before: &[Vec<Option<EmpireId>>]) {
         let now = self.original_turn();
         for (system, before) in self.galaxy.systems.iter_mut().zip(before) {
@@ -2288,7 +2342,12 @@ impl GameState {
                     p.tax_rate = e.taxes.planet;
                 }
                 match p.owner {
-                    Some(_) => p.standing.taken(now, was.is_some()),
+                    Some(_) => {
+                        let fell = p.standing.just_fallen || self.past.gifts_count_as_conquests;
+                        if was.is_none() || fell {
+                            p.standing.taken(now, was.is_some());
+                        }
+                    }
                     None => {
                         p.standing.lost();
                         p.leader = None;

@@ -664,7 +664,9 @@ fn turn_200_expects_the_originals_research() {
 /// Voross IV given to the Devin on the turn-200 save, against the
 /// original's own saves of turns 201 and 202 after the same order (three
 /// runs, the same figures): what the taker's side of the relation holds.
-/// The later turns are only printed, for there the dice decide.
+/// The planet keeps the turn it was settled and no mark, as in all ten
+/// gifts in the kept saves. The later turns are only printed, for there the
+/// dice decide.
 #[test]
 fn a_given_planet_changes_the_takers_view_as_the_originals() {
     use moo3_sim::command::{Command, CommandBuffer, Issuer};
@@ -711,6 +713,11 @@ fn a_given_planet_changes_the_takers_view_as_the_originals() {
         };
         let before = gross(&state);
         state.advance(&[orders]);
+        let system = state.galaxy.systems[star].as_ref().unwrap();
+        let given = system.planets.iter().find(|p| p.orbit == 4).unwrap();
+        let marks = (given.standing.acquired, given.standing.conquered);
+        assert_eq!((given.owner, given.standing.since), (Some(devin), 39));
+        assert_eq!(marks, (false, false));
         println!(
             "turn {turn}: taker's gross product {before} to {}",
             gross(&state)

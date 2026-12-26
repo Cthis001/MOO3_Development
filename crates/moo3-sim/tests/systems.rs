@@ -9675,6 +9675,10 @@ fn a_planet_just_taken_is_at_unrest_two_and_tells_nobody() {
     // product is from before it was the winner's too, so the screen counts
     // no system tax from it yet.
     assert_eq!(planet_at(&mut now, star, orbit).worst_unrest(), 5);
+    // And it is marked conquered, from this turn.
+    let standing = planet_at(&mut now, star, orbit).standing;
+    let since = u16::try_from(now.turn + 1).unwrap();
+    assert_eq!((standing.since, standing.conquered), (since, true));
     now.empires[1].taxes.system = moo3_core::Fixed::ONE;
     planet_at(&mut now, star, orbit).economy.gross_product = 1000;
     let tax = |s: &mut moo3_sim::GameState| {
@@ -9993,6 +9997,33 @@ fn a_planet_is_given_away() {
         .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
     let worth = (people.div_int(n) + moo3_core::Fixed::from_int(n)).trunc() as i32;
     assert!(worth > 0);
+    // Conquered some turns ago: it keeps that turn and mark whoever gets it
+    // so. Until network protocol 52 the gift itself counted as a conquest.
+    let p = planet_at(&mut s, star, orbit);
+    p.standing.taken(1, true);
+    let kept = p.standing;
+    let past = moo3_sim::PastRules {
+        gifts_count_as_conquests: true,
+        ..Default::default()
+    };
+    for conquered in [false, true] {
+        let mut old = s.clone();
+        planet_at(&mut old, star, orbit).standing.conquered = conquered;
+        let mut new = old.clone();
+        let now = old.turn as u16 + 2;
+        old.advance_by(&[], past);
+        new.advance(&[]);
+        let marks = |s: &mut moo3_sim::GameState| {
+            let p = planet_at(s, star, orbit);
+            assert_eq!(p.owner, Some(to));
+            let rate = s.empires[0].taxes.planet;
+            let p = planet_at(s, star, orbit);
+            assert_eq!(p.tax_rate, rate, "it still starts at its owner's rate");
+            (p.standing.since, p.standing.conquered)
+        };
+        assert_eq!(marks(&mut old), (now, true));
+        assert_eq!(marks(&mut new), (kept.since, conquered));
+    }
     let r = s.advance(&[]);
     assert_eq!(owner(&s), Some(to));
     assert_eq!(views(&s), [(was[0].0 + worth, worth), was[1]]);
