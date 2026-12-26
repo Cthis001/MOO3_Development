@@ -1,9 +1,10 @@
-# Handoff: the bombardment screen against the original (row 8.2), 2026-12-26
+# Handoff: a saved SitRep's wording (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
+([the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
+[a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
 [the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
 [which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),
 [the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
@@ -52,17 +53,16 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA compared the bombardment screens at Pinell IV
-([plan](docs/plans/bombardment-screen.md)).
+QA saw "The new spy Porous is available for insertion." in the port and "A new spy Porous is
+ready for an assignment." in the original, on one original save
+([plan](docs/plans/saved-sitrep-wording.md)).
 
-* The report's percentages are whole, as in the original, and the counts are cut, not
-  rounded, while they fall.
-* The planet's dark side was already in main since PR 658.
+* Both are the original's lines for the same report. It draws one of three by chance and keeps
+  the draw in the save, in the last byte of the report. The port read the byte but drew again;
+  now it shows the saved wording.
 
 ## Left
 
-* **24 buildings against 23, for row 8.1.** The save has 24 and none is marked destroyed. The
-  original loses Pinell IV's one space base in the battle just before (seen by QA: its FORCES
-  tab has Fighter bases 1 before the battle, 0 after). In the
-  port's battle the fleet beats the empty planet beside its target (list place 4, target 3),
-  so the target keeps its base. Look at which planet an assaulting fleet shoots at.
+* On a turn played on, the draw is by chance in the original (`rand()`), so wordings differ
+  between the games there. That is not a fault.
+* A spy's link has been watched only for a new spy on the first line; see the handoff on it.
