@@ -49,6 +49,7 @@ mod tests {
 
     fn pictures(n: usize) -> Vec<Placed> {
         let dot = Image {
+            words: 0,
             width: 1,
             height: 1,
             rgba: vec![0; 4],

@@ -1283,7 +1283,7 @@ struct Hud {
     originals: Option<std::path::PathBuf>,
     assets: Option<Assets>,
     /// Fonts by file name, loaded when first used.
-    fonts: HashMap<String, Option<ab_glyph::FontVec>>,
+    fonts: HashMap<String, Option<moo3_client::image::Face>>,
     /// The map's star pictures by name, and the star names as drawn
     /// (by name, colour and scale), kept between frames.
     star_pictures: HashMap<String, Image>,
@@ -1730,12 +1730,12 @@ fn spacing(file: &str, size: f32) -> Spacing {
 /// Pictures from the install and text in its fonts.
 struct InstallPainter<'a> {
     assets: &'a mut Assets,
-    fonts: &'a mut HashMap<String, Option<ab_glyph::FontVec>>,
+    fonts: &'a mut HashMap<String, Option<moo3_client::image::Face>>,
     scale: f32,
 }
 
 impl InstallPainter<'_> {
-    fn font(&mut self, file: &str) -> Option<&ab_glyph::FontVec> {
+    fn font(&mut self, file: &str) -> Option<&moo3_client::image::Face> {
         if !self.fonts.contains_key(file) {
             let f = self.assets.font(file).ok();
             self.fonts.insert(file.to_owned(), f);
@@ -1811,15 +1811,15 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
     }
 
     fn sink(&mut self, style: &TextStyle) -> f32 {
-        use ab_glyph::{Font, ScaleFont};
+        // A line stands a point size under its top (`0x72d240`).
         let file = font_file(&self.assets.font_table, style.font);
         let spacing = spacing(&file, style.size);
-        let laid = style.size * 4.0 / 3.0;
+        let scale = self.scale;
         let Some(font) = self.font(&file) else {
             return 0.0;
         };
-        let drawn = spacing.height(font);
-        font.as_scaled(laid).ascent() - font.as_scaled(drawn).ascent()
+        let px = spacing.height(font) * scale;
+        style.size - moo3_client::image::base_row(font, px) as f32 / scale
     }
 
     fn line_step(&mut self, style: &TextStyle) -> Option<f32> {
@@ -12172,6 +12172,7 @@ impl Hud {
                 width: 1,
                 height: 1,
                 rgba: vec![0, 0, 0, 255],
+                words: 0,
             },
             at: sys::AREA_AT,
             size: sys::AREA_SIZE,

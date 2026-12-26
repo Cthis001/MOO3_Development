@@ -1,9 +1,10 @@
-# Handoff: late saves load quickly (row 7.1), 2026-12-25
+# Handoff: the weight of the text (row 7.14), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the opening movies](docs/handoffs/startup-movies/handoff.md),
+([late saves](docs/handoffs/fast-late-saves/handoff.md),
+[the opening movies](docs/handoffs/startup-movies/handoff.md),
 [resizing the window](docs/handoffs/window-resize/handoff.md),
 [SHIP DESIGN's ship](docs/handoffs/ship-design-preview/handoff.md),
 [a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
@@ -26,27 +27,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/fast-late-saves.md`](docs/plans/fast-late-saves.md). How it
-works and what to mind when the state changes:
-[`save-format.md`](docs/decisions/save-format.md), "Stored states".
+Plan, outcome and measurements: [`docs/plans/text-weight.md`](docs/plans/text-weight.md). How
+the original draws its letters: [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md),
+"How a text is put on the screen".
 
-* Loading played every turn of the game again: 88 seconds for QA's turn 230 autosave, and
-  the time grows faster than the turns. A save now also holds the state before its last
-  turn, and loading plays that turn alone: under 10 seconds for the same game on a busy PC, of which a new game takes most.
-* The orders are still the save. A stored state that does not fit (an earlier build's save,
-  a changed state, a damaged file) is passed over and every turn is played again, as before.
-* Late saves are 2 to 4 MB instead of 4 KB. The small save is written at once and a
-  thread puts the state in after.
-* A window opens at once with `--load` and shows the turn a long load is at.
-* A player who comes back into a network game, and a resumed game, get the stored state too.
-  Until now a player coming back into a long game was silent for longer than the 15 seconds
-  the host waits.
-* Save version 22, network protocol 44. Older saves load as before.
+* The original draws each text twice over itself where it is lighter than what is under it, and
+  starts its letters on a whole pixel. The port drew it once and anywhere, so light text was
+  10 to 18% too thin and soft. It does the same now, in every text.
+* Larger windows keep the same weight.
+* Text widths, line breaks and rows are as before. The ink sits up to a pixel higher and
+  further left, where the original has it.
+
+## What QA should look at
+
+Compare at 800 by 600, and once in a large window:
+
+* White on dark: GAME OPTIONS' labels, CHOOSE PLAYER RACE, FINANCE's Policy Options.
+* Black on light, which should not have grown bolder: GAME OPTIONS' value boxes, the
+  species buttons, EMPIRE's texts.
+* Coloured words: the main menu, the galaxy map's star names, the green and red figures.
+* Text that fades or is greyed, underlined links in the SitRep, and text cursors.
 
 ## Left
 
-* A save made by an earlier build is slow the first time, until it is saved again or a turn
-  is ended. The same holds for the first load after a build that changed the state.
-* Coming back into a long network game was tested with short games on one machine, not
-  with a late one on two.
-* The turns themselves still take 0.4 to 1 second each late in a large game.
+* The original's letters are fitted to its large pixels by its font code (hinting). The port's
+  are not, which can move an edge by a quarter pixel.
+* Black thin text in a window twice as large has 90% of the original's ink ("Don't
+  remind"), as it had before.

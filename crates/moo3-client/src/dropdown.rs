@@ -448,6 +448,7 @@ fn cut(words: &mut [Placed], right: f32, scale: f32) {
 
 fn fill(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
     let image = Image {
+        words: 0,
         width: 1,
         height: 1,
         rgba: rgba.to_vec(),
@@ -477,6 +478,7 @@ pub(crate) mod tests {
         }
         fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
             Some(Image {
+                words: 0,
                 width: 10,
                 height: 8,
                 rgba: vec![255; 320],

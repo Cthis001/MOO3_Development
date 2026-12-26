@@ -210,10 +210,10 @@ pub trait Painter {
     fn picture(&mut self, name: &str) -> Option<Image>;
     /// One line of text in the style's font and size.
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image>;
-    /// How much lower the original sets a line than its drawn size gives,
-    /// in layout pixels: it lays text out by the font's height at 96 pixels
-    /// an inch but draws most fonts smaller (see `spacing` in the client).
-    /// GAME OPTIONS' value boxes put "Off" 3 pixels lower than the port did.
+    /// How much lower than its picture's own top the original sets a line,
+    /// in layout pixels: the letters stand a point size under the line's
+    /// top (`0x72d240`), whatever the font. GAME OPTIONS' value boxes put
+    /// "Off" 3 pixels lower than the port did.
     fn sink(&mut self, _style: &TextStyle) -> f32 {
         0.0
     }
@@ -3335,6 +3335,7 @@ pub(crate) mod tests {
         let px = |c: [u8; 4]| c.to_vec();
         // 2 wide, 2 high: orange then near-black down the first column.
         let strip = Image {
+            words: 0,
             width: 2,
             height: 2,
             rgba: [
@@ -3347,6 +3348,7 @@ pub(crate) mod tests {
         };
         assert_eq!(guide(&strip), 1);
         let plain = Image {
+            words: 0,
             width: 2,
             height: 1,
             rgba: [px([200, 200, 210, 255]), px([220, 220, 220, 255])].concat(),
@@ -3354,6 +3356,7 @@ pub(crate) mod tests {
         assert_eq!(guide(&plain), 0);
         // REFRESH SERVERS' picture marks its frames in a lighter orange.
         let refresh = Image {
+            words: 0,
             width: 2,
             height: 2,
             rgba: [
@@ -3410,6 +3413,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pictures_placement_byte_stretches_centres_or_pins_it() {
         let dot = || Image {
+            words: 0,
             width: 2,
             height: 2,
             rgba: vec![0; 16],
@@ -3775,6 +3779,7 @@ pub(crate) mod tests {
             fn picture(&mut self, name: &str) -> Option<Image> {
                 // Four 2-high frames, each filled with its number.
                 (name == "radio").then(|| Image {
+                    words: 0,
                     width: 1,
                     height: 8,
                     rgba: (0..8u8).flat_map(|y| [y / 2; 4]).collect(),
@@ -3825,6 +3830,7 @@ pub(crate) mod tests {
                 // more for the pill.
                 let base = if name == "pill" { 100 } else { 0 };
                 Some(Image {
+                    words: 0,
                     width: 3,
                     height: 12,
                     rgba: (0..12u8).flat_map(|y| [base + y / 3; 12]).collect(),
@@ -3866,6 +3872,7 @@ pub(crate) mod tests {
     impl Painter for Button {
         fn picture(&mut self, _: &str) -> Option<Image> {
             Some(Image {
+                words: 0,
                 width: 5,
                 height: 12,
                 rgba: (0..60u8).flat_map(|i| [i, i, i, 200]).collect(),

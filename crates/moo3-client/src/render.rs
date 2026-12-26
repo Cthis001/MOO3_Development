@@ -840,8 +840,8 @@ impl Overlay {
     /// Replaces the pictures shown.
     pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Placed]) {
         self.sprites.clear();
-        for p in pictures {
-            let img = &p.image;
+        for (i, p) in pictures.iter().enumerate() {
+            let img = moo3_client::image::as_drawn(pictures, i);
             if img.width == 0 || img.height == 0 {
                 continue;
             }
@@ -903,16 +903,7 @@ impl Overlay {
                     },
                 ],
             });
-            // A picture drawn at its own size goes on whole pixels: at a
-            // fraction the linear sampler blurs it, which made small text
-            // grey and thin.
-            let own = [p.image.width as f32, p.image.height as f32];
-            let (at, size) =
-                if (p.size[0] - own[0]).abs() < 0.75 && (p.size[1] - own[1]).abs() < 0.75 {
-                    (p.at.map(f32::round), own)
-                } else {
-                    (p.at, p.size)
-                };
+            let (at, size) = p.on_pixels();
             self.sprites.push(Sprite {
                 place,
                 bind_group,
@@ -1227,6 +1218,7 @@ fn read_back(
         width,
         height,
         rgba,
+        words: 0,
     })
 }
 

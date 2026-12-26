@@ -57,6 +57,7 @@ fn sun_frames(name: &str, data: Vec<u8>) -> Result<Sun, String> {
         };
         video.decode(packet).map_err(|e| e.to_string())?;
         frames.push(Image {
+            words: 0,
             width: movie.header.width,
             height: movie.header.height,
             rgba: video.rgba(),
@@ -235,11 +236,13 @@ impl Assets {
     }
 
     /// A font from `Fonts.mob`, by its file name (`EUBC____.ttf`).
-    pub fn font(&mut self, file: &str) -> Result<ab_glyph::FontVec, String> {
+    pub fn font(&mut self, file: &str) -> Result<crate::image::Face, String> {
         let bytes = self
             .fonts
             .read(&format!("Fonts/{file}"))
             .map_err(|e| e.to_string())?;
-        ab_glyph::FontVec::try_from_vec(bytes).map_err(|e| format!("{file}: {e}"))
+        ab_glyph::FontVec::try_from_vec(bytes)
+            .map(Into::into)
+            .map_err(|e| format!("{file}: {e}"))
     }
 }
