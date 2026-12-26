@@ -1843,7 +1843,13 @@ fn planets(
             let mut filled = planet.clone();
             // Where areas would go and who works, the same for both
             // queues.
-            let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+            let sites = crate::homeworld::area_sites(
+                rules,
+                &info,
+                &mods,
+                planet,
+                state.past.owners_judge_sites,
+            );
             let (population, jobs, _) =
                 crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
             if computer && rules.migration.is_some() {

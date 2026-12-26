@@ -2007,14 +2007,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> 
         .flatten()
         .flat_map(|s| &s.planets)
         .filter(|p| p.owner == Some(empire.id))
-        .map(|p| {
-            p.body
-                .regions
-                .iter()
-                .map(|r| r.unrest_state)
-                .max()
-                .unwrap_or(0)
-        })
+        .map(|p| p.worst_unrest())
         .collect();
     let average = states.iter().map(|&u| usize::from(u)).sum::<usize>() / states.len().max(1);
     text("UnrstLvR", unrest_word(average));
@@ -2866,6 +2859,20 @@ pub const TAX_STEP: u16 = 10;
 /// The Planet Econ AI check box (`BuildAIR`): the planet's viceroy.
 pub const ECON_AI: &str = "BuildAIR";
 
+/// A planet's two classifications as its screen shows them: what the game
+/// makes of it now (`0x6a6620`), but a class of the player's own as kept.
+pub fn shown_classes(state: &GameState, star: usize, p: &moo3_sim::system::Planet) -> [u8; 2] {
+    let kept = p.standing.classes;
+    let now = state.planet_class(star, p.orbit).unwrap_or(kept);
+    [0, 1].map(|k| {
+        if kept[k] >= moo3_sim::classes::PLAYER_DEFINED {
+            kept[k]
+        } else {
+            now[k]
+        }
+    })
+}
+
 /// A planet's tax rate in thousandths, with the player's orders this turn.
 pub fn planet_tax(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> u16 {
     queued
@@ -3009,7 +3016,10 @@ pub fn planet_info_content(
         format!("{} / {}", people.round() as i64, most.round() as i64),
     );
     // The planet's two classifications (`PLCLS`), in their drop-downs.
-    for (rect, class) in ["PlClsD1R", "PlClsD2R"].iter().zip(p.standing.classes) {
+    for (rect, class) in ["PlClsD1R", "PlClsD2R"]
+        .iter()
+        .zip(shown_classes(state, star, p))
+    {
         let name = names
             .strings
             .list("PLCLS")
@@ -3096,7 +3106,7 @@ pub fn planet_info_content(
             t.insert(format!("{k}/EUINRect@190,0"), "-".into());
         }
     }
-    let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
+    let worst = p.worst_unrest();
     t.insert("UnrstLvR/EUINRect@190,0".into(), unrest_name(worst).into());
     // Its picture by the worst state, as the top bar's (`0x8f8da0`):
     // the layout's `ico_plnts_revolt2` only for a revolt.
@@ -7560,7 +7570,7 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
     // Only a colony's turn sets the planet's state (`0x699630`).
     let unrest = || {
         now.filter(|p| p.owner.is_some())
-            .and_then(|p| p.body.regions.iter().map(|r| r.unrest_state).max())
+            .map(|p| p.worst_unrest())
             .is_some_and(|worst| (1..=4).contains(&worst))
     };
     (!(on(0) || on(1)) || unrest())
@@ -8193,7 +8203,7 @@ pub fn planet_line(
             "plstRUnr/@0,53".into(),
             word("PLSRUNRE", "Unrest: %value%").replace("%value%", &unrest.round().to_string()),
         );
-        let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
+        let worst = p.worst_unrest();
         let icon = match worst {
             0 => "ico_plnts_stable",
             1..=3 => "ico_plnts_unrest",
@@ -8494,7 +8504,7 @@ pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
         for (index, p) in owned.filter(|(_, p)| p.owner == Some(empire)) {
             let regions = &p.body.regions;
             let people: f64 = regions.iter().map(|r| r.population.to_f64()).sum();
-            let worst = regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
+            let worst = p.worst_unrest();
             out.push(PlanetRow {
                 star,
                 orbit: p.orbit,
@@ -8750,6 +8760,13 @@ pub(crate) mod tests {
                 assert_eq!(kept(&state, me, filters), want, "{worst} {filters}");
             }
         }
+        // One conquered in the turn just played still counts as Subjugated,
+        // though its regions are at Unrest2 by now.
+        let (mut state, me) = four_holders(2);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[0].standing.just_fallen = true;
+        assert_eq!(planet_rows(&state, me)[0].unrest, "Subjugated");
+        assert_eq!(kept(&state, me, 1), [2, 4]);
         // A planet seen earlier but not now goes by its state now.
         let (mut state, me) = four_holders(2);
         let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;

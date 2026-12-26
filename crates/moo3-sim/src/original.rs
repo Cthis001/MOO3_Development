@@ -1493,6 +1493,9 @@ pub fn empires(
                     since: c.field_78,
                     acquired: c.field_7a[0] != 0,
                     conquered: c.field_7a[1] != 0,
+                    // The planet's own unrest state (`+0x14c`), still
+                    // Subjugated though its regions no longer are.
+                    just_fallen: gp.field_148[1] == crate::government::SUBJUGATED,
                 };
             }
             for (region, gr) in planet.body.regions.iter_mut().zip(&gp.regions) {

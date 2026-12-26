@@ -259,6 +259,18 @@ pub struct Planet {
 }
 
 impl Planet {
+    /// The planet's own unrest state (planet slot `0x2c4`, `0x6a6cc0`,
+    /// `+0x14c`), which the screens show: its worst region's, but Subjugated
+    /// for a planet conquered in the turn just played, whose regions have
+    /// settled since ([`crate::classes::Standing::just_fallen`]).
+    pub fn worst_unrest(&self) -> u8 {
+        if self.standing.just_fallen {
+            return crate::government::SUBJUGATED;
+        }
+        let states = self.body.regions.iter().map(|r| r.unrest_state);
+        states.max().unwrap_or(0)
+    }
+
     /// The empire whose outpost is here (planet slot `0x254`, `0x6ad7d0`):
     /// whoever holds the region its outpost ship settled. Nobody once the
     /// people there are gone.

@@ -96,8 +96,9 @@ pub use turn::{
 /// troops aboard ships lost in a space battle are lost as the turn ends, after the
 /// landings; 50 a computer empire calls back task forces under way to defend
 /// its systems, the planet an assault aims at is drawn with the original's own
-/// dice, and a ground battle's collateral damage goes by the shots a side fired.
-pub const PROTOCOL: u16 = 50;
+/// dice, and a ground battle's collateral damage goes by the shots a side fired; 51
+/// a region is judged for a farm or a mine by the people who live there.
+pub const PROTOCOL: u16 = 51;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
