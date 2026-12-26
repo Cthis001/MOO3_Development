@@ -299,6 +299,7 @@ impl Hud {
             ListBox::Filter(which) => {
                 main_screen::keep_shown(state, player, &mut self.current_picks);
                 main_screen::pick_filter(which, line, &mut self.current_picks);
+                self.light_current(state, player);
                 self.designs_bar = Default::default();
             }
             ListBox::PlanetSort(i) => {

@@ -80,8 +80,7 @@ fn apply(m: &Matrix, v: [f32; 3]) -> [f32; 3] {
     m.map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
 }
 
-/// Turns by `degrees` about the display's three axes (`0x7b4bd0` with the
-/// axes `0x7b4960` sets): x, minus z and minus y.
+/// Turns by `degrees` about x, minus z and minus y, right-handed.
 fn about(axis: usize, degrees: f32) -> Matrix {
     let a = degrees.to_radians();
     match axis {
@@ -131,6 +130,13 @@ fn turned(d: &Display, seconds: f32) -> [f32; 3] {
     out
 }
 
+/// The angles `d` is drawn with after `seconds`. A display's axes
+/// (`0x7b4960` with 4, 0, 5) are a left-handed three, for which `0x7b4bd0`
+/// turns every angle round.
+fn shown(d: &Display, seconds: f32) -> [f32; 3] {
+    turned(d, seconds).map(|a| -a)
+}
+
 /// The object called `name` as `display` shows it after `seconds`, in a
 /// rect of `size` layout pixels drawn `zoom` window pixels each. `None`
 /// when the file has no such object or is damaged.
@@ -158,7 +164,7 @@ pub fn draw(
         }
         None => display.scale,
     };
-    let angles = turned(display, seconds);
+    let angles = shown(display, seconds);
     let [tilt, roll, turn] = [0, 1, 2].map(|i| about(i, angles[i]));
     let m = times(&times(&turn, &tilt), &roll);
     // The original turns the light back in the wrong order, so it wanders
@@ -368,6 +374,21 @@ mod tests {
         assert!(assets
             .model("no_such.vsx", "shp01", turning, [9.0, 9.0], 1.0)
             .is_none());
+    }
+
+    /// The shipyards' pose: the ship is seen from above, and goes round the
+    /// way the original's does.
+    #[test]
+    fn a_display_turns_every_angle_round() {
+        let d = Display {
+            spin: [0.0, 0.0, 40.0],
+            angles: [340.0, 0.0, 180.0],
+            scale: 1.0,
+            fit: None,
+            light: [0.0, -1.0, 0.0],
+        };
+        assert_eq!(shown(&d, 0.0), [-340.0, 0.0, -180.0]);
+        assert_eq!(shown(&d, 3.0), [-340.0, 0.0, -300.0]);
     }
 
     #[test]
