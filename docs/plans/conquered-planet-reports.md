@@ -46,4 +46,4 @@ could confirm it.
   turn, who hears next turn that it is lost. The port dropped it at once,
   without a word.
 
-`PastRules::fallen_settle_at_once`, network protocol 42.
+`PastRules::fallen_settle_at_once`, network protocol 43.

@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([text panes](docs/handoffs/text-pane-heights/handoff.md),
+([attacks and relations](docs/handoffs/attacks-and-relations/handoff.md),
+[scrolling panes](docs/handoffs/scroll-pane-heights/handoff.md),
 [building names](docs/handoffs/building-tag-names/handoff.md),
 [the Senate's start](docs/handoffs/senate-start/handoff.md),
 [orbital stations](docs/handoffs/orbital-details/handoff.md),
@@ -30,7 +31,7 @@ Plan and outcome:
 * Fixed: on the turn of the conquest the port rolled the planet's unrest for the
   winner and told it. The original leaves every region at Unrest2 and says
   nothing. A planet taken with nobody left on it now stays the winner's until
-  the next turn. Network protocol 42; saves of build 41 load by its rules
+  the next turn. Network protocol 43; saves of build 42 load by its rules
   (`PastRules::fallen_settle_at_once`).
 
 ## Left

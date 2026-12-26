@@ -272,16 +272,19 @@ pub struct PastRules {
     /// A gift is done once it is read, and nobody can answer it, as until
     /// network protocol 40.
     pub gifts_take_no_answer: bool,
+    /// A battle does not start the count of a war's quiet turns again, so a
+    /// war can lapse while it is fought, as until network protocol 41.
+    pub battles_let_wars_lapse: bool,
     /// A planet taken in a ground battle has the unrest of its regions rolled
     /// that same turn, tells its new owner of it, and is lost at once when
-    /// nobody lives there, as until network protocol 41.
+    /// nobody lives there, as until network protocol 42.
     pub fallen_settle_at_once: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 15] = [
+    pub const ALL: [PastRules; 16] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -297,6 +300,25 @@ impl PastRules {
             contact_by_lanes: false,
             scraps_by_estimate: false,
             gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -314,6 +336,7 @@ impl PastRules {
             contact_by_lanes: false,
             scraps_by_estimate: false,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -331,6 +354,7 @@ impl PastRules {
             contact_by_lanes: false,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -348,6 +372,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -365,6 +390,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -382,6 +408,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -399,6 +426,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -416,6 +444,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -433,6 +462,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -450,6 +480,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -467,6 +498,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -484,6 +516,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -501,6 +534,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -518,6 +552,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
         PastRules {
@@ -535,6 +570,7 @@ impl PastRules {
             contact_by_lanes: true,
             scraps_by_estimate: true,
             gifts_take_no_answer: true,
+            battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
         },
     ];
@@ -1681,6 +1717,9 @@ impl GameState {
                     let (battles, schedule) =
                         crate::battle::fight_scheduled_battles(self, &conflicts);
                     crate::blockade::set(&mut self.galaxy.systems, &battles);
+                    if !self.past.battles_let_wars_lapse {
+                        self.diplomacy.note_battles(&battles);
+                    }
                     report.battles = battles;
                     report.schedule = schedule.iter().filter(|s| s.person).cloned().collect();
                     planned = schedule;

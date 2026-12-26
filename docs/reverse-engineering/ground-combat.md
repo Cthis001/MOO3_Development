@@ -928,7 +928,8 @@ Two places call planet slot 316 (`0x6a5880`) with a strength:
   level 1, repeated up to four times while its test of the planet's
   defences (`0x637560`) says to go on, or level 4 at once when the planet
   is undefended or the battle is ceded. It never bombards its own
-  planet, nor a planet it is not at war with.
+  planet. Only the New Orions' branch asks whether they are at war
+  (`diplomacy.md`, "Attacks and relations").
 
 **Power** (`0x525c70`). A query object (`0x5a7a80`, kind 7 at `+4`, its
 total at `+0x60` from 0) visits every ship of each of the side's task

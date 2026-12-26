@@ -3476,6 +3476,52 @@ mod tests {
         s
     }
 
+    /// A battle starts the count of a war's quiet turns again (`0x5bec80`),
+    /// fought or called off, for every empire of one side against every one
+    /// of the other, and touches nothing else of the relation. Without one
+    /// the count goes on.
+    #[test]
+    fn a_battle_keeps_a_war_from_lapsing() {
+        use crate::diplomacy::Stance;
+        let e = EmpireId;
+        let mut s = met(false, crate::diplomacy::DEFENSIVE_FRONT, [100, 100], None);
+        let mut ally = s.diplomacy.relations[0].clone();
+        ally.empires = (e(2), e(3));
+        let mut apart = ally.clone();
+        apart.empires = (e(1), e(3));
+        s.diplomacy.relations.extend([ally, apart]);
+        s.diplomacy.relations.sort_by_key(|r| r.empires);
+        for r in &mut s.diplomacy.relations {
+            r.war_turns = 7;
+        }
+        s.diplomacy.relations[0].stance = Stance::Neutral;
+        let found = find_battles(&s);
+        let mut fought = fight_battles(&mut s.clone(), &found);
+        fought[0].allies[0].push(Ally {
+            empire: e(3),
+            ships: 0,
+            planets: 0,
+            lost: 0,
+        });
+        let mut off = fought.clone();
+        off[0].called_off = true;
+        off[0].winner = None;
+        for battles in [fought, off] {
+            let mut after = s.diplomacy.clone();
+            after.note_battles(&battles);
+            let turns: Vec<_> = after.relations.iter().map(|r| r.war_turns).collect();
+            // 1 and 3 fight side by side.
+            assert_eq!(turns, [0, 7, 0]);
+            for r in &mut after.relations {
+                r.war_turns = 7;
+            }
+            assert_eq!(after, s.diplomacy);
+        }
+        let mut quiet = s.diplomacy.clone();
+        quiet.note_battles(&[]);
+        assert_eq!(quiet, s.diplomacy);
+    }
+
     /// With no weapon on either side the time runs out: nobody wins or
     /// loses anything, and the missions did not call it off.
     #[test]
