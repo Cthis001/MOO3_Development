@@ -1,9 +1,10 @@
-# Handoff: AUTO-BUILD over the hull's capacity (part of row 8.7), 2026-12-26
+# Handoff: an empire fallen to revolt (rows 5.7, 9.20), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Finance figures](docs/handoffs/finance-figures/handoff.md),
+([AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
+[the Finance figures](docs/handoffs/finance-figures/handoff.md),
 [the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
 [CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
 [the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
@@ -37,20 +38,14 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md).
+Plan and outcome: [`docs/plans/empire-fallen-to-revolt.md`](docs/plans/empire-fallen-to-revolt.md).
 
-* cthis saw AUTO-BUILD make designs over the hull's capacity. There were two causes.
-* The port's own, fixed: when the mission's weapon is not known (Planet Destroyer),
-  AUTO-BUILD kept the design that was there, whose parts can be too much for a smaller
-  size. It now shows the hull with its engine, armour and shields, as the original does
-  (`designer::shown_design`).
-* The original's own, kept (bug 185): with the Stealth box ticked, a colony pod,
-  outpost, troop pod or scanner goes in even when it is too large for the hull.
-* No turn rule, order or save changed: the computers use `auto_design`, untouched.
+* QA's empire that fell to revolt three turns after a big tax rise fell by the
+  original's own rules. The unrest, the revolts and the SitRep lines are the same.
+* The end game screen shows a fallen empire's figures as it died, as the original
+  does, not those of the turn before. Client only: no rule and no `PROTOCOL` change.
 
 ## Left
 
-* cthis was asked whether AUTO-BUILD should go to the smallest hull that fits with the
-  Stealth box ticked too, as the port does with it unticked (bug 185).
-* When AUTO-BUILD takes a larger hull than picked, the size box still names the picked
-  one. The original never changes the hull, so it has no answer for this.
+* Nothing of this. No capture of the original's end game screen exists, so its
+  figures were read from the code, not compared on screen.

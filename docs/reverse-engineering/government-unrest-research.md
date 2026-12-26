@@ -385,6 +385,28 @@ the two settle together: at unrest 0 it allows 2 points over, which costs
 
 Example: 10 points over normal costs 5 x 6 + 5 x 10 = 80 unrest points.
 
+**How fast high taxes end an empire** (QA, 2026-12-26; the code of
+`0x685070`, `0x685620`, `0x69c8b0` and `0x6aeca0` read again). `UnrestCheck` has
+no row above 145 but the last, and that row's every cell is at least +1. So once
+a region's unrest is over 145, its state goes up on every roll, and a content one is
+in revolt after four turns at the latest. In QA's game the empire's rate went to
+30% and the systems' to 20%. With the planets' own 19% that is 69%, 34 points
+over normal: 840 unrest, twice (the list is filled twice a turn, `produce`), so
+about 1,650 in each region, and 6,500 on the planet whose own rate was set to 45%.
+The viceroys take 1% a turn off, which changes nothing. The orders ran in the turn to 87. One planet left on 88, two on 89, one
+of them the capital, and the last six on 90, when the empire died of reason 1. The
+port replays all of it by these rules. Everything else on those planets came to
+some tens of points, so the unrest budget (put at 0 in the same turn) made no
+difference.
+
+The player is told each turn: `Unrest1` to `Unrest3` for a planet whose worst
+region is in that state, nothing for one in revolt, `RevoltDestroyBuildings` for each
+planet whose revolts wrecked something (8 of them on turn 88), and
+`RevoltPlanetLeft` as a planet goes. They come after the turn's research,
+building and battle lines, so they can be below what the SitRep first shows. The
+original has no warning that the empire itself is about to fall. The lines of
+the last turn are not seen: the end game screen comes instead.
+
 ### Oppression (same function, per region)
 
 For each populated region of the planet:

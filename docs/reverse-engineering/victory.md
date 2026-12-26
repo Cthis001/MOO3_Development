@@ -95,7 +95,13 @@ or Escape, leads to the main menu: the game is over.
   the treasury (`BUDGXXAU`), the planets' production points, the level of
   the first field of each school in the order `EB`, `EN`, `BS`, `MC`,
   `PS`, `SS` (static table filled by `0x4b9cf0`), and the people, whole.
-  Amounts have no separators (`0x6e9b40`). The portrait is
+  Amounts have no separators (`0x6e9b40`). The death is the last thing in the
+  turn (`0x4ac190`), after the count of turns went up (`0x4a66e0`) and the
+  planets left (`0x403a50`), and the people and production points are summed
+  over the planets it has then (empire slots 19 and `0x2d4`). So an empire that
+  revolted, went bankrupt or was conquered ends with 0 of both, on the new turn
+  and in its newest place; only a resigned one still has planets. (Until
+  2026-12-26 the port showed the figures from before the turn.) The portrait is
   `endgame_<race>`, 17 of them (`0x902750`, numbered by `0x6cb270`).
 * **The others** (`EndGame_OtherEmp`): every other empire left, the New
   Orions too, by place, equal ones in slot order (`0x4b8a80`). The list
