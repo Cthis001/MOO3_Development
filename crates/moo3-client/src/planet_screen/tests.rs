@@ -1536,7 +1536,7 @@ fn space_matches_the_original_on_the_turn_200_save() {
         let named = |s: &&moo3_sim::fleet::Ship| {
             let designs = state.empire(s.owner).map(|e| &e.designs);
             let d = designs.and_then(|d| d.get(usize::from(s.design)));
-            !s.gone && s.star == star && d.is_some_and(|d| d.name == name)
+            !s.gone && s.star.0 as usize == star && d.is_some_and(|d| d.name == name)
         };
         ships.iter().find(named).unwrap().id
     };
