@@ -461,3 +461,26 @@ fn messages() {
         println!("{line}");
     }
 }
+#[test]
+#[ignore = "tmp"]
+fn tmp_risk() {
+    let saves = common::saves();
+    let config = common::config();
+    common::each_turn(&saves, &config, |turn| {
+        let mut s = turn.a.clone();
+        s.advance(&[]);
+        for e in &turn.a.empires {
+            if !e.alive || e.controller != Controller::Ai || e.id == NEW_ORIONS { continue; }
+            let i = e.id.0 as usize;
+            let (oa, ob, op) = (&turn.a.spies.offices[i], &turn.b.spies.offices[i], &s.spies.offices[i]);
+            for j in 0..turn.a.empires.len() {
+                if i == j || (oa.risk[j] == ob.risk[j] && op.risk[j] == ob.risk[j]) { continue; }
+                let o = turn.a.empires[j].id;
+                let pol = |g: &moo3_sim::GameState| g.diplomacy.relation(e.id, o).and_then(|r| r.side(e.id)).map_or(9, |s| s.border_policy);
+                let st = |g: &moo3_sim::GameState| g.diplomacy.relation(e.id, o).map(|r| r.stance);
+                let pw = |g: &moo3_sim::GameState| moo3_sim::spies::power_risk(&g.events, e.id, o);
+                println!("R {} {i}->{j}: risk a {} b {} port {} | policy {} {} {} | power {} {} {} | edge {} {} {} | {:?} {:?} {:?}", turn.a.turn + 1, oa.risk[j], ob.risk[j], op.risk[j], pol(&turn.a), pol(&turn.b), pol(&s), pw(&turn.a), pw(&turn.b), pw(&s), oa.advantage[j], ob.advantage[j], op.advantage[j], st(&turn.a), st(&turn.b), st(&s));
+            }
+        }
+    });
+}

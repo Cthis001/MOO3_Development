@@ -208,6 +208,11 @@ fn border_policies(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
     let Some(rules) = state.races.as_ref() else {
         return;
     };
+    let floor = if state.past.before_seen_stances {
+        Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO)
+    } else {
+        Fixed::ZERO
+    };
     for id in 0..32u32 {
         let other = EmpireId(id);
         if other == empire || !state.empire(other).is_some_and(|e| e.alive) {
@@ -219,6 +224,7 @@ fn border_policies(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             &state.diplomacy,
             empire,
             other,
+            floor,
             rng,
         );
         if let Some(stance) = c.note_stance {
@@ -2783,6 +2789,15 @@ fn rebalance(
     }
 }
 
+/// Whether `me` leaves a proposal of `from` unanswered whatever it thinks of it
+/// (the end of slot 11, `0x5b78d0`): all but a peace offer, for the New
+/// Orions, and for a member of the senate when the senate isolates `from`.
+fn gives_no_answer(senate: &crate::senate::Senate, me: EmpireId, from: EmpireId, kind: u8) -> bool {
+    let isolated = senate.is_punished(from, crate::senate::punish::ISOLATION);
+    let silent = me == crate::empire::NEW_ORIONS || (isolated && senate.sits(me));
+    silent && !crate::diplomacy::is_peace(kind)
+}
+
 /// Answer the proposals read last turn (`0x620a70`, part of the AI's
 /// diplomacy turn `0x6210b0`): each gets the reply roll
 /// ([`reply_roll`](crate::diplomacy::reply_roll)), but for a treaty or a
@@ -2794,6 +2809,8 @@ fn rebalance(
 /// that fits there is no order at all, and so no answer. A proposal of the
 /// empire's own that came back with one is answered too
 /// ([`exchange::takes_counter`](crate::exchange::takes_counter)).
+///
+/// Some proposals get no answer whatever the roll ([`gives_no_answer`]).
 ///
 /// The original answers a proposal once more when the sender has answered
 /// its counter-offer, and that answer is the one that counts; kept.
@@ -2846,6 +2863,11 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
                 (status::ACCEPTED, 2)
             } else {
                 let (mut answer, mut emphasis) = reply_roll(&rules.diplomacy, r, m, rng);
+                if !state.past.before_seen_stances
+                    && gives_no_answer(&state.senate, empire, other, m.kind)
+                {
+                    answer = status::NO_ANSWER;
+                }
                 if answer == status::COUNTER {
                     let parties = state.parties(rules);
                     let product = parties.iter().find(|p| p.id == other);
@@ -2884,6 +2906,28 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The New Orions, and a member of the senate asked by an empire it
+    /// isolates, answer peace offers only.
+    #[test]
+    fn some_leave_every_offer_but_peace_unanswered() {
+        use crate::diplomacy::{is_peace, ECONOMIC_TRADE, NON_AGGRESSION_PACT};
+        use crate::empire::NEW_ORIONS;
+        use crate::senate::{punish, seat, Senate};
+        let (one, two) = (EmpireId(1), EmpireId(2));
+        let mut senate = Senate::default();
+        let kinds = [ECONOMIC_TRADE, NON_AGGRESSION_PACT, 16, 20];
+        let quiet = |senate: &Senate, me, from| kinds.map(|k| gives_no_answer(senate, me, from, k));
+        assert_eq!(kinds.map(is_peace), [false, false, true, true]);
+        assert_eq!(quiet(&senate, NEW_ORIONS, two), [true, true, false, false]);
+        assert_eq!(quiet(&senate, one, two), [false; 4]);
+        // Isolation binds the members only.
+        senate.punished[two.0 as usize] = 1 << punish::ISOLATION;
+        senate.seats[one.0 as usize] = seat::OUT;
+        assert_eq!(quiet(&senate, one, two), [false; 4]);
+        senate.seats[one.0 as usize] = seat::OBSERVER;
+        assert_eq!(quiet(&senate, one, two), [true, true, false, false]);
+    }
 
     #[test]
     fn computers_send_half_their_bench_where_they_hold_grudges() {

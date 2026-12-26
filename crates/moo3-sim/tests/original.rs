@@ -438,8 +438,9 @@ fn a_save_plays_on() {
             Some(difficulty),
             "{file}"
         );
-        // Relations carry the save's figures: every side has seen its
-        // stance, and each border policy is one the AI sets.
+        // Relations carry the save's figures: every side has seen the stance
+        // its military last noted, which may not be today's, and each border
+        // policy is one the AI sets.
         let small = save.small_sections(&file).unwrap();
         // The Colonization policy is the save's, for the person only.
         let policy = small.no_sync.colonization;
@@ -455,12 +456,18 @@ fn a_save_plays_on() {
             .count();
         assert!(a.diplomacy.relations.len() >= kept, "{file}");
         for r in &a.diplomacy.relations {
-            for side in &r.sides {
-                assert_eq!(
-                    i64::from(side.seen_stance),
-                    i64::from(r.stance.code()),
-                    "{file}"
-                );
+            let (one, two) = r.empires;
+            for (side, own, other) in [(&r.sides[0], one, two), (&r.sides[1], two, one)] {
+                let player = |id| {
+                    let name = &a.empire(id).unwrap().name;
+                    players.iter().find(|p| &p.empire.name == name).unwrap()
+                };
+                let ai = player(own).empire.unit.ai.as_ref();
+                let military = ai.and_then(|ai| ai.military.as_ref());
+                let seen = military.map_or(i32::from(r.stance.code()), |m| {
+                    m.field_b[usize::from(player(other).slot)] as i32
+                });
+                assert_eq!(i32::from(side.seen_stance), seen, "{file}");
                 assert!(side.border_policy <= 3, "{file}");
             }
         }

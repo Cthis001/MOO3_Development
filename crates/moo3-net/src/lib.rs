@@ -85,8 +85,10 @@ pub use turn::{
 /// part of from lapsing; 43 a planet taken on the ground keeps Unrest2 until
 /// the turn after; 44 the state a save may hold, which `Resync` sends too; 45
 /// two empires of one race are two peoples, and a planet that breaks away goes
-/// by who lives there.
-pub const PROTOCOL: u16 = 45;
+/// by who lives there; 46 a border policy relaxes and hardens by the smallest
+/// chances too, sanctions raised to an embargo weigh as an embargo, and the New
+/// Orions answer peace offers only.
+pub const PROTOCOL: u16 = 46;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

@@ -569,8 +569,12 @@ The reply roll (`0x5b78d0`) and the value of a message (slot 5):
 * trade (`0x5c9d30`): (relation + 1) / 2 + the same + `CRTradeM`;
 * pronouncements (`0x5c7d70`): the attitude.
 
-Slot 0 of the original's empires is not a player; it answers only peace
-offers.
+Two answers are fixed whatever the roll (the end of `0x5b78d0`): the New
+Orions (slot 0) leave everything but a peace offer unanswered, and so does a
+member of the senate to an empire the senate isolates. An unanswered proposal
+is dropped and its sender hears nothing. In the long game's saves the New Orions
+read 27 trade offers and answered none. The port let them accept until network
+protocol 45, so computer empires traded with them.
 
 ### What the port does
 
@@ -842,6 +846,16 @@ Slot 1 of each, when the receiver reads it (the sender's side is
 | 11 | `0x5c8b30` | clear 1 and 2; the sender's kept kind 8 go |
 | 12 | `0x5c8a30` | set 1, clear 2; the sender's kept kind 8 go; a new kind 6 is kept |
 | 13 | `0x5c8990` | clear 1; the sender's kept kind 6 go |
+
+**`Increase Sanctions to Embargo` has `Impose Embargo`'s modifiers.** Both
+places that make one (`0x5b6326`, `0x5c7f66`) make an `Impose Embargo`, roll
+its lists (slot 0, `0x5b6346`, `0x5c7f84`) and only then give it its own
+class. Slot 0 asks slot 10 for the row and still gets 8. So the row's own
+`OfferMods` to `OngoingMods` are never used, though its checks and weight
+are: each core reaction falls by 70, not 30, and the casus belli by 31 to 100,
+not 16 to 50. No other kind is made this way. The long game's saves show it:
+those sent on turns 90 and 91 carry -70, and a casus belli of -92 and -82.
+The port does the same since network protocol 46.
 
 Slot 19 (lapses once done): 1 to 5, 9, 10 and 12; the rest are kept,
 including 7, 11 and 13, whose `OngoingMods` keep applying.

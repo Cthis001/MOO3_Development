@@ -283,12 +283,39 @@ pub struct PastRules {
     /// join any of them, and one that founds an empire is of its old
     /// owner's race whoever lives there, as until network protocol 44.
     pub peoples_by_race: bool,
+    /// A game begun from one of the original's saves forgets which stances
+    /// the computers' militaries had seen; a small chance to relax or harden
+    /// a border policy never comes up; and `Increase Sanctions to Embargo`
+    /// has its own row's modifiers, not `Impose Embargo`'s. The New Orions
+    /// answer every proposal, and members of the senate those of an empire it
+    /// isolates. As until network protocol 45.
+    pub before_seen_stances: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 17] = [
+    pub const ALL: [PastRules; 18] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -307,6 +334,7 @@ impl PastRules {
             battles_let_wars_lapse: false,
             fallen_settle_at_once: false,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -326,6 +354,7 @@ impl PastRules {
             battles_let_wars_lapse: false,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -345,6 +374,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -364,6 +394,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -383,6 +414,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -402,6 +434,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -421,6 +454,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -440,6 +474,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -459,6 +494,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -478,6 +514,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -497,6 +534,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -516,6 +554,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: false,
@@ -535,6 +574,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: true,
@@ -554,6 +594,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: true,
@@ -573,6 +614,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: true,
@@ -592,6 +634,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
         PastRules {
             migration_by_star: true,
@@ -611,8 +654,24 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            before_seen_stances: true,
         },
     ];
+
+    /// The rules of diplomacy, with these earlier ones switched on.
+    fn diplomacy(self, rules: &moo3_data::rules::diplomacy::DiplomacyRules) -> std::borrow::Cow<'_, moo3_data::rules::diplomacy::DiplomacyRules> {
+        let mut by = std::borrow::Cow::Borrowed(rules);
+        if self.gifts_cost_giver {
+            by.to_mut().gifts_cost_giver = true;
+        }
+        if self.gifts_take_no_answer {
+            by.to_mut().gifts_take_no_answer = true;
+        }
+        if self.before_seen_stances {
+            by.to_mut().raised_sanctions_own_row = true;
+        }
+        by
+    }
 }
 
 /// The task forces one issuer's orders have formed so far this turn. A
@@ -1009,9 +1068,14 @@ impl GameState {
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pa, pb, 1);
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pb, pa, 1);
         }
+        let seen = if past.before_seen_stances {
+            &[]
+        } else {
+            &players[..]
+        };
         crate::original::relations(
             &small.relations,
-            &players,
+            seen,
             &|s| e.of_slot(s),
             &mut state.diplomacy,
         );
@@ -1670,7 +1734,7 @@ impl GameState {
             let waiting = waiting.and_then(|r| r.side(m.to));
             let waiting = waiting.map_or(0, |s| s.inbox.len() as u64);
             let key = [5, u64::from(m.from.0), u64::from(m.to.0), waiting];
-            m.roll_lists(&rules.diplomacy, &mut self.diplomacy_rng(&key));
+            m.roll_lists(&self.past.diplomacy(&rules.diplomacy), &mut self.diplomacy_rng(&key));
         }
         self.diplomacy.send(m)
     }
@@ -4142,13 +4206,7 @@ impl GameState {
         let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
         let mut rng = self.take_dice();
-        let mut by = std::borrow::Cow::Borrowed(&rules.diplomacy);
-        if self.past.gifts_cost_giver {
-            by.to_mut().gifts_cost_giver = true;
-        }
-        if self.past.gifts_take_no_answer {
-            by.to_mut().gifts_take_no_answer = true;
-        }
+        let by = self.past.diplomacy(&rules.diplomacy);
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
             &by,

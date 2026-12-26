@@ -63,13 +63,16 @@ pub struct PolicyChange {
 /// only up to the default and lowering only from it, none of it under
 /// enforced peace beyond a quiet front, and moved by this empire's
 /// casus belli band against the other: the lower the band, the likelier
-/// a rise.
+/// a rise. The list leaves out entries under `floor` of the average, which
+/// the original clears to 0 (`0x637970`), so even a weight of 1 has its
+/// chance.
 pub fn border_policy(
     rules: &MilitaryBuild,
     casus_belli_bars: &[i64],
     diplomacy: &Diplomacy,
     me: EmpireId,
     other: EmpireId,
+    floor: Fixed,
     rng: &mut GameRng,
 ) -> PolicyChange {
     let mut out = PolicyChange::default();
@@ -125,7 +128,7 @@ pub fn border_policy(
         .into_iter()
         .filter(|&(_, w)| w > 0)
         .collect();
-    match crate::senate_ai::draw(&list, rng) {
+    match crate::ground::weighted_pick(&list, floor, rng) {
         Some(1) => policy += 1,
         Some(2) => policy -= 1,
         _ => {}
@@ -3062,13 +3065,13 @@ mod tests {
     fn a_new_stance_starts_from_the_default() {
         let d = diplomacy(Stance::War, 2, 0, 0);
         let mut rng = GameRng::new(1);
-        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
         assert_eq!(c.note_stance, Some(3));
         // From total war: keep 8, raise 7 + 2 - 8, lower 3 + 8 - 10, so
         // mostly it stays at 2, ordered over the 0 it had.
         assert!(matches!(c.policy, Some(1..=3)), "{c:?}");
         // No record: nothing.
-        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(3), &mut rng);
+        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(3), Fixed::ZERO, &mut rng);
         assert_eq!(c, PolicyChange::default());
     }
 
@@ -3078,14 +3081,14 @@ mod tests {
         for _ in 0..50 {
             // Defensive under enforced peace: keep or lower, never raise.
             let d = diplomacy(Stance::EnforcedPeace, 0, 1, 0);
-            let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+            let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
             assert_eq!(c.note_stance, None);
             assert!(matches!(c.policy, None | Some(0)), "{c:?}");
         }
         // Total war under enforced peace can only come down (with a
         // casus belli high enough to lower it at all: band 9).
         let d = diplomacy(Stance::EnforcedPeace, 0, 2, 50);
-        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+        let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
         assert_eq!(c.policy, Some(1));
     }
 
@@ -3096,7 +3099,7 @@ mod tests {
         for (i, cb) in [-200, 200].into_iter().enumerate() {
             for _ in 0..200 {
                 let d = diplomacy(Stance::Neutral, 2, 1, cb);
-                let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+                let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
                 if c.policy == Some(2) {
                     up[i] += 1;
                 }
@@ -3117,7 +3120,7 @@ mod tests {
             (0..200)
                 .filter(|_| {
                     let d = diplomacy(stance, seen, TOTAL_WAR_FRONT, cb);
-                    let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+                    let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
                     c.policy == Some(HOLY_WAR_FRONT)
                 })
                 .count()
@@ -3129,8 +3132,30 @@ mod tests {
         // It never goes higher.
         for _ in 0..200 {
             let d = diplomacy(Stance::War, 3, HOLY_WAR_FRONT, -200);
-            let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
+            let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), Fixed::ZERO, &mut rng);
             assert_eq!(c.policy, None);
         }
+    }
+
+    /// Total war without a war comes down now and then: keep 8 against lower
+    /// 1, 64 to 1 as weights are squared. A floor of 0.2 of the average
+    /// leaves it out for good.
+    #[test]
+    fn the_smallest_chance_to_relax_a_border_comes_up() {
+        use crate::diplomacy::TOTAL_WAR_FRONT;
+        let relaxed = |floor| {
+            let mut rng = GameRng::new(5);
+            (0..6500)
+                .filter(|_| {
+                    let d = diplomacy(Stance::Neutral, 2, TOTAL_WAR_FRONT, 10);
+                    let two = EmpireId(2);
+                    let c = border_policy(&rules(), &BARS, &d, EmpireId(1), two, floor, &mut rng);
+                    c.policy == Some(1)
+                })
+                .count()
+        };
+        let n = relaxed(Fixed::ZERO);
+        assert!((60..=140).contains(&n), "{n}");
+        assert_eq!(relaxed(Fixed::from_ratio(1, 5).unwrap()), 0);
     }
 }
