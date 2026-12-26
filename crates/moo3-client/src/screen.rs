@@ -4,6 +4,7 @@ use moo3_data::layout::{Layout, Node, Value};
 
 use crate::image::{Image, Placed};
 use crate::scroll_bar::{Bar, Fit};
+use crate::setup::CARET;
 
 /// Hooks that draw a picture: stretched over the rect.
 const STRETCHED: &[&str] = &["SMSTTILE", "BKNDTILE", "BMPDISP", "TRISTILE", "ANIMBMP"];
@@ -1582,8 +1583,9 @@ fn place(
                     view,
                 ),
             };
+            let (words, before) = without_caret(words);
+            let start = out.len();
             if !words.is_empty() {
-                let start = out.len();
                 place_text(at, size, &words, &style, paint, out);
                 let alpha = text_opacity(hook);
                 if alpha < 1.0 {
@@ -1613,6 +1615,10 @@ fn place(
                         }
                     }
                 }
+            }
+            if let Some(before) = before {
+                let from = out.get(start).map(|p| p.at[0]);
+                out.extend(caret((at, size), from, &before, &style, paint));
             }
         }
     }
@@ -1832,6 +1838,100 @@ fn bar_goes_in(layout: &Layout, rect: &Node, thumb: &str) -> bool {
             .children(rect)
             .into_iter()
             .any(|c| bar_goes_in(layout, c, thumb))
+}
+
+thread_local! {
+    /// Whether a text box's cursor was laid out since [`caret_seen`] asked,
+    /// and whether it is in the lit half of its blinking.
+    static CARET_SEEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static CARET_LIT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Whether a text box with the focus was laid out since the last call.
+pub fn caret_seen() -> bool {
+    CARET_SEEN.with(|c| c.replace(false))
+}
+
+/// Shows or hides the cursor from the next laying out on: it blinks.
+pub fn light_caret(lit: bool) {
+    CARET_LIT.with(|c| c.set(lit));
+}
+
+/// `words` without the cursor's mark ([`CARET`]), and those before it.
+fn without_caret(words: String) -> (String, Option<String>) {
+    match words.split_once(CARET) {
+        Some((before, after)) => (format!("{before}{after}"), Some(before.to_owned())),
+        None => (words, None),
+    }
+}
+
+/// The cursor of a text box as the original draws it (`0x72ea40`): a black
+/// line as high as the text's rect `at`, `size` big, after the words
+/// `before` it, or one in from the left with none, and never past the
+/// rect's right edge. The box's words start at `from`, if it has any.
+fn caret(
+    (at, size): ([f32; 2], [f32; 2]),
+    from: Option<f32>,
+    before: &str,
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+) -> Option<Placed> {
+    CARET_SEEN.with(|c| c.set(true));
+    if !CARET_LIT.with(std::cell::Cell::get) {
+        return None;
+    }
+    let from = from.unwrap_or(match style.align {
+        Align::Left => at[0] + style.inset,
+        Align::Centre => at[0] + size[0] / 2.0,
+        Align::Right => at[0] + size[0],
+    });
+    let x = from + words_wide(before, style, paint).max(1.0);
+    let mut image = Image::new(1, 1);
+    image.rgba = vec![0, 0, 0, 255];
+    Some(Placed {
+        image,
+        at: [x.min(at[0] + size[0] - 1.0), at[1]],
+        size: [1.0, size[1]],
+    })
+}
+
+/// How wide `words` are drawn, in the layout's own units.
+fn words_wide(words: &str, style: &TextStyle, paint: &mut dyn Painter) -> f32 {
+    let image = paint.text(words, style).filter(|_| !words.is_empty());
+    image.map_or(0.0, |i| i.width as f32 / paint.scale())
+}
+
+/// The text box (`SRTXTEDT`) of `layout`, laid out at `origin`, under `p`:
+/// how far `p` is into its text, and the text's style.
+pub fn edit_at(layout: &Layout, origin: [f32; 2], p: [f32; 2]) -> Option<(f32, TextStyle)> {
+    fn inside(l: &Layout, n: &Node, at: [f32; 2], p: [f32; 2]) -> Option<(f32, TextStyle)> {
+        let pos = n.position().unwrap_or_default();
+        let at = [at[0] + pos[0], at[1] + pos[1]];
+        let size = n.size().unwrap_or_default();
+        let on = (0..2).all(|k| (at[k]..at[k] + size[k]).contains(&p[k]));
+        let hooks = l.hooks(n);
+        let edit = hooks.iter().find(|h| h.class.text() == "SRTXTEDT");
+        if let (true, Some(style)) = (on, edit.and_then(|h| TextStyle::of(h))) {
+            return Some((p[0] - at[0] - style.inset, style));
+        }
+        let children = l.children(n);
+        children.iter().find_map(|c| inside(l, c, at, p))
+    }
+    layout.roots().find_map(|r| inside(layout, r, origin, p))
+}
+
+/// How many letters of `words` lie left of `x` in a text box, to the
+/// nearest gap between two (`0x72f0a0`).
+pub fn letters_before(words: &str, x: f32, style: &TextStyle, paint: &mut dyn Painter) -> usize {
+    let mut before = 0.0;
+    for (i, (at, c)) in words.char_indices().enumerate() {
+        let wide = words_wide(&words[..at + c.len_utf8()], style, paint);
+        if x < (before + wide) / 2.0 {
+            return i;
+        }
+        before = wide;
+    }
+    words.chars().count()
 }
 
 /// A box with a scrolling list (`SCRRHOOK`) the view scrolls: draws the
@@ -2984,6 +3084,46 @@ pub(crate) mod tests {
                 text_hook(20, 2, words, 0x2a4, 3),
             ],
         }
+    }
+
+    /// A text box's cursor (`0x72ea40`): a line as high as the box, after
+    /// the words before it; the mark itself is never drawn.
+    #[test]
+    fn a_text_box_with_the_focus_shows_a_line_that_blinks() {
+        let mut l = panel("", 4);
+        let edit = l.nodes.iter_mut().find(|n| n.class == tag("SRTEXT"));
+        edit.unwrap().class = tag("SRTXTEDT");
+        let draw = |words: &str| {
+            let mut view = View::default();
+            view.texts.insert("Label".into(), words.into());
+            let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+            let line = placed.iter().find(|p| p.size == [1.0, 40.0]);
+            // The words' width: five a letter, the mark not counted.
+            let wide = placed.iter().find(|p| p.at[0] == 123.0).map(|p| p.size[0]);
+            (line.map(|p| p.at), wide)
+        };
+        caret_seen();
+        assert_eq!(draw("abcd"), (None, Some(20.0)));
+        assert!(!caret_seen());
+        let marked = format!("ab{CARET}cd");
+        assert_eq!(draw(&marked), (Some([133.0, 80.0]), Some(20.0)));
+        assert!(caret_seen() && !caret_seen());
+        // One in from the left with nothing before it, and kept in the box.
+        assert_eq!(draw(&CARET.to_string()).0, Some([124.0, 80.0]));
+        let long = format!("{}{CARET}", "w".repeat(30));
+        assert_eq!(draw(&long).0, Some([179.0, 80.0]));
+        // Its dark half: gone, but still there to blink.
+        light_caret(false);
+        assert_eq!(draw(&marked), (None, Some(20.0)));
+        assert!(caret_seen());
+        light_caret(true);
+        // A click finds the box and the nearest gap between two letters.
+        let (x, style) = edit_at(&l, [0.0, 0.0], [132.0, 90.0]).unwrap();
+        assert_eq!(x, 9.0);
+        assert_eq!(letters_before("abcd", x, &style, &mut Fake), 2);
+        assert_eq!(letters_before("abcd", 13.0, &style, &mut Fake), 3);
+        assert_eq!(letters_before("abcd", 50.0, &style, &mut Fake), 4);
+        assert!(edit_at(&l, [0.0, 0.0], [110.0, 60.0]).is_none());
     }
 
     #[test]

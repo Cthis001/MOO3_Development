@@ -724,6 +724,9 @@ mod tests {
         let d = std::env::temp_dir().join(format!("moo3-options-{}", std::process::id()));
         let p = d.join("sub").join("Settings.ini");
         assert_eq!(Options::load(&p), Options::default());
+        // The Master's Notes are on until turned off, as in the original's
+        // fresh `Moo3Prefs.ini` (`showMastersNotes=1`).
+        assert!(Options::load(&p).masters_notes);
         let o = Options {
             sitrep_every_turn: false,
             ..Options::default()

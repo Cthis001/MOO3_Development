@@ -285,6 +285,9 @@ pub struct Screen {
     pub items: [Vec<String>; 5],
     /// The auto-run box, or `None` where it is hidden (network games).
     pub auto_run: Option<crate::setup::TextField>,
+    /// Whether it has the focus: from a click in it to one anywhere else,
+    /// as the original's boxes (`0x70bdb0`).
+    pub typing: bool,
     /// The race blurb's first line shown: its box scrolls (plan 7.14, B4).
     pub blurb: crate::scroll_bar::Bar,
     /// The open list, by its place in [`LISTS`], and its box's corner and
@@ -312,6 +315,7 @@ impl Screen {
             name: name.to_owned(),
             items,
             auto_run: Some(field),
+            typing: false,
             blurb: crate::scroll_bar::Bar::default(),
             open: None,
         }
@@ -338,7 +342,17 @@ impl Screen {
         self
     }
 
-    /// A key: typing goes into the auto-run box; Enter starts and
+    /// A click gave the auto-run box the focus, `letters` into its number,
+    /// or (`None`) was somewhere else.
+    pub fn focus(&mut self, letters: Option<usize>) {
+        self.typing = letters.is_some() && self.auto_run.is_some();
+        if let (Some(f), Some(at)) = (&mut self.auto_run, letters) {
+            f.put_cursor(at);
+        }
+    }
+
+    /// A key: typing goes into the auto-run box once it is clicked, after
+    /// the 0 it opens with unless clicked before it; Enter starts and
     /// Escape (`None`) closes the open list, or goes back.
     pub fn key(&mut self, key: Option<&crate::setup::Key>) -> Option<Done> {
         use crate::setup::Key;
@@ -347,17 +361,7 @@ impl Screen {
             None => Some(Done::Back),
             Some(Key::Enter) => Some(Done::Start),
             Some(k) => {
-                if let Some(f) = &mut self.auto_run {
-                    // The first digit takes the place of the 0 it opens
-                    // with. The original's goes after it, so four digits
-                    // need a click before the 0 there; here the keys go to
-                    // the box without a click.
-                    if f.text == "0"
-                        && matches!(k, Key::Text(t) if t.starts_with(|c: char| c.is_ascii_digit()))
-                    {
-                        f.key(&Key::Backspace);
-                        f.key(&Key::Delete);
-                    }
+                if let Some(f) = self.auto_run.as_mut().filter(|_| self.typing) {
                     f.key(k);
                     self.choices.auto_run = f.text.parse().unwrap_or(0);
                 }
@@ -473,7 +477,8 @@ impl Screen {
             .insert("Chosen Race: %value%".into(), self.race.name.clone());
         match &self.auto_run {
             Some(f) => {
-                view.texts.insert(AUTO_RUN_TEXT.into(), f.shown(true));
+                view.texts
+                    .insert(AUTO_RUN_TEXT.into(), f.shown(self.typing));
             }
             None => view.hide.push(AUTO_RUN.into()),
         }
@@ -657,17 +662,29 @@ mod tests {
     fn the_auto_run_box_takes_a_turn() {
         use crate::setup::Key;
         let mut screen = Screen::new(Choices::default(), card(), "Testers", &words);
-        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "0_");
+        // It takes nothing, and shows no cursor, until clicked.
+        screen.key(Some(&Key::Text("5".into())));
+        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "0");
+        screen.focus(Some(1));
         screen.key(Some(&Key::Text("x".into())));
-        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "0_");
-        // Only digits go in, at most four, and the first replaces the 0.
+        assert_eq!(
+            screen.content().texts[AUTO_RUN_TEXT],
+            format!("0{}", crate::setup::CARET)
+        );
+        screen.key(Some(&Key::Backspace));
+        // Only digits go in, at most four.
         for t in ["x", "1", "2", "0", "0", "9"] {
             assert_eq!(screen.key(Some(&Key::Text(t.into()))), None);
         }
         assert_eq!(screen.choices.auto_run, 1200);
         screen.key(Some(&Key::Backspace));
         assert_eq!(screen.choices.auto_run, 120);
-        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "120_");
+        assert_eq!(
+            screen.content().texts[AUTO_RUN_TEXT],
+            format!("120{}", crate::setup::CARET)
+        );
+        screen.focus(None);
+        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "120");
         assert_eq!(screen.key(Some(&Key::Enter)), Some(Done::Start));
         assert_eq!(screen.key(None), Some(Done::Back));
         // A remembered turn fills the box; a network game hides it.
