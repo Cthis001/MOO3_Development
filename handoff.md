@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Finance figures](docs/handoffs/finance-leftovers/handoff.md),
+([AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
+[the Finance figures](docs/handoffs/finance-figures/handoff.md),
 [the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
 [CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
 [the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
