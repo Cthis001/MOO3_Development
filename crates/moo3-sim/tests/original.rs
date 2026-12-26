@@ -2646,3 +2646,115 @@ fn turn_200_routes_pass_where_people_were_settled_over() {
     assert_eq!(way("Tegmine"), ["Keoan", "Tania", "Achird", "Tegmine"]);
     assert_eq!(way("Jobe"), ["Tarsin", "Que", "Jobe"]);
 }
+
+/// Measures, with many dice, whether judging a region for a farm or a mine by
+/// who lives there comes nearer the saves than judging it by the owner's race
+/// (until network protocol 49), and how far chance moves the count of
+/// [`saved_held_regions_leave_the_holders_technologies_out`].
+/// `RULE_DICE` says how many (32).
+#[test]
+#[ignore = "measures the original's saves"]
+fn areas_go_where_the_saves_have_them_by_either_rule() {
+    use moo3_core::Fixed;
+    use moo3_sim::shipyard::BuildItem;
+    use moo3_sim::{GameState, PastRules};
+    let dice: u64 = std::env::var("RULE_DICE").map_or(32, |v| v.parse().unwrap());
+    let turns = played_turns();
+    // An area queued this turn, when it is the only one of its kind.
+    let fresh = |a: &[BuildItem], b: &[BuildItem], kind: u16| -> Option<u8> {
+        let area = |i: &&BuildItem| i.building.is_none() && i.design == kind;
+        if a.iter().any(|i| area(&i)) {
+            return None;
+        }
+        let mut new = b.iter().filter(area);
+        let first = new.next()?.region;
+        new.next().map_or(first, |_| None)
+    };
+    // [areas in the save's region, areas looked at], by kind, then the held
+    // regions' [now, before, differ].
+    let play = |owners: bool, die: u64| {
+        let (mut areas, mut held) = ([[0u32; 2]; 9], [0u32; 3]);
+        for (a, _, b) in &turns {
+            let run = |holders_limits_whole: bool| -> GameState {
+                let mut s = a.clone();
+                s.seed = s.seed.wrapping_add(die.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+                let rules = PastRules {
+                    owners_judge_sites: owners,
+                    holders_limits_whole,
+                    ..Default::default()
+                };
+                s.advance_by(&[], rules);
+                s
+            };
+            let (now, before) = (run(false), run(true));
+            for (si, system) in a.galaxy.systems.iter().enumerate() {
+                for (pi, p) in system.iter().flat_map(|s| s.planets.iter().enumerate()) {
+                    let [n, o, saved] = [&now, &before, b]
+                        .map(|s| &s.galaxy.systems[si].as_ref().unwrap().planets[pi]);
+                    if p.owner.is_some() && p.owner == n.owner && p.owner == saved.owner {
+                        for kind in 1..=8u16 {
+                            let at = |q: &moo3_sim::system::Planet| {
+                                fresh(&p.improvement_queue, &q.improvement_queue, kind)
+                            };
+                            if let (Some(x), Some(y)) = (at(n), at(saved)) {
+                                areas[usize::from(kind)][0] += u32::from(x == y);
+                                areas[usize::from(kind)][1] += 1;
+                            }
+                        }
+                    }
+                    for (ri, r) in p.body.regions.iter().enumerate() {
+                        if p.owner.is_some() || r.holder.is_none() || r.population <= Fixed::ZERO {
+                            continue;
+                        }
+                        let [n, o, s] = [n, o, saved].map(|q| q.body.regions[ri].population);
+                        held[0] += u32::from(n != o && n == s);
+                        held[1] += u32::from(n != o && o == s);
+                        held[2] += u32::from(n != o);
+                    }
+                }
+            }
+        }
+        (areas, held)
+    };
+    for owners in [true, false] {
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get() as u64);
+        let mut runs = Vec::new();
+        for from in (0..dice).step_by(threads as usize) {
+            runs.extend(std::thread::scope(|s| {
+                let hands: Vec<_> = (from..dice.min(from + threads))
+                    .map(|die| s.spawn(move || play(owners, die)))
+                    .collect();
+                let got = hands.into_iter().map(|h| h.join().unwrap());
+                got.collect::<Vec<_>>()
+            }));
+        }
+        let mut areas = [[0u32; 2]; 9];
+        for (one, _) in &runs {
+            for (all, k) in areas.iter_mut().zip(one) {
+                all[0] += k[0];
+                all[1] += k[1];
+            }
+        }
+        let all = areas.iter().fold([0, 0], |t, k| [t[0] + k[0], t[1] + k[1]]);
+        let held: Vec<_> = runs.iter().map(|r| r.1).collect();
+        let sum = held
+            .iter()
+            .fold([0; 3], |t, h| [t[0] + h[0], t[1] + h[1], t[2] + h[2]]);
+        let pass = held
+            .iter()
+            .filter(|h| h[0] * 2 >= h[2] && h[1] * 4 <= h[0])
+            .count();
+        let who = if owners {
+            "owner's race"
+        } else {
+            "who lives there"
+        };
+        println!("judged by {who}, {dice} dice, {} turns:", turns.len());
+        println!(
+            "  areas where the save has them: {all:?}, by kind {:?}",
+            &areas[1..]
+        );
+        println!("  held regions [now, before, differ]: {sum:?}, passes {pass} of {dice}");
+        println!("  each: {held:?}");
+    }
+}
