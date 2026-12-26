@@ -169,7 +169,7 @@ fn direct_fire_goes_in_with_its_options() {
     }
     d.press(CONFIRM[0]);
     assert!(d.nd.panel.is_none());
-    assert_eq!((d.items(), d.nd.part_pick), (before + 1, Some(0)));
+    assert_eq!((d.items(), d.nd.part_pick), (before + 1, 0));
     let draft = d.nd.draft.as_ref().unwrap();
     assert_eq!(count_of(&draft.design.items[1]), 2);
     // A new technology leaves HOW MANY? but adds one (`0x5070d0`).

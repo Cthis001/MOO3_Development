@@ -1,9 +1,13 @@
-# Handoff: a planet taken by invasion (rows 8.2, 9.48), 2026-12-25
+# Handoff: late saves load quickly (row 7.1), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([os error 997](docs/handoffs/net-os-error-997/handoff.md),
+([the opening movies](docs/handoffs/startup-movies/handoff.md),
+[resizing the window](docs/handoffs/window-resize/handoff.md),
+[SHIP DESIGN's ship](docs/handoffs/ship-design-preview/handoff.md),
+[a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
+[os error 997](docs/handoffs/net-os-error-997/handoff.md),
 [computer players' races](docs/handoffs/computer-players-races/handoff.md),
 [attacks and relations](docs/handoffs/attacks-and-relations/handoff.md),
 [scrolling panes](docs/handoffs/scroll-pane-heights/handoff.md),
@@ -22,26 +26,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome:
-[`docs/plans/conquered-planet-reports.md`](docs/plans/conquered-planet-reports.md).
+Plan and outcome: [`docs/plans/fast-late-saves.md`](docs/plans/fast-late-saves.md). How it
+works and what to mind when the state changes:
+[`save-format.md`](docs/decisions/save-format.md), "Stored states".
 
-* MILITARY INFO's "Total Army Strength: 7" is the number of units and the Combat
-  Scheduler's 67 their strengths added up, in the original too (bug 181). QA
-  should not report it.
-* The original has no SitRep line for a planet gained or lost by conquest,
-  for either side. QA should not report that either.
-* Fixed: on the turn of the conquest the port rolled the planet's unrest for the
-  winner and told it. The original leaves every region at Unrest2 and says
-  nothing. A planet taken with nobody left on it now stays the winner's until
-  the next turn. Network protocol 43; saves of build 42 load by its rules
-  (`PastRules::fallen_settle_at_once`).
+* Loading played every turn of the game again: 88 seconds for QA's turn 230 autosave, and
+  the time grows faster than the turns. A save now also holds the state before its last
+  turn, and loading plays that turn alone: about LOADTIME for the same game.
+* The orders are still the save. A stored state that does not fit (an earlier build's save,
+  a changed state, a damaged file) is passed over and every turn is played again, as before.
+* Late saves are 2 to 4 MB instead of 4 KB. The small save is written at once and a
+  thread puts the state in after.
+* A window opens at once with `--load` and shows the turn a long load is at.
+* A player who comes back into a network game, and a resumed game, get the stored state too.
+  Until now a player coming back into a long game was silent for longer than the 15 seconds
+  the host waits.
+* Save version 22, network protocol 44. Older saves load as before.
 
 ## Left
 
-* This is read in the program. No save or picture of the original after a
-  conquest was at hand; an autosave of the turn after one would settle it (every
-  region at Unrest2).
-* The port still hands the planet over in the battle, the original at the end of
-  the turn. So that turn's income and growth there are the new owner's in the
-  port ([ground-combat.md](docs/reverse-engineering/ground-combat.md), "Whose
-  region is it").
+* A save made by an earlier build is slow the first time, until it is saved again or a turn
+  is ended. The same holds for the first load after a build that changed the state.
+* Coming back into a long network game was tested with short games on one machine, not
+  with a late one on two.
+* The turns themselves still take 0.4 to 1 second each late in a large game.

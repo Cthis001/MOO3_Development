@@ -125,8 +125,12 @@ impl Camera {
         self.zoom / self.scale() > FAR_ZOOM
     }
 
-    /// The window has a new size: the same part of the galaxy shows.
+    /// The window has a new size: the same part of the galaxy shows. A
+    /// minimised one has none, and the view waits as it is.
     pub fn resize(&mut self, viewport: [f32; 2]) {
+        if viewport.iter().any(|v| *v < 1.0) {
+            return;
+        }
         let before = self.scale();
         self.viewport = viewport;
         self.zoom = self.limited(self.zoom / before * self.scale());
@@ -234,6 +238,34 @@ mod tests {
         assert_eq!(c.zoom, MAX_ZOOM * 2.0);
         c.zoom_by(1e-9);
         assert_eq!(c.zoom, MIN_ZOOM * 2.0);
+    }
+
+    #[test]
+    fn a_series_of_resizes_leaves_the_view_as_it_was() {
+        let mut c = Camera::new([1560.0, 830.0]);
+        c.open_on([12.0, 34.0]);
+        c.zoom_by(0.5);
+        c.turn_by(0.1, 0.05);
+        let before = c;
+        let sizes = [
+            [700.0, 860.0],
+            [1560.0, 560.0],
+            // Minimised.
+            [0.0, 0.0],
+            [2560.0, 1440.0],
+            [160.0, 40.0],
+            [1560.0, 830.0],
+        ];
+        for size in sizes {
+            c.resize(size);
+            assert_eq!(c.center, before.center);
+            let zoom = c.zoom / c.scale() / (before.zoom / before.scale());
+            assert!((zoom - 1.0).abs() < 1e-4, "{size:?} {zoom}");
+            assert_eq!((c.turn, c.tilt), (before.turn, before.tilt));
+        }
+        // A minimised window keeps the size it had.
+        c.resize([0.0, 0.0]);
+        assert_eq!(c.viewport, before.viewport);
     }
 
     #[test]

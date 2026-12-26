@@ -119,9 +119,15 @@ A layout rect with a `VOXLDISP` hook shows a model. After the three ids:
 | three `f32` | `+0x50` | toward the light |
 | `u8` | `+0x5c` | bit 1: fit the model to the rect |
 
-The turn is `Ry(-third) * Rx(first) * Rz(-second)`. Direct and ambient
+The turn is `Ry(third) * Rx(-first) * Rz(second)`. The hook's angles come
+out turned round: `0x7b4960(4, 0, 5)` finds the display's three axes
+left-handed and clears `+0x7c`, and then `0x7b4bd0` negates every angle it is
+given. (Read without that until 2026-12-25, which showed another side of the
+ship, brown where the original's is green, turning the wrong way. QA's two
+pictures of the original's destroyer settle it.) Direct and ambient
 light are both 0.6. The shipyards' hook tilts the ship 20 degrees and
-turns it 10 degrees a second. Two slips are kept, rows 70 and 71 in
+turns it 10 degrees a second. The colours are the model file's own palette;
+there is no texture, glow or environment map. Two slips are kept, rows 70 and 71 in
 [original-bugs.md](../original-bugs.md).
 
 Layouts with the hook: the shipyards (new design and design pictures),

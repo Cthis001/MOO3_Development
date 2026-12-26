@@ -1061,7 +1061,8 @@ pub fn click(
                 designer::add_by_hand(d, &catalog, &panel.part(&catalog, options));
                 nd.panel = None;
                 nd.stealth_box = nd.stealth;
-                nd.part_pick = Some(0);
+                nd.part_pick = 0;
+                nd.light();
                 nd.stale = None;
                 nd.changed = true;
                 return true;
@@ -1081,7 +1082,7 @@ pub fn click(
         return nd.panel.is_some() && greyed(on);
     };
     // Greyed after CONFIRM DESIGN (`0x516950`).
-    if nd.confirmed.is_some() {
+    if nd.confirmed {
         return true;
     }
     if nd.panel.as_ref().is_some_and(|p| p.kind == kind) {
