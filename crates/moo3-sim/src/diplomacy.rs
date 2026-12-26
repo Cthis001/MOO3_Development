@@ -801,6 +801,27 @@ impl Diplomacy {
         }
     }
 
+    /// The results of the turn's battles (`0x468970`, from `0x469310`): every
+    /// empire of one side against every one of the other starts the count of
+    /// turns without an act of war again (`0x5bec80`, `0x5b3490`), whatever
+    /// the stance and whoever won, a battle called off too. So a war does not
+    /// lapse while it is fought. Nothing else about a relation changes here:
+    /// no attack declares war or breaks an agreement.
+    pub fn note_battles(&mut self, battles: &[crate::battle::BattleRecord]) {
+        for b in battles {
+            let side = |i: usize| {
+                std::iter::once(b.empires[i]).chain(b.allies[i].iter().map(|a| a.empire))
+            };
+            for x in side(0) {
+                for y in side(1) {
+                    if let Some(r) = self.relation_mut(x, y) {
+                        r.war_turns = 0;
+                    }
+                }
+            }
+        }
+    }
+
     /// Whether `a` saw `b` on the last turn played ([`mark_seen`]).
     pub fn has_seen(&self, a: EmpireId, b: EmpireId) -> bool {
         self.seen
