@@ -218,9 +218,8 @@ Both people's figures load as the save has them. Checked there:
 * The starting task forces formed on load match the turn-2 save's
   three (Colony Task Force, two Scout Task Forces); the three system
   ships are the Fleets screen's system line, named after the system.
-* Treasury estimate: +38 against the original's +36; one turn on, the
-  port's treasury is 179 against the original's 177. Not traced yet
-  (the adviser's spending plan, a 7.4 gap).
+* Treasury estimate: +36, as the original's (+38 when this was first
+  written, on 2026-12-16), with the budget items of the original's next save.
 
 `cargo run --release -p moo3-client --example gam_dump -- SAVE.gam`
 prints what the port makes of a save beside the save's own fields

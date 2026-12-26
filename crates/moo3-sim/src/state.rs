@@ -283,12 +283,37 @@ pub struct PastRules {
     /// join any of them, and one that founds an empire is of its old
     /// owner's race whoever lives there, as until network protocol 44.
     pub peoples_by_race: bool,
+    /// A new game has the people's starting task forces from the first, so
+    /// that their first turn's ledger has the ships at what they cost in
+    /// service, as until network protocol 45. This is about the start of a
+    /// game ([`GameState::with_empires_by`]), not a turn.
+    pub starts_in_task_forces: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 17] = [
+    pub const ALL: [PastRules; 18] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            starts_in_task_forces: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -307,6 +332,7 @@ impl PastRules {
             battles_let_wars_lapse: false,
             fallen_settle_at_once: false,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -326,6 +352,7 @@ impl PastRules {
             battles_let_wars_lapse: false,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -345,6 +372,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -364,6 +392,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -383,6 +412,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -402,6 +432,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -421,6 +452,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -440,6 +472,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -459,6 +492,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -478,6 +512,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -497,6 +532,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -516,6 +552,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: false,
@@ -535,6 +572,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: true,
@@ -554,6 +592,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: true,
@@ -573,6 +612,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: true,
@@ -592,6 +632,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
         PastRules {
             migration_by_star: true,
@@ -611,6 +652,7 @@ impl PastRules {
             battles_let_wars_lapse: true,
             fallen_settle_at_once: true,
             peoples_by_race: true,
+            starts_in_task_forces: true,
         },
     ];
 }
@@ -1071,6 +1113,16 @@ impl GameState {
     /// `0x405260`) and the players follow from id 1 in order; more than
     /// [`MAX_PLAYERS`] are ignored.
     pub fn with_empires(seed: u64, config: &GalaxyConfig, empires: &[EmpireSetup]) -> Self {
+        Self::with_empires_by(seed, config, empires, PastRules::default())
+    }
+
+    /// [`Self::with_empires`] as a build with the rules `past` made it.
+    pub fn with_empires_by(
+        seed: u64,
+        config: &GalaxyConfig,
+        empires: &[EmpireSetup],
+        past: PastRules,
+    ) -> Self {
         let first_draw = moo3_core::rng::draws();
         let setups = &empires[..empires.len().min(MAX_PLAYERS)];
         // Races changed with CUSTOMIZE go into this game's race rules, for
@@ -1358,7 +1410,8 @@ impl GameState {
                 }
                 crate::fleet::give_starting_ships(rules, &mut fleets, e, species, race);
             }
-            for e in empires.iter().filter(|e| e.controller != Controller::Ai) {
+            let people = |e: &&Empire| past.starts_in_task_forces && e.controller != Controller::Ai;
+            for e in empires.iter().filter(people) {
                 crate::fleet::form_starting_task_forces(rules, &mut fleets, e);
             }
         }
@@ -1472,7 +1525,10 @@ impl GameState {
             state.age_galaxy(&mut Steps::default());
             state.opening = false;
         }
-        state.open_turn();
+        // The people's starting task forces are formed only now, by the
+        // military's turn step (`0x6383b0`), once the ships' cost in the
+        // reserve is kept.
+        state.open_turn_forming(!past.starts_in_task_forces);
         state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state
@@ -1516,8 +1572,8 @@ impl GameState {
     }
 
     /// [`Self::open_turn`], forming the people's starting task forces
-    /// first if `start_forces` (a loaded turn-1 save), once what their
-    /// units cost is kept.
+    /// first if `start_forces` (a new game or a loaded turn-1 save), once
+    /// what their units cost is kept.
     fn open_turn_forming(&mut self, start_forces: bool) {
         self.tidy_targets();
         let people: Vec<EmpireId> = self

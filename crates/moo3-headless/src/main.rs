@@ -222,9 +222,14 @@ fn main() -> ExitCode {
     }
     let (mut state, mut record) = match loaded {
         Some(save) => {
-            let first = GameState::with_empires(save.start.seed, &config, &save.start.empires);
-            match save.replay(|_| first) {
-                Ok(state) => {
+            let s = &save.start;
+            let start = |past| {
+                Ok(GameState::with_empires_by(
+                    s.seed, &config, &s.empires, past,
+                ))
+            };
+            match save.replay_started(start, &|_, _| {}) {
+                Ok((state, _)) => {
                     println!("loaded {} turns", save.turns.len());
                     (state, Some(save))
                 }

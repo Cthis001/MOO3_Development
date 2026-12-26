@@ -1,9 +1,10 @@
-# Handoff: CREATE GAME after a cancelled resume (row 4.12), 2026-12-26
+# Handoff: the Finance figures (part of row 7.4), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
+([CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
+[the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
 [rebel planets](docs/handoffs/rebel-planets/handoff.md),
 [sliding panels](docs/handoffs/sliding-panels/handoff.md),
 [the menu screens](docs/handoffs/menu-small-differences/handoff.md),
@@ -34,20 +35,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/cancelled-resume.md`](docs/plans/cancelled-resume.md).
+Plan and outcome: [`docs/plans/finance-leftovers.md`](docs/plans/finance-leftovers.md).
 
-* MULTI-PLAYER SETUP: CANCEL, LAN and IP Address forget the saved game picked with
-  RESUME GAME, as the original's do (`0x4ef4e0`), so CREATE GAME makes a new game.
-  CANCEL of a hosted game takes GAME PARAMETERS down too. The port's own fault; the
-  original has none here.
-* The bytes in which two players' saves of one game differ are no fault: the player's
-  own empire, and after a rejoin the connection's number
-  ([`save-format.md`](docs/decisions/save-format.md)).
-* No turn rule, save version or `PROTOCOL` changed.
+* The Finance ledger's totals and balances count the lines below 0 it does not show.
+* The top bar's estimate is the original's own sum: it counts what the
+  intelligence office was given, not the spies' upkeep, and follows trade below 0.
+* The research estimate follows this turn's budget and planet spending orders.
+* A treasury below 0 pulses.
+* A new game's first turn pays 1 AU for the starting ships, not 7. That is a rule
+  of how a game starts: `PROTOCOL` 47, `PastRules::starts_in_task_forces`. 46 is
+  kept for the thread on computer empires' wars and spying.
 
 ## Left
 
-* RESUME GAME in the original opens the LOAD GAME panel and takes the game's and the
-  player's names from the save; the port lists the saves in the games box.
-* The original greys CREATE GAME and RESUME GAME while IP Address is picked
-  (`0x4efeb0`); the port leaves them on, so that a host for internet players can use them.
+* The rest of row 7.4: computer empires' wars and spies, and the long game's
+  gross product and treasury.

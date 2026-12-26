@@ -85,8 +85,9 @@ pub use turn::{
 /// part of from lapsing; 43 a planet taken on the ground keeps Unrest2 until
 /// the turn after; 44 the state a save may hold, which `Resync` sends too; 45
 /// two empires of one race are two peoples, and a planet that breaks away goes
-/// by who lives there.
-pub const PROTOCOL: u16 = 45;
+/// by who lives there; 47 a new game forms the people's starting task forces
+/// once their first turn's costs are kept (46 was never on main).
+pub const PROTOCOL: u16 = 47;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

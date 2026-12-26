@@ -113,8 +113,8 @@ treasury, and a budget of 62 AU of grants to planets, 10 of military
 grants and 31 of additional research, against the original's 140 AU of
 taxes and 77, 33 and 14. Still different: the home world's output
 (different galaxies and difficulty, so not yet comparable figure for
-figure), military maintenance (not in the port), and the 25 AU of senate
-trade (the port's Human empire on galaxy B has no senate seat). Reading
+figure), and the 25 AU of senate trade (the port's Human empire on galaxy B
+has no senate seat). Military maintenance is 1 AU on turn 1 in both. Reading
 the original's saves (7.5) will allow a like-for-like check.
 
 ## Saves
