@@ -35,7 +35,7 @@ the drawn thumb.
   the list; what the original does was not read.
 * Sending a task force to settle clears its route first in the original (order
   64 with -1). The port leaves the route.
-* A second click on a picked free planet on the star system screen sends a
-  colony ship there: easy to do by accident, and not checked with the original.
+* (Settled 2026-12-26: a second click on a picked free planet sent a colony ship;
+  the original has no such click, and it is gone.)
 * Half the thumb lies under the arrow at 0 and 100 per cent; not compared with
   the original.

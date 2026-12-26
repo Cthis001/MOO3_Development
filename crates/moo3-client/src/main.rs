@@ -1595,6 +1595,8 @@ struct Hud {
     /// The planets screen's LOCATION tab is open: a map of the galaxy
     /// over the lines (`Planets_Location`).
     planets_location: bool,
+    /// The star the map goes to once nothing lies over it (`0x8f8db8`).
+    awaited_star: Option<moo3_core::StarId>,
     /// The planets list's DETAILS choice ([`main_screen::PLANET_DETAILS`]).
     planet_details: usize,
     /// The planet whose build list is open (star, orbit), and the design
@@ -3109,6 +3111,7 @@ impl Hud {
             planet_bar: Default::default(),
             planet_pick: None,
             planets_location: false,
+            awaited_star: None,
             planet_details: 0,
             build_at: None,
             build_pick: None,
@@ -8768,7 +8771,12 @@ impl Hud {
                             return (true, None);
                         }
                         self.planet_pick = Some((star, orbit));
-                        if own && self.double {
+                        // With LOCATION showing it goes to the planet's star
+                        // on the map instead, whoever owns it (`0x4c8a00`).
+                        if self.double && self.planets_location {
+                            self.open = None;
+                            self.awaited_star = Some(moo3_core::StarId(star as u32));
+                        } else if own && self.double {
                             self.open_planet((star, orbit), Opener::List);
                         }
                         return (true, None);
@@ -9460,6 +9468,12 @@ impl Hud {
         if self.depth() > 0 {
             return;
         }
+        // Not while the star system screen lies over the map (`0x451b39`).
+        if self.system_view.is_none() && self.open.is_none() {
+            if let Some(star) = self.awaited_star.take() {
+                self.go_to_star(star, state, camera);
+            }
+        }
         for key in std::mem::take(&mut self.unseen) {
             let point = match key {
                 HotKey::Level => {
@@ -9501,7 +9515,6 @@ impl Hud {
     ) -> KeyDone {
         use moo3_client::hotkeys::HotKey;
         use moo3_client::saves::Mode;
-        use moo3_client::scene::star_point;
         if !self.takes_keys() {
             return KeyDone::Nothing;
         }
@@ -9611,14 +9624,21 @@ impl Hud {
             // for is open.
             _ => return KeyDone::Nothing,
         }
-        // Nothing for the star that is picked already (`0x570a70`).
-        let look = look.filter(|&s| self.selected != Some(s));
-        if let Some((star, at)) = look.and_then(|s| Some((s, star_point(state, s)?))) {
+        if let Some(star) = look {
+            self.go_to_star(star, state, camera);
+        }
+        KeyDone::Shown(None)
+    }
+
+    /// The map goes to `star` as close as it gets and picks it (`0x570a70`):
+    /// nothing for the star that is picked already.
+    fn go_to_star(&mut self, star: moo3_core::StarId, state: &GameState, camera: &mut Camera) {
+        let at = moo3_client::scene::star_point(state, star);
+        if let Some(at) = at.filter(|_| self.selected != Some(star)) {
             self.fleet_panel = None;
             self.pick_star(state, Some(star));
             camera.look_at([at[0], at[1]]);
         }
-        KeyDone::Shown(None)
     }
 
     /// Picks the star system screen's next planet by orbit, or the one
@@ -21082,6 +21102,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// With LOCATION showing, a double click closes the list and the map goes
+    /// to the planet's star and picks it, whoever owns the planet. Under the
+    /// star system screen it waits for the map (`0x4c8a00`, `0x451b39`).
+    #[test]
+    fn a_double_click_with_location_showing_goes_to_the_star() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.planets_location = true;
+        let spot = hud.planet_spots(&state, me).unwrap()[0];
+        let star = moo3_core::StarId(spot.0 as u32);
+        let (screen, origin, content) = hud.open_content(&state, me, &[]).unwrap();
+        let parts = moo3_client::screen::areas(screen, origin, &content.view);
+        let list = parts.iter().find(|a| a.name == main_screen::PLANET_LIST);
+        let at = list.unwrap().at;
+        let picture = [at[0] + 20.0, at[1] + 12.0];
+        let mut camera = Camera::new([800.0, 600.0]);
+        let before = camera;
+        hud.pick_star(&state, None);
+        hud.double = false;
+        hud.click(picture, false, &state, me, &[]);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::PLANETS_FRAME));
+        hud.open_system(&state, state.empire(me.unwrap()).unwrap().home.unwrap(), me);
+        hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
+        hud.double = true;
+        hud.click(picture, false, &state, me, &[]);
+        assert_eq!((hud.open.as_deref(), hud.planet_pick), (None, Some(spot)));
+        hud.pick_star(&state, None);
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert_eq!((camera, hud.selected), (before, None));
+        hud.system_view = None;
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert_eq!(hud.selected, Some(star));
+        assert!(camera != before && hud.planets_location);
+        // Once only.
+        let after = camera;
+        hud.pick_star(&state, None);
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert_eq!((camera, hud.selected), (after, None));
     }
 
     /// The list keeps its place as its order, view or filters change
