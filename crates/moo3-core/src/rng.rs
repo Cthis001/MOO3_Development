@@ -114,6 +114,42 @@ impl GameRng {
     }
 }
 
+/// The original's random numbers (`0x6f6460`): three small
+/// multiplicative generators summed, Wichmann and Hill's way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OriginalRng {
+    s: [u32; 3],
+}
+
+impl OriginalRng {
+    /// `0x6f64b0`: a 0 is taken as 1.
+    pub fn seeded(a: u8, b: u8, c: u8) -> OriginalRng {
+        let one = |x: u8| u32::from(x.max(1));
+        OriginalRng {
+            s: [one(a), one(b), one(c)],
+        }
+    }
+
+    /// `0x6f67b0`: a number in `lo..hi`; `lo` when the range is empty.
+    pub fn range(&mut self, lo: u32, hi: u32) -> u32 {
+        self.range_i64(i64::from(lo), i64::from(hi)) as u32
+    }
+
+    /// [`OriginalRng::range`] for the port's wider numbers.
+    pub fn range_i64(&mut self, lo: i64, hi: i64) -> i64 {
+        if hi <= lo {
+            return lo;
+        }
+        self.s[0] = self.s[0] * 0xab % 0x763d;
+        self.s[1] = self.s[1] * 0xac % 0x7663;
+        self.s[2] = self.s[2] * 0xaa % 0x7673;
+        let n = hi.abs_diff(lo);
+        let part = |s: u32, of: u128| u128::from(s) * u128::from(n) / of;
+        let sum = part(self.s[1], 0x7663) + part(self.s[0], 0x763d) + part(self.s[2], 0x7673);
+        lo.wrapping_add((sum % u128::from(n)) as i64)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,5 +197,22 @@ mod tests {
         assert!(seen.iter().all(|&s| s));
         assert_eq!(rng.range_i64(5, 5), 5);
         assert_eq!(rng.below(0), 0);
+    }
+
+    #[test]
+    fn the_original_generator_steps_as_0x6f67b0() {
+        let mut r = OriginalRng::seeded(1, 1, 1);
+        // s = 171, 172, 170 after one step; n = 100:
+        // 172*100/30307 + 171*100/30269 + 170*100/30323 = 0 + 0 + 0.
+        assert_eq!(r.range(0, 100), 0);
+        // A zero seed counts as one; an empty range gives its start.
+        assert_eq!(OriginalRng::seeded(0, 0, 0), OriginalRng::seeded(1, 1, 1));
+        assert_eq!(r.range(5, 5), 5);
+        let a: Vec<u32> = {
+            let mut r = OriginalRng::seeded(7, 3, 9);
+            (0..50).map(|_| r.range(0, 1000)).collect()
+        };
+        assert!(a.iter().all(|&x| x < 1000));
+        assert!(a.iter().collect::<std::collections::BTreeSet<_>>().len() > 30);
     }
 }

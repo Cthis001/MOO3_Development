@@ -1743,18 +1743,26 @@ fn plan(
         [!planets[0].is_empty(), !planets[1].is_empty()],
         [!sides[0].is_empty(), !sides[1].is_empty()],
     );
-    // Seeded with the star and the sum of the empires' ids (bytes).
+    // Seeded with the star and the sum of the empires' slots (bytes).
     let sum = owners
         .iter()
         .flatten()
         .fold(0u8, |a, e| a.wrapping_add(e.0 as u8));
     let key = (3 << 32) | (u64::from(star.0) << 8) | u64::from(sum);
+    let slots = owners.iter().flatten().fold(0u8, |a, &e| {
+        a.wrapping_add(state.empire(e).map_or(e.0 as u8, |e| e.slot))
+    });
     let mut missions = [bm::NONE; 2];
     let mut targets = [None; 2];
     for i in 0..2 {
-        let mut rng = state.rng(crate::state::streams::COMBAT, key);
+        // Both sides start the same dice.
+        let mut dice = if state.past.older_landings {
+            bm::Dice::Game(state.rng(crate::state::streams::COMBAT, key))
+        } else {
+            bm::Dice::of_battle(state.turn, star, slots)
+        };
         let (code, planet) =
-            bm::choose(state, star, (&views[i], &views[1 - i]), &open[i], &mut rng);
+            bm::choose(state, star, (&views[i], &views[1 - i]), &open[i], &mut dice);
         let (m, t) = bm::settle(code, planet, &open[i]);
         missions[i] = m;
         targets[i] = t;

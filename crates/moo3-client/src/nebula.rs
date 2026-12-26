@@ -19,6 +19,7 @@
 //! original's 16-bit screen has (mode `0x84`; `nebula.wgsl`). The
 //! pictures are black where the cloud is thin.
 
+pub use moo3_core::rng::OriginalRng;
 use moo3_sim::GameState;
 
 /// How many puffs one nebula has (`0x905250`).
@@ -28,44 +29,12 @@ pub const SIZE: f32 = 8.0;
 /// How many nebula pictures there are (`TestNebula1` to `TestNebula12`).
 pub const PICTURES: usize = 12;
 
-/// The original's random numbers (`0x6f6460`): three small
-/// multiplicative generators summed, Wichmann and Hill's way.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OriginalRng {
-    s: [u32; 3],
-}
-
-impl OriginalRng {
-    /// `0x6f64b0`: a 0 is taken as 1.
-    pub fn seeded(a: u8, b: u8, c: u8) -> OriginalRng {
-        let one = |x: u8| u32::from(x.max(1));
-        OriginalRng {
-            s: [one(a), one(b), one(c)],
-        }
-    }
-
-    /// The seed `0x565b20` and `0x566900` make from a nebula's roll.
-    pub fn from_roll(roll: u16) -> OriginalRng {
-        let a = (roll >> 8) as u8;
-        let b = ((roll & 0xff0) >> 4) as u8;
-        let c = ((roll & 0xff) >> 4) as u8;
-        OriginalRng::seeded(a, b, c)
-    }
-
-    /// `0x6f67b0`: a number in `lo..hi`; `lo` when the range is empty.
-    pub fn range(&mut self, lo: u32, hi: u32) -> u32 {
-        if hi <= lo {
-            return lo;
-        }
-        self.s[0] = self.s[0] * 0xab % 0x763d;
-        self.s[1] = self.s[1] * 0xac % 0x7663;
-        self.s[2] = self.s[2] * 0xaa % 0x7673;
-        let n = u64::from(hi - lo);
-        let sum = u64::from(self.s[1]) * n / 0x7663
-            + u64::from(self.s[0]) * n / 0x763d
-            + u64::from(self.s[2]) * n / 0x7673;
-        (sum % n) as u32 + lo
-    }
+/// The generator `0x565b20` and `0x566900` seed from a nebula's roll.
+pub fn dice(roll: u16) -> OriginalRng {
+    let a = (roll >> 8) as u8;
+    let b = ((roll & 0xff0) >> 4) as u8;
+    let c = ((roll & 0xff) >> 4) as u8;
+    OriginalRng::seeded(a, b, c)
 }
 
 /// One cloud cube of a nebula (`0x565b20`'s `0x128`-byte record).
@@ -85,7 +54,7 @@ pub struct Puff {
 /// `0x565b20`: the puffs of a nebula whose star is at `star` and whose
 /// roll is `roll`.
 pub fn puffs(star: [f32; 3], roll: u16) -> Vec<Puff> {
-    let mut rng = OriginalRng::from_roll(roll);
+    let mut rng = dice(roll);
     // 3.5 (`0x90f200`) times the size, rounded, and half of it.
     let spread = (SIZE * 3.5).round() as u32;
     let half = SIZE * 3.5 * 0.5;
@@ -271,23 +240,6 @@ pub fn pictures() -> Option<&'static [crate::image::Image]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_original_generator_steps_as_0x6f67b0() {
-        let mut r = OriginalRng::seeded(1, 1, 1);
-        // s = 171, 172, 170 after one step; n = 100:
-        // 172*100/30307 + 171*100/30269 + 170*100/30323 = 0 + 0 + 0.
-        assert_eq!(r.range(0, 100), 0);
-        // A zero seed counts as one; an empty range gives its start.
-        assert_eq!(OriginalRng::seeded(0, 0, 0), OriginalRng::seeded(1, 1, 1));
-        assert_eq!(r.range(5, 5), 5);
-        let a: Vec<u32> = {
-            let mut r = OriginalRng::seeded(7, 3, 9);
-            (0..50).map(|_| r.range(0, 1000)).collect()
-        };
-        assert!(a.iter().all(|&x| x < 1000));
-        assert!(a.iter().collect::<std::collections::BTreeSet<_>>().len() > 30);
-    }
 
     #[test]
     fn a_nebula_is_four_puffs_round_its_star_always_the_same() {

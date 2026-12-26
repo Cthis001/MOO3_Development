@@ -167,6 +167,10 @@ pub struct Empire {
     /// that broke away the one its people started in, dead or alive. After
     /// a change call [`crate::GameState::name_peoples`].
     pub kin: EmpireId,
+    /// Its slot in the original's list of empires: that of the save a game
+    /// was loaded from, else its own number. Battles' dice go by it
+    /// ([`crate::battle_missions::Dice`]).
+    pub slot: u8,
     /// Its flag (player `+0x1c`, 1 to [`FLAGS`]) and colour (player
     /// `+0x1a`, an index into the player colours): only shown, so not
     /// hashed.
@@ -517,6 +521,7 @@ impl Empire {
             home,
             race,
             kin: id,
+            slot: id.0 as u8,
             flag: 1,
             colour: 0,
             government: 0,
