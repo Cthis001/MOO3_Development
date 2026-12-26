@@ -1,9 +1,10 @@
-# Handoff: late saves load quickly (row 7.1), 2026-12-25
+# Handoff: the encyclopedia's links and list (row 9.30), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the opening movies](docs/handoffs/startup-movies/handoff.md),
+([late saves](docs/handoffs/late-saves/handoff.md),
+[the opening movies](docs/handoffs/startup-movies/handoff.md),
 [resizing the window](docs/handoffs/window-resize/handoff.md),
 [SHIP DESIGN's ship](docs/handoffs/ship-design-preview/handoff.md),
 [a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
@@ -26,27 +27,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/fast-late-saves.md`](docs/plans/fast-late-saves.md). How it
-works and what to mind when the state changes:
-[`save-format.md`](docs/decisions/save-format.md), "Stored states".
+Plan and cause: [`docs/plans/encyclopedia-lists.md`](docs/plans/encyclopedia-lists.md).
+All three differences of QA's 2182f81 report were read in the original's
+program and are now the same in the port.
 
-* Loading played every turn of the game again: 88 seconds for QA's turn 230 autosave, and
-  the time grows faster than the turns. A save now also holds the state before its last
-  turn, and loading plays that turn alone: under 10 seconds for the same game on a busy PC, of which a new game takes most.
-* The orders are still the save. A stored state that does not fit (an earlier build's save,
-  a changed state, a damaged file) is passed over and every turn is played again, as before.
-* Late saves are 2 to 4 MB instead of 4 KB. The small save is written at once and a
-  thread puts the state in after.
-* A window opens at once with `--load` and shows the turn a long load is at.
-* A player who comes back into a network game, and a resumed game, get the stored state too.
-  Until now a player coming back into a long game was silent for longer than the 15 seconds
-  the host waits.
-* Save version 22, network protocol 44. Older saves load as before.
+* See Also links stand one a line, without commas.
+* The contents list ends 4 pixels into its top row, not 6, and a row's words
+  start where the original's do, so the top row is whole.
+* SUBJECT INDEX stays as far down as TABLE OF CONTENTS was, and the other way
+  round. From the end of the contents it is empty, as in the original (bug 183).
+
+## What QA should look at
+
+KLACKON turn 200, ENCYCLOPEDIA, beside the original, 800 by 600:
+
+1. Technology Overview: three links under See Also, one a line. Each opens its
+   topic.
+2. TABLE OF CONTENTS to the very end: the top row, "Great War: Act One", is whole.
+3. From there SUBJECT INDEX: an empty list, its thumb at the foot. One click on
+   the up arrow, or one notch of the wheel, brings the index's last rows. A
+   click on the track over the thumb goes up by a box from the empty place, to T
+   to W.
+4. The contents scrolled only part of the way, then SUBJECT INDEX: it opens in
+   the middle, not at A. FIND IT always starts at the top.
 
 ## Left
 
-* A save made by an earlier build is slow the first time, until it is saved again or a turn
-  is ended. The same holds for the first load after a build that changed the state.
-* Coming back into a long network game was tested with short games on one machine, not
-  with a late one on two.
-* The turns themselves still take 0.4 to 1 second each late in a large game.
+* The pictures checked were the port's own and QA's; the original was not run.
+  Step 3's arrow, wheel and track are read from the program, not watched.
+* Read, not changed: after FIND IT the original lights no row for the topic
+  shown until one is picked (`0x4b7890`, `0x4b7ee0`); the port lights it if it is
+  listed.
