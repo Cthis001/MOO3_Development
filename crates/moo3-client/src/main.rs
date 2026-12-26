@@ -7314,11 +7314,11 @@ impl Hud {
                 self.open = Some("MainUI_LeadersPanel_Frame".to_owned());
                 self.personnel.open_leaders();
             }
-            Link::Spy(name) => {
+            Link::Spy(spy) => {
                 self.open = Some("MainUI_LeadersPanel_Frame".to_owned());
                 // On AGENTS IN THE FIELD, as from its tab (`0x457061`).
                 self.personnel.espionage = true;
-                self.personnel.linked = Some(name);
+                self.personnel.linked = Some(spy);
             }
         }
         self.sounds.push(moo3_client::screen::PANEL_OPENS);
@@ -23294,9 +23294,10 @@ mod tests {
         hud.follow(&Link::Leaders, &state, me, &[]);
         assert_eq!(open(&hud), "MainUI_LeadersPanel_Frame");
         assert!(!hud.personnel.espionage);
-        hud.follow(&Link::Spy(3), &state, me, &[]);
+        let spy = moo3_client::sitrep::SpyLink::Line(0);
+        hud.follow(&Link::Spy(spy), &state, me, &[]);
         assert!(hud.personnel.espionage && !hud.personnel.spy_list);
-        assert_eq!(hud.personnel.linked, Some(3));
+        assert_eq!(hud.personnel.linked, Some(spy));
         // An Antaran X on the Victory screen's last tab, and any other
         // technology in the matrix.
         hud.follow(&Link::Research("AntarX02".into()), &state, me, &[]);

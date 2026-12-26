@@ -20,6 +20,7 @@ use crate::image::Placed;
 use crate::main_screen::{shown_empire, ScreenContent};
 use crate::screen::{self, Area, Painter, View};
 use crate::scroll_bar::{self, Bar, Fit};
+use crate::sitrep::SpyLink;
 
 /// The screen with the LEADERS tab open, and as the original lays it out
 /// with the ESPIONAGE tab open. The Personnel button opens the tab last
@@ -210,9 +211,9 @@ pub struct Picks {
     pub field: Option<EmpireId>,
     pub spy: Option<u16>,
     pub insert_to: Option<EmpireId>,
-    /// The spy of a SitRep link, a row of `OperativeNames`, till LIST OF
-    /// SPIES is next opened (`0x8f7ec8`).
-    pub linked: Option<i64>,
+    /// The spy of a SitRep link, till LIST OF SPIES is next opened
+    /// (`0x8f7ec8`).
+    pub linked: Option<SpyLink>,
     /// Such a link left LIST OF SPIES with no spy picked.
     pub no_spy: bool,
     /// The screen was up when last drawn.
@@ -418,14 +419,22 @@ fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) 
 }
 
 /// Opens LIST OF SPIES (`0x445b70`). After a SitRep link to a spy it picks
-/// the row of that number, though the link gives the spy's row in
-/// `OperativeNames` (`0x5876b0`): as a rule there is none, and no spy is
-/// picked (the original's bug 197).
+/// the line of the link's number, though that is the spy's place in the
+/// office, and the list has the spies in another order: it can pick another
+/// spy, or none past the last line (the original's bug 197). The place of a
+/// spy who is gone is not kept: the pick stays.
 pub fn open_spies(state: &GameState, player: Option<EmpireId>, picks: &mut Picks) {
     picks.spy_list = true;
-    if let Some(name) = picks.linked.take() {
-        let row = usize::try_from(name).ok();
-        picks.spy = row.and_then(|r| spy_row(state, player, r));
+    let line = picks.linked.take().and_then(|link| match link {
+        SpyLink::Line(n) => Some(n),
+        SpyLink::Named(name) => {
+            let spies = own_spies(state, shown_empire(state, player)?);
+            let (place, _) = spies.into_iter().find(|(_, s)| s.name == name)?;
+            Some(usize::from(place))
+        }
+    });
+    if let Some(line) = line {
+        picks.spy = spy_row(state, player, line);
         picks.no_spy = picks.spy.is_none();
     }
 }
@@ -1457,6 +1466,11 @@ pub(crate) mod tests {
         let mut state = game();
         let (me, them) = (state.empires[1].id, state.empires[2].id);
         with_spies(&mut state, me, them);
+        // The rules here have no names to tell them apart by.
+        let spies = &mut state.spies.office_mut(me).spies;
+        for (n, spy) in (40..).zip(spies.iter_mut().flatten()) {
+            spy.name = n;
+        }
         let (id, me) = (me, Some(me));
         let mut picks = Picks::first();
         picks.shown(true);
@@ -1476,11 +1490,23 @@ pub(crate) mod tests {
         picks.shown(true);
         assert!(!picks.spy_list);
         assert_eq!(picked_spy(&state, me, &picks), Some(2));
-        // The link's number is taken for a row: past the last, no spy.
-        for (name, spy) in [(1, Some(0)), (300, None)] {
-            picks.linked = Some(name);
+        // A link's number is the spy's place, 0 for a new spy, and taken for
+        // a line: place 0 is on the second line, and place 2 past the last.
+        // A spy who is gone changes nothing.
+        let named = |place: usize| {
+            let office = state.spies.office(id).unwrap();
+            SpyLink::Named(office.spies[place].as_ref().unwrap().name)
+        };
+        for (link, spy) in [
+            (SpyLink::Line(1), Some(0)),
+            (SpyLink::Named(-5), Some(0)),
+            (SpyLink::Line(0), Some(2)),
+            (named(0), Some(2)),
+            (named(2), None),
+        ] {
+            picks.linked = Some(link);
             open_spies(&state, me, &mut picks);
-            assert_eq!(picked_spy(&state, me, &picks), spy, "{name}");
+            assert_eq!(picked_spy(&state, me, &picks), spy, "{link:?}");
         }
         assert!(!can_insert(&office(&state, id, &[]), &picks));
         open_spies(&state, me, &mut picks);

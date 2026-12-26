@@ -5816,8 +5816,12 @@ destroys its page (`0x735ea0`), and no code opens LIST OF SPIES. The screen reme
 LEADERS or ESPIONAGE (`0x448420`, `0x4484b0`), and as it opens the first spy is picked
 (`0x447240`). A SitRep's link to a spy (`0x457061`) opens ESPIONAGE and leaves its number in
 `0x8f7ec8` for LIST OF SPIES to pick when next opened (`0x445b70`). The number is the spy's
-row in `OperativeNames` (`0x5876b0`) but is taken for a row of the list, so as a rule no spy
-is picked (bug 197).
+first field (`0x5876b0`), its place in the office, but is taken for a line of the list, which
+runs from the last place to the first with those abroad on top. So the link can pick another
+spy, or none (bug 197). The report of a new spy is written before the spy is given its place
+(`0x68a050`), so its link says 0 and picks the first line: QA saw it on KLACKON turn 201,
+and in the saves of a long game Checkmate's link says 0 on turn 46 and 3 on turn 47. (The
+name's row in `OperativeNames` is `+0x4c`; it was taken for this number here at first.)
 
 **The two tabs** (`espRApAF`, `espRApLS`) lie in `espRRght` beside the slot `espApDst`, not
 in the pages. A page's rect starts 20 pixels above the slot, so LIST OF SPIES lies over
