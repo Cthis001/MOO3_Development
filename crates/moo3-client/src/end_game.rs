@@ -102,6 +102,12 @@ impl Ending {
     }
 }
 
+/// How many Antaran Xs an empire holds (`0x464a50`).
+fn artifacts(state: &GameState, id: EmpireId) -> usize {
+    let lists = state.antarans.holders.iter();
+    lists.filter(|h| h.contains(&id)).count()
+}
+
 /// An empire's figures (`0x4b8790`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Figures {
@@ -160,9 +166,7 @@ impl Figures {
                 .and_then(|r| r.get(id.0 as usize).copied())
                 .unwrap_or(0),
             turn: state.turn + 1,
-            artifacts: (state.antarans.holders.iter())
-                .filter(|h| h.contains(&id))
-                .count(),
+            artifacts: artifacts(state, id),
             balance: e.treasury,
             production: moo3_sim::spending::production_points(state, id),
             schools: crate::main_screen::MATRIX_SCHOOLS.map(|s| level(s).unwrap_or(0)),
@@ -215,8 +219,11 @@ pub enum Press {
 }
 
 impl Screen {
-    /// The end of the game for `me`. An empire that fell shows what it
-    /// had `before` the turn it died in.
+    /// The end of the game for `me`. An empire that fell shows what it had
+    /// as it died (`0x4b8b40`, at the end of the turn): its planets have left
+    /// it by then, so one that revolted has no people. Only its Antaran Xs
+    /// are still its own there, which [`GameState`] has taken from it since:
+    /// they are those it had `before` the turn.
     pub fn new(
         ending: Ending,
         before: &GameState,
@@ -224,10 +231,10 @@ impl Screen {
         me: EmpireId,
         names: &Names,
     ) -> Self {
-        let mine = match ending {
-            Ending::Fallen(_) => before,
-            _ => state,
-        };
+        let mut mine = Figures::of(state, names, me);
+        if let (Ending::Fallen(_), Some(f)) = (ending, &mut mine) {
+            f.artifacts = artifacts(before, me);
+        }
         let mut others: Vec<Figures> = (state.empires.iter())
             .filter(|e| e.alive && e.id != me)
             .filter_map(|e| Figures::of(state, names, e.id))
@@ -236,7 +243,7 @@ impl Screen {
         others.sort_by_key(|f| f.rank);
         Self {
             title: ending.title(names),
-            me: Figures::of(mine, names, me),
+            me: mine,
             others,
             first: 0,
             history: false,
@@ -346,6 +353,34 @@ mod tests {
         let end = Ending::of(&going, &fell, EmpireId(2)).unwrap();
         assert_eq!(end.title(&names), "Your empire has fallen: Bankruptcy");
         assert_eq!(Ending::of(&fell, &fell, EmpireId(2)), None);
+    }
+
+    /// `0x4b8b40` takes the figures at the end of the turn it died in, once
+    /// the turn is counted, and before its Antaran Xs are taken from it.
+    #[test]
+    fn a_fallen_empire_shows_what_it_had_as_it_died() {
+        let me = EmpireId(1);
+        let setups = [moo3_sim::EmpireSetup {
+            name: "E1".into(),
+            controller: moo3_sim::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        }];
+        let mut before = GameState::with_empires(3, &moo3_sim::GalaxyConfig::default(), &setups);
+        before.empires[1].treasury = 500;
+        before.antarans.holders[2] = vec![me];
+        let mut after = before.clone();
+        after.turn += 1;
+        after.empires[1].treasury = 320;
+        after.empires[1].alive = false;
+        after.antarans.holders[2].clear();
+        let names = Names::default();
+        let s = Screen::new(Ending::Fallen(1), &before, &after, me, &names);
+        let f = s.me.unwrap();
+        assert_eq!((f.balance, f.turn), (320, after.turn + 1));
+        assert_eq!((f.artifacts, f.people), (1, 0));
     }
 
     #[test]

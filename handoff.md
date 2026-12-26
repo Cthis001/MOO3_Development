@@ -1,9 +1,10 @@
-# Handoff: the Finance figures (part of row 7.4), 2026-12-26
+# Handoff: an empire fallen to revolt (rows 5.7, 9.20), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
+([the Finance figures](docs/handoffs/finance-leftovers/handoff.md),
+[the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
 [CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
 [the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
 [rebel planets](docs/handoffs/rebel-planets/handoff.md),
@@ -36,17 +37,14 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/finance-leftovers.md`](docs/plans/finance-leftovers.md).
+Plan and outcome: [`docs/plans/empire-fallen-to-revolt.md`](docs/plans/empire-fallen-to-revolt.md).
 
-* The Finance ledger's totals and balances count the lines below 0 it does not show.
-* The top bar's estimate is the original's own sum: it counts what the
-  intelligence office was given, not the spies' upkeep, and follows trade below 0.
-* The research estimate follows this turn's budget and planet spending orders.
-* A treasury below 0 pulses.
-* A new game's first turn pays 1 AU for the starting ships, not 7. That is a rule
-  of how a game starts: `PROTOCOL` 47, `PastRules::starts_in_task_forces`.
+* QA's empire that fell to revolt three turns after a big tax rise fell by the
+  original's own rules. The unrest, the revolts and the SitRep lines are the same.
+* The end game screen shows a fallen empire's figures as it died, as the original
+  does, not those of the turn before. Client only: no rule and no `PROTOCOL` change.
 
 ## Left
 
-* The rest of row 7.4: the long game's gross product and treasury, and what is
-  listed at the end of the row.
+* Nothing of this. No capture of the original's end game screen exists, so its
+  figures were read from the code, not compared on screen.
