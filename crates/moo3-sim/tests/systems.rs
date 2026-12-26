@@ -9188,8 +9188,8 @@ fn most_of_a_planets_people_work_its_moons_and_clearing_waits_for_taxes() {
     use moo3_sim::modifiers::Tag;
     use moo3_sim::specials::{outreach, Class, Extra, Special};
     use moo3_sim::PastRules;
-    let past = PastRules::ALL[0];
-    assert!(past.before_prompt_footing);
+    let mut all = PastRules::ALL.into_iter();
+    let past = all.find(|p| p.before_prompt_footing).unwrap();
     let mut s = two_races();
     let (star, orbit) = home_planet(&s, 1);
     let mut rules = (**s.races.as_ref().unwrap()).clone();
@@ -9290,7 +9290,9 @@ fn the_war_footing_and_research_room_go_by_what_stands_now() {
         let side = s.diplomacy.relation(me, foe).and_then(|r| r.side(me));
         (side.unwrap().border_policy, s.empires[1].war_footing)
     };
-    let (today, past) = (PastRules::default(), PastRules::ALL[0]);
+    let mut all = PastRules::ALL.into_iter();
+    let past = all.find(|p| p.before_prompt_footing).unwrap();
+    let today = PastRules::default();
     assert_eq!((after(today), after(past)), ((2, 2), (2, 1)));
 
     let (star, orbit) = home_planet(&s, 1);
