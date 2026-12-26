@@ -1886,6 +1886,15 @@ fn content_pictures(
     out
 }
 
+/// What of `drawn` shows in `area`, from its top to its foot.
+fn cut_to(drawn: Vec<Placed>, area: &moo3_client::screen::Area) -> impl Iterator<Item = Placed> {
+    let lo = [f32::MIN, area.at[1]];
+    let hi = [f32::MAX, area.at[1] + area.size[1]];
+    drawn
+        .into_iter()
+        .filter_map(move |p| moo3_client::image::clipped(p, lo, hi))
+}
+
 /// The SAVE GAME or LOAD GAME panel's list box.
 fn saves_list(panel: &moo3_data::layout::Layout) -> Option<moo3_client::screen::Area> {
     moo3_client::screen::areas(panel, [0.0, 0.0], &View::default())
@@ -3802,7 +3811,7 @@ impl Hud {
             self.orbital = moo3_client::orbital::Orbital::new(&report.attacks, me, &orbital);
             self.invasion = moo3_client::invasion::Invasion::new(&report.ground, me, &invasion);
             self.ground = ground;
-            self.ground_fought(me);
+            self.ground_fought(me, &session.state);
         }
         // The SitRep is as it was left, unless its news came or went with
         // the battle.
@@ -3863,7 +3872,7 @@ impl Hud {
 
     /// The battle whose window is up has been fought as the player ordered:
     /// its radio report plays there.
-    fn ground_fought(&mut self, me: EmpireId) {
+    fn ground_fought(&mut self, me: EmpireId, state: &GameState) {
         use moo3_client::ground_window::Report;
         let (Some(window), Some(battle)) = (&mut self.ground, self.invasion.target()) else {
             return self.ground = None;
@@ -3874,7 +3883,13 @@ impl Hud {
         }
         let none = moo3_data::Strings::default();
         let strings = self.strings.as_ref().unwrap_or(&none);
-        if let Some(report) = Report::new(battle, me, &self.radio, strings) {
+        let plan = |side: usize| {
+            let plan = u8::try_from(battle.plans[side]).unwrap_or(0);
+            moo3_client::ground_window::plan_words(state, plan, &self.names.strings)
+        };
+        let plans = [plan(0), plan(1)];
+        let plans = [plans[0].as_str(), plans[1].as_str()];
+        if let Some(report) = Report::new(battle, me, plans, &self.radio, strings) {
             window.fought(battle, report);
         }
     }
@@ -9909,7 +9924,7 @@ impl Hud {
     /// A click on the ground battle window: READY gives its orders.
     fn ground_click(&mut self, q: [f32; 2], right: bool, state: &GameState) {
         use moo3_client::ground_window::{
-            group_at, FIGURES, LAYOUT, OVERVIEW_AT, OVERVIEW_LIST, PLAN, UNIT_LIST,
+            group_at, FIGURES, LAYOUT, OVERVIEW_AT, OVERVIEW_LIST, PLAN, REPORT_BOX, UNIT_LIST,
         };
         let (Some(window), Some(l)) = (
             self.ground.as_mut(),
@@ -9919,14 +9934,16 @@ impl Hud {
             return self.invasion.close();
         };
         let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
-        // The two lists: the picked unit's figures, and the open tab's units.
+        // The lists: the picked unit's figures, the open tab's units, and
+        // what tells of the battle.
         let panel = self.all.get(&window.panel().to_ascii_lowercase());
         let panel = panel
             .map(|l| moo3_client::screen::areas(l, OVERVIEW_AT, &View::default()))
             .unwrap_or_default();
         let mut lists = parts.iter().chain(&panel);
         let list = lists.find(|a| {
-            [FIGURES, UNIT_LIST, OVERVIEW_LIST].contains(&a.name.as_str()) && a.contains(q)
+            let lists = [FIGURES, UNIT_LIST, OVERVIEW_LIST, REPORT_BOX];
+            lists.contains(&a.name.as_str()) && a.contains(q)
         });
         if let Some(a) = list {
             let p = [q[0] - a.at[0], q[1] - a.at[1]];
@@ -10434,53 +10451,69 @@ impl Hud {
             return out;
         };
         out.push(self.blackout());
-        let [content, tab] = window.content(state, &self.races, &self.names.strings);
-        out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
-        // Each side's share of the planet, in its colour under the map.
+        let strings = &self.names.strings;
+        let [mut content, tab] = window.content(state, strings);
         let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+        // What tells of the battle, over the window, and its scroll bar.
+        let mut told = Vec::new();
+        let list = parts.iter().find(|a| a.name == gw::REPORT_BOX);
+        if let Some((list, (rows, bar))) = list.zip(window.information(state, strings)) {
+            let mut placed = Vec::new();
+            let mut tall = 0.0;
+            for mut row in rows {
+                let Some(l) = self.all.get(&row.layout.to_ascii_lowercase()) else {
+                    continue;
+                };
+                let high = row.grow(l, painter);
+                placed.push((l, tall, high, row));
+                tall += high;
+            }
+            let fit = gw::told_fit(tall, list.size[1]);
+            if let Some(thumb) = moo3_client::screen::bar_name(l, gw::REPORT_BOX) {
+                content.view.thumbs.insert(thumb, bar.thumb(fit));
+            }
+            let up = bar.above(fit);
+            for (l, y, high, row) in placed {
+                if y + high > up && y < up + fit.room {
+                    let at = [list.at[0], list.at[1] + y - up];
+                    let row = content_pictures(l, at, &row.content, painter);
+                    told.extend(cut_to(row, list));
+                }
+            }
+        }
+        out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
+        out.extend(told);
         let globe = parts.iter().find(|a| a.name == moo3_client::orbital::GLOBE);
         out.extend(globe.and_then(|area| self.siege_globe(area, painter.scale)));
         if let Some(map) = parts.iter().find(|a| a.name == gw::MAP) {
-            let share = window.attacker_share(state) * map.size[0];
-            let [attacker, defender] = window.sides();
-            let spans = [
-                (attacker, 0.0, share),
-                (defender, share, map.size[0] - share),
-            ];
-            for (e, x, wide) in spans {
-                if wide <= 0.0 {
-                    continue;
-                }
+            // Each side's share of the planet in its colour, under the
+            // picture, which shows them only along its lines.
+            let share = window.attacker_share(state);
+            let sides = window.sides().into_iter();
+            for (e, (x, wide)) in sides.zip(gw::map_parts(map.size[0], share)) {
                 let colour = moo3_client::scene::empire_color(state, e);
-                let mut image = Image::new(1, 1);
-                // Dimmed, for the map's pale lines to show on it.
-                let [r, g, b, _] = colour.map(|v| (v * 140.0) as u8);
-                image.rgba = vec![r, g, b, 255];
+                let mut dot = Image::new(1, 1);
+                dot.rgba
+                    .copy_from_slice(&colour.map(|v| (v * 255.0).round() as u8));
                 out.push(Placed {
-                    image,
+                    image: dot,
                     at: [map.at[0] + x, map.at[1]],
                     size: [wide, map.size[1]],
                 });
             }
             let picture = moo3_client::screen::Painter::picture(painter, gw::MAP_PICTURE);
-            if let Some(mut image) = picture {
-                // Its lines are drawn on black, which lets the colours
-                // through.
-                for px in image.rgba.chunks_exact_mut(4) {
-                    px[3] = px[0].max(px[1]).max(px[2]);
-                }
-                out.push(Placed::at(image, map.at));
-            }
+            out.extend(picture.map(|image| Placed::at(image, map.at)));
         }
         if let Some(panel) = self.all.get(&window.panel().to_ascii_lowercase()) {
             out.extend(content_pictures(panel, gw::OVERVIEW_AT, &tab, painter));
             let areas = moo3_client::screen::areas(panel, gw::OVERVIEW_AT, &View::default());
             let list = areas.iter().find(|a| a.name == gw::OVERVIEW_LIST);
-            for (name, [x, y], words) in window.overview() {
+            for (name, [x, y], words) in window.overview(strings) {
                 let layout = self.all.get(&name.to_ascii_lowercase());
                 if let (Some(list), Some(l)) = (list, layout) {
                     let at = [list.at[0] + x, list.at[1] + y];
-                    out.extend(content_pictures(l, at, &words, painter));
+                    let line = content_pictures(l, at, &words, painter);
+                    out.extend(cut_to(line, list));
                 }
             }
         }
@@ -14896,12 +14929,14 @@ impl App {
             }
         }
         let playing = !report.over();
-        if !playing && !was_over {
+        let ended = !playing && !was_over;
+        if ended {
             // The battle's noise ends with it (`0x43ff70`).
             let quiet = moo3_client::mixer::Cue::Fade(0.5);
             self.hud.siege_cues.push(quiet);
         }
-        if !started.is_empty() {
+        // Another line, or the account that follows the last.
+        if ended || !started.is_empty() {
             self.refresh();
         }
         if playing {
@@ -17312,6 +17347,11 @@ impl ApplicationHandler for App {
                     self.refresh_soon();
                     return;
                 }
+                if let Some(window) = &mut self.hud.ground {
+                    window.wheel(far);
+                    self.refresh_soon();
+                    return;
+                }
                 if self.hud.task_force.is_some() {
                     let (scale, at) = self.hud.fit;
                     let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
@@ -18184,6 +18224,10 @@ fn run() -> ExitCode {
                     autosave(auto_dir, &session, &hud.notes);
                     hud.turn_again(&session, &report);
                 }
+            }
+            // A ground battle's report is told as far as --battle-time.
+            if let Some(told) = hud.ground.as_mut().and_then(|w| w.report_mut()) {
+                told.advance(args.battle_time, |_| None);
             }
             // The front screens lead on to each other here too.
             let mut start = None;

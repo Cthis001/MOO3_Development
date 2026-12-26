@@ -2621,7 +2621,7 @@ The star system screen marks a planet with a battle `Battle`.
 
 | Rect | What it shows | In the port |
 | --- | --- | --- |
-| `BttlGfxR` | the planet's name, the attacker, the defender, a picture of the planet, and a map (`MercatrR`) with the attacker's share of the regions coloured from the left and the defender's from the right (`0x43fda0`) | all but the picture; the colours are dimmed for the map's lines to show |
+| `BttlGfxR` | the planet's name, the attacker, the defender, a picture of the planet, and a map (`MercatrR`) with the attacker's share of the regions coloured from the left and the defender's from the right (`0x43fda0`) | yes; the picture is a black cover, clear along its lines, over the two colours |
 | `AtkPlngR` | the attacker and its main race, battle intensity, the three weapons, collateral damage, battle plan, READY | yes; a click steps the plan on (the original drops a list) |
 | `PreBttlR` | the gravity, terrain and battlefield each side's race rates best (`0x5958d0`, `0x595960`, `0x5959f0`), and the turns the planet has been contested | yes; the turns are in the header, as the list does not scroll |
 | `GroundCombat_Phase2Overview_Panel` | each side's units by type (`0x43fab0`) | yes; the enemy's show `?` until the two have met |
@@ -2636,8 +2636,8 @@ port it queues orders 17 (plan) and 78 (weapons), which replace earlier
 ones for the planet. Escape closes the window with no orders given, and
 the side draws its own. The plans are listed by `0x5997a0` under the
 strings that `MiscParams`' `Unicode` column names (`0x58de70`). Picking one
-of fixed intensity lights High or Low (`0x440690`). For the others the
-port lights neither, as the choice does nothing (original bug 67).
+of fixed intensity lights High or Low (`0x440690`); the others leave the
+light where it is, Low at first. The choice does nothing (original bug 67).
 
 ## Ground force screen
 

@@ -1378,6 +1378,17 @@ pub struct GroundRecord {
     /// Each side's species' `RaceModifiers0` cell for the battlefield's
     /// terrain (`0x58e5a0`).
     pub battleground: [i64; 2],
+    /// The region fought over (`+0x270`, from 0), and the columns of its
+    /// terrain (`+0x3c`) and of the battleground (`+0x40`) in
+    /// [`moo3_data::rules::ground::RACE_COLUMNS`].
+    pub region: usize,
+    pub terrain: usize,
+    pub field: usize,
+    /// Whether the attacker acted first (`+0x268`).
+    pub attacker_first: bool,
+    /// Each side's special attacks in play: nuclear, biological and
+    /// chemical.
+    pub special: [[bool; 3]; 2],
     /// Each side's species.
     pub species: [usize; 2],
     /// The planet's value to its owner before the battle (`+0x168`),
@@ -1393,8 +1404,7 @@ pub struct GroundRecord {
 pub struct Army {
     pub units: usize,
     pub strength: i64,
-    /// The same of each type of unit (`0x5954a0`, `0x595580`), as it came
-    /// to the battle; of what is left after it they are not kept.
+    /// The same of each type of unit (`0x5954a0`, `0x595580`).
     pub kinds: [(usize, i64); unit::COUNT],
 }
 
@@ -2510,10 +2520,19 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             holders,
             turns: siege.turns,
             before: before_battle,
-            after: [0, 1].map(|i| Army {
-                units: outcome.survivors[i].iter().filter(|u| !u.dead).count(),
-                strength: strength(&outcome.survivors[i]),
-                ..Army::default()
+            after: [0, 1].map(|i| {
+                let mut kinds = [(0, 0); unit::COUNT];
+                for u in outcome.survivors[i].iter().filter(|u| !u.dead) {
+                    let own = forces[i].units.get(u.unit);
+                    let kind = own.map_or(0, |t| t.rows.kind).min(unit::COUNT - 1);
+                    kinds[kind].0 += 1;
+                    kinds[kind].1 += u.strength;
+                }
+                Army {
+                    units: kinds.iter().map(|k| k.0).sum(),
+                    strength: strength(&outcome.survivors[i]),
+                    kinds,
+                }
             }),
             ordered: [attacker, owner].map(|e| {
                 let at = (e, siege.star, siege.orbit);
@@ -2527,6 +2546,15 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                     .copied()
                     .unwrap_or(0)
             }),
+            region: outcome.region,
+            terrain: outcome.terrain,
+            field: battleground(
+                rules,
+                outcome.plans,
+                [forces[0].race.as_ref(), forces[1].race.as_ref()],
+            ),
+            attacker_first: outcome.opening.attacker_first,
+            special: outcome.special,
             species: [species(attacker), species(owner)],
             value,
             rng: rng.clone(),

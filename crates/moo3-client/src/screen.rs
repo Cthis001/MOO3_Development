@@ -1739,8 +1739,8 @@ pub fn scrolled(name: &str) -> Option<Fit> {
     SCROLLED.with(|s| s.borrow().get(name).copied())
 }
 
-/// List `name` fits its box so, as if just drawn, for tests with no painter.
-#[doc(hidden)]
+/// List `name` fits its box so: for one whose rows are laid out elsewhere,
+/// and for tests with no painter.
 pub fn drew_list(name: &str, fit: Fit) {
     SCROLLED.with(|s| s.borrow_mut().insert(name.to_owned(), fit));
 }
