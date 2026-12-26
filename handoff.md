@@ -1,9 +1,10 @@
-# Handoff: AUTO-BUILD over the hull's capacity (part of row 8.7), 2026-12-26
+# Handoff: the FOREIGN MATRIX names only declared wars (part of row 9.57), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Finance figures](docs/handoffs/finance-figures/handoff.md),
+([AUTO-BUILD's capacity](docs/handoffs/auto-build-capacity/handoff.md),
+[the Finance figures](docs/handoffs/finance-figures/handoff.md),
 [the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
 [CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
 [the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
@@ -37,20 +38,16 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md).
+Plan and outcome: [`docs/plans/matrix-declared-wars.md`](docs/plans/matrix-declared-wars.md).
 
-* cthis saw AUTO-BUILD make designs over the hull's capacity. There were two causes.
-* The port's own, fixed: when the mission's weapon is not known (Planet Destroyer),
-  AUTO-BUILD kept the design that was there, whose parts can be too much for a smaller
-  size. It now shows the hull with its engine, armour and shields, as the original does
-  (`designer::shown_design`).
-* The original's own, kept (bug 185): with the Stealth box ticked, a colony pod,
-  outpost, troop pod or scanner goes in even when it is too large for the hull.
-* No turn rule, order or save changed: the computers use `auto_design`, untouched.
+* "I am at war with" under Show Empires That, and the box a cell opens, now ask for a
+  declaration of war held, as the original does. The port went by the war stance, which a
+  war begun by an attack has too.
+* The lines, the DIPLOMACY frames and the exchange's strip are At War by the stance or a
+  declaration, as the original's (`0x42f1d0`).
+* No turn rule, order or save changed.
 
 ## Left
 
-* cthis was asked whether AUTO-BUILD should go to the smallest hull that fits with the
-  Stealth box ticked too, as the port does with it unticked (bug 185).
-* When AUTO-BUILD takes a larger hull than picked, the size box still names the picked
-  one. The original never changes the hull, so it has no answer for this.
+* The box itself has not been seen beside the original. For Horiririosio on the KLACKON
+  turn 200 save the original's code gives no At War row (Diplomatic Channels instead).
