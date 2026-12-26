@@ -4,6 +4,7 @@
 
 use crate::frame;
 use crate::message::{Digest, Message};
+use crate::wait::{readable, Timed};
 use crate::wire::WireError;
 use std::fmt;
 use std::io;
@@ -88,6 +89,8 @@ impl Versions {
 #[derive(Debug)]
 pub struct Connection {
     stream: TcpStream,
+    /// How long `recv` waits.
+    timeout: Option<Duration>,
 }
 
 impl Connection {
@@ -97,7 +100,10 @@ impl Connection {
 
     pub fn from_stream(stream: TcpStream) -> Result<Self, NetError> {
         stream.set_nodelay(true)?;
-        Ok(Self { stream })
+        Ok(Self {
+            stream,
+            timeout: None,
+        })
     }
 
     pub fn peer(&self) -> Result<SocketAddr, NetError> {
@@ -105,9 +111,8 @@ impl Connection {
     }
 
     /// How long `recv` waits before failing; `None` waits forever.
-    pub fn set_timeout(&self, t: Option<Duration>) -> Result<(), NetError> {
-        self.stream.set_read_timeout(t)?;
-        Ok(())
+    pub fn set_timeout(&mut self, t: Option<Duration>) {
+        self.timeout = t;
     }
 
     /// Whether something has arrived to `recv`, waiting up to `wait`
@@ -115,23 +120,7 @@ impl Connection {
     /// cut in two by a timeout. A closed connection counts as ready, for
     /// `recv` to report it.
     pub fn ready(&self, wait: Duration) -> Result<bool, NetError> {
-        self.stream
-            .set_read_timeout(Some(wait.max(Duration::from_millis(1))))?;
-        let mut b = [0u8; 1];
-        let r = match self.stream.peek(&mut b) {
-            Ok(_) => Ok(true),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                ) =>
-            {
-                Ok(false)
-            }
-            Err(e) => Err(e.into()),
-        };
-        self.stream.set_read_timeout(None)?;
-        r
+        Ok(readable(&self.stream, wait.max(Duration::from_millis(1)))?)
     }
 
     pub fn send(&mut self, m: &Message) -> Result<(), NetError> {
@@ -139,7 +128,10 @@ impl Connection {
     }
 
     pub fn recv(&mut self) -> Result<Message, NetError> {
-        frame::read(&mut self.stream)
+        frame::read(&mut Timed {
+            stream: &self.stream,
+            wait: self.timeout,
+        })
     }
 
     /// Client side of the handshake: send `Hello`, and get the client id
@@ -218,7 +210,7 @@ impl Host {
     /// Run the host side of the handshake on a connection that arrived
     /// another way (through a relay).
     pub fn admit(&mut self, mut conn: Connection) -> Result<(Connection, u8, String), NetError> {
-        conn.set_timeout(Some(HELLO_TIMEOUT))?;
+        conn.set_timeout(Some(HELLO_TIMEOUT));
         let (theirs, name) = match conn.recv()? {
             Message::Hello {
                 protocol,
@@ -249,7 +241,7 @@ impl Host {
         let client = self.next_client;
         self.next_client = self.next_client.wrapping_add(1).max(1);
         conn.send(&Message::Welcome { client })?;
-        conn.set_timeout(None)?;
+        conn.set_timeout(None);
         Ok((conn, client, name))
     }
 }

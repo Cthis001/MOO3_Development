@@ -1078,9 +1078,9 @@ fn last_turn((turn, orders): &LastTurn) -> Message {
 
 /// The last turn the other machine has played.
 fn hear_last(conn: &mut Connection, wait: Duration) -> Result<LastTurn, NetError> {
-    conn.set_timeout(Some(wait))?;
+    conn.set_timeout(Some(wait));
     let m = conn.recv()?;
-    conn.set_timeout(None)?;
+    conn.set_timeout(None);
     match m {
         Message::TurnOrders { turn, orders } => {
             Ok((turn, orders.into_iter().map(|(b, _)| b).collect()))
