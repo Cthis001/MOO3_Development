@@ -1009,10 +1009,13 @@ pub fn events(
 /// counts, the messages in force, and each side's view (`0x5d0ca0`).
 /// Only the low four flags of `+0x28` are kept, as loading a game does in
 /// the original (`0x5b54e0`): who declared war, and which answers and
-/// threats it heard, are forgotten. Each side's military is taken to have seen
-/// the stance already, so its border policy carries on.
+/// threats it heard, are forgotten. The stance each side's military last saw
+/// (its `+0x1f0` table, by slot) comes from `players`: a relation turn that
+/// changed the stance, as a war's lapse does, was not seen yet when the game
+/// was saved, and the border policy starts over from it the turn after.
 pub fn relations(
     saved: &[small::Relation],
+    players: &[Player],
     of_slot: &dyn Fn(u8) -> Option<EmpireId>,
     diplomacy: &mut crate::diplomacy::Diplomacy,
 ) {
@@ -1048,7 +1051,8 @@ pub fn relations(
         // The save's first side is the lower slot's; the port's is the
         // lower id's.
         let order = if a.0 < b.0 { [0, 1] } else { [1, 0] };
-        for (k, st) in order.into_iter().zip(&r.stances) {
+        let between = [r.between, (r.between.1, r.between.0)];
+        for ((k, st), (own, other)) in order.into_iter().zip(&r.stances).zip(between) {
             let side = &mut rel.sides[k];
             let v = &st.field_00;
             side.casus_belli = i16_of(v[0]);
@@ -1073,9 +1077,18 @@ pub fn relations(
             side.read = all(&st.field_50);
             side.inbox = all(&st.field_5c);
             side.last_sent = u8::try_from(st.field_64).unwrap_or(0);
-            side.seen_stance = code;
+            side.seen_stance = seen_stance(players, own, other).unwrap_or(code);
         }
     }
+}
+
+/// The stance the military of slot `own` last saw with slot `other`, -1 for
+/// none yet; nothing for an empire without a military in the save.
+fn seen_stance(players: &[Player], own: u8, other: u8) -> Option<i8> {
+    let p = players.iter().find(|p| p.slot == own)?;
+    let military = p.empire.unit.ai.as_ref()?.military.as_ref()?;
+    let seen = *military.field_b.get(usize::from(other))?;
+    i8::try_from(seen as i32).ok()
 }
 
 /// Each empire's leaders from the save: the ruler (the empire's own

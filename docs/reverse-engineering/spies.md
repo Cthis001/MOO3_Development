@@ -154,7 +154,11 @@ Empire slot 44 calls it before its other work.
   last snapshot (added when it is placed level or better, taken off when
   it is behind), and the edge
   (a negative edge over 5, a positive one over 10, rounded). The sum over
-  4, toward zero, clamped.
+  4, toward zero, clamped. Each empire's whole turn comes before the next
+  one's, and contact (`0x67b3b0`) is part of it, so an empire met on a lower
+  empire's turn has its risk that same turn; a higher one from the next on. In the
+  long game's saves all eight pairs met that way show it. The port weighed
+  both a turn later until network protocol 45.
 * **Luck** (`0x6cd0e0`) for each spy: inserted becomes in the field; a
   d100 under 85 costs 1 luck; prison costs 1 more; if luck (with
   `SpLuck`) is gone the spy is lost, otherwise turns in the field count

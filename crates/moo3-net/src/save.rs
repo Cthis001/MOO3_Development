@@ -310,12 +310,15 @@ impl SaveGame {
         let first = start(PastRules::default())?;
         let today = self.replay_told(first, told);
         if today.is_err() {
-            // The newest build whose start was another.
-            let other = |p: &PastRules| match self.original {
-                Some(_) => p.before_kept_orders,
-                None => p.starts_in_task_forces,
+            // The newest build of each other start, the newest first.
+            let starts: &[fn(&PastRules) -> bool] = match self.original {
+                Some(_) => &[|p| p.before_seen_stances, |p| p.before_kept_orders],
+                None => &[|p| p.starts_in_task_forces],
             };
-            if let Some(past) = PastRules::ALL.into_iter().find(other) {
+            for other in starts {
+                let Some(past) = PastRules::ALL.into_iter().find(other) else {
+                    continue;
+                };
                 let first = start(past)?;
                 if let Ok(played) = self.replay_told(first, told) {
                     return Ok(played);

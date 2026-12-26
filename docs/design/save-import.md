@@ -102,8 +102,10 @@ kind of object in a new save gets that object added.
      agreements in force, and each side's casus belli, reactions,
      proposal counters, border policy, war score and messages. Loading
      a game clears the declared-war flags, as the original's loader
-     does. The military's record of the stance it last saw (its `+0x1f0`
-     table) is taken to be the stance, so border policies carry on.
+     does. The military's record of the stance it last saw is read from its
+     `+0x1f0` table (by slot, -1 for none). It was taken to be today's stance
+     until network protocol 45, so a war that had just lapsed, or a treaty just
+     made, never started the border policy over.
      Before this, every computer empire's war footing fell to 1 on the
      first turn (the New Orions' from 4), since every border policy was
      the new record's defensive front.

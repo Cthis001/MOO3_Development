@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
+([the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
+[CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
 [the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
 [rebel planets](docs/handoffs/rebel-planets/handoff.md),
 [sliding panels](docs/handoffs/sliding-panels/handoff.md),
@@ -43,10 +44,9 @@ Plan and outcome: [`docs/plans/finance-leftovers.md`](docs/plans/finance-leftove
 * The research estimate follows this turn's budget and planet spending orders.
 * A treasury below 0 pulses.
 * A new game's first turn pays 1 AU for the starting ships, not 7. That is a rule
-  of how a game starts: `PROTOCOL` 47, `PastRules::starts_in_task_forces`. 46 is
-  kept for the thread on computer empires' wars and spying.
+  of how a game starts: `PROTOCOL` 47, `PastRules::starts_in_task_forces`.
 
 ## Left
 
-* The rest of row 7.4: computer empires' wars and spies, and the long game's
-  gross product and treasury.
+* The rest of row 7.4: the long game's gross product and treasury, and what is
+  listed at the end of the row.
