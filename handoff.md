@@ -1,9 +1,10 @@
-# Handoff: Stealth designs move up a hull (part of row 8.7), 2026-12-26
+# Handoff: when CONFIRM DESIGN is grey (part of row 8.7), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what ENGINES opens on](docs/handoffs/engines-panel-opening/handoff.md),
+([Stealth designs](docs/handoffs/stealth-auto-build/handoff.md),
+[what the item panels open on](docs/handoffs/engines-panel-opening/handoff.md),
 [landing with no troops left](docs/handoffs/landing-without-troops/handoff.md),
 [the Senate's percent signs](docs/handoffs/senate-percent-signs/handoff.md),
 [the long game's money](docs/handoffs/long-game-money/handoff.md),
@@ -44,16 +45,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md).
+Plan and outcome: [`docs/plans/confirm-design-grey.md`](docs/plans/confirm-design-grey.md).
 
-* cthis chose to correct bug 185: with the Stealth box ticked, AUTO-BUILD takes the
-  smallest hull, from the size picked up, that holds the pod and a stealth part. It no
-  longer goes over capacity (`designer::person_design`).
-* The size box names the hull the design is on.
-* No turn rule, order or save changed: the computers use `auto_design` and
-  `smallest_design`, untouched.
+* CONFIRM DESIGN stays grey after going from one open item panel to another, until the
+  design is next shown whole: AUTO-BUILD, +, -, REMOVE ITEM, a panel's CONFIRM or the tab
+  opened (`NewDesign::confirm_stuck`, bug 189 in [original-bugs.md](docs/original-bugs.md)).
+* Too little capacity does not grey it: the original only calls the design invalid when it
+  is pressed, and so does the port.
+* No turn rule, order or save changed.
 
 ## Left
 
-* A ship moved up flies at a tenth of its engine's top speed, as the computers' colony
-  ships do (`0x506130`). ENGINES sets it higher where there is room.
+* What lights the button again was read from the original's code. QA saw the rest on screen.
+* The item panels on CURRENT DESIGNS are still not in the port. A part put in there lights
+  CONFIRM DESIGN in the original (`0x90b080`).
