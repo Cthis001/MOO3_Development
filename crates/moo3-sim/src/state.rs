@@ -311,12 +311,39 @@ pub struct PastRules {
     /// not as the turn ends, and a force that leaves empty can still land,
     /// as until network protocol 48.
     pub troops_die_with_ships: bool,
+    /// How good a region is for a farm or a mine goes by the planet's owner's
+    /// race, not by the people who live there, as until network protocol 49.
+    pub owners_judge_sites: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 21] = [
+    pub const ALL: [PastRules; 22] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            owners_judge_sites: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -339,6 +366,7 @@ impl PastRules {
             starts_in_task_forces: false,
             before_prompt_footing: false,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -362,6 +390,7 @@ impl PastRules {
             starts_in_task_forces: false,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -385,6 +414,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -408,6 +438,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -431,6 +462,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -454,6 +486,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -477,6 +510,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -500,6 +534,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -523,6 +558,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -546,6 +582,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -569,6 +606,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -592,6 +630,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -615,6 +654,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -638,6 +678,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -661,6 +702,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -684,6 +726,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: false,
@@ -707,6 +750,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -730,6 +774,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -753,6 +798,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -776,6 +822,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
         PastRules {
             migration_by_star: true,
@@ -799,6 +846,7 @@ impl PastRules {
             starts_in_task_forces: true,
             before_prompt_footing: true,
             troops_die_with_ships: true,
+            owners_judge_sites: true,
         },
     ];
 
@@ -2619,6 +2667,7 @@ impl GameState {
                     // person's, also when they left since.
                     viceroys_ran: self.kept_upkeep.iter().any(|k| k.0 == e.id),
                     owners_work_moons: self.past.before_prompt_footing,
+                    owners_judge_sites: self.past.owners_judge_sites,
                     // Paid with the orders (`pay_budget_items`), which do
                     // not come while a game is made.
                     military_grants: if e.alive && !self.opening {
@@ -4661,7 +4710,8 @@ impl GameState {
             mods.0
                 .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
         }
-        let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+        let sites =
+            crate::homeworld::area_sites(rules, &info, &mods, planet, self.past.owners_judge_sites);
         let code =
             crate::planet_buildings::place_code(app, planet, &rules.placement, &sites.regions);
         if code == 0 {
@@ -7028,7 +7078,13 @@ impl GameState {
                     mods.0
                         .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
                 }
-                let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+                let sites = crate::homeworld::area_sites(
+                    rules,
+                    &info,
+                    &mods,
+                    planet,
+                    self.past.owners_judge_sites,
+                );
                 let (region, asked) =
                     crate::zoning::queue_area(planet, area, &sites, &rules.placement).ok_or_else(
                         || Rejection::Invalid(format!("no place for area {kind} on that planet")),

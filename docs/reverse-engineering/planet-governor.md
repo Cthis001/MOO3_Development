@@ -666,7 +666,11 @@ turn (`0x699100`) sets them after the planet's value (`0x6a65b0`): it asks
 planet slot `0x49c` (`0x6a6620`) for two and writes each unless the new
 one or the one there is 31 or more, so a player's own class stays. Orders
 23 and 24 (`tPlanet` slot 1) write the first and second class as sent
-(24 then falls into order 99's code).
+(24 then falls into order 99's code). The panels do not show the stored pair:
+PLANET CLASSIFICATIONS (`0x5846d0`) and the other planet panels (`0x57f070`) ask
+slot `0x49c` afresh, and show the stored one only where it is 31 or more. So a planet
+conquered this turn reads Newly Conquered at once, though the save still holds the
+loser's pair.
 
 `0x6a6620`, the first class:
 

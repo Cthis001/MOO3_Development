@@ -94,8 +94,8 @@ pub use turn::{
 /// the finance adviser's military band counts last turn's spy money, and
 /// a computer empire's war footing goes by this turn's border policies; 49
 /// troops aboard ships lost in a space battle are lost as the turn ends, after the
-/// landings.
-pub const PROTOCOL: u16 = 49;
+/// landings; 50 a region is judged for a farm or a mine by the people who live there.
+pub const PROTOCOL: u16 = 50;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
