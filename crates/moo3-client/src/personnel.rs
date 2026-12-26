@@ -210,6 +210,13 @@ pub struct Picks {
     pub field: Option<EmpireId>,
     pub spy: Option<u16>,
     pub insert_to: Option<EmpireId>,
+    /// The spy of a SitRep link, a row of `OperativeNames`, till LIST OF
+    /// SPIES is next opened (`0x8f7ec8`).
+    pub linked: Option<i64>,
+    /// Such a link left LIST OF SPIES with no spy picked.
+    pub no_spy: bool,
+    /// The screen was up when last drawn.
+    up: bool,
 }
 
 impl Picks {
@@ -224,8 +231,31 @@ impl Picks {
 
     /// Opens the ESPIONAGE tab from LEADERS (`0x4484b0`).
     pub fn open_espionage(&mut self) {
-        self.checked |= !self.espionage;
-        self.espionage = true;
+        if !self.espionage {
+            self.checked = true;
+            self.espionage = true;
+            self.open_agents();
+        }
+    }
+
+    /// AGENTS IN THE FIELD, where ESPIONAGE opens every time: its page is
+    /// made anew from its layout (`0x735ea0`), whose tab for that list
+    /// opens by itself.
+    pub fn open_agents(&mut self) {
+        self.spy_list = false;
+        self.inserting = false;
+    }
+
+    /// The screen is about to be drawn, or not (`up`). As it opens it lists
+    /// the spies anew, the first one picked (`0x447240`).
+    pub fn shown(&mut self, up: bool) {
+        if up && !self.up {
+            self.open_agents();
+            (self.spy, self.no_spy) = (None, false);
+        }
+        // It checks its buttons anew too.
+        self.checked &= up;
+        self.up = up;
     }
 
     /// Opens the LEADERS tab, on its first leader (`0x444ef0`).
@@ -387,12 +417,17 @@ fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) 
     }
 }
 
-/// The slot of the player's spy called by row `name` of `OperativeNames`,
-/// as a SitRep link to one gives it (`0x5876b0`).
-pub fn spy_named(state: &GameState, player: Option<EmpireId>, name: i64) -> Option<u16> {
-    let me = shown_empire(state, player)?;
-    let mut spies = own_spies(state, me).into_iter();
-    spies.find(|(_, s)| s.name == name).map(|(slot, _)| slot)
+/// Opens LIST OF SPIES (`0x445b70`). After a SitRep link to a spy it picks
+/// the row of that number, though the link gives the spy's row in
+/// `OperativeNames` (`0x5876b0`): as a rule there is none, and no spy is
+/// picked (the original's bug 197).
+pub fn open_spies(state: &GameState, player: Option<EmpireId>, picks: &mut Picks) {
+    picks.spy_list = true;
+    if let Some(name) = picks.linked.take() {
+        let row = usize::try_from(name).ok();
+        picks.spy = row.and_then(|r| spy_row(state, player, r));
+        picks.no_spy = picks.spy.is_none();
+    }
 }
 
 /// A leader of the High Council.
@@ -904,6 +939,7 @@ impl<'a> Office<'a> {
             List::Insert => picks.insert_to = empire_row(self.state, self.player, row),
             List::Spies => {
                 picks.spy = spy_row(self.state, self.player, row);
+                picks.no_spy = false;
                 picks.inserting = false;
             }
         }
@@ -1137,6 +1173,9 @@ pub fn spy_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Optio
 /// The spy LIST OF SPIES has picked: the one clicked, else the first (the
 /// list opens with its first line picked, `0x445b70`).
 pub fn picked_spy(state: &GameState, player: Option<EmpireId>, picks: &Picks) -> Option<u16> {
+    if picks.no_spy {
+        return None;
+    }
     let me = shown_empire(state, player)?;
     let spies = listed_spies(state, me);
     let slot = |i: &(u16, &Spy)| i.0;
@@ -1409,6 +1448,45 @@ pub(crate) mod tests {
         assert_eq!(o.retire(&picks), [Act::Withdraw(retire)]);
         let shown = spy_list_content(&office(&state, me, &queued[..1]), &picks);
         assert_eq!(shown.view.texts["espRROrd"], "LDRSEOIN");
+    }
+
+    /// ESPIONAGE opens on AGENTS IN THE FIELD each time, and a SitRep's
+    /// link to a spy tells only on LIST OF SPIES, by the wrong number.
+    #[test]
+    fn espionage_opens_on_the_agents_in_the_field() {
+        let mut state = game();
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        with_spies(&mut state, me, them);
+        let (id, me) = (me, Some(me));
+        let mut picks = Picks::first();
+        picks.shown(true);
+        assert!(!picks.spy_list);
+        open_spies(&state, me, &mut picks);
+        office(&state, id, &[]).pick(&mut picks, List::Spies, 1);
+        // It stays while the screen is up, and shuts with it or its tab.
+        picks.shown(true);
+        assert!(picks.spy_list);
+        picks.open_leaders();
+        picks.open_espionage();
+        assert!(!picks.spy_list);
+        assert_eq!(picked_spy(&state, me, &picks), Some(0));
+        open_spies(&state, me, &mut picks);
+        assert_eq!(picked_spy(&state, me, &picks), Some(0));
+        picks.shown(false);
+        picks.shown(true);
+        assert!(!picks.spy_list);
+        assert_eq!(picked_spy(&state, me, &picks), Some(2));
+        // The link's number is taken for a row: past the last, no spy.
+        for (name, spy) in [(1, Some(0)), (300, None)] {
+            picks.linked = Some(name);
+            open_spies(&state, me, &mut picks);
+            assert_eq!(picked_spy(&state, me, &picks), spy, "{name}");
+        }
+        assert!(!can_insert(&office(&state, id, &[]), &picks));
+        open_spies(&state, me, &mut picks);
+        assert!(picks.no_spy);
+        office(&state, id, &[]).pick(&mut picks, List::Spies, 0);
+        assert_eq!(picked_spy(&state, me, &picks), Some(2));
     }
 
     #[test]

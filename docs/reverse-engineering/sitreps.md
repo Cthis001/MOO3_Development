@@ -429,7 +429,7 @@ and its siblings): one of the player's planets opens the planet's screen,
 another's its system with the planet picked; a system picks its star on
 the map (with Shift, opens it); a technology opens the technology matrix
 with the item picked, an Antaran X the Victory screen; a leader or spy the
-Personnel screen; "Diplomacy" the Foreign Office; a bill the ORION SENATE
+Personnel screen (a spy its ESPIONAGE tab, on AGENTS IN THE FIELD); "Diplomacy" the Foreign Office; a bill the ORION SENATE
 tab. Each closes the SitRep. The port keeps the links as spans of the text
 (`sitrep::Link`) and follows them in `Hud::follow`.
 

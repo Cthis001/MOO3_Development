@@ -1973,11 +1973,8 @@ fn personnel_press(
     match (hit.name.as_str(), hit.opens.as_deref()) {
         (_, Some(personnel::LEADERS_TAB)) => p.open_leaders(),
         (_, Some(personnel::ESPIONAGE_TAB)) => p.open_espionage(),
-        (_, Some(personnel::SPIES_TAB)) => p.spy_list = true,
-        (_, Some(personnel::AGENTS_TAB)) => {
-            p.spy_list = false;
-            p.inserting = false;
-        }
+        (_, Some(personnel::SPIES_TAB)) => personnel::open_spies(office.state, office.player, p),
+        (_, Some(personnel::AGENTS_TAB)) => p.open_agents(),
         (_, Some(personnel::INSERTION)) => {
             p.inserting = !p.inserting && personnel::can_insert(office, p);
         }
@@ -7283,12 +7280,9 @@ impl Hud {
             }
             Link::Spy(name) => {
                 self.open = Some("MainUI_LeadersPanel_Frame".to_owned());
+                // On AGENTS IN THE FIELD, as from its tab (`0x457061`).
                 self.personnel.espionage = true;
-                let slot = moo3_client::personnel::spy_named(state, player, name);
-                if slot.is_some() {
-                    self.personnel.spy_list = true;
-                    self.personnel.spy = slot;
-                }
+                self.personnel.linked = Some(name);
             }
         }
         self.sounds.push(moo3_client::screen::PANEL_OPENS);
@@ -13823,10 +13817,8 @@ impl Hud {
         if let Some(a) = &mut self.assets {
             a.turning = false;
         }
-        // The Personnel screen checks its buttons anew when it opens.
-        if self.open.as_deref() != Some("MainUI_LeadersPanel_Frame") {
-            self.personnel.checked = false;
-        }
+        let personnel = self.open.as_deref() == Some("MainUI_LeadersPanel_Frame");
+        self.personnel.shown(personnel);
         if self.front.is_some() {
             return self.front_pictures(state, player, window);
         }
@@ -23130,7 +23122,8 @@ mod tests {
         assert_eq!(open(&hud), "MainUI_LeadersPanel_Frame");
         assert!(!hud.personnel.espionage);
         hud.follow(&Link::Spy(3), &state, me, &[]);
-        assert!(hud.personnel.espionage);
+        assert!(hud.personnel.espionage && !hud.personnel.spy_list);
+        assert_eq!(hud.personnel.linked, Some(3));
         // An Antaran X on the Victory screen's last tab, and any other
         // technology in the matrix.
         hud.follow(&Link::Research("AntarX02".into()), &state, me, &[]);

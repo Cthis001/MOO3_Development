@@ -1,9 +1,10 @@
-# Handoff: where texts break and tabs under the pointer (row 7.14), 2026-12-26
+# Handoff: which list ESPIONAGE opens on (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
+([where texts break](docs/handoffs/text-breaks-and-lit-tabs/handoff.md),
+[the landing at Pinell](docs/handoffs/landing-at-pinell/handoff.md),
 [when CONFIRM DESIGN is grey](docs/handoffs/confirm-design-grey/handoff.md),
 [Stealth designs](docs/handoffs/stealth-auto-build/handoff.md),
 [what the item panels open on](docs/handoffs/engines-panel-opening/handoff.md),
@@ -47,20 +48,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA compared the whole Finance screen on the KLACKON turn 200 save and had two things left
-([plan](docs/plans/text-breaks-at-800-by-600.md)).
+QA found Personnel's ESPIONAGE tab open on LIST OF SPIES in the port and on AGENTS IN THE
+FIELD in the original ([plan](docs/plans/espionage-opens-on-agents.md)).
 
-* **Where a text breaks.** The port knew the original's rule but measured the words at the
-  window's size, so a line could take a word more in a larger window. It now measures as the
-  original does on its own 800 by 600 screen (`image::measured`, `Painter::measure`), for
-  every wrapped text.
-* **The red PLANETS tab** was the pointer: QA's capture tool rests it at 600,600, on that
-  tab. A tab with its panel shut lights in its own colour under the pointer. The port lit
-  buttons but no tab; now it lights tabs too, those inside the screens as well.
+* The original makes the page anew each time the screen or the tab opens, on AGENTS IN THE
+  FIELD, with the first spy picked. The port kept the last list for as long as the program
+  ran, and a SitRep's link to a spy opened LIST OF SPIES. Both now do as the original.
+* The link's spy is picked only when LIST OF SPIES is opened next, and by the wrong number,
+  so as a rule no spy is picked (bug 197, kept). This was read in the program, not watched.
 
 ## Left
 
-* A text with flag `0x10` is measured by the original at twice its size, not four times
-  (`0x72bd40`), so a line may still break differently in one that comes within a pixel of
-  its box's width.
-* When a capture of the original shows something lit, ask where the pointer was first.
+* Bug 197 watched in the original: follow a spy's link, then open LIST OF SPIES. Nothing
+  should be picked, with the figures at 0, until a line is clicked.
+* Other screens' picks also last as long as the program in the port. In the original a page
+  is destroyed when its tab shuts, so anything not kept in a global starts again. Not checked
+  for the other screens.
