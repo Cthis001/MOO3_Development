@@ -38,7 +38,7 @@ pub mod phase {
 pub const FINDS: u8 = 5;
 
 /// One expedition (`0x463040`, `0x1c` bytes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Expedition {
     /// The task force it took (`+0`).
     pub task_force: TaskForceId,
@@ -66,7 +66,7 @@ impl StableHash for Expedition {
 }
 
 /// The artifacts (`0x9e3788`, five of `0x20` bytes) and the expeditions.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Antarans {
     /// Every empire's expeditions, in the order they were sent (each
     /// empire's list, `+0x274`, kept in one).

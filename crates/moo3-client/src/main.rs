@@ -340,6 +340,10 @@ fn versions(install: Option<&moo3_data::Install>) -> moo3_net::Versions {
     }
 }
 
+/// A network game as it opens: the state, this machine's empire, the record to
+/// go on from, and the state before the last turn, if one was played.
+type NetLoaded = (GameState, EmpireId, moo3_net::SaveGame, Option<GameState>);
+
 /// The game a network start describes, as every machine builds it (with
 /// the turns of a resumed game played again and checked), this machine's
 /// empire, and the record to save it from.
@@ -347,17 +351,20 @@ fn network_state(
     joined: &moo3_client::net::Joined,
     versions: &moo3_net::Versions,
     install: Option<&str>,
-) -> Result<(GameState, EmpireId, moo3_net::SaveGame), String> {
+    told: &dyn Fn(usize, usize),
+) -> Result<NetLoaded, String> {
     let mut record = moo3_net::SaveGame::new(versions.build, versions.data, joined.start.clone());
     record.turns = joined.turns.clone();
     record.original = joined.original.clone();
     record.waiting = joined.waiting.clone();
     record.notes = joined.notes.clone();
+    record.stored.clone_from(&joined.stored);
     let start = |past| start_state_by(&joined.start, joined.original.as_deref(), install, past);
-    let (state, _) = record
-        .replay_started(start)
+    let (state, last) = record
+        .replay_started(start, told)
         .map_err(|e| format!("the saved game: {e}"))?;
-    Ok((state, EmpireId(u32::from(joined.empire)), record))
+    let me = EmpireId(u32::from(joined.empire));
+    Ok((state, me, record, last.map(|l| l.before)))
 }
 
 /// The first state of the game a start describes: a new galaxy, or the
@@ -520,8 +527,31 @@ fn autosave(
     };
     // The original counts turns from 1.
     let turn = session.state.turn.saturating_add(1);
-    if let Err(e) = moo3_client::saves::autosave(dir, turn, &record) {
-        eprintln!("error: autosaving: {e}");
+    match moo3_client::saves::autosave(dir, turn, &record) {
+        Ok(true) => {
+            let path = moo3_client::saves::auto_path(dir, turn);
+            store_state(&path, record, session, true);
+        }
+        Ok(false) => {}
+        Err(e) => eprintln!("error: autosaving: {e}"),
+    }
+}
+
+/// Puts the state before the last turn into `save`, just written at `path`,
+/// so that it loads quickly ([`moo3_client::saves::store_later`]).
+fn store_state(path: &std::path::Path, save: moo3_net::SaveGame, session: &Session, auto: bool) {
+    // One loaded a moment ago still holds its own.
+    if save.turns.len() > 1 && save.stored.is_none() {
+        if let Some(before) = session.before_last() {
+            moo3_client::saves::store_later(path, save, before.clone(), auto);
+        }
+    }
+}
+
+/// Tells the console how far a load is that plays many turns again.
+fn told_on_console(done: usize, of: usize) {
+    if done > 0 && done.is_multiple_of(25) {
+        eprintln!("loading: {done} of {of} turns played again");
     }
 }
 
@@ -549,8 +579,13 @@ fn new_game(record: &moo3_net::SaveGame) -> bool {
 }
 
 /// A saved game, by its name in the saves folder or its path, played
-/// again to where it was saved.
-fn load_game(wanted: &str, install: Option<&str>, slot: Option<u32>) -> Result<Loaded, String> {
+/// again to where it was saved. `told` hears how far that is.
+fn load_game(
+    wanted: &str,
+    install: Option<&str>,
+    slot: Option<u32>,
+    told: &dyn Fn(usize, usize),
+) -> Result<Loaded, String> {
     use moo3_client::saves;
     let path = std::path::Path::new(wanted);
     let path = if path.exists() {
@@ -574,7 +609,7 @@ fn load_game(wanted: &str, install: Option<&str>, slot: Option<u32>) -> Result<L
     }
     let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
     let (state, last) = save
-        .replay_started(start)
+        .replay_started(start, told)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let player = saves::player_slot(&save).map(|slot| EmpireId(u32::from(slot)));
     Ok((state, player, save, last))
@@ -733,7 +768,8 @@ fn network_game(
         }
         (None, None) => return Err("neither --host nor --join".into()),
     };
-    let (state, me, record) = network_state(&joined, &versions, args.install.as_deref())?;
+    let install = args.install.as_deref();
+    let (state, me, record, _) = network_state(&joined, &versions, install, &told_on_console)?;
     println!(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
@@ -1336,6 +1372,9 @@ struct Hud {
     /// once the battles the player chose to see are done (`0x484c60`,
     /// `0x484d20`).
     resolving: Option<std::time::Instant>,
+    /// A game is being opened ([`App::load`]): the turns of it played again,
+    /// and how many there are to play.
+    loading: Option<(usize, usize)>,
     /// The panel's words then: `SCHWAIT0`, `SCHWAIT1` after the
     /// bombardment phase or `SCHWAIT2` after the ground combat phase.
     resolving_what: (&'static str, &'static str),
@@ -2770,6 +2809,7 @@ impl Hud {
             game_left: false,
             playing: false,
             resolving: None,
+            loading: None,
             shared: false,
             steps_out: Vec::new(),
             committed: Default::default(),
@@ -4401,6 +4441,35 @@ impl Hud {
             }
         }
         None
+    }
+
+    /// The panel while a game is opened, alone on the dark: how many turns of
+    /// it are played again, when that is more than the last one.
+    fn loading_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
+        moo3_client::screen::begin_shown();
+        let (scale, at) = main_screen::fit(window);
+        self.fit = (scale, at);
+        let text = match self.loading {
+            Some((done, of)) if of > 1 => format!("Loading: Turn {} of {of}", done + 1),
+            _ => "Loading Game".to_owned(),
+        };
+        let layout = self.layout_named(main_screen::WAITING).cloned();
+        let (Some(layout), Some(mut assets)) = (layout, self.assets.take()) else {
+            return Vec::new();
+        };
+        let mut fonts = std::mem::take(&mut self.fonts);
+        let mut painter = InstallPainter {
+            assets: &mut assets,
+            fonts: &mut fonts,
+            scale,
+        };
+        let mut view = View::default();
+        view.texts.insert(main_screen::WAITING_TEXT.into(), text);
+        let mut out = lay_out(&layout, [0.0, 0.0], &view, &mut painter);
+        transform(&mut out, scale, at);
+        self.assets = Some(assets);
+        self.fonts = fonts;
+        out
     }
 
     fn front_pictures(
@@ -13592,11 +13661,34 @@ type MadePointer = (
     Vec<winit::window::CustomCursor>,
 );
 
+/// A game being opened on a thread of its own ([`App::load`]).
+struct Loading {
+    /// How many turns are played again, of how many.
+    told: std::sync::mpsc::Receiver<(usize, usize)>,
+    run: std::thread::JoinHandle<Opened>,
+}
+
+/// What [`App::load`] opened.
+enum Opened {
+    Save(Box<Result<Loaded, String>>),
+    Network(
+        Box<moo3_client::net::Joined>,
+        moo3_net::Versions,
+        Box<Result<NetLoaded, String>>,
+    ),
+}
+
 struct App {
     session: Session,
     /// The saves folder, where each turn is saved by itself
     /// ([`autosave`]); `None` for a run that does not.
     autosaves: Option<std::path::PathBuf>,
+    /// The game being opened ([`App::load`]).
+    loading: Option<Loading>,
+    /// The save `--load` names, until the window is there to show it.
+    load_first: Option<String>,
+    /// What is being opened is that save: without it the program ends.
+    load_only: bool,
     /// The speakers, once the window is open (`None` when muted or with
     /// no install or no output).
     audio: Option<audio::Audio>,
@@ -13737,6 +13829,16 @@ impl App {
         if self.movie.is_some() {
             let pictures = self.movie_pictures();
             self.frame.show(pictures, false);
+            return;
+        }
+        if self.loading.is_some() {
+            self.scene = Scene::default();
+            self.hud.stars.clear();
+            let pictures = self.hud.loading_pictures(self.camera.viewport);
+            self.frame.show(pictures, true);
+            if let Some(w) = &self.window {
+                w.set_title("Master of Orion 3 (rewrite) | loading");
+            }
             return;
         }
         if self.hud.front.is_some() {
@@ -13957,7 +14059,10 @@ impl App {
 
     /// Whether the game works and takes no clicks.
     fn waits(&self) -> bool {
-        self.hud.waiting || self.hud.resolving.is_some() || self.session.playing()
+        self.hud.waiting
+            || self.hud.resolving.is_some()
+            || self.session.playing()
+            || self.loading.is_some()
     }
 
     /// The window's edge the pointer is at, when the map scrolls there
@@ -15410,48 +15515,11 @@ impl App {
                         .and_then(Result::ok)
                         .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
                     let v = versions(install.as_ref());
-                    match network_state(&joined, &v, self.host.install.as_deref()) {
-                        Ok((state, me, mut record)) => {
-                            if !record.turns.is_empty() {
-                                let own = &moo3_client::saves::dir();
-                                if let Some(n) = moo3_client::saves::notes_seen(own, &record) {
-                                    record.notes = n;
-                                }
-                            }
-                            let flag = state.empire(me).map_or(1, |e| e.flag);
-                            use moo3_client::planet_screen::PlanetScreen;
-                            let hud = Hud::load(install.as_ref(), flag, None);
-                            let last = std::mem::replace(&mut self.hud, hud);
-                            self.hud.planet = PlanetScreen::default().viewed_as(&last.planet);
-                            let successor = moo3_client::net::Successor::new(&joined, v);
-                            self.net = Some(moo3_client::net::NetTurns::spawn_with(
-                                joined.role,
-                                joined.empire,
-                                &state,
-                                joined.door,
-                                Some(successor),
-                            ));
-                            self.session = Session::new(state, Some(me));
-                            self.played();
-                            self.hud.host_scheduler = Some(scheduler_of(&record));
-                            self.hud.new_game_notes(Some(&record));
-                            let new = new_game(&record);
-                            self.session.keep(record);
-                            self.hud.list_fleets(self.session.view());
-                            if new {
-                                self.autosave();
-                            }
-                            self.scene = Scene::build_for(self.session.view(), Some(me));
-                            if opens_on_home(new, self.map_seen) {
-                                self.open_view();
-                            }
-                        }
-                        Err(e) => {
-                            if let Some(s) = &mut self.hud.setup {
-                                s.say(format!("The game could not start: {e}"));
-                            }
-                        }
-                    }
+                    let dir = self.host.install.clone();
+                    self.load(move |told| {
+                        let made = network_state(&joined, &v, dir.as_deref(), told);
+                        Opened::Network(joined, v, Box::new(made))
+                    });
                     break;
                 }
             }
@@ -15463,6 +15531,161 @@ impl App {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
                 std::time::Instant::now() + std::time::Duration::from_millis(50),
             ));
+        }
+    }
+
+    /// Opens a game on a thread of its own, so that the window can show how far
+    /// it is: a save may take a minute to play again. [`App::poll_loading`]
+    /// goes on with it.
+    fn load(&mut self, run: impl FnOnce(&dyn Fn(usize, usize)) -> Opened + Send + 'static) {
+        let (tell, told) = std::sync::mpsc::channel();
+        let run = move || {
+            run(&|done, of| {
+                let _ = tell.send((done, of));
+            })
+        };
+        let thread = std::thread::Builder::new()
+            .name("load".into())
+            // As much room as a turn has ([`Session::begin_turn`]).
+            .stack_size(16 << 20)
+            .spawn(run);
+        match thread {
+            Ok(run) => {
+                self.hud.loading = Some((0, 0));
+                self.loading = Some(Loading { told, run });
+            }
+            Err(e) => eprintln!("error: loading: {e}"),
+        }
+        self.refresh();
+    }
+
+    /// Opens the save at `path` ([`App::load`]).
+    fn load_save(&mut self, path: String) {
+        let install = self.host.install.clone();
+        self.load(move |told| {
+            Opened::Save(Box::new(load_game(&path, install.as_deref(), None, told)))
+        });
+    }
+
+    /// The game [`App::load`] opens: how far it is, and what it opens on once it
+    /// is there.
+    fn poll_loading(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(loading) = &self.loading else {
+            return;
+        };
+        if let Some(far) = loading.told.try_iter().last() {
+            self.hud.loading = Some(far);
+            self.refresh();
+        }
+        if !self.loading.as_ref().is_some_and(|l| l.run.is_finished()) {
+            let soon = std::time::Instant::now() + std::time::Duration::from_millis(50);
+            wake_by(event_loop, soon);
+            return;
+        }
+        self.hud.loading = None;
+        let opened = self.loading.take().map(|l| l.run.join());
+        // `--load`: with no game behind it, there is nothing to go back to.
+        let only = std::mem::take(&mut self.load_only);
+        match opened {
+            None => {}
+            Some(Ok(Opened::Save(made))) => match *made {
+                Ok(game) => self.open_save(game),
+                Err(e) if only => {
+                    self.error = Some(e);
+                    event_loop.exit();
+                }
+                Err(e) => self.not_loaded(&e),
+            },
+            Some(Ok(Opened::Network(joined, v, made))) => match *made {
+                Ok(game) => self.open_network(*joined, v, game),
+                Err(e) => {
+                    if let Some(s) = &mut self.hud.setup {
+                        s.say(format!("The game could not start: {e}"));
+                    }
+                }
+            },
+            // The replay's own panic, here where it would have been.
+            Some(Err(e)) => std::panic::resume_unwind(e),
+        }
+        self.refresh();
+    }
+
+    fn not_loaded(&mut self, why: &str) {
+        eprintln!("error: loading: {why}");
+        if let Some(p) = &mut self.hud.saves {
+            p.problem = Some("COULD NOT LOAD THAT GAME".to_owned());
+        }
+    }
+
+    /// The game goes on from a save.
+    fn open_save(&mut self, (state, player, record, last): Loaded) {
+        self.session = Session::new(state, player);
+        self.played();
+        self.hud.new_game_notes(Some(&record));
+        self.session.keep(record);
+        self.hud.list_fleets(self.session.view());
+        // A loaded game is played here, not over the network.
+        self.net = None;
+        let hud = &mut self.hud;
+        hud.leave_game();
+        hud.saved_sitrep(
+            self.session.record.as_ref(),
+            last.as_ref(),
+            self.session.view(),
+            self.session.player,
+        );
+        self.session.came_from = last.map(|l| l.before);
+        hud.galaxy_opens(self.session.view(), self.session.player);
+        self.scene = Scene::build_for(self.session.view(), self.session.player);
+        if opens_on_home(false, self.map_seen) {
+            self.open_view();
+        }
+    }
+
+    /// The network game set up as `joined` starts, or goes on.
+    fn open_network(
+        &mut self,
+        joined: moo3_client::net::Joined,
+        v: moo3_net::Versions,
+        (state, me, mut record, before): NetLoaded,
+    ) {
+        if !record.turns.is_empty() {
+            let own = &moo3_client::saves::dir();
+            if let Some(n) = moo3_client::saves::notes_seen(own, &record) {
+                record.notes = n;
+            }
+        }
+        let install = match &self.host.install {
+            Some(dir) => moo3_data::Install::open(dir).ok(),
+            None => moo3_data::Install::from_env().and_then(Result::ok),
+        };
+        let flag = state.empire(me).map_or(1, |e| e.flag);
+        use moo3_client::planet_screen::PlanetScreen;
+        let hud = Hud::load(install.as_ref(), flag, None);
+        let last = std::mem::replace(&mut self.hud, hud);
+        self.hud.planet = PlanetScreen::default().viewed_as(&last.planet);
+        let successor = moo3_client::net::Successor::new(&joined, v);
+        self.net = Some(moo3_client::net::NetTurns::spawn_with(
+            joined.role,
+            joined.empire,
+            &state,
+            joined.door,
+            Some(successor),
+        ));
+        self.session = Session::new(state, Some(me));
+        self.session.came_from = before;
+        self.played();
+        self.hud.host_scheduler = Some(scheduler_of(&record));
+        self.hud.new_game_notes(Some(&record));
+        let new = new_game(&record);
+        self.session.keep(record);
+        self.hud.list_fleets(self.session.view());
+        if new {
+            self.autosave();
+        }
+        self.scene = Scene::build_for(self.session.view(), Some(me));
+        if opens_on_home(new, self.map_seen) {
+            self.open_view();
         }
     }
 
@@ -15519,6 +15742,7 @@ impl App {
                     None => Some("NETWORK GAMES DO NOT SAVE YET".to_owned()),
                     Some(save) => match saves::write(&path, &save) {
                         Ok(()) => {
+                            store_state(&path, save, &self.session, false);
                             self.hud.saves = None;
                             None
                         }
@@ -15529,37 +15753,8 @@ impl App {
                     },
                 },
                 Act::Load(path) => {
-                    let wanted = path.to_string_lossy().into_owned();
-                    match load_game(&wanted, self.host.install.as_deref(), None) {
-                        Ok((state, player, record, last)) => {
-                            self.session = Session::new(state, player);
-                            self.played();
-                            self.hud.new_game_notes(Some(&record));
-                            self.session.keep(record);
-                            self.hud.list_fleets(self.session.view());
-                            // A loaded game is played here, not over the
-                            // network.
-                            self.net = None;
-                            let hud = &mut self.hud;
-                            hud.leave_game();
-                            hud.saved_sitrep(
-                                self.session.record.as_ref(),
-                                last.as_ref(),
-                                self.session.view(),
-                                self.session.player,
-                            );
-                            hud.galaxy_opens(self.session.view(), self.session.player);
-                            self.scene = Scene::build_for(self.session.view(), self.session.player);
-                            if opens_on_home(false, self.map_seen) {
-                                self.open_view();
-                            }
-                            None
-                        }
-                        Err(e) => {
-                            eprintln!("error: loading: {e}");
-                            Some("COULD NOT LOAD THAT GAME".to_owned())
-                        }
-                    }
+                    self.load_save(path.to_string_lossy().into_owned());
+                    None
                 }
                 Act::Delete(path) => {
                     if let Err(e) = std::fs::remove_file(&path) {
@@ -16239,6 +16434,13 @@ fn wake_by(event_loop: &ActiveEventLoop, next: std::time::Instant) {
 
 impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // The game before it, if there is one, stands still.
+        if self.loading.is_some() {
+            self.poll_movie(event_loop);
+            self.show_pointer(event_loop);
+            self.poll_loading(event_loop);
+            return;
+        }
         self.load_planet();
         self.poll_net(event_loop);
         self.poll_lobby(event_loop);
@@ -16321,7 +16523,13 @@ impl ApplicationHandler for App {
                 Err(e) => eprintln!("no sound: {e}"),
             }
         }
-        self.open_view();
+        match self.load_first.take() {
+            Some(path) => {
+                self.load_only = true;
+                self.load_save(path);
+            }
+            None => self.open_view(),
+        }
         // Not in a run told what to play, as the original skips them when
         // it is started with arguments.
         if self.menu_home {
@@ -16331,6 +16539,20 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // Only a movie takes clicks and keys while a game is opened.
+        if self.loading.is_some() && self.movie.is_none() {
+            match event {
+                WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput { .. } => return,
+                WindowEvent::CursorMoved { position, .. } => {
+                    self.pointer_in = true;
+                    self.cursor = [position.x as f32, position.y as f32];
+                    return;
+                }
+                _ => {}
+            }
+        }
         self.load_planet();
         self.pointer_in = pointer_in(self.pointer_in, &event);
         match event {
@@ -17276,6 +17498,13 @@ fn typed(
 }
 
 fn main() -> ExitCode {
+    let code = run();
+    // The last saves get their states before the program ends.
+    moo3_client::saves::finish_storing();
+    code
+}
+
+fn run() -> ExitCode {
     let mut args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -17301,11 +17530,20 @@ fn main() -> ExitCode {
     if args.menu || (args.host.is_some() && !scripted) {
         args.seed = seeds.next_game();
     }
+    // With a window to show how far it is, a save opens in it; what is asked to
+    // happen in the game first needs it here.
+    let is_port = |w: &String| !w.to_lowercase().ends_with(".gam");
+    let shown = args.screenshot.is_none()
+        && args.turns == 0
+        && args.battle.is_none()
+        && args.open.is_none()
+        && args.layout.is_none();
+    let load_first = args.load.take_if(|w| shown && is_port(w));
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
     let record;
     let mut last = None;
     let (mut state, player, net) = if let Some(wanted) = &args.load {
-        match load_game(wanted, args.install.as_deref(), args.slot) {
+        match load_game(wanted, args.install.as_deref(), args.slot, &told_on_console) {
             Ok((state, player, save, played)) => {
                 record = Some(save);
                 last = played;
@@ -17460,6 +17698,7 @@ fn main() -> ExitCode {
     if let Some(record) = record {
         session.keep(record);
     }
+    session.came_from = last.map(|l| l.before);
     hud.list_fleets(session.view());
     session.staged = staged.is_some();
     let told = std::env::var_os("MOO3_SAVE_DIR").is_some();
@@ -17467,7 +17706,8 @@ fn main() -> ExitCode {
         autosaves(args.screenshot.is_none(), args.menu, told).then(moo3_client::saves::dir);
     let auto_dir = auto_dir.as_deref();
     // The game behind the main menu is nobody's.
-    if new && !args.menu && !args.multiplayer {
+    // Nor is the one until the save is open.
+    if new && !args.menu && !args.multiplayer && load_first.is_none() {
         autosave(auto_dir, &session, &hud.notes);
     }
     let mut net = net;
@@ -17719,7 +17959,10 @@ fn main() -> ExitCode {
                         eprintln!("error: a staged battle cannot be saved");
                     }
                     (Act::Save(path), Some(save)) => match saves::write(&path, &save) {
-                        Ok(()) => hud.saves = None,
+                        Ok(()) => {
+                            store_state(&path, save, &session, false);
+                            hud.saves = None;
+                        }
                         Err(e) => eprintln!("error: saving: {e}"),
                     },
                     (Act::Close, _) => hud.saves = None,
@@ -17843,6 +18086,9 @@ fn main() -> ExitCode {
     let mut app = App {
         session,
         autosaves: auto_dir.map(std::path::Path::to_path_buf),
+        loading: None,
+        load_first,
+        load_only: false,
         audio: None,
         sound_from,
         movies: Default::default(),
@@ -18529,7 +18775,8 @@ mod tests {
             return;
         };
         let wanted = first.path.to_string_lossy().into_owned();
-        let (mut state, player, mut record, _) = load_game(&wanted, None, None).unwrap();
+        let (mut state, player, mut record, _) =
+            load_game(&wanted, None, None, &|_, _| {}).unwrap();
         assert_eq!(state.turn, first.turns);
         let me = player.unwrap();
         assert_eq!(state.empires[me.0 as usize].controller, Controller::Human);
@@ -18549,7 +18796,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("moo3-import-{}", std::process::id()));
         let path = moo3_client::saves::path_for(&dir, "imported");
         moo3_client::saves::write(&path, &record).unwrap();
-        let (again, _, back, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
+        let (again, _, back, _) =
+            load_game(&path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
         assert_eq!(back.original, record.original);
         // A game imported before the timer was read has five minutes in its
@@ -18561,7 +18809,7 @@ mod tests {
         let r = state.advance(&[]);
         old.record(&[], r.hash.full);
         moo3_client::saves::write(&path, &old).unwrap();
-        let (again, _, _, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
+        let (again, _, _, _) = load_game(&path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         assert_eq!(again.fleets.combat_timer, Some(5));
         assert_eq!(again.state_hash(), state.state_hash());
         let _ = std::fs::remove_dir_all(&dir);
@@ -19913,7 +20161,7 @@ mod tests {
             eprintln!("skipped: no turn-200 KLACKON save in the install");
             return None;
         }
-        let (state, me, ..) = load_game(&save.to_string_lossy(), None, None).unwrap();
+        let (state, me, ..) = load_game(&save.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
         hud.settings.masters_notes = false;
@@ -20518,7 +20766,7 @@ mod tests {
         let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
         // A game far enough on for the designs to scroll.
         let games = originals.iter().map(|o| o.path.to_string_lossy());
-        let mut games = games.filter_map(|p| load_game(&p, None, None).ok());
+        let mut games = games.filter_map(|p| load_game(&p, None, None, &|_, _| {}).ok());
         let Some((state, me, _, _)) = games.find(|(state, me, _, _)| {
             let e = me.and_then(|me| state.empire(me));
             e.is_some_and(|e| {
@@ -20583,7 +20831,7 @@ mod tests {
         };
         let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
         let games = originals.iter().map(|o| o.path.to_string_lossy());
-        let mut games = games.filter_map(|p| load_game(&p, None, None).ok());
+        let mut games = games.filter_map(|p| load_game(&p, None, None, &|_, _| {}).ok());
         // A game with more specials than the list shows at once.
         let Some((state, me, _, _)) = games.find(|(state, me, _, _)| {
             me.is_some_and(|me| design_panels::specials(state, Some(me)) > 7)
@@ -20653,7 +20901,8 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (state, me, _, _) =
+            load_game(&first.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         let mut s = Session::new(state, me);
         let true_hash = s.state.state_hash();
         let mut hud = Hud::load(Some(&install), 1, None);
@@ -20913,7 +21162,8 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (state, me, _, _) =
+            load_game(&first.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
         hud.settings.masters_notes = false;
@@ -21085,7 +21335,8 @@ mod tests {
         };
         let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
         let loaded = originals.iter().find_map(|save| {
-            let (state, me, ..) = load_game(&save.path.to_string_lossy(), None, None).ok()?;
+            let (state, me, ..) =
+                load_game(&save.path.to_string_lossy(), None, None, &|_, _| {}).ok()?;
             let them = *diplomacy_empires(&state, me?).first()?;
             Some((state, me, them))
         });
@@ -21255,7 +21506,8 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (mut state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (mut state, me, _, _) =
+            load_game(&first.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         let me = me.unwrap();
         let (mut hud, _) = notes_game();
         // A planet nobody owns, with a colony task force of ours at it.
@@ -21332,7 +21584,8 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (state, me, _, _) =
+            load_game(&first.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         let (mut hud, _) = notes_game();
         let star = state
             .galaxy
@@ -21372,7 +21625,8 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (state, me, _, _) =
+            load_game(&first.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         let home = state.empire(me.unwrap()).unwrap().home.unwrap();
         assert!(sys::enters(&state, home, me));
         let (mut hud, _) = notes_game();
@@ -21452,7 +21706,8 @@ mod tests {
             eprintln!("skipped: no .gam files in the install");
             return;
         };
-        let (mut state, me, _, _) = load_game(&first.path.to_string_lossy(), None, None).unwrap();
+        let (mut state, me, _, _) =
+            load_game(&first.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         let me = me.unwrap();
         let kind = |s: &moo3_sim::fleet::Ship| state.design(s.owner, s.design).map(|d| d.kind);
         let mut ships = state.fleets.ships.iter();
@@ -21739,12 +21994,20 @@ mod tests {
         // autosave is written over.
         session.replay_turn(Vec::new()).unwrap();
         autosave(Some(&d), &session, &notes);
+        moo3_client::saves::finish_storing();
         let list = moo3_client::saves::list_autosaves(&d);
         assert_eq!(list.len(), 4);
         let last = list.iter().find(|s| s.turns == 3).unwrap();
+        // It holds the state before its last turn, and loads by that alone.
+        let held = moo3_client::saves::read(&last.path).unwrap();
+        assert_eq!(held.stored.as_ref().map(|s| s.played), Some(2));
+        let told = std::cell::RefCell::new(Vec::new());
+        let tell = |done, of| told.borrow_mut().push((done, of));
+        load_game(&last.path.to_string_lossy(), None, None, &tell).unwrap();
+        assert!(told.borrow().iter().all(|&(_, of)| of == 1), "{told:?}");
         assert_eq!(last.name, "AutoSaveHistory:AutoSave_00004");
         let (loaded, player, record, _) =
-            load_game(&last.path.to_string_lossy(), None, None).unwrap();
+            load_game(&last.path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         assert_eq!(loaded.state_hash(), session.state.state_hash());
         assert_eq!(player, me);
         assert_eq!(record.notes, [(1, false)]);
@@ -21755,7 +22018,11 @@ mod tests {
         let path = moo3_client::saves::path_for(&d, "mid-turn");
         let save = save_of(&session, &notes).unwrap();
         moo3_client::saves::write(&path, &save).unwrap();
-        let (state, player, record, _) = load_game(&path.to_string_lossy(), None, None).unwrap();
+        store_state(&path, save, &session, false);
+        moo3_client::saves::finish_storing();
+        assert!(moo3_client::saves::read(&path).unwrap().stored.is_some());
+        let (state, player, record, _) =
+            load_game(&path.to_string_lossy(), None, None, &|_, _| {}).unwrap();
         assert_eq!(player, Some(me));
         let mut back = Session::new(state, player);
         back.keep(record);
@@ -22070,7 +22337,8 @@ mod tests {
             return;
         };
         let root = install.root().to_string_lossy().into_owned();
-        let (state, me, _, _) = load_game(&save.to_string_lossy(), Some(&root), None).unwrap();
+        let (state, me, _, _) =
+            load_game(&save.to_string_lossy(), Some(&root), None, &|_, _| {}).unwrap();
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
         // Another school, and rows scrolled away.

@@ -39,7 +39,7 @@ pub const HAPPY: u8 = 7;
 
 /// One organic forced labourer (`tOrganicFLU`, 12 bytes): its kind
 /// (`+4`), race (`+8`) and species (`+9`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Labourer {
     pub kind: u8,
     pub race: u8,

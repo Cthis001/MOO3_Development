@@ -10,6 +10,9 @@ repository.workspace = true
 [dependencies]
 moo3-core.workspace = true
 moo3-data.workspace = true
+serde.workspace = true
+rmp-serde = "1"
+flate2 = "1"
 
 [lints]
 workspace = true

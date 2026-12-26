@@ -1,9 +1,10 @@
-# Handoff: both logos and the intro at the start (row 6.7), 2026-12-25
+# Handoff: late saves load quickly (row 7.1), 2026-12-25
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([resizing the window](docs/handoffs/window-resize/handoff.md),
+([the opening movies](docs/handoffs/startup-movies/handoff.md),
+[resizing the window](docs/handoffs/window-resize/handoff.md),
 [SHIP DESIGN's ship](docs/handoffs/ship-design-preview/handoff.md),
 [a planet taken by invasion](docs/handoffs/conquered-planet/handoff.md),
 [os error 997](docs/handoffs/net-os-error-997/handoff.md),
@@ -25,28 +26,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/startup-movies.md`](docs/plans/startup-movies.md).
+Plan and outcome: [`docs/plans/fast-late-saves.md`](docs/plans/fast-late-saves.md). How it
+works and what to mind when the state changes:
+[`save-format.md`](docs/decisions/save-format.md), "Stored states".
 
-* The start now plays the Infogrames logo, the Quicksilver logo and the intro
-  (154 seconds). The port could always play them, but starting one movie threw
-  away the rest of the queue. An ending movie behind a turn's movie was lost the
-  same way, and now plays.
-* Escape, Space or a click skips one movie, not all, as the original's code does.
-  From the first logo it takes three to reach the menu. Other keys do nothing.
-* The Infogrames logo has the original's border instead of filling the window.
-* The opening plays only when the game opens on the main menu. `--load`, `--play`,
-  `--host`, `--join`, `--multiplayer`, `--battle`, `--screenshot` and
-  the headless program do not wait for it. QA launchers that open the menu can add
-  `--no-movies`.
-
-The other movies in the original's folder are wired already (rows 5.10, 6.7):
-`spaceending`, `fifth_x_win` and `Senatewin` for the three wins, `defeat`,
-`senate_election`, and `first_x_` to `fifth_x_` for the Antaran X finds. Nothing
-was changed about when they play, and none was watched in the game this time.
+* Loading played every turn of the game again: 88 seconds for QA's turn 230 autosave, and
+  the time grows faster than the turns. A save now also holds the state before its last
+  turn, and loading plays that turn alone: under 10 seconds for the same game on a busy PC, of which a new game takes most.
+* The orders are still the save. A stored state that does not fit (an earlier build's save,
+  a changed state, a damaged file) is passed over and every turn is played again, as before.
+* Late saves are 2 to 4 MB instead of 4 KB. The small save is written at once and a
+  thread puts the state in after.
+* A window opens at once with `--load` and shows the turn a long load is at.
+* A player who comes back into a network game, and a resumed game, get the stored state too.
+  Until now a player coming back into a long game was silent for longer than the 15 seconds
+  the host waits.
+* Save version 22, network protocol 44. Older saves load as before.
 
 ## Left
 
-* Which mouse button skips a movie in the original was not traced (value 2 of
-  mouse event kind 3 in `0x4c3c60`). In the port any button does.
-* The sound was not listened to: the checks ran with `--mute`. The sound tracks
-  decode, and are tested against FFmpeg (row 9.54).
+* A save made by an earlier build is slow the first time, until it is saved again or a turn
+  is ended. The same holds for the first load after a build that changed the state.
+* Coming back into a long network game was tested with short games on one machine, not
+  with a late one on two.
+* The turns themselves still take 0.4 to 1 second each late in a large game.

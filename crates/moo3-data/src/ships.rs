@@ -32,7 +32,19 @@ use crate::mob::MobArchive;
 const MARKER: u8 = 0xC1;
 
 /// A 48.16 fixed-point number, exactly as the game stores it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Fixed(pub i64);
 
 impl Fixed {
@@ -60,7 +72,19 @@ impl fmt::Display for Fixed {
 }
 
 /// An 8-byte identifier, in reading order (already un-reversed).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Tag(pub [u8; 8]);
 
 impl Tag {
@@ -95,7 +119,7 @@ impl fmt::Display for Tag {
 }
 
 /// Fields every design item starts with (`tShipDesignItem`, read at `0x5f7080`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ItemBase {
     /// Item category, usually the class tag again (`ShWepSys`, `ShReqSys`).
     pub category: Tag,
@@ -113,7 +137,7 @@ pub struct ItemBase {
 
 /// A `tTagValueOperator`: apply `value` to the quantity named `target` with
 /// the operator byte `op` (an ASCII character such as `*` or `+`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TagModifier {
     pub target: Tag,
     pub value: Fixed,
@@ -122,7 +146,7 @@ pub struct TagModifier {
 
 /// `tShipDesignItemStandard` (read at `0x5fae60`): a base item plus an
 /// amount, a count and a list of modifiers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Standard {
     pub base: ItemBase,
     /// Size or space the item takes; meaning not confirmed.
@@ -133,7 +157,7 @@ pub struct Standard {
 }
 
 /// `tShipWeapon`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Weapon {
     pub standard: Standard,
     /// The weapon's row in `WeaponsTable` (its `Weapon#`).
@@ -194,7 +218,7 @@ impl Weapon {
 }
 
 /// `tMissileWarhead` and `tFighterWeapon`, which share one layout.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Warhead {
     pub base: ItemBase,
     pub kind: u32,
@@ -203,7 +227,7 @@ pub struct Warhead {
 }
 
 /// `tMissileChassis`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MissileChassis {
     pub base: ItemBase,
     pub values: [Fixed; 4],
@@ -214,7 +238,7 @@ pub struct MissileChassis {
 }
 
 /// `tFighterChassis`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FighterChassis {
     pub standard: Standard,
     pub values: [Fixed; 3],
@@ -225,7 +249,7 @@ pub struct FighterChassis {
 }
 
 /// One item of a design, by class.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Item {
     /// `ShWepSys`.
     Weapon(Weapon),
@@ -299,14 +323,14 @@ pub enum Item {
 }
 
 /// An item with the class tag it was stored under.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Component {
     pub class: Tag,
     pub item: Item,
 }
 
 /// One premade ship design.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ShipDesign {
     pub name: String,
     /// Tech application of the hull size (`TAHULL13`).

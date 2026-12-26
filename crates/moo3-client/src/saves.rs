@@ -4,7 +4,9 @@
 //! A save is a [`moo3_net::SaveGame`]: the start of the game and every
 //! turn's orders, with the state hash after each turn. Loading plays the
 //! turns again, which rebuilds the exact state and stops at the first turn
-//! that comes out different (another build or other rules). The files go
+//! that comes out different (another build or other rules). A long game's
+//! save also holds the state before its last turn, so that loading plays that
+//! turn alone; it is put in just after ([`store_later`]). The files go
 //! in one folder, named after the save, with [`EXTENSION`].
 //!
 //! Each turn is saved by itself too, in [`AUTO_DIR`] in that folder
@@ -22,7 +24,11 @@ use crate::screen::{Painter, View};
 use crate::scroll_bar::{self as bar, Bar, Fit};
 use crate::setup::{Key, TextField};
 use moo3_net::SaveGame;
+use moo3_sim::GameState;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::Mutex;
+use std::thread::JoinHandle;
 
 pub const EXTENSION: &str = "moo3save";
 /// The panels, and the questions they ask before overwriting or deleting.
@@ -118,15 +124,98 @@ fn file_for(dir: &Path, name: &str, extension: &str) -> PathBuf {
     dir.join(format!("{clean}.{extension}"))
 }
 
+/// Held while the saves' files change: the window writes them, and the thread
+/// of [`store_later`].
+static FILES: Mutex<()> = Mutex::new(());
+
+fn files() -> std::sync::MutexGuard<'static, ()> {
+    FILES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Writes a save, through a temporary file so a failed write leaves the
 /// old one whole.
 pub fn write(path: &Path, save: &SaveGame) -> Result<(), String> {
+    let _held = files();
+    replace(path, save)
+}
+
+fn replace(path: &Path, save: &SaveGame) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     let tmp = path.with_extension(format!("{EXTENSION}.tmp"));
     std::fs::write(&tmp, save.encode()).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A save just written, to have the state before its last turn put in.
+struct Later {
+    path: PathBuf,
+    save: SaveGame,
+    before: GameState,
+    /// An autosave. While the turns come faster than their states are
+    /// stored, only the newest one gets its own.
+    auto: bool,
+}
+
+/// The thread that stores states, once there was one to store.
+static STORING: Mutex<Option<(Sender<Later>, JoinHandle<()>)>> = Mutex::new(None);
+
+/// Puts `before`, the state before the last turn, into `save`, just written at
+/// `path`, on a thread of its own ([`SaveGame::store`]): it takes some tenths of
+/// a second late in a game. The save is whole without it and only loads
+/// slower, so nothing is said when it fails.
+pub fn store_later(path: &Path, save: SaveGame, before: GameState, auto: bool) {
+    let mut storing = STORING.lock().unwrap_or_else(|e| e.into_inner());
+    if storing.is_none() {
+        let (jobs, inbox) = channel::<Later>();
+        let run = move || {
+            while let Ok(first) = inbox.recv() {
+                let mut jobs: Vec<Later> = std::iter::once(first).chain(inbox.try_iter()).collect();
+                let newest = jobs.iter().rposition(|j| j.auto);
+                let mut at = 0..;
+                jobs.retain(|j| at.next() == newest || !j.auto);
+                jobs.into_iter().for_each(store_now);
+            }
+        };
+        let thread = std::thread::Builder::new().name("save".into()).spawn(run);
+        *storing = thread.ok().map(|t| (jobs, t));
+    }
+    if let Some((jobs, _)) = &*storing {
+        let _ = jobs.send(Later {
+            path: path.to_path_buf(),
+            save,
+            before,
+            auto,
+        });
+    }
+}
+
+fn store_now(job: Later) {
+    let Later {
+        path,
+        mut save,
+        before,
+        ..
+    } = job;
+    let written = save.encode();
+    if !save.store(&before) {
+        return;
+    }
+    let _held = files();
+    // Another save may have taken its place, or it is deleted.
+    if std::fs::read(&path).is_ok_and(|now| now == written) {
+        let _ = replace(&path, &save);
+    }
+}
+
+/// Waits until every state given to [`store_later`] is in its save.
+pub fn finish_storing() {
+    let storing = STORING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some((jobs, thread)) = storing {
+        drop(jobs);
+        let _ = thread.join();
+    }
 }
 
 pub fn read(path: &Path) -> Result<SaveGame, String> {
@@ -150,6 +239,11 @@ fn auto_turn(path: &Path) -> Option<i64> {
     let digits = path.file_stem()?.to_str()?.strip_prefix("AutoSave_")?;
     let all = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
     all.then(|| digits.parse().ok()).flatten()
+}
+
+/// The autosave of `turn` in the saves folder `dir`.
+pub fn auto_path(dir: &Path, turn: u32) -> PathBuf {
+    path_for(&dir.join(AUTO_DIR), &format!("AutoSave_{turn:05}"))
 }
 
 /// Saves `turn` (counted from 1) of the game by itself, as the original
@@ -183,10 +277,7 @@ pub fn autosave(dir: &Path, turn: u32, save: &SaveGame) -> Result<bool, String> 
     if every == 0 || last % every != 0 {
         return Ok(false);
     }
-    write(
-        &folder.join(format!("AutoSave_{turn:05}.{EXTENSION}")),
-        save,
-    )?;
+    write(&auto_path(dir, turn), save)?;
     // Through a temporary file: one cut short would turn autosaves off.
     let tmp = history.with_extension("dat.tmp");
     std::fs::write(&tmp, numbers([last, every, keep])).map_err(failed)?;

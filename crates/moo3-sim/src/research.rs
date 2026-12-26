@@ -366,7 +366,7 @@ pub fn level_cost(field: &FieldRule, level: u8) -> i64 {
 
 /// One school's share of the research (`+08` lock, `+09` slider, `+0c`
 /// points a turn).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct School {
     pub slider: u8,
     pub locked: bool,
@@ -375,7 +375,7 @@ pub struct School {
 
 /// One field's progress (`+10` level, `+14` points needed, `+18` points so
 /// far, `+1c` slider, `+20` points a turn).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Field {
     pub level: u8,
     /// The highest level a known technology needed of it (`+11`, 1 at
@@ -392,7 +392,7 @@ pub struct Field {
 }
 
 /// An empire's research in the fields.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Research {
     /// By [`ResearchRules::schools`].
     pub schools: Vec<School>,

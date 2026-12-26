@@ -34,7 +34,7 @@ pub enum StarMass {
     Interpolated,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StarInfo {
     /// Luminosity class, e.g. `V`.
     pub luminosity_class: String,
@@ -57,13 +57,13 @@ pub struct StarInfo {
 /// A people: a species and one of its races (region `+0x18` and `+0x19`,
 /// the rows of `racemodifiers.txt`). Natives are race 0 of species 8 to
 /// 18.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct People {
     pub species: u8,
     pub race: u8,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Region {
     /// Terrain type: 0 to 2 when generated; homeworld tables also use 3.
     /// What each value means is not mapped yet.
@@ -128,7 +128,7 @@ pub struct Region {
 }
 
 /// Physical properties shared by planets and moons.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Body {
     /// 1..=12; also the number of regions.
     pub size: u8,
@@ -160,7 +160,7 @@ pub struct Body {
 }
 
 /// How a planet or moon looks (body `+0x04`, `+0x08` and `+0x3c`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Look {
     /// The pictures of its surface and of its clouds (`x` for none).
     pub pictures: [String; 2],
@@ -168,7 +168,7 @@ pub struct Look {
     pub turned: u16,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Planet {
     /// 1..=8.
     pub orbit: u8,
@@ -293,7 +293,7 @@ pub const MAX_PLANET_NAME: usize = 20;
 /// the DEMOGRAPHIC INFO panel's POPULATION CHANGES). The original also
 /// has a figure for the starved (`+0x1f0`), but nothing sets it: hunger
 /// makes the growth negative.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct PeopleMoves {
     pub growth: Fixed,
     /// From and to other planets.
@@ -317,7 +317,7 @@ impl Planet {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StarSystem {
     pub star: StarInfo,
     pub planets: Vec<Planet>,
@@ -338,7 +338,7 @@ pub struct StarSystem {
 /// (`0x693c90`) and only then taken off the list of whoever holds it
 /// (`0x69d230`): the owner's own. Another empire's stay listed for good, so
 /// it still counts as being at the star. A bug of the original's, kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OldClaim {
     pub empire: EmpireId,
     pub orbit: u8,

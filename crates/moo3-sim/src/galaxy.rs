@@ -233,7 +233,7 @@ impl GalaxyConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum StarKind {
     #[default]
     Normal,
@@ -251,7 +251,7 @@ impl StarKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Star {
     pub id: StarId,
     /// Position in the galactic plane, parsecs from the centre.
@@ -262,7 +262,7 @@ pub struct Star {
     pub kind: StarKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Wormhole {
     pub a: StarId,
     pub b: StarId,
@@ -274,7 +274,7 @@ pub struct Wormhole {
     pub length: u8,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Nebula {
     pub star: StarId,
     /// Rolled in `0..65536`: the seed of its clouds on the map
@@ -282,7 +282,7 @@ pub struct Nebula {
     pub shape: u16,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Galaxy {
     /// Nearest the centre first; a star's id is its index.
     pub stars: Vec<Star>,

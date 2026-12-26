@@ -25,7 +25,7 @@ use crate::system::Planet;
 use crate::{Command, Controller, GameState, Issuer};
 
 /// One thing a person has done at a planet in the phase.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Act {
     /// Control Combat: the computer does nothing for them.
     Control,
@@ -66,7 +66,7 @@ impl Act {
 }
 
 /// An order for the phase, kept until it runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ordered {
     pub by: EmpireId,
     pub star: StarId,

@@ -35,7 +35,7 @@ pub mod reason {
 }
 
 /// The game's end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Outcome {
     /// `None` when nobody is left to win (`0x6b4050` gives -1).
     pub winner: Option<EmpireId>,
@@ -46,7 +46,7 @@ pub struct Outcome {
 }
 
 /// One empire's death.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Death {
     pub empire: EmpireId,
     /// See [`reason`].
@@ -54,7 +54,7 @@ pub struct Death {
     pub turn: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Victory {
     /// By [`kind`]: whether that win ends the game.
     pub enabled: [bool; 3],

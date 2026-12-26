@@ -1,32 +1,33 @@
-# Saved games: replays, not snapshots
+# Saved games: replays, with a state to start from
 
-Status: Accepted (plan 7.1, 2026-12-13).
+Status: Accepted (plan 7.1, 2026-12-13; the stored state 2026-12-25).
 
 ## Decision
 
 A saved game is the start of the game and every turn's orders
 (`moo3_net::SaveGame`, the format plan 4.6 made for network resyncs),
 written to a `.moo3save` file. Loading builds the first state from the start
-and plays the turns again.
+and plays the turns again. Since version 22 a save also holds the state before
+its last turn, where this build can read it, and only that turn is played
+(["Stored states"](#stored-states)). The orders are still the save: whatever
+happens to the stored state, the game loads from them.
 
 ## Why
 
 * The simulation is deterministic, so playing the orders again gives the
-  exact state. The save needs no encoding of the state, which is large and
-  still changing with every plan item.
+  exact state. The save never depends on an encoding of the state, which is
+  large and still changing with every plan item.
 * The state hash after each turn is kept. A save made with another build or
   other rules stops loading at the first turn that comes out different, with
   a message, instead of going on into a wrong game.
-* Saves are small: a game of computer empires adds a few bytes a turn.
+* The orders are small: a game of computer empires adds a few bytes a turn.
 * The same file can be sent to a network player to resume or repair a game.
 
 ## Costs
 
-* Loading takes as long as playing the turns again. Today that is quick (50
-  turns of a 50-star galaxy with eight computer empires load in about a
-  second, from a 790-byte file), but the turn will get slower as the
-  simulation fills in. If long games make loading slow, a snapshot of the
-  state every so many turns can be added, with the replay kept to check it.
+* Without a stored state, loading takes as long as playing the turns again,
+  and that grows faster than the turns do: about 90 seconds for turn 230 of a
+  large galaxy with eight computer empires.
 * A change to the simulation's rules makes the turns of earlier saves come out
   different. Such a save loads only while the simulation can still play by the
   earlier rule (`moo3_sim::PastRules`, since 2026-12-25): a turn that comes
@@ -44,6 +45,43 @@ and plays the turns again.
   version 1 files still load, with those at the settings every earlier
   game was played with (normal events, every victory, five-minute
   combats). The network protocol went to 2 with it.
+
+## Stored states
+
+`SaveGame::stored` (version 22, protocol 44, 2026-12-25) is the state before the
+last turn, and how many turns led to it. `GameState::to_snapshot` writes it (MessagePack
+with the fields' names, then zlib), 1 to 3 MB late in a game.
+
+* **The state before the last turn**, not after it: a loaded game opens with
+  that turn's reports, so the turn is played anyway, and its hash then
+  proves the state. The stored state's own hash is compared first.
+* **A state that does not fit is passed over**, and every turn is played as before.
+  So a change to the state costs players one slow load of each older save,
+  and never the save. The save made after it is quick again.
+* **There is no version of the state to raise.** What is read is written again and
+  must give the same bytes (`GameState::from_snapshot`). A field added, taken
+  away or renamed fails that, so do not put `#[serde(default)]` on one: it changes
+  nothing here. A new type inside the state derives `Serialize` and
+  `Deserialize`; the compiler asks for it.
+* **A field with `#[serde(skip)]` is lost** on the way. Only what the game's
+  rules files give, or what is empty between turns, may have it.
+  `moo3-headless --verify` and `--time` fail when a state does not come back
+  equal.
+* **A changed rule** needs nothing more than "When a rule changes" says: the
+  last turn is tried by the earlier rules too.
+* **Saving does not wait for it.** The client writes the save without the state
+  at once and a thread puts it in after (`saves::store_later`), if the file is still that
+  save. A client that dies in between leaves a whole save that loads slowly.
+* **Network games**: `Resync` sends the stored state along, and a host makes one for
+  a player who comes back (`Door`). Such a player says nothing while they
+  play turns again, and a silent player is dropped after 15 seconds
+  (`DROP_AFTER`), so they could not come back into a long game before.
+* **While a long load runs** the window shows the turn it is at. It is
+  open for that with `--load` too.
+
+Not chosen: a state every so many turns (more to write, and turns to play still),
+and keeping every earlier layout readable (a second history beside
+`PastRules`, for a state that changes most days).
 
 ## Orders of a turn not ended
 

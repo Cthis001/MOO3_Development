@@ -49,7 +49,7 @@ pub const MAX_PLANET_TAX: i64 = 450;
 const VICEROY_STEP: i64 = 10;
 
 /// The empire's tax rates (empire `+0xa0`, `+0xa8`, `+0xb0`), as shares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct TaxRates {
     /// The empire's own rate, on every planet.
     pub empire: Fixed,
@@ -194,7 +194,7 @@ const KEPT_RULER: i64 = 5;
 /// `0x61ce10`) if it was not the viceroy's own (the order's `+0x10` is 0,
 /// as the planet screen's spinner leaves it, `0x4225d0`). The viceroy then
 /// holds back for a while ([`kept_step`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KeptOrder {
     pub star: moo3_core::StarId,
     pub orbit: u8,
