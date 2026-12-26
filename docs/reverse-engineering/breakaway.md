@@ -20,8 +20,8 @@ the capital):
 (Reason 0 is a conquest and 2 a planet whose people died out; those go
 through `0x6a2c40` directly, not through slot 140.)
 
-1. The planet's race pair (planet slot 170, `0x6958a0`: the first entry of
-   its population list, race and number) is matched against every other
+1. The people most of the planet is (planet slot 170, `0x6958a0`: the first
+   entry of the list `0x695b60` makes, species and number) are matched against every other
    empire present in its system (system slot 27 count, slot 28 each, in
    the order they arrived), by the empire's race pair (`+0x80`, `+0x81`,
    slots 93 and 94). The first match is the heir.
@@ -133,7 +133,15 @@ In the port `GameState::leave` does it for all of them
 battle itself: there a third empire's forces break up as the planet falls,
 where the original waits for the ownership check later in the same turn.
 
-In the port the population is always the owner's race, so the heir is an
+The number (`+0x81`) is not the race chosen at the start. Each empire of a new
+game has a race record of its own, numbered slot + 4 (`0x4adaf0`, `0x6c9410`,
+`0x6cb3a0`), so two empires that start with one race are two peoples. A
+number is shared only by an empire that broke away and the people it came
+from: they alone can be each other's heirs. And the planet goes by its people,
+not its owner's: a conquered planet can go back to the empire it was taken from.
+
+**Ported** as `Empire::kin` (whose people an empire's are) and
+`homeworld::Peoples` (each people's number). Until protocol 45 the heir was any
 empire of the owner's race. Within a system the port goes by the planets'
 orbits, and lanes in the galaxy's order.
 
@@ -153,8 +161,9 @@ orbits, and lanes in the galaxy's order.
   who had seen it; whether the original does is not traced. It does not
   take the slot of a person, nor of an empire that resigned and still
   owns planets.
-* **Race.** The planet's race pair, unless its race is above 7 and not 19,
-  when the old empire's is used.
+* **Race.** The species and number of the people most of the planet is, unless
+  that species is above 7 and not 19 (natives, or nobody), when the old
+  empire's are used.
 * **Constructor** (`0x6b3b10` → `0x6714a0`): a player record with a flag
   (`0x6b3980`: a random one of the flags not taken) and the empire with
   its defaults, then empire slot 74 (`0x672c30`): the starting government

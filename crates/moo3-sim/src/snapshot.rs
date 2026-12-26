@@ -51,6 +51,7 @@ impl GameState {
         state.races.clone_from(&first.races);
         state.fleet_rules.clone_from(&first.fleet_rules);
         state.skip = first.skip;
+        state.name_peoples();
         Ok(state)
     }
 }
