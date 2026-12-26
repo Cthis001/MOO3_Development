@@ -5,32 +5,32 @@ battle bases	172.306	175.000	186.656
 battle ships	125.914	129.188	186.656
 battle survivors	148.576	151.719	186.656
 empire gross	179.069	190.188	654.000
-empire item 0 grants	380.080	389.656	654.000
-empire item 1 mil grants	373.391	382.906	654.000
-empire item 2 research	399.146	409.250	654.000
-empire item 3 unrest	416.159	424.719	654.000
+empire item 0 grants	438.548	450.344	654.000
+empire item 1 mil grants	426.782	440.125	654.000
+empire item 2 research	471.109	483.375	654.000
+empire item 3 unrest	467.521	478.969	654.000
 empire maintenance	653.000	653.000	654.000
-empire region unrest	287.428	298.094	654.000
+empire region unrest	311.581	321.375	654.000
 empire tax empire	654.000	654.000	654.000
 empire tax planet	654.000	654.000	654.000
 empire tax system	654.000	654.000	654.000
 empire taxes in	191.299	203.406	654.000
-empire treasury	104.604	114.188	654.000
+empire treasury	116.941	126.969	654.000
 landings	2.000	2.000	2.000
 landings beside others	2.000	2.000	2.000
 near stars	723.000	723.000	723.000
-planet balance	1402.839	1444.875	6660.250
+planet balance	1640.918	1691.594	6660.312
 planet gift	6649.726	6653.875	6660.250
 planet gift on	6656.019	6660.250	6660.250
-planet granted	4424.499	4496.219	6660.250
-planet gross	4394.426	4433.188	6660.250
-planet income	4163.468	4209.344	6660.250
+planet granted	4858.425	4957.656	6660.312
+planet gross	4511.185	4557.031	6660.312
+planet income	4263.511	4309.312	6660.312
 planet industry	5654.712	5690.219	6660.250
 planet infrastructure	4904.823	4925.375	7498.250
-planet ledger au	4700.534	4740.844	6660.250
+planet ledger au	4815.553	4863.219	6660.312
 planet research	6001.645	6050.375	6660.250
 planet tax rate	7359.369	7364.156	7498.250
-planet unrest	6176.438	6219.969	7498.250
-planet upkeep	5455.220	5490.969	6660.250
+planet unrest	6253.159	6303.562	7498.312
+planet upkeep	5687.667	5723.688	6660.312
 shared stars	715.986	718.875	723.000
 trade size	106.000	106.000	106.000
