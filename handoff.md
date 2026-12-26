@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the menu screens](docs/handoffs/menu-small-differences/handoff.md),
+([sliding panels](docs/handoffs/sliding-panels/handoff.md),
+[the menu screens](docs/handoffs/menu-small-differences/handoff.md),
 [parity floors](docs/handoffs/parity-floors/handoff.md),
 [the weight of the text](docs/handoffs/text-weight/handoff.md),
 [the encyclopedia's lists](docs/handoffs/encyclopedia-lists/handoff.md),

@@ -310,6 +310,75 @@ fn every_panel_opens_and_closes() {
     assert_eq!(d.screen.panel, None);
 }
 
+/// The larger panels unfold and slide: the headings and tabs do nothing
+/// meanwhile, a panel shuts before the next opens, and a build list before
+/// the panel under it.
+#[test]
+fn the_panels_slide_one_after_another() {
+    use crate::screen::{HEADING_CLOSES, HEADING_OPENS, PANEL_CLOSES, PANEL_OPENS};
+    use std::time::{Duration, Instant};
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    let start = Instant::now();
+    let on = |ms: u64| start + Duration::from_millis(ms);
+    let ground = |d: &Desk| {
+        let layers = d.screen.layers(&d.game());
+        let mut slabs = layers.iter().rev().filter(|l| l.areas().is_empty());
+        slabs.find_map(|l| l.under)
+    };
+    let queue = economics::list_strut(0).1;
+    d.press("ToPF2Btn");
+    assert_eq!(d.screen.step(on(0), 10.0), [HEADING_OPENS]);
+    assert!(d.screen.moving());
+    assert_eq!(
+        ground(&d),
+        Some(("c4iii_wb_1pb", [2.0, 380.0], [374.0, 173.0]))
+    );
+    // Another heading waits its turn: this press is lost.
+    d.press("ToPlEnv2");
+    assert_eq!(d.screen.panel, Some(Panel::Economics));
+    d.screen.step(on(100), 10.0);
+    assert!(!d.screen.moving(), "ECONOMICS opens in one part");
+    // Its build list, out of its tab.
+    d.press(queue);
+    d.screen.step(on(200), 10.0);
+    let (_, slit, size) = ground(&d).unwrap();
+    assert_eq!((slit[0], size), (383.0, [2.0, 50.0]));
+    d.press(queue);
+    assert_eq!(d.screen.queue, Some(0), "the tab does nothing");
+    assert_eq!(d.screen.step(on(400), 10.0), [PANEL_OPENS]);
+    assert!(!d.screen.moving());
+    // The heading shuts the list first, then the panel.
+    d.press("ToPF1Btn");
+    d.screen.step(on(500), 10.0);
+    assert_eq!(d.screen.held(), Some(Panel::Economics));
+    assert!(d.screen.lists.moving() && !d.screen.panels.moving());
+    let sounds = d.screen.step(on(700), 10.0);
+    assert_eq!(sounds, [HEADING_CLOSES, PANEL_CLOSES]);
+    assert!(!d.screen.lists.moving() && d.screen.panels.moving());
+    d.screen.step(on(800), 10.0);
+    assert!(!d.screen.moving() && d.screen.held().is_none());
+    // MILITARY INFO spreads once it is as high as it gets.
+    d.press("ToMlInf2");
+    d.screen.step(on(900), 10.0);
+    d.screen.step(on(1050), 10.0);
+    let (tile, at, size) = ground(&d).unwrap();
+    assert_eq!((tile, at[1], size[1]), ("c1vii_wb_2pb", 54.0, 454.0));
+    assert!((size[0] - 390.0).abs() < 0.1, "{size:?}");
+    d.screen.step(on(1100), 10.0);
+    assert!(!d.screen.moving());
+    // With the animations off all is gone and there at once.
+    let off = crate::slide::speed(0);
+    d.screen.show(None);
+    d.screen.step(on(1200), off);
+    assert!(!d.screen.moving() && d.screen.held().is_none());
+    d.press("PStrBtnR");
+    assert_eq!(d.screen.step(on(1300), off), [PANEL_OPENS]);
+    assert!(!d.screen.moving() && d.screen.held() == Some(Panel::Structures));
+}
+
 #[test]
 fn rename_gives_the_order() {
     let Some((state, at, layouts)) = desk() else {

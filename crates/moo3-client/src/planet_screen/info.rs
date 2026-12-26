@@ -263,7 +263,7 @@ impl PlanetScreen {
         // (its layout's `+0x40`). It lies under the live buttons, which are
         // deeper in the tree, but over their still picture ([`stilled`]),
         // and an open ECONOMICS over both.
-        if self.panel.is_some() && !self.opener.over_system() {
+        if self.held().is_some() && !self.opener.over_system() {
             l.view.fades.insert(STRIP.into(), 0.5);
         } else {
             l.hide(&[STRIP]);
@@ -304,7 +304,8 @@ impl PlanetScreen {
             let size = s.size + 2.0 * grown;
             l.spots.push((Act::Planet(s.orbit), at, [size, size]));
         }
-        match self.panel {
+        let held = self.held();
+        match held {
             Some(Panel::Environment) => l.hide(&["PlntEnvr"]),
             Some(Panel::Economics) => l.hide(&["PlntEcon"]),
             Some(Panel::Classes) => l.hide(&["PlntClss"]),
@@ -313,10 +314,10 @@ impl PlanetScreen {
             Some(Panel::Structures) => l.view.open = Some(ms::STRUCTURES_PANEL.into()),
             None => {}
         }
-        if self.panel != Some(Panel::Economics) {
+        if held != Some(Panel::Economics) {
             income(&mut l, planet, false);
         }
-        if self.panel != Some(Panel::Environment) {
+        if held != Some(Panel::Environment) {
             l.text("ETypeTxt", climate_type(g, planet, false));
             if let Some(a) = l.area("EnvrMaps") {
                 let map = ClimateMap::of(planet, ideal(g, None), false);

@@ -67,8 +67,8 @@ pub(super) struct Foot {
 }
 
 /// Where the panel goes, and the bar that ties it to its heading.
-const AT: [f32; 2] = [65.0, 151.0];
-const STRUT_AT: [f32; 2] = [539.0, 293.0];
+pub(super) const AT: [f32; 2] = [65.0, 151.0];
+pub(super) const STRUT_AT: [f32; 2] = [539.0, 293.0];
 
 const PEOPLE_MOODS: [&str; 6] = [
     "ico_plnts_stable2",

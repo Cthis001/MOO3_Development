@@ -3914,7 +3914,7 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
 /// The shipyards' NEW DESIGN tab (`Tab00006`): the ship size, class and
 /// mission picked in its three boxes, and the design AUTO-BUILD made
 /// from them.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewDesign {
     pub hull: usize,
     pub style: usize,
@@ -3924,6 +3924,8 @@ pub struct NewDesign {
     pub failed: bool,
     /// The open item panel.
     pub panel: Option<crate::design_panels::Panel>,
+    /// The item panels sliding open and shut, by kind.
+    pub slide: crate::slide::Drawer<usize>,
     /// The picked line of the parts box (`0x958e84`). Only opening the tab
     /// and an item panel's CONFIRM go back to the armour line; it may be past
     /// the end of a design's parts, and then none is lit.
@@ -5777,8 +5779,8 @@ pub fn new_design_view(
             "No design fits these choices".into(),
         );
     }
-    if let Some(panel) = &nd.panel {
-        crate::design_panels::cover(&mut v, panel);
+    if let Some(kind) = crate::design_panels::held(nd) {
+        crate::design_panels::cover(&mut v, kind);
     }
     Some((v, parts))
 }

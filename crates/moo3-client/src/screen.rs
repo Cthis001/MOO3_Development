@@ -2598,6 +2598,10 @@ pub(crate) fn is_lit(name: &str, at: [f32; 2]) -> bool {
 /// and 7: `APRTOPEN`, `APRTCLSE`).
 pub const PANEL_OPENS: &str = "aperopen";
 pub const PANEL_CLOSES: &str = "aperclose";
+/// The sounds of a folding heading's panel as it begins to unfold or to
+/// fold (`ACRDOPEN`, `ACRDCLSE`).
+pub const HEADING_OPENS: &str = "accordrollA";
+pub const HEADING_CLOSES: &str = "accordrollB";
 
 thread_local! {
     /// The press sound of the last control [`hit`] found, for the window
