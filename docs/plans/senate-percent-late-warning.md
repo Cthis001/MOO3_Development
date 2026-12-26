@@ -27,7 +27,7 @@ first turn's news on turn 2.
 
 1. A test for each, seen to fail.
 2. `about` makes the sign single.
-3. `GameState::advance` starts with no reports. What an empire given back to a person is
+3. `GameState::advance` starts with no reports, so a leader hired as a game is made is told of on turn 1 too. What an empire given back to a person is
    told as its turn opens is dropped too, since that turn is ending.
 4. The client lists the opening news in the SitRep of the game it opens, once if the save
    has it already.

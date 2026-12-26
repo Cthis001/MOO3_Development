@@ -4801,7 +4801,9 @@ fn empires_hire_entourage_leaders() {
     assert_eq!(rules.leaders.entourage.len(), 3);
     assert_eq!(rules.leaders.hire_per_mille, [500, 250, 125, 63]);
     let mut seen = 0;
-    let first = s.advance_turn();
+    // Some join as the game is made, which its first SitRep tells.
+    let mut first = std::mem::take(&mut s.reports);
+    first.extend(s.advance_turn().reports);
     // Every empire gets a ruler and a plain leader in its first turn, and
     // keeps them.
     let rulers: Vec<_> = s.empires[1..]
@@ -4815,20 +4817,20 @@ fn empires_hire_entourage_leaders() {
     }
     // Each who joins is told of once, by name, to the empire they join
     // (`0x673340`), and each whose luck runs out too (`0x68e800`).
-    let named = |r: &moo3_sim::TurnReport, e: moo3_core::EmpireId, kind: &str| -> Vec<String> {
-        let of = r.reports.iter().filter(|x| x.empire == e && x.kind == kind);
+    let named = |r: &[moo3_sim::reports::Report], e: moo3_core::EmpireId, kind: &str| {
+        let of = r.iter().filter(|x| x.empire == e && x.kind == kind);
         of.map(|x| match &x.value1 {
             Some(moo3_sim::reports::Value::Leader(name)) => name.clone(),
             v => panic!("{kind}: {v:?}"),
         })
-        .collect()
+        .collect::<Vec<_>>()
     };
     let mut there: Vec<Vec<String>> = Vec::new();
     for e in &s.empires {
         there.push(named(&first, e.id, "EntourageLeader"));
     }
     for _ in 0..40 {
-        let report = s.advance_turn();
+        let report = s.advance_turn().reports;
         for (e, had) in s.empires.iter().zip(&mut there) {
             let left = named(&report, e.id, "LeaderDied");
             had.retain(|n| !left.contains(n));
