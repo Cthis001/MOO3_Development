@@ -104,6 +104,7 @@ impl Standing {
     pub fn lost(&mut self) {
         self.acquired = false;
         self.conquered = false;
+        self.just_fallen = false;
     }
 
     /// `0x6a65b0`: the turn's classes, each written unless it or the one

@@ -2207,16 +2207,19 @@ impl GameState {
     pub fn planet_class(&self, star: usize, orbit: u8) -> Option<[u8; 2]> {
         let system = self.galaxy.systems.get(star)?.as_ref()?;
         let at = system.planets.iter().position(|p| p.orbit == orbit)?;
-        self.planet_classes(self.races.as_deref()?)
-            .into_iter()
-            .find(|&(s, i, _)| (s, i) == (star, at))
-            .map(|(_, _, c)| c)
+        self.planet_classes(self.races.as_deref()?, Some((star, at)))
+            .first()
+            .map(|&(_, _, c)| c)
     }
 
     /// Every owned colony's classes this turn (the planet turn's
     /// `0x6a65b0`, after its value), from what the turn's economy left,
-    /// as `(star, planet index, classes)`.
-    fn planet_classes(&self, rules: &RaceRules) -> Vec<(usize, usize, [u8; 2])> {
+    /// as `(star, planet index, classes)`; or one planet's alone.
+    fn planet_classes(
+        &self,
+        rules: &RaceRules,
+        only: Option<(usize, usize)>,
+    ) -> Vec<(usize, usize, [u8; 2])> {
         let now = self.original_turn();
         let values = crate::planet_value::Valuer::new(self);
         let worst_state = |p: &crate::system::Planet| {
@@ -2231,6 +2234,9 @@ impl GameState {
         for (star, system) in self.galaxy.systems.iter().enumerate() {
             let Some(system) = system else { continue };
             for (i, p) in system.planets.iter().enumerate() {
+                if only.is_some_and(|o| o != (star, i)) {
+                    continue;
+                }
                 let Some(e) = p.owner.and_then(|o| self.empire(o)) else {
                     continue;
                 };
@@ -2768,7 +2774,7 @@ impl GameState {
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
-            for (star, i, classes) in self.planet_classes(rules) {
+            for (star, i, classes) in self.planet_classes(rules, None) {
                 if let Some(Some(system)) = self.galaxy.systems.get_mut(star) {
                     system.planets[i].standing.set(classes);
                 }

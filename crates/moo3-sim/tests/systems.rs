@@ -9652,6 +9652,22 @@ fn a_planet_just_taken_is_at_unrest_two_and_tells_nobody() {
     assert!(told(&r)
         .iter()
         .all(|(_, k)| !kind::UNREST.contains(&k.as_str())));
+    // The planet's own state was worked out before that (`+0x14c`), and
+    // reads Subjugated until the next turn works it out again. Its system's
+    // product is from before it was the winner's too, so the screen counts
+    // no system tax from it yet.
+    assert_eq!(planet_at(&mut now, star, orbit).worst_unrest(), 5);
+    now.empires[1].taxes.system = moo3_core::Fixed::ONE;
+    planet_at(&mut now, star, orbit).economy.gross_product = 1000;
+    let tax = |s: &mut moo3_sim::GameState| {
+        let p = planet_at(s, star, orbit).clone();
+        moo3_sim::homeworld::tax_income(s, star.0 as usize, &p)
+    };
+    let own = tax(&mut now);
+    now.advance(&[]);
+    assert!(planet_at(&mut now, star, orbit).worst_unrest() < 5);
+    planet_at(&mut now, star, orbit).economy.gross_product = 1000;
+    assert!(own < 1000 && tax(&mut now) >= 1000);
     // By the rules of the build before, its empty regions were calm at once.
     let mut builds = moo3_sim::PastRules::ALL.into_iter();
     let rules = builds.find(|p| p.fallen_settle_at_once).unwrap();

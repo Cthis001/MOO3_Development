@@ -2859,6 +2859,20 @@ pub const TAX_STEP: u16 = 10;
 /// The Planet Econ AI check box (`BuildAIR`): the planet's viceroy.
 pub const ECON_AI: &str = "BuildAIR";
 
+/// A planet's two classifications as its screen shows them: what the game
+/// makes of it now (`0x6a6620`), but a class of the player's own as kept.
+pub fn shown_classes(state: &GameState, star: usize, p: &moo3_sim::system::Planet) -> [u8; 2] {
+    let kept = p.standing.classes;
+    let now = state.planet_class(star, p.orbit).unwrap_or(kept);
+    [0, 1].map(|k| {
+        if kept[k] >= moo3_sim::classes::PLAYER_DEFINED {
+            kept[k]
+        } else {
+            now[k]
+        }
+    })
+}
+
 /// A planet's tax rate in thousandths, with the player's orders this turn.
 pub fn planet_tax(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> u16 {
     queued
@@ -3002,7 +3016,10 @@ pub fn planet_info_content(
         format!("{} / {}", people.round() as i64, most.round() as i64),
     );
     // The planet's two classifications (`PLCLS`), in their drop-downs.
-    for (rect, class) in ["PlClsD1R", "PlClsD2R"].iter().zip(p.standing.classes) {
+    for (rect, class) in ["PlClsD1R", "PlClsD2R"]
+        .iter()
+        .zip(shown_classes(state, star, p))
+    {
         let name = names
             .strings
             .list("PLCLS")
@@ -8743,6 +8760,13 @@ pub(crate) mod tests {
                 assert_eq!(kept(&state, me, filters), want, "{worst} {filters}");
             }
         }
+        // One conquered in the turn just played still counts as Subjugated,
+        // though its regions are at Unrest2 by now.
+        let (mut state, me) = four_holders(2);
+        let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;
+        planets[0].standing.just_fallen = true;
+        assert_eq!(planet_rows(&state, me)[0].unrest, "Subjugated");
+        assert_eq!(kept(&state, me, 1), [2, 4]);
         // A planet seen earlier but not now goes by its state now.
         let (mut state, me) = four_holders(2);
         let planets = &mut state.galaxy.systems[0].as_mut().unwrap().planets;

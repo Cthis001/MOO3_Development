@@ -1457,12 +1457,15 @@ pub(crate) fn area_sites(
         research: &rules.research,
         locals: &[],
     };
+    // Its own people work a region's farm and mine, whoever owns it.
+    let locals = locals(rules, info, planet);
     let regions = planet
         .body
         .regions
         .iter()
         .enumerate()
         .map(|(i, r)| {
+            let local = locals.get(i).and_then(Option::as_ref);
             let m = crate::planet_buildings::region_modifiers(
                 &rules.research,
                 r,
@@ -1470,8 +1473,13 @@ pub(crate) fn area_sites(
                 rules.state_mods.get(usize::from(r.unrest_state)),
             )
             .unwrap_or_else(|| mods.clone());
-            let (food, minerals) =
-                crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
+            let m = local.map_or_else(|| m.clone(), |l| l.swap(&m));
+            let here = Context {
+                mods: &m,
+                species: local.map_or(cx.species, |l| l.species),
+                ..cx
+            };
+            let (food, minerals) = crate::economy::potentials(&here, planet, r);
             crate::improvements::RegionFacts {
                 taken: !r.held_by(planet.owner),
                 population: r.population,

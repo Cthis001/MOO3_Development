@@ -205,7 +205,10 @@ pub(super) fn class_name(g: &Game, class: u8) -> String {
     g.list_or("PLCLS", usize::from(class), "")
 }
 
-/// The planet's classification `k` with this turn's orders.
+/// The planet's classification `k` with this turn's orders. The original works
+/// it out as the panel is filled (`0x5846d0`, planet slot `0x49c`): the colony
+/// keeps the last turn's, from before a planet just conquered was handed over.
+/// Only a class of the player's own is shown as kept.
 pub(super) fn class_now(g: &Game, k: u8) -> u8 {
     let ordered = g.queued.iter().rev().find_map(|c| match c {
         Command::SetPlanetClass {
@@ -216,11 +219,8 @@ pub(super) fn class_now(g: &Game, k: u8) -> u8 {
         } if (star.0 as usize, *orbit, *which) == (g.star, g.orbit, k) => Some(*class),
         _ => None,
     });
-    let kept = || {
-        g.planet()
-            .map(|p| p.standing.classes[usize::from(k.min(1))])
-    };
-    ordered.or_else(kept).unwrap_or(0)
+    let shown = || Some(ms::shown_classes(g.state, g.star, g.planet()?)[usize::from(k.min(1))]);
+    ordered.or_else(shown).unwrap_or(0)
 }
 
 /// What a classification's drop-down offers (`0x5846d0`): what the game
@@ -320,21 +320,23 @@ impl PlanetScreen {
         if held != Some(Panel::Environment) {
             l.text("ETypeTxt", climate_type(g, planet, false));
             if let Some(a) = l.area("EnvrMaps") {
-                let map = ClimateMap::of(planet, ideal(g, None), false);
+                let map = ClimateMap::of(planet, ideal(g, dwellers(g)), false);
                 l.part(Extra::Map(map, a.at));
             }
         }
         Some(l)
     }
 
+    /// The drop-down's species, natives' too (`PltEnvVB`, 0 to 19).
     pub(super) fn species_names(&self, g: &Game) -> Vec<String> {
         let list = g.names.strings.list("SPECS").unwrap_or_default();
-        list.iter().take(8).cloned().collect()
+        list.iter().take(20).cloned().collect()
     }
 
     /// The species ENVIRONMENT's maps are for, by its number.
     pub(super) fn species(&self, g: &Game) -> usize {
-        self.species.or_else(|| own_group(g)).unwrap_or(0)
+        let first = || dwellers(g).or_else(|| own_group(g));
+        self.species.or_else(first).unwrap_or(0)
     }
 
     pub(super) fn environment<'a>(&self, g: &Game<'a>) -> Option<Vec<Layer<'a>>> {
@@ -527,6 +529,13 @@ pub(super) fn own_people(g: &Game) -> Option<People> {
     Some(moo3_sim::migration::people_of(&info))
 }
 
+/// The species most of the planet's people are of (planet slot 170, `0x6958a0`),
+/// whose ideal ENVIRONMENT's rings are round (`0x57e790`).
+fn dwellers(g: &Game) -> Option<usize> {
+    let ((species, _), _) = crate::system_screen::dominant(g.state, g.planet()?)?;
+    usize::try_from(species).ok()
+}
+
 /// The species the viewer's race is of, 0 to 7.
 fn own_group(g: &Game) -> Option<usize> {
     crate::system_screen::species_of(g.state, g.me()?)
@@ -539,14 +548,10 @@ fn ideal(g: &Game, group: Option<usize>) -> Option<[f32; 2]> {
     let own = rules.race_for(e.id, e.race)?;
     let h = match group.filter(|k| own_group(g) != Some(*k)) {
         None => own.habitability,
+        // Natives have an ideal too (`0x6ca8f0`).
         Some(k) => {
-            let of = |r: &&moo3_data::rules::Race| usize::try_from(r.species) == Ok(k);
-            let race = rules.races.iter().find(of)?;
-            let who = People {
-                species: u8::try_from(race.species).ok()?,
-                race: u8::try_from(race.race).ok()?,
-            };
-            rules.people(who)?.habitability
+            let mut all = rules.habitability.iter();
+            all.find(|h| usize::try_from(h.species) == Ok(k))?
         }
     };
     Some([h.temperature_factor as f32, h.atmosphere_factor as f32])

@@ -49,6 +49,16 @@ fn a_planet_just_conquered() {
         state.planet_class(AT.0, p.orbit),
         tax(&state),
     );
+    // As the original's planet screen shows them.
+    assert_eq!(p.worst_unrest(), 5);
+    assert_eq!(state.planet_class(AT.0, p.orbit), Some([24, 2]));
+    assert_eq!(tax(&state), 56);
+    for (i, r) in p.body.regions.iter().enumerate() {
+        println!(
+            "region {i} people {:?} {:?} areas {:?} eco {} terrain {} infrastructure {:?}",
+            r.population, r.people, r.areas, r.ecosystem, r.terrain, r.infrastructure
+        );
+    }
     println!(
         "rate {:?} product {} trade {} balance {} income {} granted {} shares {:?}",
         p.tax_rate,
