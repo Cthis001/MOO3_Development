@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what the item panels open on](docs/handoffs/engines-panel-opening/handoff.md),
+([Stealth designs](docs/handoffs/stealth-auto-build/handoff.md),
+[what the item panels open on](docs/handoffs/engines-panel-opening/handoff.md),
 [landing with no troops left](docs/handoffs/landing-without-troops/handoff.md),
 [the Senate's percent signs](docs/handoffs/senate-percent-signs/handoff.md),
 [the long game's money](docs/handoffs/long-game-money/handoff.md),

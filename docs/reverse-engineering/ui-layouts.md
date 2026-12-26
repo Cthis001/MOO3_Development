@@ -5968,8 +5968,9 @@ and `0x5179a0` does not look at its answer: the design shows with its engine,
 armour and shields and no weapon (from the code). It is the same, ticked or
 not, when no weapon for the mission is known or fits. A pod or scanner too large
 for the space left goes in before AUTO-BUILD stops, so the design shows over
-capacity (`original-bugs.md`; with the box unticked the port takes the smallest
-hull that holds it instead). The computers' designs pass 0.
+capacity (`original-bugs.md`; the port takes the smallest hull that holds it
+instead, with the best stealth part that fits beside it when the box is ticked,
+and the size box names that hull). The computers' designs pass 0.
 
 | | The setting | The box |
 |---|---|---|

@@ -1896,34 +1896,6 @@ pub fn auto_design(
     Some(d)
 }
 
-/// The design AUTO-BUILD shows a person, on hull `hull` and style `style`:
-/// as [`auto_design`], but where it stops short (the weapon is not known,
-/// say) the design is given as far as it got, as the original shows it
-/// (`0x5179a0` does not look at the answer). With NEW DESIGN's Stealth box
-/// ticked (`stealth`), the part of the most `DefTgtRg` that fits goes in
-/// before the weapons. A colony pod or the like that is too large goes in
-/// anyway, so such a design is over its hull's capacity
-/// (`original-bugs.md`).
-#[allow(clippy::too_many_arguments)]
-pub fn shown_design(
-    catalog: &Catalog,
-    rules: &ShipMission,
-    mission: u32,
-    hull: usize,
-    style: usize,
-    owner: u8,
-    designs: usize,
-    stealth: bool,
-) -> Draft {
-    let mut d = Draft::new(catalog, owner, designs);
-    let (hull, style) = (Some(hull), Some(style));
-    // However far it gets.
-    let _ = build(
-        &mut d, catalog, rules, mission, hull, style, designs, stealth,
-    );
-    d
-}
-
 /// The steps of `0x504480` on the empty design `d`: `None` when it stops
 /// before its end.
 #[allow(clippy::too_many_arguments)]
@@ -2526,6 +2498,68 @@ pub fn smallest_design(
     Some(d)
 }
 
+/// The design AUTO-BUILD makes a person: [`auto_design`] on the hull and
+/// style picked, or with the Stealth box ticked the same with its part. When
+/// a scanner or pod is too large for that hull, the smallest one that holds
+/// it: here the original overfills the hull picked, which the port corrects
+/// (`original-bugs.md`). One that stops short otherwise (the weapon is not
+/// known, say) is given as far as it got, as the original shows it
+/// (`0x5179a0` does not look at the answer).
+#[allow(clippy::too_many_arguments)]
+pub fn person_design(
+    catalog: &Catalog,
+    rules: &ShipMission,
+    mission: u32,
+    hull: usize,
+    style: usize,
+    owner: u8,
+    designs: usize,
+    stealth: bool,
+) -> Draft {
+    let mut d = Draft::new(catalog, owner, designs);
+    let (h, s) = (Some(hull), Some(style));
+    if build(&mut d, catalog, rules, mission, h, s, designs, stealth).is_some() {
+        return d;
+    }
+    let small = || smallest_design(catalog, rules, mission, style, owner, designs);
+    if !stealth {
+        return small().unwrap_or(d);
+    }
+    if let Some(up) = stealthy_up(catalog, rules, mission, hull, style, owner, designs) {
+        return up;
+    }
+    // No hull holds both: the pod matters more than hiding it.
+    if free(&d.design) < Fixed::ZERO {
+        return small().unwrap_or(d);
+    }
+    d
+}
+
+/// [`smallest_design`] with a stealth part: the first hull from `hull` up
+/// that holds the mission's part and one of `DefTgtRg`, the best that fits
+/// beside it. `None` for armed missions and when no hull does.
+fn stealthy_up(
+    catalog: &Catalog,
+    rules: &ShipMission,
+    mission: u32,
+    hull: usize,
+    style: usize,
+    owner: u8,
+    designs: usize,
+) -> Option<Draft> {
+    let least = smallest_design(catalog, rules, mission, style, owner, designs)?.hull?;
+    (hull.max(least)..catalog.hulls.len()).find_map(|h| {
+        let mut d = smallest_design(catalog, rules, mission, style, owner, designs)?;
+        d.set_hull(catalog, h);
+        let room = free(&d.design);
+        if !best_special(&mut d, catalog, room, "DefTgtRg", true) || !check(&d.design, catalog) {
+            return None;
+        }
+        d.name(designs);
+        Some(d)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2761,7 +2795,7 @@ mod tests {
         // Too large for the hull, however good.
         c.specials.push(ecm("EcmC", 200, 3.0));
         let rules = mission("Colony", 0, 60);
-        let stealthy = |c: &Catalog| shown_design(c, &rules, 8, 0, 0, 1, 0, true);
+        let stealthy = |c: &Catalog| person_design(c, &rules, 8, 0, 0, 1, 0, true);
         let got = codes(&stealthy(&c));
         assert!(got.iter().any(|g| g == "EcmB") && got.iter().any(|g| g == "Pod"));
         assert!(!got.iter().any(|g| g == "EcmA" || g == "EcmC"));
