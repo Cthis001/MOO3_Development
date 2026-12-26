@@ -62,7 +62,7 @@ QA compared the bombardment screens at Pinell IV
 ## Left
 
 * **24 buildings against 23, for row 8.1.** The save has 24 and none is marked destroyed. The
-  original most likely loses Pinell IV's one space base in the battle just before. In the
+  original loses Pinell IV's one space base in the battle just before (seen by QA: its FORCES
+  tab has Fighter bases 1 before the battle, 0 after). In the
   port's battle the fleet beats the empty planet beside its target (list place 4, target 3),
-  so the target keeps its base. Look at which planet an assaulting fleet shoots at. To prove
-  it, look at the planet's bases in the original right after that battle.
+  so the target keeps its base. Look at which planet an assaulting fleet shoots at.
