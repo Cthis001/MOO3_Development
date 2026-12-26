@@ -19,6 +19,8 @@ pub const CREATE_PANEL: &str = "upperRT2";
 pub const PANEL_AT: &str = "GamePrmR";
 /// The status and chat lines, and the games found.
 pub const MESSAGES: &str = "ChatRect";
+/// The list in it that its bar scrolls.
+pub const MESSAGE_LIST: &str = "MsgsLst";
 pub const GAMES: &str = "GamesRct";
 /// The games box's rows: how tall each is, and the box's height and scroll
 /// bar thumb.
@@ -57,8 +59,9 @@ pub struct TextField {
     pub digits: bool,
 }
 
-/// The cursor's mark in a box with the focus.
-pub const CARET: char = '_';
+/// Where the cursor stands in the words of a box with the focus: a mark of
+/// the port's own, which [`crate::screen`] draws as the original's line.
+pub const CARET: char = '\u{E0CA}';
 
 /// A key that edits a box, from the window's keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,6 +139,11 @@ impl TextField {
         }
     }
 
+    /// Puts the cursor `letters` in, as a click there does (`0x72f0a0`).
+    pub fn put_cursor(&mut self, letters: usize) {
+        self.cursor = letters.min(self.len());
+    }
+
     /// Edit with `key`; whether it was an editing key.
     pub fn key(&mut self, key: &Key) -> bool {
         match key {
@@ -159,7 +167,7 @@ impl TextField {
         true
     }
 
-    /// The words as drawn: with a mark at the cursor when the box has the
+    /// The words as drawn: with [`CARET`] at the cursor when the box has the
     /// focus.
     pub fn shown(&self, focused: bool) -> String {
         if !focused {
@@ -428,7 +436,7 @@ impl Setup {
         self.lines.push(line.into());
     }
 
-    fn field(&mut self, f: Field) -> &mut TextField {
+    pub fn field(&mut self, f: Field) -> &mut TextField {
         match f {
             Field::Octet(i) => &mut self.octets[i.min(3)],
             Field::RoomCode => &mut self.room_code,
@@ -534,11 +542,20 @@ impl Setup {
         }
     }
 
+    /// Whether SEND MESSAGE works: it starts grey, and lights while the box
+    /// holds more than blanks and there is a game to send to (`0x4eee30`,
+    /// the network's `+0x12d0`). Enter presses it (`0x4eeee0`).
+    fn can_send(&self) -> bool {
+        (self.hosting || self.joining) && !self.chat.text.trim().is_empty()
+    }
+
     fn send_chat(&mut self) -> Option<Action> {
+        if !self.can_send() {
+            return None;
+        }
         let text = std::mem::take(&mut self.chat.text);
         self.chat.cursor = 0;
-        let text = text.trim().to_owned();
-        (!text.is_empty()).then_some(Action::Say(text))
+        Some(Action::Say(text.trim().to_owned()))
     }
 
     fn join(&mut self) -> Option<Action> {
@@ -761,6 +778,9 @@ impl Setup {
                 Connect::Room => 2,
             },
         );
+        if !self.can_send() {
+            view.buttons.insert("SendMsgR".into(), 3);
+        }
         // The logo is for an internet service that has closed.
         view.hide.push("GSpyLgoR".into());
         // CONNECTION sits on a white bar.
@@ -956,7 +976,11 @@ mod tests {
         f.key(&Key::End);
         f.key(&Key::Backspace);
         assert_eq!(f.text, "ell!?");
-        assert_eq!(f.shown(true), "ell!?_");
+        assert_eq!(f.shown(true), format!("ell!?{CARET}"));
+        f.put_cursor(1);
+        assert_eq!(f.shown(true), format!("e{CARET}ll!?"));
+        f.put_cursor(9);
+        assert_eq!(f.cursor, 5);
         assert_eq!(f.shown(false), "ell!?");
         let mut d = TextField {
             max: 3,
@@ -1097,9 +1121,23 @@ mod tests {
     fn chat_lines_are_sent_and_shown() {
         let mut s = Setup::new("Ann", "Ann's game");
         s.click("ChatMsgR", "", None);
+        let grey = |s: &Setup| s.content().view.buttons.get("SendMsgR") == Some(&3);
+        // Without a game there is nobody to send to: the words stay.
+        assert!(grey(&s));
         typed(&mut s, "hi all");
+        assert!(grey(&s));
+        assert_eq!(s.key(&Key::Enter), None);
+        assert_eq!(s.click("SendMsgR", "SEND MESSAGE", None), None);
+        assert_eq!(s.chat.text, "hi all");
+        s.hosting = true;
+        assert!(!grey(&s));
+        // Blanks are no message.
+        let words = std::mem::replace(&mut s.chat, TextField::with("  ", 120));
+        assert!(grey(&s));
+        s.chat = words;
         assert_eq!(s.key(&Key::Enter), Some(Action::Say("hi all".into())));
         assert_eq!(s.chat.text, "");
+        assert!(grey(&s), "grey again once sent");
         for i in 0..12 {
             s.say(format!("line {i}"));
         }

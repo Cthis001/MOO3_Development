@@ -542,6 +542,9 @@ pub struct Panel {
     /// The name to save as, and whether it was typed in: SAVE greys once
     /// its name is rubbed out.
     pub name: TextField,
+    /// Whether the name box has the focus: from a click in it to one
+    /// anywhere else, as the original's boxes (`0x70bdb0`).
+    pub typing: bool,
     typed: bool,
     pub ask: Option<Ask>,
     /// A line in place of the heading, after something went wrong.
@@ -561,6 +564,7 @@ impl Panel {
             picked: None,
             bar: Bar::default(),
             name: TextField::with(suggested, NAME_MAX),
+            typing: false,
             typed: false,
             ask: None,
             problem: None,
@@ -580,6 +584,7 @@ impl Panel {
             picked: None,
             bar: Bar::default(),
             name: TextField::with("", NAME_MAX),
+            typing: false,
             typed: false,
             ask: None,
             problem: None,
@@ -712,6 +717,13 @@ impl Panel {
         file_for(&self.dir, &self.name.text, extension)
     }
 
+    /// A click gave the name box the focus, `letters` into the name, or
+    /// (`None`) was somewhere else.
+    pub fn focus(&mut self, letters: Option<usize>) {
+        self.typing = letters.is_some();
+        self.name.put_cursor(letters.unwrap_or(self.name.cursor));
+    }
+
     /// A click on the panel's part `name` (or a question's).
     pub fn click(&mut self, name: &str) -> Option<Act> {
         if let Some(ask) = self.ask {
@@ -766,7 +778,7 @@ impl Panel {
         }
     }
 
-    /// A key: typing goes into the name, Enter confirms, Escape cancels
+    /// A key: typing goes into the name once its box is clicked, Enter confirms, Escape cancels
     /// (the question, then the panel). LOAD GAME knows only Escape.
     pub fn key(&mut self, key: Option<&Key>) -> Option<Act> {
         match key {
@@ -778,7 +790,7 @@ impl Panel {
             Some(_) if self.mode == Mode::Load => None,
             Some(Key::Enter) if self.ask.is_some() => self.click(CONFIRM),
             Some(Key::Enter) => self.confirm(),
-            Some(k) if self.mode == Mode::Save && self.ask.is_none() => {
+            Some(k) if self.typing && self.ask.is_none() => {
                 self.name.key(k);
                 self.typed = true;
                 None
@@ -810,8 +822,10 @@ impl Panel {
             view.texts.insert(HEADER.into(), p.clone());
         }
         if self.mode == Mode::Save {
-            view.texts
-                .insert(NAME_TEXT.into(), self.name.shown(self.ask.is_none()));
+            view.texts.insert(
+                NAME_TEXT.into(),
+                self.name.shown(self.typing && self.ask.is_none()),
+            );
         }
         let fit = self.fit(room);
         if fit.fits() {
@@ -1026,6 +1040,11 @@ mod tests {
         let mut p = Panel::open(Mode::Save, d.clone(), "K");
         assert_eq!(p.picked, None);
         assert!(grey(&p, DELETE) && !grey(&p, CONFIRM));
+        // The name box takes nothing, and shows no cursor, until clicked.
+        p.key(Some(&Key::Backspace));
+        assert_eq!(p.content(176.0).texts[NAME_TEXT], "K");
+        p.focus(Some(1));
+        assert!(p.content(176.0).texts[NAME_TEXT].ends_with(crate::setup::CARET));
         p.key(Some(&Key::Backspace));
         assert!(grey(&p, CONFIRM));
         // SAVE DEV PLAN opens with no name and SAVE lit.
@@ -1140,6 +1159,7 @@ mod tests {
         let mut p = Panel::open_plans(Mode::Save, dir.clone());
         assert_eq!(p.layout(), SAVE_PLANS_PANEL);
         assert_eq!(p.click(CONFIRM), None, "no name yet");
+        p.focus(Some(0));
         p.key(Some(&Key::Text("Mines".into())));
         let path = dir.join("Mines.dat");
         assert_eq!(p.click(CONFIRM), Some(Act::Save(path.clone())));

@@ -2907,8 +2907,15 @@ for games. The boxes are joined by dots (`0x4ef3f0`) and kept in
 from the settings' `lastIPAddress`, and BACK and REQUEST JOIN keep it.
 Escape on this screen presses its BACK button
 (`tGameStateMultiPlayerScreen_v2`, `0x4eef70`: key `0x1b` finds
-`btnBack` and clicks it). Not traced: whether SEND MESSAGE starts off
-(`0x4f19e0` calls its slot `0x8c`).
+`btnBack` and clicks it).
+
+**SEND MESSAGE** starts grey (`0x4f19e0` calls its slot `0x8c`). After each change to
+the chat box it lights if the box holds more than blanks (`0x731180`) and the network
+is up (`+0x12d0`, set by `0x6fc180` on hosting or connecting), and greys otherwise
+(`0x4eee30`). Enter presses it when the box is not blank (`0x4eeee0`); sending empties
+the box and greys it. The port takes hosting or joining for the network being up
+(`Setup::can_send`). The chat pane's thumb has flag `0x40`, so its bar goes while the
+lines fit; the games' pane's has not.
 
 The panel's title is drawn above it, level with CONNECTION. The chat box
 (`ChatRect`, a typed line in `ChatMsgR` and `SEND MESSAGE`) shows the
@@ -5716,6 +5723,23 @@ is the game with the waiting design orders done, and the screens draw from it.
   destroyer nothing was put into left Achird I's queue (seen).
 - An empty list has one line, NONE (`CMNNONE`), and no CLEAR QUEUED. The
   details and parts of the design shown before stay (seen).
+
+### Text boxes: focus and cursor
+
+`tSRTextEditField` and `tSRTextEditCursor`, on every screen (traced 2026-12-25):
+
+- A box takes keys and shows a cursor only with the focus. A click in it gives it
+  that; a click anywhere else takes it away (`0x70bdb0`); Tab hands it to the next
+  box (`0x730570`). No screen opens with a box in focus but SAVE GAME and SAVE DEV
+  PLAN (`0x44a620`: the whole name selected, and no cursor while it is). Opened from
+  the menu, they show neither (seen), presumably as the click that opened them ends
+  it.
+- The cursor is a black line (the layout's value 15) as high as the text's rect, at
+  the width of the letters before it, one pixel in with none, never past the rect's
+  right edge. It changes every half second, lit first (`0x72ea40`).
+
+The port: `screen::caret` draws it where `setup::CARET` stands in the words,
+`App::blink_caret` blinks it, and the front screens' `focus` follows the clicks.
 
 ### The NAME box
 
