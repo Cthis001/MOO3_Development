@@ -1215,10 +1215,8 @@ pub fn click(
                     nd.last_parts.put_in(&part);
                 }
                 nd.panel = None;
-                nd.stealth_box = nd.stealth;
                 nd.part_pick = 0;
-                nd.light();
-                nd.stale = None;
+                nd.show_whole();
                 nd.changed = true;
                 return true;
             }
@@ -1245,6 +1243,10 @@ pub fn click(
         return true;
     }
     main_screen::start_design(state, player, nd);
+    // A panel notes as it opens whether CONFIRM DESIGN is grey, to leave it
+    // so once shut (`0x51b31f`). Opened from another panel it is: nothing is
+    // lit between the two.
+    nd.confirm_stuck |= nd.panel.is_some();
     let d = nd.draft.as_ref().map(|d| &d.design);
     nd.panel = d.map(|d| Panel::open(kind, &catalog, d, &nd.last_parts));
     true

@@ -352,6 +352,43 @@ fn a_box_changes_the_design_in_place() {
 }
 
 #[test]
+fn a_panel_opened_from_another_leaves_confirm_design_grey() {
+    let Some((state, all)) = desk() else { return };
+    let mut d = new(&state, &all);
+    let grey = |nd: &NewDesign| {
+        let (v, _) = new_design_view(&state, ME, &Names::default(), nd).unwrap();
+        v.buttons.get(CONFIRM_AT) == Some(&3)
+    };
+    // One panel opened and shut lights it again.
+    d.button(0);
+    assert!(grey(&d.nd));
+    d.press(CANCEL[0]);
+    assert!(!grey(&d.nd));
+    // Not so after a second one opened from the first.
+    d.button(0);
+    d.button(1);
+    d.press(CANCEL[1]);
+    assert!(d.nd.panel.is_none() && grey(&d.nd));
+    d.button(2);
+    d.press(CANCEL[2]);
+    assert!(grey(&d.nd));
+    // Nor by a box or a picked line, and it takes no press.
+    set_design_box(2, 0, &state, ME, &mut d.nd);
+    let line = main_screen::PartClick::Line(1);
+    main_screen::new_design_parts(line, &state, ME, &mut d.nd);
+    assert!(grey(&d.nd));
+    let order = main_screen::new_design_click(4, &state, ME, &mut d.nd);
+    assert_eq!((order, d.nd.asks), (None, None));
+    // A panel's CONFIRM and AUTO-BUILD show the design whole.
+    let mut other = d.nd.clone();
+    main_screen::new_design_click(3, &state, ME, &mut other);
+    assert!(!grey(&other));
+    d.button(2);
+    d.press(CONFIRM[2]);
+    assert!(!grey(&d.nd));
+}
+
+#[test]
 fn a_long_list_in_a_panel_scrolls() {
     use crate::dropdown::{self, SHOWN};
     let Some((state, all)) = desk() else { return };

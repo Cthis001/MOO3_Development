@@ -5329,6 +5329,18 @@ port's `designer::Catalog`.
   them back; +, - and REMOVE ITEM go to the states of the picked line
   (`0x958e78` to `0x958e7a`). The Size, Class and Mission boxes are left
   alone.
+- CONFIRM DESIGN is put back only if it was lit when the panel opened. Each
+  opening (once, as the slide starts: `0x73613e`) notes in `0x958ebd` whether it is
+  grey (`+0x39` & 2). A tab pressed with another panel open queues behind it
+  (`0x735780`, `0x9d8eac`), and `0x51b170(0)` returns at once while one waits to open.
+  So the second panel finds the button grey from the first, and leaves it grey
+  once shut (`original-bugs.md`, row 189). `0x516b40` lights it: AUTO-BUILD, +, -,
+  REMOVE ITEM, a panel's CONFIRM, the tab opened. The Size, Class and Mission
+  boxes (`0x5177e0`, `0x517820`, `0x517860`) do not call it. No code greys the
+  button for the capacity. Seen by QA in the running original (KLACKON turn 200):
+  WEAPONS, ENGINES, CANCEL leaves it grey through a size, a mission and one more
+  WEAPONS and CANCEL, and a press on it does nothing; without going from panel to
+  panel it is lit at 814 / 574. What lights it again is read from the code.
 - CANCEL (`0x518a80`, `0x51b650`, `0x51bcc0`, `0x51c3b0`) only presses the
   panel's own button shut. CONFIRM does so too, then adds the part, picks the
   armour line (`0x958e84` = 0), marks the design changed (`0x90b080` = 1) and
@@ -5458,7 +5470,8 @@ a new one (`0x517320`).
 (`SDSTXT21`) when it fails or has no name.
 
 It is not greyed on an overfull hull (seen in the running original, 757 / 104
-and 872 / 861, both red): pressing it says THIS DESIGN IS INVALID. What it does
+and 872 / 861, both red): pressing it says THIS DESIGN IS INVALID. It can be
+grey from the item panels (`original-bugs.md`, row 189). What it does
 otherwise is in "Ship Design: naming, confirming and marking".
 
 ### Names and order

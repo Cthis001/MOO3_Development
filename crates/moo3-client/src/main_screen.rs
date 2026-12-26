@@ -3977,6 +3977,10 @@ pub struct NewDesign {
     pub draft: Option<moo3_sim::designer::Draft>,
     /// The open item panel.
     pub panel: Option<crate::design_panels::Panel>,
+    /// CONFIRM DESIGN stays grey though no panel is open: one item panel
+    /// was opened from another (`0x958ebd`, `original-bugs.md`). It goes
+    /// when the design is next shown whole.
+    pub confirm_stuck: bool,
     /// The item panels sliding open and shut, by kind.
     pub slide: crate::slide::Drawer<usize>,
     /// The picked line of the parts box (`0x958e84`). Only opening the tab
@@ -4027,6 +4031,15 @@ impl NewDesign {
                 self.pane = Some((Box::new(d.design.clone()), self.part_pick));
             }
         }
+    }
+
+    /// The design shown whole again (`0x516b40`): the parts, the details
+    /// lines and the Stealth box, with CONFIRM DESIGN lit.
+    pub fn show_whole(&mut self) {
+        self.light();
+        self.stealth_box = self.stealth;
+        self.stale = None;
+        self.confirm_stuck = false;
     }
 }
 
@@ -4220,9 +4233,7 @@ pub fn new_design_parts(
                     now.saturating_sub(1).max(1)
                 };
                 d.set_count(at, next);
-                nd.light();
-                nd.stealth_box = nd.stealth;
-                nd.stale = None;
+                nd.show_whole();
                 nd.changed = true;
             }
         }
@@ -4234,9 +4245,7 @@ pub fn new_design_parts(
                     if nd.part_pick >= bucket_len(&d.design) {
                         nd.part_pick -= 1;
                     }
-                    nd.light();
-                    nd.stealth_box = nd.stealth;
-                    nd.stale = None;
+                    nd.show_whole();
                     nd.changed = true;
                 }
             }
@@ -5211,14 +5220,15 @@ pub fn new_design_click(
             }
             nd.changed = false;
             moo3_sim::designer::recompute(&mut d.design);
-            nd.stealth_box = nd.stealth;
             nd.name = NameBox::of(&d.design.name);
             nd.draft = Some(d);
-            nd.stale = None;
-            nd.light();
+            nd.show_whole();
             None
         }
         4 => {
+            if nd.confirm_stuck {
+                return None;
+            }
             let d = nd.draft.as_ref()?;
             let name = &nd.name.field.text;
             if name.is_empty() || !moo3_sim::designer::check(&d.design, &catalog) {
@@ -5808,6 +5818,8 @@ pub fn new_design_view(
         v.texts.insert(CAPACITY.into(), String::new());
         v.sizes
             .insert(CAPACITY_BAR.into(), [CAPACITY_BAR_SIZE[0], 0.0]);
+    } else if nd.confirm_stuck {
+        v.buttons.insert(CONFIRM_AT.into(), 3);
     }
     match &nd.draft {
         Some(d) => {

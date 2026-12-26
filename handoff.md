@@ -1,9 +1,10 @@
-# Handoff: what ENGINES and DEFENSE open on (part of row 8.7), 2026-12-26
+# Handoff: when CONFIRM DESIGN is grey (part of row 8.7), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([landing with no troops left](docs/handoffs/landing-without-troops/handoff.md),
+([what the item panels open on](docs/handoffs/engines-panel-opening/handoff.md),
+[landing with no troops left](docs/handoffs/landing-without-troops/handoff.md),
 [the Senate's percent signs](docs/handoffs/senate-percent-signs/handoff.md),
 [the long game's money](docs/handoffs/long-game-money/handoff.md),
 [FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
@@ -43,17 +44,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/engines-panel-opening.md`](docs/plans/engines-panel-opening.md).
+Plan and outcome: [`docs/plans/confirm-design-grey.md`](docs/plans/confirm-design-grey.md).
 
-* ENGINES opens on the engine or warp drive last put in by CONFIRM or AUTO-BUILD, else the
-  first, and SELECT SHIELDS on the shield last put in. Both went by the design's own part.
-  They are remembered while SHIPYARDS is open (`design_panels::LastParts`).
-* STATISTICS is empty until a system drive has been put in the design, as in the original
-  (bugs 187 and 188 in [original-bugs.md](docs/original-bugs.md)).
-* WEAPONS, the armor boxes and SPECIALS already opened as the original's.
+* CONFIRM DESIGN stays grey after going from one open item panel to another, until the
+  design is next shown whole: AUTO-BUILD, +, -, REMOVE ITEM, a panel's CONFIRM or the tab
+  opened (`NewDesign::confirm_stuck`, bug 189 in [original-bugs.md](docs/original-bugs.md)).
+* Too little capacity does not grey it: the original only calls the design invalid when it
+  is pressed, and so does the port.
 * No turn rule, order or save changed.
 
 ## Left
 
-* Only the ENGINES panel as it first opens was seen in the original (by QA). The shield boxes,
-  and ENGINES after CONFIRM or AUTO-BUILD, are read from the code.
+* What lights the button again was read from the original's code. QA saw the rest on screen.
+* The item panels on CURRENT DESIGNS are still not in the port. A part put in there lights
+  CONFIRM DESIGN in the original (`0x90b080`).
