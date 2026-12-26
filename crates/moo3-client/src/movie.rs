@@ -264,6 +264,39 @@ mod tests {
         assert_eq!(at, [200.0, 0.0]);
     }
 
+    /// The endings have their text in the picture, so none of it may be off
+    /// the window: every movie's size, in windows of many shapes.
+    #[test]
+    fn a_movie_is_whole_in_any_window() {
+        let windows = [
+            [640.0, 480.0],
+            [800.0, 600.0],
+            [1024.0, 768.0],
+            [1280.0, 720.0],
+            [1280.0, 800.0],
+            [1920.0, 1080.0],
+            [3440.0, 1440.0],
+            [600.0, 1000.0],
+        ];
+        for (w, h) in [(800, 450), (800, 600), (640, 480)] {
+            for screen in windows {
+                let (at, size) = fit(w, h, screen);
+                for i in 0..2 {
+                    assert!(at[i] >= -0.01, "{w}x{h} in {screen:?}: {at:?}");
+                    assert!(
+                        at[i] + size[i] <= screen[i] + 0.01,
+                        "{w}x{h} in {screen:?}: {at:?} {size:?}"
+                    );
+                }
+                let shape = size[0] * h as f32 / (size[1] * w as f32);
+                assert!((shape - 1.0).abs() < 0.001, "{w}x{h} in {screen:?}");
+            }
+        }
+        // The window the game opens with: the full width is used.
+        let (at, size) = fit(800, 450, [1280.0, 800.0]);
+        assert_eq!((at, size), ([0.0, 40.0], [1280.0, 720.0]));
+    }
+
     #[test]
     fn a_small_logo_keeps_its_border() {
         let (at, size) = fit(640, 480, [1600.0, 1200.0]);

@@ -14,7 +14,8 @@
 #   [COPY=b] qa_copy.sh status | stop [orig|port]
 #
 # Coordinates are the original's 800x600 for both games. FULL=1 makes shot, click and move
-# use the port's own window pixels (1280x800).
+# use the port's own window pixels (1280x800). Use it for movies: without it a picture of the
+# port has only the window's middle 1066 pixels, so a movie loses both sides.
 # PORT_EXE=/path/moo3-client.exe picks the port build for `start port`.
 set -u
 COPY=${COPY:-b}
@@ -136,5 +137,5 @@ case $cmd in
       [ -f "$f" ] && p=$(cat "$f") && grep -qz "^$DISPLAY$" "/proc/$p/cmdline" 2>/dev/null && kill "$p"
       rm -f "$f"
     done; exit 0 ;;
-  *) sed -n '2,22p' "$0" ;;
+  *) sed -n '2,23p' "$0" ;;
 esac

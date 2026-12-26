@@ -36,6 +36,10 @@ $Q stop                               # or: stop orig, stop port
   at the same time.
 * Another copy: `COPY=c $Q setup` (12 s, 2.8 GB). Close copy A's games first; it
   refuses while they run, and never overwrites a copy.
+* Take a movie with `FULL=1`. Without it `shot port` keeps only the middle 1066 of the
+  window's 1280 pixels, where the 4:3 screens are. A movie is wide and fills all 1280, so
+  its sides, and the ends of the text in the closing movies, are missing from the picture
+  though they are on the screen. The same goes for the sides of the galaxy map.
 * Saves: copy B's original reads and writes only
   `~/.wine-moo3-b/drive_c/GOG Games/Master of Orion 3/SaveGameFiles`. The port of copy B
   lists those too and keeps its own in its prefix (`AppData/Roaming/MOO3/Saves`).
