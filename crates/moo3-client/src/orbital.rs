@@ -380,6 +380,9 @@ pub fn row_content(state: &GameState, row: &Row, strings: &Strings) -> (ScreenCo
         String::new()
     };
     t.insert("StatusR".into(), status);
+    // Done, its words go from the top of their rect to the middle
+    // (`0x486100`), which with their own drop is under the check mark.
+    v.nudge.insert("StatusR".into(), [0.0, 35.0]);
     v.hide.push(if row.done { "CommitR" } else { CHECK }.into());
     v.radio.insert("ParModeR".into(), usize::from(row.control));
     let icon = ["ico_BSCede", "ico_BSFight"][usize::from(row.control)];
@@ -547,10 +550,10 @@ pub fn screen_content(
         for (rect, list, n) in rated {
             t.insert(rect.into(), word(list, n).unwrap_or_default());
         }
-        t.insert(
-            "SpecialR#2".into(),
-            crate::system_screen::specials(p, names),
-        );
+        // Left empty without any, where the star system screen says None.
+        let any = crate::system_screen::named_specials(p).next().is_some();
+        let words = any.then(|| crate::system_screen::specials(p, names));
+        t.insert("SpecialR#2".into(), words.unwrap_or_default());
     }
     let left = shares(a, count.shown);
     for (rect, share) in ["GrdFrceR", "DevelopR", "PopulatR"].into_iter().zip(left) {

@@ -3795,9 +3795,7 @@ impl Hud {
                 if let Some(row) = self.invasion.row_at(l.star, l.orbit) {
                     row.done = true;
                 }
-                if let Some(me) = self.phase.me {
-                    self.ground_fought(me, state);
-                }
+                self.ground_fought(state);
             }
             BattleNews::PhaseOver => {}
         }
@@ -3874,7 +3872,7 @@ impl Hud {
             self.orbital = moo3_client::orbital::Orbital::new(&report.attacks, me, &orbital);
             self.invasion = moo3_client::invasion::Invasion::new(&report.ground, me, &invasion);
             self.ground = ground;
-            self.ground_fought(me, &session.state);
+            self.ground_fought(&session.state);
         }
         // The SitRep is as it was left, unless its news came or went with
         // the battle.
@@ -3935,11 +3933,14 @@ impl Hud {
 
     /// The battle whose window is up has been fought as the player ordered:
     /// its radio report plays there.
-    fn ground_fought(&mut self, me: EmpireId, state: &GameState) {
+    fn ground_fought(&mut self, state: &GameState) {
         use moo3_client::ground_window::Report;
         let (Some(window), Some(battle)) = (&mut self.ground, self.invasion.target()) else {
             return self.ground = None;
         };
+        // The window knows whose it is: the end of the space phase forgets
+        // who the player is ([`Hud::phase`]).
+        let me = window.viewer();
         let side = usize::from(battle.empires[0] != me);
         // In a network game it waits for the other player's orders too.
         let waits = !battle.ordered[side] || !self.invasion.fought();
@@ -4450,15 +4451,12 @@ impl Hud {
         turned | a.is_some_and(|a| o.count.advance(a, seconds))
     }
 
-    /// The globe of [`Hud::ready_siege`] in `area`.
-    fn siege_globe(&self, area: &moo3_client::screen::Area, scale: f32) -> Option<Placed> {
+    /// The globe of [`Hud::ready_siege`] in `area`, a pixel of its map to
+    /// one of the layout's.
+    fn siege_globe(&self, area: &moo3_client::screen::Area) -> Option<Placed> {
         let (_, globe) = self.siege.as_ref()?;
-        let px = (area.size[0] * scale).round().max(3.0) as u32;
-        Some(Placed {
-            image: globe.picture(px),
-            at: area.at,
-            size: area.size,
-        })
+        let at = area.at.map(|v| v + moo3_client::siege_globe::IN);
+        Some(Placed::at(globe.picture(), at))
     }
 
     /// ORBITAL ATTACK: its words, its planet and its three bars.
@@ -4506,7 +4504,7 @@ impl Hud {
             }
         }
         let area = find(orbital::GLOBE);
-        out.extend(area.and_then(|area| self.siege_globe(area, painter.scale)));
+        out.extend(area.and_then(|area| self.siege_globe(area)));
         out
     }
 
@@ -10559,7 +10557,7 @@ impl Hud {
         out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
         out.extend(told);
         let globe = parts.iter().find(|a| a.name == moo3_client::orbital::GLOBE);
-        out.extend(globe.and_then(|area| self.siege_globe(area, painter.scale)));
+        out.extend(globe.and_then(|area| self.siege_globe(area)));
         if let Some(map) = parts.iter().find(|a| a.name == gw::MAP) {
             // Each side's share of the planet in its colour, under the
             // picture, which shows them only along its lines.
@@ -14995,8 +14993,13 @@ impl App {
     fn play_ground_report(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(100);
         let audio = self.audio.as_ref();
-        let Some(report) = self.hud.ground.as_mut().and_then(|w| w.report_mut()) else {
+        let state = self.session.view();
+        let Some(window) = self.hud.ground.as_mut().filter(|w| w.report().is_some()) else {
             self.report_step = None;
+            return;
+        };
+        let shown = window.moving(state);
+        let Some(report) = window.report_mut() else {
             return;
         };
         let now = std::time::Instant::now();
@@ -15012,13 +15015,15 @@ impl App {
         }
         let playing = !report.over();
         let ended = !playing && !was_over;
+        let moved = window.moving(state) != shown;
         if ended {
             // The battle's noise ends with it (`0x43ff70`).
             let quiet = moo3_client::mixer::Cue::Fade(0.5);
             self.hud.siege_cues.push(quiet);
         }
-        // Another line, or the account that follows the last.
-        if ended || !started.is_empty() {
+        // Another line, or the account that follows the last, or the units
+        // and the map as they count down (`0x43ff70`).
+        if ended || moved || !started.is_empty() {
             self.refresh();
         }
         if playing {
@@ -22840,20 +22845,13 @@ mod tests {
         assert_eq!(hud.open, None);
     }
 
-    /// In a network game a ground battle's COMMIT is told to the others once,
-    /// and its row shows no result before the host says it is over.
-    #[test]
-    fn a_shared_ground_battle_waits_for_the_host() {
-        use moo3_client::invasion::Invasion;
-        use moo3_client::orbital::Click;
-        use moo3_net::{BattleNews, BattleStep, Landing};
+    /// A battle at a planet of empire 1, attacked by empire 2.
+    fn ground_battle() -> moo3_sim::ground::GroundRecord {
         use moo3_sim::ground::{Army, GroundRecord};
-        let me = EmpireId(1);
-        let state = GameState::new(5, &Default::default());
-        let battle = GroundRecord {
+        GroundRecord {
             star: moo3_core::StarId(3),
             orbit: 1,
-            empires: [EmpireId(2), me],
+            empires: [2, 1].map(EmpireId),
             plans: [2, 25],
             result: -99,
             tallies: Default::default(),
@@ -22875,7 +22873,19 @@ mod tests {
             species: [0, 1],
             value: 0,
             rng: moo3_core::rng::GameRng::new(5),
-        };
+        }
+    }
+
+    /// In a network game a ground battle's COMMIT is told to the others once,
+    /// and its row shows no result before the host says it is over.
+    #[test]
+    fn a_shared_ground_battle_waits_for_the_host() {
+        use moo3_client::invasion::Invasion;
+        use moo3_client::orbital::Click;
+        use moo3_net::{BattleNews, BattleStep, Landing};
+        let me = EmpireId(1);
+        let state = GameState::new(5, &Default::default());
+        let battle = ground_battle();
         let at = Landing::of(&battle);
         let mut hud = Hud::load(None, 1, None);
         hud.shared = true;
@@ -22904,6 +22914,35 @@ mod tests {
         assert!(hud.steps_out.is_empty() && !hud.invasion.all_done());
         hud.battle_news(&BattleNews::GroundOver(at), &state);
         assert!(hud.invasion.all_done() && hud.at_phase(2));
+    }
+
+    /// Whoever leads their side sees the battle's report once the host says
+    /// it is over, also when there was a space battle to end before it.
+    #[test]
+    fn a_shared_ground_battle_is_told_of_once_it_is_over() {
+        use moo3_client::ground_window::Window;
+        use moo3_client::invasion::Invasion;
+        use moo3_net::{BattleNews, Landing};
+        let state = GameState::new(5, &Default::default());
+        let mut battle = ground_battle();
+        battle.ordered = [true; 2];
+        let at = Landing::of(&battle);
+        for me in battle.empires {
+            let mut hud = Hud::load(None, 1, None);
+            hud.shared = true;
+            hud.phase.me = Some(me);
+            hud.end_phase();
+            hud.invasion = Invasion::new(&[battle.clone()], me, &Default::default());
+            hud.invasion.shared = true;
+            hud.enter_phase(2);
+            hud.invasion.rows[0].control = true;
+            hud.ground = hud.invasion.commit(0).map(|b| Window::open(b, me));
+            let told = |hud: &Hud| hud.ground.as_ref().unwrap().report().is_some();
+            hud.ground_fought(&state);
+            assert!(!told(&hud), "the other has yet to commit");
+            hud.battle_news(&BattleNews::GroundOver(at), &state);
+            assert!(told(&hud), "{me:?}");
+        }
     }
 
     /// In a network game COMMIT waits for the others, and what follows a

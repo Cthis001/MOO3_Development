@@ -9625,6 +9625,73 @@ fn a_planet_whose_people_die_out_keeps_its_areas_and_buildings() {
     }
 }
 
+/// A planet's militia fight with the attacker's equipment (`0x596c51`,
+/// original bug 198), not their own empire's; until network protocol 53 with
+/// their own. Its regulars and the attacker's units have their own.
+#[test]
+fn militia_fight_with_the_attackers_equipment() {
+    use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+    use moo3_sim::ground::{unit, GroundForce, Siege, Trooper};
+    let (mut s, _, _, star, orbit) = invasion_setup(Vec::new());
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
+    let rows = [0.0, 2.0, 5.0].map(|worth| {
+        let mut row = GroundRow::default();
+        row.stats[stat::STRENGTH] = worth;
+        row
+    });
+    races.ground.tables.retain(|t| t.name != "Weapons");
+    races.ground.tables.push(GroundTable {
+        name: "Weapons".into(),
+        rows: rows.to_vec(),
+    });
+    // The attacker knows the better weapon; the other everyone learns.
+    let apps = &mut races.research.applications;
+    apps[0].gear.weapon = 2;
+    apps[1].gear.weapon = 1;
+    for (e, known) in [(me, 0), (them, 1)] {
+        let e = s.empires.iter_mut().find(|x| x.id == e).unwrap();
+        e.tech.apps[1 - known].project = None;
+        e.tech.apps[known].project = Some(moo3_sim::projects::Project {
+            state: moo3_sim::projects::state::COMPLETE,
+            ..Default::default()
+        });
+    }
+    let force = |empire, n| GroundForce {
+        empire,
+        units: vec![Trooper::default(); n],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: false,
+        name: String::new(),
+    };
+    let p = planet_at(&mut s, star, orbit);
+    p.troops = vec![force(them, 2), force(me, 3)];
+    for r in &mut p.body.regions {
+        r.population = moo3_core::Fixed::ONE;
+        r.unrest_state = 0;
+    }
+    s.ground.sieges = vec![Siege {
+        star,
+        orbit,
+        turns: 0,
+    }];
+    let past = moo3_sim::PastRules {
+        militia_bear_own_arms: true,
+        ..Default::default()
+    };
+    for (rules, worth) in [(Default::default(), 6), (past, 3)] {
+        let r = s.clone().advance_by(&[], rules);
+        let [ours, theirs] = &r.ground[0].before;
+        assert_eq!(ours.kinds[unit::INFANTRY], (3, 18));
+        assert_eq!(theirs.kinds[unit::INFANTRY], (2, 6));
+        let (n, strength) = theirs.kinds[unit::MILITIA];
+        assert!(n > 0);
+        assert_eq!(strength, n as i64 * worth);
+    }
+}
+
 /// A planet taken on the ground changes hands at the turn's ownership check
 /// (`0x69c8b0`): until then its regions are Subjugated, so nobody hears of
 /// unrest there (`0x6aeb60`), and the check leaves all of them at Unrest2

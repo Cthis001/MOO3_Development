@@ -850,16 +850,16 @@ pub struct Makeup {
     pub vertical: bool,
 }
 
-/// Count a side's units by type (`0x594ec0`). Magazines also add 50 less
+/// Count a side's units by type (`0x594ec0`), each given with what it fights
+/// with. Magazines also add 50 less
 /// 10 times a unit value not decoded (`+0x58`); not ported.
 pub fn makeup(
     rules: &moo3_data::rules::GroundRules,
-    units: &[UnitRows],
-    gear: Option<&Gear>,
+    units: &[(UnitRows, Option<&Gear>)],
 ) -> Makeup {
     use moo3_data::rules::ground::stat;
     let mut m = Makeup::default();
-    for u in units {
+    for &(ref u, gear) in units {
         if has_ability(rules, u, gear, stat::VERTICAL_ENV) {
             m.vertical = true;
         }
@@ -1439,8 +1439,8 @@ fn weighed(rules: &moo3_data::rules::GroundRules, force: &Force, gravity: usize)
         terrain,
         gravity,
     };
-    let gear = force.gear.as_ref();
     let strength = |t: &Trooper| {
+        let gear = force.gear(&t.rows);
         field_stat(
             rules,
             base_stat(rules, &t.rows, gear, stat::STRENGTH),
@@ -2286,6 +2286,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let empties = !state.past.before_lost_orbitals;
     let waits = !state.past.fallen_settle_at_once;
     let by_target = state.past.older_landings;
+    let own_arms = state.past.militia_bear_own_arms;
     let mut fallen = Vec::new();
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
@@ -2409,6 +2410,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 empire: byte(e),
                 units,
                 gear: gear_of(&gear, e),
+                militia_gear: gear_of(&gear, if own_arms { e } else { attacker }),
                 planet_rating: race.map_or(0, |r| class(r.habitability)),
                 ratings: races
                     .habitability
@@ -2802,6 +2804,9 @@ pub struct Force {
     pub units: Vec<Trooper>,
     /// The empire's ground equipment, if it has a record.
     pub gear: Option<Gear>,
+    /// What its militia fight with: the attacker's equipment, as `0x596c51`
+    /// makes their group for the attacker's empire (original bug 198).
+    pub militia_gear: Option<Gear>,
     /// How well the planet suits the side's own species (`0x6b1430`: its
     /// climate class), for the battle's report.
     pub planet_rating: i64,
@@ -2817,6 +2822,13 @@ pub struct Force {
 }
 
 impl Force {
+    /// What `unit` fights with.
+    fn gear(&self, unit: &UnitRows) -> Option<&Gear> {
+        let militia = unit.kind == unit::MILITIA;
+        let gear = [&self.gear, &self.militia_gear][usize::from(militia)];
+        gear.as_ref()
+    }
+
     fn rating(&self, species: usize) -> i64 {
         let own = self.ratings.iter().find(|(s, _)| *s == species);
         own.map_or(self.planet_rating, |&(_, class)| class)
@@ -2923,8 +2935,8 @@ pub fn fight_invasion(
     rng: &mut GameRng,
 ) -> Outcome {
     let makeups = forces.map(|f| {
-        let rows: Vec<UnitRows> = f.units.iter().map(|t| t.rows).collect();
-        makeup(rules, &rows, f.gear.as_ref())
+        let rows = f.units.iter().map(|t| (t.rows, f.gear(&t.rows)));
+        makeup(rules, &rows.collect::<Vec<_>>())
     });
     let defaults = [
         default_orders(true, forces[0].race.as_ref(), rng),
@@ -2973,7 +2985,7 @@ pub fn fight_invasion(
                 ..muster(
                     rules,
                     &t.rows,
-                    forces[i].gear.as_ref(),
+                    forces[i].gear(&t.rows),
                     &field,
                     forces[i].rating(t.rows.species),
                     &sides_of[i],
@@ -3725,17 +3737,16 @@ mod tests {
         let m = makeup(
             &rules,
             &[
-                of(unit::INFANTRY),
-                of(unit::BATTLEOID),
-                of(unit::PSYOPS),
-                of(unit::COMMAND_CENTER),
+                (of(unit::INFANTRY), None),
+                (of(unit::BATTLEOID), None),
+                (of(unit::PSYOPS), None),
+                (of(unit::COMMAND_CENTER), None),
             ],
-            None,
         );
         assert_eq!(m.weight, 32);
         assert_eq!(m.support, [1, 0, 0, 1]);
         assert!(!m.vertical);
-        assert!(makeup(&rules, &[of(unit::MARINE)], None).vertical);
+        assert!(makeup(&rules, &[(of(unit::MARINE), None)]).vertical);
     }
 
     #[test]

@@ -16,7 +16,7 @@
 use moo3_core::{EmpireId, StarId};
 use moo3_data::Strings;
 use moo3_sim::ground::{Army, GroundRecord, CONQUERED, REPULSED};
-use moo3_sim::GameState;
+use moo3_sim::{Controller, GameState};
 
 use crate::main_screen::ScreenContent;
 use crate::orbital::{self, Click};
@@ -177,9 +177,13 @@ pub fn row_content(state: &GameState, row: &Row, me: EmpireId, strings: &Strings
         t.insert(format!("{who}NumR#2"), units);
         t.insert(format!("{who}StrR#2"), strength);
     }
-    // `0x487ea0`: committed.
+    // `0x487ea0`: committed, as a computer player always is.
     for (who, side) in [("Ally", mine), ("Enem", 1 - mine)] {
-        if !row.done && row.committed.contains(&b.empires[side]) {
+        let e = b.empires[side];
+        let computer = state
+            .empire(e)
+            .is_some_and(|e| e.controller == Controller::Ai);
+        if !row.done && (computer || row.committed.contains(&e)) {
             v.colours.insert(format!("{who}NmeR#2"), sch::COMPUTER);
         }
     }
@@ -288,6 +292,33 @@ mod tests {
         assert_eq!(i.rows[0].committed, [me]);
         i.row_at(StarId(1), 1).unwrap().done = true;
         assert!(i.rows[0].done && !i.all_done());
+    }
+
+    /// A computer player has always committed, until the row is finished.
+    #[test]
+    fn a_computer_players_name_is_green() {
+        let setups = [Controller::Human, Controller::Ai].map(|controller| moo3_sim::EmpireSetup {
+            name: "E".into(),
+            controller,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let state = GameState::with_empires(5, &Default::default(), &setups);
+        let ids = [state.empires[1].id, state.empires[2].id];
+        for done in [false, true] {
+            let row = Row {
+                battle: battle(1, ids.map(|e| e.0), 1),
+                control: false,
+                committed: Vec::new(),
+                done,
+            };
+            let v = row_content(&state, &row, ids[0], &Strings::default()).view;
+            assert_eq!(v.colours.get("AllyNmeR#2"), None);
+            let green = (!done).then_some(&sch::COMPUTER);
+            assert_eq!(v.colours.get("EnemNmeR#2"), green);
+        }
     }
 
     #[test]

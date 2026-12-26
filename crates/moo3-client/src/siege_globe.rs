@@ -5,11 +5,10 @@
 //! over it like clouds but never in shadow. Nothing wipes the layer: each
 //! frame of an explosion covers the last where it is not black.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
-
 use moo3_core::rng::GameRng;
 
 use crate::image::Image;
+use crate::planet_ball;
 
 /// The explosions' pictures (`Name_01` and on), how many frames each has,
 /// and how long the frames are (`0x4f4dc0`).
@@ -21,8 +20,12 @@ const TICKS: f32 = 12.0;
 /// The planet turns by a pixel of its map on every so many of them: it does
 /// once a tenth of a second has gone by, and is asked at every tick.
 const TURN_EVERY: u32 = 2;
-/// The least light on the surface (10 of 32, its second shading).
-const LEAST_LIGHT: f32 = 10.0 / 32.0;
+/// The least light, of 32, on the surface (its second shading) and on the
+/// explosions, which light themselves.
+const LEAST: [u32; 2] = [10, 32];
+/// How far into its rect the planet starts, across and down: measured on
+/// the original's screen.
+pub const IN: f32 = 2.0;
 /// Destroying: explosions a second, for how long.
 const DESTROYED: (u32, f32) = (50, 4.0);
 /// A ground battle's explosions a second, for how long (`0x441dfc`).
@@ -210,41 +213,10 @@ impl Globe {
         }
     }
 
-    /// The planet, `px` across, on nothing.
-    pub fn picture(&self, px: u32) -> Image {
-        let mut out = Image::new(px, px);
-        let half = px as f32 / 2.0;
-        let w = self.surface.width.max(1);
-        let turned = (self.turned + self.surface.height) as f32 / w as f32;
-        for (i, p) in out.rgba.chunks_exact_mut(4).enumerate() {
-            let at = [i as u32 % px, i as u32 / px].map(|v| (v as f32 + 0.5 - half) / half);
-            let flat = at[0] * at[0] + at[1] * at[1];
-            if flat >= 1.0 {
-                continue;
-            }
-            let deep = (1.0 - flat).sqrt();
-            let u = (at[0].atan2(deep) / TAU + turned).rem_euclid(1.0);
-            let v = (at[1].asin() + FRAC_PI_2) / PI;
-            let light = crate::battle_canvas::light(at, deep).max(LEAST_LIGHT);
-            let under = pixel(&self.surface, u, v).map(|c| (f32::from(c) * light).min(255.0));
-            let over = pixel(&self.layer, u, v);
-            // As solid as the stronger of its red and blue (`0x4f3e40`).
-            let solid = f32::from(over[0].max(over[2])) / 255.0;
-            for ((c, under), over) in p.iter_mut().zip(under).zip(over) {
-                *c = (f32::from(over) * solid + under * (1.0 - solid)) as u8;
-            }
-            let edge = (1.0 - flat.sqrt()) * half;
-            p[3] = (edge.min(1.0) * 255.0) as u8;
-        }
-        out
+    /// The planet, as tall as its map, on nothing (`0x4f4350`, `0x4f3e40`).
+    pub fn picture(&self) -> Image {
+        planet_ball::draw_lit(&self.surface, Some(&self.layer), self.turned, LEAST)
     }
-}
-
-fn pixel(map: &Image, u: f32, v: f32) -> [u8; 3] {
-    let at = |part: f32, n: u32| ((part * n as f32) as u32).min(n.saturating_sub(1));
-    let i = (at(v, map.height) * map.width + at(u, map.width)) as usize * 4;
-    let found = map.rgba.get(i..i + 3).and_then(|c| c.first_chunk());
-    found.copied().unwrap_or_default()
 }
 
 /// `0x4f2eb0`: a frame's pixels that are not black, over the layer's or,
@@ -302,11 +274,21 @@ mod tests {
         assert_eq!(bombs(400, 4), Fire::Bombs(12, 3.0));
     }
 
+    /// Full light over seven tenths of the way across, then 10 parts of 32.
+    #[test]
+    fn the_planet_is_dark_only_at_its_right() {
+        let p = globe().picture();
+        assert_eq!((p.width, p.height), (180, 180));
+        let blue = |x: usize| p.rgba[(90 * 180 + x) * 4 + 2];
+        assert_eq!([10, 90, 120].map(blue), [200; 3]);
+        assert_eq!([165, 175].map(blue), [63; 2]);
+    }
+
     #[test]
     fn explosions_light_the_planet_and_go_out() {
         let mut g = globe();
         let lit = |g: &Globe| {
-            let p = g.picture(60);
+            let p = g.picture();
             p.rgba.chunks(4).filter(|p| p[0] > 200).count()
         };
         assert_eq!(lit(&g), 0);

@@ -133,6 +133,10 @@ at `+0x100` (slot 112, `0x693df0`); the region class's vtable is
 `0x92c6cc`. Slot 41 there (`0x6c0160`) gathers the region's own
 modifiers for the tag, then its race's (`0x6cab60`), then the planet's
 (`+0xb8`); `0x418440` multiplies the `*` and `/` ones, starting from 1.
+The militia's group is made for the **attacker's** empire (`0x596c51`: `0x59d4d0` with
+`+0x54`), so their strength and their fight go by the attacker's armor, shields and weapons
+(original bug 198; before protocol 54 the port gave them the defender's).
+
 No shipped table has a ` Militia` modifier (`MilitiaU`, "Militia Units
 generated", is a different tag, and no code reads it), so every
 qualifying region raises one militia unit. The region test "kind 4" is
@@ -1086,6 +1090,12 @@ The unit types are the battle's own list (`+0x2b4`, the end of `0x596a40`): the 
 fighting ones by `GCUTInfn` to `GCUTMili` of `wsGroundCombat.txt`, then "Support"
 (`GCUTSupp`), into which `0x5954a0` and `0x595580` count every later type.
 
+**The table and the map move with the report.** While it plays, a type's count
+(`0x595670`) and strength (`0x5957a0`) are `(after - before) * t + before`, cut to a whole
+number, with `t` the time played over the whole report's length, 0 to 1. The map's share
+moves the same way. Before the battle `t` is 0, after it 1. "Turns contested" has its own
+place (`TrnsCntT`, `0x599ef0`), and nothing is ever written after "Notes:" (`MessgesT`).
+
 NEXT PHASE ends the phase with `SCHWAIT2`, asking `CEDEALL` first when a battle
 is left. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
 bug 134), and is greyed once every battle is over.
@@ -1126,6 +1136,7 @@ the planet in `PlntDspR`, 181 pixels across (node `0x4f4960`, drawn by
 without clouds, and is never darker than 10 of 32. Over it lies a layer as big as
 the map, which turns with it and takes no shade; a pixel of it is as solid as
 the stronger of its red and blue.
+The shading (`0x4f4350` with the columns of `0x4f3930`) is a dark band at the right alone.
 
 **Explosions (`0x4f3420`, 12 ticks a second).** An attack sets how many a second
 and for how long:
