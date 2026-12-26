@@ -29,6 +29,17 @@ program is needed.
 * The movie's clock starts once the first picture and the sound are ready, after
   two seconds at most for the sound. Late frames are dropped.
 
+* A movie is drawn in the middle of the original's 800 x 600 screen at its own
+  size (`0x466530`), so the 640 x 480 Infogrames logo has a border all round. The
+  port keeps that border and scales the rest to the window.
+* Each movie is a game state of its own (`tGameStateFSMovie`, `0x4c3c60`): Escape,
+  Space or a mouse event (kind 3, value 2; which button was not traced) ends it and
+  the next one starts. Other keys do nothing. In the port any mouse button skips.
+  A movie whose file is missing ends at once (`0x4c3cb0`).
+* The intro is 154 seconds long.
+* The opening plays only when the port opens on the main menu, as the original
+  skips it when started with arguments.
+
 With `--no-movies`, or the option off, the movies are skipped, as the original
 skips them when its movie switch is off.
 
