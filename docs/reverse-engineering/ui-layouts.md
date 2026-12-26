@@ -5926,8 +5926,11 @@ shields, and before any weapon, it puts in the special with the largest
 `DefTgtRg` that fits in all the free space (`0x50b900`). ECM II went in on turn
 200 and ECM I in a new game (seen). With none that fits AUTO-BUILD stops there,
 and `0x5179a0` does not look at its answer: the design shows with its engine,
-armour and shields and no weapon (from the code; the port does it for a ticked
-box only). The computers' designs pass 0.
+armour and shields and no weapon (from the code). It is the same, ticked or
+not, when no weapon for the mission is known or fits. A pod or scanner too large
+for the space left goes in before AUTO-BUILD stops, so the design shows over
+capacity (`original-bugs.md`; with the box unticked the port takes the smallest
+hull that holds it instead). The computers' designs pass 0.
 
 | | The setting | The box |
 |---|---|---|

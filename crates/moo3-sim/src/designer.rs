@@ -1896,12 +1896,16 @@ pub fn auto_design(
     Some(d)
 }
 
-/// The design AUTO-BUILD makes with NEW DESIGN's Stealth box ticked, on
-/// hull `hull` and style `style`: as [`auto_design`], with the part of the
-/// most `DefTgtRg` that fits put in before the weapons. Where it stops short
-/// (no such part fits, say) the design is given as far as it got, as the
-/// original shows it (`0x5179a0`).
-pub fn stealth_design(
+/// The design AUTO-BUILD shows a person, on hull `hull` and style `style`:
+/// as [`auto_design`], but where it stops short (the weapon is not known,
+/// say) the design is given as far as it got, as the original shows it
+/// (`0x5179a0` does not look at the answer). With NEW DESIGN's Stealth box
+/// ticked (`stealth`), the part of the most `DefTgtRg` that fits goes in
+/// before the weapons. A colony pod or the like that is too large goes in
+/// anyway, so such a design is over its hull's capacity
+/// (`original-bugs.md`).
+#[allow(clippy::too_many_arguments)]
+pub fn shown_design(
     catalog: &Catalog,
     rules: &ShipMission,
     mission: u32,
@@ -1909,11 +1913,14 @@ pub fn stealth_design(
     style: usize,
     owner: u8,
     designs: usize,
+    stealth: bool,
 ) -> Draft {
     let mut d = Draft::new(catalog, owner, designs);
     let (hull, style) = (Some(hull), Some(style));
     // However far it gets.
-    let _ = build(&mut d, catalog, rules, mission, hull, style, designs, true);
+    let _ = build(
+        &mut d, catalog, rules, mission, hull, style, designs, stealth,
+    );
     d
 }
 
@@ -2754,7 +2761,7 @@ mod tests {
         // Too large for the hull, however good.
         c.specials.push(ecm("EcmC", 200, 3.0));
         let rules = mission("Colony", 0, 60);
-        let stealthy = |c: &Catalog| stealth_design(c, &rules, 8, 0, 0, 1, 0);
+        let stealthy = |c: &Catalog| shown_design(c, &rules, 8, 0, 0, 1, 0, true);
         let got = codes(&stealthy(&c));
         assert!(got.iter().any(|g| g == "EcmB") && got.iter().any(|g| g == "Pod"));
         assert!(!got.iter().any(|g| g == "EcmA" || g == "EcmC"));

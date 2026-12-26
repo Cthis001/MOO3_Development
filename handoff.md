@@ -1,9 +1,10 @@
-# Handoff: the Finance figures (part of row 7.4), 2026-12-26
+# Handoff: AUTO-BUILD over the hull's capacity (part of row 8.7), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
+([the Finance figures](docs/handoffs/finance-figures/handoff.md),
+[the computers' wars and spies](docs/handoffs/computer-wars-and-spies/handoff.md),
 [CREATE GAME after a cancelled resume](docs/handoffs/cancelled-resume/handoff.md),
 [the turning cruiser](docs/handoffs/turning-cruiser/handoff.md),
 [rebel planets](docs/handoffs/rebel-planets/handoff.md),
@@ -36,17 +37,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/finance-leftovers.md`](docs/plans/finance-leftovers.md).
+Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md).
 
-* The Finance ledger's totals and balances count the lines below 0 it does not show.
-* The top bar's estimate is the original's own sum: it counts what the
-  intelligence office was given, not the spies' upkeep, and follows trade below 0.
-* The research estimate follows this turn's budget and planet spending orders.
-* A treasury below 0 pulses.
-* A new game's first turn pays 1 AU for the starting ships, not 7. That is a rule
-  of how a game starts: `PROTOCOL` 47, `PastRules::starts_in_task_forces`.
+* cthis saw AUTO-BUILD make designs over the hull's capacity. There were two causes.
+* The port's own, fixed: when the mission's weapon is not known (Planet Destroyer),
+  AUTO-BUILD kept the design that was there, whose parts can be too much for a smaller
+  size. It now shows the hull with its engine, armour and shields, as the original does
+  (`designer::shown_design`).
+* The original's own, kept (bug 185): with the Stealth box ticked, a colony pod,
+  outpost, troop pod or scanner goes in even when it is too large for the hull.
+* No turn rule, order or save changed: the computers use `auto_design`, untouched.
 
 ## Left
 
-* The rest of row 7.4: the long game's gross product and treasury, and what is
-  listed at the end of the row.
+* cthis was asked whether AUTO-BUILD should go to the smallest hull that fits with the
+  Stealth box ticked too, as the port does with it unticked (bug 185).
+* When AUTO-BUILD takes a larger hull than picked, the size box still names the picked
+  one. The original never changes the hull, so it has no answer for this.
