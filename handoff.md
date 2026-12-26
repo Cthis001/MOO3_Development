@@ -1,9 +1,10 @@
-# Handoff: Senate percent signs and a warning told twice (rows 8.5 and 8.8), 2026-12-26
+# Handoff: landing with no troops left (part of row 8.2), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the long game's money](docs/handoffs/long-game-money/handoff.md),
+([the Senate's percent signs](docs/handoffs/senate-percent-signs/handoff.md),
+[the long game's money](docs/handoffs/long-game-money/handoff.md),
 [FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
 [an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
 [AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
@@ -41,17 +42,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and evidence: [`docs/plans/senate-percent-late-warning.md`](docs/plans/senate-percent-late-warning.md).
+Plan and findings: [`docs/plans/landing-without-troops.md`](docs/plans/landing-without-troops.md).
 
-* A bill's words show "5%", not "5%%". Every law with a percent sign in its
-  strings had the fault (LW02 to LW25, closing words and proposal).
-* What a person was told as a turn opened no longer comes again a turn late. It
-  only happened in the first turn played after a game was made or loaded.
-* A new game's SitRep now has its first turn's news (a warning of bankruptcy).
-* No turn rule, order or save changed.
+* ORBITAL ATTACK offers LAND TROOPS and LAND ALL TROOPS only when a task force with troops
+  has a ship left, as the original does. No ground battle of 0 units opens any more.
+* Troops aboard ships lost in a space battle go as the turn ends, not right after the
+  battle. So AI Control, and every computer empire, can still land the troops of a transport
+  that was shot down: the original's own fault, kept as bug 186
+  ([original-bugs.md](docs/original-bugs.md)).
+* The defender's 9 units that showed as 0/0 are militia, the sixth line of the list, below
+  the rows in view. The original's list has the same order. Nothing changed there.
+* Protocol 49, `PastRules::troops_die_with_ships`, `rules-49.moo3save`.
 
 ## Left
 
-* The treasury and income of QA's turn 2 differ a little from the original's
-  (row 7.4).
-* The SitRep of a new game has not been seen beside the original's.
+* Bug 186 was read from the code. No save of the original at hand shows troops landing from
+  a lost transport.
+* The original ends a task force with an order once its last transport is lost, though
+  escorts live ([ships-and-task-forces.md](docs/reverse-engineering/ships-and-task-forces.md),
+  "Not ported"). The port still does that for sabotage only.
