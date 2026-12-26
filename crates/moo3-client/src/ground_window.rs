@@ -9,8 +9,10 @@
 //! the side's own drawn orders, and plays it again with these.
 //!
 //! Once the battle is over the original plays its radio report in the same
-//! window (`0x599f00`): the lines fill the pre-battle list one by one,
-//! each with its voice ([`Window::fought`]). DONE closes it.
+//! window (`0x599f00`): where the battle was fought and then the report's
+//! lines, each with its voice, take the pre-battle list's place, and the
+//! side's own account of the battle follows ([`Window::information`]).
+//! DONE closes it.
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -18,6 +20,8 @@
 
 use crate::main_screen::{planet_name, ScreenContent, Table};
 use crate::mixer::Cue;
+use crate::screen;
+use crate::scroll_bar::{Bar, Fit};
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{Intensity, PLANS, RACE_COLUMNS};
 use moo3_sim::ground::{self, unit};
@@ -29,7 +33,8 @@ pub const OVERVIEW: &str = "GroundCombat_Phase2Overview_Panel";
 pub const OVERVIEW_AT: [f32; 2] = [0.0, 416.0];
 pub const READY: &str = "ReadyBtR";
 /// The map of the planet: the attacker's share of its regions is coloured
-/// from the left, the defender's from the right (`0x43fda0`).
+/// from the left, the defender's from the right, and shows only where the
+/// picture has a line (`0x43fda0`).
 pub const MAP: &str = "MercatrR";
 pub const MAP_PICTURE: &str = "pic_mercator";
 
@@ -57,9 +62,12 @@ const OVERVIEW_HEADER: (&str, [f32; 2], f32) =
     ("GroundCombat_Phase2Overview_Header", [48.0, 37.0], 28.0);
 const OVERVIEW_LINE: (&str, [f32; 2], f32) =
     ("GroundCombat_Phase2Overview_Template", [100.0, 100.0], 17.0);
+const OVERVIEW_THUMB: &str = "OvrvwShk";
+const OVERVIEW_ROOM: f32 = 129.0;
 /// The picked unit's figures, how far they scroll, and by how much a
 /// click scrolls them.
 pub const FIGURES: &str = "UInfoRct";
+const FIGURES_THUMB: &str = "UInfoShk";
 const FIGURES_END: f32 = 157.0;
 const FIGURES_STEP: f32 = 40.0;
 /// How wide the lists' scroll bars are, at their right.
@@ -88,46 +96,188 @@ const LINES: [(&str, f32); 17] = [
 
 /// Parts not drawn: the timer, and what does not fit the pre-battle list
 /// without scrolling.
-const HIDDEN: [&str; 3] = ["timerR", REPORT_RECT, "TrnsCntH"];
-/// The pre-battle list's notes, which hold the radio report after the
-/// battle, over the whole list's room; and the rest of the list, hidden
-/// then.
-const REPORT_RECT: &str = "MessgesR";
-const REPORT_SIZE: [f32; 2] = [182.0, 231.0];
-const PRE_BATTLE: [&str; 3] = ["GravPrfH", "TerrPrfH", "BatFPrfH"];
-/// About how many of the list's letters fit across it.
-const REPORT_CHARS: usize = 34;
+const HIDDEN: [&str; 3] = ["timerR", "MessgesR", "TrnsCntH"];
 
-/// `words` broken between words into lines of at most `width` letters
-/// (a longer word alone on its line), joined by "/p".
-fn wrap(words: &str, width: usize) -> String {
-    let mut lines: Vec<String> = Vec::new();
-    let mut line = String::new();
-    for word in words.split_whitespace() {
-        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
-            lines.push(std::mem::take(&mut line));
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
-    }
-    lines.push(line);
-    lines.join("/p")
+/// After the battle, the pre-battle list's box and the list in it, which
+/// [`Window::information`]'s rows replace.
+pub const REPORT_BOX: &str = "PreBInfT";
+const REPORT_LIST: &str = "BInfoLst";
+/// Its first row, where the battle was fought, and how high that is.
+const THEATER: (&str, f32) = ("GroundCombat_Phase2BattleReport_First", 90.0);
+/// Each other row, the rect its words are in and how much higher than them
+/// a row is (`0x43ff70`).
+const TOLD: &str = "GroundCombat_Phase2BattleInfo_Template";
+const TOLD_RECT: &str = "BInfoTmp";
+const TOLD_GAP: f32 = 10.0;
+
+/// The unit types the OVERVIEW tab and the account give a line of their own,
+/// with their strings; the ones after count together as support (the end of
+/// `0x596a40`).
+const FIGHTERS: [(&str, &str); 7] = [
+    ("GCUTInfn", "Infantry"),
+    ("GCUTSpcM", "Marine"),
+    ("GCUTMobl", "Mobile"),
+    ("GCUTArmr", "Armor"),
+    ("GCUTBatl", "Battleoids"),
+    ("GCUTMili", "Militia "),
+    ("GCUTSupp", "Support"),
+];
+
+/// The names of [`FIGHTERS`].
+fn fighters(strings: &moo3_data::Strings) -> [String; FIGHTERS.len()] {
+    // Other files have strings of the same names.
+    let table = strings.table("wsGroundCombat.txt");
+    FIGHTERS.map(|(key, plain)| {
+        let own = table.and_then(|t| t.get(key));
+        own.unwrap_or(plain).to_owned()
+    })
 }
+
+/// How many of each of [`FIGHTERS`] an army has, and what they are worth.
+fn by_fighter(army: &ground::Army) -> [(usize, i64); FIGHTERS.len()] {
+    let mut out = [(0, 0); FIGHTERS.len()];
+    for (kind, (n, worth)) in army.kinds.into_iter().enumerate() {
+        let to = &mut out[kind.min(FIGHTERS.len() - 1)];
+        *to = (to.0 + n, to.1 + worth);
+    }
+    out
+}
+
+/// The name of a column of [`RACE_COLUMNS`].
+fn column(n: usize) -> &'static str {
+    RACE_COLUMNS.get(n).copied().unwrap_or_default()
+}
+
+/// The words for `key` with `mark` in them replaced.
+fn filled(
+    strings: &moo3_data::Strings,
+    (key, plain): (&str, &str),
+    mark: &str,
+    by: &str,
+) -> String {
+    strings.get(key).unwrap_or(plain).replace(mark, by)
+}
+
+/// A side's own account of the battle (`0x5978a0`), told once the radio
+/// report is over. Its words are in the program, not the string files.
+fn account(
+    record: &ground::GroundRecord,
+    attacker: bool,
+    plans: [&str; 2],
+    strings: &moo3_data::Strings,
+) -> Vec<String> {
+    let (me, them) = if attacker { (0, 1) } else { (1, 0) };
+    // The plan of a side that never had one is told for its result.
+    let result = |side: usize| match record.plans[side] {
+        0 | moo3_data::rules::ground::ATTACK_PLANS => plans[side],
+        _ => "Succeeded",
+    };
+    // The first weapon in play that is not nuclear takes the label's place
+    // (original bug 190).
+    let mut weapons = "Special weapons: ".to_owned();
+    let mut told = false;
+    let names = ["Nuclear ", "Biological ", "Chemical "];
+    for (i, name) in names.into_iter().enumerate() {
+        if !record.special[me][i] {
+            continue;
+        }
+        match (told, i) {
+            (true, _) => weapons.push_str(&format!(", {name}")),
+            (false, 0) => weapons.push_str(name),
+            (false, _) => name.clone_into(&mut weapons),
+        }
+        told = true;
+    }
+    if !told {
+        weapons.push_str("None");
+    }
+    let names = fighters(strings);
+    let left = |side: usize| {
+        let of = by_fighter(&record.after[side]);
+        let each = names.iter().zip(of);
+        each.map(|(name, (n, _))| format!("  {name}: {n}\n"))
+            .collect::<String>()
+    };
+    let [mine, theirs] = [me, them].map(|i| record.tallies[i]);
+    vec![
+        format!("Ground units in Battle: {}", record.before[me].units),
+        format!("Survivors: {}", record.after[me].units),
+        format!("Tactics: {}  result: {}", plans[me], result(me)),
+        format!("EnemyTactics: {}  result: {}", plans[them], result(them)),
+        weapons,
+        format!("Battleground: {}", column(record.field)),
+        format!(
+            "Shots fired: {} Hits on enemy: {} Hits deflected by enemy: {}",
+            theirs.shots_at, theirs.wounded, theirs.stopped
+        ),
+        format!(
+            "Enemy Shots fired: {} Hits deflected by us: {} Hits damaging us: {}",
+            mine.shots_at, mine.stopped, mine.wounded
+        ),
+        format!("Our forces: {}", left(me)),
+        format!("Their forces: {}", left(them)),
+    ]
+}
+
+/// A row of the list that tells of the battle: its layout, its words, and
+/// the rect that is to be as high as them; without one the row is as high
+/// as `high`.
+pub struct Told {
+    pub layout: &'static str,
+    pub content: ScreenContent,
+    high: f32,
+    words: Option<String>,
+}
+
+impl Told {
+    /// Makes the row as high as its words ask for, and gives back how high
+    /// that is.
+    pub fn grow(
+        &mut self,
+        layout: &moo3_data::layout::Layout,
+        paint: &mut dyn screen::Painter,
+    ) -> f32 {
+        if let Some(words) = &self.words {
+            let tall = screen::asked_height(layout, TOLD_RECT, words, paint);
+            let sizes = &mut self.content.view.sizes;
+            sizes.insert(TOLD_RECT.into(), [181.0, tall]);
+            self.high = tall + TOLD_GAP;
+        }
+        self.high
+    }
+}
+
+/// How the list that tells of the battle fits its box: `tall` high, in the
+/// box's `room`. Its bar and the wheel go by it from then on.
+pub fn told_fit(tall: f32, room: f32) -> Fit {
+    let fit = Fit { room, tall };
+    screen::drew_list(REPORT_LIST, fit);
+    fit
+}
+
+/// How the OVERVIEW tab's list fits its box.
+pub fn overview_fit() -> Fit {
+    let tall = OVERVIEW_HEADER.2 + FIGHTERS.len() as f32 * OVERVIEW_LINE.2;
+    Fit {
+        room: OVERVIEW_ROOM,
+        tall,
+    }
+}
+
 /// Rects whose words are titles, at the top.
 const TITLES: [&str; 7] = [
     WEAPONS, COLLATERAL, "UnitInfo", "PreBttlR", "GravPrfH", "TerrPrfH", "BatFPrfH",
 ];
+/// Those the layout sets in from the top, and by how much.
+const TITLES_IN: [(&str, f32); 2] = [("UnitInfo", 10.0), ("PreBttlR", 15.0)];
 /// How far the pre-battle lists move up to fit their panel.
-const MOVED: [(&str, [f32; 2]); 4] = [
+const MOVED: [(&str, [f32; 2]); 3] = [
     ("GravPrfH", [0.0, -27.0]),
     ("TerrPrfH", [0.0, -32.0]),
     ("BatFPrfH", [0.0, -37.0]),
-    ("EUINRect@119,0", [12.0, 0.0]),
 ];
 
-/// Unit types as the overview lists them.
+/// Unit types as the DETAILS tab lists them.
 const UNITS: [&str; unit::COUNT] = crate::main_screen::UNIT_NAMES;
 
 /// The window, open for one planet.
@@ -140,6 +290,8 @@ pub struct Window {
     special: [bool; 3],
     collateral: u8,
     plan: u8,
+    /// The battle intensity lit: high, or low.
+    high: bool,
     /// The DETAILS tab is open, not the OVERVIEW.
     details: bool,
     /// The first row its list shows.
@@ -147,8 +299,8 @@ pub struct Window {
     /// The rows whose own are folded away, by their place in the whole
     /// tree.
     folded: std::collections::BTreeSet<usize>,
-    /// The first row the OVERVIEW tab's list shows.
-    first_kind: usize,
+    /// The OVERVIEW tab's list's scroll bar.
+    kinds: Bar,
     /// The picked unit, by its place in the whole tree.
     picked: Option<usize>,
     /// How far the picked unit's figures are scrolled.
@@ -170,6 +322,10 @@ pub struct Report {
     lines: Vec<(String, String)>,
     /// How many lines have started.
     heard: usize,
+    /// The viewer's own account of the battle, which follows the report.
+    account: Vec<String>,
+    /// The list's scroll bar.
+    bar: Bar,
     /// Seconds since the report started, and when the line playing ends.
     time: f32,
     until: f32,
@@ -182,10 +338,12 @@ pub const SILENT_LINE: f32 = 1.0;
 impl Report {
     /// The report of `record` for `viewer`'s side; `None` when the viewer
     /// did not fight in it. Each line's words are its tag's string, or
-    /// the tag itself (`0x599f00` falls back on it).
+    /// the tag itself (`0x599f00` falls back on it). `plans` names the two
+    /// sides' battle plans.
     pub fn new(
         record: &ground::GroundRecord,
         viewer: EmpireId,
+        plans: [&str; 2],
         tables: &moo3_data::rules::radio::RadioTables,
         strings: &moo3_data::Strings,
     ) -> Option<Report> {
@@ -202,6 +360,8 @@ impl Report {
             empires: record.empires,
             lines,
             heard: 0,
+            account: account(record, attacker, plans, strings),
+            bar: Bar::default(),
             time: 0.0,
             until: 0.0,
         })
@@ -209,8 +369,10 @@ impl Report {
 
     /// Move the report on by `dt` seconds. Returns the tags of the lines
     /// that start now, for their voices; `length` gives a voice's length
-    /// in seconds, `None` for one that cannot be heard.
+    /// in seconds, `None` for one that cannot be heard. The list goes to
+    /// its end with each, and with the account.
     pub fn advance(&mut self, dt: f32, length: impl Fn(&str) -> Option<f32>) -> Vec<String> {
+        let was_over = self.over();
         self.time += dt;
         let mut started = Vec::new();
         while self.heard < self.lines.len() && self.time >= self.until {
@@ -219,12 +381,22 @@ impl Report {
             started.push(tag.clone());
             self.heard += 1;
         }
+        if !started.is_empty() || self.over() != was_over {
+            self.bar = Bar::END;
+        }
         started
     }
 
     /// The words of the lines started so far.
     pub fn heard(&self) -> impl Iterator<Item = &str> {
         self.lines[..self.heard].iter().map(|l| l.1.as_str())
+    }
+
+    /// The lines the list has: those heard and, after the last, the
+    /// account's.
+    fn told(&self) -> impl Iterator<Item = &str> {
+        let account = if self.over() { &self.account[..] } else { &[] };
+        self.heard().chain(account.iter().map(String::as_str))
     }
 
     /// Every line has been heard to its end.
@@ -258,7 +430,7 @@ fn planet(state: &GameState, star: usize, orbit: u8) -> Option<&moo3_sim::system
 
 /// A battle plan's name. The original falls back on the plan's code where
 /// its tag has no string.
-fn plan_words(state: &GameState, plan: u8, strings: &moo3_data::Strings) -> String {
+pub fn plan_words(state: &GameState, plan: u8, strings: &moo3_data::Strings) -> String {
     let plan = usize::from(plan);
     let rules = state.races.as_ref().map(|r| &r.ground);
     let tag = rules.and_then(|r| r.plan_tags.get(plan));
@@ -288,10 +460,11 @@ impl Window {
             special: [false; 3],
             collateral: ground::HIGH_COLLATERAL,
             plan: u8::try_from(plan).unwrap_or(0),
+            high: false,
             details: false,
             first: 0,
             folded: Default::default(),
-            first_kind: 0,
+            kinds: Bar::default(),
             picked: None,
             scrolled: 0.0,
             report: None,
@@ -458,8 +631,17 @@ impl Window {
 
     /// Line `line` of the battle plan box's list is picked.
     pub fn pick_plan(&mut self, state: &GameState, line: usize) {
-        if let Some(&p) = self.plans(state).get(line) {
-            self.plan = p;
+        let Some(&p) = self.plans(state).get(line) else {
+            return;
+        };
+        self.plan = p;
+        // A plan that leaves the intensity open leaves the light where it
+        // is (`0x440690`), though the battle rolls it (original bug 67).
+        let limits = state.races.as_ref().map(|r| &r.ground.plan_limits);
+        match limits.and_then(|l| l.get(usize::from(p)).map(|l| l.intensity)) {
+            Some(Intensity::High) => self.high = true,
+            Some(Intensity::Low) => self.high = false,
+            Some(Intensity::Either) | None => {}
         }
     }
 
@@ -478,14 +660,29 @@ impl Window {
         }
     }
 
-    /// A click at `p` in one of the window's two lists ([`UNIT_LIST`] and
-    /// [`FIGURES`]), `p` and `size` from the list's corner: on its scroll
+    /// The mouse wheel, as `far` presses of an arrow: the list that tells of
+    /// the battle.
+    pub fn wheel(&mut self, far: isize) {
+        if let Some(r) = &mut self.report {
+            r.bar = screen::scroll_step(REPORT_LIST, r.bar, far);
+        }
+    }
+
+    /// A click at `p` in one of the window's lists ([`UNIT_LIST`],
+    /// [`OVERVIEW_LIST`], [`FIGURES`] and [`REPORT_BOX`]), `p` and `size` from the list's corner: on its scroll
     /// bar, whose halves scroll up and down, or on a unit, to pick it.
     pub fn list_click(&mut self, list: &str, p: [f32; 2], size: [f32; 2]) {
         let down = p[1] >= size[1] / 2.0;
         let bar = p[0] >= size[0] - BAR;
+        if list == REPORT_BOX {
+            if let Some(r) = self.report.as_mut().filter(|_| bar) {
+                r.bar = screen::bar_pressed(p[1], REPORT_LIST, r.bar);
+            }
+            return;
+        }
         if list == FIGURES {
-            if bar {
+            // Nothing is in it after the battle.
+            if bar && self.report.is_none() {
                 let by = if down { FIGURES_STEP } else { -FIGURES_STEP };
                 self.scrolled = (self.scrolled + by).clamp(0.0, FIGURES_END);
             }
@@ -493,12 +690,7 @@ impl Window {
         }
         if !self.details {
             if bar {
-                let last = unit::COUNT.saturating_sub(ROWS - 1);
-                self.first_kind = if down {
-                    (self.first_kind + ROWS / 2).min(last)
-                } else {
-                    self.first_kind.saturating_sub(ROWS / 2)
-                };
+                self.kinds = self.kinds.press(p[1], overview_fit());
             }
             return;
         }
@@ -648,13 +840,7 @@ impl Window {
     }
 
     /// What the window shows, then the open tab's panel ([`Window::panel`]).
-    /// `races` are the races' names by their place in the race list.
-    pub fn content(
-        &self,
-        state: &GameState,
-        races: &[String],
-        strings: &moo3_data::Strings,
-    ) -> [ScreenContent; 2] {
+    pub fn content(&self, state: &GameState, strings: &moo3_data::Strings) -> [ScreenContent; 2] {
         let mut c = ScreenContent::default();
         c.view.hide = HIDDEN.map(String::from).to_vec();
         let (own, other) = if self.details {
@@ -672,40 +858,39 @@ impl Window {
             let rect = format!("{rect}@6,{y}");
             c.view.texts.insert(format!("{rect}#2"), words);
             c.view.shift.insert(rect.clone(), [0.0, -self.scrolled]);
-            // Only whole lines are drawn.
-            if !(0.0..=127.0).contains(&(y - self.scrolled)) {
+            // Only whole lines are drawn, and none after the battle
+            // (`0x441970` empties the list).
+            let seen = (0.0..=127.0).contains(&(y - self.scrolled));
+            if !seen || self.report.is_some() {
                 c.view.hide.push(rect);
             }
         }
         c.view.top = TITLES.map(String::from).to_vec();
         c.view.top.push(other.into());
+        for (rect, down) in TITLES_IN {
+            c.view.nudge.insert(rect.into(), [0.0, down]);
+        }
         for (rect, by) in MOVED {
             c.view.shift.insert(rect.into(), by);
         }
         let name = |e| crate::scheduler::empire_name(state, e);
         let [attacker, defender] = self.battle.empires;
-        let rules = state.races.as_ref().map(|r| &r.ground);
-        let plan = usize::from(self.plan);
         let t = &mut c.view.texts;
         let system = state.galaxy.systems.get(self.star).and_then(Option::as_ref);
         let index = system.and_then(|s| s.planets.iter().position(|p| p.orbit == self.orbit));
         if let Some(i) = index {
-            let label = strings.get("GRCPLNET").unwrap_or("PLANET:").trim_end();
-            let name = planet_name(state, self.star, i);
-            t.insert("PlntNmeR".into(), format!("{label} {name}"));
-            t.insert("PlntNmeR#2".into(), String::new());
+            t.insert("PlntNmeR#2".into(), planet_name(state, self.star, i));
         }
         t.insert("AttkingR".into(), name(attacker));
         t.insert("DefdingR".into(), name(defender));
         t.insert("AttackrR#2".into(), name(attacker));
-        let race = state
-            .empire(attacker)
-            .and_then(|e| races.get(usize::from(e.race)));
-        t.insert(
-            "DomRaceR/EUINRect@119,0".into(),
-            race.cloned().unwrap_or_default(),
-        );
-        t.insert(PLAN.into(), plan_words(state, plan as u8, strings));
+        let race = state.empire(attacker).and_then(|e| {
+            let race = state.races.as_ref()?.race_for(attacker, e.race)?.race;
+            let word = crate::system_screen::race_word(strings, race.species, race.race);
+            Some(word.unwrap_or_else(|| race.name.clone()))
+        });
+        t.insert("DomRaceR/EUINRect@119,0".into(), race.unwrap_or_default());
+        t.insert(PLAN.into(), plan_words(state, self.plan, strings));
         // What each side's people fight best on (`0x5958d0`, `0x595960`,
         // `0x5959f0`).
         for (side, at) in [(self.viewer(), "@0,16#2"), (self.enemy(), "@0,32#2")] {
@@ -720,47 +905,32 @@ impl Window {
             let title = strings.get("GRCPHSE2").unwrap_or("GROUND COMBAT: PHASE 2");
             t.insert("Header".into(), format!("{title}/pTurns contested: {n}"));
         }
-        // After the battle its report takes the pre-battle list's place.
-        if let Some(r) = &self.report {
-            c.view.hide.retain(|h| h != REPORT_RECT);
+        // After the battle what tells of it takes the pre-battle list's
+        // place ([`Window::information`]).
+        if self.report.is_some() {
             // Neither tab opens any more, and READY says DONE.
             c.view
                 .hide
-                .extend([TO_DETAILS, TO_OVERVIEW].map(String::from));
+                .extend([TO_DETAILS, TO_OVERVIEW, REPORT_LIST].map(String::from));
             let word = |key: &str, plain: &str| strings.get(key).unwrap_or(plain).trim().to_owned();
             t.insert(READY.into(), word("CMNDONE", "DONE"));
             t.insert("PreBttlR".into(), word("GRCBTLIF", "BATTLE INFORMATION:"));
-            c.view.hide.extend(PRE_BATTLE.map(String::from));
-            c.view.sizes.insert(REPORT_RECT.into(), REPORT_SIZE);
-            // The list's style does not wrap, so the port breaks the lines
-            // itself; lines with no words (`BLANK`) take no room.
-            let lines: Vec<String> = r
-                .heard()
-                .filter(|l| !l.trim().is_empty())
-                .map(|l| wrap(l, REPORT_CHARS))
-                .collect();
-            t.insert(REPORT_RECT.into(), lines.join("/p"));
-            t.insert(format!("{REPORT_RECT}#2"), String::new());
+            c.view.still.push(FIGURES_THUMB.into());
         }
         for (b, on) in WEAPON_BOXES.iter().zip(self.special) {
             c.view.checks.insert(format!("{WEAPONS}/{b}"), on);
         }
         let radio = &mut c.view.radio;
         radio.insert(COLLATERAL.into(), usize::from(self.collateral));
-        // The plan sets the intensity. One that leaves it open has it
-        // rolled, whatever the original's buttons say (its bug 67), so
-        // neither lights.
-        let intensity = rules.and_then(|r| r.plan_limits.get(plan));
-        match intensity.map(|l| l.intensity) {
-            Some(Intensity::High) => radio.insert(INTENSITY.into(), 1),
-            Some(Intensity::Low) => radio.insert(INTENSITY.into(), 0),
-            Some(Intensity::Either) | None => None,
-        };
+        radio.insert(INTENSITY.into(), usize::from(self.high));
         let mut panel = ScreenContent::default();
         if self.details {
             // The list draws its own heading, which scrolls with it.
             panel.view.hide.push("DtailLst".into());
             panel.tables.push(self.details(&self.shown(rows)));
+        } else {
+            let thumb = self.kinds.thumb(overview_fit());
+            panel.view.thumbs.insert(OVERVIEW_THUMB.into(), thumb);
         }
         [c, panel]
     }
@@ -768,37 +938,95 @@ impl Window {
     /// What the OVERVIEW tab's list shows (`0x441480`): its heading and a
     /// line for every type of unit, how many each side came with and what
     /// they are worth together. Each is a layout, where to draw it from the
-    /// list's corner, and its words.
-    pub fn overview(&self) -> Vec<(&'static str, [f32; 2], ScreenContent)> {
+    /// list's corner, and its words; the list's box cuts what sticks out.
+    pub fn overview(
+        &self,
+        strings: &moo3_data::Strings,
+    ) -> Vec<(&'static str, [f32; 2], ScreenContent)> {
         if self.details {
             return Vec::new();
         }
         let mut out = Vec::new();
-        let mut y = 0.0;
+        let mut y = -self.kinds.above(overview_fit());
         let mut add = |(layout, at, high): (&'static str, [f32; 2], f32), c| {
-            // Only whole lines are drawn.
-            if y + high <= 129.0 {
+            if y < OVERVIEW_ROOM && y + high > 0.0 {
                 out.push((layout, [-at[0], y - at[1]], c));
             }
             y += high;
         };
-        if self.first_kind == 0 {
-            add(OVERVIEW_HEADER, ScreenContent::default());
-        }
+        add(OVERVIEW_HEADER, ScreenContent::default());
         let ours = usize::from(!self.attacking);
-        let armies = [ours, 1 - ours].map(|i| self.battle.before[i].kinds);
-        for (kind, name) in UNITS.iter().enumerate().skip(self.first_kind) {
+        let [ours, theirs] = [ours, 1 - ours].map(|i| by_fighter(&self.battle.before[i]));
+        for (kind, name) in fighters(strings).into_iter().enumerate() {
             let mut c = ScreenContent::default();
-            let [ours, theirs] = armies.map(|a| format!("{}/{}", a[kind].0, a[kind].1));
+            let worth = |(n, worth): (usize, i64)| format!("{n}/{worth}");
             let words = [
-                ("UnitTypR", (*name).to_owned()),
-                ("OurUnitR", ours),
-                ("ThrUnitR", theirs),
+                ("UnitTypR", name),
+                ("OurUnitR", worth(ours[kind])),
+                ("ThrUnitR", worth(theirs[kind])),
             ];
             c.view.texts.extend(words.map(|(r, w)| (r.to_owned(), w)));
             add(OVERVIEW_LINE, c);
         }
         out
+    }
+
+    /// The rows that tell of the battle once it is over, and their list's
+    /// scroll bar (`0x43ff70`): where it was fought and who went first, each
+    /// line heard, and then the side's account.
+    pub fn information(
+        &self,
+        state: &GameState,
+        strings: &moo3_data::Strings,
+    ) -> Option<(Vec<Told>, Bar)> {
+        let report = self.report.as_ref()?;
+        let b = &self.battle;
+        let (first, key) = if b.attacker_first {
+            (b.empires[0], ("GRCINIAT", "Attacker - %empireName%"))
+        } else {
+            (b.empires[1], ("GRCINIDF", "Defender - %empireName%"))
+        };
+        let name = crate::scheduler::empire_name(state, first);
+        // The region is numbered from 0 here, unlike on a planet's own
+        // screen (original bug 191).
+        let region = b.region.to_string();
+        let mut content = ScreenContent::default();
+        let told = [
+            (
+                "ThtrBatR#2",
+                filled(
+                    strings,
+                    ("GRCREGTH", "Region %regionIdx%"),
+                    "%regionIdx%",
+                    &region,
+                ),
+            ),
+            ("DomTerrR#2", column(b.terrain).to_owned()),
+            ("FldTypeR#2", column(b.field).to_owned()),
+            ("InitiveR#2", filled(strings, key, "%empireName%", &name)),
+        ];
+        let told = told.map(|(rect, words)| (rect.to_owned(), words));
+        content.view.texts.extend(told);
+        let mut rows = vec![Told {
+            layout: THEATER.0,
+            content,
+            high: THEATER.1,
+            words: None,
+        }];
+        rows.extend(report.told().map(|line| {
+            // The new lines in the account's words show as spaces.
+            let words = line.replace('\n', " ");
+            let mut content = ScreenContent::default();
+            content.view.texts.insert(TOLD_RECT.into(), words.clone());
+            content.view.top.push(TOLD_RECT.into());
+            Told {
+                layout: TOLD,
+                content,
+                high: 0.0,
+                words: Some(words),
+            }
+        }));
+        Some((rows, report.bar))
     }
 }
 
@@ -822,6 +1050,15 @@ pub(crate) fn favourites(row: Option<&[i64; RACE_COLUMNS.len()]>) -> [&'static s
     let best = |cols: std::ops::Range<usize>| cols.min_by_key(|&c| row[c]).unwrap_or(0);
     let field = usize::try_from(row[5]).unwrap_or(0);
     [best(0..5), best(10..13), field].map(|c| RACE_COLUMNS.get(c).copied().unwrap_or_default())
+}
+
+/// The two coloured parts of the map, the attacker's `share` of it from the
+/// left and the defender's the rest, as where each starts and how wide it is
+/// (`0x43fda0`). They lie under the map's picture, a black cover that lets
+/// them through where it has a line.
+pub fn map_parts(wide: f32, share: f32) -> [(f32, f32); 2] {
+    let taken = (wide * share).trunc();
+    [(0.0, taken), (taken, wide - taken)]
 }
 
 /// The weapon or collateral panel around the point `p`, by name.
@@ -875,6 +1112,11 @@ mod tests {
             person: true,
             rating: [3, 3],
             battleground: [1, 1],
+            region: 0,
+            terrain: 10,
+            field: 7,
+            attacker_first: true,
+            special: Default::default(),
             species: [0, 1],
             value: 0,
             rng: moo3_core::rng::GameRng::new(5),
@@ -882,11 +1124,59 @@ mod tests {
         (record, tables)
     }
 
+    const NAMED: [&str; 2] = ["Attacker Trap", "Defender Rush"];
+
+    /// Each side's account (`0x5978a0`), with the original's words.
     #[test]
-    fn long_lines_are_broken_between_words() {
-        assert_eq!(wrap("We go in, sir.", 36), "We go in, sir.");
-        assert_eq!(wrap("one two three four", 9), "one two/pthree/pfour");
-        assert_eq!(wrap("unbreakable word", 5), "unbreakable/pword");
+    fn a_side_gives_its_own_account_of_the_battle() {
+        let (mut record, _) = reported();
+        record.special = [[false, true, true], [true, false, true]];
+        record.before[0].units = 32;
+        record.after[0].units = 30;
+        record.after[0].kinds[unit::MOBILE] = (21, 458);
+        record.after[0].kinds[unit::PSYOPS] = (4, 8);
+        record.after[0].kinds[unit::COUNT - 1] = (5, 9);
+        let tally = |shots_at, missed, stopped, wounded| ground::Tally {
+            shots_at,
+            missed,
+            stopped,
+            wounded,
+            killed: 0,
+        };
+        record.tallies = [tally(9, 4, 3, 2), tally(50, 20, 10, 20)];
+        let strings = moo3_data::Strings::default();
+        let ours = account(&record, true, NAMED, &strings);
+        assert_eq!(
+            ours,
+            [
+                "Ground units in Battle: 32",
+                "Survivors: 30",
+                "Tactics: Attacker Trap  result: Succeeded",
+                "EnemyTactics: Defender Rush  result: Succeeded",
+                "Biological , Chemical ",
+                "Battleground: Surface",
+                "Shots fired: 50 Hits on enemy: 20 Hits deflected by enemy: 10",
+                "Enemy Shots fired: 9 Hits deflected by us: 3 Hits damaging us: 2",
+                "Our forces:   Infantry: 0\n  Marine: 0\n  Mobile: 21\n  Armor: 0\n  \
+                 Battleoids: 0\n  Militia : 0\n  Support: 9\n",
+                "Their forces:   Infantry: 0\n  Marine: 0\n  Mobile: 0\n  Armor: 0\n  \
+                 Battleoids: 0\n  Militia : 0\n  Support: 0\n",
+            ]
+        );
+        let theirs = account(&record, false, NAMED, &strings);
+        assert_eq!(theirs[2], "Tactics: Defender Rush  result: Succeeded");
+        assert_eq!(theirs[4], "Special weapons: Nuclear , Chemical ");
+        assert!(theirs[6].starts_with("Shots fired: 9 Hits on enemy: 2 "));
+        record.special = Default::default();
+        let none = account(&record, true, NAMED, &strings);
+        assert_eq!(none[4], "Special weapons: None");
+    }
+
+    #[test]
+    fn the_map_shows_whose_share_of_the_planet_is_whose() {
+        // Two regions of five taken; part pixels go to the defender.
+        assert_eq!(map_parts(303.0, 0.4), [(0.0, 121.0), (121.0, 182.0)]);
+        assert_eq!(map_parts(303.0, 0.0), [(0.0, 0.0), (0.0, 303.0)]);
     }
 
     #[test]
@@ -901,8 +1191,8 @@ mod tests {
             &format!("\\*{first} We go in, sir."),
         ));
         // Empire 3 was not there.
-        assert!(Report::new(&record, EmpireId(3), &tables, &strings).is_none());
-        let mut r = Report::new(&record, EmpireId(1), &tables, &strings).unwrap();
+        assert!(Report::new(&record, EmpireId(3), NAMED, &tables, &strings).is_none());
+        let mut r = Report::new(&record, EmpireId(1), NAMED, &tables, &strings).unwrap();
         assert_eq!(r.heard().count(), 0);
         // The first line starts at once; its voice lasts two seconds.
         let long = |t: &str| (t == first).then_some(2.0);
@@ -929,7 +1219,7 @@ mod tests {
         let (record, tables) = reported();
         let strings = moo3_data::Strings::default();
         let me = EmpireId(2);
-        let mut r = Report::new(&record, me, &tables, &strings).unwrap();
+        let mut r = Report::new(&record, me, NAMED, &tables, &strings).unwrap();
         r.advance(0.0, |_| None);
         r.advance(1.0, |_| None);
         let mut w = Window::open(&record, me);
@@ -946,17 +1236,41 @@ mod tests {
             picks: None,
         });
         let state = GameState::with_empires(5, &Default::default(), &setups);
-        let [c, _] = w.content(&state, &[], &strings);
+        let [c, _] = w.content(&state, &strings);
         assert_eq!(c.view.texts[READY], "DONE");
         assert!(c.view.texts["Header"].ends_with("Turns contested: 2"));
-        // The defender's two lines so far, in the pre-battle list's place.
+        // Where it was fought, and the defender's two lines so far.
         let tags = moo3_sim::radio::report(&record, false, &tables);
-        let shown = |t: &str| wrap(t, REPORT_CHARS);
-        let both = format!("{}/p{}", shown(&tags[0]), shown(&tags[1]));
-        assert_eq!(c.view.texts[REPORT_RECT], both);
+        let (rows, bar) = w.information(&state, &strings).unwrap();
+        let told = |rows: &[Told]| -> Vec<String> {
+            rows.iter().filter_map(|r| r.words.clone()).collect()
+        };
+        assert_eq!(told(&rows), tags[..2]);
+        assert_eq!(bar, Bar::END);
+        let first = &rows[0].content.view.texts;
+        assert_eq!(first["ThtrBatR#2"], "Region 0");
+        assert_eq!(first["DomTerrR#2"], "Plain");
+        assert_eq!(first["FldTypeR#2"], "Surface");
+        assert!(first["InitiveR#2"].starts_with("Attacker - "));
         assert_eq!(w.report().map(|r| r.heard().count()), Some(2));
-        assert!(!c.view.hide.iter().any(|h| h == REPORT_RECT));
-        assert!(c.view.hide.iter().any(|h| h == "GravPrfH"));
+        assert!(c.view.hide.iter().any(|h| h == REPORT_LIST));
+        // The list goes to its end with each line; the wheel moves it, and
+        // so does its bar.
+        let fit = told_fit(400.0, 140.0);
+        w.wheel(-1);
+        let up = w.information(&state, &strings).unwrap().1;
+        assert!(up.above(fit) < 260.0);
+        w.list_click(REPORT_BOX, [190.0, 135.0], [197.0, 140.0]);
+        let down = w.information(&state, &strings).unwrap().1;
+        assert_eq!(down.above(fit), 260.0);
+        w.wheel(-1);
+        // The account follows once the last line has been heard.
+        w.report_mut().unwrap().advance(99.0, |_| None);
+        let (rows, bar) = w.information(&state, &strings).unwrap();
+        let lines = told(&rows);
+        assert_eq!((lines.len(), bar), (tags.len() + 10, Bar::END));
+        assert_eq!(lines[tags.len()], "Ground units in Battle: 0");
+        assert!(!lines.last().unwrap().contains('\n'));
         // Only READY answers now, and closes it.
         assert_eq!(w.plan_list(&state, &strings), None);
         assert_eq!(usize::from(w.plan), 25);
@@ -1006,27 +1320,48 @@ mod tests {
         let plans = w.plans(&state);
         assert!(plans.len() == 20 && !plans.contains(&3));
         let strings = moo3_data::Strings::default();
-        let [c, o] = w.content(&state, &[], &strings);
+        let [c, o] = w.content(&state, &strings);
         assert_eq!(c.view.radio["ClltDmgR"], 2);
         assert!(!c.view.checks["WpnAuthR/RBtnR001"]);
         assert!(!c.view.texts["GravPrfR@0,32#2"].is_empty());
         assert!(o.tables.is_empty());
-        let over = w.overview();
-        assert_eq!((over.len(), over[0].1), (6, [-48.0, -37.0]));
+        // Low is lit at first, whatever the plan drawn.
+        assert_eq!(c.view.radio[INTENSITY], 0);
+        // Its heading and six lines, the sixth cut by the list's foot.
+        let over = w.overview(&strings);
+        assert_eq!((over.len(), over[0].1), (7, [-48.0, -37.0]));
         assert_eq!(over[1].1, [-100.0, 28.0 - 100.0]);
         assert_eq!(over[1].2.view.texts["OurUnitR"], "2/18");
         assert_eq!(over[1].2.view.texts["ThrUnitR"], "1/9");
-        // It scrolls to the last type.
+        assert_eq!(over[2].2.view.texts["UnitTypR"], "Marine");
+        assert_eq!(over[6].2.view.texts["UnitTypR"], "Militia ");
+        // It scrolls to the last line, in which the rest count together.
         for _ in 0..5 {
             w.list_click(OVERVIEW_LIST, [255.0, 120.0], [263.0, 129.0]);
         }
-        let last = w.overview().pop().unwrap();
-        assert_eq!(last.2.view.texts["UnitTypR"], UNITS[unit::COUNT - 1]);
+        let last = w.overview(&strings).pop().unwrap();
+        assert_eq!(last.2.view.texts["UnitTypR"], "Support");
+        assert_eq!(last.1[1], 129.0 - 17.0 - 100.0);
         // The plan box lists the plans the side may choose.
         let (lines, now) = w.plan_list(&state, &strings).unwrap();
         assert!(lines.len() > now + 1 && lines.iter().all(|l| !l.is_empty()));
         w.pick_plan(&state, now + 1);
         assert_eq!(w.plan_list(&state, &strings).unwrap().1, now + 1);
+        // One fought at high intensity lights High, one at low Low, and one
+        // that leaves it open neither.
+        let limits = state.races.as_ref().unwrap().ground.plan_limits.clone();
+        let mut lit = 0;
+        for (i, p) in w.plans(&state).into_iter().enumerate() {
+            match limits[usize::from(p)].intensity {
+                Intensity::High => lit = 1,
+                Intensity::Low => lit = 0,
+                Intensity::Either => {}
+            }
+            w.pick_plan(&state, i);
+            let [c, _] = w.content(&state, &strings);
+            assert_eq!(c.view.radio[INTENSITY], lit, "plan {p}");
+        }
+        w.pick_plan(&state, now + 1);
         let mut press = |group, rect| w.click((group, rect));
         assert_eq!(press("WpnAuthR", "RBtnR002"), None);
         assert_eq!(press("ClltDmgR", "RBtnR001"), None);
@@ -1053,7 +1388,7 @@ mod tests {
         assert_eq!((d.plan, d.panel()), (25, OVERVIEW));
         let pressed = d.click(("", "Go2DtlsR"));
         assert_eq!((pressed, d.panel()), (None, DETAILS));
-        let [c, o] = d.content(&state, &[], &strings);
+        let [c, o] = d.content(&state, &strings);
         let words = |t: &Table| -> Vec<String> {
             let last = |r: &Vec<String>| r.last().unwrap().clone();
             t.rows.iter().map(last).collect()
@@ -1078,13 +1413,13 @@ mod tests {
         at(&mut d, UNIT_LIST, [50.0, 45.0]);
         at(&mut d, UNIT_LIST, [50.0, 63.0]);
         assert_eq!(d.picked, Some(3));
-        let [c, _] = d.content(&state, &[], &strings);
+        let [c, _] = d.content(&state, &strings);
         assert!(!c.view.texts["TrpTypeR@6,3#2"].is_empty());
         assert!(!c.view.texts["NumHitPR@6,223#2"].is_empty());
         assert!(c.view.hide.contains(&"BatFPrfR@6,280".to_owned()));
         // A heading folds away what is under it, and the pick stays.
         at(&mut d, UNIT_LIST, [50.0, 27.0]);
-        let [c, o] = d.content(&state, &[], &strings);
+        let [c, o] = d.content(&state, &strings);
         assert_eq!(words(&o.tables[0])[1..3], ["OURS:", "THEIRS:"]);
         assert!(!c.view.texts["TrpTypeR@6,3#2"].is_empty());
         at(&mut d, UNIT_LIST, [50.0, 27.0]);
@@ -1093,7 +1428,7 @@ mod tests {
             at(&mut d, UNIT_LIST, [255.0, 120.0]);
             at(&mut d, FIGURES, [255.0, 120.0]);
         }
-        let [c, o] = d.content(&state, &[], &strings);
+        let [c, o] = d.content(&state, &strings);
         assert_eq!(words(&o.tables[0]).last().unwrap(), "Infantry 2");
         assert!(!c.view.hide.contains(&"BatFPrfR@6,280".to_owned()));
         assert!(c.view.hide.contains(&"TrpTypeR@6,3".to_owned()));
