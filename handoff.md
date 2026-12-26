@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
+([the long game's money](docs/handoffs/long-game-money/handoff.md),
+[the FOREIGN MATRIX](docs/handoffs/matrix-declared-wars/handoff.md),
 [an empire fallen to revolt](docs/handoffs/empire-fallen-to-revolt/handoff.md),
 [AUTO-BUILD](docs/handoffs/auto-build-capacity/handoff.md),
 [the Finance figures](docs/handoffs/finance-figures/handoff.md),

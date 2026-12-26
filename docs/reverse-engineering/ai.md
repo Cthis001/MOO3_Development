@@ -1790,7 +1790,11 @@ level of the military's build weights (`0x62cad0`).
 
 **In the port** (`military_ai::war_footing`, `Command::SetWarFooting`,
 tag 44, `Empire::war_footing`): as above, reading the border policies
-as they stand (this turn's own policy orders apply after). The
+this turn's own orders have just set, as the original carries those out at
+once: in all 733 empire turns of the long game the saved footing fits the
+saved policies. All the computer orders after that knows the new policies and
+the new footing. (Until network protocol 47 the port read last turn's
+policies, and was a turn late in 71 of them.) The
 oppression part (pass 107, `military_ai::oppression`) sends
 `SetOppression` (order 7) when the empire's oppression is not
 `min(expected, 10)`, which is what the formula always gives (the clamps
@@ -1872,6 +1876,13 @@ With the war footing's `MilSpendingFloor` `lo` and `MilSpendingCap`
 +0x144`, each at least 0, less maintenance, at least 0. When the cap
 before maintenance is below maintenance, the adviser plans to spend all
 of `A` (`T = A`) and works the band out again.
+
+**Spy money counts too** (2026-12-26). The loop of `0x620010` leaves out item
+8, but the long game's saves only fit with last turn's spy money in `+0x140`:
+of 587 budgets 425 come out exact either way, 56 only with it, 2 slightly
+better without it, 104 with neither (random draws). Where it gets in was not
+found: the ministries' slot 12 does nothing (`0x61c6d0`), and `+0x10c` is only
+added to by slot 285 (`0x65dc74`).
 
 **Pass 218, logged live on autosave 6.** Two parts of those sums were
 wrong in the port. The military part of `0x6523b0` is category 1's
@@ -2004,8 +2015,9 @@ what was wrong:
 * The room for additional research (slot 51) adds up every planet's
   capacity, but takes off only what the *last* planet bought. Planet slot
   51 hands one list of eight tier counts to `0x6a1490`, which clears it
-  first. The last planet is the last of the newest system: the empire's
-  sectors list systems in the order they were gained.
+  first. The last planet is the last gained of the newest system: the
+  empire's sectors list systems, and systems their planets, in the order they
+  were gained (until 2026-12-26 the port took the farthest out).
 * The planets and the war footing already stand as this turn's AI orders
   leave them: the adviser's caller runs the territory's think and
   `0x61e300` first.

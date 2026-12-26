@@ -737,7 +737,14 @@ computer orders more (plan 9.7).
 Not ported: robots, and system buildings apart
 from the planet's. Against the autosaves the port's counts match exactly on
 27 of the 44 planet turns that have any. The rest differ where the port
-finished another building that turn than the original did, and in category 4 of the one terraformed colony (not looked into).
+finished another building that turn than the original did.
+
+**Category 4's cap** (2026-12-26). Clearing specials costs at most a twentieth
+of the planet's income (`0x6acb50`), its taxes `+0x30` and its last grant. In the
+figures kept at the end of a turn the taxes count as 0: slot 44 (`0x699100`)
+has cleared them (`0x6b5010`) and the new ones come later, so only the grant
+counts. With this the kept upkeep matches in 5,716 of the long game's 6,660
+planet turns, from 5,483; two runs of the port with other dice agree in 5,999.
 
 ## What spaceports make (pass 175)
 
@@ -1325,6 +1332,9 @@ AI's choices since pass 93).
   Ported as `economy::moon_bonus` and `homeworld::moon_effects`. One
   computer capital in the saves fits `MineEff` add `-1 + 1/6` exactly: its
   race's poor-mining pick and a moon whose gravity costs it a quarter.
+  The race that judges the moons (gravity, climate, minerals, farming picks)
+  is that of the planet's main people (planet slot 170), not its owner's; the
+  terraforming level stays the owner's (2026-12-26, the long game's saves).
 - **Maintenance** (pass 126): the treasuries' other gap. The port had
   no military maintenance (budget item 9), which costs the New Orions
   1,040 AU a turn. Ported from empire slots 334 and 335; see

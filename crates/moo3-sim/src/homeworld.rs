@@ -1644,6 +1644,8 @@ pub(crate) struct EmpireEconomy<'a> {
     /// Its viceroys have set this turn's tax rates already, as a person's
     /// do when their turn opens ([`run_viceroys`]).
     pub viceroys_ran: bool,
+    /// An earlier build's rule ([`crate::PastRules::before_prompt_footing`]).
+    pub owners_work_moons: bool,
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -1697,6 +1699,7 @@ fn economies<'a>(state: &'a crate::GameState, effects: &'a [Vec<Entry>]) -> Vec<
             holdings: &e.holdings,
             kept_orders: &e.kept_orders,
             viceroys_ran: false,
+            owners_work_moons: state.past.before_prompt_footing,
             military_grants: 0,
         })
         .collect()
@@ -2496,7 +2499,14 @@ fn push_areas(
             let level = empires.get(o as usize).map_or(0, |e| {
                 crate::terraform::level(&planet_modifiers(&info, rules, e.effects, p))
             });
-            let bonus = moon_effects(rules, &info, level, p, &out[star][i]);
+            // Whoever is most of the planet (planet slot 170) works it and
+            // its moons.
+            let old = empires.get(o as usize).is_some_and(|e| e.owners_work_moons);
+            let me = crate::migration::people_of(&info);
+            let main = crate::migration::main_people(&p.body.regions, Some(me));
+            let main = main.filter(|&p| p != me && !old);
+            let main = main.and_then(|p| rules.people(p)).unwrap_or(info);
+            let bonus = moon_effects(rules, &main, level, p, &out[star][i]);
             out[star][i].extend(bonus);
         }
     }
@@ -2506,7 +2516,8 @@ fn push_areas(
     }
 }
 
-/// What `planet`'s moons give it for a race `info` (planet slot 47; see
+/// What `planet`'s moons give it for the race most of its people are of,
+/// `info` (planet slot 47; see
 /// [`crate::economy::moon_bonus`]), judged against the planet's own
 /// modifiers: its events, its buildings and `pushed` (what government
 /// areas pushed onto it), not its owner's. The owner's terraforming
@@ -3450,8 +3461,16 @@ pub(crate) fn produce(
         if let Some(extra) = government.planets.get(star).and_then(|s| s.get(index)) {
             mods.0.extend_from_slice(extra);
         }
-        // The figures the orders read count what was just finished.
+        // The figures the orders read count what was just finished. The
+        // taxes of the turn before are gone by now and this turn's are still
+        // to come (`0x6b5010` in slot 44, `0x699100`), so clearing specials
+        // counts at most a twentieth of the last grant.
+        let taxes = planet.budget.income;
+        if !empire.owners_work_moons {
+            planet.budget.income = 0;
+        }
         refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
+        planet.budget.income = taxes;
         let gov = &rules.government;
         // No one gives orders while a game is made.
         if !turn.opening && !empire.viceroys_ran {
