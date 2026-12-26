@@ -42,7 +42,7 @@ pub const TIERS: usize = 8;
 
 /// A colony's money (colony `+0x88` and planet `+0x30`) and spending
 /// settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Budget {
     /// Money the planet holds (colony `+0x88`); negative is debt.
     pub balance: i64,

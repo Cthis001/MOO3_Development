@@ -317,6 +317,34 @@ fn main() -> ExitCode {
             last.len()
         );
     }
+    if args.time || args.verify {
+        // The state as a save keeps it (`docs/decisions/save-format.md`).
+        let started = std::time::Instant::now();
+        let stored = state.to_snapshot();
+        let made = started.elapsed();
+        let started = std::time::Instant::now();
+        let back = stored
+            .as_ref()
+            .map_err(String::clone)
+            .and_then(|b| GameState::from_snapshot(b, &state));
+        let read = started.elapsed();
+        match (stored, back) {
+            (Ok(b), Ok(back)) if back == state => println!(
+                "the stored state is {} KB, made in {} ms and read in {} ms",
+                b.len() / 1024,
+                made.as_millis(),
+                read.as_millis()
+            ),
+            (Err(e), _) | (_, Err(e)) => {
+                eprintln!("error: storing the state: {e}");
+                return ExitCode::FAILURE;
+            }
+            _ => {
+                eprintln!("error: the state is not the same once stored and read");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     if let (Some(path), Some(r)) = (&args.save, &record) {
         if let Err(e) = std::fs::write(path, r.encode()) {
             eprintln!("error: {path}: {e}");

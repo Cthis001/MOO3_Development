@@ -62,7 +62,7 @@ impl TravelCosts {
 }
 
 /// A task force between two stars.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Leg {
     pub to: StarId,
     /// How far along it is, in the same units as `total`.

@@ -109,7 +109,7 @@ pub fn systems_of(galaxy: &Galaxy, id: EmpireId) -> Vec<StarId> {
 
 /// What a trade agreement's size reads of an empire's stars, each in star
 /// order.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TradeStars {
     /// [`systems_of`].
     pub systems: Vec<StarId>,

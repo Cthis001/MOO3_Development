@@ -21,7 +21,19 @@ use crate::system::Planet;
 use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
 
 /// How much an empire sees of a planet: the class of its scan view.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum Scan {
     /// `tPlanetScanNoData` (level `-1`): nothing beyond that it is there.
     #[default]
@@ -100,7 +112,7 @@ pub fn raise(
 
 /// Which empires have explored each star, and how many ends of each lane
 /// each has explored. Bit `n` is empire `n` (the original allows 32).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fog {
     /// One bit set per star (`Galaxy::stars` order).
     pub explored: Vec<u32>,

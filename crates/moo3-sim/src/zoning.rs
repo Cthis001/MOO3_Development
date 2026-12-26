@@ -23,7 +23,7 @@ pub const NO_REGION: u8 = 0xff;
 
 /// One place (`0x10` bytes: kind `+0`, asked-for flag `+4`, state `+8`,
 /// region `+0xc`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Zone {
     /// The area kind, 1 farm to 7 recreation (spaceports are never
     /// zoned); 0 for none.

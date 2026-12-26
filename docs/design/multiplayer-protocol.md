@@ -389,8 +389,8 @@ early. A relay holds at most 1000 rooms and 32 waiting players a room.
   the data readers, with no general serialisation framework: integers
   fixed-width, strings as `u32 length + UTF-8`, lists as `u32 count +
   items`. A decoder never trusts a length beyond the frame.
-* Saves sent in `Resync` are replays (see 4.6 below), so they stay small
-  without compression.
+* Saves sent in `Resync` are replays (see 4.6 below) with one compressed
+  state of a few megabytes at most.
 
 ### Handshake
 
@@ -452,16 +452,15 @@ commit hashes and TCP connections:
   replay: the build and rule ids, the `StartGame` message, and each
   played turn's orders with the full state hash after it.
   * The turn is deterministic, so replaying the orders from the start
-    rebuilds the exact state. The save needs no encoding of the state
-    itself, and it is small (a few hundred bytes a turn).
+    rebuilds the exact state, from a few hundred bytes a turn.
   * `replay` checks each turn's hash and stops with `Diverged` at the
     first turn that comes out different (another build, other rules or a
     damaged save) instead of going on wrong.
   * `Resync` carries a `SaveGame`. The host sends it to resume a saved
     game and to repair a machine that desynced; the client replays it.
-  * Replaying a long game costs every turn again. Snapshot saves that
-    load without replaying come with save and load (7.1); `Resync` can
-    switch to them then.
+  * Replaying a long game costs every turn again, so since protocol 44 a
+    save also holds the state before its last turn, and only that one is
+    played ([save-format.md](../decisions/save-format.md), "Stored states").
 * `Host::accept` runs the handshake: a client with another protocol,
   build or rule files gets `Refused` naming which, and the host moves on.
   A client has 10 seconds to say `Hello`.
@@ -516,8 +515,8 @@ commit hashes and TCP connections:
   for state hashes keeps one dependency.
 * A random source for commit salts: `getrandom`, used only in the network
   layer, never in the sim.
-* A compression crate for `Resync` saves (`miniz_oxide`, pure Rust). Not
-  needed while saves are replays.
+* `serde`, `rmp-serde` and `flate2` (over `miniz_oxide`, pure Rust) for the state
+  a save holds. The messages themselves stay hand-written.
 
 ## Later
 

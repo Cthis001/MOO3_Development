@@ -17,7 +17,7 @@ const CLEANING: Tag = Tag::new("PolluCln");
 const MAINTENANCE: Tag = Tag::new("mMaintAU");
 
 /// What a planet knows about its pollution, worked out with its upkeep.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Pollution {
     /// What was not paid for last turn (colony `+0xc8`), still there.
     pub unpaid: i64,

@@ -94,7 +94,7 @@ impl LeaderRules {
 }
 
 /// A leader in an empire's entourage.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Entourage {
     /// Its row in [`LeaderRules::entourage`].
     pub leader: u16,
@@ -118,7 +118,7 @@ impl StableHash for Entourage {
 /// Which empires have ever hired each entourage leader (bit `n` for empire
 /// `n`, kept on each leader of the original's table): an empire hires a
 /// leader at most once.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Hired(pub Vec<u32>);
 
 impl Hired {
@@ -332,7 +332,7 @@ fn dice(n: u32, sides: i64, rng: &mut GameRng) -> i64 {
 }
 
 /// An empire's ruler (`tLeaderMain`, in the empire's job of kind `0x2c`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ruler {
     /// Names, from [`crate::names`].
     pub name: crate::names::LeaderName,
@@ -422,7 +422,7 @@ pub fn roll_ruler(
 /// A plain leader (`tLeaderFB`, `0x6907f0`) for any other job: the
 /// ability level with the highest weight (the first on a tie) and luck 50,
 /// with no roll.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PlainLeader {
     pub ability: u8,
     pub luck: i64,
@@ -490,7 +490,7 @@ pub const TERRITORIAL_JOB: u8 = 0x27;
 /// budget 3, commerce 4, societal relations 5; security office jobs 0
 /// and 3, its censor 2 and personnel 6; intelligence `0x6230a0` 1, 4
 /// and 5).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Jobs {
     pub ministries: [Option<PlainLeader>; 6],
     pub office: [Option<PlainLeader>; 7],

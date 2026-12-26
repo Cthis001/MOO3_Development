@@ -52,7 +52,7 @@ const DEAR_PLANET: i64 = 200;
 const REVOLT: u8 = 4;
 
 /// What can change hands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Goods {
     /// A technology (`tTechnologyExchangeItem`), by
     /// [`ResearchRules::applications`].
@@ -66,7 +66,7 @@ pub enum Goods {
 }
 
 /// Something in a message (`tExchangeItem`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub goods: Goods,
     /// What it is worth to the message's sender (`+4`) and to its receiver

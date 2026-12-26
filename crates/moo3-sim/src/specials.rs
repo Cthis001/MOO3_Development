@@ -43,7 +43,7 @@ pub const CLASS_IDS: [&str; 12] = [
 pub const JUMP: &str = "SpJumpTb";
 
 /// What kind of special it is, which says what else it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Class {
     Generic,
     Terraform,
@@ -92,7 +92,7 @@ impl Class {
 
 /// A modifier with its value rolled, as the original keeps it
 /// (`tTagValueOperator`: the tag, the value, the operator's character).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Effect {
     pub tag: Tag,
     pub op: u8,
@@ -100,7 +100,7 @@ pub struct Effect {
 }
 
 /// What a special's class keeps besides the shared fields.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Extra {
     None,
     /// `tSpecTerraformRemove`: what removing it costs (`ElimCost`,
@@ -148,7 +148,7 @@ pub enum Extra {
 }
 
 /// A special on a region or a planet (`tSpecialImp`, `0x6c4490`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Special {
     pub class: Class,
     /// `Unicode` (`+0x8`) and `UnicodeD` (`+0x10`): the string ids of its
@@ -853,7 +853,7 @@ pub fn discover(
 }
 
 /// What finding a special gives its finder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Found {
     /// A special found: its planet and name, for the finder's report
     /// (`SpecialDiscovered`; a splinter colony reports when it settles).

@@ -104,7 +104,7 @@ pub mod vote {
 
 /// Which bill: a proposal, by [`kind`], or a law, by its `Orion Senate
 /// Laws` row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BillId {
     Proposal(u8),
     Law(u16),
@@ -112,7 +112,7 @@ pub enum BillId {
 
 /// A bill before the senate, or a law in force (`tOrionSenateBill`,
 /// `0xb8` bytes).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Bill {
     pub id: BillId,
     /// `+0x18`: none for the laws the senate proposes itself.
@@ -193,7 +193,7 @@ pub struct Holdings {
     pub population: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Senate {
     /// Each empire's [`seat`].
     pub seats: [i8; SLOTS],

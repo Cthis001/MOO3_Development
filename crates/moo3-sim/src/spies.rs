@@ -99,7 +99,7 @@ pub mod skill {
 pub const SCIENCE_CIRCLE: u8 = 6;
 
 /// One spy (`0x88` bytes).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Spy {
     pub owner: EmpireId,
     /// The empire it works in (`+8`).
@@ -149,7 +149,7 @@ pub struct Spy {
 }
 
 /// A recruit in training (`0x18` bytes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Recruit {
     pub circle: u8,
     /// Turns to train, and turns left.
@@ -161,7 +161,7 @@ pub struct Recruit {
 }
 
 /// One empire's intelligence office.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Office {
     /// AU a turn for intelligence (the empire's budget item 8).
     pub budget: i64,
@@ -237,7 +237,7 @@ impl Office {
 }
 
 /// Every empire's office, by empire slot.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Spies {
     pub offices: Vec<Office>,
     /// Missions still acting (the mission table's list, `+0x3c`); a
@@ -246,7 +246,7 @@ pub struct Spies {
 }
 
 /// A mission that acts for more turns (`0x20` bytes, `0x6cdeb0`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Lasting {
     /// Turns it still acts (`+0`).
     pub turns: i64,

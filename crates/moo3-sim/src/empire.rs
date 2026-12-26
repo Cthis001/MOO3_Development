@@ -98,7 +98,9 @@ pub const START_PRESS: u8 = 1;
 pub const MAX_PRESS: u8 = 5;
 
 /// Who decides an empire's orders.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Controller {
     /// A person, locally or over the network.
     Human,
@@ -142,7 +144,7 @@ pub struct EmpireSetup {
     pub picks: Option<Vec<u32>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Empire {
     pub id: EmpireId,
     pub name: String,
@@ -465,7 +467,7 @@ pub fn turns_until_broke(expenses: i64, income: i64, gross: i64, treasury: i64) 
 
 /// What the finance screen's ledger reads from the empire (`0x420b50`,
 /// `0x420c40`) that the port keeps nowhere else.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Ledger {
     /// The treasury at the start of the empire's turn (`+0x148`, copied
     /// from `+0x9c` by slot 44).

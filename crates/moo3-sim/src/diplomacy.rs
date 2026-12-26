@@ -64,7 +64,9 @@ use moo3_data::rules::DiplomacyRules;
 use crate::modifiers::{fixed_from_f64, Modifiers, Tag};
 
 /// A pair's stance (`+8`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Stance {
     /// A peace treaty forbids war for a number of turns (state 0).
     EnforcedPeace,
@@ -90,7 +92,7 @@ impl Stance {
 }
 
 /// One empire's view of the other (`+0x40` or `+0xd0`, `0x90` bytes).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Side {
     /// Casus belli (`+0`): how justified this empire would feel going to
     /// war (low) or making peace (high), -200 to 200.
@@ -229,7 +231,7 @@ pub const NO_POLICY: u8 = 4;
 /// War losses one empire suffered from another in a turn (`+0x74` to
 /// `+0x8c`), counted from the start of the turn (step 4, `0x5b4b00`) and
 /// weighed in the diplomacy step by `WarLossValues`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Losses {
     /// `Troops` (`+0x74`): space combat puts each battle's lost hull
     /// points / 100 here (`0x468970`).
@@ -392,7 +394,7 @@ pub mod status {
 /// A message from one empire to another (`tDiplomaticMessage` and its
 /// subclasses): a `ForeignRelations` row, how strongly it is put, and for
 /// a declaration of war whether the sender had cause (`+0x4c`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Message {
     pub kind: u8,
     pub from: EmpireId,
@@ -481,7 +483,7 @@ pub const REACTIONS: [&str; 6] = [
 ];
 
 /// The record for one pair of empires.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Relation {
     /// The lower id first (`+4`, `+5`).
     pub empires: (EmpireId, EmpireId),
@@ -563,7 +565,7 @@ impl Relation {
 }
 
 /// Every relation and who has seen whom.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Diplomacy {
     /// Sorted by the pair, as the original's map is.
     pub relations: Vec<Relation>,
@@ -1551,7 +1553,7 @@ pub struct Thanks {
 }
 
 /// A modifier with its value rolled (`0x418560`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Rolled {
     pub tag: Tag,
     pub op: Op,

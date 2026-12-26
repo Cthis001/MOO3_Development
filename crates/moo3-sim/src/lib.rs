@@ -81,6 +81,7 @@ pub mod settling;
 pub mod sharing;
 pub mod shipyard;
 pub mod sight;
+mod snapshot;
 pub mod spaceports;
 pub mod specials;
 pub mod spending;

@@ -271,11 +271,11 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
             let report = state.advance_by(&[], past);
             save.record(&[], report.hash.full);
         }
-        let (loaded, _) = save.replay_started(start).unwrap();
+        let (loaded, _) = save.replay_started(start, &|_, _| {}).unwrap();
         assert_eq!(loaded, state, "{past:?}");
         // A damaged one still stops.
         save.turns[1].hash ^= 1;
-        assert!(save.replay_started(start).is_err());
+        assert!(save.replay_started(start, &|_, _| {}).is_err());
     }
 }
 
@@ -318,4 +318,75 @@ fn a_game_carried_on_by_a_newer_build_loads() {
         stopped,
         Err(moo3_net::LoadError::Diverged { turn: 33, .. })
     ));
+}
+
+/// The kept game, the state it ends in, and its last turn.
+fn ended() -> (SaveGame, GameState, moo3_net::LastTurn) {
+    let save = played();
+    let (state, last) = save.replay_to_last(first).unwrap();
+    (save, state, last.unwrap())
+}
+
+/// Loading from the stored state is loading from the start, but for the turns
+/// played: the same game in every field, the same reports, the same turn next.
+#[test]
+fn a_stored_state_loads_the_same_game() {
+    let (mut save, state, last) = ended();
+    let whole = save.clone();
+    assert!(save.store(&last.before));
+    let mut save = SaveGame::decode(&save.encode()).unwrap();
+    assert_eq!((&save.turns, &save.waiting), (&whole.turns, &whole.waiting));
+    let told = std::cell::RefCell::new(Vec::new());
+    let start = |_| Ok(first(&start()));
+    let hear = |done, of| told.borrow_mut().push((done, of));
+    let (mut loaded, again) = save.replay_started(start, &hear).unwrap();
+    assert_eq!(*told.borrow(), [(0, 1)], "one turn is played");
+    let again = again.unwrap();
+    assert_eq!(loaded, state);
+    assert_eq!(again.before, last.before);
+    assert_eq!(again.report.hash, last.report.hash);
+    assert_eq!(again.report.reports, last.report.reports);
+    let mut unloaded = state;
+    for _ in 0..5 {
+        let (a, b) = (loaded.advance(&[]), unloaded.advance(&[]));
+        assert_eq!(a.hash, b.hash);
+    }
+    assert_eq!(loaded, unloaded);
+    // The turn after has none until it is stored anew.
+    save.record(&[], 0);
+    assert_eq!(save.stored, None);
+}
+
+/// Whatever is wrong with the stored state, the save loads from its orders.
+#[test]
+fn a_stored_state_that_does_not_fit_is_passed_over() {
+    let (mut save, state, last) = ended();
+    // Only the state before the last turn is taken.
+    assert!(!save.store(&state));
+    assert!(!save.store(&first(&start())));
+    assert_eq!(save.stored, None);
+    assert!(save.store(&last.before));
+    let good = save.stored.clone().unwrap();
+    let mut cut = good.clone();
+    cut.state.truncate(good.state.len() / 2);
+    let mut damaged = good.clone();
+    damaged.state[good.state.len() / 2] ^= 0x55;
+    let mut other = good.clone();
+    other.state = state.to_snapshot().unwrap();
+    let mut early = good.clone();
+    early.played = 3;
+    let mut late = good.clone();
+    late.played = TURNS + 9;
+    let none = moo3_net::Stored {
+        played: 0,
+        state: Vec::new(),
+    };
+    for bad in [cut, damaged, other, early, late, none] {
+        save.stored = Some(bad);
+        let turns = std::cell::Cell::new(0);
+        let start = |_| Ok(first(&start()));
+        let (loaded, _) = save.replay_started(start, &|_, of| turns.set(of)).unwrap();
+        assert_eq!(turns.get(), TURNS as usize);
+        assert_eq!(loaded, state);
+    }
 }
