@@ -107,13 +107,27 @@ impl Bar {
             self.step(-1, fit)
         } else if y >= fit.room - SCROLL_ARROW {
             self.step(1, fit)
-        } else if y - SCROLL_ARROW < at {
-            self.by(-fit.page(), fit)
-        } else if y - SCROLL_ARROW >= at + fit.thumb() {
-            self.by(fit.page(), fit)
         } else {
-            crate::thumb::grab(at, fit.way());
-            self
+            match self.track(y, fit) {
+                0 => {
+                    crate::thumb::grab(at, fit.way());
+                    self
+                }
+                way => self.by(way as f32 * fit.page(), fit),
+            }
+        }
+    }
+
+    /// Which way a press `y` down the bar moves the list by its box's
+    /// height: -1 on the track over the thumb, 1 under it, 0 elsewhere.
+    pub fn track(self, y: f32, fit: Fit) -> i8 {
+        let (at, y) = (self.0.min(fit.way()), y - SCROLL_ARROW);
+        if crate::thumb::dragged().is_some() || y < 0.0 || y >= fit.track() {
+            0
+        } else if y < at {
+            -1
+        } else {
+            i8::from(y >= at + fit.thumb())
         }
     }
 

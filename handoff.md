@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([late saves](docs/handoffs/fast-late-saves/handoff.md),
+([the encyclopedia's lists](docs/handoffs/encyclopedia-lists/handoff.md),
+[late saves](docs/handoffs/late-saves/handoff.md),
 [the opening movies](docs/handoffs/startup-movies/handoff.md),
 [resizing the window](docs/handoffs/window-resize/handoff.md),
 [the turning ship](docs/handoffs/ship-design-preview/handoff.md),
@@ -53,7 +54,7 @@ Plan and outcome:
   the original draws a text at four times its size and halves it twice
   (`0x75d610`), while `Image::from_spaced_text` draws the outlines at the shown
   size. How the original's halving weighs its pixels is not traced. It touches
-  every text, so it needs a thread of its own.
+  every text, so it was left for a thread of its own: PR 631.
 * Ctrl+S opens the original's SAVE GAME with the whole name selected, so typing
   replaces it (`0x44a620`). The port gives the box the focus with the cursor at
   the end; it has no selected text.

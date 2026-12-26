@@ -16,7 +16,7 @@
 use moo3_data::Strings;
 
 use crate::image::{clipped, Placed};
-use crate::screen::{linked, scroll_step, Align, Area, Painter, TextStyle, View};
+use crate::screen::{linked, place_text, scroll_step, Align, Area, Painter, TextStyle, View};
 use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
 
@@ -34,6 +34,11 @@ pub const LIST_WIDTH: f32 = 218.0;
 pub const LIST_ROWS: usize = 18;
 /// How much of the box shows rows: the nineteenth is cut.
 pub const LIST_HEIGHT: f32 = 393.0;
+/// How high the box is for its bar, which hangs on the whole of it
+/// (`SCRRHOOK`): at its end the list is 2 short of its last pixel.
+const LIST_ROOM: f32 = 395.0;
+/// The rect of a row's words.
+const WORDS: [f32; 2] = [85.0, 20.0];
 /// The list's scroll bar thumb.
 const LIST_THUMB: &str = "SH000001";
 /// The keyword box, its words' place in it, and its button (`0x4b7890`,
@@ -198,11 +203,14 @@ pub enum Listed {
 }
 
 /// The open window.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Window {
     pub listed: Listed,
     /// Where the list's bar is, and the topic's text's.
     pub bar: Bar,
+    /// How many pixels of the list are above its box, where its bar does
+    /// not say: its rows changed under it, and the bar has not moved since.
+    stands: Option<f32>,
     pub text_bar: Bar,
     pub picked: Option<usize>,
     /// The keyword box, and whether it takes the keys.
@@ -269,12 +277,46 @@ impl Window {
         out
     }
 
-    /// Shows the table of contents or the index, from the top; nothing
-    /// changes when it shows already.
-    pub fn list(&mut self, listed: Listed) {
+    /// Shows the table of contents or the index; nothing changes when it
+    /// shows already. The list stays as many pixels down as it was, past
+    /// the end of a shorter one too, which then shows nothing until its bar
+    /// moves (`0x4b7af0`; kept: `docs/original-bugs.md`). Only a thumb past
+    /// its new way is pulled back.
+    pub fn list(&mut self, listed: Listed, book: &Book) {
         if self.listed != listed {
+            self.stands = Some(self.above(book));
             self.listed = listed;
-            self.bar = Bar::default();
+            self.bar = self.bar.step(0, self.fit(book));
+        }
+    }
+
+    /// How many pixels of the list are above its box.
+    fn above(&self, book: &Book) -> f32 {
+        let by_bar = || self.bar.above(self.fit(book));
+        self.stands.unwrap_or_else(by_bar)
+    }
+
+    /// `n` presses of the list's arrow: it goes where the thumb says.
+    fn step(&mut self, n: isize, book: &Book) {
+        self.bar = self.bar.step(n, self.fit(book));
+        self.stands = None;
+    }
+
+    /// A press `y` down the list's bar. The track moves the list from where
+    /// it stands (`0x704070`), and the thumb after it; all else puts the
+    /// list where the thumb is.
+    pub fn press_bar(&mut self, y: f32, book: &Book) {
+        let fit = self.fit(book);
+        let way = self.bar.track(y, fit);
+        match self.stands.take().filter(|_| way != 0) {
+            Some(stands) => {
+                let end = (fit.tall - fit.room).max(0.0);
+                let to = stands + f32::from(way) * fit.room;
+                let to = if way > 0 { to.min(end) } else { to.max(0.0) };
+                self.bar = Bar::at(to, fit);
+                self.stands = Some(to);
+            }
+            None => self.bar = self.bar.press(y, fit),
         }
     }
 
@@ -284,6 +326,7 @@ impl Window {
         if !self.keyword.text.is_empty() {
             self.listed = Listed::Found(book.find(&self.keyword.text));
             self.bar = Bar::default();
+            self.stands = None;
         }
     }
 
@@ -300,7 +343,7 @@ impl Window {
 
     /// How the list fits its box.
     pub fn fit(&self, book: &Book) -> Fit {
-        Fit::even(self.rows(book).len(), ROW, LIST_HEIGHT)
+        Fit::even(self.rows(book).len(), ROW, LIST_ROOM)
     }
 
     /// Opens topic `i`, its text from the top.
@@ -338,13 +381,13 @@ impl Window {
                 v.texts.insert(BODY.into(), t.text.clone());
                 v.scroll.insert(BODY.into(), self.text_bar);
                 v.sizes.insert(BODY.into(), [361.0, 168.0]);
-                // Each a link (`0x4b7240`).
+                // Each a link on a line of its own (`0x4b7240`).
                 let also: Vec<String> = t
                     .also
                     .iter()
                     .map(|&i| linked(&book.topics[i].title))
                     .collect();
-                v.texts.insert(ALSO.into(), also.join(", "));
+                v.texts.insert(ALSO.into(), also.join("/p"));
                 if t.picture.is_empty() {
                     v.hide.push("TopicImg".into());
                 } else {
@@ -365,10 +408,9 @@ impl Window {
     /// top left inside).
     pub fn rows_drawn(&self, book: &Book, list: [f32; 2], paint: &mut dyn Painter) -> Vec<Placed> {
         let mut out = Vec::new();
-        let k = paint.scale();
         let end = [list[0] + LIST_WIDTH, list[1] + LIST_HEIGHT];
         let rows = self.rows(book);
-        let above = self.bar.above(self.fit(book));
+        let above = self.above(book);
         for (n, down) in showing(&vec![ROW; rows.len()], above, LIST_HEIGHT) {
             let (row, top) = (&rows[n], list[1] + down);
             let mut put = |image, at, size| {
@@ -388,18 +430,19 @@ impl Window {
                 align: Align::Left,
                 valign: Align::Centre,
                 wrap: false,
-                breaks: false,
+                // Keeps the blanks a chapter's name starts with.
+                breaks: true,
                 one_line: true,
                 inset: 0.0,
                 drop: 0.0,
                 colour: Some([0, 0, 0]),
             };
-            let Some(image) = paint.text(&row.words, &style) else {
-                continue;
-            };
-            let size = [image.width as f32 / k, image.height as f32 / k];
-            let at = [list[0] + row.indent, top + (ROW - size[1]) / 2.0];
-            put(image, at, size);
+            let mut words = Vec::new();
+            let at = [list[0] + row.indent, top];
+            place_text(at, WORDS, &row.words, &style, paint, &mut words);
+            for w in words {
+                put(w.image, w.at, w.size);
+            }
         }
         out
     }
@@ -409,7 +452,7 @@ impl Window {
     pub fn wheel(&mut self, book: &Book, parts: &[Area], q: [f32; 2], by: isize) {
         let on = |name: &str| parts.iter().any(|a| a.name == name && a.contains(q));
         if on(LIST) {
-            self.bar = self.bar.step(by, self.fit(book));
+            self.step(by, book);
         } else if on(BODY_BOX) {
             self.text_bar = scroll_step(BODY, self.text_bar, by);
         }
@@ -421,7 +464,7 @@ impl Window {
         if y < 0.0 || q[0] < list[0] || q[0] >= list[0] + LIST_WIDTH {
             return false;
         }
-        let n = ((y + self.bar.above(self.fit(book))) / ROW) as usize;
+        let n = ((y + self.above(book)) / ROW) as usize;
         if let Some(i) = self.rows(book).get(n).and_then(|r| r.topic) {
             self.pick(i);
         }
@@ -499,6 +542,76 @@ mod tests {
         let v = w.view(&b);
         assert_eq!(v.texts["TopicRct"], "Using the SitRep");
         assert_eq!(v.texts[ALSO], linked("Planets"));
+        // Several stand one a line.
+        let mut b = b;
+        b.topics[0].also = vec![1, 2];
+        let two = [linked("Planets"), linked("Zoo")].join("/p");
+        assert_eq!(w.view(&b).texts[ALSO], two);
+    }
+
+    /// The contents' end is a box of 395 down, whole words at the top.
+    #[test]
+    fn the_end_of_the_list_is_a_whole_row() {
+        let mut b = book();
+        b.contents = vec![("A".into(), vec![0; 99])];
+        let mut w = Window::default();
+        w.step(1000, &b);
+        assert_eq!(w.above(&b), 100.0 * ROW - 395.0);
+        // The words start (20 - 12) / 2 down their row.
+        assert_eq!(w.above(&b) % ROW, 4.0);
+    }
+
+    /// The index after the end of the contents is empty until its bar
+    /// moves (`0x4b7af0`).
+    #[test]
+    fn the_index_stands_where_the_contents_did() {
+        let mut b = book();
+        let one = b.topics[2].clone();
+        b.topics.resize(60, one);
+        b.contents = vec![("A".into(), vec![0; 199])];
+        let end = 200.0 * ROW - 395.0;
+        let mut w = Window::default();
+        // From the top it opens at the top.
+        w.list(Listed::Index, &b);
+        assert_eq!(w.above(&b), 0.0);
+        w.list(Listed::Contents, &b);
+        w.step(1000, &b);
+        w.list(Listed::Index, &b);
+        let tall = w.fit(&b).tall;
+        assert!(tall > 395.0 && tall < end);
+        assert_eq!(w.above(&b), end);
+        // A click on the empty list picks nothing.
+        assert!(w.list_click(&b, [0.0, 0.0], [10.0, 30.0]));
+        assert_eq!(w.picked, None);
+        // The contents again stand where they did.
+        let empty = w.clone();
+        w.list(Listed::Contents, &b);
+        assert_eq!(w.above(&b), end);
+        // An arrow or the wheel, either way, puts the list by its thumb.
+        for (n, y) in [(-1, 5.0), (1, 390.0)] {
+            let (mut w, mut arrow) = (empty.clone(), empty.clone());
+            w.step(n, &b);
+            arrow.press_bar(y, &b);
+            assert_eq!(w, arrow);
+            assert!(w.above(&b) <= tall - 395.0);
+        }
+        // The track goes a box up from where the list stands.
+        let mut track = empty.clone();
+        track.press_bar(20.0, &b);
+        assert_eq!(track.above(&b), end - 395.0);
+        while track.above(&b) > 0.0 {
+            track.press_bar(16.0, &b);
+        }
+        // A held thumb puts the list where it is.
+        let mut held = empty.clone();
+        crate::thumb::press([0.0; 2], || held.press_bar(379.0, &b));
+        assert_eq!(held.above(&b), tall - 395.0);
+        crate::thumb::release();
+        // A search starts at the top.
+        let mut found = empty;
+        found.keyword.text = "planet".into();
+        found.find(&b);
+        assert_eq!(found.above(&b), 0.0);
     }
 
     /// The wheel moves what the pointer is on, the list or the text.
