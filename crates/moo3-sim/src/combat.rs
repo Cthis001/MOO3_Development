@@ -34,6 +34,9 @@ pub struct Weapon {
     pub far_damage: Fixed,
     pub damage_start: Fixed,
     pub damage_end: Fixed,
+    /// How far a hit's damage can fall short (`DmgDelta`, [`Weapon::roll`]).
+    /// `None`: every hit does all of it, as until network protocol 64.
+    pub damage_delta: Option<Fixed>,
     /// Shots each time it fires.
     pub shots: u32,
     /// Seconds between firings.
@@ -57,6 +60,7 @@ impl Weapon {
             far_damage: fixed_from_f64(s.far_damage),
             damage_start: fixed_from_f64(s.damage_falloff_start),
             damage_end: fixed_from_f64(s.damage_falloff_end),
+            damage_delta: Some(fixed_from_f64(s.damage_delta)),
             shots: s.multifire.max(0.0) as u32,
             fire_delay: fixed_from_f64(s.fire_delay),
             shield_penetration: fixed_from_f64(s.shield_penetration),
@@ -80,6 +84,7 @@ impl Weapon {
             far_damage: fx(s.far_damage),
             damage_start: fx(s.damage_falloff_start),
             damage_end: fx(s.damage_falloff_end),
+            damage_delta: Some(fx(s.damage_delta)),
             shots: row.shots,
             fire_delay: row.fire_delay,
             shield_penetration: fx(s.shield_penetration),
@@ -106,12 +111,23 @@ impl Weapon {
             far_damage: fx(v[5]),
             damage_start: fx(v[6]),
             damage_end: fx(v[7]),
+            damage_delta: Some(fx(v[8])),
             shots: u32::try_from(fx(v[12]).trunc()).unwrap_or(0),
             fire_delay: fx(v[13]),
             armor_piercing: fx(v[9]),
             shield_penetration: fx(v[10]),
             visual: 0,
         }
+    }
+
+    /// What one hit of so much damage does: a whole number from the damage
+    /// less the weapon's delta up to the damage (`0x470a30`).
+    pub fn roll(&self, damage: Fixed, rng: &mut GameRng) -> Fixed {
+        let Some(delta) = self.damage_delta else {
+            return damage;
+        };
+        let least = (damage - delta).trunc().max(0);
+        Fixed::from_int(rng.range_i64(least, damage.trunc() + 1))
     }
 
     /// The hit this weapon makes on a target, for [`Defenses::take`].
@@ -312,7 +328,7 @@ pub fn damage(w: &Weapon, s: &Shot) -> Fixed {
 /// What one firing did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Volley {
-    /// Damage of each hit.
+    /// The most each hit can do ([`Weapon::roll`]).
     pub damage: Fixed,
     pub hits: u32,
     pub misses: u32,
@@ -589,6 +605,7 @@ mod tests {
             far_damage: f(2),
             damage_start: f(1000),
             damage_end: f(3000),
+            damage_delta: None,
             shots: 2,
             fire_delay: Fixed::from_ratio(5, 2).unwrap(),
             shield_penetration: Fixed::ONE,
@@ -606,6 +623,23 @@ mod tests {
             tech: Default::default(),
             number: 0,
         }
+    }
+
+    #[test]
+    fn a_hit_falls_short_of_its_damage_by_up_to_the_delta() {
+        let mut rng = GameRng::new(1);
+        let mut w = beam();
+        let mut all = |w: &Weapon, damage| -> std::collections::BTreeSet<Fixed> {
+            (0..500).map(|_| w.roll(damage, &mut rng)).collect()
+        };
+        let twelve = Fixed::from_ratio(123, 10).unwrap();
+        w.damage_delta = Some(f(4));
+        assert_eq!(all(&w, twelve), (8..=12).map(f).collect());
+        assert_eq!(all(&w, f(2)), (0..=2).map(f).collect());
+        w.damage_delta = Some(Fixed::ZERO);
+        assert_eq!(all(&w, twelve), [f(12)].into());
+        w.damage_delta = None;
+        assert_eq!(all(&w, twelve), [twelve].into());
     }
 
     #[test]

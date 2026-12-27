@@ -180,6 +180,17 @@ impl CombatShip {
         }
     }
 
+    /// Each of its hits does all the damage it can, as until network
+    /// protocol 64.
+    fn hits_in_full(&mut self) {
+        let mounts = self.mounts.iter_mut().map(|m| &mut m.weapon);
+        let racks = self.racks.iter_mut().map(|r| &mut r.rack.warhead);
+        let bays = self.bays.iter_mut().map(|b| &mut b.bay.weapon);
+        for w in mounts.chain(racks).chain(bays) {
+            w.damage_delta = None;
+        }
+    }
+
     pub fn alive(&self) -> bool {
         !self.defenses.destroyed
     }
@@ -341,6 +352,29 @@ impl Ground {
         } = self
         {
             x.spare_incoming();
+        }
+    }
+
+    /// How far fighter `i` is from what it is after
+    /// ([`Tactics::fighter_off`]).
+    fn tactics_off(&self, i: usize, t: i64) -> Option<Fixed> {
+        match self {
+            Self::Map {
+                map,
+                tactics: Some(x),
+                ..
+            } => x.fighter_off(map, i, t),
+            _ => None,
+        }
+    }
+
+    /// As until network protocol 64 ([`Tactics::before_wings`]).
+    fn before_wings(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.before_wings();
         }
     }
 
@@ -1209,9 +1243,12 @@ pub fn resolve_on(
         }
     };
     let mut due_at: Vec<i64> = ships.iter().map(due_of).collect();
+    // A side whose last ship or planet is gone has lost once somebody
+    // looks, not at once.
+    let by_looks = ground.tactics().is_some_and(Tactics::ends_by_looks);
     loop {
         roll.refresh(&ships);
-        if sides_left(&ships, &roll).0 < 2 {
+        if !by_looks && sides_left(&ships, &roll).0 < 2 {
             break;
         }
         // The next instant something happens: a mount or rack on a living
@@ -1274,7 +1311,7 @@ pub fn resolve_on(
                 }
             }
         }
-        if sides_left(&ships, &roll).0 < 2 {
+        if !by_looks && sides_left(&ships, &roll).0 < 2 {
             ended_at = t;
             break;
         }
@@ -1384,14 +1421,15 @@ pub fn resolve_on(
                 }
                 let weapon = ships[i].mounts[m].weapon;
                 if shooters {
-                    let next = match tactics::quarry(&ships, &flying, &mut ground, i, t) {
+                    let next = match tactics::quarry(&ships, &flying, &mut ground, i, t, ai) {
                         Err(flight) => t + flight,
                         Ok(list) => {
                             if let Some(to) = pick(&list, rng) {
                                 let near = Fixed::from_int(STRIKE_RANGE);
-                                let at = match to {
-                                    Target::Ship(k) => near.min(ground.between(i, k)),
-                                    Target::Missile(_) => near,
+                                let at = match (ground.tactics_off(i, t), to) {
+                                    (Some(off), _) => off,
+                                    (None, Target::Ship(k)) => near.min(ground.between(i, k)),
+                                    (None, Target::Missile(_)) => near,
                                 };
                                 let hit = strike(&mut ships, &mut flying, to, &weapon, at, t, rng);
                                 volleys += 1;
@@ -1783,7 +1821,8 @@ fn strike(
     let volley = fire(weapon, &Shot::at(at), rng);
     let (mut struck, mut taken) = (0, Taken::default());
     for _ in 0..volley.hits {
-        let r = target.take(weapon.hit(volley.damage, t), rng);
+        let damage = weapon.roll(volley.damage, rng);
+        let r = target.take(weapon.hit(damage, t), rng);
         struck |= crate::film::struck::of(&r);
         taken.add(&r);
     }
@@ -1938,7 +1977,7 @@ fn explode(
     let volley = fire(&m.warhead, &Shot::at(m.reach.min(m.way)), rng);
     let (mut struck, mut taken) = (0, Taken::default());
     for _ in 0..volley.hits {
-        let hit = m.warhead.hit(volley.damage, t);
+        let hit = m.warhead.hit(m.warhead.roll(volley.damage, rng), t);
         let r = ships[k].defenses.take(hit, rng);
         struck |= crate::film::struck::of(&r);
         taken.add(&r);
@@ -2675,6 +2714,9 @@ pub fn fight_scheduled_battles(
             ships.push(planet);
             fighting.push((side, owner, p));
         }
+        if state.past.before_wings {
+            ships.iter_mut().for_each(CombatShip::hits_in_full);
+        }
         let mut rng = state.rng(crate::state::streams::COMBAT, n as u64);
         // The retreat rolls have a generator of their own, as in the
         // original.
@@ -2775,6 +2817,9 @@ pub fn fight_scheduled_battles(
             ground = ground.with_tactics(&ships, &stations, tactics::FIRING, led || played);
             if state.past.launches_spare_incoming {
                 ground.spare_incoming();
+            }
+            if state.past.before_wings {
+                ground.before_wings();
             }
         }
         if state.past.scouts_attack {
@@ -3213,6 +3258,7 @@ mod tests {
             far_damage: f(10),
             damage_start: f(1000),
             damage_end: f(2000),
+            damage_delta: None,
             shots: 1,
             fire_delay: Fixed::ONE,
             shield_penetration: Fixed::ONE,
@@ -3685,6 +3731,7 @@ mod tests {
             accuracy_end: f(20_000),
             damage_start: f(10_000),
             damage_end: f(20_000),
+            damage_delta: None,
             ..gun()
         };
         let mut s = crate::GameState::new(1, &Default::default());
@@ -3823,6 +3870,7 @@ mod tests {
             accuracy_end: f(20_000),
             damage_start: f(10_000),
             damage_end: f(20_000),
+            damage_delta: None,
             ..gun()
         };
         let mut s = crate::GameState::new(1, &Default::default());
@@ -4184,6 +4232,7 @@ mod tests {
             accuracy_end: f(30_000),
             damage_start: f(20_000),
             damage_end: f(30_000),
+            damage_delta: None,
             ..gun()
         }
     }

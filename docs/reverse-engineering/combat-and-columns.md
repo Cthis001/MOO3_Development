@@ -285,8 +285,13 @@ an accuracy modifier, near and far damage modifiers, and a setting at
    port keeps it.
 5. One roll from 0 to 999 per shot (`Multfire`): under the chance is a
    hit. The handler then sends the target a hit record: the damage, three
-   more stats of the weapon, a value from stat 14, and the hits and
-   misses.
+   more stats of the weapon (`DmgDelta`, `ArmrPier`, `ShldPen`), a value from
+   stat 14, and the hits and misses.
+6. Each hit then does a whole number of damage at random (`0x470a30`): from
+   the damage less `DmgDelta`, both cut to whole numbers and never below 0, up
+   to the damage. A planet's beam base multiplies the delta by its own
+   `DmgDelta`; missiles and fighters keep the item's (`0x520e80`). The AI's
+   estimate does not know of it.
 
 Case 3 is the ready-to-fire check (the clock has passed the next fire
 time), case 5 the AI's damage estimate over a run of distances (chance
@@ -296,8 +301,7 @@ applied at every distance), and case 7 adds the near damage to a total.
 `moo3_sim::combat` ports this: `hit_chance`, `damage`, `fire`,
 `next_fire` and `damage_rate`.
 
-Still open: which stats the three values in the hit record are (most
-likely shield penetration, armor piercing and one more), what the
+Still open: what the
 setting at `+0xa0` stands for, and where the distance and modifiers
 come from (the coordinator, positions and maneuvering).
 
@@ -469,8 +473,9 @@ speed as first guessed.
   second: `0x550340` divides a distance by the attribute and leads the
   target by the result.
 * A missile goes off within 1700 x 1.5 = 2550 of its target, twice that
-  for a planet (`0x550f30`). A fighter group fires while within 2550
-  (`0x551f10`).
+  for a planet (`0x550f30`). A fighter group's gun reaches 3400, and it
+  stays within 2550 of its target (`0x551f10`; see "Fighters do not
+  fight fighters").
 * When its target is gone, a missile or fighter takes the nearest ship,
   orbital or planet, and other missiles and fighters only when there is
   none (`0x550ad0`, `0x551a00`).
@@ -503,8 +508,8 @@ carries, for a space base its ` NumLnch`. What `+0xb0` is for (stat 14 of the
 weapon table for the fighter's weapon) is not decoded.
 
 The battle launches a bay's fighters at once and every 90 seconds. Each
-flies in at the original's speed, fires from 2550 away as
-a ship does, has its chassis's armor and shield, and can be shot down
+flies in at the original's speed, fires from as far as its gun reaches
+(from 2550 until network protocol 64), has its chassis's armor and shield, and can be shot down
 from the moment after its launch (pass 193). It never returns to its carrier.
 
 ## Planets in combat (pass 18, ported in pass 94)
@@ -793,6 +798,36 @@ holds in its place still fights: its order spares missiles and fighters for
 targets in range (`+0x5a` is 0 for missions 2 and 3, `0x5434e0`), but the
 planet's own fighters come to it, and its answer goes on to the planet.
 
+**Fighters do not fight fighters** while there is anything else to go for. At
+its first look a group whose target is of kind 3 or 4 turns to the nearest
+task force, orbital or planet it sees (`0x552040`, `0x551a00`), and so do a
+computer's missiles (`0x551380`); a person's missiles keep to their target.
+The group fires with a shooter of its own (`0x54e730`), so all together and
+only every 1.5 seconds or so, once its weapon's 2.5 seconds are over: about
+every 3 seconds. It fires from as far as its gun does any damage (`+0x78`,
+3400 for every fighter weapon), and flies on to within 300 of its target.
+
+**Watched in the running original** (2026-12-27): QA's save
+`qaB_landing_orig_t202`, Pinell under Control Combat with no orders, four times,
+read out of the game's memory. Seconds from the battle's start:
+
+| | 1 | 3 | Port | 2 | 4 | Port |
+|---|---|---|---|---|---|---|
+| Our fleet starts | (corner) | corner | corner | side | side, 24650 off | side |
+| The base's 70 fighters leave | 1.8 | 1.7 | 0 | 2.0 | 2.6 | 0 |
+| Our fighters answer (in the port, our first shot at them) | 16.2 | 13.2 | 12.0 | 9.1 | 13.6 | 7.1 |
+| The base's are all gone | 23.1 | 18.7 | 19.6 | 13.9 | 17.5 | 12.3 |
+| First hit on the planet | 27.8 | 26.5 | 24.6 | 19.1 | 23.6 | 16.3 |
+| Its hull is gone | 40.6 | 40.2 | 37.2 | 31.3 | 38.1 | 29.6 |
+| The battle is over | 41.9 | 44.2 | 38.5 | 34.2 | 39.5 | 32.3 |
+
+The port's are the means of 8 dice from a corner and 4 from a side; all 12 run
+from 28 to 49 seconds, 36 on average, and by the rules before from 27 to 47, 34
+on average. (A corner is 1.41 times as far off as a side; where run 1 began was
+not read, only that its first shot came as late as from a corner.) What is left
+of the difference is there from the start, and not traced: nothing leaves a base
+in the first second and a half.
+
 **A retreat** (`0x5423f0`, `0x546290`) ends the task force's other orders
 (`0x544c90`), its shooting among them, and sends it straight ahead for
 its fifteen seconds.
@@ -802,15 +837,23 @@ that look's retreats are weighed.
 
 **In the port** (`battle::tactics`, since network protocol 57; an older
 save's turns still play by `PastRules::guns_fire_when_ready`). As above, with
-these simplifications: what is sent at incoming missiles or fighters meets them
-near the one that sent it, and turns from there; a fighter whose target is gone
+these simplifications: a person's missiles sent at incoming missiles or fighters
+meet them near the one that sent them; a fighter whose target is gone
 flies to the nearest enemy from there; the time a planet's moons have been
 turning is rolled. Until network protocol 58 racks and bays launched only at task
 forces, orbitals and planets (`PastRules::launches_spare_incoming`). In
 QA's save `qaB_landing_orig_t202`, Pinell under Control Combat with no orders,
 the port then ran to the time limit and lost ships to the space base's fighters.
-Now it is a victory with nobody lost in 8 of 8 dice, after 30 to 37 seconds; QA
-timed the original at 46 to 61.
+Now it is a victory with nobody lost. Until network protocol 64
+(`PastRules::before_wings`) every hit did all its weapon's damage, fighters fought
+the ones they were sent at first and fired at their recharge from 2550, and a
+battle ended with a side's last ship or planet, not at a look. Against the
+original's saves (`battle_compare`, 12 dice; `MOO3_BATTLE_LAST=1` plays the rules
+before) nothing got worse: of the long game's 2238 battle stars ships match at
+1648 (1648 before), survivors at 1899 (1895) and bases at 2090 (2091); of
+`saves_install_2026-12-23`'s 365 at 142, 271 and 344 (142, 269 and 342). Pinell
+ceded is still won with nobody lost (12 of 12), and Atria under Assault Planet too
+(6 of 6).
 
 **Firing at recharge** (cthis, 2026-12-27). `tactics::Firing` has a second
 way, `Recharge`: each weapon fires as soon as it has recharged, with all
