@@ -8,7 +8,7 @@
 
 use crate::image::Placed;
 use crate::screen::{lay_out_node_at, Area, Painter, View};
-use crate::scroll_bar::{self, Bar, Fit};
+use crate::scroll_bar::{self, Bar, Fit, Reach};
 use moo3_data::layout::Layout;
 
 /// The picked row's tile.
@@ -25,6 +25,9 @@ pub struct List {
     pub step: f32,
     /// How much of the list its box shows.
     pub room: f32,
+    /// How much higher than that the rect round list and bar is
+    /// (`SCRRHOOK`): the height the list scrolls by.
+    pub margin: f32,
     /// Its scroll bar's thumb.
     pub thumb: &'static str,
 }
@@ -36,25 +39,40 @@ pub const DESIGNS: List = List {
     row: "CurrentDesignEntry",
     step: 17.0,
     room: 89.0,
+    margin: 2.0,
     thumb: "SH000000",
 };
 
 /// The design's parts, on both tabs. The rect is 194 high in a box of 192.
+/// By the layout its margin is 2 as well; the original was not seen
+/// scrolling it.
 pub const PARTS: List = List {
     rect: "SDBucket",
     row: "BucketItem",
     step: 15.0,
     room: 192.0,
+    margin: 0.0,
     thumb: "SH000007",
 };
 
 impl List {
     /// How `rows` rows fit the box.
-    pub fn fit(&self, rows: usize) -> Fit {
-        Fit {
-            room: self.room,
-            tall: rows as f32 * self.step,
+    pub fn fit(&self, rows: usize) -> Reach {
+        Reach {
+            fit: Fit {
+                room: self.room + self.margin,
+                tall: rows as f32 * self.step,
+            },
+            margin: self.margin,
         }
+    }
+
+    /// How many pixels of the list's `rows` rows are above its box. The
+    /// original cuts a row's place on the screen to a whole pixel, so a
+    /// list 90.1 up shows as 91.
+    pub fn above(&self, rows: usize, bar: Bar) -> f32 {
+        // Not for what is over by the arithmetic alone.
+        (bar.exactly_above(self.fit(rows)) - 0.01).ceil().max(0.0)
     }
 
     /// The part of the list's rect `area` that its box shows.
@@ -69,7 +87,7 @@ impl List {
         if !self.shown(area).contains(q) {
             return None;
         }
-        let down = q[1] - area.at[1] + bar.above(self.fit(rows));
+        let down = q[1] - area.at[1] + self.above(rows, bar);
         let row = (down / self.step) as usize;
         if row >= rows {
             return None;
@@ -102,7 +120,7 @@ impl List {
         let Some(root) = row.roots().next() else {
             return Vec::new();
         };
-        let above = bar.above(self.fit(words.len()));
+        let above = self.above(words.len(), bar);
         let mut out = Vec::new();
         for (i, words) in words.enumerate() {
             let y = i as f32 * self.step - above;
@@ -153,7 +171,7 @@ mod tests {
         for bar in [Bar::default(), Bar::default().step(1000, fit)] {
             let mut seen = 0;
             for r in 0..rows {
-                let y = (r as f32 + 0.5) * list.step - bar.above(fit);
+                let y = (r as f32 + 0.5) * list.step - list.above(rows, bar);
                 let q = [a.at[0] + 20.0, a.at[1] + y];
                 let shows = (0.0..list.room).contains(&y);
                 assert_eq!(list.row_at(&a, q, rows, bar), shows.then_some(r));
@@ -175,6 +193,45 @@ mod tests {
         let sixth = |y: f32| DESIGNS.row_at(&a, [50.0, 100.0 + y], 9, Bar::default());
         assert_eq!([sixth(84.9), sixth(85.0)], [Some(4), Some(5)]);
         assert_eq!([sixth(88.9), sixth(89.0)], [Some(5), None]);
+    }
+
+    /// Measured in the original with 52 designs: pixels of the list above
+    /// its box after presses of the arrow, clicks on the track and notches
+    /// of the wheel.
+    #[test]
+    fn the_designs_scroll_as_the_original_s_do() {
+        let above = |bar| DESIGNS.above(52, bar);
+        let fit = DESIGNS.fit(52);
+        let top = Bar::default();
+        let arrows = [91, 181, 271, 361, 451, 541, 631, 721, 793, 793];
+        let mut bar = top;
+        for (n, far) in arrows.into_iter().enumerate() {
+            bar = bar.press(80.0, fit);
+            assert_eq!(above(bar), far as f32, "{} presses", n + 1);
+        }
+        let mut bar = top;
+        for far in [91.0, 182.0, 273.0] {
+            bar = bar.press(73.0, fit);
+            assert_eq!(above(bar), far);
+        }
+        let mut bar = top;
+        for (by, far) in [(4, 361.0), (4, 721.0), (4, 793.0), (-4, 433.0)] {
+            bar = bar.step(by, fit);
+            assert_eq!(above(bar), far);
+        }
+    }
+
+    /// Hide Obsolete and the filters leave the thumb where it is; a longer
+    /// thumb pushes it back for good (seen in the original).
+    #[test]
+    fn a_list_filled_again_keeps_its_thumb() {
+        let end = Bar::default().step(100, DESIGNS.fit(52));
+        let two = end.refilled(DESIGNS.fit(2)).step(-4, DESIGNS.fit(2));
+        assert_eq!(DESIGNS.above(2, two), 0.0);
+        assert_eq!(two.refilled(DESIGNS.fit(52)), end);
+        let eleven = end.refilled(DESIGNS.fit(11));
+        assert_eq!(DESIGNS.above(11, eleven), 96.0);
+        assert_eq!(DESIGNS.above(52, eleven.refilled(DESIGNS.fit(52))), 546.0);
     }
 
     #[test]

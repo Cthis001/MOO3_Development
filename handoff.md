@@ -1,9 +1,10 @@
-# Handoff: the first minute of a space battle (row 8.1), 2026-12-27
+# Handoff: the ship design list (row 7.14, QA 331), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
+([**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
+[an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
 [the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
@@ -73,30 +74,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-first-minute.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Formations" and "Damage
-numbers". No rule and no network protocol changed: battles come out exactly as before.
+[Plan and evidence](docs/plans/design-list-scrolling.md).
 
-* QA compared build 7c3575b. On main the first hit at Pinell (`KLACKON_Turn_0200.gam`, no orders)
-  already came 3.3 to 10.5 seconds in, by the dice, against 12 in the original.
-* A volley now shows one number, all that a task force's guns, a launch of missiles or a group of
-  fighters took from what they fired at. At Pinell that is 7 to 285, nearly all red; it was 2 to 64.
-* Ships of a task force stand in three circles, as in QA's picture of the original at 10:00, not in
-  wedges.
-* Whether the second task force is up or down from the first is the roll for the direction.
+* CURRENT DESIGNS on Shipyards > SHIP DESIGN scrolls to the same pixel as the
+  original by arrow, track and wheel, and Hide Obsolete and the filters leave
+  it where it was. `scroll_bar::Reach` is a `Fit` whose bar is shorter than the
+  height the list scrolls by.
+* Words with a rounded letter (C, S, G, O) in 8 and 12 point text sat a pixel low
+  on every screen. A letter is now measured by the whole pixels its outline
+  touches, as FreeType does.
+* The save game list was no different: the original's wheel cuts rows there too.
 
 ## Left
 
-* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, is won after 30 to 35 seconds; QA timed
-  the original at 46 to 61. Here the fighters meet the base's at 12.7 seconds, reach the planet at 27.4
-  and beat it in four volleys, 2.5 seconds apart. Not traced: how the original's fighters fly
-  (`tSCAI_FighterIntercept`, `0x551a00`, `0x54fe50`, `0x5500c0`; they look for a target again only about
-  every 2 seconds) and whether they stay within 2550 of a planet all the time. That is a rule, so it
-  takes the next network protocol.
-* When ships are lost, the original's others spread out round the circle again (`0x533127`,
-  `0x530980`). Here they stay where they stood.
-* The probe is still `MOO3_RE/detect968/tac_probe.rs`; outputs and pictures of this thread are in
-  `MOO3_RE/first10`.
-* The lists of [undetected ships](docs/handoffs/undetected-ships/handoff.md),
-  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
+* The original cuts a row's place to a whole pixel, the port rounds it, so other
+  lists that scroll by pixels can be a pixel off part way down. Only CURRENT
+  DESIGNS was set right, as the others were asked to stay. A list's rect
+  may also be a pixel or two higher than its box, as here (the save list's track
+  is 147 high in the original and 146 in the port).
+* The parts list of SHIP DESIGN probably scrolls by 194, not 192. It needs a design
+  with more than twelve kinds of parts to see in the original.
+* Runs of blanks in SHIP DESIGN's details are 2 or 3 pixels wider in the original
+  ("Cruiser   Starship   Long Range Attack"). Not looked into.
+* The lists of
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
+  [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md) and the
+  handoffs they name still stand.
