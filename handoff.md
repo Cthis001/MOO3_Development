@@ -1,10 +1,11 @@
-# Handoff: how computer-led fleets fight (row 8.1), 2026-12-27
+# Handoff: small differences outside space battles, 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the space battle's controls and looks](docs/handoffs/space-battle-controls/handoff.md),
-[**what is left outside space battles**, in order](docs/handoffs/outside-space-battles/handoff.md),
+([**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
+[the space battle's controls and looks](docs/handoffs/space-battle-controls/handoff.md),
+[what was left outside space battles](docs/handoffs/outside-space-battles/handoff.md),
 [parts that turn](docs/handoffs/parts-that-turn/handoff.md),
 [double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
 [a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
@@ -59,33 +60,51 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-The computer's battle tactics ([plan](docs/plans/8.1-computer-tactics.md), network protocol
-57; [`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md), "How the
-computer's fleets fight"). Code: `crates/moo3-sim/src/battle/tactics.rs`.
+* PR 676 ([plan](docs/plans/small-differences-1.md)): Escape goes back to the Planets list, the
+  spies' lists show whole emblems, ADD SELECTED greys as the original's, and SURVEY shows QA's
+  66020 on a save just loaded (QA 321).
+* The PR this file came with ([plan](docs/plans/list-keys.md)): Up, Down, Page Up and Page Down
+  go to the list under the pointer.
+* QA's fleet drag that did nothing on a black map: the drag works in a window with QA's own build.
+  The map had been scrolled to an empty corner of the galaxy, which both games allow
+  ([original bug 199](docs/original-bugs.md)); the `h` key brings it back.
 
-* Fire goes off on the original's 1.5-second ticks, at the target it would choose.
-  **cthis's rule for 1.3 and 2.0** is firing as each weapon recharges: it is built and tested, and
-  off (`tactics::FIRING`; plan rows 10.6 and 11.4). It is settled, not something to resolve.
-* A battle is at one planet with its moons. A planet without a base is out of it from the start, one
-  with a base keeps it going. Orbitals circle; a star's system ships are one task force that
-  cannot retreat; a space base sends 70 fighters; missiles of a launch fly singly.
-* Task forces that break off stop firing and run straight ahead.
-* Against the original's saves: ships match at 557 of 746 battle stars (524 before), survivors
-  631 (608), bases 696 (694). Pinell IV loses its space base as the original's.
+Space battles have their own list, in the handoff above.
 
-## Left
+## Left outside space battles, in this order
 
-* The scouts of `recur81` (turns 30 and 35, star 61) got away in the original and are destroyed
-  here. The likely reason, not proven, is detection (row 9.68).
-* A planet that has only a planetary shield is out of the battle from the start and keeps its
-  shield. Whether the original's loses it (`0x526140`, `0x468970`) was not settled.
-* Fighters do not return to their carrier; task forces stay one point, with no formation rings
-  (rows 9.12, 9.13).
-* For the battle's looks: a battle's map now holds only the planet fought at, in the middle, and its
-  moons as pieces of side 0 with no ship. They stop movement and fire and are not drawn.
-* Live comparison with the original waits for the Linux PC, which was off.
-* Tools: `battle_compare` takes `MOO3_BATTLE_DICE=n` and `MOO3_BATTLE_PAST=1` (the earlier rules).
-  The probe for one battle is `MOO3_RE/tactics81/tac_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`).
-* `cargo test -p` for one crate rebuilds everything. Build once with `cargo test --release
-  --workspace --no-run` and run the programs it lists.
+One PR for each subject. None stops a game.
+
+1. **CURRENT DESIGNS can be edited in the original.** Read in the code, not built yet:
+   * Picking a design copies it into the work design (`0x517c10`, `0x5099a0`), so +, -, REMOVE
+     ITEM and the four item panels work on it as on NEW DESIGN. They set `0x90b080`, and
+     `0x516b40` lights CONFIRM DESIGN there only while that is set. Picking another design does
+     not clear it, so CONFIRM stays lit.
+   * CONFIRM (`0x5185f0`) adds a design under the name in the NAME box, as on NEW DESIGN, clears
+     `0x90b080` and `0x958e80`, shows the strip and lists the designs again (`0x517cd0`).
+   * To find out first: what leaving the tab asks, and what the list picks after CONFIRM.
+   * In the port the tab reads the design from the empire (`main_screen::current_design_view`)
+     and has no draft; `new_design_parts` and the panels work on `NewDesign::draft`.
+   * The mark after an obsolete design's name is there already.
+2. Small faults of drawing: the header line and the black tick of LOAD GAME and LOAD DEV PLAN
+   (at y 389, x 107 to 116); the edges of the tabs UNREST and POPULATION CHANGES on the planet
+   screen; Victory's grey headings for a victory that is off, its HISTORY drop-down and forced
+   labour; a click on the PLANETARY heading lets the pick go; FIND IT lights its row; a filter
+   that hides the picked planet drops the pick (`0x4c881b`); drop-downs scroll near their edges
+   (`0x934d58`); "ETA: 0 turn(s)"; the bar of a star panel's list; a department's open panel
+   slides shut as the department is left; no divider left of the AGENT INSERTION tab while the
+   insertion panel is up.
+3. RESUME GAME's LOAD GAME panel in MULTI-PLAYER SETUP. The computer's own orders on turn 1 and
+   as an auto-run starts: PR 673 has QA's 314 and 315 (turn 1's figures), so read it first.
+4. End Game's and the Combat Scheduler's lists: Up and Down should move the picked line; they
+   only scroll.
+5. The plan's rows 8.3, 8.5, 8.6 and 8.8 call some functions "not checked yet". Most have a
+   verdict in `docs/parity/function-verdicts.tsv`; the notes can be cleared.
+
+## Good to know
+
+* `MOO3_RE/ency_order/live.py SCRIPT.py` runs a client window of its own on the turn 200 save and
+  posts clicks, drags and keys to it alone. In `fix/`: `keys.py` (keys in lists), `drag.py` (the
+  fleet drag), `corner.py` and `home.py` (the map pushed to its corners and back).
+* Not watched in a running copy of the original, only read in its code: the keys in lists and
+  ADD SELECTED's greying.
