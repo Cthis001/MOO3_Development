@@ -85,12 +85,16 @@ come with the first turn). Reports for the Guardian (it finds its own
 planet's specials) are dropped. They are not part of the state hash.
 
 * **Random events** (each effect's slot 4 on its first turn, with the
-  row's `Sitrep`): planet modifiers name the planet (`0x67ebc0`),
-  research and sabotage name each project's technology (`0x67f1e0`,
-  `0x67f9f0`), collateral damage names the empire's capital, not the
-  planet hit (`0x67fe00` passes the empire to `0x587170`, which takes
-  its capital, slot `0x154`). Empire and leader modifiers and the
-  entourage post nothing here.
+  row's `Sitrep`): empire modifiers tell the empire and planet modifiers
+  whoever holds the planet by then, naming it (one slot 4 for both,
+  `0x67ebc0`; none of the empire texts has a value), research and sabotage
+  name each project's technology (`0x67f1e0`, `0x67f9f0`), collateral damage
+  names the planet hit (`0x67fe00` passes the planet to `0x587170`), and says
+  nothing when there was none to hit. Leader modifiers and the entourage post
+  nothing here. A spy mission of class `EvEmpMod` tells its target the same
+  way. Until QA item 328 (2026-12-27) the port left out the empire
+  modifiers' reports, more than half of all events, and named the capital
+  for collateral damage.
 * **A special found** (`tSpecialImp` slots 2 and 3, `0x6c4680`,
   `0x6c47d0`): `SpecialDiscovered` with the planet and the special's
   name, before an event special loses its name

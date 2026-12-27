@@ -112,10 +112,11 @@ pub use turn::{
 /// go on from there at the nearest enemy; 60 a war that lapses takes its declaration
 /// with it, so the two empires can sign treaties and trade agreements again; 61 a
 /// game begun from one of the original's saves plays its first turn with what its
-/// empires' governments and entourages do; 62 scouts, transports, colony and outpost ships hide
-/// in a space battle, and in one somebody plays or watches ships can be out of the
-/// enemy's sight.
-pub const PROTOCOL: u16 = 62;
+/// empires' governments and entourages do; 62 random events are rolled for the
+/// empires still in the game, not for dead ones; 63 scouts, transports,
+/// colony and outpost ships hide in a space battle, and in one somebody plays or
+/// watches ships can be out of the enemy's sight.
+pub const PROTOCOL: u16 = 63;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

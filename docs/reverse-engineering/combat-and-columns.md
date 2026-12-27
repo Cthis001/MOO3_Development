@@ -868,7 +868,7 @@ nobody plays or watches (combat `+0x2b`).
   health bar (`0x4d85b0`).
 
 **In the port** (`tactics::{look_out, detection}`, `Film::unseen`,
-`Spot::seen`, `View::sees`): as above, for network protocol 62 on
+`Spot::seen`, `View::sees`): as above, for network protocol 63 on
 (`PastRules::scouts_attack` keeps the rules before). The port's own: how far a
 missile or fighter is from an onlooker is taken as elsewhere in the port, at
 most what is left of its way and then on from its target; and missiles and
