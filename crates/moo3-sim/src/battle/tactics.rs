@@ -28,7 +28,7 @@ use crate::battle_orders::{Party, Task};
 use crate::combat::{
     damage_rate, flight_time, next_fire, Shot, BAY_RELAUNCH, FIGHTER_SPEED, STRIKE_RANGE,
 };
-use crate::film::{Actor, ActorKind, Film, Happening, Source, Tally};
+use crate::film::{Actor, ActorKind, Film, Flight, Happening, Source, Tally};
 
 /// What sets the moments a task force's weapons fire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +130,12 @@ struct Post {
     kind: Kind,
     /// When it next looks for anything in range.
     look: i64,
+    /// It has yet to take its first look since the battle began or its last
+    /// order. That one finds nothing, and only starts its shooter
+    /// (`0x54a850`, `0x54b710`).
+    fresh: bool,
+    /// When that shooter would next fire, while it has had no target.
+    idles: Option<i64>,
     anything: Shooter,
     /// At the enemy it is after.
     attack: Shooter,
@@ -185,6 +191,8 @@ pub struct Tactics {
     at_incoming: bool,
     /// As until network protocol 64 ([`Tactics::before_wings`]).
     before_wings: bool,
+    /// As until network protocol 65 ([`Tactics::fires_at_first_look`]).
+    at_first_look: bool,
     /// When the fighters that left a piece at a time next fire, those that
     /// are ready and near enough.
     ticks: std::collections::BTreeMap<(usize, i64), i64>,
@@ -261,6 +269,8 @@ impl Tactics {
             posts.push(Post {
                 kind,
                 look: 0,
+                fresh: true,
+                idles: None,
                 anything: Shooter::IDLE,
                 attack: Shooter::IDLE,
                 holds_fire: false,
@@ -281,6 +291,7 @@ impl Tactics {
             posts,
             at_incoming: true,
             before_wings: false,
+            at_first_look: false,
             ticks: Default::default(),
             sorties: Default::default(),
             detects: false,
@@ -321,6 +332,12 @@ impl Tactics {
     /// ended with a side's last ship or planet.
     pub(super) fn before_wings(&mut self) {
         self.before_wings = true;
+    }
+
+    /// As until network protocol 65, when everyone picked something to fire
+    /// at and fired from the first moment, and at once after an order.
+    pub(super) fn fires_at_first_look(&mut self) {
+        self.at_first_look = true;
     }
 
     /// Whether a battle goes on until a side looks at who is left.
@@ -420,6 +437,8 @@ impl Tactics {
         };
         post.anything.aim = None;
         post.look = now;
+        post.fresh = true;
+        post.idles = None;
         if task == Some(Task::Retreat) {
             self.leaves(p);
         }
@@ -784,7 +803,11 @@ pub(super) fn act(
         if post.attack.aim != aim {
             post.attack = Shooter { aim, next: t };
         }
-        if post.look <= t {
+        if post.look <= t && post.fresh && !tactics.at_first_look {
+            post.fresh = false;
+            post.look = t + jittered(tactics.look_every, ai);
+            post.idles = Some(t + jittered(SHOT_EVERY, ai));
+        } else if post.look <= t {
             let field = Field {
                 ships,
                 flying,
@@ -799,9 +822,16 @@ pub(super) fn act(
             let post = &mut tactics.posts[p];
             post.look = t + every;
             // A new shooter fires at once; one with a new target keeps its
-            // time.
+            // time, and so does the first one, which had none.
             if post.anything.aim.is_none() {
                 post.anything.next = t;
+            }
+            if let Some(mut next) = post.idles.filter(|_| aim.is_some()) {
+                while next < t {
+                    next += jittered(SHOT_EVERY, ai);
+                }
+                post.anything.next = next;
+                post.idles = None;
             }
             post.anything.aim = aim;
         }
@@ -986,6 +1016,11 @@ pub(super) fn act(
                     tactics.sorties.insert(new, sortie);
                     fired = true;
                     if let Some(film) = film.as_deref_mut() {
+                        film.flights.push(Flight {
+                            who: new,
+                            since: t,
+                            to,
+                        });
                         film.actors.push(Actor {
                             side,
                             piece: film.actors.get(i).map_or(0, |a| a.piece),
@@ -1031,6 +1066,7 @@ pub(super) fn quarry(
     i: usize,
     t: i64,
     ai: &mut GameRng,
+    film: Option<&mut Film>,
 ) -> Result<Vec<Target>, i64> {
     let Ground::Map {
         map,
@@ -1090,6 +1126,13 @@ pub(super) fn quarry(
         foe,
     };
     tactics.sorties.insert(i, turned);
+    if let Some(film) = film {
+        film.flights.push(Flight {
+            who: i,
+            since: t,
+            to,
+        });
+    }
     let way = far - tactics.fires_from(ships, i);
     Err(flight_time(way.max(Fixed::ZERO), FIGHTER_SPEED))
 }
@@ -1168,10 +1211,11 @@ mod tests {
             }
             fight(ships, field, 6000, [None; 2], &Lead::default()).volleys
         };
-        // Two shooters, a shot every one to two seconds each, against five
-        // shots a second.
+        // A shot every one to two seconds from each shooter, the one at
+        // anything in range from its second look on, against five shots a
+        // second.
         let (ticks, recharge) = (shots(Firing::Ticks), shots(Firing::Recharge));
-        assert!((40..=120).contains(&ticks), "{ticks}");
+        assert!((35..=120).contains(&ticks), "{ticks}");
         assert!(recharge > ticks * 2, "{recharge} against {ticks}");
     }
 
@@ -1270,6 +1314,61 @@ mod tests {
             assert!(r.ended_at < 9_000, "{}", r.ended_at);
             assert_eq!(run(true).winner, None);
         }
+    }
+
+    /// When a planet's fighter leaves for a task force far off, with these
+    /// dice.
+    fn first_launch(played: bool, before: bool, dice: u64) -> i64 {
+        let mut planet = ship(1, 0, 1_000_000);
+        planet.planet = true;
+        planet.bays.push(crate::battle::BayMount {
+            bay: crate::combat::Bay {
+                weapon: launcher(0, 1, 1).racks[0].rack.warhead,
+                fighter: crate::combat::Defenses::of_craft(f(20), &[Fixed::ZERO; 5]),
+            },
+            ready_at: 0,
+        });
+        let ships = vec![group(ship(0, 1, 1_000_000), 1), planet];
+        let mut field = ground(&ships, 1, &[], Firing::Ticks, played);
+        if before {
+            field.fires_at_first_look();
+        }
+        let mut film = Film::default();
+        let rngs = [&mut GameRng::new(dice), &mut GameRng::new(dice + 100)];
+        let lead = Lead::default();
+        resolve_on(
+            ships,
+            field,
+            2000,
+            ([None; 2], &lead),
+            rngs,
+            Some(&mut film),
+        );
+        let mut launched = film.actors.iter().filter_map(|a| match a.kind {
+            ActorKind::Fighter { at, .. } => Some(at),
+            _ => None,
+        });
+        launched.next().unwrap()
+    }
+
+    /// The first look only starts a shooter without a target, and the second
+    /// gives it one (`0x54a850`). Read out of the running original, Pinell's
+    /// base sent its fighters 1.2 to 3 seconds into a battle.
+    #[test]
+    fn a_base_launches_at_its_shooters_next_moment_after_its_second_look() {
+        let all =
+            |played| -> Vec<i64> { (1..60).map(|d| first_launch(played, false, d)).collect() };
+        let watched = all(true);
+        assert!(
+            watched.iter().all(|t| (100..=330).contains(t)),
+            "{watched:?}"
+        );
+        assert!(watched.iter().any(|&t| t < 130), "{watched:?}");
+        assert!(watched.iter().any(|&t| t > 200), "{watched:?}");
+        // With nobody there the second look is about 5 seconds in.
+        let alone = all(false);
+        assert!(alone.iter().all(|t| (330..=870).contains(t)), "{alone:?}");
+        assert_eq!(first_launch(true, true, 1), 0);
     }
 
     /// A carrier's two fighters against a planet, until its hull is gone:
