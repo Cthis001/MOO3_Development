@@ -300,6 +300,35 @@ impl Canvas {
     /// A planet: a ball with its map wrapped round it, lit from the side
     /// and `turned` by a part of a circle.
     pub fn globe(&mut self, at: [f32; 2], radius: f32, map: Option<&Image>, turned: f32) {
+        self.ball(at, radius, map, |[dx, dy]| {
+            let dz = (1.0 - dx * dx - dy * dy).max(0.0).sqrt();
+            let u = (dx.atan2(dz) / TAU + turned).rem_euclid(1.0);
+            ([u, dy.asin() / PI + 0.5], light([dx, dy], dz))
+        });
+    }
+
+    /// A planet of a space battle, seen by a camera turned and as high as
+    /// `seen` ([`planet_at`]).
+    pub fn planet(
+        &mut self,
+        at: [f32; 2],
+        radius: f32,
+        map: Option<&Image>,
+        turned: f32,
+        seen: [f32; 2],
+    ) {
+        self.ball(at, radius, map, |d| planet_at(d, turned, seen));
+    }
+
+    /// A ball with its `map` round it. `shown` tells which part of the map
+    /// is at a place on it, in radii from its middle, and its light.
+    fn ball(
+        &mut self,
+        at: [f32; 2],
+        radius: f32,
+        map: Option<&Image>,
+        shown: impl Fn([f32; 2]) -> ([f32; 2], f32),
+    ) {
         let r = radius.max(2.0);
         if !self.shows(at, r) {
             return;
@@ -317,11 +346,9 @@ impl Canvas {
                 if flat >= 1.0 {
                     continue;
                 }
-                let dz = (1.0 - flat).sqrt();
+                let ([u, v], light) = shown([dx, dy]);
                 let color = match map {
                     Some(m) => {
-                        let u = (dx.atan2(dz) / TAU + turned).rem_euclid(1.0);
-                        let v = dy.asin() / PI + 0.5;
                         let mx = ((u * m.width as f32) as u32).min(m.width - 1);
                         let my = ((v * m.height as f32) as u32).min(m.height - 1);
                         let i = (my * m.width + mx) as usize * 4;
@@ -332,12 +359,32 @@ impl Canvas {
                     }
                     None => [120.0, 120.0, 130.0],
                 };
-                let light = light([dx, dy], dz);
                 let edge = ((1.0 - flat.sqrt()) * r).min(1.0);
                 self.mix(x, y, color.map(|c| (c * light).min(255.0)), edge);
             }
         }
     }
+}
+
+/// Where on its map a planet of a space battle shows at `dx`, `dy` of its
+/// ball (radii across and down from its middle), and its light (`0x74fb30`,
+/// `0x750340`, `0x750120`). The camera is `turn`ed and looks from `above`
+/// the ground (`0x5a8fa0`), the planet is `turned` by a part of a circle.
+///
+/// The original has the ball's up and down the wrong way round: the top of
+/// the map is at the bottom of the screen, and it is seen from as far below
+/// its middle as the camera is above the ground. The light stays where it
+/// is on the field when the camera turns.
+fn planet_at([dx, dy]: [f32; 2], turned: f32, [turn, above]: [f32; 2]) -> ([f32; 2], f32) {
+    let dz = (1.0 - dx * dx - dy * dy).max(0.0).sqrt();
+    let ((s, c), (up, flat)) = (turn.sin_cos(), above.sin_cos());
+    let near = dy * up + dz * flat;
+    let at = [c * dx + s * near, s * dx - c * near, flat * dy - up * dz];
+    let (ts, tc) = (turned * TAU).sin_cos();
+    let (x, z) = (tc * at[0] + ts * at[1], tc * at[1] - ts * at[0]);
+    let u = (x.atan2(z) / TAU + 0.25).rem_euclid(1.0);
+    let v = 0.5 - at[2].clamp(-1.0, 1.0).asin() / PI;
+    ([u, v], (at[0] * 32.0).round().max(6.0) / 32.0)
 }
 
 /// How lit a ball is where it is `deep` towards the eye, `at` across and
@@ -425,6 +472,26 @@ mod tests {
         // Narrower and dimmer at the target.
         assert!(at(6, 23) > 0 && at(34, 23) == 0);
         assert!(at(34, 20) < at(6, 20));
+    }
+
+    /// As in QA's picture of Pinell in the original: the top of the map at
+    /// the bottom, cut short, and the light from the left.
+    #[test]
+    fn a_battles_planet_stands_on_its_head() {
+        let seen = [PI - PI / 3.0, 0.075 * PI];
+        let at = |dx: f32, dy: f32| planet_at([dx, dy], 0.0, seen);
+        assert!(at(0.0, 0.95).0[1] < 0.2 && at(0.0, -0.95).0[1] > 0.8);
+        // Seen from below its middle, that is nearer the map's bottom.
+        assert!((at(0.0, 0.0).0[1] - 0.575).abs() < 0.001);
+        assert!(at(-0.6, 0.0).1 > 0.9 && at(0.9, -0.3).1 == 6.0 / 32.0);
+        // Straight down on it is the map's bottom.
+        assert!(planet_at([0.0; 2], 0.0, [0.0, PI / 2.0]).0[1] > 0.99);
+        // It turns the way the map runs.
+        let (was, now) = (at(0.0, 0.0).0[0], planet_at([0.0; 2], 0.1, seen).0[0]);
+        assert!(
+            ((now - was).rem_euclid(1.0) - 0.1).abs() < 0.001,
+            "{was} {now}"
+        );
     }
 
     #[test]

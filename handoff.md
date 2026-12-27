@@ -3,9 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which random events come](docs/handoffs/which-random-events/handoff.md),
-[the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
-[**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
+([how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+[which random events come](docs/handoffs/random-event-counts/handoff.md),
+[the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
+[the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
@@ -95,6 +96,7 @@ network protocol.
 * The seven planets of
   [the Planets list's most people](docs/handoffs/most-people-column/handoff.md)
   that QA did not list are still worth a look in the original.
-* The lists of [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
+* The lists of [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
   [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md)
   and the handoffs they name still stand.
