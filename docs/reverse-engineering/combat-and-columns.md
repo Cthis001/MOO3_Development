@@ -1544,6 +1544,10 @@ not watched in the original.
   mission is Assault Planet and the planet is the other side's; with none the
   computer's choice stands, or the first planet as the missions are paired.
   `Scheduled::targets` holds what each side went in with.
+* The port plays the whole turn first and again after each choice, so its game
+  already has the battles' outcome while the scheduler is up. The view and its
+  clicks go by the game before the turn (`scheduler::before_battles`); until
+  2026-12-26 a planet the assault would take showed in its new owner's colour.
 
 **No bombarding or invading from the battle screen.** The space combat screen
 has no such button. BOMBARD PLANET, UNLOAD ALL ORDNANCE and LAND TROOPS are in

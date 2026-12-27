@@ -1438,6 +1438,8 @@ struct Hud {
     /// new mission to play the turn again with, and the missions' names and
     /// the screen's other words.
     schedule: Vec<moo3_client::scheduler::Row>,
+    /// The game before the turn whose battles those are, for SYSTEM VIEW.
+    before_battles: Option<Box<GameState>>,
     /// How each weapon's shots look in a battle (`SCD_Effects`).
     shot_looks: Vec<moo3_data::rules::effects::WeaponEffect>,
     scheduling: bool,
@@ -3058,6 +3060,7 @@ impl Hud {
             schedule_clock: None,
             combat: Vec::new(),
             schedule: Vec::new(),
+            before_battles: None,
             shot_looks: install
                 .and_then(|i| i.rules().ok())
                 .and_then(|r| moo3_data::rules::effects::load(&r).ok())
@@ -3587,6 +3590,7 @@ impl Hud {
         let content = sch::screen_content(shown, &self.schedule_words);
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
         if let Some(row) = phase.viewed(&self.schedule) {
+            let state = self.before_battles.as_deref().unwrap_or(state);
             // The planet the side goes for has the picked one's ring.
             let star = row.battle.star.0 as usize;
             let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
@@ -3676,6 +3680,7 @@ impl Hud {
             return;
         }
         if let Some(row) = self.phase.viewed(&self.schedule) {
+            let state = self.before_battles.as_deref().unwrap_or(state);
             match sch::system_click(q, state, row) {
                 Some(sch::SystemClick::Back) => self.phase.system = false,
                 Some(sch::SystemClick::Target(orbit)) => {
@@ -3925,6 +3930,7 @@ impl Hud {
         self.shared = false;
         self.scheduling = false;
         self.schedule.clear();
+        self.before_battles = None;
         self.steps_out.clear();
         self.mission_out.clear();
         self.committed.clear();
@@ -3989,6 +3995,7 @@ impl Hud {
     fn end_phase(&mut self) {
         self.scheduling = false;
         self.schedule.clear();
+        self.before_battles = None;
         self.combat.clear();
         self.phase = Default::default();
         self.resolve(main_screen::RESOLVING_SPACE);
@@ -5323,6 +5330,28 @@ impl Hud {
         }
     }
 
+    /// Keeps the game as it was `before` the turn just played while its
+    /// battles are to be fought. The same turn played again has the same.
+    fn keep_before(&mut self, before: Option<&GameState>, session: &Session) {
+        let last = |s: &GameState| s.turn + 1 == session.state.turn;
+        let Some(me) = session.player.filter(|_| !self.schedule.is_empty()) else {
+            self.before_battles = None;
+            return;
+        };
+        if self.before_battles.as_deref().is_some_and(last) {
+            return;
+        }
+        self.before_battles = before.filter(|s| last(s)).map(|before| {
+            let after = &session.state;
+            Box::new(moo3_client::scheduler::before_battles(
+                before,
+                after,
+                me,
+                &self.schedule,
+            ))
+        });
+    }
+
     /// What the player hears after a turn.
     fn turn_done(&mut self, session: &Session, report: &TurnReport) {
         self.follow_new_forces(session);
@@ -5349,6 +5378,7 @@ impl Hud {
             .player
             .map(|me| moo3_client::scheduler::rows(&report.schedule, me, &self.schedule))
             .unwrap_or_default();
+        self.keep_before(session.before_last(), session);
         let settings = session.record.as_ref().map(|r| &r.start.settings);
         self.phase = moo3_client::scheduler::Phase {
             me: session.player,
@@ -15410,7 +15440,9 @@ impl App {
         let row = self.hud.phase.viewed(&self.hud.schedule)?;
         let (scale, at) = main_screen::fit(self.camera.viewport);
         let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-        let (_, theirs) = moo3_client::scheduler::planet_at(q, self.session.view(), row)?;
+        let before = self.hud.before_battles.as_deref();
+        let state = before.unwrap_or_else(|| self.session.view());
+        let (_, theirs) = moo3_client::scheduler::planet_at(q, state, row)?;
         Some(if theirs { Kind::Enemy } else { Kind::Invalid })
     }
 
@@ -15761,6 +15793,7 @@ impl App {
                     let (before, after, report) = *f;
                     self.session.state = after;
                     self.show_turn(&report);
+                    self.hud.keep_before(Some(&before), &self.session);
                     if self.fight.is_none() {
                         let settings = self.session.record.as_ref().map(|r| &r.start.settings);
                         self.hud.phase = moo3_client::scheduler::Phase {

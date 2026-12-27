@@ -363,6 +363,24 @@ pub enum SystemClick {
     Target(u8),
 }
 
+/// The game as SYSTEM VIEW shows it: as it was `before` the turn, since the
+/// one `after` it has the battles' outcome in it already. A star that `me`
+/// reached only this turn is known all the same.
+pub fn before_battles(
+    before: &GameState,
+    after: &GameState,
+    me: EmpireId,
+    rows: &[Row],
+) -> GameState {
+    let mut seen = before.clone();
+    for star in rows.iter().map(|r| r.battle.star) {
+        if after.fog.is_explored(me, star) {
+            seen.fog.explore(&mut seen.galaxy, me, star);
+        }
+    }
+    seen
+}
+
 /// The orbit of the planet under `p` in the system of `row`'s battle, and
 /// whether it is the other side's, which the side may go for (`0x48fb00`).
 pub fn planet_at(p: [f32; 2], state: &GameState, row: &Row) -> Option<(u8, bool)> {
@@ -824,6 +842,39 @@ mod tests {
         // A battle committed to is not aimed any more.
         rows[0].done = true;
         assert!(phase.viewed(&rows).is_none());
+    }
+
+    /// A planet the side's assault takes is still the other side's, in its
+    /// colour, until the battle is fought, and can be picked again.
+    #[test]
+    fn system_view_does_not_tell_who_wins() {
+        use crate::system_screen::{orbit_colour, orbit_spots_in, tests::three_planets};
+        let (me, them, star) = (EmpireId(1), EmpireId(2), StarId(0));
+        let before = three_planets(true);
+        let mut after = three_planets(true);
+        after.fog.explore(&mut after.galaxy, me, star);
+        let system = after.galaxy.systems[0].as_mut().unwrap();
+        for p in system.planets.iter_mut().filter(|p| p.orbit == 3) {
+            assert_eq!(p.owner, Some(them));
+            p.owner = Some(me);
+        }
+        let mut b = battle([true; 5]);
+        b.star = star;
+        b.missions[0] = moo3_sim::battle_missions::ASSAULT;
+        let rows = rows(&[b], me, &[]);
+        let seen = before_battles(&before, &after, me, &rows);
+        let spot = |state: &GameState| {
+            let spots = orbit_spots_in(SYSTEM_AREA, state, 0, Some(me));
+            spots.into_iter().find(|s| s.orbit == 3).unwrap()
+        };
+        assert_eq!(spot(&seen).owner, Some(them));
+        assert_ne!(
+            orbit_colour(&seen, &spot(&seen)),
+            orbit_colour(&after, &spot(&after))
+        );
+        let click = |state: &GameState| system_click(spot(state).centre, state, &rows[0]);
+        assert_eq!(click(&seen), Some(SystemClick::Target(3)));
+        assert_eq!(click(&after), None);
     }
 
     fn five_rows() -> Vec<Row> {
