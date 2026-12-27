@@ -1,9 +1,10 @@
-# Handoff: a saved SitRep's wording (row 7.14), 2026-12-26
+# Handoff: double clicks on a slow computer (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
+([a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
+[clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
 [the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
 [a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
 [the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
@@ -54,16 +55,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA saw "The new spy Porous is available for insertion." in the port and "A new spy Porous is
-ready for an assignment." in the original, on one original save
-([plan](docs/plans/saved-sitrep-wording.md)).
+On QA's slower PC a double click in the Planets list with LOCATION showing only picked the
+line ([plan](docs/plans/planet-list-clicks.md), "A second round").
 
-* Both are the original's lines for the same report. It draws one of three by chance and keeps
-  the draw in the save, in the last byte of the report. The port read the byte but drew again;
-  now it shows the saved wording.
+* The port timed a press when it saw it, after the picture it was drawing. Over half a
+  second of drawing between two presses made two single clicks of a double click, on any
+  screen. Windows' own time of each press now settles it (`double_click.rs`).
+* That call is `unsafe`, so it stands alone in `crates/moo3-press-time`; every other crate
+  still forbids `unsafe`.
 
 ## Left
 
-* On a turn played on, the draw is by chance in the original (`rand()`), so wordings differ
-  between the games there. That is not a fault.
-* A spy's link has been watched only for a new spy on the first line; see the handoff on it.
+* With LOCATION and a picked planet the whole screen is laid out again every 66 ms, for the
+  turning marker alone (`turn_models`). It keeps a slow computer busy; drawing only the
+  marker anew would end that.
+* Linux and macOS builds have no such time. There a press counts from the earliest it can
+  have come, which on a very slow computer takes some slow clicks for a double one.
+* A double click whose pointer moves 4 pixels or more between the presses is two single
+  clicks. The original asks only for the same line or planet.
+* It picks a line, and counts a double click, by the button's release; the port by its press.

@@ -26,6 +26,7 @@ pub mod design_lists;
 pub mod design_panels;
 pub mod dev_plans;
 pub mod diplomacy_screen;
+pub mod double_click;
 pub mod dropdown;
 pub mod dust;
 pub mod encyclopedia;

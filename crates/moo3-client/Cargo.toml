@@ -17,6 +17,7 @@ moo3-core.workspace = true
 moo3-sim.workspace = true
 moo3-data.workspace = true
 moo3-net.workspace = true
+moo3-press-time.workspace = true
 wgpu = "31"
 winit = "0.30"
 pollster = "1"
