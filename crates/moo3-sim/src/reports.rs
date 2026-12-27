@@ -304,14 +304,28 @@ pub fn built(
 ///
 /// A planet that fell this turn tells nobody: its old owner still has it,
 /// and its regions are Subjugated (5), of which there is no line.
+///
+/// Before that a planet tells how much its revolts pulled down
+/// (`0x699630`, `RevoltDestroyBuildings`): `wrecked`, by star and orbit.
 pub fn unrest(
     systems: &[Option<crate::system::StarSystem>],
     fallen: &[(StarId, u8)],
+    wrecked: &[(StarId, u8, u32)],
 ) -> Vec<Report> {
     let mut out = Vec::new();
     for (i, s) in systems.iter().enumerate() {
         for p in s.iter().flat_map(|s| &s.planets) {
             let Some(owner) = p.owner else { continue };
+            let star = StarId(i as u32);
+            let orbit = p.orbit;
+            let gone = wrecked.iter().find(|w| (w.0, w.1) == (star, orbit));
+            if let Some(&(.., count)) = gone {
+                out.push(
+                    Report::new(owner, kind::REVOLT_DESTROY_BUILDINGS)
+                        .value1(Value::Planet { star, orbit })
+                        .value2(Value::Number(i64::from(count))),
+                );
+            }
             if fallen.contains(&(StarId(i as u32), p.orbit)) {
                 continue;
             }
@@ -636,7 +650,7 @@ mod tests {
         p.body.regions[1].unrest_state = 2;
         p.body.regions[2].unrest_state = 1;
         let mut systems = vec![crate::specials::tests::system(p)];
-        let out = unrest(&systems, &[]);
+        let out = unrest(&systems, &[], &[]);
         assert_eq!(out.len(), 1);
         assert_eq!(
             (out[0].empire, out[0].kind.as_str()),
@@ -644,20 +658,20 @@ mod tests {
         );
         // Nor of a planet conquered this turn.
         let here = (StarId(0), systems[0].as_ref().unwrap().planets[0].orbit);
-        assert!(unrest(&systems, &[here]).is_empty());
+        assert!(unrest(&systems, &[here], &[]).is_empty());
         // In revolt, or with no owner, nothing is said.
         {
             let p = &mut systems[0].as_mut().unwrap().planets[0];
             p.body.regions[1].unrest_state = crate::government::REVOLT;
             p.body.regions[2].unrest_state = 0;
         }
-        assert!(unrest(&systems, &[]).is_empty());
+        assert!(unrest(&systems, &[], &[]).is_empty());
         {
             let p = &mut systems[0].as_mut().unwrap().planets[0];
             p.body.regions[1].unrest_state = 3;
             p.owner = None;
         }
-        assert!(unrest(&systems, &[]).is_empty());
+        assert!(unrest(&systems, &[], &[]).is_empty());
     }
 
     #[test]

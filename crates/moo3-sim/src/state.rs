@@ -359,12 +359,53 @@ pub struct PastRules {
     /// Random events are rolled for dead empires too, and strike them, as
     /// until network protocol 61.
     pub events_strike_the_dead: bool,
+    /// The regions' unrest is rolled before their planets work, so a region
+    /// works at once in the state it comes to, not from the next turn, and
+    /// hunger counts from the turn before; and a planet that breaks away or
+    /// is given keeps the unrest its regions had, and does not settle at
+    /// Unrest2. As until network protocol 62.
+    pub unrest_before_work: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 32] = [
+    pub const ALL: [PastRules; 33] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            unrest_before_work: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -398,6 +439,7 @@ impl PastRules {
             ended_wars_stay_declared: false,
             loads_without_effects: false,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -432,6 +474,7 @@ impl PastRules {
             ended_wars_stay_declared: false,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -466,6 +509,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -500,6 +544,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -534,6 +579,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -568,6 +614,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -602,6 +649,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -636,6 +684,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -670,6 +719,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -704,6 +754,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -738,6 +789,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -772,6 +824,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -806,6 +859,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -840,6 +894,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -874,6 +929,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -908,6 +964,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -942,6 +999,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -976,6 +1034,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1010,6 +1069,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1044,6 +1104,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1078,6 +1139,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1112,6 +1174,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1146,6 +1209,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1180,6 +1244,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1214,6 +1279,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1248,6 +1314,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1282,6 +1349,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1316,6 +1384,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1350,6 +1419,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1384,6 +1454,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1418,6 +1489,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1452,6 +1524,7 @@ impl PastRules {
             ended_wars_stay_declared: true,
             loads_without_effects: true,
             events_strike_the_dead: true,
+            unrest_before_work: true,
         },
     ];
 
@@ -3142,6 +3215,7 @@ impl GameState {
             })
         });
         let races = self.races.clone();
+        let mut restless = Vec::new();
         if let Some(rules) = &races {
             if !self.senate.ignored.is_empty() {
                 let parties = self.parties(rules);
@@ -3318,13 +3392,14 @@ impl GameState {
             let lifted = crate::blockade::lifted(self);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let links = crate::homeworld::Links::new(&self.galaxy);
-            let income = crate::homeworld::produce(
+            let (income, unsettled) = crate::homeworld::produce(
                 rules,
                 &mut self.galaxy.systems,
                 &links,
                 &economies,
                 &std::mem::take(&mut self.calmed),
                 &crate::homeworld::TurnFacts {
+                    unrest_first: self.past.unrest_before_work,
                     building_rate: rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
                     stood: &stood,
                     garrisons: &garrisons,
@@ -3353,6 +3428,7 @@ impl GameState {
                 (&mut rng, &mut shared),
             );
             self.keep_dice(shared);
+            restless = unsettled;
             let mut built = Vec::new();
             let mut repeats = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
@@ -3575,8 +3651,10 @@ impl GameState {
         crate::specials::end_of_turn(&mut self.galaxy.systems);
         self.lose_labourers();
         let growth = self.grow_planets(&unowned, &bare);
+        // Each planet's turn with its star ends with its unrest (slot 359).
+        let wrecked = self.settle_unrest(restless);
         steps.at(Step::Stars, &self.reports);
-        let unrest = crate::reports::unrest(&self.galaxy.systems, &self.ground.fallen);
+        let unrest = crate::reports::unrest(&self.galaxy.systems, &self.ground.fallen, &wrecked);
         self.reports.extend(unrest);
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
@@ -3723,6 +3801,38 @@ impl GameState {
             }
         }
         self.keep_dice(rng);
+    }
+
+    /// The unrest of the planets that worked this turn
+    /// ([`crate::homeworld::unrest_turn`]). Returns how much the revolts
+    /// pulled down on each planet where they did, by its star and orbit.
+    fn settle_unrest(
+        &mut self,
+        restless: Vec<crate::homeworld::Restless>,
+    ) -> Vec<(moo3_core::StarId, u8, u32)> {
+        let mut wrecked = Vec::new();
+        let Some(rules) = self.races.clone() else {
+            return wrecked;
+        };
+        let effects: Vec<Vec<crate::modifiers::Entry>> =
+            self.empires.iter().map(Empire::effects).collect();
+        let mut dice = self.take_dice();
+        for r in restless {
+            let star = moo3_core::StarId(r.star as u32);
+            let system = self.galaxy.systems.get_mut(r.star).and_then(Option::as_mut);
+            let Some(planet) = system.and_then(|s| s.planets.get_mut(r.index)) else {
+                continue;
+            };
+            let fx = effects.get(r.owner.0 as usize).map_or(&[][..], |e| e);
+            let orbit = planet.orbit;
+            let fallen = self.ground.fallen.contains(&(star, orbit));
+            let gone = crate::homeworld::unrest_turn(&rules, r, fx, planet, fallen, &mut dice);
+            if gone > 0 {
+                wrecked.push((star, orbit, gone));
+            }
+        }
+        self.keep_dice(dice);
+        wrecked
     }
 
     /// Every planet's growth (planet slot 358, `0x699150`, from its
