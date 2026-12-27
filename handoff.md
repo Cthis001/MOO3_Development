@@ -1,9 +1,10 @@
-# Handoff: Tax Income after END TURN (row 7.14), 2026-12-27
+# Handoff: our strength at Tania (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
+([Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
+[when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
 [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
 [visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
@@ -86,22 +87,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/planet-tax-income.md). No turn rule or network protocol changed.
+[Plan and evidence](docs/plans/8.1-tania-strength.md). Network protocol 69.
 
-* The planet screen's Tax Income after a turn goes by the rates the turn collected at
-  (`Budget::collected_at`), as the original's does. The port worked them out again with the
-  labourers left after the turn, so a lost one showed up to 3% too little. What planets really
-  collected was right before.
-* PR 702 does not change this figure: measured on its branch.
-* What is left between QA's turns 201 and 202 is the dice, Achird I's one person fewer included.
+* The scheduler at Tania (KLACKON, turn 202) shows 11 against 180, as in the
+  original; it showed 10. The strength was counted right. A system ship that Tania
+  finishes that turn is in the battle in the original, and came after it in the port.
+* Planets now spend their budgets and finish their queues with the orders, before the
+  battles. Ships and orbitals finished in a turn fight in it, everywhere.
+* Older saves keep the old rule (`PastRules::spends_after_battles`,
+  `rules-69.moo3save`).
 
 ## Left
 
-* Older saves load slowly once, as the state has a new field.
-* `tests/tax_income_spread.rs` sets a turn from an original save beside the port's spread over many
-  dice: use it before calling a difference on KLACKON's planets a rule.
-* The original's saves say what a planet collected, not what its screen shows: a save just loaded
-  counts each government area twice (`docs/original-bugs.md`, row 148).
-* The lists of [when fighters leave](docs/handoffs/first-launch/handoff.md),
-  [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md) and the handoffs
-  they name still stand.
+* In the same step the original also disbands and scraps the task forces marked for it
+  and breaks up marked ground forces (`0x6c34a0`), before the battles. The port does
+  that after them, so a marked task force still fights.
+* A planet's missile base destroys too much. Tania's planet finishes one on turn 202;
+  the enemy then loses about 37 of 180 ships in the port (0 to 58 over 12 dice) and
+  12 to 18 in the original (six runs). QA's note of 180/180 did not come again.
+  Scripts that load the save in a copy of the original, end the turn, read planets'
+  buildings and cede the battle are in `MOO3_RE/tania` (`one.py`, `r7.py`; the copy
+  itself is deleted).
+* The lists of [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
+  [when fighters leave in a space battle, and how they fly in](docs/handoffs/first-launch/handoff.md),
+  [unrest words, Escape and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
+  [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
+  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md),
+  [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [how a space battle looks](docs/handoffs/battle-looks/handoff.md)
+  and the handoffs they name still stand.
