@@ -70,6 +70,21 @@ pub struct Spot {
     pub heading: i64,
     /// The hull points it has left, in thousandths of what it came with.
     pub health: u16,
+    /// Whether the enemy has it detected.
+    pub seen: bool,
+}
+
+/// Missiles or fighters the enemy does not see for a while.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unseen {
+    /// Missiles, or else fighters.
+    pub missiles: bool,
+    /// The piece they were launched from, and when.
+    pub piece: usize,
+    pub launched: i64,
+    pub from: i64,
+    /// `i64::MAX` when they are never seen again.
+    pub until: i64,
 }
 
 /// The part of a ship a number is for.
@@ -177,6 +192,8 @@ pub struct Film {
     /// In the order they happened, with the time of each in hundredths of
     /// a second.
     pub events: Vec<(i64, Happening)>,
+    /// What was launched and is not seen, and when.
+    pub unseen: Vec<Unseen>,
     /// When it was over.
     pub length: i64,
 }
@@ -199,13 +216,40 @@ impl Film {
         (next <= t).then_some(next)
     }
 
-    pub(crate) fn take(&mut self, map: &Map, health: &[u16]) {
-        let spot = |(p, &health): (&crate::battle_map::Piece, &u16)| Spot {
+    /// Another frame; `seen` is whether a piece's enemy sees it.
+    pub(crate) fn take(&mut self, map: &Map, health: &[u16], seen: impl Fn(usize) -> bool) {
+        let spot = |(i, (p, &health)): (usize, (&crate::battle_map::Piece, &u16))| Spot {
             at: p.place(),
             heading: p.heading(),
             health,
+            seen: seen(i),
         };
-        self.frames
-            .push(map.pieces.iter().zip(health).map(spot).collect());
+        let pieces = map.pieces.iter().zip(health).enumerate();
+        self.frames.push(pieces.map(spot).collect());
+    }
+
+    /// Missiles or fighters launched from a piece are lost to the enemy's
+    /// sight at `t`, or found again.
+    pub(crate) fn sight(
+        &mut self,
+        (missiles, piece, launched): (bool, usize, i64),
+        t: i64,
+        seen: bool,
+    ) {
+        if !seen {
+            self.unseen.push(Unseen {
+                missiles,
+                piece,
+                launched,
+                from: t,
+                until: i64::MAX,
+            });
+            return;
+        }
+        let key = (missiles, piece, launched);
+        let mut last = self.unseen.iter_mut().rev();
+        if let Some(u) = last.find(|u| (u.missiles, u.piece, u.launched) == key) {
+            u.until = t;
+        }
     }
 }

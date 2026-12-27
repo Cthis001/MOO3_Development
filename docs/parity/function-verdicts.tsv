@@ -1547,8 +1547,8 @@ addr	row	verdict	port	note
 0x54ee30	9.94	Covered	moo3-sim/src/battle_map.rs	Finds a way round the planets in a battle someone plays.
 0x54f560	9.94	Covered	moo3-sim/src/battle_map.rs	Gives a task force its orbital movement order.
 0x551f10	9.94	Covered	moo3-sim/src/battle.rs	A fighter group fires while within 2550 of its target.
-0x5522b0	9.94	Gap		Gives each task force its detection AI. The port has no detection in a battle (row 9.68). Battle work (8.1).
-0x552740	9.94	Gap		The detection AI: every few seconds each ship and base looks for each enemy, and one not seen is hidden from that side. The port shows both sides everything (row 9.68). Battle work (8.1).
+0x5522b0	9.94	Covered	moo3-sim/src/battle/tactics.rs	Gives each task force, orbital and launch its detection AI, with its first look. `Tactics::detect` and `look_out` (row 9.68).
+0x552740	9.94	Covered	moo3-sim/src/battle/tactics.rs	The detection AI: every ten seconds each side looks for each enemy, only in a battle somebody plays or watches. `look_out` (row 9.68).
 0x5a0250	9.94	Covered	moo3-data/src/rules/fleet.rs	Opens the fleet rule files by name.
 0x5a6f90	9.94	Covered	moo3-sim/src/combat.rs	Reads stat i of weapon n from the weapons' table. The port reads the same stats; a planet base's stat 14 (launch count) is not used (planet_combat.rs).
 0x5a7970	9.94	Covered	moo3-sim/src/battle.rs	The damage estimate query at distance 1700 (bug 33 kept).

@@ -1289,6 +1289,50 @@ impl View {
         launched && self.ends[i].is_none_or(|(t, _)| self.time < t)
     }
 
+    /// Does the player who watches see this actor now? The enemy's can be
+    /// out of their side's sight (`0x4d65d0`, `0x4d85b0`); someone with no
+    /// side in the battle sees all.
+    fn sees(&self, i: usize) -> bool {
+        let Some(a) = self.film.actors.get(i) else {
+            return false;
+        };
+        if !self.is_enemy(a.side) {
+            return true;
+        }
+        match a.kind {
+            ActorKind::Fighter { from, at } => {
+                let piece = self.film.actors.get(from).map_or(a.piece, |f| f.piece);
+                !self.unseen((false, piece, at))
+            }
+            _ => {
+                let at = self.time.min(self.length()) * 100.0 / FRAME as f32;
+                let last = self.film.frames.len().saturating_sub(1);
+                let frame = self.film.frames.get((at as usize).min(last));
+                frame.and_then(|f| f.get(a.piece)).is_none_or(|s| s.seen)
+            }
+        }
+    }
+
+    /// Is a side the enemy of the player who watches?
+    fn is_enemy(&self, side: u8) -> bool {
+        let Some(me) = self.me else {
+            return false;
+        };
+        let mut actors = self.film.actors.iter().enumerate();
+        let mine = actors.find(|(i, _)| owner(&self.film, *i) == me);
+        mine.is_some_and(|(_, a)| a.side != side)
+    }
+
+    /// Are missiles or fighters launched from a piece at a moment out of
+    /// their enemy's sight now?
+    fn unseen(&self, (missiles, piece, launched): (bool, usize, i64)) -> bool {
+        let now = (self.time * 100.0) as i64;
+        self.film.unseen.iter().any(|u| {
+            (u.missiles, u.piece, u.launched) == (missiles, piece, launched)
+                && (u.from..u.until).contains(&now)
+        })
+    }
+
     /// How opaque a ship that just got away still is.
     fn fading(&self, i: usize) -> Option<f32> {
         let (t, away) = self.ends[i]?;
@@ -1415,6 +1459,7 @@ impl View {
         // The farthest first.
         let mut order: Vec<(f32, usize)> = (0..self.film.actors.len())
             .filter(|&i| self.here(i) || self.fading(i).is_some())
+            .filter(|&i| self.sees(i))
             .map(|i| (lens.seen(self.place(i).0)[1], i))
             .collect();
         // The planet and moons with no part in it are numbered after them.
@@ -1461,15 +1506,15 @@ impl View {
         canvas.image
     }
 
-    /// The task forces, lone ships and planets here now: each one's first
-    /// actor.
+    /// The task forces, lone ships and planets here now that the player
+    /// sees: each one's first actor.
     fn pieces(&self) -> Vec<usize> {
         let mut seen = Vec::new();
         let actors = self.film.actors.iter().enumerate();
         actors
             .filter(|(i, a)| {
                 let fighter = matches!(a.kind, ActorKind::Fighter { .. });
-                let new = !fighter && self.here(*i) && !seen.contains(&a.piece);
+                let new = !fighter && self.here(*i) && !seen.contains(&a.piece) && self.sees(*i);
                 if new {
                     seen.push(a.piece);
                 }
@@ -1814,8 +1859,8 @@ impl View {
     ) {
         let now = self.time;
         let events = std::mem::take(&mut self.film.events);
-        for &(t, what) in &events {
-            let t = t as f32 / 100.0;
+        for &(launched, what) in &events {
+            let t = launched as f32 / 100.0;
             if t > now {
                 break;
             }
@@ -1857,7 +1902,11 @@ impl View {
                 }
                 Happening::Missiles { from, to, lands } => {
                     let lands = lands as f32 / 100.0;
-                    if now < lands {
+                    let sender = self.film.actors.get(from);
+                    let hidden = sender.is_some_and(|a| {
+                        self.is_enemy(a.side) && self.unseen((true, a.piece, launched))
+                    });
+                    if now < lands && !hidden {
                         let (a, b) = (self.place(from).0, self.place(to).0);
                         let along = |passed: f32| {
                             let k = passed / (lands - t).max(0.01);
@@ -2006,6 +2055,7 @@ pub(crate) mod tests {
                     at,
                     heading,
                     health: 1000,
+                    seen: true,
                 };
                 vec![
                     spot([0, i * 100 - 10_000], 0),
@@ -2038,6 +2088,7 @@ pub(crate) mod tests {
                 ),
                 (800, Happening::Lost { who: 1 }),
             ],
+            unseen: Vec::new(),
             length: 1000,
         };
         let setups = [0, 1].map(|i| moo3_sim::EmpireSetup {
@@ -2067,6 +2118,44 @@ pub(crate) mod tests {
         match View::new(&state, &record, None) {
             Some(v) => v,
             None => unreachable!("the record has a film"),
+        }
+    }
+
+    /// An enemy ship out of sight has no outline, bar or facts to click on,
+    /// and is not drawn; to its own side it is there.
+    #[test]
+    fn an_enemy_out_of_sight_is_not_shown() {
+        let see = |me: Option<u32>, time: f32| {
+            let mut v = battle();
+            for f in &mut v.film.frames[10..20] {
+                f[1].seen = false;
+            }
+            v.me = me.map(EmpireId);
+            v.time = time;
+            (v.standing(), v.sees(1))
+        };
+        assert_eq!(see(Some(1), 1.0), (vec![0, 1, 2], true));
+        assert_eq!(see(Some(1), 3.0), (vec![0, 2], false));
+        assert_eq!(see(Some(1), 5.0), (vec![0, 1, 2], true));
+        assert_eq!(see(Some(2), 3.0), (vec![0, 1, 2], true));
+        assert_eq!(see(None, 3.0), (vec![0, 1, 2], true));
+    }
+
+    /// The same for missiles and fighters on their way.
+    #[test]
+    fn missiles_out_of_sight_are_not_shown() {
+        let mut v = battle();
+        v.film.unseen.push(moo3_sim::film::Unseen {
+            missiles: true,
+            piece: 1,
+            launched: 100,
+            from: 200,
+            until: 300,
+        });
+        for (time, hidden) in [(1.5, false), (2.5, true), (3.5, false)] {
+            v.time = time;
+            assert_eq!(v.unseen((true, 1, 100)), hidden);
+            assert!(!v.unseen((false, 1, 100)));
         }
     }
 

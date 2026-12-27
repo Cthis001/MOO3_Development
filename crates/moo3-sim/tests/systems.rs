@@ -10185,7 +10185,7 @@ fn a_planet_that_breaks_away_counts_as_settled_that_turn() {
 
 /// A planet that comes to another empire without a fight has all its regions
 /// at Unrest2, in revolt or content before (planet slot 138, `0x693c90`, and
-/// `0x6bca90`). Until network protocol 62 they kept their unrest, so a planet
+/// `0x6bca90`). Until network protocol 63 they kept their unrest, so a planet
 /// that broke away was in revolt still and broke away again.
 #[test]
 fn a_planet_with_a_new_owner_settles_at_unrest_two() {
@@ -11185,17 +11185,23 @@ fn restless_regions_make_less() {
 
 /// A region works the turn in the unrest it had, and comes to its new unrest
 /// after that (planet slot 359 of the star turn, `0x699630`, after the
-/// treasury turn `0x673a20`). Until network protocol 62 it was the other way
+/// treasury turn `0x673a20`). Until network protocol 63 it was the other way
 /// round, so a tax rise cost food and money a turn too early.
 #[test]
 fn unrest_comes_after_the_turns_work() {
     use moo3_sim::economy::AreaKind;
-    let mut s = calm_world(|_| {});
-    let (star, orbit) = calm_places(&mut s)[0];
-    let region = &mut planet_at(&mut s, star, orbit).body.regions[0];
-    region.areas.0[0] = Some(AreaKind::Mine);
-    let mut angry = s.clone();
-    planet_at(&mut angry, star, orbit).body.regions[0].unrest = Fixed::from_int(1000);
+    // Whatever the dice, every region goes `step` states up.
+    let world = |step| {
+        let mut check = vec![step; 30];
+        check[0] = 1000;
+        let mut s = calm_world(|r| r.government.unrest_check = vec![check]);
+        let (star, orbit) = calm_places(&mut s)[0];
+        let region = &mut planet_at(&mut s, star, orbit).body.regions[0];
+        region.areas.0[0] = Some(AreaKind::Mine);
+        (s, star, orbit)
+    };
+    let (s, star, orbit) = world(0);
+    let angry = world(1).0;
     let past = moo3_sim::PastRules {
         unrest_before_work: true,
         ..Default::default()
@@ -11209,10 +11215,10 @@ fn unrest_comes_after_the_turns_work() {
     let (calm, mined) = play(&s, Default::default());
     assert_eq!(calm, 0);
     let (state, after) = play(&angry, Default::default());
-    assert!(state > 0);
+    assert_eq!(state, 1);
     assert_eq!(after, mined, "it worked as a calm region");
     let (state, before) = play(&angry, past);
-    assert!(state > 0);
+    assert_eq!(state, 1);
     assert!(before < mined);
 }
 

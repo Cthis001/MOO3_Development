@@ -753,6 +753,11 @@ fn crosses(a: Point, b: Point, c: Point, r: i64) -> bool {
     x * x + y * y < i128::from(r) * i128::from(r)
 }
 
+/// The way every task force faces as a battle starts. The original means
+/// half a circle, 4096, but gives it to a function that takes radians
+/// (`0x46c410`, `0x531250`), and this is what comes out.
+pub const START_HEADING: i64 = 7361;
+
 impl Map {
     /// A person controls `side` from now on: its pieces stop where they
     /// are and wait for orders (`0x5434e0` gives them no movement). One
@@ -767,16 +772,25 @@ impl Map {
         }
     }
 
-    /// Face every piece that moves toward the star, as they start.
+    /// Every piece that moves starts out facing the same way
+    /// ([`START_HEADING`]).
     pub fn new(pieces: Vec<Piece>) -> Self {
         let mut pieces = pieces;
         for p in pieces.iter_mut().filter(|p| !p.planet) {
-            p.heading = bearing([Fixed::ZERO - p.at[0], Fixed::ZERO - p.at[1]]);
+            p.heading = START_HEADING;
         }
         Self {
             pieces,
             now: 0,
             played: false,
+        }
+    }
+
+    /// Every piece that moves faces the star instead, as they started until
+    /// network protocol 62.
+    pub fn face_star(&mut self) {
+        for p in self.pieces.iter_mut().filter(|p| !p.planet) {
+            p.heading = bearing([Fixed::ZERO - p.at[0], Fixed::ZERO - p.at[1]]);
         }
     }
 
@@ -1175,6 +1189,8 @@ mod tests {
         ship.after = Some((1, 4_000, 4096));
         let planet = Piece::planet(1, [0, 0], 6_000);
         let mut map = Map::new(vec![ship, planet]);
+        assert_eq!(map.pieces[0].heading, START_HEADING);
+        map.face_star();
         assert!(!map.in_range(0, 1));
         // 325.65 a second.
         map.advance(1_000);
@@ -1292,6 +1308,7 @@ mod tests {
         let mut ship = Piece::new(0, [0, 0], f(1500), 6_000);
         ship.led = true;
         let mut map = Map::new(vec![ship]);
+        map.face_star();
         map.advance(1_000);
         assert_eq!(map.pieces[0].place(), [0, 0]);
         map.pieces[0].go([0, 3_000], false);
