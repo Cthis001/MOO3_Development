@@ -289,12 +289,15 @@ first. Until protocol 40 a turn with only such battles went straight on.
     as started, with its free seats. A new host opens one when it had
     reached the old host at a local address. The lobby numbers names that
     are taken (`Lobby::name_for`).
-  * Silence: every machine's turn thread sends `Heartbeat` every 2 s
-    between turns (while its player thinks). The host reads each player
+  * Silence: every machine sends `Heartbeat` every 2 s on each connection
+    from the game's start, from a thread of the connection's own
+    (`Connection::stay_heard`), so also while it loads the game or works
+    out a long turn (4.14). A game that has not touched the connection for
+    ten minutes is stuck, and goes quiet. The host listens to each player
     with a 15 s limit (`Seat::silence`), during a turn and between turns,
     and drops one it hears nothing from for that long, as if the
-    connection had closed. A player who has committed goes on sending
-    heartbeats while they wait.
+    connection had closed. Only time spent listening counts (`Quiet`): a
+    computer that slept or was held up does not take the others for gone.
   * Host migration (client `net::Successor`, 6.6). The start message's
     people carry the address the host saw each player at (the IP alone;
     the host's own is empty). When a guest's connection to the host

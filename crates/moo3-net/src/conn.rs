@@ -4,12 +4,15 @@
 
 use crate::frame;
 use crate::message::{Digest, Message};
+use crate::session::HEARTBEAT_EVERY;
 use crate::wait::{readable, Timed};
 use crate::wire::WireError;
 use std::fmt;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 
 #[derive(Debug)]
 pub enum NetError {
@@ -88,9 +91,47 @@ impl Versions {
 /// One TCP connection carrying framed messages.
 #[derive(Debug)]
 pub struct Connection {
-    stream: TcpStream,
+    line: Arc<Line>,
     /// How long `recv` waits.
     timeout: Option<Duration>,
+    /// Ends the thread of [`stay_heard`](Self::stay_heard) when it goes.
+    heard: Option<Sender<()>>,
+}
+
+/// The socket, shared with the thread that says this machine is there.
+#[derive(Debug)]
+struct Line {
+    stream: TcpStream,
+    /// Held while a message is written, so that none lands inside another.
+    writing: Mutex<()>,
+    /// When the game last did something with the connection.
+    used: Mutex<Instant>,
+}
+
+/// A game that has not touched its connection for this long is stuck, not
+/// busy: it no longer says it is there, and the others go on without it.
+/// Playing a very long game again on loading takes a minute or two.
+pub const STUCK_AFTER: Duration = Duration::from_secs(600);
+
+fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Line {
+    fn touch(&self) {
+        *hold(&self.used) = Instant::now();
+    }
+
+    /// Say this machine is there. A message on its way says so too, so this
+    /// never waits for one. `false` when the connection is gone.
+    fn beat(&self, seq: u32) -> bool {
+        let _writing = match self.writing.try_lock() {
+            Ok(w) => w,
+            Err(TryLockError::Poisoned(w)) => w.into_inner(),
+            Err(TryLockError::WouldBlock) => return true,
+        };
+        frame::write(&mut &self.stream, &Message::Heartbeat { seq }).is_ok()
+    }
 }
 
 impl Connection {
@@ -101,13 +142,62 @@ impl Connection {
     pub fn from_stream(stream: TcpStream) -> Result<Self, NetError> {
         stream.set_nodelay(true)?;
         Ok(Self {
-            stream,
+            line: Arc::new(Line {
+                stream,
+                writing: Mutex::new(()),
+                used: Mutex::new(Instant::now()),
+            }),
             timeout: None,
+            heard: None,
         })
     }
 
+    /// From now on, tell the other side every [`HEARTBEAT_EVERY`] that this
+    /// machine is there, whatever the game is doing: a load or a long turn
+    /// can take longer than the others wait for a silent machine. Until the
+    /// connection is dropped, or the game is stuck ([`STUCK_AFTER`]).
+    ///
+    /// Only once the game has started: before, the other side may expect one
+    /// message and no other.
+    pub fn stay_heard(&mut self) {
+        self.stay_heard_every(HEARTBEAT_EVERY);
+    }
+
+    /// [`stay_heard`](Self::stay_heard) at another pace. The first call counts.
+    pub fn stay_heard_every(&mut self, every: Duration) {
+        self.stay_heard_until(every, STUCK_AFTER);
+    }
+
+    fn stay_heard_until(&mut self, every: Duration, stuck: Duration) {
+        if self.heard.is_some() {
+            return;
+        }
+        let (stop, stopped) = channel::<()>();
+        let line = Arc::downgrade(&self.line);
+        let run = move || {
+            let mut seq = 0u32;
+            while stopped.recv_timeout(every) == Err(RecvTimeoutError::Timeout) {
+                let Some(line) = line.upgrade() else {
+                    return;
+                };
+                if hold(&line.used).elapsed() > stuck {
+                    continue;
+                }
+                seq = seq.wrapping_add(1);
+                if !line.beat(seq) {
+                    return;
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().name("still here".into());
+        match thread.spawn(run) {
+            Ok(_) => self.heard = Some(stop),
+            Err(e) => eprintln!("network: cannot say this machine is there: {e}"),
+        }
+    }
+
     pub fn peer(&self) -> Result<SocketAddr, NetError> {
-        Ok(self.stream.peer_addr()?)
+        Ok(self.line.stream.peer_addr()?)
     }
 
     /// How long `recv` waits before failing; `None` waits forever.
@@ -120,16 +210,21 @@ impl Connection {
     /// cut in two by a timeout. A closed connection counts as ready, for
     /// `recv` to report it.
     pub fn ready(&self, wait: Duration) -> Result<bool, NetError> {
-        Ok(readable(&self.stream, wait.max(Duration::from_millis(1)))?)
+        self.line.touch();
+        let wait = wait.max(Duration::from_millis(1));
+        Ok(readable(&self.line.stream, wait)?)
     }
 
     pub fn send(&mut self, m: &Message) -> Result<(), NetError> {
-        frame::write(&mut self.stream, m)
+        self.line.touch();
+        let _writing = hold(&self.line.writing);
+        frame::write(&mut &self.line.stream, m)
     }
 
     pub fn recv(&mut self) -> Result<Message, NetError> {
+        self.line.touch();
         frame::read(&mut Timed {
-            stream: &self.stream,
+            stream: &self.line.stream,
             wait: self.timeout,
         })
     }
@@ -147,6 +242,16 @@ impl Connection {
             Message::Welcome { client } => Ok(client),
             Message::Refused { reason } => Err(NetError::Refused(reason)),
             other => Err(NetError::Unexpected(Box::new(other))),
+        }
+    }
+}
+
+impl Drop for Connection {
+    /// The socket closes now, also when the thread that says this machine is
+    /// there is just writing to it.
+    fn drop(&mut self) {
+        if self.heard.take().is_some() {
+            let _ = self.line.stream.shutdown(std::net::Shutdown::Both);
         }
     }
 }
@@ -243,5 +348,46 @@ impl Host {
         conn.send(&Message::Welcome { client })?;
         conn.set_timeout(None);
         Ok((conn, client, name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair() -> (Connection, Connection) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let a = Connection::connect(l.local_addr().unwrap()).unwrap();
+        (a, Connection::from_stream(l.accept().unwrap().0).unwrap())
+    }
+
+    /// A game stuck for good is no longer spoken for, and is again once it
+    /// goes on.
+    #[test]
+    fn a_stuck_game_goes_quiet() {
+        let (mut a, mut b) = pair();
+        let long = Duration::from_secs(60);
+        a.stay_heard_until(Duration::from_millis(5), Duration::from_millis(200));
+        assert!(b.ready(long).unwrap());
+        // Nobody touches `a`: the words stop.
+        while b.ready(Duration::from_secs(1)).unwrap() {
+            assert!(matches!(b.recv().unwrap(), Message::Heartbeat { .. }));
+        }
+        a.ready(Duration::ZERO).unwrap();
+        assert!(b.ready(long).unwrap());
+    }
+
+    /// The thread that speaks for the game never keeps the connection open.
+    #[test]
+    fn a_dropped_connection_closes_though_it_was_spoken_for() {
+        let (mut a, mut b) = pair();
+        a.stay_heard();
+        drop(a);
+        b.set_timeout(Some(Duration::from_secs(60)));
+        let end = b.recv();
+        let Err(NetError::Io(e)) = end else {
+            panic!("{end:?}");
+        };
+        assert_ne!(e.kind(), io::ErrorKind::TimedOut);
     }
 }

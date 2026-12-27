@@ -1,9 +1,10 @@
-# Handoff: SURVEY's second look in the window (row 7.14), 2026-12-27
+# Handoff: nobody still there is dropped from a network game (row 4.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+([SURVEY's second look in the window](docs/handoffs/survey-second-look-window/handoff.md),
+[long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
 [visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
 [unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
@@ -84,19 +85,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/survey-second-look.md), its last part. No turn rule or network protocol
-changed.
+[Plan and outcome](docs/plans/still-here-signals.md). No turn rule and no message changed, so the
+protocol number stays.
 
-* QA still saw 66020 on every look at Alahain-B I. The game knew of the second look, but only after
-  the click that opened the planet had laid the screen out, and nothing laid it out again.
-  `Hud::catch_up`, which runs before every layout, now notes the look first.
-* The older test called the step by hand between the click and the reading, so it could not see this.
-  The new one goes by `catch_up` alone, as the window does.
+* **The fault was in the game.** The host drops a player it hears nothing from for 15 seconds, and a
+  machine said nothing while it loaded a game or worked out a turn. A player whose computer took 15
+  seconds longer than the host's was dropped.
+* `Connection::stay_heard` now says "still here" from a thread of its own, from the game's start until
+  the connection goes. A game that has not touched its connection for ten minutes counts as stuck
+  and goes quiet (`STUCK_AFTER`).
+* Silence counts only while the machine listened (`Quiet`), so a host whose computer slept does not
+  drop everyone as it wakes.
+* `real_ambassadors_talk` had nothing to do with its 30 seconds: a slow machine drops late
+  pictures, and it got fewer than the ten it wants. Its clock now waits for each picture.
 
 ## Left
 
-* A test of what a screen shows should lay it out once, as the window does within a click.
-* The lists of [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
-  [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
-  [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the handoffs
-  they name still stand.
+* Not tried: two computers with one put to sleep, and a long game's load between two computers.
+  Both are covered by tests on one.
+* Next, each its own thread: telling a guest when the host leaves, and Master's Notes coming back
+  after rejoining.
+* To load a test on purpose without slowing the other threads: pin it to one core at idle priority
+  beside one busy program on that core.
+* The lists of [SURVEY's second look in the window](docs/handoffs/survey-second-look-window/handoff.md)
+  and the handoffs it names still stand.
