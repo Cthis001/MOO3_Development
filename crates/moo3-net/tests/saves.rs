@@ -261,13 +261,18 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         if !past.before_seen_stances {
             state.empires[1].treasury += 1;
         }
+        if !past.loads_without_effects {
+            state.empires[1].maintenance += 6;
+        }
         Ok(state)
     };
     let all = moo3_sim::PastRules::ALL;
     let before = all.into_iter().find(|p| p.before_kept_orders).unwrap();
     let today = moo3_sim::PastRules::default();
     let seen = all.into_iter().find(|p| p.before_seen_stances).unwrap();
-    for past in [today, seen, before] {
+    let bare = all.into_iter().find(|p| p.loads_without_effects).unwrap();
+    assert!(!bare.before_seen_stances);
+    for past in [today, bare, seen, before] {
         let mut state = start(past).unwrap();
         let mut save = SaveGame::new([1; 32], [2; 32], self::start());
         save.original = Some(Vec::new());
