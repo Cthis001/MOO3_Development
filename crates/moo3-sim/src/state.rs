@@ -328,12 +328,45 @@ pub struct PastRules {
     /// A planet's militia fight with its owner's equipment, not with the
     /// attacker's, as until network protocol 53.
     pub militia_bear_own_arms: bool,
+    /// A task force with an order that loses its last colony or outpost ship,
+    /// or its last transport, in a space battle goes on with what is left; and
+    /// it is a person's task forces that end so by sabotage, not those with an
+    /// order, and their troops are lost. As until network protocol 55.
+    pub spent_forces_go_on: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 25] = [
+    pub const ALL: [PastRules; 26] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -360,6 +393,7 @@ impl PastRules {
             owners_judge_sites: false,
             gifts_count_as_conquests: false,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -387,6 +421,7 @@ impl PastRules {
             owners_judge_sites: false,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -414,6 +449,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -441,6 +477,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -468,6 +505,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -495,6 +533,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -522,6 +561,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -549,6 +589,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -576,6 +617,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -603,6 +645,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -630,6 +673,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -657,6 +701,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -684,6 +729,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -711,6 +757,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -738,6 +785,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -765,6 +813,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -792,6 +841,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -819,6 +869,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -846,6 +897,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -873,6 +925,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: false,
@@ -900,6 +953,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: true,
@@ -927,6 +981,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: true,
@@ -954,6 +1009,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: true,
@@ -981,6 +1037,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1008,6 +1065,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            spent_forces_go_on: true,
         },
     ];
 
@@ -3963,6 +4021,7 @@ impl GameState {
     /// The troops one with ships left has no room for any more go too
     /// (`0x49ba50`).
     fn clear_lost_task_forces(&mut self) {
+        self.end_spent_task_forces();
         for i in self.fleets.drop_dead_ships() {
             self.end_settling(i);
             let tf = &mut self.fleets.task_forces[i];
@@ -3987,6 +4046,54 @@ impl GameState {
             if let Some(e) = self.empires.iter().find(|e| e.id == tf.owner) {
                 self.fleets.cap_troops(i, &e.designs);
             }
+        }
+    }
+
+    /// The task forces with an order that lost their last colony or outpost
+    /// ship, or their last transport, in a space battle end
+    /// ([`crate::fleet::Fleets::take_fallen`]).
+    fn end_spent_task_forces(&mut self) {
+        let mut fallen = std::mem::take(&mut self.fleets.fallen);
+        if fallen.is_empty() || self.past.spent_forces_go_on {
+            return;
+        }
+        fallen.sort_by_key(|f| (f.0, f.1));
+        let regroup = self.regroup_table();
+        for of_one in fallen.chunk_by(|a, b| a.0 == b.0) {
+            let i = of_one[0].0 .0 as usize;
+            let Some(tf) = self.fleets.task_forces.get(i) else {
+                continue;
+            };
+            let Some(e) = self.empires.iter().find(|e| e.id == tf.owner) else {
+                continue;
+            };
+            let ships: Vec<(u8, u16)> = of_one.iter().map(|f| (f.1, f.2)).collect();
+            if self.fleets.take_fallen(i, &ships, &e.designs) {
+                self.fleets.disband(i, |s| regroup.reserve(s));
+                self.end_disbanded(i);
+            }
+        }
+    }
+
+    /// What `0x49a340` does with a task force besides its ships: the troops
+    /// aboard go to its empire's pool, the last force first, and its order
+    /// ends.
+    fn end_disbanded(&mut self, index: usize) {
+        self.end_settling(index);
+        let tf = &mut self.fleets.task_forces[index];
+        tf.colonize = None;
+        tf.duty = None;
+        tf.travel = None;
+        tf.route.clear();
+        tf.disbanding = false;
+        tf.scrapping = false;
+        let owner = tf.owner;
+        let troops = std::mem::take(&mut tf.troops);
+        let Some(e) = self.empires.iter_mut().find(|e| e.id == owner) else {
+            return;
+        };
+        for force in troops.into_iter().rev() {
+            crate::ground::disband_force(&mut e.troop_pool, force, &mut self.reports);
         }
     }
 
@@ -8879,11 +8986,20 @@ impl crate::spies::Host for EventHost<'_> {
             return 0;
         };
         let designs = e.designs.clone();
-        let person = e.controller != Controller::Ai;
+        let past = self.state.past.spent_forces_go_on;
+        let ordered = if past {
+            e.controller != Controller::Ai
+        } else {
+            self.state.fleets.task_forces[tf].has_order()
+        };
         let regroup = self.state.regroup_table();
-        self.state
-            .fleets
-            .destroy_drawn(tf, n, &designs, person, |s| regroup.reserve(s), rng)
+        let reserve = |s: &crate::fleet::Ship| regroup.reserve(s);
+        let fleets = &mut self.state.fleets;
+        let lost = fleets.destroy_drawn(tf, n, &designs, ordered, reserve, rng);
+        if !past && self.state.fleets.task_forces[tf].disbanded {
+            self.state.end_disbanded(tf);
+        }
+        lost
     }
 
     fn met(&self, a: EmpireId, b: EmpireId) -> bool {
@@ -9784,6 +9900,144 @@ mod tests {
         let goes_on = outer.clone().next_u64();
         s.keep_dice(outer);
         assert_eq!(s.take_dice().next_u64(), goes_on);
+    }
+
+    /// Losing its last colony ship or transport in a battle ends a task force
+    /// that has an order (`0x4998c0`): the ships still alive go to the reserve
+    /// and the troops aboard to the pool. Until network protocol 55 the
+    /// escorts went on.
+    #[test]
+    fn a_task_force_without_its_colony_ship_or_transports_ends() {
+        use crate::fleet::{duty, Design, Duty, HullKind, Rings, Ship, TaskForce};
+        use crate::ground::{GroundForce, Trooper};
+        use moo3_core::{ShipId, StarId, TaskForceId};
+        let hull = |colony_pods, troop_capacity| Design {
+            data: None,
+            name: String::new(),
+            kind: HullKind::Star,
+            mission: 0,
+            warp_speed: Fixed::ZERO,
+            colony_pods,
+            outpost_pods: 0,
+            troop_capacity,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        const WARSHIP: u16 = 0;
+        const COLONY: u16 = 1;
+        const TRANSPORT: u16 = 2;
+        let me = EmpireId(0);
+        let order = Some(Duty {
+            kind: duty::ATTACK,
+            target: StarId(3),
+            against: None,
+        });
+        // A task force with these ships left and those lost: whether it is
+        // still there, how many of its ships wait in the reserve, the units
+        // aboard and in the pool.
+        let after = |left: &[u16], lost: &[u16], duty: Option<Duty>, past: PastRules| {
+            let mut s = GameState::new(1, &GalaxyConfig::default());
+            let mut e = Empire::new(me, String::new(), Controller::Ai, 0, None);
+            e.designs = vec![hull(0, 0), hull(1, 0), hull(0, 4)];
+            s.empires = vec![e];
+            s.past = past;
+            s.fleets = Default::default();
+            let ids: Vec<ShipId> = (0..left.len()).map(|i| ShipId(i as u32)).collect();
+            s.fleets.ships = left
+                .iter()
+                .zip(&ids)
+                .map(|(&design, &id)| Ship {
+                    id,
+                    owner: me,
+                    design,
+                    star: StarId(5),
+                    task_force: Some(TaskForceId(0)),
+                    gone: false,
+                    regroup: 0,
+                    settle: None,
+                    people: None,
+                    orbit: None,
+                })
+                .collect();
+            s.fleets.fallen = lost.iter().map(|&d| (TaskForceId(0), 0, d)).collect();
+            s.fleets.task_forces.push(TaskForce {
+                id: TaskForceId(0),
+                owner: me,
+                name: String::new(),
+                mission: 0,
+                size: 0,
+                stealth: 0,
+                star: StarId(5),
+                rings: Rings {
+                    core: ids,
+                    ..Default::default()
+                },
+                travel: None,
+                route: Vec::new(),
+                colonize: None,
+                disbanded: false,
+                disbanding: false,
+                scrapping: false,
+                expedition: false,
+                duty,
+                last_star: None,
+                blocked: false,
+                fresh: false,
+                strike_orbit: None,
+                landings: 0,
+                troops: vec![GroundForce {
+                    empire: me,
+                    units: vec![Trooper::default(); 8],
+                    breaking: false,
+                    kind: 0,
+                    formed: None,
+                    fought: false,
+                    name: String::new(),
+                }],
+            });
+            s.clear_lost_task_forces();
+            assert!(s.fleets.fallen.is_empty());
+            let tf = &s.fleets.task_forces[0];
+            (
+                tf.active(),
+                s.fleets
+                    .ships
+                    .iter()
+                    .filter(|s| s.task_force.is_none())
+                    .count(),
+                tf.troops.iter().map(|f| f.units.len()).sum::<usize>(),
+                s.empires[0].troop_pool.iter().flatten().count(),
+            )
+        };
+        let now = PastRules::default();
+        let past = PastRules {
+            spent_forces_go_on: true,
+            ..now
+        };
+        // The last transport: the eight units aboard are all saved.
+        let gone = (false, 2, 0, 8);
+        assert_eq!(after(&[WARSHIP; 2], &[TRANSPORT; 2], order, now), gone);
+        // One of two: it goes on, with room for four.
+        let on = (true, 0, 4, 0);
+        assert_eq!(after(&[TRANSPORT], &[TRANSPORT], order, now), on);
+        // The last colony ship, with four units in the transport beside it.
+        let mixed = [WARSHIP, TRANSPORT];
+        assert_eq!(after(&mixed, &[COLONY], order, now), gone);
+        assert!(after(&[COLONY], &[COLONY], order, now).0);
+        // An escort alone changes nothing, and one with no order goes on.
+        assert!(after(&[WARSHIP], &[WARSHIP], order, now).0);
+        let stays = (true, 0, 0, 0);
+        assert_eq!(after(&[WARSHIP], &[TRANSPORT], None, now), stays);
+        assert_eq!(after(&[WARSHIP], &[TRANSPORT], order, past), stays);
+        // With no ship left at all the units are saved the same way.
+        assert_eq!(
+            after(&[], &[TRANSPORT, WARSHIP], order, now),
+            (false, 0, 0, 8)
+        );
     }
 
     #[test]

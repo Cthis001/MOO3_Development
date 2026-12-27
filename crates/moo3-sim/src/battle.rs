@@ -2557,6 +2557,13 @@ pub fn fight_scheduled_battles(
             state.fleets.ships[i].gone = true;
             if let Some(t) = state.fleets.ships[i].task_force.take() {
                 if let Some(tf) = state.fleets.task_forces.get_mut(t.0 as usize) {
+                    let ring = [&tf.rings.core, &tf.rings.escorts, &tf.rings.pickets]
+                        .iter()
+                        .position(|r| r.contains(&id));
+                    if let Some(ring) = ring {
+                        let design = state.fleets.ships[i].design;
+                        state.fleets.fallen.push((t, ring as u8, design));
+                    }
                     tf.rings.core.retain(|&s| s != id);
                     tf.rings.escorts.retain(|&s| s != id);
                     tf.rings.pickets.retain(|&s| s != id);

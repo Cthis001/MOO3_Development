@@ -1,9 +1,10 @@
-# Handoff: what turns by itself, and memory on software drawing (row 7.14), 2026-12-27
+# Handoff: no holds on sections 1 to 9, and what is left outside space battles, 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
+([parts that turn](docs/handoffs/parts-that-turn/handoff.md),
+[double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
 [a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
 [clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
 [the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
@@ -56,35 +57,52 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Both leftovers of the double click work ([plan](docs/plans/parts-that-turn.md)).
+cthis, 2026-12-26: "any delay of the plan on 9 and below remove and proceed", read as sections
+1 to 9. Only 9.67 (Discord invites) stays on hold.
 
-* A step of a turning part (the Planets list's marker, a selected star's ring, the ship
-  designer's model, a system's sun and picked ring, a planet's ball) draws only that part
-  anew (`turning.rs`, `Frame::turn`). It laid out the whole screen before. In a 3840x2054
-  window the marker went from 0.8 of a processor core to 0.07.
-* Memory did grow without end, but only when one drawing takes over a second (software
-  drawing in a very large window): wgpu gives up waiting for the window after a second and
-  the next drawing was handed over anyway. `Renderer::catch_up` lets two wait at most.
-* The treasury's pulse while in debt draws only its figure anew, and a talking ambassador only
-  their picture (0.8 of a core to 0.2 at 3840x2054).
-* A picture that did not change keeps its texture from one layout to the next.
+* PR 667: the holds are off in the plan.
+* PR 668: QA's items 316 to 320 ([plan](docs/plans/qa-copy-b-316-to-320.md)).
+* PR 670: letters in text boxes are marked with the mouse
+  ([plan](docs/plans/mark-text-in-boxes.md)), and a ship picture dragged onto a star sends its
+  task forces there.
+* The PR this file came with: a task force with an order that loses its last colony or
+  outpost ship, or its last transport, ends; its other ships go to the reserve and its troops
+  to the pool ([plan](docs/plans/forces-without-colony-ships.md)). Protocol 56. The threads on
+  space battles change turn rules too: whoever merges later takes the next number.
 
-## Left
+## Left outside space battles, in this order
 
-* For the space battle work: a battle being watched is laid out whole every 40 ms
-  (`play_battle`), 0.55 of a core and a steady 500 MB in a 3840x2054 window on the graphics
-  card. It is not the same small change: `Hud::battle_pictures` makes one picture of the
-  whole window on the processor and nearly all of it differs each step. What could be spared
-  is the shelf below, which is laid out again with it; the rest needs the battle drawn on the
-  graphics card.
-* ORBITAL ATTACK and a landing's planet (`play_siege`) lay out whole every 40 ms as well, for
-  the globe and the count of people. The globe could be a turning part like the planet
-  screen's ball; the count is words that change. Read in the code, not measured.
-* The blinking SITREP button and chat tab (once a second) and the text cursor (twice a
-  second) lay out whole too, which is little. None of these piles up memory any more.
-* A part that is cut at an edge, faded or shown twice the same is not found by `turning::find`
-  and is laid out as before. None was met on the screens looked at.
-* Checked on Windows, with the graphics card and with Windows' software drawing. Not checked:
-  the Linux PC under Wine, ORBITAL ATTACK, and battles on software drawing.
-* In a 3840x2054 window software drawing takes over a second a picture whatever shows, and a
-  panel's slide takes some eight seconds.
+One PR for each subject. Each was found by comparing the two games or the code, and none
+stops a game.
+
+1. Escape on a planet's screen opened from the Planets list goes back to the list in the
+   original (QA saw it, turn 200 of the Klackon game), to the galaxy map in the port.
+   ENVIRONMENT's "View Specific to" lists 20 species in the original, 8 in the port. On
+   Personnel the emblems are half the size, the counts 23 pixels too far left, and a sixth row
+   shows cut off in the original. Exchange Items: ADD SELECTED greys by the other side's list.
+2. Up, Down, Page Up and Page Down in lists (`0x7075a0`).
+3. Ship Design, CURRENT DESIGNS: +, -, REMOVE and the item panels work there and light CONFIRM
+   (`0x90b080`); the mark after an obsolete design's name with Hide Obsolete off.
+4. Small faults of drawing: the header line and the black tick of LOAD GAME and LOAD DEV PLAN
+   (at y 389, x 107 to 116); the edges of the tabs UNREST and POPULATION CHANGES on the planet
+   screen; Victory's grey headings for a victory that is off, its HISTORY drop-down and forced
+   labour; a click on the PLANETARY heading lets the pick go; FIND IT lights its row; a filter
+   that hides the picked planet drops the pick (`0x4c881b`); drop-downs scroll near their edges;
+   "ETA: 0 turn(s)"; the bar of a star panel's list; a department's open panel slides shut as
+   the department is left.
+5. RESUME GAME's LOAD GAME panel in MULTI-PLAYER SETUP. The computer's own orders on turn 1 and
+   as an auto-run starts: another thread has QA's 314 and 315 (turn 1's figures), so read what
+   it did first.
+6. The plan's rows 8.3, 8.5, 8.6 and 8.8 call some functions "not checked yet". Most have a
+   verdict in `docs/parity/function-verdicts.tsv`; the notes can be cleared.
+
+4.12 (two real PCs) waits only for the Linux PC to be on.
+
+## Good to know
+
+* Not watched in a running copy of the original, only read in its code: the green ground of
+  marked letters, the fleet drag, and the rule for spent task forces.
+* The original marks nothing on a double click right at a blank; the port does the same.
+* `MOO3_RE/ency_order/live.py SCRIPT.py` runs a client window of its own on the turn 200 save
+  and posts clicks, drags and keys to it alone; `shot.sh` and `race.sh` take pictures without a
+  window.
