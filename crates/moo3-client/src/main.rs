@@ -21010,6 +21010,16 @@ mod tests {
             hud.saves = None;
             press(&mut hud, &state, me, key);
             assert!(hud.saves.is_some(), "{key:?}");
+            // SAVE GAME takes the keys, its whole name marked.
+            let marked = hud.focused_field().map(|f| (f.marked(), f.text.len()));
+            match key {
+                HotKey::Save => {
+                    let (range, letters) = marked.unwrap();
+                    assert!(letters > 0);
+                    assert_eq!(range, Some(0..letters));
+                }
+                _ => assert_eq!(marked, None),
+            }
         }
     }
 
