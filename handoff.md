@@ -93,7 +93,7 @@ who is seen"). Network protocol 67; earlier saves keep the old rule (`PastRules:
 
 ## Left
 
-* For QA, if wanted: the same two saves in a build with protocol 67 should nearly always show 0/1.
+* For QA, if wanted: the same two saves in a build with protocol 67 always show 0/1; the next autosave says whether the scout lives.
 * An original save's dice can be changed: three numbers in its `GAMMGRSV` record, 29 bytes after the
   name's start. That gives many different runs of one turn.
 * The lists of [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
