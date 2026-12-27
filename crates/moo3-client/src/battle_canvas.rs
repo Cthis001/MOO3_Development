@@ -65,26 +65,6 @@ impl Canvas {
         }
     }
 
-    /// The same stars every time, slid by parts of the picture's size.
-    pub fn stars(&mut self, slid: [f32; 2], dot: [f32; 2]) {
-        let [w, h] = self.size();
-        let mut seed = 0x2545_f491u32;
-        let mut next = || {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            (seed >> 8) as f32 / (1u32 << 24) as f32
-        };
-        for _ in 0..500 {
-            let at = [
-                (next() + slid[0]).fract() * w,
-                (next() + slid[1]).fract() * h,
-            ];
-            let c = 50.0 + 160.0 * next().powi(3);
-            self.fill(at, dot, [c, c, c + 10.0]);
-        }
-    }
-
     /// A line of light, `wide` pixels across.
     pub fn line(&mut self, a: [f32; 2], b: [f32; 2], color: [f32; 3], wide: f32) {
         // Only the part in the picture.
