@@ -1,9 +1,10 @@
-# Handoff: SURVEY's second look in the window (row 7.14), 2026-12-27
+# Handoff: when fighters leave in a space battle, and how they fly in (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+([SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
+[long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
 [visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
 [unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
@@ -84,19 +85,39 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/survey-second-look.md), its last part. No turn rule or network protocol
-changed.
+[Plan and outcome](docs/plans/8.1-first-launch.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "The first look" and "A wing on
+its way". Network protocol 68; earlier saves keep the old rule (`PastRules::fires_at_first_look`).
 
-* QA still saw 66020 on every look at Alahain-B I. The game knew of the second look, but only after
-  the click that opened the planet had laid the screen out, and nothing laid it out again.
-  `Hud::catch_up`, which runs before every layout, now notes the look first.
-* The older test called the step by hand between the click and the reading, so it could not see this.
-  The new one goes by `catch_up` alone, as the window does.
+* The first look for anything in range picks nothing, at the start and after every order of a person's.
+  So a base launches 1 to 3.3 seconds into a battle that is watched, as the original's (1.2 to 3), and
+  4 to 8 seconds into one that is not.
+* The original never hid the fighters. The port drew them spread over the whole fleet; they now fly as
+  one tight group from the middle of what launched them. At Pinell nothing shows until about 9:49.
+* Pinell with no orders: 31 to 44 seconds, 12 of 12 won with nobody lost. The original took 34 to 44.
+  Against the original's saves nothing got clearly better or worse.
 
 ## Left
 
-* A test of what a screen shows should lay it out once, as the window does within a click.
-* The lists of [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+* The original's launches come about a third of a second later than its own times add up to. Not
+  explained, not modelled.
+* A bay's readiness (`+0xd8`) is cleared by a launch and set again by the goal (`0x544290`). The port
+  uses its own relaunch time.
+* What a wing does over its target was not measured: here the group turns on the spot.
+* A person's missiles sent at incoming fighters still meet them near the ship that sent them.
+* The jitter of a side's 5 second look is 0 to 16 tenths in the original, 0 to 17 here.
+* When ships are lost, the original's others spread out round the circle again (`0x533127`,
+  `0x530980`). Here they stay where they stood.
+* Scripts that time launches and film a battle in the running original and in the port's window:
+  `MOO3_RE/launch81` (`quick.py`, `quickw.py`, `film.py`, `filmz.py`, `live.py` with `pfilm.py`,
+  `psheet.py`). The copy of the original they play was deleted; make a new one from the install, never
+  play the install itself.
+* The lists of [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
   [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
-  [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the handoffs
-  they name still stand.
+  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md),
+  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
+  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
