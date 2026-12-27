@@ -95,6 +95,51 @@ pub enum Part {
     Hull,
 }
 
+/// What fires as one: the guns of a task force or planet, or else what it
+/// launched at one time, missiles (`true`) or fighters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Source {
+    Guns,
+    Launched(bool, i64),
+}
+
+/// What the volleys of one moment took, one sum for each that fires and
+/// each task force or planet it hits: the original shows a number for the
+/// whole of an attack and not one for every gun (`0x470a30`).
+#[derive(Debug, Default)]
+pub(crate) struct Tally(Vec<((usize, Source, usize), usize, Taken)>);
+
+impl Tally {
+    /// Actor `from`'s part of a volley took this from actor `to`. Nothing
+    /// is shown for a fighter.
+    pub(crate) fn add(
+        &mut self,
+        film: &Film,
+        (from, source): (usize, Source),
+        to: usize,
+        by: Taken,
+    ) {
+        let (Some(a), Some(b)) = (film.actors.get(from), film.actors.get(to)) else {
+            return;
+        };
+        if matches!(b.kind, ActorKind::Fighter { .. }) {
+            return;
+        }
+        let key = (a.piece, source, b.piece);
+        match self.0.iter_mut().find(|x| x.0 == key) {
+            Some((_, _, sum)) => sum.join(&by),
+            None => self.0.push((key, to, by)),
+        }
+    }
+
+    /// Put the numbers in the film and start again.
+    pub(crate) fn show(&mut self, film: &mut Film, t: i64) {
+        for (_, who, taken) in self.0.drain(..) {
+            film.events.extend(taken.hurt(who).map(|w| (t, w)));
+        }
+    }
+}
+
 /// A volley's damage, by the part that took it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Taken {
@@ -108,6 +153,12 @@ impl Taken {
         self.shield += r.shielded.unwrap_or(Fixed::ZERO);
         self.armor += r.armored.unwrap_or(Fixed::ZERO);
         self.hull += r.hull;
+    }
+
+    fn join(&mut self, other: &Taken) {
+        self.shield += other.shield;
+        self.armor += other.armor;
+        self.hull += other.hull;
     }
 
     /// The number shown: only one, and only above a point.
@@ -152,9 +203,10 @@ pub enum Happening {
         to: usize,
         struck: u8,
     },
-    /// What a volley's hits took from a ship or planet, in points: from
-    /// its hull if it reached that, else its armor, else its shield, as
-    /// the original's numbers over a battle have it (`0x470a30`).
+    /// What all the hits of a volley took from a task force or planet, in
+    /// points: from its hulls if any reached one, else the armor, else the
+    /// shields, as the original's numbers over a battle have it
+    /// (`0x470a30`). `who` is the first one hit.
     Hurt {
         who: usize,
         from: Part,
@@ -205,11 +257,6 @@ impl Film {
         }
     }
 
-    /// Note a number: two alike at one moment are two numbers.
-    pub(crate) fn hurt(&mut self, t: i64, what: Option<Happening>) {
-        self.events.extend(what.map(|w| (t, w)));
-    }
-
     /// Is it time for another frame by `t`? Then when.
     pub(crate) fn due(&self, t: i64) -> Option<i64> {
         let next = self.frames.len() as i64 * FRAME;
@@ -251,5 +298,54 @@ impl Film {
         if let Some(u) = last.find(|u| (u.missiles, u.piece, u.launched) == key) {
             u.until = t;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_volley_shows_one_number() {
+        let ship = |piece, ring| Actor {
+            side: 0,
+            piece,
+            party: Party::Planet(0),
+            kind: ActorKind::Ship {
+                owner: EmpireId(0),
+                design: 0,
+                ring,
+            },
+        };
+        // Two ships of one task force, two of another and one alone.
+        let mut film = Film {
+            actors: vec![ship(0, 0), ship(0, 1), ship(1, 0), ship(1, 1), ship(2, 0)],
+            ..Film::default()
+        };
+        let took = |armor: i64, hull: i64| Taken {
+            shield: Fixed::from_int(1),
+            armor: Fixed::from_int(armor),
+            hull: Fixed::from_int(hull),
+        };
+        let mut tally = Tally::default();
+        let guns = Source::Guns;
+        tally.add(&film, (0, guns), 2, took(15, 0));
+        tally.add(&film, (1, guns), 3, took(2, 40));
+        tally.add(&film, (0, guns), 3, took(0, 60));
+        // Another target, what flies from the same ship and another's guns
+        // are volleys of their own.
+        tally.add(&film, (0, guns), 4, took(7, 0));
+        tally.add(&film, (0, Source::Launched(true, 0)), 2, took(9, 0));
+        tally.add(&film, (4, guns), 2, took(3, 1));
+        tally.show(&mut film, 150);
+        tally.show(&mut film, 300);
+        let hurt = |who, from, by| (150, Happening::Hurt { who, from, by });
+        let shown = [
+            hurt(2, Part::Hull, 100),
+            hurt(4, Part::Armor, 7),
+            hurt(2, Part::Armor, 9),
+            hurt(2, Part::Armor, 3),
+        ];
+        assert_eq!(film.events, shown);
     }
 }

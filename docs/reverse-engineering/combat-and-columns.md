@@ -1030,8 +1030,16 @@ radius `650 * (ring + 1) + spacing / 2` with the ships evenly around it. A
 wedge (`0x530670`) is `L = 2 * spacing + 200 * ring + 200` long; its tip is
 `L / 8 + (L / 4 + 50) * ring` ahead, and the two arms go back and out by
 `L / ships` at a time, starting half a step back when the number is even.
-The game's own test screen (`0x4e7770`) uses wedge, wedge and circle. Which
-shapes and spacing a real battle passes (`0x53dd20`) is not traced.
+The game's own test screen (`0x4e7770`) uses wedge, wedge and circle. A real
+battle (`0x46c410`, `0x53dd20`) gives all three rings the task force's own
+shape (`+0x19`), a circle unless a scenario file says `WEDGE`, with a spacing of
+0 (`0x90d520`). `0x530f80` then widens the spacing when two ships would be
+nearer than 50, which takes over 80 in a ring. The circle does not turn with
+the task force: its last ship is always at +y. The one ship of a task force of
+one is `60 + 100 * ring` from the middle at -y. QA's picture of an original battle
+at 10:00 shows it: twelve ships at 650, four at 1300 and one at 1950. When ships
+are lost the rest of their ring spread out again (`0x533127`, `0x530980`); the
+port leaves them where they stood.
 
 **Planets** (`0x5ab040`): a ball with its surface picture wrapped round it,
 turning, `10 * size * zoom` pixels wide, where the size (object `+0x18`, from
@@ -1083,9 +1091,12 @@ countdown. The timer is the game setting `0x97a030`, which a save holds
 (600, ten minutes, in QA's turn-200 KLACKON save).
 
 **Damage numbers** (`0x470a30`, `0x5ad140`, `0x5ab930`), with the DAMAGE
-TEXT option (`0x97a070`). Each volley or missile that hits something other
-than a missile or fighter gives one number: what the hull lost in red if
-that is above 1, else what the armor lost in yellow, else the shield in
+TEXT option (`0x97a070`). Each attack on something other than a missile or
+fighter gives one number for all of it: `0x46f1f0` has a record for every ready
+weapon of every ship of the task force that fires, each at a random ship of the
+one it fires at, and the sums run over them all. The missiles of a launch and
+the shots of a fighter group are one attack too. It is what the hulls lost in
+red if that is above 1, else what the armor lost in yellow, else the shields in
 blue. It is rounded, with a minus sign, 10 points, over the place the
 target was when hit. It appears 1.25 seconds later and lasts 7, rising 150
 pixels over them; past a quarter of that it loses `age / 30` of its opacity
@@ -1115,8 +1126,6 @@ from the battle results.
 
 These are the port's own, not traced:
 
-* 150 units of spacing for each ship in a wedge, and the test screen's
-  shapes;
 * planets' sizes: `250 + 50 * size` units across half of one;
 * the way fighters fly: straight to their first target, then round
   whatever they fire at (shots are drawn from the weapons' own rows, see
