@@ -2098,7 +2098,8 @@ text at 0, 5 and a planet picture in `PlntBmpR`), the allied side
 `pic_defeatcircle` or `pic_drawcircle` with a word over it).
 
 It is the combat scheduler's row for a finished battle (`0x482a80`), not a
-screen of its own. The numbers are ships, left and brought ("0 / 11"), for
+screen of its own. The numbers are ships, left and brought ("0 / 11"; one that
+got away is not left), for
 the whole side in the heading and for each empire in the lists. The player's
 own line is in the header (`AllysBkg`, the name at 21, 1 and the count at
 156, 1), the allies and enemies below it from the templates `resAllyEnt` and

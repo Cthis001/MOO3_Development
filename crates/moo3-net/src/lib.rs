@@ -122,8 +122,9 @@ pub use turn::{
 /// fire together, and a battle ends when a side next looks at who is left; 66 growth
 /// empties a region left with under 0.0008 people, an empty region weighed for
 /// settlers leaves its planet's moons out, and one settled that turn is still
-/// weighed as it was when empty.
-pub const PROTOCOL: u16 = 66;
+/// weighed as it was when empty; 67 a planet's system ships line up after the task
+/// forces in a space battle.
+pub const PROTOCOL: u16 = 67;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

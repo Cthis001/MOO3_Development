@@ -11340,6 +11340,7 @@ pub(crate) mod tests {
             ships: 1,
             planets: 0,
             lost: 1,
+            retreated: 0,
         });
         let theirs = own_battles(&[joined], c);
         assert_eq!(theirs[0].empires, [b, a]);

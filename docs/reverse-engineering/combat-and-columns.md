@@ -709,7 +709,10 @@ is 1.41 times as far out.
   that is within 14400 of one of the points collected from the planets,
   it starts 3400 further out.
 
-**In a side.** The first task force takes the side's spot. The others go
+**In a side.** The task forces come in the order they are made in: those of
+the battle by id (`0x46bf70`), and only then each empire's system ships
+(`0x46bd90`). The port had the system ships first until network protocol 67
+(`line_up`, `PastRules::system_ships_first`). The first takes the side's spot. The others go
 left and right of it in turn, 3600 apart. From the sixth on they form a
 second row, 3600 further out and 1800 to the side.
 
@@ -872,7 +875,16 @@ Pinell IV loses its space base with every dice tried, as the original's did.
 The scouts that visit the player's home in the `recur81` autosaves (turns 30
 and 35) got away in the original and were destroyed in the port, before their
 fifteen seconds were over. That was not detection, which does nothing in a
-battle nobody plays or watches. It was their orders.
+battle nobody plays or watches. It was their orders, and where the player's
+system ships stood.
+
+**How often they get away.** Both saves played in a copy of the original
+(2026-12-27), ceded, with other dice in the save (the three seeds of its
+`GAMMGRSV` record): the scout is alive in the next autosave in 10 of 11 games
+from turn 30 and 11 of 11 from turn 35. The finished row says VICTORY and 0/1
+all the same. In the port they get away in 351 of 400 dice since network
+protocol 67, and in 125 of 200 before, when the system ships stood opposite the
+scout and not 7200 to the side.
 
 **Who hides.** The goal (`0x544340`) gives a task force of mission 0 or 1 a
 group attack, and one of mission 2 to 7 the cover order (`0x54bb20`, below):
@@ -918,8 +930,8 @@ most what is left of its way and then on from its target; and missiles and
 fighters look only for task forces and orbitals, not for each other. Someone
 who watches without a side in the battle sees everything.
 
-**Against the original's saves** (`battle_compare`). The two scouts of
-`recur81` get away in 26 of 48 dice (0 before), and of that folder's 24 battle
+**Against the original's saves** (`battle_compare`), at network protocol 63. The two scouts of
+`recur81` got away in 26 of 48 dice (0 before), and of that folder's 24 battle
 stars (3 turns, 8 dice) ships match at 15 (8 before). Of the long game's 746 (4
 dice) ships match at 558 (557), survivors at 631 (631) and bases at 694 (696);
 of `saves_install_2026-12-23`'s 243 (8 dice) at 97, 179 and 226 (97, 177 and
@@ -1765,9 +1777,10 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
   for each of the planet's orbital ships. The port does not know which
   planet an orbital ship is at, so it counts all the owner has at the
   star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both.
-  QA's notes have the original's finished row as DEFEAT, 0/11 and 19/19;
-  the port loses 10 there with 1 away and the enemy loses none, played,
-  watched or ceded. The save's own timer (ten minutes) does not change
+  A finished row counts again by the same rule, so a ship that got away is
+  not among those left: QA's notes have DEFEAT, 0/11 and 19/19 there, and
+  the port loses 10 with 1 away and the enemy loses none, played,
+  watched or ceded. "0/1" does not mean the ship was destroyed. The save's own timer (ten minutes) does not change
   that: the battle is over after 59 seconds.
 
 The port plays the turn first, so a row keeps what came of its battle to

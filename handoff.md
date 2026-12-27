@@ -1,9 +1,10 @@
-# Handoff: Alzirr's most people a turn after loading (row 7.14), 2026-12-27
+# Handoff: visiting scouts get away (rows 9.68, 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
+([Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
+[shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
@@ -80,26 +81,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/remembered-limits.md), rules in
-[population.md](docs/reverse-engineering/population.md), "What an empty region remembers". Network
-protocol 66; earlier saves keep the old rules (`PastRules::crumbs_stay`).
+[Plan and outcome](docs/plans/scouts-get-away.md), rules in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md) ("In a side", "Who hides, and
+who is seen"). Network protocol 67; earlier saves keep the old rule (`PastRules::system_ships_first`).
 
-* QA's difference at Alzirr I and II was not chance. The Muror settle 0.05 people a turn there, too few
-  for the Planets list to show.
-* An empty region that settlers weigh remembers what it holds for no species, and gives that to whoever
-  asks once they move in, until the next turn starts (`Region::remembered`).
-* Growth empties a region it leaves with under 0.0008 people.
-* All six of QA's figures match on turn 201; the test is
-  `free_planets_most_people_match_the_original_on_the_turn_200_save`.
+* QA's "0/1" for the scouts at Onnahee means "no longer there", not "destroyed": the original's row
+  leaves out ships that got away, and its next save has the scout alive. The port's row now does so too.
+* A planet's system ships line up last, after the task forces. The port had them first, opposite the
+  visitor. Scouts now get away in 351 of 400 dice (125 of 200 before); in the original in 21 of 22 games.
 
 ## Left
 
-* The same shows on a planet with an owner, for one turn, in a region that migrants settled that turn.
-  It follows from the program and the port does it; nobody has looked in the original.
-* A region whose people die out and that others spill into the same turn, without having been weighed,
-  still remembers the first people's limit in the original. Not ported.
-* Equal figures over several runs of the original do not rule out chance: its saves hold the dice.
-* The lists of [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
-  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
-  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md) and
-  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md) still stand.
+* For QA, if wanted: the same two saves in a build with protocol 67 should nearly always show 0/1.
+* An original save's dice can be changed: three numbers in its `GAMMGRSV` record, 29 bytes after the
+  name's start. That gives many different runs of one turn.
+* The lists of [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md) and the handoffs they name still stand.
