@@ -404,6 +404,29 @@ pub fn as_drawn(pictures: &[Placed], i: usize) -> Cow<'_, Image> {
     Cow::Owned(image)
 }
 
+/// The pictures at `changed` and the words drawn over them, which
+/// [`as_drawn`] makes by what is under them, in the order drawn.
+pub fn with_words_over(pictures: &[Placed], changed: &[usize]) -> Vec<usize> {
+    let over = |p: &Placed, u: &Placed| {
+        let (at, size) = p.on_pixels();
+        (0..2).all(|i| u.at[i] < at[i] + size[i] && u.at[i] + u.size[i] > at[i])
+    };
+    let mut out: Vec<usize> = changed.to_vec();
+    for (i, p) in pictures
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.image.words > 0)
+    {
+        let under = |c: &usize| *c < i && pictures.get(*c).is_some_and(|u| over(p, u));
+        if changed.iter().any(under) {
+            out.push(i);
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// How many times words `scale` times their size on the original's screen
 /// would have to be drawn over themselves to gain what the original's gain
 /// from being drawn twice. A straight edge crosses its pixels anywhere, so
@@ -686,6 +709,26 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e}"));
         }
         out
+    }
+
+    #[test]
+    fn words_over_a_changed_picture_are_made_anew_with_it() {
+        let at = |x: f32, words: u16| {
+            let mut image = Image::new(4, 4);
+            image.words = words;
+            Placed::at(image, [x, 0.0])
+        };
+        // Words under it, words on it, a picture on it, words beside it.
+        let all = [
+            at(1.0, 100),
+            at(0.0, 0),
+            at(3.0, 100),
+            at(2.0, 0),
+            at(4.0, 100),
+        ];
+        assert_eq!(with_words_over(&all, &[1]), [1, 2]);
+        assert_eq!(with_words_over(&all, &[3, 1]), [1, 2, 3, 4]);
+        assert!(with_words_over(&all, &[]).is_empty());
     }
 
     #[test]

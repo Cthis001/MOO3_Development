@@ -250,6 +250,10 @@ pub trait Painter {
     fn station(&mut self, _file: &str, _size: [f32; 2]) -> Option<Image> {
         None
     }
+    /// Fades words of `opacity` that pulse, `lit` (0 to 1) for now.
+    fn pulse(&mut self, words: &mut Image, opacity: f32, lit: f32) {
+        words.fade(opacity * lit);
+    }
     /// The words for a string-table key.
     fn words(&mut self, _key: &str) -> Option<String> {
         None
@@ -1616,8 +1620,12 @@ fn place(
             let start = out.len();
             if !words.is_empty() {
                 place_text(at, size, &words, &style, paint, out);
-                let alpha = text_opacity(hook) * view.dim.get(&name).unwrap_or(&1.0);
-                if alpha < 1.0 {
+                let alpha = text_opacity(hook);
+                if let Some(lit) = view.dim.get(&name) {
+                    for p in &mut out[start..] {
+                        paint.pulse(&mut p.image, text_opacity(hook), *lit);
+                    }
+                } else if alpha < 1.0 {
                     for p in &mut out[start..] {
                         p.fade(alpha);
                     }

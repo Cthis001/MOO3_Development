@@ -370,7 +370,7 @@ mod tests {
                 assert_ne!(later, Some(at_first));
             }
         }
-        assert!(assets.turning);
+        assert!(!assets.turning.is_empty());
         assert!(assets
             .model("no_such.vsx", "shp01", turning, [9.0, 9.0], 1.0)
             .is_none());

@@ -1,5 +1,6 @@
 //! Draws a [`Scene`] with wgpu: one instanced quad per shape.
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use moo3_client::image::Image;
@@ -730,7 +731,7 @@ impl Painter {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 struct PlaceUniform {
     rect: [f32; 4],
     screen: [f32; 2],
@@ -739,7 +740,12 @@ struct PlaceUniform {
 
 /// A picture on the GPU, drawn over the map at a pixel position.
 struct Sprite {
+    /// What the texture holds.
+    image: Image,
+    texture: wgpu::Texture,
     place: wgpu::Buffer,
+    /// What `place` holds.
+    placed: std::cell::Cell<Option<PlaceUniform>>,
     bind_group: wgpu::BindGroup,
     at: [f32; 2],
     size: [f32; 2],
@@ -750,7 +756,8 @@ pub struct Overlay {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    sprites: Vec<Sprite>,
+    /// One for each picture; an empty picture has none.
+    sprites: Vec<Option<Sprite>>,
 }
 
 impl Overlay {
@@ -837,79 +844,101 @@ impl Overlay {
         }
     }
 
-    /// Replaces the pictures shown.
+    /// Replaces the pictures shown. One that was there before, as most were,
+    /// keeps its texture: a screen has hundreds, and making them all anew
+    /// is slow.
     pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Placed]) {
-        self.sprites.clear();
+        let mut before: HashMap<[u32; 2], VecDeque<Sprite>> = HashMap::new();
+        for s in self.sprites.drain(..).flatten() {
+            let size = [s.image.width, s.image.height];
+            before.entry(size).or_default().push_back(s);
+        }
         for (i, p) in pictures.iter().enumerate() {
             let img = moo3_client::image::as_drawn(pictures, i);
             if img.width == 0 || img.height == 0 {
+                self.sprites.push(None);
                 continue;
             }
-            let size = wgpu::Extent3d {
-                width: img.width,
-                height: img.height,
-                depth_or_array_layers: 1,
-            };
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("picture"),
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                // The pictures' own values, blended as they are: the
-                // original (Direct3D 7) blends stored values, not light.
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &img.rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(img.width * 4),
-                    rows_per_image: Some(img.height),
-                },
-                size,
-            );
-            let place = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("place"),
-                size: std::mem::size_of::<PlaceUniform>() as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("picture"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: place.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
             let (at, size) = p.on_pixels();
-            self.sprites.push(Sprite {
-                place,
-                bind_group,
-                at,
-                size,
+            let kept = before.get_mut(&[img.width, img.height]).and_then(|same| {
+                let at = same.iter().position(|s| s.image == *img)?;
+                same.remove(at)
             });
+            let mut sprite = kept.unwrap_or_else(|| self.sprite(device, queue, img.into_owned()));
+            (sprite.at, sprite.size) = (at, size);
+            self.sprites.push(Some(sprite));
+        }
+    }
+
+    /// Sends the pictures at `changed` anew, each as large as it was, and
+    /// the words over them, which are as heavy as what is under them asks.
+    pub fn change(&mut self, queue: &wgpu::Queue, pictures: &[Placed], changed: &[usize]) {
+        for i in moo3_client::image::with_words_over(pictures, changed) {
+            let Some(Some(sprite)) = self.sprites.get_mut(i) else {
+                continue;
+            };
+            let img = moo3_client::image::as_drawn(pictures, i);
+            let size = |i: &Image| [i.width, i.height];
+            if *img != sprite.image && size(&img) == size(&sprite.image) {
+                sprite.image = img.into_owned();
+                send(queue, &sprite.texture, &sprite.image);
+            }
+        }
+    }
+
+    /// A picture on the graphics card, not placed yet.
+    fn sprite(&self, device: &wgpu::Device, queue: &wgpu::Queue, image: Image) -> Sprite {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("picture"),
+            size: wgpu::Extent3d {
+                width: image.width,
+                height: image.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // The pictures' own values, blended as they are: the
+            // original (Direct3D 7) blends stored values, not light.
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        send(queue, &texture, &image);
+        let place = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("place"),
+            size: std::mem::size_of::<PlaceUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("picture"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: place.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        Sprite {
+            image,
+            texture,
+            place,
+            placed: Default::default(),
+            bind_group,
+            at: [0.0; 2],
+            size: [0.0; 2],
         }
     }
 
@@ -921,16 +950,18 @@ impl Overlay {
         target: &wgpu::TextureView,
         screen: [f32; 2],
     ) {
-        if self.sprites.is_empty() {
+        if self.sprites.iter().flatten().next().is_none() {
             return;
         }
-        for s in &self.sprites {
+        for s in self.sprites.iter().flatten() {
             let u = PlaceUniform {
                 rect: [s.at[0], s.at[1], s.size[0], s.size[1]],
                 screen,
                 _pad: [0.0; 2],
             };
-            queue.write_buffer(&s.place, 0, bytemuck::bytes_of(&u));
+            if s.placed.replace(Some(u)) != Some(u) {
+                queue.write_buffer(&s.place, 0, bytemuck::bytes_of(&u));
+            }
         }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("overlay"),
@@ -949,11 +980,30 @@ impl Overlay {
             multiview_mask: None,
         });
         pass.set_pipeline(&self.pipeline);
-        for s in &self.sprites {
+        for s in self.sprites.iter().flatten() {
             pass.set_bind_group(0, &s.bind_group, &[]);
             pass.draw(0..4, 0..1);
         }
     }
+}
+
+/// Puts `image` on its texture.
+fn send(queue: &wgpu::Queue, texture: &wgpu::Texture, image: &Image) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &image.rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(image.width * 4),
+            rows_per_image: Some(image.height),
+        },
+        texture.size(),
+    );
 }
 
 fn adapter(
@@ -973,6 +1023,9 @@ fn adapter(
     Ok((adapter, device, queue))
 }
 
+/// Drawings that may be unfinished at a time.
+const WAITING: usize = 2;
+
 /// Draws the map into a window.
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -983,6 +1036,8 @@ pub struct Renderer {
     /// The star pictures, under the nebulae.
     stars: Overlay,
     overlay: Overlay,
+    /// The drawings handed over last, oldest first.
+    sent: VecDeque<wgpu::SubmissionIndex>,
 }
 
 impl Renderer {
@@ -1037,6 +1092,7 @@ impl Renderer {
             painter,
             stars,
             overlay,
+            sent: VecDeque::new(),
         })
     }
 
@@ -1063,20 +1119,35 @@ impl Renderer {
         self.stars.set(&self.device, &self.queue, pictures);
     }
 
+    /// These of the map's stars, banners and ships look different.
+    pub fn change_stars(&mut self, pictures: &[Placed], changed: &[usize]) {
+        self.stars.change(&self.queue, pictures, changed);
+    }
+
+    /// These of the pictures over the map look different.
+    pub fn change_overlay(&mut self, pictures: &[Placed], changed: &[usize]) {
+        self.overlay.change(&self.queue, pictures, changed);
+    }
+
     /// The pictures and text over the map.
     pub fn set_overlay(&mut self, pictures: &[Placed]) {
         self.overlay.set(&self.device, &self.queue, pictures);
     }
 
     pub fn draw(&mut self, camera: &Camera) {
+        self.catch_up();
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.config);
+                self.flush();
                 return;
             }
-            _ => return,
+            _ => {
+                self.flush();
+                return;
+            }
         };
         let target = frame
             .texture
@@ -1088,9 +1159,31 @@ impl Renderer {
             .paint(&self.queue, &mut encoder, &target, camera, &mut self.stars);
         self.overlay
             .paint(&self.queue, &mut encoder, &target, camera.viewport);
-        self.queue.submit([encoder.finish()]);
+        self.sent.extend(self.queue.submit([encoder.finish()]));
         self.queue.present(frame);
     }
+
+    /// Waits until fewer than [`WAITING`] drawings are unfinished. The window
+    /// takes the next one before software drawing is done with those before
+    /// it, so they would pile up, each with its pictures' memory.
+    fn catch_up(&mut self) {
+        while self.sent.len() >= WAITING {
+            let done = wgpu::PollType::Wait {
+                submission_index: self.sent.pop_front(),
+                timeout: None,
+            };
+            if let Err(e) = self.device.poll(done) {
+                eprintln!("error: waiting for a drawing: {e}");
+            }
+        }
+    }
+
+    /// Sends on the pictures of a drawing that the window did not take: they
+    /// are kept until something is submitted.
+    fn flush(&self) {
+        self.queue.submit([]);
+    }
+
     /// What [`Renderer::draw`] draws, as a picture.
     pub fn picture(&mut self, camera: &Camera) -> Result<Image, String> {
         let size = [self.config.width, self.config.height];

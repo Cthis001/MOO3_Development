@@ -1,9 +1,10 @@
-# Handoff: double clicks on a slow computer (row 7.14), 2026-12-27
+# Handoff: what turns by itself, and memory on software drawing (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
+([double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
+[a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
 [clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
 [the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
 [a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
@@ -55,22 +56,35 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-On QA's slower PC a double click in the Planets list with LOCATION showing only picked the
-line ([plan](docs/plans/planet-list-clicks.md), "A second round").
+Both leftovers of the double click work ([plan](docs/plans/parts-that-turn.md)).
 
-* The port timed a press when it saw it, after the picture it was drawing. Over half a
-  second of drawing between two presses made two single clicks of a double click, on any
-  screen. Windows' own time of each press now settles it (`double_click.rs`).
-* That call is `unsafe`, so it stands alone in `crates/moo3-press-time`; every other crate
-  still forbids `unsafe`.
+* A step of a turning part (the Planets list's marker, a selected star's ring, the ship
+  designer's model, a system's sun and picked ring, a planet's ball) draws only that part
+  anew (`turning.rs`, `Frame::turn`). It laid out the whole screen before. In a 3840x2054
+  window the marker went from 0.8 of a processor core to 0.07.
+* Memory did grow without end, but only when one drawing takes over a second (software
+  drawing in a very large window): wgpu gives up waiting for the window after a second and
+  the next drawing was handed over anyway. `Renderer::catch_up` lets two wait at most.
+* The treasury's pulse while in debt draws only its figure anew, and a talking ambassador only
+  their picture (0.8 of a core to 0.2 at 3840x2054).
+* A picture that did not change keeps its texture from one layout to the next.
 
 ## Left
 
-* With LOCATION and a picked planet the whole screen is laid out again every 66 ms, for the
-  turning marker alone (`turn_models`). It keeps a slow computer busy; drawing only the
-  marker anew would end that.
-* Linux and macOS builds have no such time. There a press counts from the earliest it can
-  have come, which on a very slow computer takes some slow clicks for a double one.
-* A double click whose pointer moves 4 pixels or more between the presses is two single
-  clicks. The original asks only for the same line or planet.
-* It picks a line, and counts a double click, by the button's release; the port by its press.
+* For the space battle work: a battle being watched is laid out whole every 40 ms
+  (`play_battle`), 0.55 of a core and a steady 500 MB in a 3840x2054 window on the graphics
+  card. It is not the same small change: `Hud::battle_pictures` makes one picture of the
+  whole window on the processor and nearly all of it differs each step. What could be spared
+  is the shelf below, which is laid out again with it; the rest needs the battle drawn on the
+  graphics card.
+* ORBITAL ATTACK and a landing's planet (`play_siege`) lay out whole every 40 ms as well, for
+  the globe and the count of people. The globe could be a turning part like the planet
+  screen's ball; the count is words that change. Read in the code, not measured.
+* The blinking SITREP button and chat tab (once a second) and the text cursor (twice a
+  second) lay out whole too, which is little. None of these piles up memory any more.
+* A part that is cut at an edge, faded or shown twice the same is not found by `turning::find`
+  and is laid out as before. None was met on the screens looked at.
+* Checked on Windows, with the graphics card and with Windows' software drawing. Not checked:
+  the Linux PC under Wine, ORBITAL ATTACK, and battles on software drawing.
+* In a 3840x2054 window software drawing takes over a second a picture whatever shows, and a
+  panel's slide takes some eight seconds.
