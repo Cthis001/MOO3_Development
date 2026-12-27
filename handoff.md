@@ -1,9 +1,10 @@
-# Handoff: the bombardment screen against the original (row 8.2), 2026-12-26
+# Handoff: clicks on planets as the original's (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
+([the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
+[a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
 [the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
 [which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),
 [the star under the pointer](docs/handoffs/star-under-the-pointer/handoff.md),
@@ -52,17 +53,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA compared the bombardment screens at Pinell IV
-([plan](docs/plans/bombardment-screen.md)).
+QA saw a single click on the picked line of the Planets list open the planet
+([plan](docs/plans/planet-list-clicks.md); the original's handlers are in
+`ui-layouts.md`, "Clicks on the lines" and "System panel buttons").
 
-* The report's percentages are whole, as in the original, and the counts are cut, not
-  rounded, while they fall.
-* The planet's dark side was already in main since PR 658.
+* Planets list: a click only picks. A double click anywhere on the line opens an own
+  planet; on others' and free ones it does nothing.
+* With LOCATION showing, a double click closes the list and takes the map to the
+  planet's star, whoever owns the planet.
+* Star system screen: a second click on a picked planet sent a colony ship or landed
+  troops. The original has nothing like it, so it is gone. Ships go by SEND COLONY and
+  SEND OUTPOST, troops land in the bombardment phase.
 
 ## Left
 
-* **24 buildings against 23, for row 8.1.** The save has 24 and none is marked destroyed. The
-  original loses Pinell IV's one space base in the battle just before (seen by QA: its FORCES
-  tab has Fighter bases 1 before the battle, 0 after). In the
-  port's battle the fleet beats the empty planet beside its target (list place 4, target 3),
-  so the target keeps its base. Look at which planet an assaulting fleet shoots at.
+* The original picks a line, and counts a double click, by the button's release; the
+  port by its press.
+* In the original, a click on the star while SEND COLONY waits for a planet may also call
+  back the picked task force (`0x490ed0`, order 73 with -1). Read only; not compared.
+* From the thread before, for row 8.1: which planet an assaulting fleet shoots at
+  ([handoff](docs/handoffs/bombardment-screen/handoff.md)).

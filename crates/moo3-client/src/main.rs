@@ -1595,6 +1595,8 @@ struct Hud {
     /// The planets screen's LOCATION tab is open: a map of the galaxy
     /// over the lines (`Planets_Location`).
     planets_location: bool,
+    /// The star the map goes to once nothing lies over it (`0x8f8db8`).
+    awaited_star: Option<moo3_core::StarId>,
     /// The planets list's DETAILS choice ([`main_screen::PLANET_DETAILS`]).
     planet_details: usize,
     /// The planet whose build list is open (star, orbit), and the design
@@ -3109,6 +3111,7 @@ impl Hud {
             planet_bar: Default::default(),
             planet_pick: None,
             planets_location: false,
+            awaited_star: None,
             planet_details: 0,
             build_at: None,
             build_pick: None,
@@ -8750,9 +8753,10 @@ impl Hud {
                     .filter(|r| *r < main_screen::PLANET_LINES)
                     .and_then(|r| spots.get(first + r));
                     if let Some(&(star, orbit)) = spot {
-                        // A first click picks the line, for the buttons; a
-                        // click on the picked line of one of the empire's
-                        // own planets opens its information screen.
+                        // A click picks the line, for the buttons, and no
+                        // more, even on the line already picked. A double
+                        // click on one of the empire's own planets opens its
+                        // information screen.
                         let own = main_screen::planet_rows(state, id)
                             .iter()
                             .any(|r| (r.star, r.orbit) == (star, orbit));
@@ -8766,9 +8770,13 @@ impl Hud {
                             self.planet.jump(to);
                             return (true, None);
                         }
-                        if self.planet_pick != Some((star, orbit)) || !own {
-                            self.planet_pick = Some((star, orbit));
-                        } else {
+                        self.planet_pick = Some((star, orbit));
+                        // With LOCATION showing it goes to the planet's star
+                        // on the map instead, whoever owns it (`0x4c8a00`).
+                        if self.double && self.planets_location {
+                            self.open = None;
+                            self.awaited_star = Some(moo3_core::StarId(star as u32));
+                        } else if own && self.double {
                             self.open_planet((star, orbit), Opener::List);
                         }
                         return (true, None);
@@ -9460,6 +9468,12 @@ impl Hud {
         if self.depth() > 0 {
             return;
         }
+        // Not while the star system screen lies over the map (`0x451b39`).
+        if self.system_view.is_none() && self.open.is_none() {
+            if let Some(star) = self.awaited_star.take() {
+                self.go_to_star(star, state, camera);
+            }
+        }
         for key in std::mem::take(&mut self.unseen) {
             let point = match key {
                 HotKey::Level => {
@@ -9501,7 +9515,6 @@ impl Hud {
     ) -> KeyDone {
         use moo3_client::hotkeys::HotKey;
         use moo3_client::saves::Mode;
-        use moo3_client::scene::star_point;
         if !self.takes_keys() {
             return KeyDone::Nothing;
         }
@@ -9611,14 +9624,21 @@ impl Hud {
             // for is open.
             _ => return KeyDone::Nothing,
         }
-        // Nothing for the star that is picked already (`0x570a70`).
-        let look = look.filter(|&s| self.selected != Some(s));
-        if let Some((star, at)) = look.and_then(|s| Some((s, star_point(state, s)?))) {
+        if let Some(star) = look {
+            self.go_to_star(star, state, camera);
+        }
+        KeyDone::Shown(None)
+    }
+
+    /// The map goes to `star` as close as it gets and picks it (`0x570a70`):
+    /// nothing for the star that is picked already.
+    fn go_to_star(&mut self, star: moo3_core::StarId, state: &GameState, camera: &mut Camera) {
+        let at = moo3_client::scene::star_point(state, star);
+        if let Some(at) = at.filter(|_| self.selected != Some(star)) {
             self.fleet_panel = None;
             self.pick_star(state, Some(star));
             camera.look_at([at[0], at[1]]);
         }
-        KeyDone::Shown(None)
     }
 
     /// Picks the star system screen's next planet by orbit, or the one
@@ -10197,23 +10217,6 @@ impl Hud {
             return Some((true, None));
         }
         (deploy || transport).then_some((true, None))
-    }
-
-    /// What a second click on planet `orbit` of the star system screen
-    /// orders: it settles a free one, or lands troops on an enemy's.
-    /// A planet fought over opens the ground battle window. The original
-    /// asks for the attacks on its space combat screen.
-    fn planet_orders(
-        &mut self,
-        (star, orbit): (usize, u8),
-        state: &GameState,
-        me: EmpireId,
-        queued: &[Command],
-    ) -> Option<Command> {
-        let system = state.galaxy.systems.get(star)?.as_ref()?;
-        let row = system.planets.iter().position(|p| p.orbit == orbit)?;
-        main_screen::settle_order(state, star, row, me, queued)
-            .or_else(|| main_screen::attack_order(state, star, row, me, queued))
     }
 
     /// Opens the SHIP TASK FORCE screen for the player, for an army to
@@ -13301,19 +13304,14 @@ impl Hud {
                         })
                 });
                 // A double click on the player's own planet opens its
-                // information screen (`0x48fb00`, `0x491bc0`); a slow
-                // second click does not.
-                // (The port's orders for a planet are clicks here too. The
-                // second press of a double click gives none: it would send
-                // colonists or troops down unasked.)
+                // information screen (`0x48fb00`, `0x491bc0`). A slow second
+                // click, or any on another's planet or a free one, only
+                // picks it.
                 let again = v.planet == Some(orbit);
                 // A button that waits for a planet has it.
                 let answer = v.answer(state, player, &self.names, queued, orbit);
                 if let Some(given) = answer {
                     order = given;
-                } else if let Some(me) = player.filter(|_| again && !self.double) {
-                    let at = (v.star, orbit);
-                    order = self.planet_orders(at, state, me, queued);
                 }
                 if again && own && self.double && self.ground.is_none() {
                     self.open_planet((v.star, orbit), Opener::System);
@@ -21063,6 +21061,91 @@ mod tests {
         assert_eq!(size, [557.0, 303.0]);
     }
 
+    /// A click on a line of the list only picks its planet, on the picked
+    /// line too. A double click opens the empire's own planet (QA, the
+    /// KLACKON turn-200 save).
+    #[test]
+    fn only_a_double_click_opens_a_planet_of_the_list() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        let own = main_screen::planet_rows(&state, me.unwrap());
+        let mine = |s: &(usize, u8)| own.iter().any(|r| (r.star, r.orbit) == *s);
+        let spots = hud.planet_spots(&state, me).unwrap();
+        let fit = scroll_bar::LineFit {
+            room: 310.0,
+            total: spots.len(),
+            shown: main_screen::PLANET_LINES,
+        };
+        let (screen, origin, content) = hud.open_content(&state, me, &[]).unwrap();
+        let parts = moo3_client::screen::areas(screen, origin, &content.view);
+        let list = parts.iter().find(|a| a.name == main_screen::PLANET_LIST);
+        let at = list.unwrap().at;
+        for ours in [true, false] {
+            let line = spots.iter().position(|s| mine(s) == ours).unwrap();
+            let bar = scroll_bar::Lines::default().step(line as isize, fit);
+            let row = (line - bar.first(fit)) as f32;
+            let y = at[1] + row * main_screen::PLANET_LINE_STEP + 12.0;
+            // The planet's picture and its name.
+            for x in [20.0, 70.0] {
+                hud.planet_pick = None;
+                for (double, opens) in [(false, false), (false, false), (true, ours)] {
+                    hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
+                    hud.planet_bar = bar;
+                    hud.double = double;
+                    let (_, order) = hud.click([at[0] + x, y], false, &state, me, &[]);
+                    assert_eq!(order, None);
+                    assert_eq!(hud.planet_pick, Some(spots[line]));
+                    let open = hud.open.as_deref() == Some(main_screen::PLANET_INFO);
+                    assert_eq!(open, opens, "ours {ours}, {x}, double {double}");
+                }
+            }
+        }
+    }
+
+    /// With LOCATION showing, a double click closes the list and the map goes
+    /// to the planet's star and picks it, whoever owns the planet. Under the
+    /// star system screen it waits for the map (`0x4c8a00`, `0x451b39`).
+    #[test]
+    fn a_double_click_with_location_showing_goes_to_the_star() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.planets_location = true;
+        let spot = hud.planet_spots(&state, me).unwrap()[0];
+        let star = moo3_core::StarId(spot.0 as u32);
+        let (screen, origin, content) = hud.open_content(&state, me, &[]).unwrap();
+        let parts = moo3_client::screen::areas(screen, origin, &content.view);
+        let list = parts.iter().find(|a| a.name == main_screen::PLANET_LIST);
+        let at = list.unwrap().at;
+        let picture = [at[0] + 20.0, at[1] + 12.0];
+        let mut camera = Camera::new([800.0, 600.0]);
+        let before = camera;
+        hud.pick_star(&state, None);
+        hud.double = false;
+        hud.click(picture, false, &state, me, &[]);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::PLANETS_FRAME));
+        hud.open_system(&state, state.empire(me.unwrap()).unwrap().home.unwrap(), me);
+        hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
+        hud.double = true;
+        hud.click(picture, false, &state, me, &[]);
+        assert_eq!((hud.open.as_deref(), hud.planet_pick), (None, Some(spot)));
+        hud.pick_star(&state, None);
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert_eq!((camera, hud.selected), (before, None));
+        hud.system_view = None;
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert_eq!(hud.selected, Some(star));
+        assert!(camera != before && hud.planets_location);
+        // Once only.
+        let after = camera;
+        hud.pick_star(&state, None);
+        hud.catch_up(&state, me, &[], &mut camera);
+        assert_eq!((camera, hud.selected), (after, None));
+    }
+
     /// The list keeps its place as its order, view or filters change
     /// (`0x4c8760`), and moves only as far as shows the picked planet.
     #[test]
@@ -22118,7 +22201,7 @@ mod tests {
     }
 
     #[test]
-    fn clicks_on_the_system_screens_planets_give_orders() {
+    fn clicks_on_the_system_screens_free_planets_only_pick() {
         use moo3_client::system_screen as sys;
         let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
@@ -22165,16 +22248,15 @@ mod tests {
             assert_eq!(hud.system_view.as_ref().unwrap().planet, Some(orbit));
             order
         };
-        // The first click only picks it, and so does a double click.
-        assert_eq!(click(false, &[]), None);
-        assert_eq!(click(true, &[]), None);
-        // A second click settles it.
+        // A click only picks it, a second one and a double click too.
+        for double in [false, true, false, false] {
+            assert_eq!(click(double, &[]), None);
+        }
         let settle = Command::Colonize {
             task_force: id,
             star,
             orbit,
         };
-        assert_eq!(click(false, &[]), Some(settle.clone()));
         // A migration target shows by its name.
         let mark = |on| Command::SetMigrationTarget { star, orbit, on };
         let marked = |queued: &[Command]| {
