@@ -776,13 +776,18 @@ mod tests {
             let mut quick = ship(0, 1, 1_000_000);
             quick.mounts[0].weapon.fire_delay = Fixed::from_ratio(1, 5).unwrap();
             let ships = vec![group(quick, 1), group(ship(1, 0, 1_000_000), 2)];
-            let field = ground(&ships, 0, &[], firing, false);
-            fight(ships, field, 30_000, [None; 2], &Lead::default()).volleys
+            let mut field = ground(&ships, 0, &[], firing, false);
+            // Side by side.
+            if let Ground::Map { map, .. } = &mut field {
+                let at = map.pieces[1].place();
+                map.pieces[0] = Piece::new(0, at, f(1000), map.pieces[0].range);
+            }
+            fight(ships, field, 6000, [None; 2], &Lead::default()).volleys
         };
-        // Two shooters, a shot every second or two each, against five a
-        // second.
+        // Two shooters, a shot every one to two seconds each, against five
+        // shots a second.
         let (ticks, recharge) = (shots(Firing::Ticks), shots(Firing::Recharge));
-        assert!((100..=600).contains(&ticks), "{ticks}");
+        assert!((40..=120).contains(&ticks), "{ticks}");
         assert!(recharge > ticks * 2, "{recharge} against {ticks}");
     }
 

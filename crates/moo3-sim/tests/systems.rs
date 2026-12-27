@@ -8211,14 +8211,16 @@ fn real_beaten_planets_lose_their_bases() {
         visual: 0,
     };
     s.empires[1].designs[d].combat.mounts = vec![gun; 10];
-    // Planets never keep a battle on (5.11): with nothing else of the
-    // defender's there, the ship wins at its first look, about five
-    // seconds in, before it is close enough to beat the planet.
-    let mut alone = s.clone();
-    fight_battles(&mut alone, &found);
-    assert_eq!((buildings(&alone), held(&alone)), (armed, 0));
-    // A ship fast enough to close in beats it before then.
-    s.empires[1].designs[d].combat.speed = Fixed::from_int(1_000_000);
+    // A planet without a base is out of the battle from the start: with
+    // nothing else of the defender's there, the ship wins at its first
+    // look, and the shield stands.
+    let mut bare = s.clone();
+    let shielded = &mut bare.galaxy.systems[h].as_mut().unwrap().planets[capital].buildings;
+    shielded.retain(|b| *b != bases[0]);
+    let kept = shielded.clone();
+    fight_battles(&mut bare, &found);
+    assert_eq!((buildings(&bare), held(&bare)), (kept, 0));
+    // One with a base keeps the battle on until it is beaten (`0x520e80`).
     fight_battles(&mut s, &found);
     assert_eq!((buildings(&s), held(&s)), (others, 2));
 }
@@ -15331,7 +15333,7 @@ fn troops_of_a_transport_shot_down_can_still_land() {
     }
     for d in &mut s.empires[2].designs {
         d.combat.speed = speed;
-        d.combat.defenses.hull = Fixed::from_int(20_000);
+        d.combat.defenses.hull = Fixed::from_int(60_000);
         d.combat.mounts = vec![gun(5); 40];
     }
     // Time enough to win.
