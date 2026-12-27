@@ -542,8 +542,10 @@ pub struct Panel {
     /// The name to save as, and whether it was typed in: SAVE greys once
     /// its name is rubbed out.
     pub name: TextField,
-    /// Whether the name box has the focus: from a click in it to one
-    /// anywhere else, as the original's boxes (`0x70bdb0`).
+    /// Whether the name box has the focus: as the panel opens
+    /// (`0x44a620`), until a click anywhere else, and from a click in it.
+    /// The cursor stands at the name's end with nothing marked: the call
+    /// that is to mark it all sets both ends there (`0x72f850`).
     pub typing: bool,
     typed: bool,
     pub ask: Option<Ask>,
@@ -564,7 +566,7 @@ impl Panel {
             picked: None,
             bar: Bar::default(),
             name: TextField::with(suggested, NAME_MAX),
-            typing: false,
+            typing: mode == Mode::Save,
             typed: false,
             ask: None,
             problem: None,
@@ -584,7 +586,7 @@ impl Panel {
             picked: None,
             bar: Bar::default(),
             name: TextField::with("", NAME_MAX),
-            typing: false,
+            typing: mode == Mode::Save,
             typed: false,
             ask: None,
             problem: None,
@@ -778,7 +780,7 @@ impl Panel {
         }
     }
 
-    /// A key: typing goes into the name once its box is clicked, Enter confirms, Escape cancels
+    /// A key: typing goes into the name while its box has the focus, Enter confirms, Escape cancels
     /// (the question, then the panel). LOAD GAME knows only Escape.
     pub fn key(&mut self, key: Option<&Key>) -> Option<Act> {
         match key {
@@ -1040,7 +1042,13 @@ mod tests {
         let mut p = Panel::open(Mode::Save, d.clone(), "K");
         assert_eq!(p.picked, None);
         assert!(grey(&p, DELETE) && !grey(&p, CONFIRM));
-        // The name box takes nothing, and shows no cursor, until clicked.
+        // The name box has the keys at once and adds to the name's end; a
+        // click elsewhere takes them and the cursor away.
+        p.key(Some(&Key::Text("zz".into())));
+        assert_eq!(p.name.text, "Kzz");
+        p.key(Some(&Key::Backspace));
+        p.key(Some(&Key::Backspace));
+        p.focus(None);
         p.key(Some(&Key::Backspace));
         assert_eq!(p.content(176.0).texts[NAME_TEXT], "K");
         p.focus(Some(1));
@@ -1159,7 +1167,6 @@ mod tests {
         let mut p = Panel::open_plans(Mode::Save, dir.clone());
         assert_eq!(p.layout(), SAVE_PLANS_PANEL);
         assert_eq!(p.click(CONFIRM), None, "no name yet");
-        p.focus(Some(0));
         p.key(Some(&Key::Text("Mines".into())));
         let path = dir.join("Mines.dat");
         assert_eq!(p.click(CONFIRM), Some(Act::Save(path.clone())));
