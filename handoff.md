@@ -1,9 +1,10 @@
-# Handoff: the space battle's controls, speed and looks, 2026-12-26
+# Handoff: how computer-led fleets fight (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**what is left outside space battles**, in order](docs/handoffs/outside-space-battles/handoff.md),
+([the space battle's controls and looks](docs/handoffs/space-battle-controls/handoff.md),
+[**what is left outside space battles**, in order](docs/handoffs/outside-space-battles/handoff.md),
 [parts that turn](docs/handoffs/parts-that-turn/handoff.md),
 [double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
 [a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
@@ -58,45 +59,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-cthis, 2026-12-26: "any delay of the plan on 9 and below remove and proceed". This thread took
-the battle screen a player sees and uses; the battle's rules are the thread "Match space battle
-tactics to the original".
+The computer's battle tactics ([plan](docs/plans/8.1-computer-tactics.md), network protocol
+57; [`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md), "How the
+computer's fleets fight"). Code: `crates/moo3-sim/src/battle/tactics.rs`.
 
-* PR 669: several task forces picked, orders by right click, the camera's keys and following,
-  groups, the battle's key table and cursors ([plan](docs/plans/battle-controls.md)).
-* PR 671: SYSTEM VIEW picks the planet to assault. Protocol 55.
-* PR 674, with this file: a battle costs less to draw, no stars behind it, planets turn as the
-  original's, a station has its race's icon ([plan](docs/plans/battle-drawing.md)).
-* The PR after it: SYSTEM VIEW no longer shows who wins before the battle is fought. While the
-  scheduler is up the port's game has the turn's outcome in it already: anything new shown
-  there must go by `Hud::before_battles`.
-
-Rows 9.14, 9.22, 9.26, 9.28, 9.29 and 9.43 are done. Nothing was missing for bombarding and
-invading: the original has them on ORBITAL ATTACK only.
+* Fire goes off on the original's 1.5-second ticks, at the target it would choose.
+  **cthis's rule for 1.3 and 2.0** is firing as each weapon recharges: it is built and tested, and
+  off (`tactics::FIRING`; plan rows 10.6 and 11.4). It is settled, not something to resolve.
+* A battle is at one planet with its moons. A planet without a base is out of it from the start, one
+  with a base keeps it going. Orbitals circle; a star's system ships are one task force that
+  cannot retreat; a space base sends 70 fighters; missiles of a launch fly singly.
+* Task forces that break off stop firing and run straight ahead.
+* Against the original's saves: ships match at 557 of 746 battle stars (524 before), survivors
+  631 (608), bases 696 (694). Pinell IV loses its space base as the original's.
 
 ## Left
 
-1. **Detection's screen part** (9.68). The rule comes first and is the tactics thread's. Then
-   the battle view hides a piece its viewer's side has not seen: its ships, outline, health bar
-   and name, and the pointer and a box must not find it. Today both sides show everything.
-2. **The original beside the port**, once the Linux PC is on: the purple clouds of the
-   original's hits, a planet's turning and the station's icon. These were read in the code, not
-   watched.
-3. 8.1's row lists what else is left of the rules.
-
-## Good to know
-
-* TASK FORCES IN BATTLE lists only what is picked, so it is empty as a battle opens, in the
-  original too. QA took that for a fault in a two-player battle; tried with two windows, both
-  players pick their own task forces with a box or a click, and their orders count.
-* Measure before and after a change to drawing. The first try here changed nothing: each
-  drawing of the window counted as an event that asked for the next one, and the command
-  panel's words cost more than the field.
-* Playing still takes about half a processor core at 3834 by 2037: the field is drawn by the
-  processor, 25 times a second.
-* `MOO3_RE/battlectl/live.py EXE OUTDIR STEPS.py [client args]` runs a client window of its own
-  off the screen and posts clicks and keys to it alone; `live/speed.py` prints processor time
-  and memory, `live/s2.py` and `live/pz.py` try the controls. `k200.moo3save` with
-  `--battle space` opens a battle.
-* `cargo test -p` for one crate rebuilds everything here. Build once with
-  `cargo test --release --workspace --no-run` and run the programs it lists.
+* The scouts of `recur81` (turns 30 and 35, star 61) got away in the original and are destroyed
+  here. The likely reason, not proven, is detection (row 9.68).
+* A planet that has only a planetary shield is out of the battle from the start and keeps its
+  shield. Whether the original's loses it (`0x526140`, `0x468970`) was not settled.
+* Fighters do not return to their carrier; task forces stay one point, with no formation rings
+  (rows 9.12, 9.13).
+* For the battle's looks: a battle's map now holds only the planet fought at, in the middle, and its
+  moons as pieces of side 0 with no ship. They stop movement and fire and are not drawn.
+* Live comparison with the original waits for the Linux PC, which was off.
+* Tools: `battle_compare` takes `MOO3_BATTLE_DICE=n` and `MOO3_BATTLE_PAST=1` (the earlier rules).
+  The probe for one battle is `MOO3_RE/tactics81/tac_probe.rs` (copy it to
+  `crates/moo3-headless/examples/`).
+* `cargo test -p` for one crate rebuilds everything. Build once with `cargo test --release
+  --workspace --no-run` and run the programs it lists.
