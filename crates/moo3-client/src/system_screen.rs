@@ -92,7 +92,7 @@ pub const GREYED: [u8; 3] = [110, 110, 110];
 /// The pictures of a task force's formation and of a system ship, by
 /// species group (`0x588e50`, `0x588ed0`, tables at `0x9124cc`): Humanoid,
 /// Ethereal, Geodic, Cybernetic, Ithkul, Harvester, Insectoid, Sauri.
-const SPECIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ith", "Har", "Ins", "Sau"];
+pub(crate) const SPECIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ith", "Har", "Ins", "Sau"];
 /// The system ships' picture of the Ithkul is spelt `IchSysShip`.
 const SYSTEM_SHIP: [&str; 8] = [
     "HumSysShip",
@@ -2279,15 +2279,21 @@ pub(crate) mod tests {
         let Some((state, me, names)) = crate::main_screen::tests::turn_200() else {
             return;
         };
-        let star = state.galaxy.names.iter().position(|n| n == "Drakka");
-        let star = star.expect("Drakka");
-        let system = state.galaxy.systems[star].as_ref().unwrap();
+        let at = |name: &str| {
+            let star = state.galaxy.names.iter().position(|n| n == name);
+            let star = star.expect("the star");
+            (star, state.galaxy.systems[star].as_ref().unwrap())
+        };
+        // The last is the Muror's: with no limit remembered in the save, all
+        // its regions go by the player's species at first (QA 321).
         let seen = [
             ("Drakka I", "0 / 31029"),
             ("Drakka II", "0 / 9760"),
             ("Drakka V", "37833 / 41868"),
+            ("Alahain-B I", "18759 / 66020"),
         ];
         let port = seen.map(|(name, _)| {
+            let (star, system) = at(name.rsplit_once(' ').unwrap().0);
             let mut planets = system.planets.iter().enumerate();
             let p = planets.find(|(i, _)| planet_name(&state, star, *i) == name);
             let mut view = SystemView::open(&state, star, Some(me));
@@ -2297,7 +2303,7 @@ pub(crate) mod tests {
         });
         assert_eq!(port, seen.map(|(name, most)| (name, most.to_owned())));
         // The Guardian is no empire, so its planets go by the same people.
-        let mut p = system.planets[0].clone();
+        let mut p = at("Drakka").1.planets[0].clone();
         p.owner = Some(moo3_sim::guardian::GUARDIAN);
         let own = Some(state.races.as_ref().unwrap().race(1).unwrap().race.species as u8);
         assert!(state.survey_room(&p, me, own) > moo3_core::Fixed::ZERO);

@@ -29,9 +29,8 @@
 //! with none; it has no armor of its own.
 //!
 //! Not ported: buildings put out of action (no damage to buildings yet),
-//! the weapon's `DmgDelta` and the stat-14 value (`0x5a6f90`), the
-//! launch count of a fighter base (` NumLnch`; the battle launches one
-//! fighter a bay), and the planet's flags (`+0xd8`, `+0xd9`, `+0xc0`).
+//! the weapon's `DmgDelta` and the stat-14 value (`0x5a6f90`), and the
+//! planet's flags (`+0xd8`, `+0xd9`, `+0xc0`).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -317,6 +316,19 @@ pub fn combatant(
         }
     }
     ship
+}
+
+/// A space base sends out as many fighters at once as its ` NumLnch` says,
+/// 70 in the game's rules (`0x520e80`, bay item `+0x9c`), where
+/// [`combatant`] has the single one of the rules until network protocol 56.
+pub fn full_wings(ship: &mut CombatShip, rules: &ResearchRules) {
+    let wing = value(rules, Tag::new("SpaceBas"), "NumLnch").trunc();
+    let wing = usize::try_from(wing).unwrap_or(0);
+    ship.bays = ship
+        .bays
+        .iter()
+        .flat_map(|b| std::iter::repeat(*b).take(wing))
+        .collect();
 }
 
 /// The buildings a planet fights with, which it loses when it is beaten.

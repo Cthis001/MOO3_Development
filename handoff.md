@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([no holds, and what is left outside space battles](docs/handoffs/no-holds/handoff.md),
+([how computer-led fleets fight](docs/handoffs/computer-led-fleets/handoff.md),
+[the space battle's controls and looks](docs/handoffs/space-battle-controls/handoff.md),
+[**what is left outside space battles**, in order](docs/handoffs/outside-space-battles/handoff.md),
 [parts that turn](docs/handoffs/parts-that-turn/handoff.md),
 [double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
 [a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
@@ -58,7 +60,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/new-game-staffing.md). Network protocol 57.
+[Plan](docs/plans/new-game-staffing.md). Network protocol 58.
 
 * The original staffs every homeworld as it makes a game, before the galaxy ages for the first
   time. The port did not, so turn 1 had a colony factor of 1: too little food, minerals and

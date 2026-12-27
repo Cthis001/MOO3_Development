@@ -333,9 +333,15 @@ pub struct PastRules {
     /// it is a person's task forces that end so by sabotage, not those with an
     /// order, and their troops are lost. As until network protocol 55.
     pub spent_forces_go_on: bool,
+    /// In a space battle every gun fires as soon as it is ready, at anything
+    /// in range; planets without a weapon are targets; and orbitals and
+    /// system ships chase the enemy one by one, as until network protocol
+    /// 56. Not the switch for firing at recharge
+    /// ([`crate::battle::tactics::Firing`]), which leaves the rest as it is.
+    pub guns_fire_when_ready: bool,
     /// Nobody works on a new game's homeworlds before their first turn, so
     /// that turn's colony factor is 1, and the New Orions' home has every
-    /// building their technologies allow, as until network protocol 56. This is
+    /// building their technologies allow, as until network protocol 57. This is
     /// about the start of a game ([`GameState::with_empires_by`]), not a turn.
     pub starts_unstaffed: bool,
 }
@@ -343,7 +349,7 @@ pub struct PastRules {
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 27] = [
+    pub const ALL: [PastRules; 28] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -371,6 +377,37 @@ impl PastRules {
             gifts_count_as_conquests: false,
             militia_bear_own_arms: false,
             spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -400,6 +437,7 @@ impl PastRules {
             gifts_count_as_conquests: false,
             militia_bear_own_arms: false,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -429,6 +467,7 @@ impl PastRules {
             gifts_count_as_conquests: false,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -458,6 +497,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -487,6 +527,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -516,6 +557,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -545,6 +587,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -574,6 +617,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -603,6 +647,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -632,6 +677,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -661,6 +707,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -690,6 +737,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -719,6 +767,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -748,6 +797,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -777,6 +827,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -806,6 +857,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -835,6 +887,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -864,6 +917,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -893,6 +947,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -922,6 +977,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -951,6 +1007,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -980,6 +1037,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -1009,6 +1067,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -1038,6 +1097,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -1067,6 +1127,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -1096,6 +1157,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
         PastRules {
@@ -1125,6 +1187,7 @@ impl PastRules {
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
             spent_forces_go_on: true,
+            guns_fire_when_ready: true,
             starts_unstaffed: true,
         },
     ];
@@ -3449,9 +3512,9 @@ impl GameState {
     /// owns what it could hold ([`crate::migration::room`]). A region with
     /// people holds what it can of them. An empty one goes by `species`,
     /// the one the list shows the planet for, or without one by the
-    /// planet's main people. So does every region of a planet nobody owns
-    /// in a game just loaded from one of the original's saves, until a turn
-    /// is played (`docs/original-bugs.md`, row 36).
+    /// planet's main people. With a species named so does every region in a
+    /// game just loaded from one of the original's saves, whoever owns the
+    /// planet, until a turn is played (`docs/original-bugs.md`, row 36).
     pub fn planet_room(
         &self,
         planet: &crate::system::Planet,
@@ -3495,7 +3558,11 @@ impl GameState {
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
             if owner.is_some() {
                 let reader = (&info, &effects[..]);
-                return crate::migration::crowding_for(rules, planet, reader, false, asked).limit;
+                let remembered = !self.loaded;
+                return crate::migration::crowding_for(
+                    rules, planet, reader, false, asked, remembered,
+                )
+                .limit;
             }
             let own = crate::migration::people_of(&info);
             let who = asked

@@ -211,6 +211,10 @@ struct Draft {
     /// The items chosen: the player's to give, and theirs.
     chosen: [Vec<Goods>; 2],
     pick: [Option<Pick>; 2],
+    /// A side whose button is grey, whatever is picked there, until the next
+    /// click on an item of it: the other side's list was made afresh
+    /// (`0x430850` greys both buttons).
+    stale: [bool; 2],
     folded_items: [BTreeSet<usize>; 2],
     /// Items taken off the offer, which go to the end of their category.
     returned: [Vec<Goods>; 2],
@@ -229,6 +233,7 @@ impl Default for Draft {
             folded: BTreeSet::new(),
             chosen: Default::default(),
             pick: [None; 2],
+            stale: [false; 2],
             folded_items: Default::default(),
             returned: Default::default(),
             traded: false,
@@ -945,6 +950,7 @@ impl Exchange {
         self.draft.chosen = Default::default();
         self.draft.returned = Default::default();
         self.draft.pick = [None; 2];
+        self.draft.stale = [false; 2];
         self.draft.folded_items = Default::default();
         self.draft.scroll[1..].fill(Bar::default());
         self.draft.traded = false;
@@ -965,12 +971,13 @@ impl Exchange {
         }
         // The list is made afresh, open and with nothing picked.
         self.draft.pick[side] = None;
+        self.draft.stale[1 - side] = true;
         self.draft.folded_items[side].clear();
     }
 
     /// Whether a side's button is lit, and whether it takes an item off.
     fn button(&self, game: &Game, side: usize) -> (bool, bool) {
-        let free = !self.locked(game) && !self.draft.traded;
+        let free = !self.locked(game) && !self.draft.traded && !self.draft.stale[side];
         match self.draft.pick[side] {
             Some(Pick::Goods(_)) => (free && self.draft.chosen[side].len() < MAX_ITEMS, false),
             Some(Pick::Chosen(_)) => (free, true),
@@ -1550,6 +1557,7 @@ impl Exchange {
                 if there && !self.locked(game) {
                     screen::set_pressed(screen::LIST_PICK);
                     self.draft.pick[side] = Some(Pick::Chosen(i));
+                    self.draft.stale[side] = false;
                     if double {
                         self.move_item(side);
                     }
@@ -1603,6 +1611,7 @@ impl Exchange {
             Hit::Row(row) => {
                 screen::set_pressed(screen::LIST_PICK);
                 self.draft.pick[side] = Some(row);
+                self.draft.stale[side] = false;
                 match row {
                     Pick::Category(c) if double => fold(&mut self.draft.folded_items[side], c),
                     Pick::Goods(_) if double => self.move_item(side),
@@ -1669,8 +1678,28 @@ pub(crate) fn flag(
     size: [f32; 2],
     paint: &mut dyn Painter,
 ) -> Option<Placed> {
+    flag_of(state, id, "g", (at, size), paint)
+}
+
+/// The same from the larger pictures (`pflagNN_cr`, 32 by 32).
+pub(crate) fn large_flag(
+    state: &GameState,
+    id: EmpireId,
+    at: [f32; 2],
+    paint: &mut dyn Painter,
+) -> Option<Placed> {
+    flag_of(state, id, "cr", (at, [32.0, 32.0]), paint)
+}
+
+fn flag_of(
+    state: &GameState,
+    id: EmpireId,
+    kind: &str,
+    (at, size): ([f32; 2], [f32; 2]),
+    paint: &mut dyn Painter,
+) -> Option<Placed> {
     let e = state.empire(id)?;
-    let image = paint.picture(&format!("pflag{:02}_g", e.flag))?;
+    let image = paint.picture(&format!("pflag{:02}_{kind}", e.flag))?;
     let image = crate::system_screen::in_colour(image, crate::scene::empire_color(state, id));
     let own = [image.width as f32, image.height as f32];
     let at = [
@@ -2214,6 +2243,12 @@ mod tests {
             g
         }
 
+        /// Clicks the first of a side's chosen items.
+        fn press_chosen(&mut self, side: usize, double: bool) {
+            let slots = named(&self.areas(), CHOSEN[side]).unwrap().at;
+            self.press([slots[0] + 5.0, slots[1] + 5.0], double);
+        }
+
         /// Clicks the empire's box in the in-box.
         fn pick(&mut self, double: bool) {
             let list = named(&self.areas(), INBOX_LIST).unwrap().clone();
@@ -2338,10 +2373,19 @@ mod tests {
         assert!(desk.greyed(ADD[0]), "three at most");
         let asked = desk.item(1, true);
         assert!(!desk.greyed(SEND));
+        // Adding on one side greys the other's button till a click there.
+        desk.item(1, false);
+        assert!(!desk.greyed(ADD[1]));
+        desk.press_chosen(0, true);
+        assert!(desk.greyed(ADD[1]) && desk.x.draft.pick[1].is_some());
+        desk.button(ADD[1]);
+        assert_eq!(desk.x.draft.chosen[1], [asked]);
+        desk.item(1, false);
+        assert!(!desk.greyed(ADD[1]));
+        desk.item(0, true);
         // A chosen item is taken off, and goes last in its category.
         let gone = desk.x.draft.chosen[0][0];
-        let slots = named(&desk.areas(), CHOSEN[0]).unwrap().at;
-        desk.press([slots[0] + 5.0, slots[1] + 5.0], false);
+        desk.press_chosen(0, false);
         assert_eq!(desk.view().texts[ADD[0]], "REMOVE SELECTED");
         desk.button(ADD[0]);
         assert_eq!(desk.x.draft.chosen[0].len(), 2);
