@@ -1064,6 +1064,9 @@ pub(crate) struct PlanetLists {
     /// Whether the asker's `MaxPop` and `MnMaxPop` count in the planet's own
     /// figure, not in its moons' shares alone ([`PlanetLists::terms`]).
     whole: bool,
+    /// The asking empire's technologies for the moons' shares, where it is
+    /// not the empire at the head of the chain ([`PlanetLists::asked_by`]).
+    visitor: Option<Vec<Entry>>,
 }
 
 impl PlanetLists {
@@ -1099,7 +1102,16 @@ impl PlanetLists {
             copies,
             owned,
             whole: planet.owner.is_some(),
+            visitor: None,
         }
+    }
+
+    /// The lists of an owned planet as another empire asks about it: the
+    /// moons' shares count the technologies of the empire that asks
+    /// (`0x6b1e30`), the planet's own figure its owner's.
+    pub(crate) fn asked_by(mut self, effects: &[Entry]) -> Self {
+        self.visitor = Some(effects.to_vec());
+        self
     }
 
     /// The lists by the rule until network protocol 35, if `past`
@@ -1162,7 +1174,13 @@ impl PlanetLists {
         info: &RaceInfo<'_>,
     ) -> GrowthTerms {
         let mut mods = self.row(info);
-        mods.0.extend_from_slice(&self.chain.0);
+        match &self.visitor {
+            Some(effects) => {
+                mods.0.extend_from_slice(effects);
+                mods.0.extend_from_slice(&self.chain.0[self.asker..]);
+            }
+            None => mods.0.extend_from_slice(&self.chain.0),
+        }
         let mut own = self.row(info);
         own.0.extend(self.own_chain());
         let mut growth = self.row(info);
