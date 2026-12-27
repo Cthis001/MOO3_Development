@@ -103,7 +103,7 @@ protocol number stays.
 ## Left
 
 * Not tried: two computers with one put to sleep, and a long game's load between two computers.
-  Both are covered by tests on one.
+  The tests cover a slow load on one computer, and a sleep only by its clock.
 * Next, each its own thread: telling a guest when the host leaves, and Master's Notes coming back
   after rejoining.
 * To load a test on purpose without slowing the other threads: pin it to one core at idle priority
