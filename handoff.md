@@ -1,10 +1,11 @@
-# Handoff: small differences outside space battles, 2026-12-27
+# Handoff: the space battle's controls and looks (rows 8.1, 9.29), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
-[the space battle's controls and looks](docs/handoffs/space-battle-controls/handoff.md),
+([**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
+[**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
+[the space battle's controls and looks, first part](docs/handoffs/space-battle-controls/handoff.md),
 [what was left outside space battles](docs/handoffs/outside-space-battles/handoff.md),
 [parts that turn](docs/handoffs/parts-that-turn/handoff.md),
 [double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
@@ -60,53 +61,51 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-* PR 676 ([plan](docs/plans/small-differences-1.md)): Escape goes back to the Planets list, the
-  spies' lists show whole emblems, ADD SELECTED greys as the original's, and SURVEY shows QA's
-  66020 on a save just loaded (QA 321).
-* The PR this file came with ([plan](docs/plans/list-keys.md)): Up, Down, Page Up and Page Down
-  go to the list under the pointer.
-* QA's fleet drag that did nothing on a black map: the drag works in a window with QA's own build.
-  The map had been scrolled to an empty corner of the galaxy, which the original's limit
-  allows too ([original bug 199](docs/original-bugs.md)); the `h` key brings it back. In the original the map
-  also went black as the fleet was let go, from a normal view. Its code sends the order and does
-  not explain that.
+cthis, 2026-12-26: "any delay of the plan on 9 and below remove and proceed". This thread took
+the battle screen a player sees and uses; the battle's rules were the thread before this file's.
 
-Space battles have their own list, in the handoff above.
+* PR 669: several task forces picked, orders by right click, the camera's keys and following,
+  groups, the battle's key table and cursors ([plan](docs/plans/battle-controls.md)).
+* PR 671, 675 and 678: SYSTEM VIEW ([plan](docs/plans/scheduler-system-view.md)). It picks the
+  planet to assault, does not show who will win, has the PLANET FORCES box and no orbit lines,
+  and its button is grey until a row is pressed. It opens on the original's planet at Pinell.
+* PR 674: a battle costs less to draw, no stars behind it, planets turn as the original's, a
+  station has its race's icon ([plan](docs/plans/battle-drawing.md)).
+* The PR with this file: the planet a battle is at and its moons are drawn, whether they fight
+  or not (`Film::globes`), at the original's sizes. Only a planet with a base has a health bar
+  and can be picked ([`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md),
+  "Planets").
 
-## Left outside space battles, in this order
+Rows 9.14, 9.22, 9.26, 9.28, 9.29 and 9.43 are done. Nothing was missing for bombarding and
+invading: the original has them on ORBITAL ATTACK only.
 
-One PR for each subject. None stops a game.
+## Left
 
-1. **CURRENT DESIGNS can be edited in the original.** Read in the code, not built yet:
-   * Picking a design copies it into the work design (`0x517c10`, `0x5099a0`), so +, -, REMOVE
-     ITEM and the four item panels work on it as on NEW DESIGN. They set `0x90b080`, and
-     `0x516b40` lights CONFIRM DESIGN there only while that is set. Picking another design does
-     not clear it, so CONFIRM stays lit.
-   * CONFIRM (`0x5185f0`) adds a design under the name in the NAME box, as on NEW DESIGN, clears
-     `0x90b080` and `0x958e80`, shows the strip and lists the designs again (`0x517cd0`).
-   * To find out first: what leaving the tab asks, and what the list picks after CONFIRM.
-   * In the port the tab reads the design from the empire (`main_screen::current_design_view`)
-     and has no draft; `new_design_parts` and the panels work on `NewDesign::draft`.
-   * The mark after an obsolete design's name is there already.
-2. Small faults of drawing: the header line and the black tick of LOAD GAME and LOAD DEV PLAN
-   (at y 389, x 107 to 116); the edges of the tabs UNREST and POPULATION CHANGES on the planet
-   screen; Victory's grey headings for a victory that is off, its HISTORY drop-down and forced
-   labour; a click on the PLANETARY heading lets the pick go; FIND IT lights its row; a filter
-   that hides the picked planet drops the pick (`0x4c881b`); drop-downs scroll near their edges
-   (`0x934d58`); "ETA: 0 turn(s)"; the bar of a star panel's list; a department's open panel
-   slides shut as the department is left; no divider left of the AGENT INSERTION tab while the
-   insertion panel is up.
-3. RESUME GAME's LOAD GAME panel in MULTI-PLAYER SETUP. The computer's own orders on turn 1 and
-   as an auto-run starts: PR 673 has QA's 314 and 315 (turn 1's figures), so read it first.
-4. End Game's and the Combat Scheduler's lists: Up and Down should move the picked line; they
-   only scroll.
-5. The plan's rows 8.3, 8.5, 8.6 and 8.8 call some functions "not checked yet". Most have a
-   verdict in `docs/parity/function-verdicts.tsv`; the notes can be cleared.
+1. **Detection's screen part** (9.68). The rule comes first; nobody has it yet. Then
+   the battle view hides a piece its viewer's side has not seen: its ships, outline, health bar
+   and name, and the pointer and a box must not find it. Today both sides show everything.
+2. **The original beside the port**: the purple clouds of the
+   original's hits, a planet's turning, the station's icon and the moons. These were read in the code, not
+   watched.
+3. 8.1's row lists what else is left of the rules.
 
 ## Good to know
 
-* `MOO3_RE/ency_order/live.py SCRIPT.py` runs a client window of its own on the turn 200 save and
-  posts clicks, drags and keys to it alone. In `fix/`: `keys.py` (keys in lists), `drag.py` (the
-  fleet drag), `corner.py` and `home.py` (the map pushed to its corners and back).
-* Not watched in a running copy of the original, only read in its code: the keys in lists and
-  ADD SELECTED's greying.
+* TASK FORCES IN BATTLE lists only what is picked, so it is empty as a battle opens, in the
+  original too. QA took that for a fault in a two-player battle; tried with two windows, both
+  players pick their own task forces with a box or a click, and their orders count.
+* While the scheduler is up the port's game has the turn's outcome in it already: anything new
+  shown there must go by `Hud::before_battles`.
+* A battle opens over the middle of the player's own task forces in both games.
+* The rules still use one size for every planet (`PLANET_SIZE`); the drawing uses the body's own.
+* Measure before and after a change to drawing. The first try here changed nothing: each
+  drawing of the window counted as an event that asked for the next one, and the command
+  panel's words cost more than the field.
+* Playing still takes about half a processor core at 3834 by 2037: the field is drawn by the
+  processor, 25 times a second.
+* `MOO3_RE/battlectl/live.py EXE OUTDIR STEPS.py [client args]` runs a client window of its own
+  off the screen and posts clicks and keys to it alone; `live/speed.py` prints processor time
+  and memory, `live/s2.py` and `live/pz.py` try the controls. `k200.moo3save` with
+  `--battle space` opens a battle.
+* `cargo test -p` for one crate rebuilds everything here. Build once with
+  `cargo test --release --workspace --no-run` and run the programs it lists.

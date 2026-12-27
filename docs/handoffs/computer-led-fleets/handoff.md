@@ -81,8 +81,6 @@ computer's fleets fight"). Code: `crates/moo3-sim/src/battle/tactics.rs`.
   shield. Whether the original's loses it (`0x526140`, `0x468970`) was not settled.
 * Fighters do not return to their carrier; task forces stay one point, with no formation rings
   (rows 9.12, 9.13).
-* For the battle's looks: a battle's map now holds only the planet fought at, in the middle, and its
-  moons as pieces of side 0 with no ship. They stop movement and fire and are not drawn.
 * Live comparison with the original waits for the Linux PC, which was off.
 * Tools: `battle_compare` takes `MOO3_BATTLE_DICE=n` and `MOO3_BATTLE_PAST=1` (the earlier rules).
   The probe for one battle is `MOO3_RE/tactics81/tac_probe.rs` (copy it to
