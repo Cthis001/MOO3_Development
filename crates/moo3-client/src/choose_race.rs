@@ -91,8 +91,8 @@ const NAME_BOX: &str = "EUINRect@157,3/@2,5";
 pub const CONFIRM: &str = "CnfrmRct";
 pub const BACK: &str = "CncelRct";
 pub const CUSTOMIZE: &str = "CustRceR";
-/// The most characters an empire name takes here.
-const NAME_CHARS: usize = 24;
+/// The most characters an empire name takes here (its `SRTXTEDT`).
+pub const NAME_CHARS: usize = 20;
 /// A button's frames, as the original's button pictures stack them.
 pub const FRAME_UP: u8 = 0;
 pub const FRAME_DOWN: u8 = 2;

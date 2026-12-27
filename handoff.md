@@ -1,9 +1,10 @@
-# Handoff: SURVEY's second look (row 7.14), 2026-12-27
+# Handoff: unrest words, Escape on Ship Design, box limits (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+([SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+[how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
@@ -78,27 +79,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/survey-second-look.md). No turn rule changed, so no
-network protocol.
+[Plan and outcome](docs/plans/unrest-words-and-box-limits.md) (QA items 333 and 334).
+No turn rule, save or network protocol changed.
 
-* On an original save just loaded, SURVEY of a planet not the player's shows the
-  original's first figure once and its later one from then on: Alahain-B I 66020,
-  then 52488. A planet whose line was in view in the Planets list has the later
-  one at once.
-* Such a look never reaches the turn: the original plays it from a snapshot without
-  the figure (read, not watched), and in the port the screens alone know of it
-  (`Hud::ask_planets`). So network games stay in step.
+* The planet screen says "Unrest Level 1", 2 or 3, "Revolt" and "Subjugated".
+* Escape shuts an open item panel of NEW DESIGN alone, any of the four; the next one
+  the screen.
+* Both ASSEMBLY names stop typing at 17 characters, an empire's name at 20, a save's at
+  50. `text_boxes_stop_typing_where_the_originals_do` checks them against the install.
+* A new spy's three sentences are all there; which one shows is chance.
 
 ## Left
 
-* For QA in the original, on the KLACKON turn 200 save just loaded: Alahain-B I in
-  view in the Planets list first, then SURVEY. By the program it reads 52488 at
-  once.
-* The seven planets of
-  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md)
-  that QA did not list are still worth a look in the original.
-* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
-  [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
-  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md)
-  and the handoffs they name still stand.
+* The multiplayer names (31 in the original, 24 here), chat lines (255; 80 here, 120 in
+  the lobby) and the engine speed box (no limit; 6 digits here) still differ in what
+  they take. How the original shows words longer than their box was not looked at.
+* An item panel part way through its slide takes no Escape here, as on the planet
+  screen. By the original's code Escape while one opens would find the screen's own
+  button; nobody has watched it.
+* What [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md) and the
+  handoffs it names list under "Left" still stands.

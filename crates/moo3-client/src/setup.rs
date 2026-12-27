@@ -120,6 +120,14 @@ impl TextField {
         f
     }
 
+    /// A box the game itself puts `text` in, whole however long it is: only
+    /// typing stops at `max` (`0x730570`; `0x72f720` cuts nothing).
+    pub fn holding(text: &str, max: usize) -> TextField {
+        let mut f = TextField::with(text, usize::MAX);
+        f.max = max;
+        f
+    }
+
     fn byte(&self, chars: usize) -> usize {
         self.text
             .char_indices()

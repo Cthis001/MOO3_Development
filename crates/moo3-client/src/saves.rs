@@ -62,8 +62,8 @@ pub const CONFIRM: &str = "CnfrmBtR";
 pub const CANCEL: &str = "CncelBtR";
 pub const DELETE: &str = "DelFileR";
 pub const DELETE_PLANS: &str = "DelSaveR";
-/// The most characters in a save's name.
-pub const NAME_MAX: usize = 40;
+/// The most characters in a save's name (its `SRTXTEDT`).
+pub const NAME_MAX: usize = 50;
 
 /// The folder saves go in: `MOO3_SAVE_DIR` if set, else `MOO3/Saves` in
 /// the user's application data (`%APPDATA%` on Windows,

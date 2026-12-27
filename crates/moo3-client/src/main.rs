@@ -4232,6 +4232,15 @@ impl Hud {
                 return Closed::Yes;
             }
         }
+        // An item panel of the shipyards goes alone too: its button is found
+        // before the screen's (`0x9d9368`).
+        if !over && self.new_design_open() && self.new_design.panel.is_some() {
+            if self.new_design.slide.moving() {
+                return Closed::Dead;
+            }
+            self.new_design.panel = None;
+            return Closed::Yes;
+        }
         let closed = over
             || (!(hidden && planet) && self.close_open())
             || (!hidden && self.system_view.take().is_some());
@@ -22617,6 +22626,81 @@ mod tests {
         hud.click(arrow, false, &state, me, &[]);
         assert_ne!(hud.designs_bar, bar);
         assert_eq!(hud.current_picks.design, designs.rows.len() - 1);
+    }
+
+    /// Escape shuts an open item panel of the shipyards alone, with its speed
+    /// box in use or not, and only then the screen (`0x9d9368`; QA, 333).
+    #[test]
+    fn escape_shuts_an_item_panel_before_the_shipyards() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let games = originals.iter().map(|o| o.path.to_string_lossy());
+        let mut games = games.filter_map(|p| load_game(&p, None, None, &|_, _| {}).ok());
+        let Some((state, me, _, _)) = games.find(|(_, me, _, _)| me.is_some()) else {
+            eprintln!("skipped: no .gam file with a player in the install");
+            return;
+        };
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = false;
+        hud.fit = (1.0, [0.0, 0.0]);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
+        // The panels' tabs, and the speed box of ENGINES.
+        for down in 0..4 {
+            hud.click([112.0, 414.0 + 38.0 * down as f32], false, &state, me, &[]);
+            let panel = hud.new_design.panel.as_mut().expect("a panel opens");
+            assert_eq!(panel.kind, down);
+            panel.typing = down == 1;
+            assert_eq!(hud.box_typing(), down == 1);
+            assert!(hud.escape() && hud.new_design.panel.is_none());
+            assert!(hud.new_design_open() && !hud.box_typing(), "{down}");
+        }
+        assert!(hud.escape() && hud.open.is_none());
+    }
+
+    /// Typing stops where the original's boxes stop it: the last number of
+    /// each one's `SRTXTEDT` (`0x730570`; QA, 334).
+    #[test]
+    fn text_boxes_stop_typing_where_the_originals_do() {
+        use moo3_data::layout::{Layout, Node};
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        fn limits(l: &Layout, n: &Node, out: &mut Vec<u32>) {
+            let edits = l.hooks(n).into_iter();
+            let edits = edits.filter(|h| h.class.text() == "SRTXTEDT");
+            out.extend(edits.filter_map(|h| h.values.last()?.as_u32()));
+            l.children(n).iter().for_each(|c| limits(l, c, out));
+        }
+        let hud = Hud::load(Some(&install), 1, None);
+        let force = moo3_client::task_force_window::MAX_NAME;
+        let empire = moo3_client::choose_race::NAME_CHARS;
+        let planet = moo3_sim::system::MAX_PLANET_NAME;
+        for (name, max) in [
+            (moo3_client::formation_window::LAYOUT, force),
+            (moo3_client::task_force_window::LAYOUT, force),
+            ("ChooseRace_Screen", empire),
+            ("RacePicks_Screen", empire),
+            (moo3_client::saves::SAVE_PANEL, moo3_client::saves::NAME_MAX),
+            ("Empire_SaveDevPlan_Panel", moo3_client::saves::NAME_MAX),
+            ("EncyclopediaScreen", moo3_client::encyclopedia::FIND_MAX),
+            ("ShipDesign_Ship", main_screen::DESIGN_NAME_MAX),
+            ("Planet_RenameObject", planet),
+            (moo3_client::system_screen::RENAME_BOX, planet),
+        ] {
+            let layout = hud.layout_named(name).expect(name);
+            let mut found = Vec::new();
+            layout.roots().for_each(|r| limits(layout, r, &mut found));
+            assert!(!found.is_empty(), "{name}");
+            assert!(
+                found.iter().all(|&m| m as usize == max),
+                "{name}: {found:?}"
+            );
+        }
     }
 
     /// The wheel over an open item panel, as the original was seen to take
