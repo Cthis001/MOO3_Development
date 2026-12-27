@@ -1,6 +1,6 @@
 //! The command panel under a space battle (`SpaceCombatScreen2`): the
-//! five orders for the task force picked, the general retreat, the task
-//! forces picked as pictures, and a box about the one clicked there. A
+//! five orders for the task forces picked, the general retreat, the first
+//! twelve picked as pictures, and a box about the one clicked there. A
 //! click on its heading bar puts it away (`SpaceCombatScreen`) and brings
 //! it back, as the CONTROL SHELF option sets it. The buttons' callbacks
 //! are `0x4d73d0` to `0x4d7550`; see "The battle view" in
@@ -39,28 +39,39 @@ fn find<'a>(all: &'a Layouts, name: &str) -> Option<&'a Layout> {
 
 /// Where the panel starts, in layout pixels from the top.
 const TOP: f32 = 464.0;
+/// The general retreat, which no key types.
+pub const GENERAL_RETREAT: char = '\0';
 /// The buttons, and the keys they stand for (the labels' letters in
-/// brackets; G and the general retreat are the port's).
+/// brackets).
 pub const BUTTONS: [(&str, char); 6] = [
     ("TFCMoveR", 'm'),
     ("TFCAttkR", 'a'),
     ("TFCFollR", 'p'),
     ("TFCHaltR", 'h'),
     ("TFCRetrR", 'r'),
-    ("TFCGRetR", 'g'),
+    ("TFCGRetR", GENERAL_RETREAT),
 ];
 const LIST: &str = "TFrcList";
 const INFO: &str = "InfoTxtR";
 /// A picture's size in the list.
 const TILE_SIZE: [f32; 2] = [43.0, 50.0];
+/// How many go side by side there, and in all.
+const ACROSS: usize = 6;
+const TILES: usize = 12;
+
+/// Where the picture of the `i`th piece picked is, in a list at `at`.
+fn tile_at(at: [f32; 2], i: usize) -> [f32; 2] {
+    let place = [i % ACROSS, i / ACROSS];
+    [0, 1].map(|k| at[k] + place[k] as f32 * TILE_SIZE[k])
+}
 
 /// What a click on the panel is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hit {
     /// The button for this key.
     Button(char),
-    /// The picture of the task force picked.
-    Tile,
+    /// The picture of a piece picked, by its place in the list.
+    Tile(usize),
     /// The heading bar.
     Bar,
     /// Elsewhere on the panel.
@@ -83,8 +94,10 @@ pub fn hit(all: &Layouts, up: bool, q: [f32; 2]) -> Option<Hit> {
         if let Some(&(_, key)) = BUTTONS.iter().find(|b| b.0 == a.name) {
             return Some(Hit::Button(key));
         }
-        if a.name == LIST && on(a.at, TILE_SIZE) {
-            return Some(Hit::Tile);
+        if a.name == LIST {
+            if let Some(i) = (0..TILES).find(|&i| on(tile_at(a.at, i), TILE_SIZE)) {
+                return Some(Hit::Tile(i));
+            }
         }
     }
     Some(Hit::Nothing)
@@ -127,6 +140,15 @@ fn name(state: &GameState, battle: &Battle, piece: usize) -> String {
     }
 }
 
+/// The mission of a task force.
+pub fn mission(state: &GameState, battle: &Battle, piece: usize) -> Option<u8> {
+    let Some(Party::TaskForce(t)) = battle.party(piece) else {
+        return None;
+    };
+    let force = state.fleets.task_forces.get(t.0 as usize);
+    force.map(|t| t.mission)
+}
+
 /// The box about a task force or planet (`0x4d6650`): its layout and the
 /// words after each line's title.
 fn details(
@@ -161,18 +183,10 @@ fn details(
         }
         return (PLANET_BOX, view);
     }
-    let mission = match battle.party(piece) {
-        Some(Party::TaskForce(t)) => state
-            .fleets
-            .task_forces
-            .get(t.0 as usize)
-            .and_then(|t| {
-                let rules = &state.fleet_rules.as_ref()?.task_forces;
-                rules.missions.get(usize::from(t.mission))
-            })
-            .map(|m| m.name.clone()),
-        _ => None,
-    };
+    let mission = mission(state, battle, piece).and_then(|m| {
+        let rules = &state.fleet_rules.as_ref()?.task_forces;
+        rules.missions.get(usize::from(m)).map(|m| m.name.clone())
+    });
     set("TFrcMsnR", mission.unwrap_or_default());
     set("TFMxDmgR", f.damage.to_string());
     set("TFMxRngR", f.range.to_string());
@@ -218,35 +232,34 @@ pub fn pictures(
     let Some(layout) = find(all, if up { UP } else { DOWN }) else {
         return Vec::new();
     };
-    let picked = battle.selected;
     let mut view = View::default();
     for (name, frame) in frames(battle) {
         view.buttons.insert(name.to_owned(), frame);
     }
     let mut out = screen::lay_out(layout, [0.0, 0.0], &view, painter);
-    let Some(piece) = picked.filter(|&p| up && battle.stands(p)) else {
+    if !up {
         return out;
-    };
+    }
     let areas = screen::areas(layout, [0.0, 0.0], &view);
     let area = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
-    if let (Some(at), Some(layout)) = (area(LIST), find(all, TILE)) {
-        // The template stands at (10, 10) in its file.
-        let origin = at.map(|v| v - 10.0);
-        out.extend(screen::lay_out(
-            layout,
-            origin,
-            &tile(battle, state, piece),
-            painter,
-        ));
-        let health = battle.strength(piece).1;
-        let [r, g, b] = health_colour(health).map(|v| v as u8);
-        let bar = [at[0] + 6.0, at[1] + 39.0];
-        out.push(fill(bar, [30.0 * health, 3.0], [r, g, b, 255]));
-        if battle.detail == Some(piece) {
-            out.push(fill(at, TILE_SIZE, [255, 255, 255, 60]));
+    if let (Some(list), Some(layout)) = (area(LIST), find(all, TILE)) {
+        for (i, &piece) in battle.picked().iter().take(TILES).enumerate() {
+            let at = tile_at(list, i);
+            // The template stands at (10, 10) in its file.
+            let origin = at.map(|v| v - 10.0);
+            let view = tile(battle, state, piece);
+            out.extend(screen::lay_out(layout, origin, &view, painter));
+            let health = battle.strength(piece).1;
+            let [r, g, b] = health_colour(health).map(|v| v as u8);
+            let bar = [at[0] + 6.0, at[1] + 39.0];
+            out.push(fill(bar, [30.0 * health, 3.0], [r, g, b, 255]));
+            if battle.detail == Some(piece) {
+                out.push(fill(at, TILE_SIZE, [255, 255, 255, 60]));
+            }
         }
     }
-    if let (Some(at), true) = (area(INFO), battle.detail == Some(piece)) {
+    let detail = battle.detail.filter(|d| battle.picked().contains(d));
+    if let (Some(at), Some(piece)) = (area(INFO), detail) {
         let (name, view) = details(battle, state, strings, piece);
         if let Some(layout) = find(all, name) {
             out.extend(screen::lay_out(layout, at, &view, painter));
@@ -304,5 +317,17 @@ mod tests {
         assert_eq!(hit(&all, false, [400.0, 450.0]), None);
         assert_eq!(hit(&all, true, [50.0, 500.0]), Some(Hit::Nothing));
         assert_eq!(hit(&all, true, [50.0, 300.0]), None);
+    }
+
+    #[test]
+    fn twelve_pictures_stand_in_two_rows() {
+        let list = [298.0, 489.0];
+        assert_eq!(tile_at(list, 0), list);
+        assert_eq!(tile_at(list, 5), [513.0, 489.0]);
+        assert_eq!(tile_at(list, 6), [298.0, 539.0]);
+        // All within the list's 271 by 100.
+        let last = tile_at(list, TILES - 1);
+        assert!(last[0] + TILE_SIZE[0] <= list[0] + 271.0);
+        assert!(last[1] + TILE_SIZE[1] <= list[1] + 100.0);
     }
 }

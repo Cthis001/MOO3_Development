@@ -64,7 +64,9 @@ use moo3_client::panel_drag::{self, Panel};
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::scroll_bar::{self, Bar};
 use moo3_client::turning::{self, Part};
-use moo3_client::{battle_panel, choose_race, design_panels, main_screen, personnel};
+use moo3_client::{
+    battle_controls, battle_panel, choose_race, design_panels, main_screen, personnel,
+};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
@@ -4662,22 +4664,39 @@ impl Hud {
 
     /// A click that picks something in the battle shown, or works the
     /// panel's bar or its picture; a button's key when it was one.
-    fn battle_pick(&mut self, me: EmpireId, pixel: [f32; 2], window: [f32; 2]) -> Option<char> {
+    fn battle_pick(
+        &mut self,
+        state: &GameState,
+        me: Option<EmpireId>,
+        pixel: [f32; 2],
+        window: [f32; 2],
+    ) -> Option<char> {
         let (scale, at) = main_screen::fit(window);
         let q = [(pixel[0] - at[0]) / scale, (pixel[1] - at[1]) / scale];
         let up = self.settings.control_shelf_up;
-        let hit = battle_panel::hit(&self.all, up, q).filter(|_| self.battle_panel(Some(me)));
+        let hit = battle_panel::hit(&self.all, up, q).filter(|_| self.battle_panel(me));
         let view = self.battle.as_mut()?;
         match hit {
             Some(battle_panel::Hit::Button(k)) => return Some(k),
             Some(battle_panel::Hit::Bar) => self.settings.control_shelf_up = !up,
-            Some(battle_panel::Hit::Tile) => view.detail = view.selected,
+            Some(battle_panel::Hit::Tile(i)) => {
+                if let Some(&p) = view.picked().get(i) {
+                    view.detail = Some(p);
+                }
+            }
             Some(battle_panel::Hit::Nothing) => {}
             None => {
-                let own = |p: &usize| view.is_of(*p, me);
-                if let Some(p) = view.piece_at(pixel, window, scale).filter(own) {
-                    view.selected = Some(p);
-                }
+                let window = battle_controls::Window {
+                    size: window,
+                    scale,
+                };
+                let with = battle_controls::With {
+                    shift: self.keys.shift_key(),
+                    ctrl: self.keys.control_key(),
+                };
+                let mission =
+                    |v: &moo3_client::battle_view::View, p| battle_panel::mission(state, v, p);
+                view.click(pixel, window, with, std::time::Instant::now(), mission);
             }
         }
         None
@@ -14081,6 +14100,33 @@ enum Opened {
     ),
 }
 
+/// What a mouse button held down in a battle does, from where in the
+/// window it went down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Grab {
+    /// The left one, on the command panel.
+    Panel([f32; 2]),
+    /// The left one, on the field: a click, or a box once it has moved.
+    Box([f32; 2]),
+    /// The middle one slides the ground (the port's own).
+    Pan,
+    /// The right one gives an order, or turns the camera once it has moved
+    /// (that too is the port's own).
+    Turn([f32; 2]),
+    /// Its press did all it does.
+    Done,
+}
+
+impl Grab {
+    /// How far the pointer moves before it drags, in window pixels.
+    const SLACK: f32 = 5.0;
+
+    /// Whether a pointer now at `to` has dragged from `from`.
+    fn dragged(from: [f32; 2], to: [f32; 2]) -> bool {
+        (from[0] - to[0]).hypot(from[1] - to[1]) >= Self::SLACK
+    }
+}
+
 struct App {
     session: Session,
     /// The saves folder, where each turn is saved by itself
@@ -14141,17 +14187,14 @@ struct App {
     caret_lit: bool,
     /// When the nebulae started turning.
     map_start: std::time::Instant,
-    /// When the battle being watched was last drawn, and the button that
-    /// drags its camera.
+    /// When the battle being watched was last drawn.
     battle_step: Option<std::time::Instant>,
     /// When the ground battle report last moved on.
     report_step: Option<std::time::Instant>,
     /// When the planet attacked on the screen last moved on.
     siege_step: Option<std::time::Instant>,
-    battle_drag: Option<MouseButton>,
-    /// Where the mouse went down in the battle, to tell a click from a
-    /// drag.
-    battle_press: Option<[f32; 2]>,
+    /// What the mouse button held down in the battle does.
+    battle_grab: Option<Grab>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     /// A network turn's battles being fought (plan 4.8).
@@ -14541,7 +14584,9 @@ impl App {
     fn at_edge(&self) -> Option<[i8; 2]> {
         let free = self.pointer_in && !self.panning && !self.hud.settings.edge_scroll_off;
         let (scale, _) = main_screen::fit(self.camera.viewport);
-        (free && self.on_map())
+        let battle = self.hud.battle.is_some() && self.movie.is_none() && !self.waits();
+        let battle = battle && self.battle_grab.is_none();
+        (free && (self.on_map() || battle))
             .then(|| moo3_client::cursors::edge(self.cursor, self.camera.viewport, scale))
             .flatten()
     }
@@ -14826,7 +14871,9 @@ impl App {
     /// Scrolls the map while the pointer is at the window's edge.
     fn scroll_at_edge(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(16);
-        let Some(way) = self.at_edge() else {
+        // A battle's camera is moved with the battle.
+        let way = self.at_edge().filter(|_| self.hud.battle.is_none());
+        let Some(way) = way else {
             self.edge_step = None;
             return;
         };
@@ -14861,6 +14908,7 @@ impl App {
             dragging: self.panning,
             over_text: moo3_client::screen::types_under(self.cursor),
             edge: self.at_edge(),
+            battle: self.battle_cursor(),
         });
         // CURSOR: System, or the game's own.
         let own = self.hud.settings.lists[CURSOR_LIST] != 0;
@@ -15007,9 +15055,11 @@ impl App {
     /// second.
     fn play_battle(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(40);
+        let held = self.held.iter().map(|h| h.1);
+        let drive = battle_controls::Drive::of(held, self.at_edge());
         let Some(view) = &mut self.hud.battle else {
             self.battle_step = None;
-            self.battle_drag = None;
+            self.battle_grab = None;
             return;
         };
         let now = std::time::Instant::now();
@@ -15018,7 +15068,19 @@ impl App {
         if passed >= STEP {
             self.battle_step = Some(now);
             let was = view.time;
-            view.advance(passed.as_secs_f32().min(0.25));
+            let seconds = passed.as_secs_f32().min(0.25);
+            view.advance(seconds);
+            view.steer(drive, seconds);
+            // What moves under a still pointer changes what it is on.
+            if self.battle_grab.is_none() {
+                let viewport = self.camera.viewport;
+                let (scale, _) = main_screen::fit(viewport);
+                let window = battle_controls::Window {
+                    size: viewport,
+                    scale,
+                };
+                view.hover = view.piece_at(self.cursor, window);
+            }
             if let Some(a) = &self.audio {
                 for s in view.sounds(was, view.time, a.effects(), self.session.player) {
                     a.play_combat(&s, &mut view.crowd, view.time);
@@ -15076,74 +15138,213 @@ impl App {
         }
     }
 
+    /// The window the battle is shown in.
+    fn battle_window(&self) -> battle_controls::Window {
+        let size = self.camera.viewport;
+        let (scale, _) = main_screen::fit(size);
+        battle_controls::Window { size, scale }
+    }
+
+    /// Whether a window pixel is on the battle's command panel.
+    fn on_battle_panel(&self, pixel: [f32; 2]) -> bool {
+        let (scale, at) = main_screen::fit(self.camera.viewport);
+        let q = [(pixel[0] - at[0]) / scale, (pixel[1] - at[1]) / scale];
+        let up = self.hud.settings.control_shelf_up;
+        self.hud.battle_panel(self.session.player)
+            && battle_panel::hit(&self.hud.all, up, q).is_some()
+    }
+
+    /// The cursor a battle on the screen gives the pointer.
+    fn battle_cursor(&self) -> Option<moo3_client::cursors::Kind> {
+        let view = self.hud.battle.as_ref()?;
+        let field = !self.on_battle_panel(self.cursor);
+        Some(if field {
+            view.cursor()
+        } else {
+            moo3_client::cursors::Kind::Arrow
+        })
+    }
+
     /// The mouse and the keys while a battle is watched: true when they
     /// are its.
     fn battle_input(&mut self, event: &WindowEvent) -> bool {
-        let Some(view) = &mut self.hud.battle else {
+        if self.hud.battle.is_none() {
             return false;
-        };
-        let (scale, _) = main_screen::fit(self.camera.viewport);
-        let mut click = None;
-        let mut key = None;
+        }
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let now = [position.x as f32, position.y as f32];
-                let by = [0, 1].map(|i| (now[i] - self.cursor[i]) / scale);
-                match self.battle_drag {
-                    Some(MouseButton::Left) => view.pan(by),
-                    Some(_) => view.orbit(by),
-                    None => view.hover = view.piece_at(now, self.camera.viewport, scale),
-                }
+                self.battle_pointer(now);
                 self.cursor = now;
             }
-            WindowEvent::MouseInput { state, button, .. } => {
-                let down = *state == ElementState::Pressed;
-                self.battle_drag = down.then_some(*button);
-                match (down, button) {
-                    (true, MouseButton::Left) => self.battle_press = Some(self.cursor),
-                    (false, MouseButton::Left) => {
-                        let from = self.battle_press.take().unwrap_or([f32::MAX; 2]);
-                        let moved = (from[0] - self.cursor[0]).hypot(from[1] - self.cursor[1]);
-                        if moved < 5.0 {
-                            click = Some(self.cursor);
-                        }
-                    }
-                    // A right click lets an order that waits go.
-                    (true, MouseButton::Right) => view.aim = None,
-                    _ => {}
-                }
-            }
+            WindowEvent::MouseInput { state, button, .. } => match state {
+                ElementState::Pressed => self.battle_press(*button),
+                ElementState::Released => self.battle_release(*button),
+            },
             WindowEvent::MouseWheel { delta, .. } => {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => *y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
-                view.zoom_by(1.15_f32.powf(steps));
+                let sensitivity = self.hud.settings.wheel;
+                if let Some(view) = &mut self.hud.battle {
+                    view.wheel(steps, sensitivity);
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if event.state == ElementState::Pressed && !event.repeat {
-                    match event.logical_key {
-                        Key::Named(NamedKey::Space) => view.paused = !view.paused,
-                        Key::Named(NamedKey::Home) => view.restart(),
-                        Key::Named(NamedKey::Escape) => {
-                            self.hud.close_battle();
-                            self.refresh();
-                        }
-                        Key::Named(NamedKey::Tab) => key = Some('\t'),
-                        Key::Character(ref c) => key = c.chars().next(),
-                        _ => {}
-                    }
+                    self.battle_typed(event);
                 }
             }
             _ => return false,
         }
-        if let Some(at) = click {
-            self.battle_click(at);
-        }
-        if let Some(k) = key {
-            self.battle_key(k.to_ascii_lowercase());
-        }
         true
+    }
+
+    /// The pointer goes to `now`: it draws a box, or moves the camera.
+    fn battle_pointer(&mut self, now: [f32; 2]) {
+        let window = self.battle_window();
+        let by = [0, 1].map(|i| (now[i] - self.cursor[i]) / window.scale);
+        let on_panel = self.on_battle_panel(now);
+        let Some(view) = &mut self.hud.battle else {
+            return;
+        };
+        match self.battle_grab {
+            Some(Grab::Box(from)) => {
+                let dragged = Grab::dragged(from, now);
+                view.draw_box(dragged.then_some([from, now]), window);
+            }
+            Some(Grab::Pan) => view.pan(by),
+            Some(Grab::Turn(from)) if Grab::dragged(from, now) => {
+                view.orbit(by);
+                // Turned once, it is no click however it comes back.
+                self.battle_grab = Some(Grab::Turn([f32::MAX; 2]));
+            }
+            Some(Grab::Turn(_) | Grab::Panel(_) | Grab::Done) => {}
+            None => view.hover = view.piece_at(now, window).filter(|_| !on_panel),
+        }
+    }
+
+    /// A mouse button goes down in the battle.
+    fn battle_press(&mut self, button: MouseButton) {
+        use moo3_client::battle_view::Aim;
+        // One button at a time.
+        if self.battle_grab.is_some() {
+            return;
+        }
+        let at = self.cursor;
+        let aim = self.hud.battle.as_ref().and_then(|v| v.aim);
+        self.battle_grab = Some(match button {
+            MouseButton::Left if self.on_battle_panel(at) => Grab::Panel(at),
+            MouseButton::Left => match aim {
+                Some(Aim::Move | Aim::Patrol) => {
+                    self.battle_aimed(at, None);
+                    Grab::Done
+                }
+                _ => Grab::Box(at),
+            },
+            // A right click lets an order that waits go.
+            MouseButton::Right if aim.is_some() => {
+                if let Some(view) = &mut self.hud.battle {
+                    view.aim = None;
+                }
+                Grab::Done
+            }
+            MouseButton::Right => Grab::Turn(at),
+            MouseButton::Middle => Grab::Pan,
+            _ => return,
+        });
+    }
+
+    /// The mouse button held in the battle is let go.
+    fn battle_release(&mut self, button: MouseButton) {
+        use moo3_client::battle_view::Aim;
+        let mine = match self.battle_grab {
+            Some(Grab::Panel(_) | Grab::Box(_)) => button == MouseButton::Left,
+            Some(Grab::Turn(_)) => button == MouseButton::Right,
+            Some(Grab::Pan) => button == MouseButton::Middle,
+            Some(Grab::Done) => true,
+            None => false,
+        };
+        if !mine {
+            return;
+        }
+        let at = self.cursor;
+        let window = self.battle_window();
+        match self.battle_grab.take() {
+            Some(Grab::Panel(from)) if !Grab::dragged(from, at) => self.battle_click(at),
+            Some(Grab::Box(from)) => {
+                let corners = Grab::dragged(from, at).then_some([from, at]);
+                let shift = self.hud.keys.shift_key();
+                let Some(view) = &mut self.hud.battle else {
+                    return;
+                };
+                view.draw_box(None, window);
+                match (view.aim, corners) {
+                    (Some(Aim::Attack), _) => self.battle_aimed(at, corners),
+                    (_, Some(corners)) => view.pick_box(corners, window, shift),
+                    _ => self.battle_click(at),
+                }
+            }
+            Some(Grab::Turn(from)) if !Grab::dragged(from, at) && !self.on_battle_panel(at) => {
+                let order = self.hud.battle.as_ref();
+                let order = order.and_then(|v| v.ordered(at, window));
+                self.battle_command(order);
+            }
+            _ => {}
+        }
+        self.refresh();
+    }
+
+    /// The waiting order gets its place or enemy.
+    fn battle_aimed(&mut self, at: [f32; 2], corners: Option<[[f32; 2]; 2]>) {
+        let window = self.battle_window();
+        let view = self.hud.battle.as_mut();
+        let order = view.and_then(|v| v.aimed(at, corners, window));
+        self.battle_command(order);
+        self.refresh();
+    }
+
+    /// Gives the player's task forces picked an order, if they lead.
+    fn battle_command(&mut self, order: Option<moo3_client::battle_view::Order>) {
+        let (Some(order), Some((_, mine))) = (order, self.battle_lead()) else {
+            return;
+        };
+        let picked = self.hud.battle.as_ref().map(|v| v.picked());
+        let mut picked = picked.unwrap_or_default();
+        picked.retain(|p| mine.contains(p));
+        self.battle_order(&picked, order);
+    }
+
+    /// A key pressed in the battle.
+    fn battle_typed(&mut self, event: &winit::event::KeyEvent) {
+        let (held, _) = hot_key(event, self.hud.keys);
+        if let Some(way) = held {
+            self.held.push((event.physical_key, way));
+            return;
+        }
+        if self.hud.keys.alt_key() {
+            return;
+        }
+        let Some(view) = &mut self.hud.battle else {
+            return;
+        };
+        match event.logical_key {
+            // The port's own: the original cannot stop a battle.
+            Key::Named(NamedKey::Space) => view.paused = !view.paused,
+            Key::Named(NamedKey::Enter) => view.from_above(),
+            Key::Named(NamedKey::Tab) => view.controls.follow ^= true,
+            // An order that waits goes first, then the battle.
+            Key::Named(NamedKey::Escape) if view.aim.is_some() => view.aim = None,
+            Key::Named(NamedKey::Escape) => self.hud.close_battle(),
+            Key::Character(ref c) => {
+                if let Some(c) = c.chars().next() {
+                    self.battle_key(c.to_ascii_lowercase());
+                }
+            }
+            _ => return,
+        }
+        self.refresh();
     }
 
     /// What the player may lead in the battle shown: their empire, and
@@ -15156,96 +15357,62 @@ impl App {
     }
 
     /// A click in the battle: on the command panel, or on the field to
-    /// pick a task force or give a waiting order its place or enemy.
+    /// pick a task force.
     fn battle_click(&mut self, pixel: [f32; 2]) {
-        use moo3_client::battle_view::{Aim, Order};
-        let Some(me) = self.session.player else {
-            return;
-        };
+        let (state, me) = (self.session.view(), self.session.player);
         let window = self.camera.viewport;
-        let (scale, at) = main_screen::fit(window);
-        let q = [(pixel[0] - at[0]) / scale, (pixel[1] - at[1]) / scale];
-        let up = self.hud.settings.control_shelf_up;
-        let panel =
-            self.hud.battle_panel(Some(me)) && battle_panel::hit(&self.hud.all, up, q).is_some();
-        let waits = self.hud.battle.as_ref().is_some_and(|v| v.aim.is_some());
-        if panel || !waits || self.battle_lead().is_none() {
-            match self.hud.battle_pick(me, pixel, window) {
-                Some(k) => self.battle_key(k),
-                None => self.refresh(),
-            }
-            return;
-        }
-        let Some(view) = &mut self.hud.battle else {
-            return;
-        };
-        let under = view.piece_at(pixel, window, scale);
-        let order = match (view.aim, view.selected) {
-            (Some(aim @ (Aim::Move | Aim::Patrol)), Some(p)) => {
-                let edge = moo3_sim::battle_map::EDGE as f32;
-                let to = view.ground_at(pixel, window, scale);
-                let to = to.map(|v| v.clamp(-edge, edge).round() as i64);
-                let order = if aim == Aim::Move {
-                    Order::Move(to)
-                } else {
-                    Order::Patrol(to)
-                };
-                Some((vec![p], order))
-            }
-            (Some(Aim::Attack), Some(p)) => {
-                let enemy = under.filter(|&e| view.side_of(e) != view.side_of(p));
-                enemy
-                    .and_then(|e| view.party(e))
-                    .map(|e| (vec![p], Order::Attack(e)))
-            }
-            _ => None,
-        };
-        if let Some((pieces, order)) = order {
-            view.aim = None;
-            self.battle_order(&pieces, order);
+        if let Some(k) = self.hud.battle_pick(state, me, pixel, window) {
+            self.battle_key(k);
         }
         self.refresh();
     }
 
-    /// The command keys: (M)ove, (A)ttack, (P)atrol, (H)alt, (R)etreat,
-    /// G for the general retreat and Tab for the next task force. The
-    /// panel's buttons come here too.
+    /// The battle's keys, as the original's table has them
+    /// (`0x41b2b5`, `0x4d9070`): (M)ove, (A)ttack, (P)atrol, (H)alt and
+    /// (R)etreat, F to follow, 0 to 9 for groups, and G, V, X and T for
+    /// the grid, the ships, the health bars and the outlines. The panel's
+    /// buttons come here too.
     fn battle_key(&mut self, key: char) {
         use moo3_client::battle_view::{Aim, Order};
-        let Some((_, mine)) = self.battle_lead() else {
-            return;
-        };
+        let ctrl = self.hud.keys.control_key();
+        let mine = self.battle_lead().map(|l| l.1).unwrap_or_default();
         let Some(view) = &mut self.hud.battle else {
             return;
         };
-        let selected = view.selected.filter(|p| mine.contains(p));
-        let order = match (key, selected) {
-            ('\t', _) => {
-                let next = selected.and_then(|p| mine.iter().position(|&q| q == p));
-                view.selected = mine.get(next.map_or(0, |i| (i + 1) % mine.len())).copied();
+        let number = key.to_digit(10);
+        // With Ctrl a letter is another key.
+        if ctrl && number.is_none() && key != battle_panel::GENERAL_RETREAT {
+            return;
+        }
+        let picked = view.picked().iter().any(|p| mine.contains(p));
+        let shown = &mut view.controls.shown;
+        let mut order = None;
+        match key {
+            'g' => shown.grid ^= true,
+            'v' => shown.ships ^= true,
+            'x' => shown.bars ^= true,
+            't' => shown.outlines ^= true,
+            'f' => view.controls.follow ^= true,
+            'm' if picked => view.aim = Some(Aim::Move),
+            'a' if picked => view.aim = Some(Aim::Attack),
+            'p' if picked => view.aim = Some(Aim::Patrol),
+            'h' => order = Some(Order::Halt),
+            'r' => order = Some(Order::Retreat),
+            battle_panel::GENERAL_RETREAT => {
                 view.aim = None;
-                None
+                self.battle_order(&mine, Order::Retreat);
             }
-            ('m', Some(_)) => {
-                view.aim = Some(Aim::Move);
-                None
+            _ => {
+                if let Some(n) = number {
+                    view.group(n as usize, ctrl);
+                }
             }
-            ('a', Some(_)) => {
-                view.aim = Some(Aim::Attack);
-                None
+        }
+        if order.is_some() {
+            if let Some(view) = &mut self.hud.battle {
+                view.aim = None;
             }
-            ('p', Some(_)) => {
-                view.aim = Some(Aim::Patrol);
-                None
-            }
-            ('h', Some(p)) => Some((vec![p], Order::Halt)),
-            ('r', Some(p)) => Some((vec![p], Order::Retreat)),
-            ('g', _) => Some((mine, Order::Retreat)),
-            _ => None,
-        };
-        if let Some((pieces, order)) = order {
-            view.aim = None;
-            self.battle_order(&pieces, order);
+            self.battle_command(order);
         }
         self.refresh();
     }
@@ -16902,7 +17069,11 @@ fn system_pointer(kind: moo3_client::cursors::Kind) -> winit::window::CursorIcon
     use winit::window::CursorIcon;
     match kind {
         Kind::Waiting => CursorIcon::Wait,
-        Kind::Direction => CursorIcon::AllScroll,
+        Kind::Enemy | Kind::Attack | Kind::Attacking => CursorIcon::Crosshair,
+        Kind::Invalid => CursorIcon::NotAllowed,
+        Kind::Patrol => CursorIcon::EwResize,
+        // Move is an arrow pointing up (`0x739930`), which winit has not.
+        Kind::Direction | Kind::Move => CursorIcon::AllScroll,
         _ => CursorIcon::Default,
     }
 }
@@ -17083,6 +17254,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::Focused(false) => {
                 self.held.clear();
+                self.battle_grab = None;
                 self.held_button = None;
                 self.hud.tech_held = None;
                 self.hud.budget_sliders.release();
@@ -18308,9 +18480,9 @@ fn run() -> ExitCode {
                 continue;
             }
             // Another picks something in it, or works its panel.
-            if let (Some(view), Some(me)) = (&mut hud.battle, player) {
+            if let Some(view) = &mut hud.battle {
                 view.time = args.battle_time;
-                hud.battle_pick(me, at, args.size);
+                hud.battle_pick(session.view(), player, at, args.size);
                 continue;
             }
             hud.ready_siege(session.view());
@@ -18641,8 +18813,7 @@ fn run() -> ExitCode {
         battle_step: None,
         report_step: None,
         siege_step: None,
-        battle_drag: None,
-        battle_press: None,
+        battle_grab: None,
         net,
         fight: None,
         lobby: None,
