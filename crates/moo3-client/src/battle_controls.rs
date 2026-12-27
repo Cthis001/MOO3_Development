@@ -29,12 +29,12 @@ const PAN: f32 = 1200.0 * 0.95;
 const SWING: f32 = PI;
 const CLOSER: f32 = 6.0;
 const GATHER: f32 = 4.0;
+/// A frame is a sixtieth of a second here, as for the map's wheel. The
+/// camera takes steps of one, however seldom the battle is drawn.
+const FRAME: f32 = 1.0 / 60.0;
 /// A notch of the wheel holds the zoom key this many frames for each step
-/// of `MouseWheelSensitivity` (`0x531670`); a frame is a sixtieth of a
-/// second here, as for the map's wheel.
-const NOTCH: f32 = 1.5 / 60.0;
-/// The most a wheel spun fast keeps the zoom going, in seconds.
-const NOTCHES: f32 = 0.5;
+/// of `MouseWheelSensitivity` (`0x531670`).
+const NOTCH: f32 = 1.5;
 
 /// Following, the camera closes this many times the distance a second. Its
 /// step grows by 150 units a second every frame (`0x532700`), at the
@@ -368,15 +368,27 @@ impl View {
         self.above = ABOVE[1];
     }
 
-    /// The wheel turned by `notches`, with the player's setting.
+    /// The wheel turned by `notches`, with the player's setting. Another
+    /// notch starts the frames anew and adds none (`0x531670`, `0x5316b0`).
     pub fn wheel(&mut self, notches: f32, sensitivity: u8) {
-        let by = notches * f32::from(sensitivity) * NOTCH;
-        self.controls.wheel = (self.controls.wheel + by).clamp(-NOTCHES, NOTCHES);
+        if notches != 0.0 {
+            // Part of a notch, from a touchpad, is that much of one.
+            let part = notches.clamp(-1.0, 1.0);
+            self.controls.wheel = part * f32::from(sensitivity) * NOTCH * FRAME;
+        }
     }
 
     /// Moves the camera on by `seconds` as it is driven, and after what it
     /// follows.
     pub fn steer(&mut self, drive: Drive, seconds: f32) {
+        // Where frames are slow, one long step would zoom many times as far.
+        let steps = (seconds / FRAME - 0.01).ceil().max(1.0);
+        for _ in 0..steps as u32 {
+            self.steer_frame(drive, seconds / steps);
+        }
+    }
+
+    fn steer_frame(&mut self, drive: Drive, seconds: f32) {
         let mut to = drive;
         let wheel = self.controls.wheel;
         if wheel != 0.0 {
@@ -627,9 +639,33 @@ mod tests {
             v.steer(Drive::default(), 0.02);
         }
         let once = v.zoom;
-        assert!(once > 0.025 * 1.1 && once < 0.025 * 1.6, "{once}");
+        assert!(once > 0.025 * 1.2 && once < 0.025 * 1.35, "{once}");
         v.steer(Drive::default(), 0.02);
         assert_eq!(v.zoom, once);
+    }
+
+    /// QA's port drew slowly, and three notches zoomed all the way out.
+    #[test]
+    fn a_notch_zooms_as_far_however_slow_the_battle_is_drawn() {
+        let zoomed = |step: f32, notches: usize| {
+            let mut v = seen();
+            v.zoom = 0.12;
+            for _ in 0..notches {
+                v.wheel(-1.0, 4);
+            }
+            for _ in 0..(1.0 / step) as usize {
+                v.steer(Drive::default(), step);
+            }
+            v.zoom / 0.12
+        };
+        let smooth = zoomed(FRAME, 1);
+        assert!((0.75..0.82).contains(&smooth), "{smooth}");
+        for step in [0.04, 0.1, 0.25] {
+            let slow = zoomed(step, 1);
+            assert!((slow - smooth).abs() < 0.03, "{step}: {slow} {smooth}");
+        }
+        // Notches in one frame are one, as in the original.
+        assert_eq!(zoomed(FRAME, 3), smooth);
     }
 
     #[test]

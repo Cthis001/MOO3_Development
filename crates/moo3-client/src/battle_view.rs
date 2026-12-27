@@ -593,6 +593,39 @@ fn between(a: [f32; 2], b: [f32; 2], k: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]
 }
 
+/// The light of a hit or an explosion at a place on the field.
+#[derive(Debug, Clone, PartialEq)]
+struct Glare {
+    name: String,
+    at: [f32; 2],
+    /// How many times its picture's size, at a zoom of 1.
+    size: f32,
+    /// A shield's is turned toward the shooter.
+    angle: Option<f32>,
+}
+
+impl Glare {
+    /// An explosion on what takes hits of `hit` size.
+    fn blast(name: String, at: [f32; 2], hit: f32) -> Glare {
+        Glare {
+            name,
+            at,
+            size: blast_size(hit),
+            angle: None,
+        }
+    }
+}
+
+/// What is drawn on the field, one after the other.
+#[derive(Debug, PartialEq)]
+enum Drawn {
+    /// By its place in the film.
+    Actor(usize),
+    /// A planet or moon with no part in the battle, by its place in the film.
+    Still(usize),
+    Glare(Glare),
+}
+
 /// The ground as the camera sees it, in window pixels.
 pub(crate) struct Lens {
     middle: [f32; 2],
@@ -1428,6 +1461,33 @@ impl View {
         apart(self.place_at(from, t).0, self.place_at(to, t).0) / e.speed as f32
     }
 
+    /// What stands on the field and the `glares` on it, the farthest first.
+    /// A hit goes before a ship as far away as it is, which then stands in
+    /// front of it: the original tests how deep each pixel is, and a hit is
+    /// no deeper than the middle of its ship. A planet's hits are over it.
+    fn order(&self, lens: &Lens, glares: Vec<Glare>) -> Vec<Drawn> {
+        let away = |at: [f32; 2]| lens.seen(at)[1];
+        let mut order: Vec<(f32, Drawn)> = (0..self.film.actors.len())
+            .filter(|&i| self.here(i) || self.fading(i).is_some())
+            .filter(|&i| self.sees(i))
+            .map(|i| (away(self.place(i).0), Drawn::Actor(i)))
+            .collect();
+        // The planet and moons with no part in it.
+        order.extend(self.still().into_iter().map(|k| {
+            let at = self.film.globes[k].at.map(|v| v as f32);
+            (away(at), Drawn::Still(k))
+        }));
+        let glares = glares.into_iter().map(|g| (away(g.at), Drawn::Glare(g)));
+        order.extend(glares);
+        let turn = |d: &Drawn| match d {
+            Drawn::Actor(i) if matches!(self.looks[*i], Look::Model { .. }) => 2,
+            Drawn::Glare(_) => 1,
+            _ => 0,
+        };
+        order.sort_by(|a, b| b.0.total_cmp(&a.0).then(turn(&a.1).cmp(&turn(&b.1))));
+        order.into_iter().map(|(_, d)| d).collect()
+    }
+
     /// Draw the battle for a window of `size` pixels, `scale` of them a
     /// layout pixel.
     pub fn draw(
@@ -1456,27 +1516,22 @@ impl View {
             canvas.line(ends[0], ends[1], GRID_COLOR, 1.0);
         }
         self.outlines(&mut canvas, &lens, scale, None);
-        // The farthest first.
-        let mut order: Vec<(f32, usize)> = (0..self.film.actors.len())
-            .filter(|&i| self.here(i) || self.fading(i).is_some())
-            .filter(|&i| self.sees(i))
-            .map(|i| (lens.seen(self.place(i).0)[1], i))
-            .collect();
-        // The planet and moons with no part in it are numbered after them.
-        let count = self.film.actors.len();
-        order.extend(self.still().into_iter().map(|k| {
-            let at = self.film.globes[k].at.map(|v| v as f32);
-            (lens.seen(at)[1], count + k)
-        }));
-        order.sort_by(|a, b| b.0.total_cmp(&a.0));
         // The key that hides the ships stops working at the end.
         let ships = shown.ships || self.moment().is_none();
-        for (_, i) in order {
-            if let Some(k) = i.checked_sub(count) {
-                self.globe(assets, &mut canvas, &lens, k);
-                self.outlines(&mut canvas, &lens, scale, Some(i));
-                continue;
-            }
+        for next in self.order(&lens, self.glares(effects, &lens)) {
+            let i = match next {
+                Drawn::Glare(g) => {
+                    self.glare(assets, &mut canvas, &lens, &g);
+                    continue;
+                }
+                Drawn::Still(k) => {
+                    self.globe(assets, &mut canvas, &lens, k);
+                    let n = self.film.actors.len() + k;
+                    self.outlines(&mut canvas, &lens, scale, Some(n));
+                    continue;
+                }
+                Drawn::Actor(i) => i,
+            };
             let planet = matches!(self.looks[i], Look::Planet { .. });
             if !ships && !planet {
                 continue;
@@ -1626,7 +1681,8 @@ impl View {
         let spot = lens.spot(g.at.map(|v| v as f32));
         let turned = self.planets_turned(g.owner.is_some());
         let picture = picture.and_then(|p| self.picture(assets, &p));
-        canvas.globe(spot, radius * lens.zoom, picture, turned);
+        let seen = [lens.turn, lens.above];
+        canvas.planet(spot, radius * lens.zoom, picture, turned, seen);
     }
 
     /// A planet, ship or fighter.
@@ -1645,7 +1701,8 @@ impl View {
             Look::Planet { picture, radius } => {
                 let turned = self.planets_turned(true);
                 let picture = picture.and_then(|p| self.picture(assets, &p));
-                canvas.globe(spot, radius * lens.zoom, picture, turned);
+                let seen = [lens.turn, lens.above];
+                canvas.planet(spot, radius * lens.zoom, picture, turned, seen);
             }
             Look::Model {
                 file,
@@ -1750,35 +1807,93 @@ impl View {
     /// A hit's pictures (`0x539150`, `0x539390`, `0x5392d0`), as light: a
     /// shield's on the target, turned to the shooter; what armor blocked
     /// and a hull hit as explosions where the target was when hit.
-    #[allow(clippy::too_many_arguments)]
     fn hit(
-        &mut self,
-        assets: &mut Assets,
-        canvas: &mut Canvas,
+        &self,
         lens: &Lens,
         (from, to): (usize, usize),
         struck: u8,
         armor: (&str, i64, f64),
         landed: f32,
+        out: &mut Vec<Glare>,
     ) {
         let since = self.time - landed;
         let size = self.hits.get(to).copied().unwrap_or(1.0);
-        let then = lens.spot(self.place_at(to, landed).0);
+        let then = self.place_at(to, landed).0;
         let show = |(base, frames, fps): (&str, i64, f64)| frame(base, frames, fps, since, false);
         if struck & struck::SHIELD != 0 {
-            let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
-            if let Some(p) = show(SHIELD_HIT).and_then(|n| self.picture(assets, &n)) {
-                let angle = heads([a[0] - b[0], a[1] - b[1]]);
-                canvas.turned(p, b, size * lens.zoom, angle, BRIGHT);
+            if let Some(name) = show(SHIELD_HIT) {
+                let at = self.place(to).0;
+                let (a, b) = (lens.spot(self.place(from).0), lens.spot(at));
+                let angle = Some(heads([a[0] - b[0], a[1] - b[1]]));
+                out.push(Glare {
+                    name,
+                    at,
+                    size,
+                    angle,
+                });
             }
         }
         for (bit, pictures) in [(struck::ARMOR, armor), (struck::HULL, HULL_HIT)] {
             if struck & bit == 0 {
                 continue;
             }
-            if let Some(p) = show(pictures).and_then(|n| self.picture(assets, &n)) {
-                canvas.picture(p, then, blast_size(size) * lens.zoom, BRIGHT, true);
+            out.extend(show(pictures).map(|name| Glare::blast(name, then, size)));
+        }
+    }
+
+    /// The hits and explosions to be seen now.
+    fn glares(&self, effects: &[WeaponEffect], lens: &Lens) -> Vec<Glare> {
+        let now = self.time;
+        let mut out = Vec::new();
+        for &(launched, what) in &self.film.events {
+            let t = launched as f32 / 100.0;
+            if t > now {
+                break;
             }
+            match what {
+                Happening::Shot {
+                    from,
+                    to,
+                    visual,
+                    struck,
+                } if struck != 0 && now - t <= FLIGHT => {
+                    let Some(e) = effects.iter().find(|e| e.id == i64::from(visual)) else {
+                        continue;
+                    };
+                    let landed = t + self.reaches(e, from, to, t);
+                    if now >= landed {
+                        let armor = (e.hit_texture.as_str(), e.hit_frames, e.hit_fps);
+                        self.hit(lens, (from, to), struck, armor, landed, &mut out);
+                    }
+                }
+                Happening::Burst { from, to, struck } if now - t < AFTER => {
+                    self.hit(lens, (from, to), struck, MISSILE_ARMOR_HIT, t, &mut out);
+                }
+                _ => {}
+            }
+        }
+        // The explosions on the ships that go.
+        for lost in &self.lost {
+            for from in lost.wreck.bursts() {
+                let age = now - lost.wreck.since - from;
+                let (base, frames, fps) = HULL_HIT;
+                if let Some(name) = frame(base, frames, fps, age, false).filter(|_| age >= 0.0) {
+                    out.push(Glare::blast(name, lost.place(from), self.hits[lost.who]));
+                }
+            }
+        }
+        out
+    }
+
+    /// Draws a hit or explosion.
+    fn glare(&mut self, assets: &mut Assets, canvas: &mut Canvas, lens: &Lens, g: &Glare) {
+        let Some(p) = self.picture(assets, &g.name) else {
+            return;
+        };
+        let (at, large) = (lens.spot(g.at), g.size * lens.zoom);
+        match g.angle {
+            Some(angle) => canvas.turned(p, at, large, angle, BRIGHT),
+            None => canvas.picture(p, at, large, BRIGHT, true),
         }
     }
 
@@ -1848,7 +1963,7 @@ impl View {
         }
     }
 
-    /// Beams, missiles and explosions.
+    /// Beams, bolts and missiles.
     fn fire(
         &mut self,
         assets: &mut Assets,
@@ -1883,15 +1998,6 @@ impl View {
                     } else {
                         self.bolt(assets, canvas, lens, scale, e, (from, to), struck, t);
                     }
-                    let landed = t + self.reaches(e, from, to, t);
-                    if struck != 0 && now >= landed {
-                        let armor = (e.hit_texture.as_str(), e.hit_frames, e.hit_fps);
-                        self.hit(assets, canvas, lens, (from, to), struck, armor, landed);
-                    }
-                }
-                Happening::Burst { from, to, struck } if age < AFTER => {
-                    let armor = MISSILE_ARMOR_HIT;
-                    self.hit(assets, canvas, lens, (from, to), struck, armor, t);
                 }
                 Happening::Shot { from, to, .. } if age < BEAM => {
                     let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
@@ -1937,23 +2043,6 @@ impl View {
             }
         }
         self.film.events = events;
-        // The explosions on the ships that go.
-        let mut bursts = Vec::new();
-        for lost in &self.lost {
-            for from in lost.wreck.bursts() {
-                let age = now - lost.wreck.since - from;
-                let (base, frames, fps) = HULL_HIT;
-                if let Some(name) = frame(base, frames, fps, age, false).filter(|_| age >= 0.0) {
-                    let large = blast_size(self.hits[lost.who]) * lens.zoom;
-                    bursts.push((name, lens.spot(lost.place(from)), large));
-                }
-            }
-        }
-        for (name, at, large) in bursts {
-            if let Some(p) = self.picture(assets, &name) {
-                canvas.picture(p, at, large, BRIGHT, true);
-            }
-        }
     }
 
     /// Each task force's and planet's health under it, one bar a group, as
@@ -2254,6 +2343,32 @@ pub(crate) mod tests {
         let size = f32::from(planet.body.size);
         assert_eq!(radius, 85.0 * size);
         assert_eq!(round_planet(radius), 136.0 * size + 50.0);
+    }
+
+    /// A hit burns behind the ship it is on and those nearer, and over what
+    /// is farther away.
+    #[test]
+    fn hits_burn_behind_their_ship() {
+        let v = battle();
+        let lens = Lens {
+            middle: [400.0, 300.0],
+            focus: [0.0; 2],
+            zoom: 1.0,
+            turn: 0.0,
+            above: 0.5,
+        };
+        let on = |i: usize| Glare::blast(format!("on {i}"), v.place(i).0, 1.0);
+        let away = |i: usize| lens.seen(v.place(i).0)[1];
+        let mut ships: Vec<usize> = (0..v.film.actors.len()).filter(|&i| v.here(i)).collect();
+        ships.sort_by(|&a, &b| away(b).total_cmp(&away(a)));
+        ships.dedup_by(|a, b| away(*a) == away(*b));
+        let (far, near) = (ships[0], ships[ships.len() - 1]);
+        assert_ne!(far, near);
+        let order = v.order(&lens, vec![on(far), on(near)]);
+        let when = |d: Drawn| order.iter().position(|o| *o == d).unwrap();
+        assert!(when(Drawn::Glare(on(far))) < when(Drawn::Actor(far)));
+        assert!(when(Drawn::Actor(far)) < when(Drawn::Glare(on(near))));
+        assert!(when(Drawn::Glare(on(near))) < when(Drawn::Actor(near)));
     }
 
     /// The back of a planet's outline goes behind its ball, the front before.
