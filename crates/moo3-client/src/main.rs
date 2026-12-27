@@ -4230,13 +4230,13 @@ impl Hud {
         }
     }
 
-    /// Closes the screen that is open, if one is: a planet opened from the
-    /// SitRep goes back to it.
+    /// Closes the screen that is open, if one is. A planet goes where its Back
+    /// does, to the Planets list or the SitRep it was opened from: it is that
+    /// button Escape presses (`PltBackB`), as the department has closed.
     fn close_open(&mut self) -> bool {
         let planet = self.open.as_deref() == Some(main_screen::PLANET_INFO);
-        let back = planet && self.planet.opener == Opener::Sitrep;
         let was = self.open.take().is_some();
-        if back {
+        if planet {
             self.open = self.planet.opener.back().map(str::to_owned);
         }
         was
@@ -9745,7 +9745,12 @@ impl Hud {
                     self.open_planet(at, Opener::Key);
                 }
             }
-            HotKey::Back if planet => self.open = self.planet.opener.back().map(str::to_owned),
+            HotKey::Back if planet => {
+                self.open = self.planet.opener.back().map(str::to_owned);
+                if self.planet.opener == Opener::List {
+                    self.planets_again(state, me);
+                }
+            }
             HotKey::Back if !self.covered() => self.system_view = None,
             HotKey::Map => self.go_to_map(),
             HotKey::Level if !self.covered() => camera.level(),
@@ -17302,6 +17307,11 @@ impl App {
         }
         if is_escape(event) {
             self.hud.escape_or_ask();
+            // Back on the Planets list with the planet shown last.
+            if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
+                let player = self.session.player;
+                self.hud.planets_again(self.session.view(), player);
+            }
             self.refresh();
         }
     }
@@ -20592,7 +20602,7 @@ mod tests {
         // The planet screen: back to a SitRep, else to what is behind it.
         for (opener, behind) in [
             (Opener::Sitrep, Some(main_screen::SITREP)),
-            (Opener::List, None),
+            (Opener::List, Some(main_screen::PLANETS_FRAME)),
             (Opener::Key, None),
         ] {
             hud.open_planet((0, 1), opener);
