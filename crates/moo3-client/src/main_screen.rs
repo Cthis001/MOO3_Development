@@ -8760,6 +8760,57 @@ pub(crate) mod tests {
         assert_eq!(most(&state, "Alahain-B II", "Cybernetik"), own);
     }
 
+    /// QA read these off the same save just loaded: on an empire's planet
+    /// each region with people holds their own limit whatever VIEW BY names,
+    /// as the list asks first who most of a planet's people are
+    /// (`0x6958a0`). The last three have empty regions: those count the
+    /// viewer's technologies in the moons' shares (`0x6b1e30`).
+    #[test]
+    fn owned_planets_most_people_match_the_original_on_the_turn_200_save() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let words = planet_view_words(&names);
+        let most = |name: &str, view: &str| {
+            let systems = state.galaxy.systems.iter().enumerate();
+            let mut all = systems.filter_map(|(star, s)| Some((star, s.as_ref()?)));
+            let p = all.find_map(|(star, s)| {
+                let mut planets = s.planets.iter().enumerate();
+                planets.find(|(i, _)| planet_name(&state, star, *i) == name)
+            });
+            let p = p.expect(name).1;
+            let view = words.iter().position(|w| w == view).expect(view);
+            let asked = shown_species(&state, me, p, view).map(|s| s as u8);
+            state.planet_room(p, me, asked).to_f64().round() as i64
+        };
+        for (name, seen) in [
+            ("Alwaid II", 16),
+            ("Baalbo II", 28),
+            ("Chi Caneri III", 75),
+            ("Keoan I", 27),
+            ("Nilus I", 37),
+        ] {
+            for view in ["Geodic", "Dominant", "Humanoid"] {
+                assert_eq!(most(name, view), seen, "{name}, {view}");
+            }
+        }
+        let seen = [
+            ("Alsafi I", 93),
+            ("Alwaid III", 22),
+            ("Awenn I", 46),
+            ("Chi Caneri I", 18),
+            ("Chi Caneri II", 25),
+            ("Klystron I", 36),
+            ("Miract I", 83),
+            ("Shedir II", 20),
+            ("Skenandowa IV", 36),
+            ("Persea V", 15),
+            ("Pinell V", 41),
+            ("Rigil-B II", 71),
+        ];
+        assert_eq!(seen.map(|(name, _)| (name, most(name, "Dominant"))), seen);
+    }
+
     /// QA saw these in the original on the same save (row 7.14).
     #[test]
     fn ratings_match_the_original_on_the_turn_200_save() {

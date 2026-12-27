@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([random events in the SitRep](docs/handoffs/random-event-reports/handoff.md),
+([the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
+[random events are told](docs/handoffs/random-events/handoff.md),
 [planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
 [a new game's early economy](docs/handoffs/early-economy/handoff.md),
 [wars that have ended](docs/handoffs/ended-wars/handoff.md),
