@@ -1719,7 +1719,10 @@ fn plan(
     owners: &[Vec<EmpireId>; 2],
     sides: &[Vec<usize>; 2],
     planets: &[Vec<(EmpireId, usize)>; 2],
-    chosen: &[crate::battle_orders::Chosen],
+    (chosen, aims): (
+        &[crate::battle_orders::Chosen],
+        &[crate::battle_orders::Aim],
+    ),
 ) -> Plan {
     use crate::battle_missions as bm;
     let task_forces = |i: usize| {
@@ -1798,7 +1801,23 @@ fn plan(
             .empire(o)
             .is_some_and(|e| e.controller == crate::Controller::Human)
     });
+    // And the planet they chose, one of the other side's.
+    for i in 0..2 {
+        let aim = aims.iter().rev().find(|a| {
+            a.star == star && owners[i].contains(&a.by) && owners[1 - i].contains(&a.against)
+        });
+        let system = state.galaxy.systems.get(star.0 as usize);
+        let system = system.and_then(|s| s.as_ref());
+        let at = aim.zip(system).and_then(|(a, s)| {
+            let mut theirs = planets[1 - i].iter().map(|&(_, p)| p);
+            theirs.find(|&p| s.planets.get(p).is_some_and(|q| q.orbit == a.orbit))
+        });
+        if at.is_some() && missions[i] == bm::ASSAULT {
+            targets[i] = at;
+        }
+    }
     let went = missions;
+    let aimed = targets;
     let scheduled = |came| bm::Scheduled {
         star,
         empires: [owners[0][0], owners[1][0]],
@@ -1808,6 +1827,7 @@ fn plan(
         open,
         computer,
         missions: went,
+        targets: aimed,
         came,
         person,
     };
@@ -2257,7 +2277,14 @@ pub fn fight_scheduled_battles(
                 })
                 .collect()
         });
-        let plan = plan(state, c.star, &owners, &sides, &planets, &orders.missions);
+        let plan = plan(
+            state,
+            c.star,
+            &owners,
+            &sides,
+            &planets,
+            (&orders.missions, &orders.aims),
+        );
         schedule.push(plan.scheduled.clone());
         let defending = [0, 1].map(|i| {
             plan.missions[i] == crate::battle_missions::DEFEND

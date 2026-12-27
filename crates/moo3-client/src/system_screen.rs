@@ -353,8 +353,8 @@ pub fn planet_diameter(size: u8) -> f32 {
 /// The angle down from the map's top edge each planet is drawn at
 /// (`0x492190`, `fpatan` of the map rect's height and width), so they lie
 /// on its diagonal.
-fn planet_angle() -> f32 {
-    AREA_SIZE[1].atan2(AREA_SIZE[0])
+fn planet_angle(area: [f32; 2]) -> f32 {
+    area[1].atan2(area[0])
 }
 
 /// Where the moons of a planet on a ring of radius `r` go (`0x492190`):
@@ -362,18 +362,18 @@ fn planet_angle() -> f32 {
 /// diagonal, or past the top edge down from it, that is clear of the
 /// planet, `wide` across, and of the moons before it. Centres, from the
 /// star.
-fn moon_places(r: f32, wide: f32, moons: &[f32]) -> Vec<[f32; 2]> {
+fn moon_places(area: [f32; 2], r: f32, wide: f32, moons: &[f32]) -> Vec<[f32; 2]> {
     let point = |y: f32| {
-        let (sin, cos) = y.atan2(AREA_SIZE[0]).sin_cos();
+        let (sin, cos) = y.atan2(area[0]).sin_cos();
         [r * cos, r * sin]
     };
     // A rect's corner and size; the original makes each 4 taller.
     let rect = |c: [f32; 2], d: f32| ([c[0] - d / 2.0, c[1] - d / 2.0], [d, d + 4.0]);
-    let mut taken = vec![rect(point(AREA_SIZE[1]), wide)];
+    let mut taken = vec![rect(point(area[1]), wide)];
     let mut down = false;
     let mut out = Vec::new();
     for &d in moons {
-        let mut y = AREA_SIZE[1];
+        let mut y = area[1];
         let mut at = point(y);
         for _ in 0..5000 {
             y += if down { 1.0 } else { -1.0 };
@@ -387,7 +387,7 @@ fn moon_places(r: f32, wide: f32, moons: &[f32]) -> Vec<[f32; 2]> {
             }
             if !down && c[1] < 0.0 {
                 down = true;
-                y = AREA_SIZE[1];
+                y = area[1];
             }
         }
         taken.push(rect(at, d));
@@ -406,6 +406,17 @@ pub fn ring_radius(n: usize) -> f32 {
 /// The planets of `star` as the orbit view draws them, each on the ring
 /// of its orbit (1 to 8). An unexplored system shows no planets.
 pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> Vec<OrbitSpot> {
+    orbit_spots_in((STAR_AT, AREA_SIZE), state, star, viewer)
+}
+
+/// The same with the view in a rect of its own, by its corner and size: the
+/// planets lie on its diagonal.
+pub fn orbit_spots_in(
+    (star_at, area): ([f32; 2], [f32; 2]),
+    state: &GameState,
+    star: usize,
+    viewer: Option<EmpireId>,
+) -> Vec<OrbitSpot> {
     let explored = viewer.is_none_or(|v| state.fog.is_explored(v, star_id(star)));
     let Some(system) = state.galaxy.systems.get(star).and_then(Option::as_ref) else {
         return Vec::new();
@@ -413,7 +424,7 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
     if !explored {
         return Vec::new();
     }
-    let (sin, cos) = planet_angle().sin_cos();
+    let (sin, cos) = planet_angle(area).sin_cos();
     system
         .planets
         .iter()
@@ -434,11 +445,11 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
             let wide: Vec<(usize, f32)> =
                 there.map(|(i, m)| (i, planet_diameter(m.size))).collect();
             let sizes: Vec<f32> = wide.iter().map(|m| m.1).collect();
-            let moons = wide.iter().zip(moon_places(r, diameter, &sizes));
+            let moons = wide.iter().zip(moon_places(area, r, diameter, &sizes));
             OrbitSpot {
                 orbit: p.orbit,
                 ring,
-                centre: [STAR_AT[0] + r * cos, STAR_AT[1] + r * sin],
+                centre: [star_at[0] + r * cos, star_at[1] + r * sin],
                 diameter,
                 name: crate::scene::held_words(
                     &planet_name(state, star, index),
@@ -449,7 +460,7 @@ pub fn orbit_spots(state: &GameState, star: usize, viewer: Option<EmpireId>) -> 
                 contested: settlers.len() > 1 && ours.is_none(),
                 size: p.body.size,
                 moons: moons
-                    .map(|(&(i, d), [x, y])| (i, [STAR_AT[0] + x, STAR_AT[1] + y], d))
+                    .map(|(&(i, d), [x, y])| (i, [star_at[0] + x, star_at[1] + y], d))
                     .collect(),
             }
         })
@@ -2149,8 +2160,8 @@ pub(crate) mod tests {
     fn moons_keep_clear_on_their_planets_ring() {
         let r = ring_radius(3);
         let wide = [22.0, 10.0, 10.0, 13.0];
-        let at = moon_places(r, wide[0], &wide[1..]);
-        let (sin, cos) = planet_angle().sin_cos();
+        let at = moon_places(AREA_SIZE, r, wide[0], &wide[1..]);
+        let (sin, cos) = planet_angle(AREA_SIZE).sin_cos();
         let mut all = vec![[r * cos, r * sin]];
         all.extend(&at);
         for (i, a) in all.iter().enumerate() {
@@ -2164,7 +2175,7 @@ pub(crate) mod tests {
         // Up the ring first.
         assert!(at[0][1] < all[0][1]);
         // Many moons run past the top edge and on below the planet.
-        let many = moon_places(ring_radius(1), 83.0, &[40.0; 4]);
+        let many = moon_places(AREA_SIZE, ring_radius(1), 83.0, &[40.0; 4]);
         assert!(many.iter().any(|m| m[1] > ring_radius(1) * sin));
     }
 

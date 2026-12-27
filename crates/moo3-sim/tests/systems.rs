@@ -15076,6 +15076,68 @@ fn orbital_turn(
     (s, report)
 }
 
+/// The planet a person picks in the scheduler's system view is the one their
+/// side assaults (`0x48fb00`); one that is not the other side's is passed over.
+#[test]
+fn a_person_picks_the_planet_to_assault() {
+    use moo3_sim::battle_missions::{Came, ASSAULT, BLOCKADE};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, me, star, _) = orbital_setup(0);
+    let them = s.empires[2].id;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    // Three planets, the first and the last of them the enemy's.
+    while system.planets.len() < 3 {
+        let mut p = system.planets[0].clone();
+        p.orbit = system.planets.iter().map(|q| q.orbit).max().unwrap() + 1;
+        system.planets.push(p);
+    }
+    let n = system.planets.len();
+    for (i, p) in system.planets.iter_mut().enumerate() {
+        p.owner = (i == 0 || i == n - 1).then_some(them);
+    }
+    let orbits: Vec<u8> = system.planets.iter().map(|p| p.orbit).collect();
+    let fought = |mission: u8, orbit: Option<u8>| {
+        let mut s = s.clone();
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::BattleMission {
+            star,
+            against: them,
+            mission,
+        });
+        if let Some(orbit) = orbit {
+            b.push(Command::BattleTarget {
+                star,
+                against: them,
+                orbit,
+            });
+        }
+        let report = s.advance(&[b]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let row = report.schedule.iter().find(|b| b.star == star).unwrap();
+        let mine = row.side_of(me).unwrap();
+        (row.targets[mine], row.came)
+    };
+    // No ship of theirs is left, so it is won there without a fight.
+    for i in [0, n - 1] {
+        let (target, came) = fought(ASSAULT, Some(orbits[i]));
+        assert_eq!(target, Some(i));
+        assert!(
+            matches!(came, Came::Won(_, at) if at == i),
+            "the battle is at the planet picked: {came:?}"
+        );
+    }
+    // Nobody's planet, and another mission: as if none were picked.
+    assert_eq!(
+        fought(ASSAULT, Some(orbits[1])),
+        fought(ASSAULT, None),
+        "a planet that is not theirs"
+    );
+    assert_eq!(
+        fought(BLOCKADE, Some(orbits[n - 1])),
+        fought(BLOCKADE, None)
+    );
+}
+
 #[test]
 fn a_won_assault_leads_to_the_bombardment_phase() {
     use moo3_sim::bombardment::Act;

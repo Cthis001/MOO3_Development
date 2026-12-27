@@ -1480,7 +1480,7 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
 * Any press on a row picks it (`0x484940`); `outline`
   (`pic_selcombatentry_2pb`) is drawn round it, the top row's at first.
 * SYSTEM VIEW starts grey and is lit when a row on Assault Planet is
-  pressed. It opens the system's screen to choose the planet.
+  pressed. It shows the system to choose the planet in (below).
 * The strength shown (`0x471710`, `Scheduled::strength`) is each side's
   ships in the battle: the live ships of its task forces, less any that
   got away, and its system ships there. When a side's mission is Assault
@@ -1506,8 +1506,34 @@ strength brought, less the ships lost, against the strength brought. The origina
 left (battle `+0x158`, `+0x168`, `+0x178`) was not followed to its source, so
 ships that retreated may count otherwise there.
 
-Not ported: SYSTEM VIEW (always grey), the timer's flashing, and
-the bombardment and ground versions of the screen.
+Not ported: the timer's flashing. (The bombardment and ground versions came
+with 9.16.)
+
+**SYSTEM VIEW (2026-12-26, `0x47f0d0` to `0x47f5c8`).** Read from the program,
+not watched in the original.
+
+* Opening it hides the list (`CbatsLst`) and draws the battle's system in the
+  list's box (`CmbtsBkg`, 774 by 428) with the star system screen's own view
+  (`0x4919f0`), so the planets lie on that box's diagonal. The planet the side
+  goes for has the turning ring (`0x9d9104`). CEDE ALL and NEXT PHASE go grey,
+  and the button reads `SCHSCLDR`, RETURN TO COMBAT SCHEDULER; pressed again
+  (`0x47f0e0`) it brings the list back.
+* While it is up (`0x9eb9d5`), the pointer over a planet of the other side is
+  the enemy cursor, over any other the invalid one. A click on the other
+  side's planet (`0x48fb00`, event 5) sends `tCombatSchedulerActions` kind 4
+  with the planet; the view stays up.
+* The port's order is `Command::BattleTarget { star, against, orbit }` (tag 140,
+  protocol 55), kept in `BattleOrders::aims`. It counts while the side's
+  mission is Assault Planet and the planet is the other side's; with none the
+  computer's choice stands, or the first planet as the missions are paired.
+  `Scheduled::targets` holds what each side went in with.
+
+**No bombarding or invading from the battle screen.** The space combat screen
+has no such button. BOMBARD PLANET, UNLOAD ALL ORDNANCE and LAND TROOPS are in
+one layout only, `GroundCombat_Phase1_Panel` (`BombdPl`, used at `0x44386e`),
+which is ORBITAL ATTACK, opened from the bombardment phase after the battle;
+the port has it (9.16). Of the `SystemOperational_*` layouts the program names
+only `SystemOperational_PlanetInformation_Panel` (`0x495028`).
 
 ### The scheduler in a network game (2026-12-25)
 
@@ -1841,7 +1867,7 @@ and after.
   a sheet column.
 - The detection AI (`0x552740`) of a battle, `0x54d910`'s rows, and the
   path finder's other obstacles (`0x5b0680`'s second list, `0x5aef10`).
-- The combat scheduler's SYSTEM VIEW button and its ground phase (`0x486a30`).
+- The combat scheduler's ground phase (`0x486a30`).
   The bombardment phase (`0x484dd0`) is ported
   ([ground-combat.md](ground-combat.md), "The bombardment phase").
 - Column-level use inside `DEATables` and the other big loaders: the loader
