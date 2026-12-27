@@ -1277,7 +1277,8 @@ OPTIONS, the questions to quit and to end the game, a question on SHIP DESIGN, t
 open department, SitRep or encyclopedia, the star system screen, and a planet
 screen by its Back. With none it asks whether to end the game (`0x44e400`). It
 never closes the picked star's box, the fleet panel or GAME MENU. A planet
-screen from the Planets list goes to the map, as the department's button does;
+screen from the Planets list goes back to the list (the list's department closed as the
+planet opened, `0x5714e0`, so it is Back that is pressed; QA saw it, 2026-12-27);
 from the SitRep back to it; from the star system screen back to that. A Master's
 note takes only Space and `m`, its button, and lets no Escape through
 (`0x4ee240`).
@@ -1784,7 +1785,9 @@ after is a new one or a stalled one. The port's list lives as long; until
 **Rules of use.** One new exchange an empire a turn. What has been sent, new
 or answer, opens again locked. Picking another kind clears the items chosen;
 three a side. ADD SELECTED turns to REMOVE SELECTED on a chosen item, which
-goes back to the end of its category. Exchange Items (`ViewItmR`) shows what a
+goes back to the end of its category. Adding or removing on one side makes that
+side's list afresh, which greys both sides' buttons (`0x430850`); the other's pick stays,
+and its button is lit again by the next click on an item there (`0x430010`; QA saw it). Exchange Items (`ViewItmR`) shows what a
 message trades and drops the answer picked. After an answer the next
 unanswered message shows, else the in-box.
 
@@ -5828,7 +5831,8 @@ checked by `0x4451c0`, too early in the same way. The port
 does the same (`personnel::Picks::checked`).
 
 **AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
-the empire's flag in its colour, its name and the number of agents. The name is red while
+the empire's flag in its colour (the 32 pixel picture, `pflagNN_cr`), its name and,
+kept to the list's right edge (`AUTOPOS`), the number of agents. The name is red while
 agents there are called home; RECALL AGENTS then says CANCEL RECALL (`LDRSECRE`).
 AGENT INSERTION lists every empire slot the viewer has had contact with (`0x445fb0`,
 `0x5bdf80`) but its own, in slot order, so the New Orions come first.

@@ -14,7 +14,7 @@ use moo3_sim::{Command, GameState};
 
 use moo3_data::layout::Layout;
 
-use crate::diplomacy_screen::flag;
+use crate::diplomacy_screen::large_flag;
 use crate::dropdown::{Dropdown, Item};
 use crate::image::Placed;
 use crate::main_screen::{shown_empire, ScreenContent};
@@ -61,6 +61,8 @@ pub const AGENT_PICTURE: &str = "espRAIPi/_pic";
 pub const INSERT_LIST: &str = "espSRRmA";
 pub const INSERT: &str = "espRInAg";
 pub const CANCEL: &str = "espRCanc";
+/// How many agents an empire of either list holds.
+const AGENTS_THERE: &str = "espRSpNu";
 /// The leaders tab's list of the High Council.
 pub const COUNCIL: &str = "leaInfSR";
 
@@ -670,7 +672,7 @@ impl<'a> Office<'a> {
         let mut v = View::default();
         let name = empire_name(self.state, them);
         v.texts.insert("espREmNa".into(), name);
-        v.texts.insert("espRSpNu".into(), agents.to_string());
+        v.texts.insert(AGENTS_THERE.into(), agents.to_string());
         let colour = if self.recalled(them) { RED } else { BLACK };
         v.colours.insert("espREmNa".into(), colour);
         v
@@ -866,12 +868,17 @@ impl<'a> Office<'a> {
                     // A row is as wide as its list (`0x446000`).
                     size[0] = room.size[0];
                     v.sizes.insert(parts.lit.into(), size);
+                    if let Some(own) = root.size() {
+                        // The count keeps to the right edge (its `AUTOPOS`).
+                        let wider = size[0] - own[0];
+                        v.shift.insert(AGENTS_THERE.into(), [wider, 0.0]);
+                    }
                 }
                 drawn.extend(screen::lay_out_node_at(row, root, at, &v, paint));
                 if let Some(e) = flags.get(n) {
                     // `espREmCo`: the empire's flag in its colour.
                     let at = [at[0] + 8.0, at[1] + 7.0];
-                    drawn.extend(flag(self.state, *e, at, [32.0, 32.0], paint));
+                    drawn.extend(large_flag(self.state, *e, at, paint));
                 }
             }
             match named(&areas, parts.frame) {
