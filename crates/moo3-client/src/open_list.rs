@@ -300,7 +300,7 @@ impl Hud {
                 main_screen::keep_shown(state, player, &mut self.current_picks);
                 main_screen::pick_filter(which, line, &mut self.current_picks);
                 self.light_current(state, player);
-                self.designs_bar = Default::default();
+                self.designs_refilled(state, player);
             }
             ListBox::PlanetSort(i) => {
                 self.planet_sort[i] = line;

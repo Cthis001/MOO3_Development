@@ -9055,8 +9055,8 @@ impl Hud {
                     if on(main_screen::HIDE_OBSOLETE) {
                         main_screen::keep_shown(state, player, &mut self.current_picks);
                         self.current_picks.hide_obsolete = !self.current_picks.hide_obsolete;
-                        self.designs_bar = Bar::default();
                         self.current_picks.design = 0;
+                        self.designs_refilled(state, player);
                         self.light_current(state, player);
                         return (true, None);
                     }
@@ -12048,6 +12048,15 @@ impl Hud {
             .flatten();
         if let Some((_, t)) = list.filter(|(a, _)| designs.over(a, q)) {
             self.designs_bar = self.designs_bar.step(by, designs.fit(t.rows.len()));
+        }
+    }
+
+    /// CURRENT DESIGNS lists other designs, after a filter or Hide Obsolete.
+    fn designs_refilled(&mut self, state: &GameState, player: Option<EmpireId>) {
+        if let Some(e) = player.and_then(|me| state.empire(me)) {
+            let rows = main_screen::current_designs(state, e, self.current_picks).len();
+            let fit = design_lists::DESIGNS.fit(rows);
+            self.designs_bar = self.designs_bar.refilled(fit);
         }
     }
 

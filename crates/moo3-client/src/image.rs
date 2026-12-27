@@ -208,7 +208,7 @@ impl Image {
         let mut x = 0.0f32;
         let mut letters = Vec::new();
         let mut last = None;
-        // The ink's left and top edge, in large pixels from the pen's start
+        // The letters' left and top edge, in large pixels from the pen's start
         // and the base line. A blank has its place on the line.
         let mut edge: Option<[i32; 2]> = None;
         for ch in text.chars() {
@@ -269,8 +269,8 @@ pub struct Face {
     letters: std::cell::RefCell<HashMap<(ab_glyph::GlyphId, u32), Rc<Letter>>>,
 }
 
-/// A letter in pixels that are on or off, placed from the pen on the base
-/// line (down is positive).
+/// A letter in pixels that are on or off, in the box its outline touches,
+/// placed from the pen on the base line (down is positive).
 struct Letter {
     left: i32,
     top: i32,
@@ -332,18 +332,13 @@ impl Face {
                 *p = coverage >= 0.5;
             }
         });
-        // Down to its ink.
-        let inked = |x: usize| (0..h).any(|y| on[y * w + x]);
-        let (Some(l), Some(r)) = ((0..w).find(|x| inked(*x)), (0..w).rfind(|x| inked(*x))) else {
-            return letter;
-        };
-        let blank = on.iter().position(|p| *p).unwrap_or_default() / w;
-        letter.left = bounds.min.x as i32 + l as i32;
-        letter.top = bounds.min.y as i32 + blank as i32;
-        letter.width = r + 1 - l;
-        for row in on.chunks_exact(w).skip(blank) {
-            letter.on.extend_from_slice(&row[l..=r]);
-        }
+        // The whole pixels its outline touches, inked or not, as FreeType
+        // measures a letter (`0x75d470`): a round capital of 35.1 counts as
+        // 36 high, though its top row has no pixel on.
+        letter.left = bounds.min.x as i32;
+        letter.top = bounds.min.y as i32;
+        letter.width = w;
+        letter.on = on;
         letter
     }
 }

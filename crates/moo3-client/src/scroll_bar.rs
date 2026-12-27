@@ -61,14 +61,48 @@ impl Fit {
         self.tall <= self.room
     }
     fn track(self) -> f32 {
-        (self.room - 2.0 * SCROLL_ARROW).max(WIDE)
+        Reach::from(self).track()
     }
     fn thumb(self) -> f32 {
-        (self.track() * self.room / self.tall.max(1.0)).clamp(WIDE, self.track())
+        Reach::from(self).thumb()
+    }
+    fn way(self) -> f32 {
+        Reach::from(self).way()
+    }
+    fn page(self) -> f32 {
+        Reach::from(self).page()
+    }
+}
+
+/// A [`Fit`] whose bar is `margin` shorter than the box: the original
+/// scrolls by the height of the rect that holds list and bar
+/// (`SCRRHOOK`, `0x7046c0`), which may have an edge round them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reach {
+    pub fit: Fit,
+    pub margin: f32,
+}
+
+impl From<Fit> for Reach {
+    fn from(fit: Fit) -> Reach {
+        Reach { fit, margin: 0.0 }
+    }
+}
+
+impl Reach {
+    /// How high the bar is, its arrows and all.
+    fn bar(self) -> f32 {
+        self.fit.room - self.margin
+    }
+    fn track(self) -> f32 {
+        (self.bar() - 2.0 * SCROLL_ARROW).max(WIDE)
+    }
+    fn thumb(self) -> f32 {
+        (self.track() * self.fit.room / self.fit.tall.max(1.0)).clamp(WIDE, self.track())
     }
     /// How far the thumb can go.
     fn way(self) -> f32 {
-        if self.fits() {
+        if self.fit.fits() {
             0.0
         } else {
             self.track() - self.thumb()
@@ -76,7 +110,7 @@ impl Fit {
     }
     /// How far the thumb goes for the list to move by its box's height.
     fn page(self) -> f32 {
-        self.way() * self.room / (self.tall - self.room).max(1.0)
+        self.way() * self.fit.room / (self.fit.tall - self.fit.room).max(1.0)
     }
 }
 
@@ -92,37 +126,65 @@ impl Bar {
 
     /// How many pixels of the list are above its box.
     pub fn above(self, fit: Fit) -> f32 {
-        if fit.way() <= 0.0 {
+        self.exactly_above(fit).round()
+    }
+
+    /// The same, not yet on a whole pixel.
+    pub fn exactly_above(self, fit: impl Into<Reach>) -> f32 {
+        let reach = fit.into();
+        let way = reach.way();
+        if way <= 0.0 {
             return 0.0;
         }
-        let part = self.0.min(fit.way()) / fit.way();
-        (part * (fit.tall - fit.room)).round()
+        self.0.min(way) / way * (reach.fit.tall - reach.fit.room)
+    }
+
+    /// The bar as its list is filled again: its thumb stays where it is
+    /// (`0x517cd0` leaves it alone), or comes back to the end of its way if
+    /// it is now past it (`0x706c10`). A list that fits leaves it too.
+    pub fn refilled(self, fit: impl Into<Reach>) -> Bar {
+        let reach = fit.into();
+        if reach.fit.fits() {
+            self
+        } else {
+            Bar(self.0.min(reach.way()))
+        }
     }
 
     /// `n` presses of an arrow, or a [`PAGE`]. The wheel goes as so many
     /// ([`notch`]).
-    pub fn step(self, n: isize, fit: Fit) -> Bar {
+    pub fn step(self, n: isize, fit: impl Into<Reach>) -> Bar {
+        let fit = fit.into();
         if n.abs() == PAGE {
             return self.by(n.signum() as f32 * fit.page(), fit);
         }
         self.by(n as f32 * STEP, fit)
     }
 
-    fn by(self, far: f32, fit: Fit) -> Bar {
+    fn by(self, far: f32, fit: Reach) -> Bar {
+        // Nothing moves the bar of a list that fits; its thumb is where it
+        // was when the list grows again (seen on CURRENT DESIGNS).
+        if fit.way() <= 0.0 {
+            return self;
+        }
         Bar((self.0.min(fit.way()) + far).clamp(0.0, fit.way()))
     }
 
     /// The bar after a press `y` down it: its arrows step, and its track
     /// moves the list by its box's height (`0x706b60`). A press on the
     /// thumb holds it, and it goes with the pointer ([`crate::thumb`]).
-    pub fn press(self, y: f32, fit: Fit) -> Bar {
+    pub fn press(self, y: f32, fit: impl Into<Reach>) -> Bar {
+        let fit = fit.into();
+        if fit.way() <= 0.0 {
+            return self;
+        }
         if let Some([top, _]) = crate::thumb::dragged() {
             return Bar(top.min(fit.way()));
         }
         let at = self.0.min(fit.way());
         if y < SCROLL_ARROW {
             self.step(-1, fit)
-        } else if y >= fit.room - SCROLL_ARROW {
+        } else if y >= fit.bar() - SCROLL_ARROW {
             self.step(1, fit)
         } else {
             match self.track(y, fit) {
@@ -137,7 +199,8 @@ impl Bar {
 
     /// Which way a press `y` down the bar moves the list by its box's
     /// height: -1 on the track over the thumb, 1 under it, 0 elsewhere.
-    pub fn track(self, y: f32, fit: Fit) -> i8 {
+    pub fn track(self, y: f32, fit: impl Into<Reach>) -> i8 {
+        let fit = fit.into();
         let (at, y) = (self.0.min(fit.way()), y - SCROLL_ARROW);
         if crate::thumb::dragged().is_some() || y < 0.0 || y >= fit.track() {
             0
@@ -158,8 +221,9 @@ impl Bar {
 
     /// The same for the bar whose thumb is called `thumb`, where the box has
     /// no name.
-    pub fn show_thumb(self, thumb: &str, fit: Fit, view: &mut View) {
-        if fit.fits() {
+    pub fn show_thumb(self, thumb: &str, fit: impl Into<Reach>, view: &mut View) {
+        let fit = fit.into();
+        if fit.fit.fits() {
             view.still.push(thumb.to_owned());
         } else {
             view.thumbs.insert(thumb.to_owned(), self.thumb(fit));
@@ -167,7 +231,8 @@ impl Bar {
     }
 
     /// Where the view puts the thumb (`View::thumbs`).
-    pub fn thumb(self, fit: Fit) -> [f32; 2] {
+    pub fn thumb(self, fit: impl Into<Reach>) -> [f32; 2] {
+        let fit = fit.into();
         let track = fit.track();
         [self.0.min(fit.way()) / track, fit.thumb() / track]
     }
@@ -251,7 +316,7 @@ impl Across {
             return on(Bar(at));
         };
         let shown = self.past(fit) / (fit.tall - fit.room) * fit.way();
-        on(Bar(shown).by(by, fit))
+        on(Bar(shown).by(by, fit.into()))
     }
 
     /// Puts the bar whose thumb is called `thumb` in `view`.
@@ -587,7 +652,8 @@ mod tests {
         };
         assert!(fit.fits());
         assert_eq!(Bar(30.0).above(fit), 0.0);
-        assert_eq!(Bar::default().step(3, fit), Bar::default());
+        assert_eq!(Bar(30.0).step(3, fit), Bar(30.0));
+        assert_eq!(Bar(30.0).press(5.0, fit), Bar(30.0));
     }
 
     #[test]
