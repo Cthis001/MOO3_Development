@@ -641,20 +641,38 @@ fn mean_unrest<'a>(planets: impl Iterator<Item = &'a [Region]>) -> Fixed {
     }
 }
 
+/// The tax collection multipliers a planet's lists give.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Collection {
+    /// On the planet's own tax: `mTaxColl` times `gTaxColl`.
+    pub planet: Fixed,
+    /// On its system's tax: `gTaxColl` alone.
+    pub system: Fixed,
+}
+
+impl Collection {
+    pub fn of(mods: &Modifiers) -> Self {
+        let system = mods.mul(tags::COLLECTION);
+        Self {
+            planet: mods.mul(tags::PLANET_COLLECTION) * system,
+            system,
+        }
+    }
+}
+
 /// What a planet raises in taxes at its own rate this turn (`tPlanet`
 /// slot 41, `0x6b4ab0`): its gross product times its own tax rate, times
 /// the collection multipliers, truncated. A planet's tax recipient
 /// (`+0x1c`) is the planet itself (`0x693500`), so this goes to its own
 /// balance. The original also taxes a second planet value (planet
 /// `+0x38`) the same way; it is 0 for a planet.
-pub fn planet_taxes(gross_product: i64, trade: i64, rate: Fixed, mods: &Modifiers) -> i64 {
+pub fn planet_taxes(gross_product: i64, trade: i64, rate: Fixed, at: Collection) -> i64 {
     let base = Fixed::from_raw(
         gross_product
             .saturating_add(trade)
             .saturating_mul(rate.raw()),
     );
-    let mul = mods.mul(tags::PLANET_COLLECTION) * mods.mul(tags::COLLECTION);
-    (base * mul).trunc()
+    (base * at.planet).trunc()
 }
 
 /// What a system raises at the system rate (the same slot 41 on
@@ -662,13 +680,13 @@ pub fn planet_taxes(gross_product: i64, trade: i64, rate: Fixed, mods: &Modifier
 /// the rate and the collection multipliers of the system and empire,
 /// truncated. It goes to the planet that collects for the system
 /// ([`crate::system::collector`]).
-pub fn system_taxes(gross_product: i64, trade: i64, rate: Fixed, mods: &Modifiers) -> i64 {
+pub fn system_taxes(gross_product: i64, trade: i64, rate: Fixed, at: Collection) -> i64 {
     let base = Fixed::from_raw(
         gross_product
             .saturating_add(trade)
             .saturating_mul(rate.raw()),
     );
-    (base * mods.mul(tags::COLLECTION)).trunc()
+    (base * at.system).trunc()
 }
 
 /// What the empire raises at the empire rate (empire slot 41,
@@ -975,9 +993,18 @@ mod tests {
     #[test]
     fn taxes_on_gross_product() {
         let rate = Fixed::from_int(2).div_int(10);
-        assert_eq!(planet_taxes(1000, 0, rate, &Modifiers::default()), 199);
-        assert_eq!(planet_taxes(0, 0, rate, &Modifiers::default()), 0);
+        assert_eq!(
+            planet_taxes(1000, 0, rate, Collection::of(&Modifiers::default())),
+            199
+        );
+        assert_eq!(
+            planet_taxes(0, 0, rate, Collection::of(&Modifiers::default())),
+            0
+        );
         // The system's, on the same terms.
-        assert_eq!(system_taxes(1000, 0, rate, &Modifiers::default()), 199);
+        assert_eq!(
+            system_taxes(1000, 0, rate, Collection::of(&Modifiers::default())),
+            199
+        );
     }
 }
