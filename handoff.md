@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([keys in text boxes](docs/handoffs/text-box-keys/handoff.md),
+([an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
+[keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
 [the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
 [random events are told](docs/handoffs/random-events/handoff.md),

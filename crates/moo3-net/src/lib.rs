@@ -115,8 +115,10 @@ pub use turn::{
 /// empires' governments and entourages do; 62 random events are rolled for the
 /// empires still in the game, not for dead ones; 63 scouts, transports,
 /// colony and outpost ships hide in a space battle, and in one somebody plays or
-/// watches ships can be out of the enemy's sight.
-pub const PROTOCOL: u16 = 63;
+/// watches ships can be out of the enemy's sight; 64 a region works a turn in the unrest it had and
+/// comes to its new unrest after, and a planet that breaks away or is given to
+/// another empire settles at Unrest2.
+pub const PROTOCOL: u16 = 64;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
