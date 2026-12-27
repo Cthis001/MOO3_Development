@@ -2579,6 +2579,30 @@ impl Hud {
         true
     }
 
+    /// The ship picture `spot` was dragged from its place with the left
+    /// button and let go on the star `to`: its panel opens, as the press
+    /// opened it in the original, and its task forces are sent there,
+    /// straight and off the lanes (`0x5686fe`, `0x49de40`).
+    fn drop_fleet(
+        &mut self,
+        spot: FleetSpot,
+        to: Option<moo3_core::StarId>,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Vec<Command> {
+        use moo3_client::orders::{send_picked, Way};
+        let orders = match (player, to) {
+            (Some(me), Some(to)) if spot.owner == me => {
+                send_picked(state, me, &spot.forces, to, Way::Straight, queued)
+            }
+            _ => Vec::new(),
+        };
+        self.pick_star(state, None);
+        self.show_fleet(spot, player);
+        orders
+    }
+
     /// Opens the fleet panel for the ship picture `spot`, which the keys
     /// go on from (`+0xd0`). The one that stands for several empires is
     /// none's.
@@ -9557,10 +9581,12 @@ impl Hud {
         if let Some(mode) = panel {
             self.close_list();
             self.open_saves(mode, state, me);
-            // By the key the name box has the focus at once (`0x44a620`);
-            // from the menu the click that opened it takes it away again.
+            // By the key the name box has the focus at once, its whole name
+            // marked (`0x44a620`); from the menu the click that opened it
+            // takes both away again.
             if let Some(p) = self.saves.as_mut().filter(|p| p.mode == Mode::Save) {
                 p.focus(Some(p.name.text.chars().count()));
+                p.name.mark_all();
             }
             return KeyDone::Shown(None);
         }
@@ -12788,6 +12814,66 @@ impl Hud {
             || (self.open.as_deref() == Some(main_screen::PLANET_INFO) && self.planet.typing())
     }
 
+    /// The text box that takes the keys. Not the relay's, which shows only
+    /// the end of its words.
+    fn focused_field(&mut self) -> Option<&mut moo3_client::setup::TextField> {
+        use moo3_client::{saves::Mode, setup::Field};
+        if self.depth() > 0 {
+            let top = matches!(self.top(), Some(Over::Saves(p)) if p.mode == Mode::Save);
+            let panel = self.saves.as_mut().filter(|p| top && p.typing);
+            return panel.filter(|p| p.ask.is_none()).map(|p| &mut p.name);
+        }
+        if self.setup.is_some() {
+            let setup = self.setup.as_mut()?;
+            let field = setup.focus.filter(|f| *f != Field::Relay)?;
+            return Some(setup.field(field));
+        }
+        if self.front.is_some() {
+            return match self.front.as_mut()? {
+                Front::Race(s) if s.typing => Some(&mut s.name),
+                Front::RacePicks(s) if s.typing => Some(&mut s.name),
+                Front::NewGame(s) if s.typing => s.auto_run.as_mut(),
+                _ => None,
+            };
+        }
+        if self.chat.open {
+            return Some(&mut self.chat.entry);
+        }
+        if self.formation.as_ref().is_some_and(|f| f.typing()) {
+            return self.formation.as_mut().map(|f| f.typed_name());
+        }
+        if self.task_force.as_ref().is_some_and(|f| f.typing()) {
+            return self.task_force.as_mut().map(|f| f.typed_name());
+        }
+        if self.encyclopedia.as_ref().is_some_and(|w| w.typing) {
+            return self.encyclopedia.as_mut().map(|w| &mut w.keyword);
+        }
+        if self.star_typing() {
+            return self.system_view.as_mut()?.rename.as_mut();
+        }
+        if self.design_typing() {
+            return self.design_name().map(|n| &mut n.field);
+        }
+        if self.new_design_open() && self.new_design.panel.as_ref().is_some_and(|p| p.typing) {
+            return self.new_design.panel.as_mut().map(|p| p.typed_speed());
+        }
+        let planet = self.open.as_deref() == Some(main_screen::PLANET_INFO);
+        self.planet.typed_name().filter(|_| planet)
+    }
+
+    /// How many letters of the text box `b` lie left of `x`.
+    fn letters_at(&mut self, b: &moo3_client::screen::EditBox, x: f32) -> usize {
+        let Some(assets) = &mut self.assets else {
+            return b.words.chars().count();
+        };
+        let mut painter = InstallPainter {
+            assets,
+            fonts: &mut self.fonts,
+            scale: 1.0,
+        };
+        moo3_client::screen::letters_before(&b.words, x - b.from, &b.style, &mut painter)
+    }
+
     /// Whether the star's RENAME box takes the keys.
     fn star_typing(&self) -> bool {
         self.open.is_none()
@@ -14222,10 +14308,19 @@ struct App {
     panning: bool,
     /// Where the left button went down, to tell a click from a drag.
     pressed_at: Option<[f32; 2]>,
+    /// The ship picture the left button went down on.
+    fleet_held: Option<FleetSpot>,
     /// The star last clicked and when, to tell a double click.
     last_star_click: Option<(moo3_core::StarId, moo3_client::double_click::Press)>,
     /// Where and when the last left press was, for double clicks.
     last_press: Option<([f32; 2], moo3_client::double_click::Press)>,
+    /// The left button went down here, and the screen has not been laid out
+    /// since: a text box there takes it once it has the focus.
+    text_due: Option<[f32; 2]>,
+    /// The text box it is held on.
+    text_held: Option<moo3_client::screen::EditBox>,
+    /// When it was let go on one, and when that was the second time.
+    text_clicks: [Option<moo3_client::double_click::Press>; 2],
     rounds: moo3_client::double_click::Rounds,
     error: Option<String>,
 }
@@ -14332,6 +14427,7 @@ impl App {
             &self.camera,
         );
         self.caret_shown = moo3_client::screen::caret_seen();
+        self.press_text();
         let turning = self.hud.assets.as_ref().map(|a| a.turning.clone());
         let spots = turning.and_then(|t| turning::find(t, &self.hud.stars, &pictures));
         self.frame.show(pictures, true);
@@ -14339,6 +14435,68 @@ impl App {
         if let Some(w) = &self.window {
             w.set_title(&self.title());
         }
+    }
+
+    /// A press on the text box with the focus, now that it is laid out: the
+    /// cursor goes there and the letters can be marked from there on.
+    fn press_text(&mut self) {
+        let boxes = moo3_client::screen::take_boxes();
+        let Some(q) = self.text_due.take() else {
+            return;
+        };
+        let Some(words) = self.hud.focused_field().map(|f| f.text.clone()) else {
+            return;
+        };
+        let on = |b: &moo3_client::screen::EditBox| b.contains(q) && b.words == words;
+        let Some(on) = boxes.into_iter().find(on) else {
+            return;
+        };
+        let letters = self.hud.letters_at(&on, q[0]);
+        if let Some(field) = self.hud.focused_field() {
+            field.press(letters);
+        }
+        self.text_held = Some(on);
+        self.refresh_soon();
+    }
+
+    /// The pointer moves to `q` with the button held on a text box: the
+    /// letters up to there are marked. Whether it is held on one.
+    fn drag_text(&mut self, q: [f32; 2]) -> bool {
+        let Some(on) = self.text_held.clone() else {
+            return false;
+        };
+        let letters = self.hud.letters_at(&on, q[0]);
+        let letters = (q[0] >= on.from).then_some(letters);
+        if self.hud.focused_field().is_some_and(|f| f.drag(letters)) {
+            self.refresh_soon();
+        }
+        true
+    }
+
+    /// The button is let go on a text box: a second time within a quarter
+    /// of a second marks the word there, a third everything (`0x72f430`).
+    fn drop_text(&mut self) {
+        const APART: std::time::Duration = std::time::Duration::from_millis(250);
+        self.text_due = None;
+        if self.text_held.take().is_none() {
+            return;
+        }
+        let now = moo3_client::double_click::Press::now();
+        let soon = self
+            .text_clicks
+            .map(|t| t.is_some_and(|t| self.rounds.pairs_in(t, now, APART)));
+        let Some(field) = self.hud.focused_field() else {
+            return;
+        };
+        match soon {
+            [true, _] => {
+                field.mark_word();
+                self.text_clicks = [None, Some(now)];
+            }
+            [_, true] => field.mark_all(),
+            _ => self.text_clicks[0] = Some(now),
+        }
+        self.refresh_soon();
     }
 
     /// Whether the galaxy map moves by itself: its dust twinkles with the
@@ -17329,6 +17487,8 @@ impl ApplicationHandler for App {
                 let q = [0, 1].map(|i| (now[i] - at[i]) / scale);
                 if self.front_held && moo3_client::dropdown::drag(q) {
                     self.refresh();
+                } else if self.front_held && self.drag_text(q) {
+                    // Its letters are marked as far as the pointer.
                 } else if self.panning {
                     self.camera
                         .pan(now[0] - self.cursor[0], now[1] - self.cursor[1]);
@@ -17413,6 +17573,9 @@ impl ApplicationHandler for App {
                     moo3_client::thumb::release();
                     moo3_client::dropdown::release();
                 }
+                if !pressed && button == MouseButton::Left {
+                    self.drop_text();
+                }
                 if !pressed && button == MouseButton::Right && self.hud.help.ask() {
                     self.refresh();
                 }
@@ -17490,6 +17653,11 @@ impl ApplicationHandler for App {
                     }
                     (false, None)
                 };
+                if self.front_held && self.hud.focused_field().is_some() {
+                    let (scale, at) = self.hud.fit;
+                    self.text_due = Some([0, 1].map(|i| (self.cursor[i] - at[i]) / scale));
+                    self.refresh_soon();
+                }
                 // The press sound of the control that took the click (a
                 // button's, a panel tab's, ...), and what else it set off.
                 let press = moo3_client::screen::take_pressed();
@@ -17545,8 +17713,28 @@ impl ApplicationHandler for App {
                                 to,
                             )
                         });
+                    let held = self.fleet_held.take();
                     if pressed {
                         self.pressed_at = Some(self.cursor);
+                        self.fleet_held = self.hud.fleet_at(
+                            self.session.view(),
+                            self.session.player,
+                            self.session.queued(),
+                            &self.camera,
+                            self.cursor,
+                        );
+                    } else if let Some(spot) = held.filter(|_| click.is_none() && self.dragging) {
+                        let orders = self.hud.drop_fleet(
+                            spot,
+                            at,
+                            self.session.view(),
+                            self.session.player,
+                            self.session.queued(),
+                        );
+                        for order in orders {
+                            self.session.queue(order);
+                        }
+                        self.refresh();
                     } else if let Some(orders) = sent {
                         self.hud.fleet_panel = None;
                         for order in orders {
@@ -18173,8 +18361,9 @@ fn typed(
         Key::Named(NamedKey::Delete) => Some(K::Delete),
         Key::Named(NamedKey::ArrowLeft) => Some(K::Left),
         Key::Named(NamedKey::ArrowRight) => Some(K::Right),
-        Key::Named(NamedKey::Home) => Some(K::Home),
-        Key::Named(NamedKey::End) => Some(K::End),
+        // Up and Down go to the start and the end too (`0x730570`).
+        Key::Named(NamedKey::Home | NamedKey::ArrowUp) => Some(K::Home),
+        Key::Named(NamedKey::End | NamedKey::ArrowDown) => Some(K::End),
         Key::Named(NamedKey::Tab) => Some(K::Tab),
         Key::Named(NamedKey::Enter) => Some(K::Enter),
         _ => {
@@ -18857,8 +19046,12 @@ fn run() -> ExitCode {
         dragging: false,
         panning: false,
         pressed_at: None,
+        fleet_held: None,
         last_star_click: None,
         last_press: None,
+        text_due: None,
+        text_held: None,
+        text_clicks: [None; 2],
         rounds: moo3_client::double_click::Rounds::default(),
         error: None,
     };
@@ -20988,6 +21181,16 @@ mod tests {
             hud.saves = None;
             press(&mut hud, &state, me, key);
             assert!(hud.saves.is_some(), "{key:?}");
+            // SAVE GAME takes the keys, its whole name marked.
+            let marked = hud.focused_field().map(|f| (f.marked(), f.text.len()));
+            match key {
+                HotKey::Save => {
+                    let (range, letters) = marked.unwrap();
+                    assert!(letters > 0);
+                    assert_eq!(range, Some(0..letters));
+                }
+                _ => assert_eq!(marked, None),
+            }
         }
     }
 
@@ -22762,8 +22965,32 @@ mod tests {
         let arrow = |p: &&Placed| p.at == [list[0] + 166.0, list[1]];
         assert_eq!(drawn.iter().filter(arrow).count(), 1);
 
-        // One of them has an order: a star gets nothing from any.
+        // Dragged to a star they all go, straight there, whatever orders
+        // they have; another empire's do not, nor any let go beside a star.
         let to = state.galaxy.stars.iter().find(|s| s.id != star).unwrap().id;
+        let spot = hud.fleet_at(&state, Some(me), &[], &camera, spot.centre);
+        let spot = spot.unwrap();
+        hud.fleet_panel = None;
+        let sent = hud.drop_fleet(spot.clone(), Some(to), &state, Some(me), &[]);
+        let route = |id| {
+            [None, Some(to)].map(|star| Command::AddWaypoint {
+                task_force: id,
+                star,
+            })
+        };
+        assert_eq!(
+            sent,
+            ids.iter().copied().flat_map(route).collect::<Vec<_>>()
+        );
+        assert_eq!(hud.fleet_panel.as_ref().unwrap().picked, ids);
+        let sent = hud.drop_fleet(spot.clone(), None, &state, Some(me), &[]);
+        assert!(sent.is_empty());
+        let theirs = Some(EmpireId(me.0 + 1));
+        let sent = hud.drop_fleet(spot.clone(), Some(to), &state, theirs, &[]);
+        assert!(sent.is_empty());
+        hud.show_fleet(spot, Some(me));
+
+        // One of them has an order: a star gets nothing from any.
         assert_eq!(
             hud.fleet_panel_send(&state, Some(me), &[], to),
             Some(vec![])

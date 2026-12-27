@@ -3975,7 +3975,7 @@ impl NameBox {
                 text: words.to_owned(),
                 cursor: words.chars().count(),
                 max: DESIGN_NAME_MAX,
-                digits: false,
+                ..Default::default()
             },
             typing: false,
         }
