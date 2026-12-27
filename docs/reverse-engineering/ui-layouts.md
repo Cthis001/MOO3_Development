@@ -1649,8 +1649,15 @@ program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
   let go over a star, every task force of the picture gets that one star as its way
   (`0x5686fe`, `0x49de40`): straight there off the lanes, as with Ctrl held, and with
   no look at whether an order holds it. The original does not look whose they are
-  either; the port sends only the player's own (`Hud::drop_fleet`). Traced, not
-  watched in the original.
+  either; the port sends only the player's own (`Hud::drop_fleet`). QA tried
+  it in the running original (KLACKON turn 200, 2026-12-27): the map was normal all
+  the way from Drakka to Tegmine, went black as the button was let go, and no send
+  was seen. The code does not say why. `0x49de40` only queues order 64 for each task
+  force, first with no star (`0x49dfd0`), then with the star (`0x49dea0`), the same
+  two a click on the star gives (`0x44d290`), and neither it nor the lines round it
+  (`0x568743`) touch the view. The click's steps after that (`0x49be50`, the aim
+  `+0xdb` cleared, `0x570150`) are not done for a drop. The port sends the fleet and
+  keeps its map.
 * **Place.** The layout's own, (15, 15) on the map's rect, whichever picture
   was clicked: (17, 37) of the screen. It can then be dragged:
   "Panels that can be dragged", below.

@@ -66,8 +66,10 @@ what they list under "Left", as do the older ones they name.
 * The PR this file came with ([plan](docs/plans/list-keys.md)): Up, Down, Page Up and Page Down
   go to the list under the pointer.
 * QA's fleet drag that did nothing on a black map: the drag works in a window with QA's own build.
-  The map had been scrolled to an empty corner of the galaxy, which both games allow
-  ([original bug 199](docs/original-bugs.md)); the `h` key brings it back.
+  The map had been scrolled to an empty corner of the galaxy, which the original's limit
+  allows too ([original bug 199](docs/original-bugs.md)); the `h` key brings it back. In the original the map
+  also went black as the fleet was let go, from a normal view. Its code sends the order and does
+  not explain that.
 
 Space battles have their own list, in the handoff above.
 
