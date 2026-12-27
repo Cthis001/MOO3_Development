@@ -89,6 +89,14 @@ invading: the original has them on ORBITAL ATTACK only.
    watched.
 3. 8.1's row lists what else is left of the rules.
 
+## Added later on 2026-12-27
+
+* QA could not find the planet: the port lost short taps of the camera's keys (`HeldKeys` keeps
+  them now). `xdotool key --delay 80` holds a key 40 ms and rests 40 ms. In the original a tap
+  goes further where frames are slow, as it asks for the keys once a frame; do not copy that.
+* The planet and a moon of Pinell IV were seen in the original since: same size, distance and
+  colours as the port's. Which side of the map the fleets come from is chance in both games.
+
 ## Good to know
 
 * TASK FORCES IN BATTLE lists only what is picked, so it is empty as a battle opens, in the
