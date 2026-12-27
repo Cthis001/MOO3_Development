@@ -227,14 +227,19 @@ impl Image {
             last = Some(id);
         }
         let width = x.ceil().max(1.0) as u32;
-        let height = (scaled.ascent() - scaled.descent()).ceil().max(1.0) as u32;
-        let mut img = Image::new(width, height);
-        let scale = spacing.map_or(1.0, |s| px / s.height(font));
-        img.words = (scale * 100.0).round().clamp(1.0, 10_000.0) as u16;
         let [left, top] = edge.unwrap_or_default();
         // The row the ink starts in: a part of a pixel over the base line
         // is dropped, not rounded (`0x75e0a0`).
         let from = base_row(font, px) + top / N;
+        // As high as a line, and a row more where a tail goes under it.
+        let feet = letters.iter().filter_map(|(_, l)| {
+            let foot = l.on.iter().rposition(|on| *on)? / l.width;
+            Some(from + (l.top + foot as i32 - top) / N + 1)
+        });
+        let height = line_rows(font, px).max(feet.max().unwrap_or(0) as u32);
+        let mut img = Image::new(width, height);
+        let scale = spacing.map_or(1.0, |s| px / s.height(font));
+        img.words = (scale * 100.0).round().clamp(1.0, 10_000.0) as u16;
         let mut on = vec![0u8; width as usize * height as usize];
         for (pen, letter) in letters {
             for (i, _) in letter.on.iter().enumerate().filter(|(_, on)| **on) {
@@ -255,6 +260,14 @@ impl Image {
         }
         img
     }
+}
+
+/// How many rows a line of text `px` high has, whatever its letters. Its
+/// picture may have one more for a tail ("g").
+pub fn line_rows(font: &Face, px: f32) -> u32 {
+    use ab_glyph::{Font, ScaleFont};
+    let scaled = font.as_scaled(px);
+    (scaled.ascent() - scaled.descent()).ceil().max(1.0) as u32
 }
 
 /// The row of a text's picture its letters stand on, in a text `px` high.

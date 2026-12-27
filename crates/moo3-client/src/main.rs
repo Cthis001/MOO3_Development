@@ -1859,6 +1859,15 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         style.size - moo3_client::image::base_row(font, px) as f32 / scale
     }
 
+    fn line_high(&mut self, style: &TextStyle) -> Option<f32> {
+        let file = font_file(&self.assets.font_table, style.font);
+        let spacing = spacing(&file, style.size);
+        let scale = self.scale;
+        let font = self.font(&file)?;
+        let px = spacing.height(font) * scale;
+        Some(moo3_client::image::line_rows(font, px) as f32 / scale)
+    }
+
     fn line_step(&mut self, style: &TextStyle) -> Option<f32> {
         // The bold condensed TrueType font's lines are a point apart in
         // the original: 14 at 14 point in GAME OPTIONS' "SITUATION REPORT
@@ -2791,7 +2800,7 @@ fn credit_lines(
     let k = painter.scale();
     let mut measure = |words: &str, kind: Kind| {
         let st = style(kind);
-        let step = painter.line_step(&st);
+        let step = painter.line_step(&st).or_else(|| painter.line_high(&st));
         let image = painter.text(if words.is_empty() { " " } else { words }, &st);
         let (w, h) = image.map_or((0.0, 0.0), |i| (i.width as f32 / k, i.height as f32 / k));
         [if words.is_empty() { 0.0 } else { w }, step.unwrap_or(h)]
@@ -5154,9 +5163,10 @@ impl Hud {
                 .unwrap_or_else(|| style.words.clone());
             if let Some(image) = painter.text(&words, &style) {
                 let size = [image.width as f32 / scale, image.height as f32 / scale];
+                let high = painter.line_high(&style).unwrap_or(size[1]);
                 out.push(Placed {
                     image,
-                    at: [panel_at[0] + 4.0, panel_at[1] - size[1] - 4.0],
+                    at: [panel_at[0] + 4.0, panel_at[1] - high - 4.0],
                     size,
                 });
             }

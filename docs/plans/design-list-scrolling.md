@@ -39,7 +39,9 @@ font a flat capital is 34.75 of these pixels high and a round one 35.14, so 35 a
 36. A text starts at its base line less its height cut to shown pixels
 (`0x75e0a0`): 8 for "ALL", 9 for "Cost". The port measured the pixels that are on, 35
 for both. So every 8 and 12 point text with a C, S, G, O or the like was a pixel
-low, on every screen. `Face::draw` keeps the whole box now.
+low, on every screen. `Face::draw` keeps the whole box now. At 10 points a tail ("g") may then
+reach a row under the line, so a picture can be a row higher than its line;
+`Painter::line_high` keeps the lines as far apart as before.
 
 ## The save game list
 

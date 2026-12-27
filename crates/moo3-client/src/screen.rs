@@ -229,6 +229,12 @@ pub trait Painter {
     fn line_step(&mut self, _style: &TextStyle) -> Option<f32> {
         None
     }
+    /// How high a line of text is in layout pixels, whatever its letters:
+    /// its picture may be a row higher for a tail. `None` where the picture
+    /// is as high as the line.
+    fn line_high(&mut self, _style: &TextStyle) -> Option<f32> {
+        None
+    }
     /// How many window pixels one layout pixel takes: text is drawn that
     /// much larger so it stays sharp once the screen is scaled.
     fn scale(&self) -> f32 {
@@ -701,20 +707,26 @@ pub(crate) fn place_text(
         // first, down to
         // two thirds of their size; what still does not fit is cut.
         let mut smaller = style.clone();
-        let tall = |lines: &[(Image, String)]| {
-            let high = lines.iter().map(|(i, _)| i.height as f32 / k);
+        let tall = |lines: &[(Image, String)], own: Option<f32>| {
+            let high = lines
+                .iter()
+                .map(|(i, _)| own.unwrap_or(i.height as f32 / k));
             high.sum::<f32>()
         };
-        while lines.len() > 1 && tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
+        while lines.len() > 1
+            && tall(&lines, paint.line_high(&smaller)) > size[1]
+            && smaller.size > style.size * 0.7
+        {
             smaller.size *= 0.9;
             lines = broken_lines(size, words, &smaller, paint);
         }
         drawn = smaller;
+        let own = paint.line_high(&drawn);
         let mut room = size[1];
         let keep = lines
             .iter()
             .take_while(|(i, _)| {
-                room -= i.height as f32 / k;
+                room -= own.unwrap_or(i.height as f32 / k);
                 room >= 0.0
             })
             .count()
@@ -832,13 +844,17 @@ fn draw_lines(
     // A line wider than its rect is drawn whole, past the rect's edge, as
     // the original's are (START NEW GAME's "Random Event Generator:").
     let step = paint.line_step(style);
+    // Without one a line is as high as itself, less a tail's own row; words
+    // drawn smaller to fit are lower than `style` says.
+    let own = paint.line_high(style);
+    let high = move |i: &Image| {
+        let h = i.height as f32 / k;
+        step.unwrap_or(own.map_or(h, |own| own.min(h)))
+    };
     // To place them in the middle or at the bottom each line counts as high
     // as its point size (`0x72d700`, `0x72d807`, `0x72d837`), whatever the
     // font: Immigration on the population changes panel.
-    let laid: f32 = lines
-        .iter()
-        .map(|i| step.unwrap_or(i.height as f32 / k).min(style.size))
-        .sum();
+    let laid: f32 = lines.iter().map(|i| high(i).min(style.size)).sum();
     let down = paint.sink(style);
     let mut y = match style.valign {
         Align::Left => at[1],
@@ -849,6 +865,7 @@ fn draw_lines(
     for image in lines {
         let w = image.width as f32 / k;
         let h = image.height as f32 / k;
+        let down = high(&image);
         let x = match style.align {
             Align::Left => at[0],
             Align::Right => at[0] + size[0] - w,
@@ -860,7 +877,7 @@ fn draw_lines(
             at: [x, y],
             size: [w, h],
         });
-        y += step.unwrap_or(h);
+        y += down;
     }
 }
 
@@ -2297,7 +2314,7 @@ fn stack_rows(
             };
             style.wrap = true;
             let lines = text_lines(csize, words, &style, paint);
-            let step = paint.line_step(&style);
+            let step = paint.line_step(&style).or_else(|| paint.line_high(&style));
             let down = paint.sink(&style);
             let tall: f32 = lines
                 .iter()
