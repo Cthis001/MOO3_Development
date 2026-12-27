@@ -17,3 +17,15 @@ and keeps it for life. The port left it out.
    nothing else in a game changes. It is only shown, so it is not in the state hash.
 4. The SitRep's overrun and sabotage lines use the same figure; look for other places that show it.
 5. Picture the Research tab, all tests, notes, `original-bugs.md`, plan row, handoff, one pull request.
+
+## Outcome
+
+The formula gives the original's own figure for all 3,062 projects under way in the long game's saves
+and all 183 in the install's, sabotaged ones left out (sabotage does not work the figure out again).
+The Research tab shows 8 on the KLACKON turn 200 save and 1, 6 and 10 on the long game's turn 39, as
+those saves say. QA's Trilarian save is on another PC; its differences of 7, 9 and 9 are rolls the
+original can make (10, 12 and 12).
+
+The SitRep's overrun and sabotage lines use the figure too; UPCOMING POSSIBILITIES and the
+encyclopedia show none. Orders, dice and results of a turn are as before: no test's expected state
+hash changed.

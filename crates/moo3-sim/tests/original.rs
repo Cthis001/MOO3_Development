@@ -2831,7 +2831,8 @@ fn saved_projects_need_the_turns_the_original_says() {
     }
     let install = moo3_data::install::Install::from_env().unwrap().unwrap();
     let rules = install.rules().unwrap().game_rules().unwrap();
-    let rules = moo3_sim::RaceRules::new(&rules, 2).research;
+    let rules = moo3_sim::RaceRules::new(&rules, 2);
+    let rules = &rules.research;
     let (mut checked, mut padded) = (0, 0);
     for path in files {
         let name = path.display().to_string();
@@ -2840,7 +2841,7 @@ fn saved_projects_need_the_turns_the_original_says() {
         let tech = save.technology(&name).unwrap();
         for (slot, own) in tech.research.iter().enumerate() {
             let slot = u8::try_from(slot).unwrap();
-            let read = moo3_sim::original::research(&tech, slot, &rules);
+            let read = moo3_sim::original::research(&tech, slot, rules);
             for (rule, app) in rules.applications.iter().zip(&read.apps) {
                 let Some(p) = app.project.filter(|p| p.state == 2 && p.funding >= 2) else {
                     continue;
