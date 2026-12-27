@@ -407,14 +407,10 @@ impl Panel {
         self.speed.cursor = self.speed.text.len();
     }
 
-    /// A key while the speed box has them (`None` for Escape). A number
+    /// A key while the speed box has them. A number
     /// above the best speed turns into it, and a warp drive's is always
     /// its best (`0x51b780`).
-    fn key(&mut self, key: Option<&Key>, catalog: &Catalog) {
-        let Some(key) = key else {
-            self.typing = false;
-            return;
-        };
+    fn key(&mut self, key: &Key, catalog: &Catalog) {
         if !self.speed.key(key) {
             self.typing = false;
         }
@@ -1319,8 +1315,8 @@ pub fn wheel(
     panel.wheel(p, by, specials(state, player))
 }
 
-/// A key while the ENGINES panel's speed box has them; `None` for Escape.
-pub fn key(key: Option<&Key>, state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
+/// A key while the ENGINES panel's speed box has them.
+pub fn key(key: &Key, state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
     let catalog = main_screen::shown_empire(state, player)
         .and_then(|id| state.empire(id))
         .and_then(|e| main_screen::design_catalog(state, e));

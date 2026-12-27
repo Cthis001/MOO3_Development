@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([undetected ships in space battles](docs/handoffs/battle-detection/handoff.md),
+([keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
+[undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
 [the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
 [random events are told](docs/handoffs/random-events/handoff.md),
 [planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
@@ -91,6 +92,7 @@ what they list under "Left", as do the older ones they name.
 * Nothing of this item. `crates/moo3-sim/tests/high_taxes.rs` (ignored; needs
   the install and the save) prints these turns again.
 * The lists of
-  [undetected ships](docs/handoffs/battle-detection/handoff.md),
+  [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
   [the Planets list's most people](docs/handoffs/most-people-column/handoff.md) and
   the handoffs they name still stand.

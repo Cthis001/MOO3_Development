@@ -633,6 +633,37 @@ mod tests {
         assert_eq!(s.queued(), last);
     }
 
+    /// A name typed over a planet's or a star's shows on every screen the same
+    /// turn; the turn itself gives it only as it is played.
+    #[test]
+    fn a_new_name_is_there_at_once() {
+        let (mut s, _) = scouts();
+        let me = s.player.unwrap();
+        let star = s.state.empire(me).unwrap().home.unwrap();
+        let at = star.0 as usize;
+        let system = s.state.galaxy.systems[at].as_ref().unwrap();
+        let index = system.planets.iter().position(|p| p.owner == Some(me));
+        let index = index.unwrap();
+        let orbit = system.planets[index].orbit;
+        let name = |state: &GameState| crate::main_screen::planet_name(state, at, index);
+        let old = name(&s.state);
+        s.queue(Command::SetPlanetName {
+            star,
+            orbit,
+            name: "Terra".into(),
+        });
+        s.queue(Command::SetStarName {
+            star,
+            name: "Zed".into(),
+        });
+        assert_eq!(name(s.view()), "Terra");
+        assert_eq!(s.view().galaxy.names[at], "Zed");
+        assert_eq!(name(&s.state), old);
+        s.end_turn();
+        assert_eq!(name(&s.state), "Terra");
+        assert_eq!(s.state.galaxy.names[at], "Zed");
+    }
+
     #[test]
     fn a_planets_rate_put_back_leaves_no_order() {
         let (mut s, _) = scouts();

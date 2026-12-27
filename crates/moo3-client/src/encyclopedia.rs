@@ -330,12 +330,13 @@ impl Window {
         }
     }
 
-    /// A key while the box takes them; none (Escape) leaves the box.
-    pub fn key(&mut self, key: Option<&Key>, book: &Book) {
+    /// A key while the box takes them; Tab leaves it. Escape is the
+    /// screen's own and closes it.
+    pub fn key(&mut self, key: &Key, book: &Book) {
         match key {
-            Some(Key::Enter) => self.find(book),
-            Some(Key::Tab) | None => self.typing = false,
-            Some(key) => {
+            Key::Enter => self.find(book),
+            Key::Tab => self.typing = false,
+            key => {
                 self.keyword.key(key);
             }
         }
@@ -658,10 +659,10 @@ mod tests {
         let b = book();
         let mut w = Window::open(None);
         // Enter in the empty box does nothing.
-        w.key(Some(&Key::Enter), &b);
+        w.key(&Key::Enter, &b);
         assert_eq!(w.listed, Listed::Contents);
-        w.key(Some(&Key::Text("The Planet".into())), &b);
-        w.key(Some(&Key::Enter), &b);
+        w.key(&Key::Text("The Planet".into()), &b);
+        w.key(&Key::Enter, &b);
         assert_eq!(w.listed, Listed::Found(vec![1, 2]));
         let rows = w.rows(&b);
         assert_eq!((rows[0].topic, rows[0].indent), (Some(1), EDGE));
