@@ -28,7 +28,7 @@ use crate::battle_orders::{Party, Task};
 use crate::combat::{
     damage_rate, flight_time, next_fire, Shot, BAY_RELAUNCH, FIGHTER_SPEED, STRIKE_RANGE,
 };
-use crate::film::{Actor, ActorKind, Film, Happening};
+use crate::film::{Actor, ActorKind, Film, Happening, Source, Tally};
 
 /// What sets the moments a task force's weapons fire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -788,6 +788,7 @@ pub(super) fn act(
             marks.clear();
         }
         let mut fired = false;
+        let mut tally = Tally::default();
         if open {
             'guns: for &i in &crew {
                 for m in 0..ships[i].mounts.len() {
@@ -813,10 +814,14 @@ pub(super) fn act(
                         marks.remove(k);
                     }
                     if let Some(film) = film.as_deref_mut() {
-                        super::note_shot(film, t, i, &weapon, target, (struck, taken));
+                        let shot = (Source::Guns, (struck, taken));
+                        super::note_shot(film, &mut tally, t, i, &weapon, target, shot);
                     }
                 }
             }
+        }
+        if let Some(film) = film.as_deref_mut() {
+            tally.show(film, t);
         }
         // Missiles and fighters go however far it is, and at missiles and
         // fighters too (`0x54e730`).

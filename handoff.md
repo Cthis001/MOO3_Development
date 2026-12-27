@@ -1,9 +1,10 @@
-# Handoff: undetected ships in space battles (row 9.68), 2026-12-27
+# Handoff: the first minute of a space battle (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
+([**undetected ships in space battles**](docs/handoffs/battle-detection/handoff.md),
+[the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
 [random events are told](docs/handoffs/random-events/handoff.md),
 [planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
 [a new game's early economy](docs/handoffs/early-economy/handoff.md),
@@ -70,29 +71,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/9.68-detection.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Who hides, and who is seen".
-Network protocol 63, `PastRules::scouts_attack` for what was before.
+[Plan](docs/plans/8.1-first-minute.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Formations" and "Damage
+numbers". No rule and no network protocol changed: battles come out exactly as before.
 
-* Visiting scouts were destroyed because they flew at the enemy. In the original scouts, transports,
-  colony ships and outposts hide as missile ships and carriers do. They do now, and the `recur81`
-  scouts get away in 26 of 48 dice (0 before; both got away in the original).
-* Every task force starts a battle facing one fixed way, as in the original, not the star.
-* In a battle somebody plays or watches, an enemy task force, orbital, missile or fighter can go out
-  of sight. Nobody fires at it, and the battle screen shows no ship, outline, bar or name for it and
-  does not find it under the pointer. Battles nobody watches have no such thing, in the original too.
-* Sensors, ECM and cloaks do nothing in the original's space battles (its own bug); kept.
-* `battle_compare` before and after is in the notes. A lone scout or colony ship now gets away more
-  often than not, and in two of the long game's battles the original's did not.
+* QA compared build 7c3575b. On main the first hit at Pinell (`KLACKON_Turn_0200.gam`, no orders)
+  already came 3.3 to 10.5 seconds in, by the dice, against 12 in the original.
+* A volley now shows one number, all that a task force's guns, a launch of missiles or a group of
+  fighters took from what they fired at. At Pinell that is 7 to 285, nearly all red; it was 2 to 64.
+* Ships of a task force stand in three circles, as in QA's picture of the original at 10:00, not in
+  wedges.
+* Whether the second task force is up or down from the first is the roll for the direction.
 
 ## Left
 
-* Missiles and fighters look for task forces and orbitals, not for each other.
-* What the numbers 0.45, 0.55, 0.75 and 0.99 are that a task force is given as it starts
-  (`0x46c410`, kept at `+0x48` and `+0x4c`) is not known. Scouts and transports get 0.75.
-* The lists of [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand, and that of
-  [wars that have ended](docs/handoffs/ended-wars/handoff.md).
-* The probe for one battle is now `MOO3_RE/detect968/tac_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`). `LOG=1` with `FILM=1` prints where everyone is each second;
-  a fourth argument plays by the rules before.
+* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, is won after 30 to 35 seconds; QA timed
+  the original at 46 to 61. Here the fighters meet the base's at 12.7 seconds, reach the planet at 27.4
+  and beat it in four volleys, 2.5 seconds apart. Not traced: how the original's fighters fly
+  (`tSCAI_FighterIntercept`, `0x551a00`, `0x54fe50`, `0x5500c0`; they look for a target again only about
+  every 2 seconds) and whether they stay within 2550 of a planet all the time. That is a rule, so it
+  takes the next network protocol.
+* When ships are lost, the original's others spread out round the circle again (`0x533127`,
+  `0x530980`). Here they stay where they stood.
+* The probe is still `MOO3_RE/detect968/tac_probe.rs`; outputs and pictures of this thread are in
+  `MOO3_RE/first10`.
+* The lists of [undetected ships](docs/handoffs/battle-detection/handoff.md),
+  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
