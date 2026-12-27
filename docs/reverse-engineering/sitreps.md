@@ -47,7 +47,13 @@ columns less `Type`, `Priority`, `Class` and `Icon`, so one of
 report reads the same each time it is drawn. Slots 3 and 10
 (`0x5cc000`, `0x5cc1f0`) put the report's values in for `%EVENT%`,
 `%RACE1%`, `%RACE2%`, `%SUBJECT%` and `%VALUE1%` to `%VALUE3%`.
-Which of the three a report shows is therefore random in the original
+The pick is saved: it is the last byte of a report in `SITREPSV`, which
+`0x588430` gives back to `0x587b30` for `+0x78` (`0xff`: not drawn yet). So
+a loaded save shows the wordings it was saved with, in the port too
+(`sitrep::saved_pick`): QA's save of turn 205 has 6 for its new spy, the
+row's third text. In the long game's saves the byte is 4, 5 or 6 for 1,120
+reports and `0xff` for 3.
+For a turn played on, which of the three a report shows is random in the original
 and cannot be matched: the visual QA (plan 8.6) saw `StlTch01`
 ("Our counter espionage agents inform us...") where the port showed
 `StlTch03`, and `DIPLO006` where it could show `DIPLO004` or `DIPLO005`,
@@ -401,7 +407,7 @@ case. A planet shows as its star and number (`Alpha II`), a string id as
 its string, a technology by its name, a species by its race name and an
 empire by its name. The client picks the text by the turn and the
 report's place instead of `rand()`, so a report reads the same each time
-the screen is drawn. Green, yellow and red show as such; events show
+the screen is drawn; the reports of a loaded original save keep their own. Green, yellow and red show as such; events show
 yellow. Refused orders and a treasury in debt are added by the client
 itself.
 

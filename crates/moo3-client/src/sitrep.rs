@@ -716,13 +716,21 @@ fn file<'a>(out: &mut Vec<Item>, kinds: &mut Vec<&'a str>, kind: &'a str, item: 
     }
 }
 
+/// Which of a row's `texts` a saved report was drawn with: a column of the
+/// `ReportType` row, whose texts start at the fifth. `None` for one not
+/// drawn yet (`0xff`) or past the row's end, which `0x5cc4c0` draws anew.
+fn saved_pick(column: u8, texts: usize) -> Option<usize> {
+    let pick = usize::from(column).checked_sub(4)?;
+    (pick < texts).then_some(pick)
+}
+
 /// The reports an original save kept for its player (`SITREPSV`), as the
 /// original shows them when the save is loaded: `0x588430` posts each
 /// again through `0x587b30` with its saved values. Its four texts are the
 /// args block's strings at `+0x10`, `+0x28`, `+0x40` and `+0x58`, that is
 /// `%subject%`, `%Value1%`, `%Value2%` and `%Value3%`, with their links as
-/// marked there. The original picks the text again with `rand()`; here
-/// `pick` does, by the line's place. What `player` was told as the game
+/// marked there. The last byte is the text it was drawn with
+/// ([`saved_pick`]), so a line reads as it did. What `player` was told as the game
 /// opened its turn (a warning of bankruptcy) follows, once if the save has
 /// it already. Listed red, events, yellow, then green.
 pub fn from_save(
@@ -743,7 +751,8 @@ pub fn from_save(
         let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
         let written = match kind.filter(|k| !k.texts.is_empty()) {
             Some(k) => {
-                let pick = (state.turn as usize).wrapping_add(i) % k.texts.len();
+                let pick = saved_pick(saved.field_last, k.texts.len())
+                    .unwrap_or((state.turn as usize).wrapping_add(i) % k.texts.len());
                 let keys = ["%subject%", "%value1%", "%value2%", "%value3%"];
                 let mut values: Vec<_> = keys
                     .into_iter()
@@ -1177,6 +1186,39 @@ mod tests {
             assert_eq!(link.to, Some(Link::Diplomacy));
             assert_eq!(list[0].links.len(), 1);
             assert_eq!(list[0].severity, Severity::Event);
+        }
+    }
+
+    /// QA's save of turn 205 has 6 for its new spy, and the original shows
+    /// the third text.
+    #[test]
+    fn a_saved_report_keeps_its_wording() {
+        let mut names = Names::default();
+        let kind = Kind {
+            texts: ["One %value1%", "Two %value1%", "Three %value1%"]
+                .map(String::from)
+                .to_vec(),
+            ..Kind::default()
+        };
+        names.reports.insert(SPY_BUILT.into(), kind);
+        let mut state = GameState::new(3, &GalaxyConfig::default());
+        for turn in 0..3 {
+            state.turn = turn;
+            for (column, want) in [(4, "One"), (5, "Two"), (6, "Three")] {
+                let item = moo3_data::gam::small::SitRepItem {
+                    kind: SPY_BUILT.into(),
+                    field_08: 0,
+                    field_10: 0,
+                    texts: ["", "Porous", "", ""].map(String::from),
+                    field_last: column,
+                };
+                let got = from_save(&state, &names, &[item], EmpireId(1));
+                assert_eq!(got[0].text, format!("{want} Porous"));
+            }
+        }
+        // Not drawn yet, or past the row's texts.
+        for column in [0xff, 7, 3] {
+            assert_eq!(saved_pick(column, 3), None);
         }
     }
 
