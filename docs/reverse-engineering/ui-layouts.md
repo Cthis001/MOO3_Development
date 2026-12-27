@@ -1135,6 +1135,17 @@ fifteenth of a second whatever the option says: a law's and a bill's, the game
 menu (`0x44e98d` down, `0x44e756` up), the chat panel (`0x44f106`) and the trade
 pane of a diplomatic exchange (`0x431750`, from its left edge). Each is cut to its
 place. In the port the option's Off puts these there at once too.
+A new exchange opens with its trade pane already in its place (`0x432480` writes
+the place itself); only picking a message moves the pane.
+
+**A panel is empty for a picture at its full size.** The headings' effect finds the
+panel is as large as it gets on one picture (state 1) and puts the contents in on
+the next (state 2). PROPOSE NEW BILL is such a heading.
+
+**How far from one picture to the next** (`0x76c1e0`): the time since the last
+picture, with no limit. The port's clock for slides (`slide::Clock`) goes at most a
+thirtieth of a second a picture. A maximised window takes about 60 ms a picture, so
+a slide of 67 ms was over by its second picture and looked as if it was not there.
 
 Not ported: a department told to shut, or another tab of its screen, first shuts a
 sliding panel open inside it (`0x7356c0`); the port takes it away with its
@@ -2608,19 +2619,15 @@ below). Both are grey, and take no click, unless the viewer has a system at
 the star that gathers their forces (slot 27, `0x6db980`: the capital's, or
 one with a Mobilization Center; `main_screen::gathers`).
 
-The panel lists no planets in the original, so the port's orders for a
-planet are clicks on it on the star system screen (`Hud::planet_orders`):
-a second left click on the planet already picked settles it or lands troops.
-(Right clicks that set migration, bombarded or destroyed were the port's own
-and are gone: SET MIGRATION does the first, the bombardment phase the rest.) A double click gives no
-order, so nothing goes down by accident; on the player's own planet it opens
-the information screen as before. The word for what is ordered, `Settling`,
-`Migration` or an attack's, goes after the planet's name there.
-
-A click on a planet of an empire the player is at war with attacks it
-(pass 189), through the player's task forces waiting at the star. In the
-original these orders are on the space combat screen, which is not ported.
-A left click lands the troops of the first task force that carries some. The planet's name then adds `Invade`, `Bomb` or `Destroy`.
+The panel lists no planets in the original. **No click on a planet gives a
+ship an order** there, on the star system screen or in the Planets list: a
+colony or outpost ship goes only by SEND COLONY and SEND OUTPOST (`0x58a7f0`
+builds orders 73 and 65; that and the Planets tab's buttons, `0x4cc0f0`, list
+a planet), and troops land in the bombardment phase. The one click that
+completes an order is on the planet a pressed button waits for (`0x9e361c`).
+The port once settled a free planet, or landed troops, on a second click; that
+was its own and is gone. The word for what is ordered, `Settling`, `Migration`
+or an attack's (`Invade`, `Bomb`, `Destroy`), goes after the planet's name.
 A task force makes one attack a turn, and a new order replaces the last.
 
 ## Ground battle window
@@ -3594,6 +3601,16 @@ the bar, the words and the white lines keep their colours.
 The holder column's species and race words, the list's own order, the
 money line and Shipyard Capacity are ported since; see "Planets list's
 order and words (QA round 15)".
+
+**Clicks on the lines** (`0x4c8930`, `0x4c8a00`). A press anywhere on a line
+picks it, whoever owns the planet; on the picked line it picks it again and
+does no more. A double click (two releases on it under 0.5 s apart,
+`0x7336d0`) on the player's own planet opens its screen; on others' and free
+ones it does nothing. With LOCATION showing a double click on any planet closes
+the tab instead, and the map goes to its star at the nearest zoom and picks it
+(`0x8f8db8`, `0x570b70`, `0x570a70`), not at all if it is picked already, and
+only once the star system screen is gone (`0x451b39`). LOCATION and the picked
+line stay for the next opening. A right click does nothing.
 
 **Food and minerals colours** (`0x4c9e70`; planet slots `0x400`, `0x404`,
 `0x408` for food and `0x40c`, `0x410`, `0x414` for minerals: `0x6a2320`,

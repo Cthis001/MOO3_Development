@@ -1065,64 +1065,6 @@ pub fn settlers_sent(
     sent
 }
 
-/// The order a click on planet `row` of the star system screen gives: for
-/// a planet `viewer` sees no owner on, settle it (order 73) with the first
-/// of its colony task forces idle at the star that is not already sent
-/// or ordered to settle somewhere, or else with a colony ship that stays
-/// in its system (order 65). The landing itself is the sim's
-/// (`moo3_sim::colonize`).
-pub fn settle_order(
-    state: &GameState,
-    star: usize,
-    row: usize,
-    viewer: EmpireId,
-    queued: &[Command],
-) -> Option<Command> {
-    if !state
-        .fog
-        .is_explored(viewer, moo3_core::StarId(star as u32))
-    {
-        return None;
-    }
-    let p = state.galaxy.systems.get(star)?.as_ref()?.planets.get(row)?;
-    if moo3_sim::fog::view(p, viewer)
-        .surface
-        .and_then(|s| s.owner)
-        .is_some()
-        || settling(state, star, p.orbit, viewer, queued)
-    {
-        return None;
-    }
-    let tf = state.fleets.task_forces.iter().find(|t| {
-        t.owner == viewer
-            && t.active()
-            && t.mission == moo3_sim::fleet::COLONY_TASK_FORCE
-            && t.star.0 as usize == star
-            && t.travel.is_none()
-            && settles_at(t, queued).is_none()
-    });
-    let star = moo3_core::StarId(star as u32);
-    if let Some(tf) = tf {
-        return Some(Command::Colonize {
-            task_force: tf.id,
-            star,
-            orbit: p.orbit,
-        });
-    }
-    let designs = &state.empire(viewer)?.designs;
-    moo3_sim::fleet::free_system_settlers(&state.fleets, viewer, designs, star)
-        .into_iter()
-        .find(|id| {
-            !queued
-                .iter()
-                .any(|c| matches!(c, Command::SettleInSystem { ship, .. } if ship == id))
-        })
-        .map(|ship| Command::SettleInSystem {
-            ship,
-            orbit: Some(p.orbit),
-        })
-}
-
 /// The task force an attack on a planet is ordered to, with the planet.
 pub fn attack_of(c: &Command) -> Option<(moo3_core::TaskForceId, moo3_core::StarId, u8)> {
     match *c {
@@ -1144,45 +1086,6 @@ pub fn attack_of(c: &Command) -> Option<(moo3_core::TaskForceId, moo3_core::Star
         } => Some((task_force, star, orbit)),
         _ => None,
     }
-}
-
-/// The order a click on planet `row` of the star system screen gives on a
-/// planet of an empire `viewer` is at war with, through a task force of
-/// theirs waiting at the star: it lands the troops of the first that carries
-/// some and has no attack to make yet. (Bombarding and destroying a planet
-/// are ordered in the bombardment phase, [`crate::orbital`].)
-pub fn attack_order(
-    state: &GameState,
-    star: usize,
-    row: usize,
-    viewer: EmpireId,
-    queued: &[Command],
-) -> Option<Command> {
-    let p = state.galaxy.systems.get(star)?.as_ref()?.planets.get(row)?;
-    let owner = moo3_sim::fog::view(p, viewer).surface?.owner?;
-    let war = state
-        .diplomacy
-        .relation(viewer, owner)
-        .is_some_and(|r| r.stance == moo3_sim::diplomacy::Stance::War);
-    if !war {
-        return None;
-    }
-    let (star, orbit) = (moo3_core::StarId(star as u32), p.orbit);
-    let mut here = state
-        .fleets
-        .task_forces
-        .iter()
-        .filter(|t| t.owner == viewer && t.active() && t.star == star && t.travel.is_none());
-    let order = |id| {
-        let mut all = queued.iter().rev();
-        all.find(|c| attack_of(c).is_some_and(|a| a.0 == id))
-    };
-    let tf = here.find(|t| !t.troops.is_empty() && order(t.id).is_none())?;
-    Some(Command::LandTroops {
-        task_force: tf.id,
-        star,
-        orbit,
-    })
 }
 
 /// What the viewer's queued orders do to the planet at `orbit` of `star`,
@@ -10878,56 +10781,29 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_click_on_a_free_planet_settles_it() {
+    fn a_free_planet_shows_the_settlers_sent_to_it() {
         let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
         let me = EmpireId(1);
-        let home = state.empires[1].home.unwrap().0 as usize;
+        let star = state.empires[1].home.unwrap();
+        let home = star.0 as usize;
         let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
-        let free: Vec<usize> = (0..planets.len())
-            .filter(|&i| planets[i].owner.is_none())
-            .collect();
-        let owned = (0..planets.len()).find(|&i| planets[i].owner == Some(me));
-        assert!(!free.is_empty());
-        // Our own planet and other empires' stars give nothing.
-        assert_eq!(settle_order(&state, home, owned.unwrap(), me, &[]), None);
-        assert_eq!(settle_order(&state, home, free[0], EmpireId(2), &[]), None);
-        let order = settle_order(&state, home, free[0], me, &[]).unwrap();
+        let free = planets.iter().position(|p| p.owner.is_none()).unwrap();
+        let orbit = planets[free].orbit;
+        let mut forces = state.fleets.task_forces.iter();
+        let colony = moo3_sim::fleet::COLONY_TASK_FORCE;
+        let tf = forces.find(|t| t.owner == me && t.star == star && t.mission == colony);
+        let order = Command::Colonize {
+            task_force: tf.unwrap().id,
+            star,
+            orbit,
+        };
+        assert!(!settling(&state, home, orbit, me, &[]));
         let queued = [order.clone()];
-        // Queued, the planet shows as being settled and the task force is
-        // taken.
-        assert_eq!(settle_order(&state, home, free[0], me, &queued), None);
-        if let Some(&other) = free.get(1) {
-            assert_eq!(settle_order(&state, home, other, me, &queued), None);
-        }
-        let sent = settlers_sent(&state, home, planets[free[0]].orbit, me, &queued);
+        let sent = settlers_sent(&state, home, orbit, me, &queued);
         assert_eq!(sent, [true, false]);
-        // A colony ship that stays in its system goes when no task force
-        // is left.
-        if let Some(&other) = free.get(1) {
-            let mut s = state.clone();
-            let at = s.empires.iter().position(|e| e.id == me).unwrap();
-            let designs = &s.empires[at].designs;
-            let local = |d: &moo3_sim::fleet::Design| {
-                d.colony_pods > 0 && d.kind == moo3_sim::fleet::HullKind::System
-            };
-            let design = designs.iter().position(local).unwrap() as u16;
-            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
-            let mut ship = s.fleets.ships[0].clone();
-            ship.id = id;
-            ship.owner = me;
-            ship.design = design;
-            ship.star = moo3_core::StarId(home as u32);
-            ship.task_force = None;
-            s.fleets.ships.push(ship);
-            let local = settle_order(&s, home, other, me, &queued);
-            let orbit = Some(planets[other].orbit);
-            assert_eq!(local, Some(Command::SettleInSystem { ship: id, orbit }));
-            let both = [order.clone(), local.unwrap()];
-            assert_eq!(settle_order(&s, home, other, me, &both), None);
-        }
         // The game lands the colony at the end of the turn. The planet is
         // ours once a whole unit of people lives there; until then we hold
         // the regions they live in.
@@ -10938,13 +10814,13 @@ pub(crate) mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
-        let there = &planets[free[0]];
+        let there = &planets[free];
         assert!(there.owner == Some(me) || moo3_sim::migration::holds_region(there, me));
     }
 
     #[test]
-    fn a_click_on_an_enemys_planet_attacks_it() {
-        let Some(mut state) = crate::orders::tests::real_game() else {
+    fn a_planet_shows_the_attack_ordered_on_it() {
+        let Some(state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
@@ -10952,78 +10828,28 @@ pub(crate) mod tests {
         let star = state.empire(them).unwrap().home.unwrap();
         let at = star.0 as usize;
         let planets = &state.galaxy.systems[at].as_ref().unwrap().planets;
-        let row = planets.iter().position(|p| p.owner == Some(them)).unwrap();
-        let orbit = planets[row].orbit;
-        // Two of our task forces wait at their home, the second with troops.
-        let mine: Vec<usize> = (0..state.fleets.task_forces.len())
-            .filter(|&i| state.fleets.task_forces[i].owner == me)
-            .collect();
-        let first = mine[0];
-        let second = state.fleets.task_forces.len();
-        let mut copy = state.fleets.task_forces[first].clone();
-        copy.id = moo3_core::TaskForceId(second as u32);
-        copy.troops = vec![moo3_sim::ground::GroundForce {
-            empire: me,
-            units: Vec::new(),
-            breaking: false,
-            kind: 0,
-            formed: None,
-            fought: false,
-            name: String::new(),
-        }];
-        state.fleets.task_forces.push(copy);
-        for &i in mine.iter().chain([&second]) {
-            state.fleets.task_forces[i].star = star;
-        }
-        for i in mine.into_iter().skip(1) {
-            state.fleets.task_forces[i].star = moo3_core::StarId(star.0 ^ 1);
-        }
-        for e in [me, them] {
-            state.fog.explored[at] |= 1 << e.0;
-        }
-        let planets = &mut state.galaxy.systems[at].as_mut().unwrap().planets;
-        planets[row].scans = vec![moo3_sim::fog::Scan::Surface; 32];
-        let click =
-            |state: &GameState, queued: &[Command]| attack_order(state, at, row, me, queued);
-        // Nothing without a war.
-        assert_eq!(click(&state, &[]), None);
-        let mut r = state.diplomacy.relations[0].clone();
-        r.empires = (me, them);
-        state
-            .diplomacy
-            .relations
-            .retain(|r| r.empires != (me, them));
-        moo3_sim::diplomacy::start_war(&mut r);
-        state.diplomacy.relations.push(r);
-        state.diplomacy.relations.sort_by_key(|r| r.empires);
-        let id = |i: usize| moo3_core::TaskForceId(i as u32);
-        let land = click(&state, &[]).unwrap();
-        let task_force = id(second);
-        assert_eq!(
-            land,
-            Command::LandTroops {
-                task_force,
-                star,
-                orbit
-            }
-        );
-        let mut queued = vec![land];
-        let shown =
-            |state: &GameState, queued: &[Command]| planet_word(state, at, orbit, me, queued);
-        assert_eq!(shown(&state, &queued), Some("Invade"));
-        assert_eq!(click(&state, &queued), None);
-        // One bombarding or destroying it from orbit is marked too.
-        let (task_force, level) = (id(first), moo3_sim::ground::FULL_BOMBARDMENT);
-        let bomb = Command::Bombard {
-            task_force,
+        let orbit = planets
+            .iter()
+            .find(|p| p.owner == Some(them))
+            .unwrap()
+            .orbit;
+        let id = moo3_core::TaskForceId;
+        let land = Command::LandTroops {
+            task_force: id(1),
             star,
             orbit,
-            level,
         };
-        assert_eq!(attack_of(&bomb), Some((id(first), star, orbit)));
-        assert_eq!(shown(&state, std::slice::from_ref(&bomb)), Some("Bomb"));
-        queued.push(bomb);
-        assert_eq!(shown(&state, &queued), Some("Invade"));
+        let bomb = Command::Bombard {
+            task_force: id(0),
+            star,
+            orbit,
+            level: moo3_sim::ground::FULL_BOMBARDMENT,
+        };
+        assert_eq!(attack_of(&bomb), Some((id(0), star, orbit)));
+        let shown = |queued: &[Command]| planet_word(&state, at, orbit, me, queued);
+        assert_eq!(shown(std::slice::from_ref(&land)), Some("Invade"));
+        assert_eq!(shown(std::slice::from_ref(&bomb)), Some("Bomb"));
+        assert_eq!(shown(&[land, bomb]), Some("Invade"));
     }
 
     #[test]

@@ -143,6 +143,9 @@ pub struct Tab {
     way: f32,
     shut: bool,
     next: Option<Press>,
+    /// PROPOSE NEW BILL has just come all the way up: it shows empty for a
+    /// picture before its contents come (states 1 to 2 of `0x728c60`).
+    bare: bool,
     /// When it last moved.
     last: Option<Instant>,
 }
@@ -369,13 +372,14 @@ impl Tab {
 
     /// Whether a panel is on its way in or out.
     pub fn moving(&self) -> bool {
-        self.panel_open() && (self.shut || self.way < 1.0)
+        self.panel_open() && (self.shut || self.way < 1.0 || self.bare)
     }
 
     /// Shuts whatever is open at once, as when the turn changes.
     pub fn close(&mut self) {
         self.fill(None);
         (self.way, self.shut, self.next, self.last) = (0.0, false, None, None);
+        self.bare = false;
     }
 
     /// Whether REGARDING EMPIRE's list is open.
@@ -455,10 +459,12 @@ impl Tab {
     /// Moves the panel on to `at`. `speed` is the UI ANIMATION SPEED,
     /// which only PROPOSE NEW BILL heeds.
     pub fn step(&mut self, at: Instant, speed: f32) {
+        let off = speed >= crate::slide::OFF;
         if self.moving() {
-            let passed = self
-                .last
-                .map_or(0.0, |l| at.duration_since(l).as_secs_f32());
+            let passed = match self.last {
+                _ if off => 1.0,
+                last => last.map_or(0.0, |l| at.duration_since(l).as_secs_f32()),
+            };
             let speed = match (self.proposing, speed > 0.0) {
                 (false, _) => crate::slide::edge(speed),
                 (true, true) => speed,
@@ -466,7 +472,9 @@ impl Tab {
             };
             self.last = Some(at);
             if !self.shut {
+                let full = self.way >= 1.0;
                 self.way = (self.way + passed * speed).min(1.0);
+                self.bare = self.proposing && self.way >= 1.0 && !full && !off;
             } else {
                 self.way -= passed * speed;
                 if self.way <= 0.0 {
@@ -474,6 +482,9 @@ impl Tab {
                     self.close();
                     if let Some(next) = next {
                         self.press(next);
+                        if off {
+                            self.step(at, speed);
+                        }
                     }
                 }
             }
@@ -823,7 +834,7 @@ impl Tab {
             return out;
         };
         let corner = [at[0] + x, at[1] + y];
-        let growing = !self.shut && self.way < 1.0;
+        let growing = !self.shut && (self.way < 1.0 || self.bare);
         let mut v = View::default();
         v.sizes.insert(GROUND.into(), [wide, high]);
         if !growing {

@@ -1102,6 +1102,11 @@ impl Exchange {
         })
     }
 
+    /// Whether a new exchange shows.
+    pub fn is_new(&self) -> bool {
+        self.panel == Panel::New
+    }
+
     /// Whether the trade pane shows, over the ambassador.
     pub fn trades(&self, game: &Game) -> bool {
         let x = self.now(game);

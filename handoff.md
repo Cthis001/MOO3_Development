@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
+([clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
+[the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
 [a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
 [the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
 [which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),

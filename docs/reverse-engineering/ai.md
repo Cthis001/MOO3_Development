@@ -470,9 +470,8 @@ settles another planet there.
 **In the port**: `Ship::settle`, `Command::SettleInSystem`,
 `colonize::land_system_ships` (after the task forces' landings), and the
 start of `ai::settle`. As for task forces, every other empire's ships count
-as in the way, because the treaty test is not ported. A person sends one
-with a second click on a planet on the star system screen, once no colony task force is
-idle there. Orders still in the map of an original save are not brought in.
+as in the way, because the treaty test is not ported. A person sends
+one as in the original, by listing the planet (SEND COLONY, SEND OUTPOST). Orders still in the map of an original save are not brought in.
 
 ## Scouting (the sector admirals, pass 65)
 

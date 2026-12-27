@@ -563,11 +563,23 @@ fn the_panels_slide_and_the_next_waits_for_the_last() {
     let shut = d.on_panel(propose::SHUT).at;
     d.tap_at([shut[0] + 20.0, shut[1] + 5.0]);
     assert!(d.tab.proposing && !d.tab.shut);
-    d.tab.settle();
+    // All the way up, it is empty for one picture.
+    d.tab.step(after(1100), 2.0);
+    assert!(d.tab.moving() && d.tab.way == 1.0);
+    d.tab.step(after(1110), 2.0);
+    assert!(!d.tab.moving());
     d.tap_at([shut[0] + 20.0, shut[1] + 5.0]);
     assert!(d.tab.shut);
     d.tab.settle();
     assert!(!d.tab.panel_open());
+    // With the animations off each is there at once, one after another too.
+    let off = crate::slide::speed(0);
+    d.tap(PROPOSE_OPEN, [20.0, 5.0]);
+    d.tab.step(after(1200), off);
+    assert!(d.tab.proposing && !d.tab.moving());
+    d.tap(LAWS, [40.0, 5.0]);
+    d.tab.step(after(1300), off);
+    assert!(d.tab.law == Some(0) && !d.tab.moving());
 }
 
 /// The ground's foot stays where the heading's is while its top goes up.
