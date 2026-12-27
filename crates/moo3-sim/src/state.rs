@@ -3786,9 +3786,9 @@ impl GameState {
     /// owns what it could hold ([`crate::migration::room`]). A region with
     /// people holds what it can of them. An empty one goes by `species`,
     /// the one the list shows the planet for, or without one by the
-    /// planet's main people. With a species named so does every region in a
-    /// game just loaded from one of the original's saves, whoever owns the
-    /// planet, until a turn is played (`docs/original-bugs.md`, row 36).
+    /// planet's main people. On a planet nobody owns so do the regions an
+    /// empire holds, in a game just loaded from one of the original's saves
+    /// until a turn is played (`docs/original-bugs.md`, row 36).
     pub fn planet_room(
         &self,
         planet: &crate::system::Planet,
@@ -3801,7 +3801,8 @@ impl GameState {
     /// The most people a planet holds as SURVEY gives it to `viewer`
     /// (`0x48ea50`): [`GameState::planet_room`], but asked for the planet's
     /// owner. So on a planet nobody owns no empire's technologies count, on
-    /// its moons either.
+    /// its moons either. In a game just loaded from one of the original's
+    /// saves every region of a planet not the viewer's goes by `species`.
     pub fn survey_room(
         &self,
         planet: &crate::system::Planet,
@@ -3827,14 +3828,23 @@ impl GameState {
             return Fixed::ZERO;
         };
         let effects = e.effects();
+        // Asking a planet who most of its people are makes its regions
+        // remember their own people's limits (`0x6958a0`). The planets list
+        // and the planet screen ask that first, SURVEY only on the viewer's
+        // own planet.
+        let asked_who = counts || owner == Some(viewer);
         // The limit reads the species' race 0 row.
         let asked = species.map(|species| crate::system::People { species, race: 0 });
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
             if owner.is_some() {
                 let reader = (&info, &effects[..]);
-                let remembered = !self.loaded;
+                let remembered = asked_who || !self.loaded;
+                // SURVEY asks in the owner's name, the list in the viewer's.
+                let visitor = self.empire(viewer).filter(|v| counts && v.id != e.id);
+                let visitor = visitor.map(Empire::effects);
+                let visitor = visitor.as_deref();
                 return crate::migration::crowding_for(
-                    rules, planet, reader, false, asked, remembered,
+                    rules, planet, reader, false, asked, remembered, visitor,
                 )
                 .limit;
             }
@@ -3851,10 +3861,14 @@ impl GameState {
                 let e = self.empire(id)?;
                 Some((rules.race_for(e.id, e.race)?, e.effects()))
             };
-            let held: Option<&dyn Fn(EmpireId) -> _> = if self.loaded { None } else { Some(&held) };
+            // The question names nobody here, so a region an empire holds
+            // does not remember its answer; growth names the holder.
+            let remembered = |region: &crate::system::Region| {
+                !self.loaded || (asked_who && region.holder.is_none())
+            };
             let asker = if counts { &effects[..] } else { &[] };
             people.map_or(Fixed::ZERO, |people| {
-                crate::migration::room(rules, planet, (who, people), asker, held)
+                crate::migration::room(rules, planet, (who, people), asker, (&remembered, &held))
             })
         })
     }

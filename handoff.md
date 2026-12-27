@@ -1,9 +1,10 @@
-# Handoff: random events are told (rows 7.14 and 8.8), 2026-12-27
+# Handoff: the Planets list's most people (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
+([random events are told](docs/handoffs/random-events/handoff.md),
+[planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
 [a new game's early economy](docs/handoffs/early-economy/handoff.md),
 [wars that have ended](docs/handoffs/ended-wars/handoff.md),
 [AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
@@ -68,24 +69,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and counts](docs/plans/random-event-reports.md). QA item 328. Network protocol 62.
+[Plan and evidence](docs/plans/list-most-people.md). No turn rule changed, so no
+network protocol.
 
-* The port rolls random events as often as the original: 0.102 a turn for each empire over 54
-  games against 0.098 in the original's saves. What was missing were the reports of events that act on a
-  whole empire, about half of them all. The SitRep now tells them.
-* A spy mission that acts on a whole empire (repair yards, civil trade, citizens' fear) now tells
-  its target too; it is the same effect in the original.
-* Collateral damage (earthquakes and the like) names the planet hit, not the capital, and a
-  planet's event is told to whoever holds the planet by then.
-* Dead empires are no longer rolled for (`PastRules::events_strike_the_dead` for older saves).
+* The most people of another empire's planet with several peoples is the
+  original's on a save just loaded, whatever VIEW BY names. All 110 planets QA
+  read on the KLACKON turn 200 save match.
+* Empty regions of another empire's planet count the viewer's technologies in
+  the moons' shares.
 
 ## Left
 
-* Nothing of item 328. QA's count of whole SitRep lists from the KLACKON save (19 turns, a build
-  without this fix) had 1 event in the original and 2 in the port, too few to tell. Expect about one
-  event in 11 turns for each empire at Normal.
-* What [small differences](docs/handoffs/small-differences/handoff.md) and
-  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) list under "Left"
-  still stands.
-* The probe that counts events in saves and in played games is `MOO3_RE/events328/events_probe.rs`
-  (copy it to `crates/moo3-sim/tests/`; `PROBE_DIRS`, `PROBE_GAMES`).
+* SURVEY of another empire's planet on a save just loaded: by the program it
+  should give the regions' own figure from its second look on, or once the
+  Planets list has been opened (Alahain-B I 52488 instead of 66020). The port
+  gives 66020 until a turn is played. For QA to watch in the original first.
+* Seven planets changed that QA did not list (in the plan's outcome): worth a
+  look in the original.
