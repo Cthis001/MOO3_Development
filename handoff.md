@@ -1,9 +1,12 @@
-# Handoff: launches at incoming fighters (row 8.1), 2026-12-27
+# Handoff: undetected ships in space battles (row 9.68), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
+([wars that have ended](docs/handoffs/ended-wars/handoff.md),
+[AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
+[**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
+[a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
 [the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
 [**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
 [**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
@@ -63,25 +66,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-launches-at-incoming.md). Network protocol 59.
+[Plan](docs/plans/9.68-detection.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Who hides, and who is seen".
+Network protocol 61, `PastRules::scouts_attack` for what was before.
 
-* QA found the battle at Pinell (save `qaB_landing_orig_t202`, Control Combat, no orders)
-  running to the time limit, a draw with ships lost. PR 677 did it: a planet with a base keeps a
-  battle on, and the player's fleet, holding still, never reached it.
-* In the original, carriers and missile ships also launch at enemy fighters and missiles that come
-  near, and what they launched then goes on to the nearest enemy, here the planet. The port does so
-  now (`battle/tactics.rs`): a victory with no ship lost in 8 of 8 dice.
-* Unchanged: Pinell IV loses its space base when the computer leads (8 of 8), Atria under Assault
-  Planet is won (6 of 6), and against the original's saves ships match at 557 of 746 battle stars,
-  survivors 631, bases 696.
+* Visiting scouts were destroyed because they flew at the enemy. In the original scouts, transports,
+  colony ships and outposts hide as missile ships and carriers do. They do now, and the `recur81`
+  scouts get away in 26 of 48 dice (0 before; both got away in the original).
+* Every task force starts a battle facing one fixed way, as in the original, not the star.
+* In a battle somebody plays or watches, an enemy task force, orbital, missile or fighter can go out
+  of sight. Nobody fires at it, and the battle screen shows no ship, outline, bar or name for it and
+  does not find it under the pointer. Battles nobody watches have no such thing, in the original too.
+* Sensors, ECM and cloaks do nothing in the original's space battles (its own bug); kept.
+* `battle_compare` before and after is in the notes. A lone scout or colony ship now gets away more
+  often than not, and in two of the long game's battles the original's did not.
 
 ## Left
 
-* The Pinell battle ends after 30 to 37 seconds here; QA timed the original at 46 to 61. Not looked
-  into. How long the fighters take to reach and beat the planet is the place to start (row 9.12).
-* What is sent at incoming fighters meets them near the ship that sent it, not somewhere between.
-* The rest of [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md)' list still
-  stands. Detection (row 9.68) is a thread of its own.
-* The probe for one battle is `MOO3_RE/tactics81/tac_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`): `HELD=1` holds the player's side without orders, and a fourth
-  argument `58` or `past` plays by earlier rules.
+* Missiles and fighters look for task forces and orbitals, not for each other.
+* What the numbers 0.45, 0.55, 0.75 and 0.99 are that a task force is given as it starts
+  (`0x46c410`, kept at `+0x48` and `+0x4c`) is not known. Scouts and transports get 0.75.
+* The lists of [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand, and that of
+  [wars that have ended](docs/handoffs/ended-wars/handoff.md).
+* The probe for one battle is now `MOO3_RE/detect968/tac_probe.rs` (copy it to
+  `crates/moo3-headless/examples/`). `LOG=1` with `FILM=1` prints where everyone is each second;
+  a fourth argument plays by the rules before.

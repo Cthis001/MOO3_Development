@@ -868,14 +868,24 @@ nobody plays or watches (combat `+0x2b`).
   health bar (`0x4d85b0`).
 
 **In the port** (`tactics::{look_out, detection}`, `Film::unseen`,
-`Spot::seen`, `View::sees`): as above, for network protocol PROTO on
+`Spot::seen`, `View::sees`): as above, for network protocol 61 on
 (`PastRules::scouts_attack` keeps the rules before). The port's own: how far a
 missile or fighter is from an onlooker is taken as elsewhere in the port, at
 most what is left of its way and then on from its target; and missiles and
 fighters look only for task forces and orbitals, not for each other. Someone
 who watches without a side in the battle sees everything.
 
-RESULTS
+**Against the original's saves** (`battle_compare`). The two scouts of
+`recur81` get away in 26 of 48 dice (0 before), and of that folder's 24 battle
+stars (3 turns, 8 dice) ships match at 15 (8 before). Of the long game's 746 (4
+dice) ships match at 558 (557), survivors at 631 (631) and bases at 694 (696);
+of `saves_install_2026-12-23`'s 243 (8 dice) at 97, 179 and 226 (97, 177 and
+225). With 12 dice the long game's ships match a little less often, 1647 of
+2238 (1663). Nearly all of that is two battles of a lone scout or colony ship:
+here it now gets away more often than not, and in the original's one throw of
+the dice it did not (turn 41 at star 90, turn 95 at star 22). Pinell IV still
+loses its space base, Pinell held with no orders is still a victory with nobody
+lost (8 of 8 each), and Atria under Assault Planet is won (6 of 6).
 
 ## Indirect fire and carriers (pass 214)
 

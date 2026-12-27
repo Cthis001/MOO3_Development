@@ -348,17 +348,21 @@ pub struct PastRules {
     /// orbitals and planets, never at incoming missiles and fighters, as
     /// until network protocol 58.
     pub launches_spare_incoming: bool,
+    /// A war that lapses leaves its declaration held, so it still shows as a
+    /// war and the two can hold no treaty or trade agreement, as until network
+    /// protocol 59.
+    pub ended_wars_stay_declared: bool,
     /// In a space battle only task forces of missile ships and carriers keep
     /// under cover, while scouts, transports, colony and outpost ships go for
     /// the enemy; everyone starts facing the star; and every enemy is seen,
-    /// as until network protocol 59.
+    /// as until network protocol 60.
     pub scouts_attack: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 30] = [
+    pub const ALL: [PastRules; 31] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -389,6 +393,40 @@ impl PastRules {
             guns_fire_when_ready: false,
             starts_unstaffed: false,
             launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            scouts_attack: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -421,6 +459,7 @@ impl PastRules {
             guns_fire_when_ready: false,
             starts_unstaffed: false,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -453,6 +492,7 @@ impl PastRules {
             guns_fire_when_ready: false,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -485,6 +525,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -517,6 +558,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -549,6 +591,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -581,6 +624,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -613,6 +657,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -645,6 +690,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -677,6 +723,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -709,6 +756,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -741,6 +789,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -773,6 +822,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -805,6 +855,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -837,6 +888,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -869,6 +921,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -901,6 +954,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -933,6 +987,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -965,6 +1020,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -997,6 +1053,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1029,6 +1086,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1061,6 +1119,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1093,6 +1152,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1125,6 +1185,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1157,6 +1218,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1189,6 +1251,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1221,6 +1284,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1253,6 +1317,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1285,6 +1350,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
         PastRules {
@@ -1317,6 +1383,7 @@ impl PastRules {
             guns_fire_when_ready: true,
             starts_unstaffed: true,
             launches_spare_incoming: true,
+            ended_wars_stay_declared: true,
             scouts_attack: true,
         },
     ];
@@ -1335,6 +1402,9 @@ impl PastRules {
         }
         if self.before_seen_stances {
             by.to_mut().raised_sanctions_own_row = true;
+        }
+        if self.ended_wars_stay_declared {
+            by.to_mut().ended_wars_stay_declared = true;
         }
         by
     }
