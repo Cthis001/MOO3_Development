@@ -15,7 +15,7 @@ use moo3_data::rules::PlanetPictures;
 use moo3_sim::battle::BattleRecord;
 pub use moo3_sim::battle_orders::{Order, Party};
 use moo3_sim::combat::FIGHTER_SPEED;
-use moo3_sim::film::{struck, ActorKind, Film, Happening, Part, FRAME};
+use moo3_sim::film::{struck, ActorKind, Film, Globe, Happening, Part, FRAME};
 use moo3_sim::GameState;
 
 use crate::assets::Assets;
@@ -74,6 +74,7 @@ const WIDER: f32 = 1.25;
 /// one picked, and how much brighter it is under the mouse.
 const OWN_LINES: [[f32; 3]; 2] = [[3.0, 10.0, 3.0], [2.0, 6.0, 2.0]];
 const ENEMY_LINES: [[f32; 3]; 2] = [[10.0, 3.0, 3.0], [6.0, 2.0, 4.0]];
+const NOBODYS_LINES: [[f32; 3]; 2] = [[10.0; 3], [3.0; 3]];
 const PICKED_LINES: [[f32; 3]; 2] = [[20.0, 20.0, 10.0], [7.0, 7.0, 2.0]];
 const LIT: f32 = 10.0;
 /// The box drawn to pick task forces, and to pick what to attack.
@@ -300,6 +301,8 @@ pub struct View {
     pub aim: Option<Aim>,
     pub controls: Controls,
     looks: Vec<Look>,
+    /// What the film's planet and moons look like.
+    globes: Vec<Look>,
     colors: Vec<[f32; 3]>,
     /// How large a hit on each actor is drawn.
     hits: Vec<f32>,
@@ -414,6 +417,12 @@ fn class(state: &GameState, kind: ActorKind) -> u8 {
     }
 }
 
+/// How far from a planet's middle its outline is: 8 for each of the 5 its
+/// ball's radius has, and 50 more (`0x537040`).
+fn round_planet(radius: f32) -> f32 {
+    radius * 8.0 / 5.0 + 50.0
+}
+
 /// How large a family's pieces are drawn (`0x5abac0`).
 fn debris_scale(family: i64) -> f32 {
     match family {
@@ -421,6 +430,53 @@ fn debris_scale(family: i64) -> f32 {
         GUARDIAN_FAMILY => 15.0,
         _ => 4.0,
     }
+}
+
+/// What a planet or moon looks like, by its body and which of its climate's
+/// pictures it has. Its ball is 10 across for each of its size's 17 points
+/// (`0x5ab040`, `0x46b480`).
+fn ball(of: Option<(&moo3_sim::system::Body, usize)>, planets: Option<&PlanetPictures>) -> Look {
+    let picture = of.and_then(|(body, variant)| {
+        if body.destroyed {
+            return Some("PIANSSFire3");
+        }
+        let climate = match body.terraformed {
+            Some(t) => t.map(|v| v.round()),
+            None => [
+                i64::from(body.temperature_index),
+                i64::from(body.atmosphere),
+            ],
+        };
+        let kept = body.look.as_ref().map(|l| l.pictures[0].as_str());
+        planets?.pick(climate, variant, kept)
+    });
+    Look::Planet {
+        picture: picture.map(str::to_owned),
+        radius: 5.0 * 17.0 * of.map_or(5.0, |(body, _)| f32::from(body.size)),
+    }
+}
+
+/// What the planet a battle is at and its moons look like.
+fn globes(
+    state: &GameState,
+    b: &BattleRecord,
+    film: &Film,
+    planets: Option<&PlanetPictures>,
+) -> Vec<Look> {
+    let system = state.galaxy.systems.get(b.star.0 as usize);
+    let system = system.and_then(|s| s.as_ref());
+    let look = |g: &Globe| {
+        let p = system.and_then(|s| s.planets.get(g.planet));
+        let body = p.and_then(|p| {
+            let variant = usize::from(p.variant);
+            match g.moon {
+                Some(n) => p.moons.get(n).map(|m| (m, variant + 1 + n)),
+                None => Some((&p.body, variant)),
+            }
+        });
+        ball(body, planets)
+    };
+    film.globes.iter().map(look).collect()
 }
 
 /// What each actor looks like.
@@ -469,25 +525,7 @@ fn looks(
         }
         ActorKind::Planet { index, .. } => {
             let p = system.and_then(|s| s.planets.get(index));
-            let picture = p.and_then(|p| {
-                if p.body.destroyed {
-                    return Some("PIANSSFire3");
-                }
-                let climate = match p.body.terraformed {
-                    Some(t) => t.map(|v| v.round()),
-                    None => [
-                        i64::from(p.body.temperature_index),
-                        i64::from(p.body.atmosphere),
-                    ],
-                };
-                let kept = p.body.look.as_ref().map(|l| l.pictures[0].as_str());
-                planets?.pick(climate, usize::from(p.variant), kept)
-            });
-            Look::Planet {
-                picture: picture.map(str::to_owned),
-                // The port's measure.
-                radius: 250.0 + 50.0 * p.map_or(5.0, |p| f32::from(p.body.size)),
-            }
+            ball(p.map(|p| (&p.body, usize::from(p.variant))), planets)
         }
     };
     let kinds = film.actors.iter().map(|a| a.kind);
@@ -573,6 +611,7 @@ impl View {
         let film = b.film.clone()?;
         let count = film.actors.len();
         let looks = looks(state, b, &film, planets);
+        let globes = globes(state, b, &film, planets);
         let colors = (0..count)
             .map(|i| {
                 let c = crate::scene::empire_color(state, owner(&film, i));
@@ -627,6 +666,7 @@ impl View {
             aim: None,
             controls: Controls::default(),
             looks,
+            globes,
             colors,
             hits,
             lost: Vec::new(),
@@ -721,13 +761,28 @@ impl View {
     }
 
     /// How far round the planets are: they turn only at the highest detail,
-    /// once in 200 seconds (`0x528f91`, `0x46b9fc`).
-    fn planets_turned(&self) -> f32 {
-        const TURN: f32 = 0.005;
+    /// once in 200 seconds (`0x528f91`, `0x46b9fc`), and 20 times slower with
+    /// no `owner`.
+    fn planets_turned(&self, owner: bool) -> f32 {
+        let turn = if owner { 0.005 } else { 0.000_25 };
         match self.effects {
-            0 | 1 => TURN,
-            _ => TURN + self.time * TURN,
+            0 | 1 => turn,
+            _ => turn + self.time * turn,
         }
+    }
+
+    /// The planet the battle is at and its moons, by their places in the
+    /// film, but for a planet still in the fight, which is an actor.
+    fn still(&self) -> Vec<usize> {
+        let fights = |g: &Globe| {
+            g.moon.is_none()
+                && self.film.actors.iter().enumerate().any(|(i, a)| {
+                    matches!(a.kind, ActorKind::Planet { index, .. } if index == g.planet)
+                        && self.here(i)
+                })
+        };
+        let globes = self.film.globes.iter().enumerate();
+        globes.filter(|(_, g)| !fights(g)).map(|(k, _)| k).collect()
     }
 
     /// The camera as a battle starts it (`0x4d84a0`): over the middle of
@@ -1344,10 +1399,20 @@ impl View {
             .filter(|&i| self.here(i) || self.fading(i).is_some())
             .map(|i| (lens.seen(self.place(i).0)[1], i))
             .collect();
+        // The planet and moons with no part in it are numbered after them.
+        let count = self.film.actors.len();
+        order.extend(self.still().into_iter().map(|k| {
+            let at = self.film.globes[k].at.map(|v| v as f32);
+            (lens.seen(at)[1], count + k)
+        }));
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
         // The key that hides the ships stops working at the end.
         let ships = shown.ships || self.moment().is_none();
         for (_, i) in order {
+            if let Some(k) = i.checked_sub(count) {
+                self.globe(assets, &mut canvas, &lens, k);
+                continue;
+            }
             let planet = matches!(self.looks[i], Look::Planet { .. });
             if !ships && !planet {
                 continue;
@@ -1392,7 +1457,34 @@ impl View {
             .collect()
     }
 
-    /// The outline round each task force and planet (`0x537040`), its
+    /// A five-pointed outline, `far` from its middle by point.
+    #[allow(clippy::too_many_arguments)]
+    fn outline(
+        &self,
+        canvas: &mut Canvas,
+        lens: &Lens,
+        scale: f32,
+        (at, heading): ([f32; 2], f32),
+        far: impl Fn(usize) -> f32,
+        lines: [[f32; 3]; 2],
+    ) {
+        let lines = lines.map(|l| l.map(|v| v * 255.0 / 31.0));
+        let point = |k: usize| {
+            let (s, c) = ((k % 5) as f32 * TAU / 5.0 - heading).sin_cos();
+            let r = far(k % 5);
+            lens.spot([at[0] + r * s, at[1] + r * c])
+        };
+        for k in 0..5 {
+            let (from, to) = (point(k), point(k + 1));
+            canvas.line(from, to, lines[0], scale);
+            for by in [1.0, 2.0] {
+                let aside = |p: [f32; 2]| [p[0] + by * scale, p[1] + by * scale];
+                canvas.line(aside(from), aside(to), lines[1], scale);
+            }
+        }
+    }
+
+    /// The outline round each task force, planet and moon (`0x537040`), its
     /// first point ahead.
     fn outlines(&self, canvas: &mut Canvas, lens: &Lens, scale: f32) {
         for i in self.pieces() {
@@ -1410,26 +1502,49 @@ impl View {
             if self.hover == Some(a.piece) {
                 lines[0] = lines[0].map(|v| (v + LIT).min(31.0));
             }
-            let lines = lines.map(|l| l.map(|v| v * 255.0 / 31.0));
             let far = |k: usize| match self.looks[i] {
-                Look::Planet { radius, .. } => radius * WIDER,
+                Look::Planet { radius, .. } => round_planet(radius),
                 Look::Model { .. } if k == 1 || k == 4 => OUTLINE,
                 Look::Model { .. } => OUTLINE * WIDER,
             };
-            let point = |k: usize| {
-                let (s, c) = ((k % 5) as f32 * TAU / 5.0 - heading).sin_cos();
-                let r = far(k % 5);
-                lens.spot([at[0] + r * s, at[1] + r * c])
-            };
-            for k in 0..5 {
-                let (from, to) = (point(k), point(k + 1));
-                canvas.line(from, to, lines[0], scale);
-                for by in [1.0, 2.0] {
-                    let aside = |p: [f32; 2]| [p[0] + by * scale, p[1] + by * scale];
-                    canvas.line(aside(from), aside(to), lines[1], scale);
-                }
-            }
+            self.outline(canvas, lens, scale, (at, heading), far, lines);
         }
+        for k in self
+            .still()
+            .into_iter()
+            .filter(|_| self.controls.shown.outlines)
+        {
+            let g = &self.film.globes[k];
+            let Look::Planet { radius, .. } = self.globes[k] else {
+                continue;
+            };
+            let lines = match g.owner {
+                None => NOBODYS_LINES,
+                o if o == self.me => OWN_LINES,
+                _ => ENEMY_LINES,
+            };
+            let at = g.at.map(|v| v as f32);
+            self.outline(
+                canvas,
+                lens,
+                scale,
+                (at, 0.0),
+                |_| round_planet(radius),
+                lines,
+            );
+        }
+    }
+
+    /// The planet the battle is at or a moon, by its place in the film.
+    fn globe(&mut self, assets: &mut Assets, canvas: &mut Canvas, lens: &Lens, k: usize) {
+        let g = self.film.globes[k];
+        let Look::Planet { picture, radius } = self.globes[k].clone() else {
+            return;
+        };
+        let spot = lens.spot(g.at.map(|v| v as f32));
+        let turned = self.planets_turned(g.owner.is_some());
+        let picture = picture.and_then(|p| self.picture(assets, &p));
+        canvas.globe(spot, radius * lens.zoom, picture, turned);
     }
 
     /// A planet, ship or fighter.
@@ -1446,7 +1561,7 @@ impl View {
         let alpha = self.fading(i).unwrap_or(1.0);
         match self.looks[i].clone() {
             Look::Planet { picture, radius } => {
-                let turned = self.planets_turned();
+                let turned = self.planets_turned(true);
                 let picture = picture.and_then(|p| self.picture(assets, &p));
                 canvas.globe(spot, radius * lens.zoom, picture, turned);
             }
@@ -1864,6 +1979,7 @@ pub(crate) mod tests {
             .collect();
         let film = Film {
             actors: vec![ship(0), ship(1), planet],
+            globes: Vec::new(),
             frames,
             events: vec![
                 (
@@ -1981,9 +2097,37 @@ pub(crate) mod tests {
     fn planets_turn_at_the_highest_detail_only() {
         let mut v = battle();
         v.time = 100.0;
-        assert!((v.planets_turned() - 0.505).abs() < 1e-4);
+        assert!((v.planets_turned(true) - 0.505).abs() < 1e-4);
         v.effects = 1;
-        assert_eq!(v.planets_turned(), 0.005);
+        assert_eq!(v.planets_turned(true), 0.005);
+    }
+
+    /// The planet a battle is at and its moons are drawn with or without a
+    /// part in it: a planet that fights is an actor until it is out.
+    #[test]
+    fn the_planet_and_its_moons_stay_on_the_map() {
+        let mut v = battle();
+        let globe = |at, moon| Globe {
+            at,
+            owner: Some(EmpireId(2)),
+            planet: 0,
+            moon,
+        };
+        v.film.globes = vec![globe([0, 0], None), globe([7_500, 0], Some(0))];
+        assert_eq!(v.still(), [1]);
+        v.ends[2] = Some((0.0, true));
+        assert_eq!(v.still(), [0, 1]);
+        // Neither is among what can be picked or has a health bar.
+        assert_eq!(v.standing(), [0, 1]);
+        // A size's ball and outline (`0x5ab040`, `0x537040`).
+        let state = crate::system_screen::tests::three_planets(true);
+        let planet = &state.galaxy.systems[0].as_ref().unwrap().planets[0];
+        let Look::Planet { radius, .. } = ball(Some((&planet.body, 0)), None) else {
+            unreachable!("a ball");
+        };
+        let size = f32::from(planet.body.size);
+        assert_eq!(radius, 85.0 * size);
+        assert_eq!(round_planet(radius), 136.0 * size + 50.0);
     }
 
     /// A paused battle looks the same until the camera or the pointer

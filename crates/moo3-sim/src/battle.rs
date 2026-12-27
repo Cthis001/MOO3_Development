@@ -2784,6 +2784,25 @@ pub fn fight_scheduled_battles(
                     }
                 },
             ),
+            // A planet without a weapon is no target from the start.
+            events: (0..ships.len())
+                .filter(|&i| ships[i].retreated)
+                .map(|who| (0, Happening::Away { who }))
+                .collect(),
+            globes: match plan.at.filter(|_| today) {
+                Some(p) => {
+                    let system = state.galaxy.systems.get(c.star.0 as usize);
+                    let planet = system.and_then(|s| s.as_ref()?.planets.get(p));
+                    let globe = |(n, &at): (usize, &Point)| crate::film::Globe {
+                        at,
+                        owner: planet.and_then(|x| x.owner),
+                        planet: p,
+                        moon: n.checked_sub(1),
+                    };
+                    places.iter().enumerate().map(globe).collect()
+                }
+                None => Vec::new(),
+            },
             ..Film::default()
         });
         let report = resolve_on(

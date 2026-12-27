@@ -3,9 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([small differences outside space battles](docs/handoffs/small-differences/handoff.md),
+([the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
+[**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
 [**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
-[the space battle's controls and looks](docs/handoffs/space-battle-controls/handoff.md),
+[the space battle's controls and looks, first part](docs/handoffs/space-battle-controls/handoff.md),
 [what was left outside space battles](docs/handoffs/outside-space-battles/handoff.md),
 [parts that turn](docs/handoffs/parts-that-turn/handoff.md),
 [double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
