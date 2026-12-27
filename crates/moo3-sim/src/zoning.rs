@@ -484,6 +484,7 @@ pub(crate) mod tests {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: Fixed::ONE,
+            remembered: None,
             kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),

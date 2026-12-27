@@ -22,6 +22,7 @@ use crate::assets::Assets;
 use crate::battle_canvas::Canvas;
 use crate::battle_controls::Controls;
 use crate::image::Image;
+use crate::model::Solid;
 use crate::wrecks::{self, Wreck};
 
 /// The camera's limits (`0x52f470`) and where a battle starts it
@@ -129,6 +130,12 @@ const FLIGHT: f32 = 40.0;
 /// blocked of a missile (`0x5392d0`); a shot's armor hit is its row's.
 const SHIELD_HIT: (&str, i64, f64) = ("ShieldHitC", 15, 20.0);
 const HULL_HIT: (&str, i64, f64) = ("ExploB", 15, 20.0);
+/// How deep the middle of the picture is and the most anything can be, in
+/// the original's pixels, the larger the nearer (`0x5a8ee0`); and how much
+/// nearer than its middle all of a planet's ball counts (`0x5ab040`).
+const MIDDLE_DEPTH: f32 = 1_000.0;
+const MOST_DEPTH: f32 = 8_000.0;
+const BALL_DEPTH: f32 = 10.0;
 /// A missile's trail at its newest: 20 of 31 grey.
 const TRAIL: [f32; 3] = [20.0 * 255.0 / 31.0; 3];
 const MISSILE_ARMOR_HIT: (&str, i64, f64) = ("ExploC", 15, 20.0);
@@ -338,7 +345,7 @@ pub struct View {
     pub hover: Option<usize>,
     /// The task force whose lines the panel's box shows.
     pub detail: Option<usize>,
-    models: BTreeMap<Pose, Option<Image>>,
+    models: BTreeMap<Pose, Option<Solid>>,
     pictures: BTreeMap<String, Option<Image>>,
 }
 
@@ -610,6 +617,18 @@ enum Drawn {
     /// A planet or moon with no part in the battle, by its place in the film.
     Still(usize),
     Glare(Glare),
+    Missile(Missile),
+}
+
+/// A missile on its way and the trail behind it.
+#[derive(Debug, Clone, PartialEq)]
+struct Missile {
+    from: usize,
+    /// The way it flies on the ground.
+    way: [f32; 2],
+    at: [f32; 2],
+    /// Where it was, the newest first, and how bright the trail is there.
+    trail: Vec<([f32; 2], f32)>,
 }
 
 /// The ground as the camera sees it, in window pixels.
@@ -618,11 +637,25 @@ pub(crate) struct Lens {
     focus: [f32; 2],
     /// Pixels a unit.
     pub(crate) zoom: f32,
+    /// Window pixels for one of the original's.
+    scale: f32,
     turn: f32,
     above: f32,
 }
 
 impl Lens {
+    /// How far past the middle of the picture a place is from the viewer, in
+    /// the original's pixels.
+    fn past(&self, at: [f32; 2]) -> f32 {
+        let away = self.seen([at[0] - self.focus[0], at[1] - self.focus[1]])[1];
+        away * self.above.cos() * self.zoom / self.scale
+    }
+
+    /// How deep a place is drawn, the larger the nearer (`0x5a8ee0`).
+    fn depth(&self, at: [f32; 2]) -> f32 {
+        (MIDDLE_DEPTH - self.past(at)).clamp(0.0, MOST_DEPTH)
+    }
+
     /// A direction on the ground as seen: right, and away from the viewer.
     fn seen(&self, v: [f32; 2]) -> [f32; 2] {
         let (s, c) = self.turn.sin_cos();
@@ -1083,6 +1116,7 @@ impl View {
             middle: size.map(|v| v / 2.0),
             focus: self.focus,
             zoom: self.zoom * scale,
+            scale,
             turn: self.turn,
             above: self.above,
         }
@@ -1454,7 +1488,8 @@ impl View {
         apart(self.place_at(from, t).0, self.place_at(to, t).0) / e.speed as f32
     }
 
-    /// What stands on the field and the `glares` on it, the farthest first.
+    /// What stands and flies on the field and the `glares` on it, the
+    /// farthest first.
     /// A hit goes before a ship as far away as it is, which then stands in
     /// front of it: the original tests how deep each pixel is, and a hit is
     /// no deeper than the middle of its ship. A planet's hits are over it.
@@ -1472,6 +1507,8 @@ impl View {
         }));
         let glares = glares.into_iter().map(|g| (away(g.at), Drawn::Glare(g)));
         order.extend(glares);
+        let flying = self.flying().into_iter();
+        order.extend(flying.map(|m| (away(m.at), Drawn::Missile(m))));
         let turn = |d: &Drawn| match d {
             Drawn::Actor(i) if matches!(self.looks[*i], Look::Model { .. }) => 2,
             Drawn::Glare(_) => 1,
@@ -1495,6 +1532,7 @@ impl View {
             middle: size.map(|v| v as f32 / 2.0),
             focus: self.focus,
             zoom: self.zoom * scale,
+            scale,
             turn: self.turn,
             above: self.above,
         };
@@ -1515,6 +1553,10 @@ impl View {
             let i = match next {
                 Drawn::Glare(g) => {
                     self.glare(assets, &mut canvas, &lens, &g);
+                    continue;
+                }
+                Drawn::Missile(m) => {
+                    self.missile(assets, &mut canvas, &lens, &m);
                     continue;
                 }
                 Drawn::Still(k) => {
@@ -1671,11 +1713,12 @@ impl View {
         let Look::Planet { picture, radius } = self.globes[k].clone() else {
             return;
         };
-        let spot = lens.spot(g.at.map(|v| v as f32));
+        let at = g.at.map(|v| v as f32);
+        let (spot, depth) = (lens.spot(at), lens.depth(at) + BALL_DEPTH);
         let turned = self.planets_turned(g.owner.is_some());
         let picture = picture.and_then(|p| self.picture(assets, &p));
         let seen = [lens.turn, lens.above];
-        canvas.planet(spot, radius * lens.zoom, picture, turned, seen);
+        canvas.planet(spot, radius * lens.zoom, picture, turned, seen, depth);
     }
 
     /// A planet, ship or fighter.
@@ -1693,9 +1736,10 @@ impl View {
         match self.looks[i].clone() {
             Look::Planet { picture, radius } => {
                 let turned = self.planets_turned(true);
+                let depth = lens.depth(at) + BALL_DEPTH;
                 let picture = picture.and_then(|p| self.picture(assets, &p));
                 let seen = [lens.turn, lens.above];
-                canvas.planet(spot, radius * lens.zoom, picture, turned, seen);
+                canvas.planet(spot, radius * lens.zoom, picture, turned, seen, depth);
             }
             Look::Model {
                 file,
@@ -1711,7 +1755,7 @@ impl View {
                 let turn = way[0].atan2(way[1]);
                 let color = self.colors[i];
                 match self.model(assets, file, object, turn, room) {
-                    Some(image) => canvas.picture(image, spot, 1.0, alpha, false),
+                    Some(ship) => canvas.solid(ship, spot, lens.depth(at), scale, alpha),
                     None => canvas.glow(spot, 3.0 * scale, color, alpha),
                 }
             }
@@ -1754,7 +1798,9 @@ impl View {
         if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
             let laid = few * apart(home, there) / p.height.max(1) as f32 * e.compression as f32;
             let wide = [e.width as f32 * zoom * scale, BEAM_END];
-            canvas.beam([a, b], p, wide, (laid, slid), [left, left * end]);
+            // Flat past its target, and as deep there as short of it.
+            let depths = [home, there].map(|at| lens.depth(at));
+            canvas.beam([a, b], p, wide, (laid, slid), [left, left * end], depths);
         }
     }
 
@@ -1793,7 +1839,7 @@ impl View {
         let name = frame(&e.texture, e.frames, e.fps, age, true);
         if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
             let angle = heads([b[0] - a[0], b[1] - a[1]]);
-            canvas.turned(p, lens.spot(at), large, angle, light);
+            canvas.turned(p, lens.spot(at), large, angle, light, Some(lens.depth(at)));
         }
     }
 
@@ -1885,7 +1931,7 @@ impl View {
         };
         let (at, large) = (lens.spot(g.at), g.size * lens.zoom);
         match g.angle {
-            Some(angle) => canvas.turned(p, at, large, angle, BRIGHT),
+            Some(angle) => canvas.turned(p, at, large, angle, BRIGHT, None),
             None => canvas.picture(p, at, large, BRIGHT, true),
         }
     }
@@ -1900,7 +1946,8 @@ impl View {
             if age < 0.0 || age > lost.wreck.life + 6.0 {
                 continue;
             }
-            let now = lens.spot(lost.place(age));
+            let place = lost.place(age);
+            let now = lens.spot(place);
             if let (
                 Some(t),
                 Look::Model {
@@ -1919,7 +1966,7 @@ impl View {
                 let image = model
                     .and_then(|f| crate::model::tumbling(f, object, angles, room, DYING_LIGHT));
                 if let Some(p) = image {
-                    canvas.picture(&p, now, 1.0, 1.0, false);
+                    canvas.solid(&p, now, lens.depth(place), lens.scale, 1.0);
                 }
             }
             if let Some((far, light)) = lost.wreck.wave(age) {
@@ -1950,13 +1997,13 @@ impl View {
                     .model_file(lost.debris.0)
                     .and_then(|m| crate::model::tumbling(m, &object, angles, room, f.light));
                 if let Some(p) = image {
-                    canvas.picture(&p, at, 1.0, 1.0, false);
+                    canvas.picture(&p.image, at, 1.0, 1.0, false);
                 }
             }
         }
     }
 
-    /// Beams, bolts and missiles.
+    /// Beams and bolts.
     fn fire(
         &mut self,
         assets: &mut Assets,
@@ -1993,49 +2040,81 @@ impl View {
                     }
                 }
                 Happening::Shot { from, to, .. } if age < BEAM => {
-                    let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
+                    let ends = [from, to].map(|i| self.place(i).0);
+                    let depths = ends.map(|at| lens.depth(at));
+                    let ends = ends.map(|at| lens.spot(at));
                     let left = 1.0 - age / BEAM;
                     let glow = self.colors[from].map(|c| (c * 0.8 + 40.0) * left);
-                    canvas.line(a, b, glow, 3.0 * scale);
-                    canvas.line(a, b, [255.0 * left; 3], scale);
-                }
-                Happening::Missiles { from, to, lands } => {
-                    let lands = lands as f32 / 100.0;
-                    let sender = self.film.actors.get(from);
-                    let hidden = sender.is_some_and(|a| {
-                        self.is_enemy(a.side) && self.unseen((true, a.piece, launched))
-                    });
-                    if now < lands && !hidden {
-                        let (a, b) = (self.place(from).0, self.place(to).0);
-                        let along = |passed: f32| {
-                            let k = passed / (lands - t).max(0.01);
-                            lens.spot(between(a, b, k.clamp(0.0, 1.0)))
-                        };
-                        let head = along(age);
-                        let mut newer = head;
-                        for (ago, light) in self.trail(t) {
-                            let older = along(age - ago);
-                            canvas.line(newer, older, TRAIL.map(|v| v * light), scale);
-                            newer = older;
-                        }
-                        let way = lens.seen([b[0] - a[0], b[1] - a[1]]);
-                        let turn = way[0].atan2(way[1]);
-                        let file = self.missiles[from].clone();
-                        let (object, large) = match file.as_str() {
-                            "neworions25.vsx" => ("mis1", 0.35),
-                            _ => ("mis01", MISSILES * MODELS),
-                        };
-                        let room = large * self.zoom * scale;
-                        match self.model(assets, file, object.into(), turn, room) {
-                            Some(image) => canvas.picture(image, head, 1.0, 1.0, false),
-                            None => canvas.glow(head, 3.0 * scale, [255.0, 230.0, 180.0], 1.0),
-                        }
-                    }
+                    canvas.line_at(ends, glow, 3.0 * scale, depths, false);
+                    canvas.line_at(ends, [255.0 * left; 3], scale, depths, false);
                 }
                 _ => {}
             }
         }
         self.film.events = events;
+    }
+
+    /// The missiles on their way that are to be seen now.
+    fn flying(&self) -> Vec<Missile> {
+        let mut out = Vec::new();
+        for &(launched, what) in &self.film.events {
+            let t = launched as f32 / 100.0;
+            if t > self.time {
+                break;
+            }
+            let Happening::Missiles { from, to, lands } = what else {
+                continue;
+            };
+            let lands = lands as f32 / 100.0;
+            let sender = self.film.actors.get(from);
+            let hidden = sender
+                .is_some_and(|a| self.is_enemy(a.side) && self.unseen((true, a.piece, launched)));
+            if self.time >= lands || hidden {
+                continue;
+            }
+            let (a, b) = (self.place(from).0, self.place(to).0);
+            let age = self.time - t;
+            let along = |passed: f32| {
+                let k = passed / (lands - t).max(0.01);
+                between(a, b, k.clamp(0.0, 1.0))
+            };
+            let trail = self.trail(t).into_iter();
+            out.push(Missile {
+                from,
+                way: [b[0] - a[0], b[1] - a[1]],
+                at: along(age),
+                trail: trail
+                    .map(|(ago, light)| (along(age - ago), light))
+                    .collect(),
+            });
+        }
+        out
+    }
+
+    /// Draws a missile, as solid as a ship (`0x52c5d0`, `0x5a9ca0`), and its
+    /// trail. The original has the trail's depth the wrong way round
+    /// (`0x529b30`): past the middle of the picture it is behind every ship,
+    /// and on the viewer's side of it before them all.
+    fn missile(&mut self, assets: &mut Assets, canvas: &mut Canvas, lens: &Lens, m: &Missile) {
+        let mut newer = m.at;
+        for &(older, light) in &m.trail {
+            let ends = [newer, older].map(|at| lens.spot(at));
+            let depths = [newer, older].map(|at| lens.past(at));
+            canvas.line_at(ends, TRAIL.map(|v| v * light), lens.scale, depths, true);
+            newer = older;
+        }
+        let way = lens.seen(m.way);
+        let turn = way[0].atan2(way[1]);
+        let file = self.missiles[m.from].clone();
+        let (object, large) = match file.as_str() {
+            "neworions25.vsx" => ("mis1", 0.35),
+            _ => ("mis01", MISSILES * MODELS),
+        };
+        let head = lens.spot(m.at);
+        match self.model(assets, file, object.into(), turn, large * lens.zoom) {
+            Some(p) => canvas.solid(p, head, lens.depth(m.at), lens.scale, 1.0),
+            None => canvas.glow(head, 3.0 * lens.scale, [255.0, 230.0, 180.0], 1.0),
+        }
     }
 
     /// Each task force's and planet's health under it, one bar a group, as
@@ -2084,7 +2163,7 @@ impl View {
         object: String,
         turn: f32,
         scale: f32,
-    ) -> Option<&Image> {
+    ) -> Option<&Solid> {
         let step = ((turn / TAU * TURNS as f32).round() as i32).rem_euclid(TURNS);
         let above = (self.above.to_degrees() / 2.0).round() as i32;
         let large = (scale * 200.0).round().max(1.0) as i32;
@@ -2390,6 +2469,7 @@ pub(crate) mod tests {
             middle: [400.0, 300.0],
             focus: [0.0; 2],
             zoom: 1.0,
+            scale: 1.0,
             turn: 0.0,
             above: 0.5,
         };
@@ -2409,6 +2489,50 @@ pub(crate) mod tests {
         assert!(when(Drawn::Glare(on(near))) < when(Drawn::Actor(near)));
     }
 
+    /// How deep a place is, as the original has it (`0x5a8ee0`): more the
+    /// nearer the viewer, in its own pixels in a window of any size.
+    #[test]
+    fn what_is_nearer_is_deeper() {
+        let mut v = battle();
+        (v.focus, v.turn) = ([0.0; 2], 0.0);
+        let small = v.lens([800.0, 600.0], 1.0);
+        let large = v.lens([3200.0, 2400.0], 4.0);
+        assert_eq!(small.depth([0.0; 2]), 1_000.0);
+        let near = small.depth([0.0, -1_000.0]);
+        assert!((near - 1_000.0 - 120.0 * START_ABOVE.cos()).abs() < 0.01);
+        assert!((near - large.depth([0.0, -1_000.0])).abs() < 0.01);
+        assert_eq!(small.depth([0.0, 60_000.0]), 0.0);
+        assert!(small.past([0.0, 500.0]) > 0.0);
+    }
+
+    /// A missile flies with its trail behind it, and is drawn after what is
+    /// farther away than it.
+    #[test]
+    fn a_missile_goes_between_the_ships() {
+        let mut v = battle();
+        v.time = 3.0;
+        let missiles = Happening::Missiles {
+            from: 0,
+            to: 1,
+            lands: 400,
+        };
+        v.film.events.push((200, missiles));
+        v.film.events.sort_by_key(|e| e.0);
+        let m = v.flying();
+        assert_eq!(m.len(), 1);
+        let (a, b) = (v.place(0).0, v.place(1).0);
+        assert!(apart(m[0].at, between(a, b, 0.5)) < 1.0);
+        assert!(m[0].trail.len() > 1);
+        let mut lens = v.lens([800.0, 600.0], 1.0);
+        (lens.focus, lens.turn) = ([0.0; 2], 0.0);
+        let order = v.order(&lens, Vec::new());
+        let when = |d: Drawn| order.iter().position(|o| *o == d).unwrap();
+        let flies = when(Drawn::Missile(m[0].clone()));
+        assert!(when(Drawn::Actor(1)) < flies && flies < when(Drawn::Actor(0)));
+        v.time = 4.0;
+        assert!(v.flying().is_empty());
+    }
+
     /// The back of a planet's outline goes behind its ball, the front before.
     #[test]
     fn a_planets_outline_is_cut_at_its_ball() {
@@ -2416,6 +2540,7 @@ pub(crate) mod tests {
             middle: [400.0, 300.0],
             focus: [0.0; 2],
             zoom: 1.0,
+            scale: 1.0,
             turn: 0.0,
             above: 0.5,
         };
@@ -2581,6 +2706,7 @@ pub(crate) mod tests {
             middle: [400.0, 300.0],
             focus: v.focus,
             zoom: v.zoom,
+            scale: 1.0,
             turn: v.turn,
             above: v.above,
         };

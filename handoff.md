@@ -3,7 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+([what an empty region remembers](docs/handoffs/remembered-limits/handoff.md),
+[shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
+[SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+[how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
@@ -80,7 +83,7 @@ what they list under "Left", as do the older ones they name.
 
 [Plan and outcome](docs/plans/8.1-first-launch.md), notes in
 [combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "The first look" and "A wing on
-its way". Network protocol 66; earlier saves keep the old rule (`PastRules::fires_at_first_look`).
+its way". Network protocol 67; earlier saves keep the old rule (`PastRules::fires_at_first_look`).
 
 * The first look for anything in range picks nothing, at the start and after every order of a person's.
   So a base launches 1 to 3.3 seconds into a battle that is watched, as the original's (1.2 to 3), and
@@ -105,7 +108,8 @@ its way". Network protocol 66; earlier saves keep the old rule (`PastRules::fire
   `MOO3_RE/launch81` (`quick.py`, `quickw.py`, `film.py`, `filmz.py`, `live.py` with `pfilm.py`,
   `psheet.py`). The copy of the original they play was deleted; make a new one from the install, never
   play the install itself.
-* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+* The lists of [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md),
+  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
   [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
   [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
   [undetected ships](docs/handoffs/undetected-ships/handoff.md),

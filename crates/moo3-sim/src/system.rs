@@ -125,6 +125,12 @@ pub struct Region {
     pub kept: [crate::economy::AreaFigures; 3],
     /// The region's specials (region `+0x48`): at most two.
     pub specials: Vec<crate::specials::Special>,
+    /// What the region held for no species when settlers last looked at it
+    /// this turn and found it empty (region `+0xa0`). It answers with this
+    /// for whoever lives here by now, until the next turn starts: the
+    /// original rebuilds its map then (`0x4ac0a0`). It follows from the rest
+    /// of the turn, so it is not hashed.
+    pub remembered: Option<Fixed>,
 }
 
 /// Physical properties shared by planets and moons.
@@ -534,6 +540,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 eco_raised: 0,
                 eco_new: 0,
                 infrastructure: Fixed::ONE,
+                remembered: None,
                 kept: Default::default(),
                 specials: Vec::new(),
                 marked: Default::default(),
@@ -1091,6 +1098,7 @@ impl Planet {
                         eco_raised: 0,
                         eco_new: 0,
                         infrastructure: Fixed::ONE,
+                        remembered: None,
                         kept: Default::default(),
                         specials: Vec::new(),
                         marked: Default::default(),
@@ -1137,6 +1145,7 @@ impl Planet {
                         eco_raised: 0,
                         eco_new: 0,
                         infrastructure: Fixed::ONE,
+                        remembered: None,
                         kept: Default::default(),
                         specials: Vec::new(),
                         marked: Default::default(),

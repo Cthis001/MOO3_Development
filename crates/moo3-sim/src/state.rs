@@ -376,15 +376,22 @@ pub struct PastRules {
     /// and fire at their recharge from 2550; and a battle ends with a side's
     /// last ship or planet, not at a look. As until network protocol 64.
     pub before_wings: bool,
+    /// Growth leaves a region with any people at all, not only with 0.0008
+    /// or more ([`crate::migration::add`]); and when a region is weighed for
+    /// settlers, an empty one counts its planet's moons, and one settled
+    /// earlier that turn goes by its new people's limit
+    /// ([`crate::system::Region::remembered`]). As until network protocol 65.
+    /// The start of a game ([`GameState::with_empires_by`]) goes by it too.
+    pub crumbs_stay: bool,
     /// In a space battle everyone picks something to fire at from the first
-    /// moment, and at once after an order, as until network protocol 65.
+    /// moment, and at once after an order, as until network protocol 66.
     pub fires_at_first_look: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 36] = [
+    pub const ALL: [PastRules; 37] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -421,6 +428,46 @@ impl PastRules {
             scouts_attack: false,
             unrest_before_work: false,
             before_wings: false,
+            crumbs_stay: false,
+            fires_at_first_look: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -459,6 +506,7 @@ impl PastRules {
             scouts_attack: false,
             unrest_before_work: false,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -497,6 +545,7 @@ impl PastRules {
             scouts_attack: false,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -535,6 +584,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -573,6 +623,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -611,6 +662,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -649,6 +701,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -687,6 +740,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -725,6 +779,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -763,6 +818,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -801,6 +857,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -839,6 +896,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -877,6 +935,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -915,6 +974,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -953,6 +1013,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -991,6 +1052,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1029,6 +1091,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1067,6 +1130,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1105,6 +1169,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1143,6 +1208,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1181,6 +1247,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1219,6 +1286,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1257,6 +1325,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1295,6 +1364,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1333,6 +1403,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1371,6 +1442,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1409,6 +1481,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1447,6 +1520,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1485,6 +1559,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1523,6 +1598,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1561,6 +1637,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1599,6 +1676,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1637,6 +1715,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1675,6 +1754,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1713,6 +1793,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
         PastRules {
@@ -1751,6 +1832,7 @@ impl PastRules {
             scouts_attack: true,
             unrest_before_work: true,
             before_wings: true,
+            crumbs_stay: true,
             fires_at_first_look: true,
         },
     ];
@@ -1919,6 +2001,13 @@ impl GameState {
     /// 49) a loaded game counts each area twice (`docs/original-bugs.md`).
     pub fn areas_counted(&self) -> usize {
         1 + usize::from(self.loaded)
+    }
+
+    /// Whether this is one of the original's saves, loaded and not turned
+    /// yet. Then a region's limit goes by what the screens have asked
+    /// ([`GameState::survey_room`]).
+    pub fn just_loaded(&self) -> bool {
+        self.loaded
     }
 
     /// A game from one of the original's saves (`.gam`), going on from
@@ -2671,6 +2760,7 @@ impl GameState {
             state.opening = true;
             state.dice = Some(state.shared_dice());
             state.past.unrest_before_work = past.unrest_before_work;
+            state.past.crumbs_stay = past.crumbs_stay;
             state.age_galaxy(&mut Steps::default());
             state.past = PastRules::default();
             state.opening = false;
@@ -2942,6 +3032,11 @@ impl GameState {
         let planets = self.galaxy.systems.iter_mut().flatten();
         for p in planets.flat_map(|s| &mut s.planets) {
             p.standing.just_fallen = false;
+            // The map is read anew from the snapshot (`0x4ac0a0`), without
+            // what its regions remembered.
+            for r in &mut p.body.regions {
+                r.remembered = None;
+            }
         }
         // What was told as the turn opened went with its SitRep, which the
         // original empties as the turn ends (`0x4d0760`, `0x587ca0`). Only a
@@ -4099,7 +4194,7 @@ impl GameState {
                 p.standing.struck = p.standing.struck.saturating_sub(1);
             }
         }
-        crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
+        crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth, self.past.crumbs_stay);
         // What the planet screen shows of it.
         let planets = self.galaxy.systems.iter_mut().flatten();
         for (planet, deltas) in planets.flat_map(|s| &mut s.planets).zip(&growth) {
@@ -4134,31 +4229,36 @@ impl GameState {
         viewer: EmpireId,
         species: Option<u8>,
     ) -> Fixed {
-        self.room_for(planet, viewer, species, true)
+        self.room_for(planet, viewer, species, (true, true))
     }
 
     /// The most people a planet holds as SURVEY gives it to `viewer`
     /// (`0x48ea50`): [`GameState::planet_room`], but asked for the planet's
     /// owner. So on a planet nobody owns no empire's technologies count, on
     /// its moons either. In a game just loaded from one of the original's
-    /// saves every region of a planet not the viewer's goes by `species`.
+    /// saves every region of a planet not the viewer's goes by `species`,
+    /// until the planet has been `asked` who lives there. What a screen has
+    /// asked is the screen's to know: it is no part of the game, which must
+    /// be the same on every player's computer.
     pub fn survey_room(
         &self,
         planet: &crate::system::Planet,
         viewer: EmpireId,
         species: Option<u8>,
+        asked: bool,
     ) -> Fixed {
-        self.room_for(planet, viewer, species, false)
+        self.room_for(planet, viewer, species, (false, asked))
     }
 
     /// [`GameState::planet_room`]; `counts` is whether the viewer's
-    /// technologies are asked for on a planet nobody owns.
+    /// technologies are asked for on a planet nobody owns, `asked_who`
+    /// whether the planet has been asked who lives there.
     fn room_for(
         &self,
         planet: &crate::system::Planet,
         viewer: EmpireId,
         species: Option<u8>,
-        counts: bool,
+        (counts, asked_who): (bool, bool),
     ) -> Fixed {
         // The Guardian's planets have no empire for an owner either.
         let owner = planet.owner.filter(|&o| o != crate::guardian::GUARDIAN);
@@ -4170,8 +4270,8 @@ impl GameState {
         // Asking a planet who most of its people are makes its regions
         // remember their own people's limits (`0x6958a0`). The planets list
         // and the planet screen ask that first, SURVEY only on the viewer's
-        // own planet.
-        let asked_who = counts || owner == Some(viewer);
+        // own planet and of any other only after it has asked for the limit.
+        let asked_who = asked_who || owner == Some(viewer);
         // The limit reads the species' race 0 row.
         let asked = species.map(|species| crate::system::People { species, race: 0 });
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
@@ -4313,6 +4413,7 @@ impl GameState {
             fresh,
             bare,
             past: self.past.holders_limits_whole,
+            crumbs_stay: self.past.crumbs_stay,
         };
         let (seed, key) = (self.seed, self.turn_key());
         crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {
