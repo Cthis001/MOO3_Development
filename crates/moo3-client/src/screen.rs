@@ -1153,11 +1153,6 @@ fn place(
             if frame == 2 {
                 tab_words = Some([255, 255, 255]);
             }
-            // A greyed button's words are grey (156, 154, 156 in cthis's
-            // screenshot of the original's RECALL AGENTS).
-            if frame == 3 && class != "SMRTAPTR" {
-                tab_words = Some(GREYED_WORDS);
-            }
             // A screen's tab (`but_lefttab`, `but_toptab3_i`...) has white
             // words when open and black ones when not, whatever its
             // layout copy says (the original's MATRIX and LEDGER tabs).
@@ -1167,6 +1162,12 @@ fn place(
                 } else {
                     [0, 0, 0]
                 });
+            }
+            // A greyed button's words are grey (156, 154, 156 in cthis's
+            // screenshot of the original's RECALL AGENTS), a greyed tab's
+            // too: one routine greys them all (`0x734790`).
+            if frame == 3 {
+                tab_words = Some(GREYED_WORDS);
             }
             // One the size of its rect is left whole: cut up, its parts can
             // part by a pixel when the window is scaled.
@@ -4194,6 +4195,51 @@ pub(crate) mod tests {
                 own.nodes[0] = rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [5.0, 3.0]);
                 let placed = lay_out(&own, [0.0, 0.0], &View::default(), &mut Button);
                 assert_eq!(placed.len(), 1, "{class} {kind}");
+            }
+        }
+    }
+
+    /// A button greyed at run time has grey words, a tab as well: AGENT
+    /// INSERTION with a spy picked who is away (`0x734790`). An open tab's
+    /// are white and a shut one's black.
+    #[test]
+    fn a_greyed_tabs_words_are_grey() {
+        struct Colours(Vec<Option<[u8; 3]>>);
+        impl Painter for Colours {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                Button.picture(name)
+            }
+            fn text(&mut self, _: &str, style: &TextStyle) -> Option<Image> {
+                self.0.push(style.colour);
+                Some(Image::new(5, 5))
+            }
+        }
+        for (picture, open, shut) in [
+            ("but_toptab3_i", [255; 3], Some([0; 3])),
+            ("but_action", [255; 3], None),
+        ] {
+            let mut h = hook(10, 1, 20, "SMRTAPTR", Value::U8(5));
+            h.values.push(Value::Strs(vec![picture.into()]));
+            let mut tab = rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [50.0, 20.0]);
+            tab.name = tag("Tab");
+            let layout = Layout {
+                name: "T".into(),
+                flags: 0,
+                nodes: vec![tab, h, text_hook(20, 1, "WORDS", 0xa2, 3)],
+            };
+            for (frame, colour) in [(3, Some(GREYED_WORDS)), (2, Some(open)), (0, shut)] {
+                let mut view = View::default();
+                view.buttons.insert("Tab".into(), frame);
+                let mut c = Colours(Vec::new());
+                lay_out(&layout, [0.0; 2], &view, &mut c);
+                assert!(!c.0.is_empty(), "{picture}");
+                if colour.is_some() {
+                    assert!(
+                        c.0.iter().all(|c| *c == colour),
+                        "{picture} {frame}: {:?}",
+                        c.0
+                    );
+                }
             }
         }
     }
