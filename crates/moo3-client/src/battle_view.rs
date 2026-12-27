@@ -417,6 +417,24 @@ fn class(state: &GameState, kind: ActorKind) -> u8 {
     }
 }
 
+/// The way a planet's or moon's outline points: back, as in QA's pictures of
+/// Pinell IV and its moon in the original.
+const PLANETS_HEADING: f32 = PI;
+
+/// The part of a line, from the middle of a ball on the ground, that is
+/// `before` the ball as the camera sees it, or behind.
+fn half(lens: &Lens, [a, b]: [[f32; 2]; 2], before: bool) -> Option<[[f32; 2]; 2]> {
+    let away = [a, b].map(|p| lens.seen(p)[1]);
+    let kept = away.map(|v| (v < 0.0) == before);
+    let cut = || between(a, b, away[0] / (away[0] - away[1]));
+    match kept {
+        [true, true] => Some([a, b]),
+        [true, false] => Some([a, cut()]),
+        [false, true] => Some([cut(), b]),
+        [false, false] => None,
+    }
+}
+
 /// How far from a planet's middle its outline is: 8 for each of the 5 its
 /// ball's radius has, and 50 more (`0x537040`).
 fn round_planet(radius: f32) -> f32 {
@@ -1393,7 +1411,7 @@ impl View {
             let ends = [[-edge, at], [edge, at]].map(|p| lens.spot(p));
             canvas.line(ends[0], ends[1], GRID_COLOR, 1.0);
         }
-        self.outlines(&mut canvas, &lens, scale);
+        self.outlines(&mut canvas, &lens, scale, None);
         // The farthest first.
         let mut order: Vec<(f32, usize)> = (0..self.film.actors.len())
             .filter(|&i| self.here(i) || self.fading(i).is_some())
@@ -1411,6 +1429,7 @@ impl View {
         for (_, i) in order {
             if let Some(k) = i.checked_sub(count) {
                 self.globe(assets, &mut canvas, &lens, k);
+                self.outlines(&mut canvas, &lens, scale, Some(i));
                 continue;
             }
             let planet = matches!(self.looks[i], Look::Planet { .. });
@@ -1418,6 +1437,9 @@ impl View {
                 continue;
             }
             self.actor(assets, &mut canvas, &lens, scale, i);
+            if planet {
+                self.outlines(&mut canvas, &lens, scale, Some(i));
+            }
         }
         self.wrecks(assets, &mut canvas, &lens);
         self.fire(assets, effects, &mut canvas, &lens, scale);
@@ -1457,7 +1479,8 @@ impl View {
             .collect()
     }
 
-    /// A five-pointed outline, `far` from its middle by point.
+    /// A five-pointed outline, `far` from its middle by point: all of it, or
+    /// the part `before` or behind a ball in its middle.
     #[allow(clippy::too_many_arguments)]
     fn outline(
         &self,
@@ -1467,27 +1490,39 @@ impl View {
         (at, heading): ([f32; 2], f32),
         far: impl Fn(usize) -> f32,
         lines: [[f32; 3]; 2],
+        before: Option<bool>,
     ) {
         let lines = lines.map(|l| l.map(|v| v * 255.0 / 31.0));
         let point = |k: usize| {
             let (s, c) = ((k % 5) as f32 * TAU / 5.0 - heading).sin_cos();
             let r = far(k % 5);
-            lens.spot([at[0] + r * s, at[1] + r * c])
+            [r * s, r * c]
         };
         for k in 0..5 {
-            let (from, to) = (point(k), point(k + 1));
-            canvas.line(from, to, lines[0], scale);
-            for by in [1.0, 2.0] {
+            let side = match before {
+                Some(before) => half(lens, [point(k), point(k + 1)], before),
+                None => Some([point(k), point(k + 1)]),
+            };
+            let Some(side) = side else {
+                continue;
+            };
+            let [from, to] = side.map(|p| lens.spot([at[0] + p[0], at[1] + p[1]]));
+            let solid = before == Some(true);
+            // The bright one last, to cover the dark ones on the ball.
+            for (by, line) in [(2.0, lines[1]), (1.0, lines[1]), (0.0, lines[0])] {
                 let aside = |p: [f32; 2]| [p[0] + by * scale, p[1] + by * scale];
-                canvas.line(aside(from), aside(to), lines[1], scale);
+                canvas.stroke(aside(from), aside(to), line, scale, solid);
             }
         }
     }
 
     /// The outline round each task force, planet and moon (`0x537040`), its
-    /// first point ahead.
-    fn outlines(&self, canvas: &mut Canvas, lens: &Lens, scale: f32) {
-        for i in self.pieces() {
+    /// first point ahead. Of a planet or moon it is the part behind the ball;
+    /// with `ball`, numbered as they are drawn, only that one's part before.
+    fn outlines(&self, canvas: &mut Canvas, lens: &Lens, scale: f32, ball: Option<usize>) {
+        let count = self.film.actors.len();
+        let wanted = |n: usize| ball.is_none_or(|b| b == n);
+        for i in self.pieces().into_iter().filter(|&i| wanted(i)) {
             let a = &self.film.actors[i];
             if !self.controls.shown.outlines && self.hover != Some(a.piece) {
                 continue;
@@ -1507,13 +1542,14 @@ impl View {
                 Look::Model { .. } if k == 1 || k == 4 => OUTLINE,
                 Look::Model { .. } => OUTLINE * WIDER,
             };
-            self.outline(canvas, lens, scale, (at, heading), far, lines);
+            let (heading, before) = match self.looks[i] {
+                Look::Planet { .. } => (PLANETS_HEADING, Some(ball.is_some())),
+                Look::Model { .. } => (heading, None),
+            };
+            self.outline(canvas, lens, scale, (at, heading), far, lines, before);
         }
-        for k in self
-            .still()
-            .into_iter()
-            .filter(|_| self.controls.shown.outlines)
-        {
+        let still = self.still().into_iter();
+        for k in still.filter(|&k| self.controls.shown.outlines && wanted(count + k)) {
             let g = &self.film.globes[k];
             let Look::Planet { radius, .. } = self.globes[k] else {
                 continue;
@@ -1528,9 +1564,10 @@ impl View {
                 canvas,
                 lens,
                 scale,
-                (at, 0.0),
+                (at, PLANETS_HEADING),
                 |_| round_planet(radius),
                 lines,
+                Some(ball.is_some()),
             );
         }
     }
@@ -2128,6 +2165,24 @@ pub(crate) mod tests {
         let size = f32::from(planet.body.size);
         assert_eq!(radius, 85.0 * size);
         assert_eq!(round_planet(radius), 136.0 * size + 50.0);
+    }
+
+    /// The back of a planet's outline goes behind its ball, the front before.
+    #[test]
+    fn a_planets_outline_is_cut_at_its_ball() {
+        let lens = Lens {
+            middle: [400.0, 300.0],
+            focus: [0.0; 2],
+            zoom: 1.0,
+            turn: 0.0,
+            above: 0.5,
+        };
+        let side = [[-10.0, -5.0], [10.0, 15.0]];
+        assert_eq!(half(&lens, side, true), Some([side[0], [-5.0, 0.0]]));
+        assert_eq!(half(&lens, side, false), Some([[-5.0, 0.0], side[1]]));
+        let near = [[0.0, -5.0], [9.0, -1.0]];
+        assert_eq!(half(&lens, near, true), Some(near));
+        assert_eq!(half(&lens, near, false), None);
     }
 
     /// A paused battle looks the same until the camera or the pointer
