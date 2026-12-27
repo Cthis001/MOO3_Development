@@ -352,6 +352,11 @@ impl Window {
         self.name = TextField::with(&name, ground::MAX_FORCE_NAME);
     }
 
+    /// The name's box, for the mouse.
+    pub fn typed_name(&mut self) -> &mut TextField {
+        &mut self.name
+    }
+
     /// Whether the force's name is being typed.
     pub fn typing(&self) -> bool {
         self.typing

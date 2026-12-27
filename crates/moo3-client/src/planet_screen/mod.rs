@@ -680,6 +680,11 @@ impl PlanetScreen {
         self.rename.is_some()
     }
 
+    /// The RENAME box, for the mouse.
+    pub fn typed_name(&mut self) -> Option<&mut TextField> {
+        self.rename.as_mut()
+    }
+
     /// A key while a name is typed: Enter accepts it, Escape (`None`)
     /// leaves it.
     pub fn key(&mut self, g: &Game, key: Option<&Key>) -> Done {

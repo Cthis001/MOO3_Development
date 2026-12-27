@@ -287,6 +287,11 @@ fn place_of(list: &[Component], tag: &Tag) -> Option<usize> {
 }
 
 impl Panel {
+    /// The speed box, for the mouse.
+    pub fn typed_speed(&mut self) -> &mut TextField {
+        &mut self.speed
+    }
+
     /// Panel `kind` as its button opens it over design `d`, when `last`
     /// were the parts last put in.
     pub fn open(

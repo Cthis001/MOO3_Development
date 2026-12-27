@@ -5896,6 +5896,18 @@ is the game with the waiting design orders done, and the screens draw from it.
   PLAN (`0x44a620`: the whole name selected, and no cursor while it is). Opened from
   the menu, they show neither (seen), presumably as the click that opened them ends
   it.
+- Letters are marked with the mouse (layout flag 4, which every box the port uses
+  has). The field keeps two ends, `+0xec` and `+0xee`, alike when nothing is marked;
+  -1 is before the first letter. A press puts the cursor and both ends at the gap
+  nearest the pointer (`0x72f0a0`); while it is held the second end and the cursor
+  follow it, -1 and 0 once it is left of the words (`0x72f260`). Let go twice within
+  a quarter of a second the word at the cursor is marked with the blank before it, a
+  third time everything (`0x72f430`). The ground of marked letters is green (15-bit
+  `0x3e0`, `0x72fcf0`) and there is no cursor meanwhile.
+- With letters marked, a character that is typed takes their place, and Backspace and
+  Delete take them out (`0x730460`). Left puts the cursor after the first of them,
+  Right after the last, Home and Up at the start, End and Down at the end, and each
+  lets them go (`0x730570`).
 - The cursor is a black line (the layout's value 15) as high as the text's rect, at
   the width of the letters before it, one pixel in with none, never past the rect's
   right edge. It changes every half second, lit first (`0x72ea40`).
@@ -5907,6 +5919,11 @@ is the game with the waiting design orders done, and the screens draw from it.
 
 The port: `screen::caret` draws it where `setup::CARET` stands in the words,
 `App::blink_caret` blinks it, and the front screens' `focus` follows the clicks.
+`TextField::mark` has the two ends, `screen::mark` draws the ground, and
+`App::press_text`, `drag_text` and `drop_text` follow the mouse in whichever box
+`Hud::focused_field` gives. A box without the focus shows no mark: from the menu SAVE
+GAME opens without one (seen). Traced only, not seen in the original: the green itself.
+The relay's address, the port's own box, cannot be marked.
 
 ### The NAME box
 

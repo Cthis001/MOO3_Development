@@ -57,11 +57,18 @@ pub struct TextField {
     pub max: usize,
     /// Only digits go in (the address boxes).
     pub digits: bool,
+    /// The letters marked with the mouse: from the first to the second, the
+    /// cursor's end, whichever is lower (`+0xec`, `+0xee`). Alike is none;
+    /// -1 is before the first letter.
+    pub mark: (i32, i32),
 }
 
 /// Where the cursor stands in the words of a box with the focus: a mark of
 /// the port's own, which [`crate::screen`] draws as the original's line.
 pub const CARET: char = '\u{E0CA}';
+/// Where the marked letters begin and end, in the same way.
+pub const MARK_FROM: char = '\u{E0CB}';
+pub const MARK_TO: char = '\u{E0CC}';
 
 /// A key that edits a box, from the window's keyboard.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +136,12 @@ impl TextField {
     /// original's text field plays `TEXTENTR` (`0x7309c9`).
     pub fn insert(&mut self, s: &str) {
         for c in s.chars() {
-            if self.len() >= self.max || c.is_control() || (self.digits && !c.is_ascii_digit()) {
+            if c.is_control() || (self.digits && !c.is_ascii_digit()) {
+                continue;
+            }
+            // It takes the place of the marked letters.
+            self.cut();
+            if self.len() >= self.max {
                 continue;
             }
             let at = self.byte(self.cursor);
@@ -144,10 +156,72 @@ impl TextField {
         self.cursor = letters.min(self.len());
     }
 
+    /// The marked letters.
+    pub fn marked(&self) -> Option<std::ops::Range<usize>> {
+        let (a, b) = self.mark;
+        let at = |i: i32| usize::try_from(i).unwrap_or(0).min(self.len());
+        Some(at(a.min(b))..at(a.max(b))).filter(|r| !r.is_empty())
+    }
+
+    /// Takes the marked letters out, the cursor to where they were
+    /// (`0x730460`); whether there were any.
+    fn cut(&mut self) -> bool {
+        let marked = self.marked();
+        self.mark = (0, 0);
+        let Some(r) = marked else { return false };
+        let bytes = self.byte(r.start)..self.byte(r.end);
+        self.text.replace_range(bytes, "");
+        self.cursor = r.start;
+        true
+    }
+
+    /// The left button goes down `letters` in: the cursor goes there, and
+    /// what is marked from here on begins there (`0x72f0a0`).
+    pub fn press(&mut self, letters: usize) {
+        self.put_cursor(letters);
+        let at = self.cursor as i32;
+        self.mark = (at, at);
+    }
+
+    /// The pointer is `letters` in with the button held, or `None` left of
+    /// the box: the mark's end and the cursor go with it (`0x72f260`).
+    /// Whether anything changed.
+    pub fn drag(&mut self, letters: Option<usize>) -> bool {
+        let before = (self.cursor, self.mark);
+        if !self.text.is_empty() {
+            self.put_cursor(letters.unwrap_or(0));
+            self.mark.1 = letters.map_or(-1, |_| self.cursor as i32);
+        }
+        before != (self.cursor, self.mark)
+    }
+
+    /// A double click: marks the word at the cursor, with the blank before
+    /// it (`0x72f430`).
+    pub fn mark_word(&mut self) {
+        let letters: Vec<char> = self.text.chars().collect();
+        let blank = |i: &usize| letters[*i] == ' ';
+        // At the end of the words the last one, else the letter at the
+        // cursor counts too.
+        let back = if self.cursor == letters.len() {
+            self.cursor
+        } else {
+            self.cursor + 1
+        };
+        let from = (0..back).rev().find(blank).map_or(-1, |i| i as i32);
+        let to = (self.cursor..letters.len()).find(blank);
+        self.mark = (from, to.unwrap_or(letters.len()) as i32);
+    }
+
+    /// A third click: marks everything.
+    pub fn mark_all(&mut self) {
+        self.mark = (-1, self.len() as i32);
+    }
+
     /// Edit with `key`; whether it was an editing key.
     pub fn key(&mut self, key: &Key) -> bool {
         match key {
             Key::Text(s) => self.insert(s),
+            Key::Backspace | Key::Delete if self.cut() => {}
             Key::Backspace if self.cursor > 0 => {
                 self.cursor -= 1;
                 let at = self.byte(self.cursor);
@@ -157,24 +231,43 @@ impl TextField {
                 let at = self.byte(self.cursor);
                 self.text.remove(at);
             }
-            Key::Left => self.cursor = self.cursor.saturating_sub(1),
-            Key::Right => self.cursor = (self.cursor + 1).min(self.len()),
+            // Marked letters are let go, the cursor after the first of them
+            // or after the last.
+            Key::Left => match self.marked() {
+                Some(_) => self.put_cursor((self.mark.0.min(self.mark.1) + 1) as usize),
+                None => self.cursor = self.cursor.saturating_sub(1),
+            },
+            Key::Right => match self.marked() {
+                Some(r) => self.cursor = r.end,
+                None => self.cursor = (self.cursor + 1).min(self.len()),
+            },
             Key::Home => self.cursor = 0,
             Key::End => self.cursor = self.len(),
             Key::Backspace | Key::Delete => {}
             Key::Tab | Key::Enter => return false,
         }
+        self.mark = (0, 0);
         true
     }
 
     /// The words as drawn: with [`CARET`] at the cursor when the box has the
-    /// focus.
+    /// focus, and then the marked letters between [`MARK_FROM`] and [`MARK_TO`].
     pub fn shown(&self, focused: bool) -> String {
-        if !focused {
-            return self.text.clone();
+        let marked = self.marked().filter(|_| focused);
+        let mut out = String::with_capacity(self.text.len() + 9);
+        for (i, c) in self.text.chars().map(Some).chain([None]).enumerate() {
+            if focused && i == self.cursor {
+                out.push(CARET);
+            }
+            if marked.as_ref().is_some_and(|r| r.start == i) {
+                out.push(MARK_FROM);
+            }
+            if marked.as_ref().is_some_and(|r| r.end == i) {
+                out.push(MARK_TO);
+            }
+            out.extend(c);
         }
-        let at = self.byte(self.cursor);
-        format!("{}{CARET}{}", &self.text[..at], &self.text[at..])
+        out
     }
 }
 
@@ -1022,6 +1115,60 @@ mod tests {
         let mut u = TextField::with("é", 5);
         u.key(&Key::Backspace);
         assert_eq!(u.text, "");
+    }
+
+    /// What the mouse marks (`0x72f0a0`, `0x72f260`, `0x72f430`), and what
+    /// the keys do with it (`0x730570`).
+    #[test]
+    fn letters_are_marked_with_the_mouse() {
+        let named = |cursor: usize| {
+            let mut f = TextField::with("Red Sun Rising", 14);
+            f.press(cursor);
+            f
+        };
+        let marked = |f: &TextField| f.marked().map(|r| f.text[r].to_owned());
+        let mut f = named(4);
+        assert_eq!((f.cursor, marked(&f)), (4, None));
+        // Dragged right, then left past the box's edge.
+        assert!(f.drag(Some(7)) && !f.drag(Some(7)));
+        assert_eq!((f.cursor, marked(&f)), (7, Some("Sun".into())));
+        let shown = format!("Red {MARK_FROM}Sun{CARET}{MARK_TO} Rising");
+        assert_eq!(f.shown(true), shown);
+        let mut left = f.clone();
+        left.drag(None);
+        assert_eq!((left.cursor, marked(&left)), (0, Some("Red ".into())));
+        // Typing takes their place, though the box was full.
+        let mut typed = f.clone();
+        typed.key(&Key::Text("Moon".into()));
+        assert_eq!((typed.text.as_str(), typed.cursor), ("Red Moo Rising", 7));
+        for key in [Key::Backspace, Key::Delete] {
+            let mut cut = f.clone();
+            cut.key(&key);
+            assert_eq!((cut.text.as_str(), cut.cursor), ("Red  Rising", 4));
+            assert_eq!(marked(&cut), None);
+        }
+        // The other keys let them go.
+        for (key, at) in [
+            (Key::Left, 5),
+            (Key::Right, 7),
+            (Key::Home, 0),
+            (Key::End, 14),
+        ] {
+            let mut moved = f.clone();
+            moved.key(&key);
+            assert_eq!((moved.cursor, marked(&moved)), (at, None), "{key:?}");
+        }
+        // A double click takes the word and the blank before it, a third
+        // everything.
+        for (at, word) in [(0, "Red"), (2, "Red"), (5, " Sun"), (14, " Rising")] {
+            let mut f = named(at);
+            f.mark_word();
+            assert_eq!(marked(&f).as_deref(), Some(word), "{at}");
+        }
+        f.mark_all();
+        assert_eq!(marked(&f).as_deref(), Some("Red Sun Rising"));
+        f.key(&Key::Text("x".into()));
+        assert_eq!(f.text, "x");
     }
 
     #[test]

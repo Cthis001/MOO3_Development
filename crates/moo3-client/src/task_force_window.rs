@@ -804,6 +804,11 @@ impl Window {
         std::mem::take(&mut self.pose)
     }
 
+    /// The name's box, for the mouse.
+    pub fn typed_name(&mut self) -> &mut TextField {
+        &mut self.name
+    }
+
     /// Whether the name is being typed.
     pub fn typing(&self) -> bool {
         self.typing && self.error.is_none()
