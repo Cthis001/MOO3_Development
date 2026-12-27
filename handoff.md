@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([unrest words, Escape on Ship Design, box limits](docs/handoffs/unrest-words/handoff.md),
+([visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
+[unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
@@ -98,5 +99,6 @@ network protocol changed:
 * An item panel part way through its slide takes no Escape here, as on the planet
   screen. Nobody has watched the original there.
 * Enter on the question about overwriting confirms here; not traced in the original.
-* What [unrest words](docs/handoffs/unrest-words/handoff.md) and the
+* What [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
+  [unrest words](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the
   handoffs it names list under "Left" still stands, but for the words longer than their box.
