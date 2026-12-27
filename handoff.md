@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
+([which random events come](docs/handoffs/random-event-counts/handoff.md),
+[the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
 [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
