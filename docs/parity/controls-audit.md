@@ -222,7 +222,7 @@ player's waiting orders already applied) would clear faults 1, 2, 3, 5 and
 | Panels that can be moved: the fleets panel on the map (`TFrcComR`), the system's forces and economics panels (`SysTFrcR`, `SysEconR`) | Stay where they open | Can be dragged about (`SMPLDRAG`) | Fleets panel read both (earlier trace); the system's two by the layout |
 | `.` and `,` with only the star system screen open | Nothing (`main.rs:13720`) | Pick the next or previous planet of the system | Read both (earlier trace) |
 | A long drop-down list | Scrolls by its bar and the wheel | Also scrolls while the pointer is within 9 pixels of its top or bottom edge | Read both (earlier trace) |
-| Combat scheduler: SYSTEM VIEW | Always grey (`scheduler.rs:320`) | Opens the system | Port only; battle work is set aside |
+| Combat scheduler: SYSTEM VIEW | Shows the system and takes a target (2026-12-26) | Opens the system | Done, 9.29 |
 | Combat scheduler list | No thumb to drag | Has one | Port only |
 | Chat panel's open/close button (`ChatTogR`) | Only the \` key opens it (`main.rs:14473`) | Button and key (`0x44efd0`; key `0x48` presses the button) | Read both; network games only |
 | Planet screen after a SitRep or tab opened over it closes | Does not come back | Comes back | Port only (older note) |

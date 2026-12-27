@@ -4574,11 +4574,13 @@ empire's name (`0x4c6ac0`).
 ### "Resolving Remaining Space Combats" (QA v14, 8.1)
 
 The screen: `CombatSchedulerScreen.dat`'s `waiting` panel, 800 by 600:
-the picture `pic_waitingbkgd` (purple sky, a planet), six twinkle
-movies (`HTCSWNS1` to `HTCSNSH6`) and a text rect at 164,138 (472 by
+the picture `pic_waitingbkgd` (purple sky, a planet), six
+rects of 1 to 9 pixels on its stars with hover help (`SRMOVRTX`, the words
+`HTCSWNS1` on: "You are here.", "You are not here.") and a text rect at 164,138 (472 by
 101). `0x4883d0` closes the scheduler, opens the panel, puts its argument
-in the text (`txtLabel`) and plays a sound (`0x7396d0` with 4 when
-`0x97a064` is 1, else 0x23). The words are `wsCombatSchedulerScreen.txt`'s
+in the text (`txtLabel`) and sets the waiting cursor (`0x7396d0` is
+the cursors' own object; 4 when `0x97a064`, the CURSOR option, is 1, else
+0x23). It plays no sound and no movie. The words are `wsCombatSchedulerScreen.txt`'s
 `SCHWAIT0` "Resolving Remaining Space Combats"; `SCHWAIT1` and
 `SCHWAIT2` say "Bombardments" and "Ground Combats", `SCHWAITG` is
 "WAITING FOR ALLIES". The text hook's field 9 (`+0x94`) is 0.65: it is
@@ -4633,8 +4635,8 @@ battle of the player's, and when the space phase ends (NEXT PHASE with every
 battle done, or CEDE ALL). The bombardment and ground combat phases end with their
 own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
-text's opacity is read for every text (`screen::text_opacity`). Not ported:
-the sound and the twinkle movies. In a network game the panel stays, with the
+text's opacity is read for every text (`screen::text_opacity`). The hover
+help is noted as every layout's is, and the cursor is `cursors::pick`'s. In a network game the panel stays, with the
 phase's words, until everyone is done with the phase.
 
 ## Main screens filled out (6.9, 6.10)
@@ -5785,8 +5787,8 @@ opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
 pixels, a second. The arrow keys use the same two functions.
 
 **The port** (`cursors.rs`, `App::show_pointer`, `App::scroll_at_edge`) does all of
-the table but picking a planet to attack, which comes with the scheduler's system view
-(9.29). In a battle `View::cursor` says which one ("The battle's mouse and keys" in
+the table; `App::target_cursor` has the two for picking a planet to attack.
+In a battle `View::cursor` says which one ("The battle's mouse and keys" in
 [combat-and-columns.md](combat-and-columns.md)). The zone is the window's own edge. Cursors grow with the window in
 whole steps. Both settings are read from `Settings.ini` under the original's names.
 

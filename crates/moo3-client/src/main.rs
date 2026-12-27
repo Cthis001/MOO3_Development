@@ -1465,7 +1465,7 @@ struct Hud {
     /// The ground combat phase, which comes last.
     invasion: moo3_client::invasion::Invasion,
     mission_names: [String; 5],
-    schedule_words: [String; 7],
+    schedule_words: [String; 8],
     /// The battle being watched, over everything else, and which picture
     /// each planet has in one.
     battle: Option<moo3_client::battle_view::View>,
@@ -3572,11 +3572,23 @@ impl Hud {
             rows: self.schedule.len(),
             first: phase.first,
             done: self.schedule.iter().all(|r| r.done),
+            system: phase.system_button(&self.schedule),
         };
         // Nothing of the map shows round the screen.
         out.push(self.blackout());
         let content = sch::screen_content(shown, &self.schedule_words);
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
+        if let Some(row) = phase.viewed(&self.schedule) {
+            // The planet the side goes for has the picked one's ring.
+            let star = row.battle.star.0 as usize;
+            let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
+            let target = row.battle.targets[row.side];
+            let planet = target.zip(system).and_then(|(p, s)| s.planets.get(p));
+            let shown = (star, planet.map(|p| p.orbit));
+            let me = Some(row.me);
+            out.extend(self.system_at(sch::SYSTEM_AREA, shown, state, me, &[], painter));
+            return out;
+        }
         let rows = self.schedule.iter().enumerate();
         for (place, (i, row)) in rows.skip(phase.first).take(sch::SHOWN).enumerate() {
             let (layout_of, (content, names)) = if row.done {
@@ -3655,6 +3667,20 @@ impl Hud {
             }
             return;
         }
+        if let Some(row) = self.phase.viewed(&self.schedule) {
+            match sch::system_click(q, state, row) {
+                Some(sch::SystemClick::Back) => self.phase.system = false,
+                Some(sch::SystemClick::Target(orbit)) => {
+                    self.mission_out.push(Command::BattleTarget {
+                        star: row.battle.star,
+                        against: row.against,
+                        orbit,
+                    });
+                }
+                None => {}
+            }
+            return;
+        }
         let Some(click) = sch::click(q, &self.schedule, self.phase.first) else {
             return;
         };
@@ -3682,6 +3708,10 @@ impl Hud {
             Click::Commit(i) => self.commit_battle(i, state),
             Click::Row(_) => {}
             Click::Scroll(down) => self.scroll_schedule(if down { 1 } else { -1 }),
+            Click::SystemView => {
+                let lit = self.phase.system_button(&self.schedule);
+                self.phase.system = lit == sch::SystemButton::On;
+            }
             Click::CedeAll => {
                 if self.schedule.iter().any(|r| !r.done) {
                     self.cede_all();
@@ -12580,12 +12610,28 @@ impl Hud {
         queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
+        use moo3_client::system_screen::{AREA_AT, AREA_SIZE};
+        let (Some(v), None) = (&self.system_view, &self.open) else {
+            return Vec::new();
+        };
+        let (area, shown) = ((AREA_AT, AREA_SIZE), (v.star, v.planet));
+        self.system_at(area, shown, state, player, queued, painter)
+    }
+
+    /// A star's system in a rect, by its corner and size: `shown` is the star
+    /// and the orbit of the planet with the ring.
+    fn system_at(
+        &self,
+        (star_at, area): ([f32; 2], [f32; 2]),
+        (star_shown, picked): (usize, Option<u8>),
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
         use moo3_client::screen::Painter;
         use moo3_client::system_screen as sys;
         let mut out = Vec::new();
-        let (Some(v), None) = (&self.system_view, &self.open) else {
-            return out;
-        };
         // The map goes black behind the system.
         out.push(Placed {
             image: Image {
@@ -12594,15 +12640,15 @@ impl Hud {
                 rgba: vec![0, 0, 0, 255],
                 words: 0,
             },
-            at: sys::AREA_AT,
-            size: sys::AREA_SIZE,
+            at: star_at,
+            size: area,
         });
         // The star, larger than on the map.
-        if let Some(star) = state.galaxy.stars.get(v.star) {
+        if let Some(star) = state.galaxy.stars.get(star_shown) {
             let spectral = state
                 .galaxy
                 .systems
-                .get(v.star)
+                .get(star_shown)
                 .and_then(|s| s.as_ref())
                 .map_or("", |s| s.star.spectral.as_str());
             let name = moo3_client::scene::star_picture(star.kind, spectral);
@@ -12614,37 +12660,34 @@ impl Hud {
                 .and_then(|n| painter.assets.sun(n));
             let sun = colour.map(|n| painter.picture(n));
             if let Some(p) = playing {
-                out.push(Placed::at(p, sys::STAR_AT));
+                out.push(Placed::at(p, star_at));
             } else if let Some(p) = sun.flatten() {
                 // Its lower right quarter; the rest is off the map.
                 let half = [p.width / 2, p.height / 2];
                 let quarter = p.crop(half[0], half[1], half[0], half[1]);
-                out.push(Placed::at(quarter, sys::STAR_AT));
+                out.push(Placed::at(quarter, star_at));
             } else if let Some(p) = self.star_pictures.get(name) {
                 let size = [p.width as f32 * 4.0, p.height as f32 * 4.0];
                 out.push(Placed {
                     image: p.clone(),
-                    at: [
-                        sys::STAR_AT[0] - size[0] / 2.0,
-                        sys::STAR_AT[1] - size[1] / 2.0,
-                    ],
+                    at: [star_at[0] - size[0] / 2.0, star_at[1] - size[1] / 2.0],
                     size,
                 });
             }
         }
-        let mut spots = sys::orbit_spots(state, v.star, player);
+        let mut spots = sys::orbit_spots_in((star_at, area), state, star_shown, player);
         let colour = |s: &sys::OrbitSpot| sys::orbit_colour(state, s);
         // A ring for each planet, in its holder's colour (`0x492190`),
         // cut off at the map's edges.
         for s in &spots {
             if let Some(ring) = painter.picture(&sys::ring_picture(s.ring)) {
-                let w = (ring.width as f32).min(sys::AREA_SIZE[0]);
-                let h = (ring.height as f32).min(sys::AREA_SIZE[1]);
+                let w = (ring.width as f32).min(area[0]);
+                let h = (ring.height as f32).min(area[1]);
                 let ring = sys::coloured(ring, colour(s));
                 let ring = moo3_client::system_screen::cropped(ring, w as u32, h as u32);
                 out.push(Placed {
                     image: ring,
-                    at: sys::STAR_AT,
+                    at: star_at,
                     size: [w, h],
                 });
             }
@@ -12654,11 +12697,19 @@ impl Hud {
             l.hooks(rect).iter().find_map(|h| TextStyle::of(h))
         });
         let k = painter.scale();
-        let renamed = sys::star_name(state, v.star, queued);
+        let renamed = sys::star_name(state, star_shown, queued);
         for s in &mut spots {
             // A name from the star's goes with its new name.
-            let old = state.galaxy.names.get(v.star).map_or("", String::as_str);
-            let own = state.galaxy.systems.get(v.star).and_then(|x| x.as_ref());
+            let old = state
+                .galaxy
+                .names
+                .get(star_shown)
+                .map_or("", String::as_str);
+            let own = state
+                .galaxy
+                .systems
+                .get(star_shown)
+                .and_then(|x| x.as_ref());
             let own = own.and_then(|x| x.planets.iter().find(|p| p.orbit == s.orbit));
             if old != renamed && own.is_some_and(|p| p.name.is_empty()) {
                 s.name = s.name.replacen(old, &renamed, 1);
@@ -12670,7 +12721,7 @@ impl Hud {
             let planet = state
                 .galaxy
                 .systems
-                .get(v.star)
+                .get(star_shown)
                 .and_then(|x| x.as_ref())
                 .and_then(|x| x.planets.iter().find(|p| p.orbit == s.orbit));
             if let Some(p) = planet {
@@ -12701,7 +12752,7 @@ impl Hud {
                 }
             }
             // The picked planet's ring, turning.
-            if v.planet == Some(s.orbit) {
+            if picked == Some(s.orbit) {
                 if let Some(mark) = painter.assets.turning(Part::Target(s.size)) {
                     let half = [mark.width as f32 / 2.0, mark.height as f32 / 2.0];
                     let at = [s.centre[0] - half[0], s.centre[1] - half[1]];
@@ -12710,7 +12761,7 @@ impl Hud {
             }
             // Its marks, in a column off its corner.
             let mut corner: Option<[f32; 2]> = None;
-            for mark in sys::orbit_marks(state, v.star, s.orbit, player, queued) {
+            for mark in sys::orbit_marks(state, star_shown, s.orbit, player, queued) {
                 let image = match mark {
                     sys::OrbitMark::Picture(name) => painter.picture(name),
                     sys::OrbitMark::Flag(e) => {
@@ -12731,8 +12782,9 @@ impl Hud {
                 let mut st = style.clone();
                 st.colour = Some(colour(s));
                 st.size = 11.0;
-                let word = player
-                    .and_then(|me| main_screen::planet_word(state, v.star, s.orbit, me, queued));
+                let word = player.and_then(|me| {
+                    main_screen::planet_word(state, star_shown, s.orbit, me, queued)
+                });
                 let name = word.map(|w| format!("{} ({w})", s.name));
                 if let Some(img) = painter.text(name.as_ref().unwrap_or(&s.name), &st) {
                     let size = [img.width as f32 / k, img.height as f32 / k];
@@ -15306,6 +15358,9 @@ impl App {
 
     /// The cursor a battle on the screen gives the pointer.
     fn battle_cursor(&self) -> Option<moo3_client::cursors::Kind> {
+        if self.hud.battle.is_none() {
+            return self.target_cursor();
+        }
         let view = self.hud.battle.as_ref()?;
         let field = !self.on_battle_panel(self.cursor);
         Some(if field {
@@ -15313,6 +15368,21 @@ impl App {
         } else {
             moo3_client::cursors::Kind::Arrow
         })
+    }
+
+    /// The cursor over the scheduler's view of a battle's system: the enemy
+    /// one on a planet the side may assault, the invalid one on another
+    /// (`0x48fb00`).
+    fn target_cursor(&self) -> Option<moo3_client::cursors::Kind> {
+        use moo3_client::cursors::Kind;
+        if !self.hud.scheduling || self.hud.top().is_some() {
+            return None;
+        }
+        let row = self.hud.phase.viewed(&self.hud.schedule)?;
+        let (scale, at) = main_screen::fit(self.camera.viewport);
+        let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+        let (_, theirs) = moo3_client::scheduler::planet_at(q, self.session.view(), row)?;
+        Some(if theirs { Kind::Enemy } else { Kind::Invalid })
     }
 
     /// The mouse and the keys while a battle is watched: true when they
@@ -21798,6 +21868,7 @@ mod tests {
             open: [[true, true, false, false, false]; 2],
             computer: [1, 1],
             missions: [1, 1],
+            targets: [None; 2],
             came: Came::CalledOff,
         };
         let camera = Camera::new([800.0, 600.0]);
@@ -23507,6 +23578,7 @@ mod tests {
             open: [[true, true, false, false, false]; 2],
             computer: [1, 1],
             missions: [1, 1],
+            targets: [None; 2],
             came: Came::CalledOff,
         };
         let all = [battle(3, &[me]), battle(5, &[me, ally])];

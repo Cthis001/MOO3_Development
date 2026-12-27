@@ -281,6 +281,10 @@ pub struct Scheduled {
     /// The missions the sides went in with: a person's choice where they
     /// made one.
     pub missions: [u8; 2],
+    /// The planet each side goes for if its mission is Assault Planet, by its
+    /// place in the system's list: the computer's, or the one a person
+    /// chose. With none it is the other side's first.
+    pub targets: [Option<usize>; 2],
     pub came: Came,
     /// A person is in it, so the combat scheduler shows it.
     pub person: bool,

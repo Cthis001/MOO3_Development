@@ -77,6 +77,8 @@ pub struct BattleOrders {
     pub given: Vec<Given>,
     /// The missions people chose in the combat scheduler.
     pub missions: Vec<Chosen>,
+    /// The planets they chose to assault.
+    pub aims: Vec<Aim>,
     /// How people take part in the battles they did not cede.
     pub parts: Vec<Part>,
 }
@@ -107,6 +109,17 @@ pub struct Chosen {
     pub mission: u8,
 }
 
+/// The planet at `orbit` is what `by`'s side goes for in the battle at `star`
+/// against `against`, when its mission is Assault Planet and the planet is the
+/// other side's (`tCombatSchedulerActions` kind 4, sent by `0x48fb00`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Aim {
+    pub by: EmpireId,
+    pub star: StarId,
+    pub against: EmpireId,
+    pub orbit: u8,
+}
+
 impl StableHash for BattleOrders {
     /// Nothing while there are none, which is whenever no turn is running.
     fn stable_hash(&self, h: &mut StateHasher) {
@@ -121,6 +134,12 @@ impl StableHash for BattleOrders {
             h.u32(m.star.0);
             h.u32(m.against.0);
             h.u8(m.mission);
+        }
+        for a in &self.aims {
+            h.u32(a.by.0);
+            h.u32(a.star.0);
+            h.u32(a.against.0);
+            h.u8(a.orbit);
         }
         for p in &self.parts {
             h.u32(p.by.0);
