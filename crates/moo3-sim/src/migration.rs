@@ -1008,13 +1008,15 @@ pub(crate) fn crowding(
     owner: (&RaceInfo<'_>, &[Entry]),
     fresh: bool,
 ) -> Crowding {
-    crowding_for(rules, planet, owner, fresh, None, true)
+    crowding_for(rules, planet, owner, fresh, None, true, None)
 }
 
 /// [`crowding`] with the empty regions' limit that of the `asked` people
 /// (planet slot 171's species), or of the planet's main people. Until the
 /// lived-in regions' limits are `remembered` they go by the `asked` people
-/// too, as in [`room`].
+/// too, as in [`room`]. `visitor` is the technologies of an empire that
+/// asks about another's planet: they count in the moons' shares of what the
+/// `asked` people could hold, the owner's in the rest.
 pub(crate) fn crowding_for(
     rules: &RaceRules,
     planet: &Planet,
@@ -1022,12 +1024,16 @@ pub(crate) fn crowding_for(
     fresh: bool,
     asked: Option<People>,
     remembered: bool,
+    visitor: Option<&[Entry]>,
 ) -> Crowding {
     let lists = PlanetLists::new(rules, planet, Some(owner), fresh);
+    let visited = visitor
+        .map(|effects| PlanetLists::new(rules, planet, Some(owner), fresh).asked_by(effects));
     let own = people_of(owner.0);
-    let mut known: Vec<(People, Vec<Fixed>)> = Vec::new();
-    let mut limits_of = |who: People| -> Vec<Fixed> {
-        if let Some((_, l)) = known.iter().find(|(p, _)| *p == who) {
+    let mut known: Vec<((People, bool), Vec<Fixed>)> = Vec::new();
+    let mut limits_of = |who: People, lived_in: bool| -> Vec<Fixed> {
+        let key = (who, lived_in);
+        if let Some((_, l)) = known.iter().find(|(k, _)| *k == key) {
             return l.clone();
         }
         let info = if who == own {
@@ -1035,10 +1041,11 @@ pub(crate) fn crowding_for(
         } else {
             rules.people(who)
         };
+        let lists = visited.as_ref().filter(|_| !lived_in).unwrap_or(&lists);
         let l = info.map_or_else(Vec::new, |i| {
             lists.terms(&rules.population, planet, &i).limits
         });
-        known.push((who, l.clone()));
+        known.push((key, l.clone()));
         l
     };
     let mut fill = Fixed::ZERO;
@@ -1050,7 +1057,10 @@ pub(crate) fn crowding_for(
         let Some(who) = first.or(main) else {
             continue;
         };
-        let most = limits_of(who).get(i).copied().unwrap_or(Fixed::ZERO);
+        let most = limits_of(who, first.is_some())
+            .get(i)
+            .copied()
+            .unwrap_or(Fixed::ZERO);
         limit += most;
         if here.is_some() {
             fill += region.population.checked_div(most).unwrap_or(Fixed::ZERO);
@@ -1076,16 +1086,16 @@ type Lookup<'a> = dyn Fn(EmpireId) -> Option<(RaceInfo<'a>, Vec<Entry>)> + 'a;
 /// viewer (`0x4cbc60`), SURVEY the planet's owner, so none (`0x48ea50`).
 /// What of them counts is [`PlanetLists::terms`]'s.
 ///
-/// `held` is given once the original remembers what growth worked out
-/// (`0x6bc420`, region `+0xa0`, not saved): a region with people then holds
-/// what those people's limit was for the empire that holds the region, which
-/// `held` looks up. Without it every region goes by `who`.
+/// `remembered` says which regions the original remembers a limit of
+/// (`0x6bc420`, region `+0xa0`, not saved): one with people then holds what
+/// those people's limit was for the empire that holds the region, which
+/// `held` looks up. The others go by `who`.
 pub(crate) fn room<'a>(
     rules: &'a RaceRules,
     planet: &Planet,
     who: (People, RaceInfo<'a>),
     asker: &[Entry],
-    held: Option<&Lookup<'a>>,
+    (remembered, held): (&dyn Fn(&Region) -> bool, &Lookup<'a>),
 ) -> Fixed {
     let limits = |info: &RaceInfo<'_>, effects: &[Entry]| {
         let lists = PlanetLists::new(rules, planet, Some((info, effects)), false);
@@ -1094,8 +1104,8 @@ pub(crate) fn room<'a>(
     let asked = limits(&who.1, asker);
     let regions = planet.body.regions.iter().enumerate();
     let each = regions.map(|(i, region)| {
-        let lives = living(region, None).zip(held);
-        let remembered = lives.and_then(|(people, held)| {
+        let lives = living(region, None).filter(|_| remembered(region));
+        let own = lives.and_then(|people| {
             let holder = region.holder.and_then(held);
             let info = match &holder {
                 Some((info, _)) if people_of(info) == people => *info,
@@ -1104,7 +1114,7 @@ pub(crate) fn room<'a>(
             let effects = holder.as_ref().map_or(&[][..], |(_, fx)| fx);
             limits(&info, effects).get(i).copied()
         });
-        remembered.or(asked.get(i).copied()).unwrap_or(Fixed::ZERO)
+        own.or(asked.get(i).copied()).unwrap_or(Fixed::ZERO)
     });
     each.fold(Fixed::ZERO, |a, l| a + l)
 }

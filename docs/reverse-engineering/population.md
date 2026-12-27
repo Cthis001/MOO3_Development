@@ -105,7 +105,7 @@ technologies count. Drakka I, II and V on the turn-200 KLACKON save read
 
 | Who | Asked for | The port |
 |---|---|---|
-| Planets list `0x4cbd8c` | VIEW BY's species, the viewer | same (`planet_room`) |
+| Planets list `0x4cbd8c` | VIEW BY's species, the viewer | same (`planet_room`; regions with people: "The cache" below) |
 | SURVEY `0x48ed53` | the viewer's or main species, the planet's owner | same (`survey_room`) |
 | Planet screen, Statistics `0x573274` | the viewer's own species, the viewer; own planets only | same (`planet_room`) |
 | Planet slot 174 `0x695b60` (crowding, Demographics), migration mark `0x698d70`, governor `0x64503f` | own planets: the owner | same (`crowding_for`) |
@@ -147,14 +147,38 @@ from the turn-200 KLACKON save, just loaded, are the first kind: Alahain-B II,
 all lived in, reads 6, 10, 18 and 23 for four species. All eight figures read
 there match the port.
 
-The port remembers nothing. It works each limit out when asked, for the
-region's own people, or for the species asked for until a turn is played on a
-loaded original save (`GameState::loaded`), on an empire's planets too. SURVEY
-of the Muror's Alahain-B I reads 66020 just loaded and 52488 a turn later in
-the running original (QA 321, 2026-12-27). Two things the port leaves out: the
-original also remembers a region when the planets list itself asks for its own
-species and owner, and a save of the port's own does
-not forget ([`original-bugs.md`](../original-bugs.md), row 36).
+**Asking who lives there makes the regions remember.** Planet slot `0x2a8`
+(`0x6958a0`, the people most of the planet are) works out the whole of slot
+`0x2b8` (`0x695b60`), which asks each region for its own species and the
+planet's owner. That is the question slot 15 keeps the answer to (at the end of `0x6bc420`,
+when the species is the region's and the empire its `+0x8`). So on an empire's
+planet, and in a region of natives nobody holds, the limits are remembered from
+then on. A region an empire holds on a planet nobody owns stays forgotten: the
+question names nobody. Who asks slot `0x2a8` first on a save just loaded:
+
+| Screen | Before the limit is asked | The limit shown |
+|---|---|---|
+| Planets list `0x4cbc60` | yes, for every row: it opens on Dominant (`0x4c7e40`) | the regions' own people's, whatever VIEW BY names |
+| Planet screen `0x572b30` | yes (`0x5731ba`) | the same |
+| SURVEY of the viewer's planet `0x48ea50` | yes (`0x48ebc1`) | the same |
+| SURVEY of any other | no, only after it (`0x48ee2e`) | the species asked for, the first time |
+
+The Planets list of the turn-200 KLACKON save, just loaded, bears this out: all
+110 planets QA read there (2026-12-27) match the port, five of them under three
+species of VIEW BY. An **empty** region always goes by the species asked for,
+and the empire asked for is the viewer, so on another empire's planet the
+viewer's technologies count in the moons' shares (`0x6b1e30`) and the owner's
+in the planet's own figure: Persea V 15, Pinell V 41, Rigil-B II 71
+(`PlanetLists::asked_by`).
+
+The port remembers nothing. It works each limit out when asked, by the table
+above while a loaded original save has not been turned (`GameState::loaded`).
+SURVEY of the Muror's Alahain-B I reads 66020 just loaded and 52488 a turn later
+in the running original (QA 321, 2026-12-27). Two things the port leaves out:
+such a SURVEY should go by the regions' own people once the planets list has
+been opened, or on its second look (read from the program, not watched), and a
+save of the port's own does not forget
+([`original-bugs.md`](../original-bugs.md), row 36).
 
 ## Growth (`0x6bccc0`)
 

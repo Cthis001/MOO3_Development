@@ -1,9 +1,10 @@
-# Handoff: a new game's early economy (row 7.14, QA items 324 and 326), 2026-12-27
+# Handoff: the Planets list's most people (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([wars that have ended](docs/handoffs/ended-wars/handoff.md),
+([a new game's early economy](docs/handoffs/early-economy/handoff.md),
+[wars that have ended](docs/handoffs/ended-wars/handoff.md),
 [AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
 [**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
 [a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
@@ -66,22 +67,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/early-economy.md). Network protocol 61.
+[Plan and evidence](docs/plans/list-most-people.md). No turn rule changed, so no
+network protocol.
 
-* **324 is chance**: the turn 1 budget follows the order in which the planet's governor happens to
-  build. QA's two sets of figures (pollution 0 and 46 AU, production 275 and 149) both come up in the
-  port's own Trilarian games, 16 and 4 of 40.
-* **326 is chance**: over 36 turns of ten original games the computer empires ordered as many
-  Government, Industry, Mine and Research areas as the port expects.
-* **One fault found on the way**: a game loaded from one of the original's saves played its first
-  turn without what governments and entourages do, so most industry went to another region than
-  in the original. Fixed; new games and later turns never had it.
+* The most people of another empire's planet with several peoples is the
+  original's on a save just loaded, whatever VIEW BY names. All 110 planets QA
+  read on the KLACKON turn 200 save match.
+* Empty regions of another empire's planet count the viewer's technologies in
+  the moons' shares.
 
 ## Left
 
-* Nine of 102 home planets still have no like among 60 of the port's new games. Not looked into:
-  more seeds first, as they may only be rarer orders of building.
-* On turns 1 to 5 the New Orions put industry in their sixth region 10 times where 4.8 is
-  expected, and one kind of queue entry (PlanetCm) comes 9 times for 4.3. Few cases; may be chance.
-* The probe is `MOO3_RE/opening/zz_open2.rs` (copy it to `crates/moo3-sim/tests/`; tests `yh` and
-  `yf` need debug code that is gone, delete them). `ye` is the count of orders against the dice.
+* SURVEY of another empire's planet on a save just loaded: by the program it
+  should give the regions' own figure from its second look on, or once the
+  Planets list has been opened (Alahain-B I 52488 instead of 66020). The port
+  gives 66020 until a turn is played. For QA to watch in the original first.
+* Seven planets changed that QA did not list (in the plan's outcome): worth a
+  look in the original.
