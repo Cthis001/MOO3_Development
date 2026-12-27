@@ -2504,7 +2504,9 @@ pub fn smallest_design(
 /// it: here the original overfills the hull picked, which the port corrects
 /// (`original-bugs.md`). One that stops short otherwise (the weapon is not
 /// known, say) is given as far as it got, as the original shows it
-/// (`0x5179a0` does not look at the answer).
+/// (`0x5179a0` does not look at the answer). But a colony ship no stealth
+/// part can go in is made as with the box unticked: the original's has no
+/// Colony Bay (`original-bugs.md`, 196). The other missions keep that.
 #[allow(clippy::too_many_arguments)]
 pub fn person_design(
     catalog: &Catalog,
@@ -2527,6 +2529,9 @@ pub fn person_design(
     }
     if let Some(up) = stealthy_up(catalog, rules, mission, hull, style, owner, designs) {
         return up;
+    }
+    if rules.mandatory == "Colony" {
+        return person_design(catalog, rules, mission, hull, style, owner, designs, false);
     }
     // No hull holds both: the pod matters more than hiding it.
     if free(&d.design) < Fixed::ZERO {
@@ -2796,15 +2801,26 @@ mod tests {
         c.specials.push(ecm("EcmC", 200, 3.0));
         let rules = mission("Colony", 0, 60);
         let stealthy = |c: &Catalog| person_design(c, &rules, 8, 0, 0, 1, 0, true);
+        let plain_of = |c: &Catalog| person_design(c, &rules, 8, 0, 0, 1, 0, false);
         let got = codes(&stealthy(&c));
         assert!(got.iter().any(|g| g == "EcmB") && got.iter().any(|g| g == "Pod"));
         assert!(!got.iter().any(|g| g == "EcmA" || g == "EcmC"));
         // The computer's own has none.
         let plain = auto_design(&c, &rules, 8, Some(0), Some(0), 1, 0).unwrap();
         assert!(!codes(&plain).iter().any(|g| g.starts_with("Ecm")));
-        // Nothing to hide it with: no pod either, but there is a design.
+        // Nothing to hide it with: a colony ship has its pod all the same.
         c.specials = vec![pod()];
-        let d = stealthy(&c);
+        assert_eq!(stealthy(&c).design, plain_of(&c).design);
+        assert!(codes(&stealthy(&c)).iter().any(|g| g == "Pod"));
+        // Another mission's design stops there, without its part.
+        let mut other = pod();
+        if let Item::Empty(s) = &mut other.item {
+            for m in &mut s.modifiers {
+                m.target = tag("Outpost");
+            }
+        }
+        c.specials = vec![other];
+        let d = person_design(&c, &mission("Outpost", 0, 60), 9, 0, 0, 1, 0, true);
         assert!(!codes(&d).iter().any(|g| g == "Pod"));
         assert_eq!(d.hull, Some(0));
         assert_eq!(d.design.totals[total::SPEED], n(24));

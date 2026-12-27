@@ -29,10 +29,16 @@ look at the answer, so the design shows. CONFIRM DESIGN refuses it. (Read from t
    goes from the size picked up to the first hull that holds the pod and a stealth part,
    at a tenth of the engine's speed as the unticked one does (`designer::person_design`).
 3. The size box names the hull the design is on.
+4. With the Stealth box ticked and no ECM known, the original stops before the mission's
+   part (bug 196). cthis chose to correct it for colony ships (2026-12-27): they are made
+   as with the box unticked. With every technology but ECM, each of the nine other
+   missions still lacks its part: no weapon, missiles or fighters, no Outpost Module,
+   Troop Pod or detection array.
 
 ## Checks
 
 `auto_build_without_the_weapon_drops_the_old_parts`, on every size and class, and
 `auto_build_moves_up_to_a_hull_that_fits`, on every size, class and mission of a new
-game, ticked and not. The
+game, ticked and not; `real_colony_ships_keep_their_bay_without_ecm`, the same without
+any ECM part. The
 computers' designs (`auto_design`) are untouched, so there is no new protocol number.
