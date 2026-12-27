@@ -1913,7 +1913,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> 
         .map(|p| p.worst_unrest())
         .collect();
     let average = states.iter().map(|&u| usize::from(u)).sum::<usize>() / states.len().max(1);
-    text("UnrstLvR", unrest_word(average));
+    text("UnrstLvR", unrest_word(average).into());
     let icon = match average {
         1..=3 => "ico_plnts_unrest2",
         4 => "ico_plnts_revolt2",
@@ -2710,30 +2710,18 @@ impl PlanetRow {
     }
 }
 
-/// The `UNRST` list's word for an unrest state (`wsEnumsPlanetary`:
-/// Content, Unrest Level 1 to 3, Revolt, Subjugated).
-fn unrest_word(state: usize) -> String {
-    [
+/// The `UNRST` list's word for an unrest state (`wsEnumsPlanetary`), the
+/// same on the top bar (`0x450220`) and the planet screen (`0x572b30`).
+fn unrest_word(state: usize) -> &'static str {
+    const WORDS: [&str; 6] = [
         "Content",
         "Unrest Level 1",
         "Unrest Level 2",
         "Unrest Level 3",
         "Revolt",
         "Subjugated",
-    ]
-    .get(state)
-    .copied()
-    .unwrap_or("Subjugated")
-    .to_owned()
-}
-
-fn unrest_name(state: u8) -> &'static str {
-    match state {
-        0 => "Content",
-        1..=3 => "Unrest",
-        4 => "Revolt",
-        _ => "Subjugated",
-    }
+    ];
+    WORDS[state.min(WORDS.len() - 1)]
 }
 
 /// The frame that opens the planets screen.
@@ -3010,7 +2998,8 @@ pub fn planet_info_content(
         }
     }
     let worst = p.worst_unrest();
-    t.insert("UnrstLvR/EUINRect@190,0".into(), unrest_name(worst).into());
+    let word = unrest_word(usize::from(worst));
+    t.insert("UnrstLvR/EUINRect@190,0".into(), word.into());
     // Its picture by the worst state, as the top bar's (`0x8f8da0`):
     // the layout's `ico_plnts_revolt2` only for a revolt.
     let icon = match worst {
@@ -8448,7 +8437,7 @@ pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
                 food: p.economy.bio.to_f64() as i64,
                 minerals: p.economy.minerals.to_f64() as i64,
                 industry: p.economy.industry.to_f64() as i64,
-                unrest: unrest_name(worst),
+                unrest: unrest_word(usize::from(worst)),
             });
         }
     }
@@ -12946,10 +12935,11 @@ pub(crate) mod tests {
 
     #[test]
     fn unrest_names() {
-        assert_eq!(unrest_name(0), "Content");
-        assert_eq!(unrest_name(2), "Unrest");
-        assert_eq!(unrest_name(4), "Revolt");
-        assert_eq!(unrest_name(5), "Subjugated");
+        assert_eq!(unrest_word(0), "Content");
+        assert_eq!(unrest_word(1), "Unrest Level 1");
+        assert_eq!(unrest_word(3), "Unrest Level 3");
+        assert_eq!(unrest_word(4), "Revolt");
+        assert_eq!(unrest_word(5), "Subjugated");
     }
 
     #[test]
