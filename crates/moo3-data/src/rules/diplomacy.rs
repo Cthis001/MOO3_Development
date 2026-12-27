@@ -95,6 +95,8 @@ pub struct DiplomacyRules {
     /// Another: `Increase Sanctions to Embargo` rolls the modifiers of its own
     /// row, not those of `Impose Embargo`.
     pub raised_sanctions_own_row: bool,
+    /// Another: a war that lapses leaves its declaration held.
+    pub ended_wars_stay_declared: bool,
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
     pub species: Vec<[i64; SPECIES]>,
@@ -171,6 +173,7 @@ impl Default for DiplomacyRules {
             gifts_cost_giver: false,
             gifts_take_no_answer: false,
             raised_sanctions_own_row: false,
+            ended_wars_stay_declared: false,
             species: vec![[0; SPECIES]; SPECIES],
             government: [[0; GOVERNMENTS]; GOVERNMENTS],
             relation_bar: [0; BANDS],

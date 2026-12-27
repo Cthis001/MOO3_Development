@@ -1337,6 +1337,11 @@ pub fn relation_turn(
                 let chance = part + turns * turns;
                 if chance > 0 && rng.range_i64(1, 101) <= i64::from(chance) {
                     r.stance = Stance::Neutral;
+                    if !rules.ended_wars_stay_declared {
+                        // Held on, it would still show as a war and keep
+                        // out every treaty and trade agreement ([`keep`]).
+                        r.war_declaration = None;
+                    }
                     r.war_turns = rules.post_lapse as i32;
                     use crate::reports::{kind, Report, Value};
                     for (a, b) in [(lo.id, hi.id), (hi.id, lo.id)] {
@@ -1344,8 +1349,15 @@ pub fn relation_turn(
                     }
                 }
             }
-        } else if r.war_turns > 0 {
-            r.war_turns -= 1;
+        } else {
+            if r.war_turns > 0 {
+                r.war_turns -= 1;
+            }
+            // Not in the original, which leaves none: games played until
+            // network protocol 59 hold the declarations of wars long over.
+            if !rules.ended_wars_stay_declared {
+                r.war_declaration = None;
+            }
         }
         if r.peace_turns != 0 {
             r.stance = Stance::EnforcedPeace;
@@ -2986,6 +2998,42 @@ mod tests {
         assert!((5..=15).contains(&turns), "{turns}");
         assert_eq!(rel.stance, Stance::Neutral);
         assert_eq!(rel.war_turns, 5);
+    }
+
+    /// A war that lapses takes its declaration with it (`0x5b2656`), so the
+    /// two can hold a treaty again. Until network protocol 59 it stayed; one
+    /// left so goes at the relation's next turn.
+    #[test]
+    fn a_lapsed_war_is_no_longer_declared() {
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut past = rules();
+        past.ended_wars_stay_declared = true;
+        let turn = |rel: &mut Relation, r: &DiplomacyRules, rng: &mut GameRng| {
+            relation_turn(rel, r, &a, &b, rng, &mut Vec::new(), &mut Vec::new());
+        };
+        for r in [&rules(), &past] {
+            let stays = r.ended_wars_stay_declared;
+            let mut rel = new_relation(r, &a, &b, 1);
+            start_war(&mut rel);
+            rel.war_declaration = Some(Message::new(DECLARE_WAR, b.id, a.id, 3, true));
+            let mut rng = GameRng::new(1);
+            for _ in 0..30 {
+                turn(&mut rel, r, &mut rng);
+                if rel.stance != Stance::War {
+                    break;
+                }
+                assert!(rel.war_declaration.is_some(), "while the war lasts");
+            }
+            assert_eq!(rel.stance, Stance::Neutral);
+            assert_eq!(rel.war_declaration.is_some(), stays);
+            let mut left = rel.clone();
+            turn(&mut left, &rules(), &mut rng);
+            assert!(left.war_declaration.is_none());
+
+            let pact = Message::new(NON_AGGRESSION_PACT, a.id, b.id, 3, true);
+            keep(&mut rel, pact, &r.trade);
+            assert_eq!(rel.treaty.is_none(), stays);
+        }
     }
 
     #[test]
