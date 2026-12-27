@@ -91,6 +91,10 @@ events_strike_the_dead`).
 `tPlanetModifiersEffect` (`0x67ebc0`): on the first turn it posts the row's
 report to the unit's owner. The port had taken it for the planets' alone.
 
+Which events come was counted against this code: see "Which events come" in
+[random-event-reports.md](../plans/random-event-reports.md). `SysEntStar` is two
+rows, on a planet and on an empire, with one text.
+
 ### From a save (pass 176)
 
 `EVENTSSV` holds the setting as its turns per event, then each event: the

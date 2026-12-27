@@ -117,10 +117,13 @@ pub use turn::{
 /// colony and outpost ships hide in a space battle, and in one somebody plays or
 /// watches ships can be out of the enemy's sight; 64 a region works a turn in the unrest it had and
 /// comes to its new unrest after, and a planet that breaks away or is given to
-/// another empire settles at Unrest2; 65 growth empties a region left with under
-/// 0.0008 people, an empty region weighed for settlers leaves its planet's moons
-/// out, and one settled that turn is still weighed as it was when empty.
-pub const PROTOCOL: u16 = 65;
+/// another empire settles at Unrest2; 65 a hit in a space battle does a random share
+/// of its weapon's damage, fighters go for the nearest ship or planet at once and
+/// fire together, and a battle ends when a side next looks at who is left; 66 growth
+/// empties a region left with under 0.0008 people, an empty region weighed for
+/// settlers leaves its planet's moons out, and one settled that turn is still
+/// weighed as it was when empty.
+pub const PROTOCOL: u16 = 66;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

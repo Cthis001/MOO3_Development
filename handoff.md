@@ -1,9 +1,13 @@
-# Handoff: the ship design list (row 7.14, QA 331), 2026-12-27
+# Handoff: Alzirr's most people a turn after loading (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
+([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+[how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+[which random events come](docs/handoffs/random-event-counts/handoff.md),
+[the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
+[the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
@@ -74,29 +78,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/design-list-scrolling.md).
+[Plan and outcome](docs/plans/remembered-limits.md), rules in
+[population.md](docs/reverse-engineering/population.md), "What an empty region remembers". Network
+protocol 66; earlier saves keep the old rules (`PastRules::crumbs_stay`).
 
-* CURRENT DESIGNS on Shipyards > SHIP DESIGN scrolls to the same pixel as the
-  original by arrow, track and wheel, and Hide Obsolete and the filters leave
-  it where it was. `scroll_bar::Reach` is a `Fit` whose bar is shorter than the
-  height the list scrolls by.
-* Words with a rounded letter (C, S, G, O) in 8 and 12 point text sat a pixel low
-  on every screen. A letter is now measured by the whole pixels its outline
-  touches, as FreeType does.
-* The save game list was no different: the original's wheel cuts rows there too.
+* QA's difference at Alzirr I and II was not chance. The Muror settle 0.05 people a turn there, too few
+  for the Planets list to show.
+* An empty region that settlers weigh remembers what it holds for no species, and gives that to whoever
+  asks once they move in, until the next turn starts (`Region::remembered`).
+* Growth empties a region it leaves with under 0.0008 people.
+* All six of QA's figures match on turn 201; the test is
+  `free_planets_most_people_match_the_original_on_the_turn_200_save`.
 
 ## Left
 
-* The original cuts a row's place to a whole pixel, the port rounds it, so other
-  lists that scroll by pixels can be a pixel off part way down. Only CURRENT
-  DESIGNS was set right, as the others were asked to stay. A list's rect
-  may also be a pixel or two higher than its box, as here (the save list's track
-  is 147 high in the original and 146 in the port).
-* The parts list of SHIP DESIGN probably scrolls by 194, not 192. It needs a design
-  with more than twelve kinds of parts to see in the original.
-* Runs of blanks in SHIP DESIGN's details are 2 or 3 pixels wider in the original
-  ("Cruiser   Starship   Long Range Attack"). Not looked into.
-* The lists of
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
-  [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md) and the
-  handoffs they name still stand.
+* The same shows on a planet with an owner, for one turn, in a region that migrants settled that turn.
+  It follows from the program and the port does it; nobody has looked in the original.
+* A region whose people die out and that others spill into the same turn, without having been weighed,
+  still remembers the first people's limit in the original. Not ported.
+* Equal figures over several runs of the original do not rule out chance: its saves hold the dice.
+* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md) and
+  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md) still stand.

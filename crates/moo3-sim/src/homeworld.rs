@@ -1200,7 +1200,7 @@ impl PlanetLists {
     /// region is ([`crate::population::empty_limit`]), with the same
     /// lists as [`RaceInfo::region_limits_as`]. A moon's share is 0 for no
     /// species (`0x6b1e30`); `moons_count` is the rule until network
-    /// protocol 64, which added the moons' regions.
+    /// protocol 65, which added the moons' regions.
     pub(crate) fn empty_limits(
         &self,
         tables: &PopulationTables,

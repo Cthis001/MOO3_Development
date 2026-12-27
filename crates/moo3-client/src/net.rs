@@ -2681,6 +2681,7 @@ mod tests {
             far_damage: Fixed::from_int(10),
             damage_start: Fixed::from_int(10_000),
             damage_end: Fixed::from_int(20_000),
+            damage_delta: None,
             shots: 1,
             fire_delay: Fixed::ONE,
             shield_penetration: Fixed::ONE,

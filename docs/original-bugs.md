@@ -332,6 +332,9 @@ These original faults are corrected:
   "Who hides, and who is seen").
 * **Every task force starts a space battle facing the same way** (`0x46c410`): the heading is half a
   circle in its own units, given to a function that takes radians. The port does the same (same page).
+* **Planets stand on their heads in a space battle** (`0x5ab040`, `0x750340`): the ball is drawn with
+  the screen's up and down reversed, so its north is at the bottom and it is seen from below. The port
+  does the same (same page, "Planets").
 
 ## Dead code, not a fault
 

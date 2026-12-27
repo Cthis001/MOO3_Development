@@ -112,7 +112,7 @@ technologies count. Drakka I, II and V on the turn-200 KLACKON save read
 | Growth `0x6bcd99`, spill `0x6b69f4`, emigrants `0x6b72e6` | the region's people, the empire holding it | same since protocol 36 (below) |
 | Planet pull `0x6b7d7c` | the leaving region's people and holder | same since protocol 36 |
 | Weight of a region to settle in `0x6b6b5f`, region pull `0x6b81bc` | the empire holding **that** region | the port asks for the migrants' empire where nobody owns the planet: its technologies count on the moons there. Not changed |
-| Region pull, an empty region (`0x6b81bc`, species `0xff`) | a moon's share is 0 for species 21 and up (`0x6b1e30`) | same since protocol 65; the region remembers it ("What an empty region remembers" below) |
+| Region pull, an empty region (`0x6b81bc`, species `0xff`) | a moon's share is 0 for species 21 and up (`0x6b1e30`) | same since protocol 66; the region remembers it ("What an empty region remembers" below) |
 | Colony value `0x6c1ed8` (computer players' colony targets, homeworld search) | the race and empire that looks | `colony_regions` still adds the empire's `MaxPop` and `MnMaxPop` to the planet's own figure. Not changed |
 | Damage to a region `0x6c10b7` | the region's people and holder | `migration::rooms` counts no technologies on a planet nobody owns: the moons' shares miss the holder's. Not changed |
 | Region development `area_sites` | own planets only | nothing to differ |
@@ -232,7 +232,7 @@ when the population `P` is above 0:
   set.
 - `delta = r × (P + L' - L)` goes to the population (vtable slot `0x34`,
   which empties a region left with under 0.0008; the port kept such a region
-  until protocol 64).
+  until protocol 65).
 
 So a fed population grows fastest when small and **stops at the limit
 itself**; above it the population shrinks. The tenth over the limit only

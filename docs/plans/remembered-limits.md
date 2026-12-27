@@ -24,5 +24,5 @@ Geodic. Turn 200 matches. On turn 201 the original reads Alzirr I 26 / 25 / 30 a
   2. Growth that leaves a region with under 0.0008 people empties it. The port kept 0.00008.
 * All six figures match, worked by hand and in the port.
 * The first rule also counts when a second lot weighs the same region that turn, and an empty region
-  leaves its planet's moons out there. So this is network protocol 65; earlier saves go by
+  leaves its planet's moons out there. So this is network protocol 66; earlier saves go by
   `PastRules::crumbs_stay`.
