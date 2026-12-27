@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
+([unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
+[Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
@@ -95,5 +96,5 @@ who is seen"). Network protocol 67; earlier saves keep the old rule (`PastRules:
 * For QA, if wanted: the same two saves in a build with protocol 67 should nearly always show 0/1.
 * An original save's dice can be changed: three numbers in its `GAMMGRSV` record, 29 bytes after the
   name's start. That gives many different runs of one turn.
-* The lists of [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
+* The lists of [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
   [undetected ships](docs/handoffs/undetected-ships/handoff.md) and the handoffs they name still stand.

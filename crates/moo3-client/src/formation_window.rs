@@ -13,6 +13,7 @@ use crate::planet_screen::unit_icon;
 use crate::screen::{self, Area, View};
 use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
+use crate::task_force_window::MAX_NAME;
 use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::ground::{stat, GroundRules};
 use moo3_data::Strings;
@@ -293,7 +294,7 @@ impl Window {
             shown: Shown::All,
             species: None,
             picked: None,
-            name: TextField::new(ground::MAX_FORCE_NAME),
+            name: TextField::new(MAX_NAME),
             typing: false,
             menu: None,
             bars: Default::default(),
@@ -349,7 +350,7 @@ impl Window {
         };
         let (kind, size) = (word(Menu::Kind), word(Menu::Level));
         let name = format!("{number} {kind} {size}");
-        self.name = TextField::with(&name, ground::MAX_FORCE_NAME);
+        self.name = TextField::holding(&name, MAX_NAME);
     }
 
     /// The name's box, for the mouse.
@@ -1106,8 +1107,16 @@ mod tests {
         assert!(w.menu(game, &all).is_none() && w.formation.kind == 0);
         // The name takes the keys once it is clicked.
         press(&mut w, middle(NAME), false);
+        // The name it starts with is longer than typing makes one, so
+        // nothing goes in until there is room.
         w.key(&Key::Text("s".into()));
-        assert!(w.typing() && w.name.text.ends_with("Divisions"));
+        assert!(w.typing() && w.name.text.ends_with(" Division"));
+        while w.name.text.chars().count() > MAX_NAME - 2 {
+            w.key(&Key::Backspace);
+        }
+        w.key(&Key::Text("xyz".into()));
+        assert_eq!(w.name.text.chars().count(), MAX_NAME);
+        assert!(w.name.text.ends_with("xy"), "{}", w.name.text);
         // A corps needs more: the minimum is broken until it is built, and
         // the name starts again.
         press(&mut w, [67.0, 61.0], false);
