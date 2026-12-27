@@ -2504,7 +2504,9 @@ pub fn smallest_design(
 /// it: here the original overfills the hull picked, which the port corrects
 /// (`original-bugs.md`). One that stops short otherwise (the weapon is not
 /// known, say) is given as far as it got, as the original shows it
-/// (`0x5179a0` does not look at the answer).
+/// (`0x5179a0` does not look at the answer). But a ship no stealth part can
+/// go in is made as with the box unticked, where the original stops before
+/// the mission's own part or weapons (`original-bugs.md`, 196).
 #[allow(clippy::too_many_arguments)]
 pub fn person_design(
     catalog: &Catalog,
@@ -2521,18 +2523,27 @@ pub fn person_design(
     if build(&mut d, catalog, rules, mission, h, s, designs, stealth).is_some() {
         return d;
     }
-    let small = || smallest_design(catalog, rules, mission, style, owner, designs);
     if !stealth {
-        return small().unwrap_or(d);
+        return smallest_design(catalog, rules, mission, style, owner, designs).unwrap_or(d);
     }
     if let Some(up) = stealthy_up(catalog, rules, mission, hull, style, owner, designs) {
         return up;
     }
-    // No hull holds both: the pod matters more than hiding it.
-    if free(&d.design) < Fixed::ZERO {
-        return small().unwrap_or(d);
+    // Nothing to hide it with, or no hull holds both: the mission's part
+    // matters more than hiding it.
+    let hidden = special_in(&d.design, tag("DefTgtRg"));
+    if !hidden || free(&d.design) < Fixed::ZERO {
+        return person_design(catalog, rules, mission, hull, style, owner, designs, false);
     }
     d
+}
+
+/// Whether a design carries a special part with a modifier of tag `want`.
+fn special_in(d: &ShipDesign, want: Tag) -> bool {
+    d.items.iter().any(|c| {
+        matches!(&c.item, Item::Empty(s) | Item::Standard(s)
+            if s.modifiers.iter().any(|m| m.target == want))
+    })
 }
 
 /// [`smallest_design`] with a stealth part: the first hull from `hull` up
@@ -2796,18 +2807,22 @@ mod tests {
         c.specials.push(ecm("EcmC", 200, 3.0));
         let rules = mission("Colony", 0, 60);
         let stealthy = |c: &Catalog| person_design(c, &rules, 8, 0, 0, 1, 0, true);
+        let plain_of = |c: &Catalog| person_design(c, &rules, 8, 0, 0, 1, 0, false);
         let got = codes(&stealthy(&c));
         assert!(got.iter().any(|g| g == "EcmB") && got.iter().any(|g| g == "Pod"));
         assert!(!got.iter().any(|g| g == "EcmA" || g == "EcmC"));
         // The computer's own has none.
         let plain = auto_design(&c, &rules, 8, Some(0), Some(0), 1, 0).unwrap();
         assert!(!codes(&plain).iter().any(|g| g.starts_with("Ecm")));
-        // Nothing to hide it with: no pod either, but there is a design.
+        // Nothing to hide it with: it has its pod all the same.
         c.specials = vec![pod()];
         let d = stealthy(&c);
-        assert!(!codes(&d).iter().any(|g| g == "Pod"));
+        assert_eq!(d.design, plain_of(&c).design);
+        assert!(codes(&d).iter().any(|g| g == "Pod"));
         assert_eq!(d.hull, Some(0));
-        assert_eq!(d.design.totals[total::SPEED], n(24));
+        // Hidden, but with no part for the mission known: it stays hidden.
+        c.specials = vec![ecm("EcmA", 5, 1.2)];
+        assert!(codes(&stealthy(&c)).iter().any(|g| g == "EcmA"));
     }
 
     #[test]

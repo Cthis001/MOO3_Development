@@ -6861,6 +6861,52 @@ fn real_new_designs_from_the_catalog() {
     assert!(added.warp_speed > moo3_core::Fixed::ZERO);
 }
 
+/// Without any ECM part, AUTO-BUILD with the Stealth box ticked gives every
+/// mission its own part or weapons, on every size and class, as with the box
+/// unticked (cthis's choice). The original's stops before them
+/// (`original-bugs.md`, 196).
+#[test]
+fn real_ships_keep_their_parts_without_ecm() {
+    use moo3_data::ships::Item;
+    use moo3_sim::designer::{self, Catalog};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let mut catalog = Catalog::new(&g.tech, &g.combat, |_| true);
+    let has = |c: &moo3_data::ships::Component, want: &str| match &c.item {
+        Item::Empty(s) | Item::Standard(s) => {
+            s.modifiers.iter().any(|m| m.target == designer::tag(want))
+        }
+        _ => false,
+    };
+    catalog.specials.retain(|c| !has(c, "DefTgtRg"));
+    for (m, row) in g.task_forces.ships.iter().enumerate() {
+        for style in 0..catalog.styles.len() {
+            for hull in 0..catalog.hulls.len() {
+                let made = |stealth| {
+                    designer::person_design(&catalog, row, m as u32, hull, style, 1, 0, stealth)
+                        .design
+                };
+                let d = made(true);
+                let at = format!("{} {style} {hull}", row.name);
+                assert!(designer::check(&d, &catalog), "{at}");
+                let part = d.items.iter().any(|c| match row.mandatory.as_str() {
+                    "InfoWeap" => matches!(c.item, Item::Weapon(_)),
+                    "InfoMisl" => matches!(c.item, Item::MissileRack { .. }),
+                    "InfoFWpn" => matches!(c.item, Item::FighterChassis(_)),
+                    want => has(c, want),
+                });
+                // The planet-destroying weapon is too large for small hulls,
+                // ticked or not.
+                let large = row.maximize == "PntDstWp" && hull + 1 < catalog.hulls.len();
+                assert!(part || large, "{at}");
+                assert_eq!(d, made(false), "{at}");
+            }
+        }
+    }
+}
+
 /// A starting empire designs colony and outpost ships on the smallest hull
 /// that holds the pod, and beam ships, transports and scouts the way the AI
 /// does; each passes the designer's checks.
