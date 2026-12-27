@@ -193,6 +193,22 @@ impl CombatProfile {
 }
 
 impl Design {
+    /// How the fighters of each of its bays' shots look, in the order of
+    /// [`CombatProfile::bays`].
+    pub fn bay_looks(&self, rules: &crate::designer::DesignRules) -> Vec<u16> {
+        let table = &rules.combat.fighter_weapons;
+        let items = self.data.as_deref().map_or(&[][..], |d| &d.items);
+        let bays = items.iter().filter_map(|c| match &c.item {
+            moo3_data::ships::Item::FighterChassis(f) => Some(f),
+            _ => None,
+        });
+        bays.flat_map(|f| {
+            let look = crate::combat::fighter_look(table, &f.weapon);
+            std::iter::repeat_n(look, f.standard.count as usize)
+        })
+        .collect()
+    }
+
     /// Whether its ships are hidden on the galaxy screen: a `Cloaking`
     /// total above 1 (`0x49f4d0`).
     pub fn cloaked(&self) -> bool {

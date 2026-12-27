@@ -246,6 +246,17 @@ impl WeaponRow {
     }
 }
 
+/// How a fighter's shots look: its row of the fighter weapons' table, by
+/// its weapon's number (`0x520260`, `0x5a6f90`). It is only for the
+/// battle's film, so no design keeps it.
+pub fn fighter_look(
+    table: &[moo3_data::rules::combat::FighterWeapon],
+    weapon: &ships::Warhead,
+) -> u16 {
+    let row = table.get(weapon.kind as usize);
+    row.map_or(0, |r| u16::try_from(r.visual).unwrap_or(0))
+}
+
 /// The circumstances of one firing, as the combat code fills in its
 /// fire-weapons query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

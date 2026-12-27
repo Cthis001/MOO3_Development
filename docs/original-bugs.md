@@ -336,6 +336,13 @@ These original faults are corrected:
 * **Planets stand on their heads in a space battle** (`0x5ab040`, `0x750340`): the ball is drawn with
   the screen's up and down reversed, so its north is at the bottom and it is seen from below. The port
   does the same (same page, "Planets").
+* **A notch of the wheel zooms a space battle by as much as the computer is slow** (`0x531670`): it holds
+  the zoom key for six drawn frames, however long they last. At 80 frames a second a notch out leaves
+  0.87 of the picture's size, at 40 about 0.65. The port goes by 40 on any computer (same page, "In the
+  port").
+* **The shots seen in a space battle are not those fired** (`0x53cd00`): a few stand for all of a ring's,
+  up to two seconds late and between ships picked at random, so a ship can be seen to fire that did not
+  or be hit when another was. The port does the same (same page, "Which shots are shown").
 
 ## Dead code, not a fault
 
