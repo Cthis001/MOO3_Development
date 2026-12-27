@@ -145,16 +145,15 @@ lived in or not. Growth asks for each region's own people (`0x6bccc0`), so
 after the next turn the lived-in regions are remembered again. QA's figures
 from the turn-200 KLACKON save, just loaded, are the first kind: Alahain-B II,
 all lived in, reads 6, 10, 18 and 23 for four species. All eight figures read
-there match the port. That a turn then changes them is read from the program,
-not seen in the running original.
+there match the port.
 
 The port remembers nothing. It works each limit out when asked, for the
 region's own people, or for the species asked for until a turn is played on a
-loaded original save (`GameState::loaded`), on an empire's planets too: SURVEY of
-the Muror's Alahain-B I reads 66020 just loaded and 52488 a turn later in the original
-(QA 321, 2026-12-27), which also shows the change with a turn in the running game. Two things
-it leaves out: the original also remembers a region when the planets list
-itself asks for its own species and owner, and a save of the port's own does
+loaded original save (`GameState::loaded`), on an empire's planets too. SURVEY
+of the Muror's Alahain-B I reads 66020 just loaded and 52488 a turn later in
+the running original (QA 321, 2026-12-27). Two things the port leaves out: the
+original also remembers a region when the planets list itself asks for its own
+species and owner, and a save of the port's own does
 not forget ([`original-bugs.md`](../original-bugs.md), row 36).
 
 ## Growth (`0x6bccc0`)
