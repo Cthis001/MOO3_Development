@@ -2628,6 +2628,12 @@ government 2 four times in five, 20.6%, else government 1, 17.0%), a research fu
 percent or of some thirty, and research points in the top bar (the senate's trade: every member
 has some, hardly anyone else).
 
+**What a government does counts from the first order** (2026-12-27). Loading fills every
+empire's modifier lists (`0x4ac6c0`), so a loaded game's first orders have them. The port left
+them empty until the first turn was over, and the governor, choosing by `0x64fa40`, put industry in
+the first of two regions that tie without them (`plans/early-economy.md`). A game made in the
+port has them from the start.
+
 ## The New Orions' punishment (pass 149)
 
 The New Orions' AI military keeps one empire to punish at `+0x27c` (a

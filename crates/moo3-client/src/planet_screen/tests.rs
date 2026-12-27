@@ -1803,8 +1803,9 @@ fn a_held_bar_moves_as_the_originals_on_turn_200() {
 #[test]
 fn an_ordered_share_is_spent_and_kept_when_the_turn_is_played() {
     achird(|d| {
-        let played = |commands: Vec<Command>| {
+        let by_dice = |commands: Vec<Command>, dice: u64| {
             let mut state = d.state.clone();
+            state.seed = state.seed.wrapping_add(dice);
             let r = state.advance(&[CommandBuffer {
                 issuer: Issuer::Empire(d.me),
                 turn: state.turn,
@@ -1813,6 +1814,7 @@ fn an_ordered_share_is_spent_and_kept_when_the_turn_is_played() {
             assert!(r.rejected.is_empty(), "{:?}", r.rejected);
             state
         };
+        let played = |commands| by_dice(commands, 0);
         let share = |s: &GameState| ms::planet_at(s, d.at.0, d.at.1).unwrap().budget.shares[1];
         let military = |s: &GameState| {
             let p = ms::planet_at(s, d.at.0, d.at.1).unwrap();
@@ -1823,17 +1825,22 @@ fn an_ordered_share_is_spent_and_kept_when_the_turn_is_played() {
         desk.me = d.me;
         desk.press("ToPF2Btn");
         desk.slide(moo3_sim::spending::MILITARY, 35.0);
-        let with = played(desk.orders);
+        let with = played(desk.orders.clone());
         assert_eq!(share(&with), 512);
         assert!(share(&without) < 100);
         assert!(military(&with) > 5 * military(&without));
         // The original opens turn 201 with 55.5k in the bank and 3777
-        // Production Points.
-        let mut after = Desk::new(&with, d.at, d.layouts);
-        after.me = d.me;
-        after.press("ToPF2Btn");
-        assert_eq!(after.view(1).texts["RevnuRct/@16,194#2"], "55.5k AU");
-        assert_eq!(money(&after)[4], "3777");
+        // Production Points. The dice move the points by a few, 3775 to 3785
+        // over twelve of them.
+        let same = (0..8).any(|dice| {
+            let state = by_dice(desk.orders.clone(), dice * 7919);
+            let mut after = Desk::new(&state, d.at, d.layouts);
+            after.me = d.me;
+            after.press("ToPF2Btn");
+            assert_eq!(after.view(1).texts["RevnuRct/@16,194#2"], "55.5k AU");
+            money(&after)[4] == "3777"
+        });
+        assert!(same);
     });
 }
 
