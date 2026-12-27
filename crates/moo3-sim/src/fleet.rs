@@ -739,6 +739,12 @@ impl TaskForce {
     pub fn active(&self) -> bool {
         !self.disbanded && !self.expedition
     }
+
+    /// Whether it has one of the orders a computer or a viceroy gives, or
+    /// COLONY and OUTPOST (`+0x20`, -1 for none). A route alone is none.
+    pub fn has_order(&self) -> bool {
+        self.colonize.is_some() || self.duty.is_some()
+    }
 }
 
 impl StableHash for TaskForce {
@@ -831,6 +837,11 @@ pub struct Fleets {
     /// How many places each empire's list of task forces has, the empty
     /// ones too ([`Fleets::places_of`]).
     pub places: std::collections::BTreeMap<EmpireId, u32>,
+    /// The ships this turn's space battles destroyed: their task force, the
+    /// ring they were in and their design. The original takes them out of the
+    /// rings only as the turn ends; empty between turns.
+    #[serde(skip)]
+    pub fallen: Vec<(TaskForceId, u8, u16)>,
 }
 
 impl Fleets {
@@ -853,6 +864,55 @@ impl Fleets {
             .sum()
     }
 
+    /// Whether a task force without `fallen`, a ship just taken out of it, ends
+    /// (`0x4998c0`): it was a colony or outpost ship and none of either is
+    /// left, or it carried troops and no other does. Only one with an order
+    /// does ([`TaskForce::has_order`]); that is for the caller to ask.
+    fn spent(&self, task_force: usize, fallen: &Design, designs: &[Design]) -> bool {
+        let Some(tf) = self.task_forces.get(task_force) else {
+            return false;
+        };
+        if fallen.troop_capacity != 0 {
+            return self.troop_capacity(task_force, designs) == 0;
+        }
+        let settles = |d: &Design| d.colony_pods != 0 || d.outpost_pods != 0;
+        let r = &tf.rings;
+        settles(fallen)
+            && !(r.core.iter().chain(&r.escorts).chain(&r.pickets))
+                .filter_map(|id| self.ships.get(id.0 as usize))
+                .filter(|s| !s.gone)
+                .filter_map(|s| designs.get(usize::from(s.design)))
+                .any(settles)
+    }
+
+    /// The ships `fallen` in battle, with their rings and designs, are taken
+    /// out of a task force, ring by ring (`0x499b10`): whether it ends for it
+    /// ([`Self::spent`]). Until it does, each that carried troops leaves it
+    /// only those it still has room for.
+    pub(crate) fn take_fallen(
+        &mut self,
+        task_force: usize,
+        fallen: &[(u8, u16)],
+        designs: &[Design],
+    ) -> bool {
+        let tf = self.task_forces.get(task_force);
+        if !tf.is_some_and(|t| t.active() && t.has_order()) {
+            return false;
+        }
+        for (_, design) in fallen {
+            let Some(d) = designs.get(usize::from(*design)) else {
+                continue;
+            };
+            if self.spent(task_force, d, designs) {
+                return true;
+            }
+            if d.troop_capacity != 0 {
+                self.cap_troops(task_force, designs);
+            }
+        }
+        false
+    }
+
     /// `EvShADes` on one task force (empire slot 151, `0x67b950`): for
     /// each of `n`, a random ring or, when it is empty, the next (the
     /// third is never looked at: none is found and the draws stop), and a
@@ -860,8 +920,7 @@ impl Fleets {
     /// how many were destroyed.
     ///
     /// Taking a ship out can end the task force, when it has an order
-    /// (`+0x20` not -1, which a person's task forces have: `ordered` is
-    /// false for them): a colony or outpost ship when none of either is
+    /// (`+0x20` not -1, `ordered`): a colony or outpost ship when none of either is
     /// left, or a transport when the rest carry no troops. It disbands
     /// (`0x49a340`), its other ships going to wait, and the ship taken
     /// out is lost without being counted. A transport taken out of one
@@ -2283,6 +2342,7 @@ mod tests {
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
             places: Default::default(),
+            fallen: Vec::new(),
         };
         let mut rng = GameRng::new(5);
         // Six draws over four ships: four go, then the rings are empty.
@@ -2308,6 +2368,7 @@ mod tests {
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
             places: Default::default(),
+            fallen: Vec::new(),
         };
         let mut drawn = None;
         for seed in 0..50 {
@@ -2389,6 +2450,7 @@ mod tests {
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
             places: Default::default(),
+            fallen: Vec::new(),
         };
         assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
         fleets.cap_troops(0, &d);

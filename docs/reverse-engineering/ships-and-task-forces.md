@@ -160,12 +160,23 @@ there through the bombardment and the ground battles and gone in the next turn.
 No report tells of it. The port: `GameState::clear_lost_task_forces`, at the
 same two points.
 
-**Not ported.** Losing its last colony or outpost ship, or its last transport,
-ends a task force that has an order even if other ships live (`0x4998c0`,
-`0x49a340`): they go to the reserve, and the troops still alive to the pool.
-The port does so for sabotage (`Fleets::destroy_drawn`) but not after a space
-battle, where the escorts stay a task force and the troops past its room are
-lost as the turn ends.
+**One that lost what it was for.** `0x499b10` takes the dead ships out ring by
+ring, each through `0x4998c0`. That ends a task force with an order (its
+`+0x20` is not -1: any a computer or a viceroy gave, COLONY and OUTPOST; a route
+alone is none) even if other ships live:
+
+* a colony or outpost ship, when no living ship of it is either;
+* a ship that carried troops, when no living one does. With others left the
+  troops past their room are lost instead (`0x49ba50`).
+
+`0x49a340` sends the living ships to the reserve and every unit aboard to the
+pool, 5 turns to regroup, which its empire is told; no report tells of the task
+force. The dead are not looked at while the others are counted, so an attack that
+loses all its transports in one battle saves all its troops, and so does one that
+loses every ship. Ported since protocol 56 (`Fleets::take_fallen`,
+`GameState::end_spent_task_forces`): a battle notes its dead in `Fleets::fallen`
+until the sectors clear their lists. A spy's sabotage goes by the same rule
+(`Fleets::destroy_drawn`).
 
 ## Starting task forces (`0x6383b0`)
 
