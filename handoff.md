@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([SURVEY's second look in the window](docs/handoffs/survey-second-look-window/handoff.md),
+([when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
+[SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
 [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
 [visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
 [unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
@@ -107,5 +108,5 @@ protocol number stays.
   after rejoining.
 * To load a test on purpose without slowing the other threads: pin it to one core at idle priority
   beside one busy program on that core.
-* The lists of [SURVEY's second look in the window](docs/handoffs/survey-second-look-window/handoff.md)
+* The lists of [fighters leaving](docs/handoffs/first-launch/handoff.md)
   and the handoffs it names still stand.
