@@ -1,9 +1,10 @@
-# Handoff: keys in the boxes the player types in (row 7.14), 2026-12-27
+# Handoff: an empire under very high taxes (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
+([keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
+[undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
 [the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
 [random events are told](docs/handoffs/random-events/handoff.md),
 [planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
@@ -71,22 +72,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/typing-boxes.md) (QA item 330). No turn rule, save
-or network protocol changed.
+[Plan and evidence](docs/plans/high-taxes.md). Network protocol 64,
+`PastRules::unrest_before_work` for what was before.
 
-* Escape is no text box's key any more: it closes the screen the box is on, by one
-  place in `main.rs` before the boxes' own keys. New for the encyclopedia's search,
-  a star's RENAME, the names on the ASSEMBLY screens and the ENGINES panel's speed
-  box; a planet's RENAME had it from PR 687.
-* A planet's or star's new name shows on every screen the same turn
-  (`Command::shows_at_once`).
-* SAVE GAME and SAVE DEV PLAN take typing as they open, after the name's end, from
-  the menu and by Ctrl+S (original bug 200: it means to mark the name and does not).
+* A planet's unrest is settled last in its star's turn, after every planet has
+  worked and paid. The port did it first, so food, minerals and money fell a
+  turn too early.
+* A planet that breaks away or is given to another empire settles at Unrest2.
+  In the port it stayed in revolt, broke away again and went back.
+* On the KLACKON turn 200 save with taxes at 30% and 20%, turns 201 to 203 come
+  out near the original's, and the empire falls on turn 204 with every dice
+  tried, as there.
+* Making a new game ages the galaxy once, so a rule of the turn changes the
+  start of a game too. `with_empires_by` and `replay_started` go by the build a
+  save came from.
 
 ## Left
 
-* For QA to watch in the original: Escape while a name is typed on the two ASSEMBLY
-  screens and in the ENGINES panel's speed box. By its code each closes its screen.
-* QA found no RENAME for a star in the original. Its code has one, on the star
-  system screen with no planet picked, at a star where the player has a planet, not
-  in a network game (`0x491374`, `0x490c20`). Worth another look there.
+* Nothing of this item. `crates/moo3-sim/tests/high_taxes.rs` (ignored; needs
+  the install and the save) prints these turns again.
+* The lists of
+  [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
+  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md) and
+  the handoffs they name still stand.
