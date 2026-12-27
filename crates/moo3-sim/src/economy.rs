@@ -1252,6 +1252,30 @@ pub fn planet_staffing(
     (people, total, staffing(people, total))
 }
 
+/// The staffing of a homeworld while its game is made (planet slot 31, run
+/// for every empire by `0x4c62d0` once it has its government): the first
+/// turn's colony factor, government areas and forced labour go by it. The
+/// jobs are those of the areas and what stands in them. The planet's and the
+/// regions' own buildings bring theirs through modifier lists that are first
+/// built as the galaxy ages (`0x4ac140`), so they do not count yet.
+pub(crate) fn first_staffing(
+    dea: &DeaTables,
+    research: &crate::research::ResearchRules,
+    planet: &mut Planet,
+    tax_rate: Fixed,
+) {
+    use crate::planet_buildings::jobs as building_jobs;
+    let own = |r: &Region| building_jobs(research, &r.buildings);
+    let regions = &planet.body.regions;
+    let people = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
+    let jobs = regions.iter().fold(Fixed::ZERO, |a, r| {
+        a + region_jobs(dea, research, r) - own(r)
+    });
+    planet.economy.employed = jobs.min(people);
+    planet.economy.idle = idle_share(people, jobs, tax_rate);
+    planet.economy.staffing = staffing(people, jobs);
+}
+
 /// Planet `+0x48` (planet slot 31): the idle share of people, times the
 /// tax rate.
 pub(crate) fn idle_share(people: Fixed, jobs: Fixed, tax_rate: Fixed) -> Fixed {

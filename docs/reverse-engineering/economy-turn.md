@@ -1255,7 +1255,8 @@ column on the planet (a map, so in map order and each once), the `Region`
 column in every region, and each area column in every area of that kind.
 Each is checked with `0x6645e0`, which looks up the technology and needs
 every field it names at its level; it reads research record 0, the New
-Orions', for every homeworld. Standard homeworlds get `BscSysMd` and
+Orions', for every homeworld (for their own, before `0x40a780` gives them their
+technologies: `new-orions.md`). Standard homeworlds get `BscSysMd` and
 `SWLEMMod` (`Employee=0.125` each).
 
 **Ported** in `crates/moo3-sim/src/planet_buildings.rs`: the building

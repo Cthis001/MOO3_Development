@@ -1,9 +1,10 @@
-# Handoff: what turns by itself, and memory on software drawing (row 7.14), 2026-12-27
+# Handoff: a new game's first turn (row 7.14, QA items 314 and 315), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
+([what turns by itself](docs/handoffs/parts-that-turn/handoff.md),
+[double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
 [a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
 [clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
 [the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
@@ -56,35 +57,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Both leftovers of the double click work ([plan](docs/plans/parts-that-turn.md)).
+[Plan](docs/plans/new-game-staffing.md). Network protocol 56.
 
-* A step of a turning part (the Planets list's marker, a selected star's ring, the ship
-  designer's model, a system's sun and picked ring, a planet's ball) draws only that part
-  anew (`turning.rs`, `Frame::turn`). It laid out the whole screen before. In a 3840x2054
-  window the marker went from 0.8 of a processor core to 0.07.
-* Memory did grow without end, but only when one drawing takes over a second (software
-  drawing in a very large window): wgpu gives up waiting for the window after a second and
-  the next drawing was handed over anyway. `Renderer::catch_up` lets two wait at most.
-* The treasury's pulse while in debt draws only its figure anew, and a talking ambassador only
-  their picture (0.8 of a core to 0.2 at 3840x2054).
-* A picture that did not change keeps its texture from one layout to the next.
+* The original staffs every homeworld as it makes a game, before the galaxy ages for the first
+  time. The port did not, so turn 1 had a colony factor of 1: too little food, minerals and
+  industry, another budget, and a first colony ship without turns. It does now
+  (`economy::first_staffing`): 93 of 102 home planets in the original's first autosaves have
+  a like in the port to the last bit, where none had.
+* The New Orions' home opened with every advanced building. It has the original's four now.
+* Tax rate (17% or 21%), research funding (4% or about 30%) and the research points on turn 1
+  are chance in both games.
+* Saves begun before load from the earlier start (`PastRules::starts_unstaffed`).
 
 ## Left
 
-* For the space battle work: a battle being watched is laid out whole every 40 ms
-  (`play_battle`), 0.55 of a core and a steady 500 MB in a 3840x2054 window on the graphics
-  card. It is not the same small change: `Hud::battle_pictures` makes one picture of the
-  whole window on the processor and nearly all of it differs each step. What could be spared
-  is the shelf below, which is laid out again with it; the rest needs the battle drawn on the
-  graphics card.
-* ORBITAL ATTACK and a landing's planet (`play_siege`) lay out whole every 40 ms as well, for
-  the globe and the count of people. The globe could be a turning part like the planet
-  screen's ball; the count is words that change. Read in the code, not measured.
-* The blinking SITREP button and chat tab (once a second) and the text cursor (twice a
-  second) lay out whole too, which is little. None of these piles up memory any more.
-* A part that is cut at an edge, faded or shown twice the same is not found by `turning::find`
-  and is laid out as before. None was met on the screens looked at.
-* Checked on Windows, with the graphics card and with Windows' software drawing. Not checked:
-  the Linux PC under Wine, ORBITAL ATTACK, and battles on software drawing.
-* In a 3840x2054 window software drawing takes over a second a picture whatever shows, and a
-  panel's slide takes some eight seconds.
+* Nine of the 102 home planets still differ in a figure or two. Not looked into.
+* When a new game's budget has nothing for the military, the Planets list says "0 trn" for the
+  colony ship. That is what the original's code does (`0x4ca950`); it was not seen on its screen.
+* The computers' own orders on turn 1 were left to the thread on leftovers outside space battles.

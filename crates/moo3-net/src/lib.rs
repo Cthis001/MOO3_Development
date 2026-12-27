@@ -102,8 +102,10 @@ pub use turn::{
 /// another empire keeps the turn it was settled and is not marked conquered, nor is
 /// one that breaks away; 54 a planet's militia fight with the attacker's equipment,
 /// as in the original; 55 the order for the planet a side assaults in a space
-/// battle.
-pub const PROTOCOL: u16 = 55;
+/// battle; 56 a new game's homeworlds are staffed before their first turn, and the
+/// New Orions' home has only the buildings they could build before they were given
+/// their technologies.
+pub const PROTOCOL: u16 = 56;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

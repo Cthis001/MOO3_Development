@@ -328,12 +328,45 @@ pub struct PastRules {
     /// A planet's militia fight with its owner's equipment, not with the
     /// attacker's, as until network protocol 53.
     pub militia_bear_own_arms: bool,
+    /// Nobody works on a new game's homeworlds before their first turn, so
+    /// that turn's colony factor is 1, and the New Orions' home has every
+    /// building their technologies allow, as until network protocol 55. This is
+    /// about the start of a game ([`GameState::with_empires_by`]), not a turn.
+    pub starts_unstaffed: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 25] = [
+    pub const ALL: [PastRules; 26] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            starts_unstaffed: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -360,6 +393,7 @@ impl PastRules {
             owners_judge_sites: false,
             gifts_count_as_conquests: false,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -387,6 +421,7 @@ impl PastRules {
             owners_judge_sites: false,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -414,6 +449,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -441,6 +477,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -468,6 +505,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -495,6 +533,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -522,6 +561,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -549,6 +589,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -576,6 +617,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -603,6 +645,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -630,6 +673,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -657,6 +701,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -684,6 +729,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -711,6 +757,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -738,6 +785,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -765,6 +813,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -792,6 +841,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -819,6 +869,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -846,6 +897,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -873,6 +925,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: false,
@@ -900,6 +953,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: true,
@@ -927,6 +981,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: true,
@@ -954,6 +1009,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: true,
@@ -981,6 +1037,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1008,6 +1065,7 @@ impl PastRules {
             owners_judge_sites: true,
             gifts_count_as_conquests: true,
             militia_bear_own_arms: true,
+            starts_unstaffed: true,
         },
     ];
 
@@ -1634,6 +1692,8 @@ impl GameState {
         {
             e.smackdowns = crate::empire::START_SMACKDOWNS;
         }
+        // What the New Orions know as their home is made.
+        let mut orions_before = None;
         if let Some(races) = &config.races {
             for e in &mut empires {
                 if let Some(info) = races.race_for(e.id, e.race) {
@@ -1673,6 +1733,7 @@ impl GameState {
             for (e, tree) in empires.iter_mut().zip(trees) {
                 e.tech = crate::research::Research::with_tree(&races.research, tree, &mut rng);
             }
+            orions_before = empires.first().map(|e| e.tech.clone());
             // The New Orions know the Antaran technologies and every other
             // project they have (`0x40a780`).
             if let Some(e) = empires.first_mut().filter(|e| e.id == NEW_ORIONS) {
@@ -1733,12 +1794,14 @@ impl GameState {
                     effects: fx,
                 })
                 .collect();
+            let knows = empires.first().map(|e| &e.tech);
+            let orions_before = orions_before.filter(|_| !past.starts_unstaffed);
             let homes = crate::homeworld::place_homeworlds(
                 races,
                 sheet,
                 &mut galaxy,
                 &seats,
-                empires.first().map(|e| &e.tech),
+                [orions_before.as_ref(), knows],
                 &mut artifacts,
                 seed,
             );
@@ -1758,6 +1821,11 @@ impl GameState {
                 e.capital = planet.as_ref().map(|p| p.orbit);
                 if let Some(p) = planet {
                     p.tax_rate = e.taxes.planet;
+                    // Then the empire staffs its planets (its slot 31).
+                    if !past.starts_unstaffed {
+                        let rate = p.tax_rate + e.taxes.system + e.taxes.empire;
+                        crate::economy::first_staffing(&races.dea, &races.research, p, rate);
+                    }
                 }
             }
         }
