@@ -80,7 +80,7 @@ original had its queued place opened by the handover itself (`0x6a2c40`), so no
 queued place is left without its item. The port did not open it, and now does
 (row 9.96). The seat a lost region loses (gap 1) was seen in the same tests.
 
-## The gaps in battles (on hold with row 8.1)
+## The gaps in battles (in progress with row 8.1)
 
 Fourteen, all known to the plan already except the last two.
 
