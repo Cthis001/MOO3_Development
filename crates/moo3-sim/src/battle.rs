@@ -210,8 +210,11 @@ struct Missile {
     way: Fixed,
     /// The distance it goes off at.
     reach: Fixed,
-    /// One of the enemies it was sent at.
+    /// One of the enemies it was sent at, or its launcher when it was sent
+    /// at missiles or fighters.
     aim: usize,
+    /// The missiles or fighters it was sent at.
+    foe: Option<tactics::Aim>,
     /// Its warhead, which hits once.
     warhead: Weapon,
     defenses: Defenses,
@@ -328,6 +331,16 @@ impl Ground {
             *tactics = Some(Box::new(new));
         }
         self
+    }
+
+    /// As until network protocol 58 ([`Tactics::spare_incoming`]).
+    fn spare_incoming(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.spare_incoming();
+        }
     }
 
     fn tactics(&self) -> Option<&Tactics> {
@@ -1341,12 +1354,15 @@ pub fn resolve_on(
                 }
                 let weapon = ships[i].mounts[m].weapon;
                 if shooters {
-                    let next = match tactics::quarry(&ships, &mut ground, i, t) {
+                    let next = match tactics::quarry(&ships, &flying, &mut ground, i, t) {
                         Err(flight) => t + flight,
                         Ok(list) => {
-                            if let Some(k) = pick(&list, rng) {
-                                let at = Fixed::from_int(STRIKE_RANGE).min(ground.between(i, k));
-                                let to = Target::Ship(k);
+                            if let Some(to) = pick(&list, rng) {
+                                let near = Fixed::from_int(STRIKE_RANGE);
+                                let at = match to {
+                                    Target::Ship(k) => near.min(ground.between(i, k)),
+                                    Target::Missile(_) => near,
+                                };
                                 let hit = strike(&mut ships, &mut flying, to, &weapon, at, t, rng);
                                 volleys += 1;
                                 if let Some(film) = film.as_deref_mut() {
@@ -1469,7 +1485,7 @@ pub fn resolve_on(
             flying.into_iter().partition(|m| m.arrive_at == t);
         flying = later;
         for m in now {
-            match explode(&mut ships, &roll, &m, &ground, t, rng) {
+            match explode(&mut ships, &mut flying, &roll, &m, &ground, t, rng) {
                 Burst::Hit(k, struck, taken) => {
                     volleys += 1;
                     if let Some(film) = film.as_deref_mut() {
@@ -1485,7 +1501,20 @@ pub fn resolve_on(
                         film.hurt(t, taken.hurt(k));
                     }
                 }
-                Burst::After(next) => flying.push(*next),
+                Burst::Met => {
+                    volleys += 1;
+                    if let Some(film) = film.as_deref_mut() {
+                        film.note(t, Happening::Intercept { from: m.launcher });
+                    }
+                }
+                Burst::After(next) => {
+                    // The film has not seen it off to there yet.
+                    if let Some(film) = film.as_deref_mut().filter(|_| m.foe.is_some()) {
+                        let (from, to, lands) = (next.launcher, next.aim, next.arrive_at);
+                        film.note(t, Happening::Missiles { from, to, lands });
+                    }
+                    flying.push(*next);
+                }
                 Burst::Lost => {}
             }
         }
@@ -1569,7 +1598,7 @@ fn standing(
 }
 
 /// One of `list` by chance.
-fn pick(list: &[usize], rng: &mut GameRng) -> Option<usize> {
+fn pick<T: Copy>(list: &[T], rng: &mut GameRng) -> Option<T> {
     let n = i64::try_from(list.len()).ok().filter(|&n| n > 0)?;
     list.get(rng.range_i64(0, n) as usize).copied()
 }
@@ -1756,7 +1785,7 @@ fn launch(
     }
     let aim = pick(&targets, rng)?;
     let distance = ground.between(i, aim);
-    Some((aim, send(ships, flying, i, rack, distance, aim, t)))
+    Some((aim, send(ships, flying, i, rack, distance, (aim, None), t)))
 }
 
 /// A rack of ship `i` launches at ship `aim`'s task force, `distance` off.
@@ -1767,7 +1796,7 @@ fn send(
     i: usize,
     rack: &Rack,
     distance: Fixed,
-    aim: usize,
+    (aim, foe): (usize, Option<tactics::Aim>),
     t: i64,
 ) -> i64 {
     let reach = Fixed::from_int(if ships[aim].planet {
@@ -1788,6 +1817,7 @@ fn send(
         way: distance,
         reach,
         aim,
+        foe,
         warhead: Weapon {
             shots: 1,
             ..rack.warhead
@@ -1802,6 +1832,8 @@ fn send(
 enum Burst {
     /// It went off at this one, the hits' result bits and what they took.
     Hit(usize, u8, Taken),
+    /// It went off at one of the missiles or fighters it was sent at.
+    Met,
     /// What it was sent at is gone: it flies on at the nearest enemy.
     After(Box<Missile>),
     /// Nothing is left to go after.
@@ -1815,12 +1847,22 @@ enum Burst {
 /// it.
 fn explode(
     ships: &mut [CombatShip],
+    flying: &mut [Missile],
     roll: &Roll,
     m: &Missile,
     ground: &Ground,
     t: i64,
     rng: &mut GameRng,
 ) -> Burst {
+    if let (Some(foe), Ground::Map { of, tactics, .. }) = (m.foe, ground) {
+        let marks = tactics.as_ref();
+        let marks = marks.map_or_else(Vec::new, |x| x.marks(ships, flying, of, foe));
+        if let Some(target) = pick(&marks, rng) {
+            let at = m.reach.min(m.way);
+            strike(ships, flying, target, &m.warhead, at, t, rng);
+            return Burst::Met;
+        }
+    }
     let targets = prey(ships, roll, m.side);
     let sent_at = &ships[m.aim];
     let own: Vec<usize> = targets
@@ -1853,6 +1895,7 @@ fn explode(
             way: distance,
             reach,
             aim,
+            foe: None,
             ..*m
         }));
     }
@@ -2694,6 +2737,9 @@ pub fn fight_scheduled_battles(
         );
         if today {
             ground = ground.with_tactics(&ships, &stations, tactics::FIRING, led || played);
+            if state.past.launches_spare_incoming {
+                ground.spare_incoming();
+            }
         }
         let hulls: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
         let mut record = BattleRecord {
@@ -4601,12 +4647,20 @@ mod tests {
             way: f(5000),
             reach: f(STRIKE_RANGE),
             aim: 1,
+            foe: None,
             warhead: ships[0].racks[0].rack.warhead,
             defenses: ships[0].racks[0].rack.missile,
         };
         let roll = Roll::new(&ships);
-        let Burst::After(next) = explode(&mut ships, &roll, &m, &ground, 400, &mut GameRng::new(1))
-        else {
+        let Burst::After(next) = explode(
+            &mut ships,
+            &mut [],
+            &roll,
+            &m,
+            &ground,
+            400,
+            &mut GameRng::new(1),
+        ) else {
             panic!("the missile went off at once");
         };
         assert_eq!(next.aim, 2);
@@ -4617,7 +4671,15 @@ mod tests {
         // With nothing left to go after it is lost.
         ships[2].defenses.destroyed = true;
         assert!(matches!(
-            explode(&mut ships, &roll, &m, &ground, 400, &mut GameRng::new(1)),
+            explode(
+                &mut ships,
+                &mut [],
+                &roll,
+                &m,
+                &ground,
+                400,
+                &mut GameRng::new(1)
+            ),
             Burst::Lost
         ));
     }

@@ -108,8 +108,9 @@ pub use turn::{
 /// target it would choose, and planets, orbitals and system ships fight as
 /// there; 58 a new game's homeworlds are staffed before their first turn, and the
 /// New Orions' home has only the buildings they could build before they were given
-/// their technologies.
-pub const PROTOCOL: u16 = 58;
+/// their technologies; 59 missiles and fighters are sent at incoming ones too, and
+/// go on from there at the nearest enemy.
+pub const PROTOCOL: u16 = 59;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

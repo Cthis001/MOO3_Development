@@ -783,6 +783,16 @@ game's rules (`0x540b30` case 8, record `+4` from the bay's `+0x9c`), and a
 missile launch is as many missiles as it has shots, each with a hull of its
 own (`0x5404a0`). The port had one of each.
 
+**Launches at missiles and fighters.** A shot at anything, incoming missiles
+and fighters too, also sends out the shooter's ready fighters and missiles
+(the last lines of `0x54e730`, whatever the distance; `0x46fe40` launches
+unless the target is gone by then). They go off at the group they were sent at, and
+when that is gone they turn on the nearest task force, orbital or planet
+(`0x550ad0`, `0x551a00`). This is how a carrier or missile ship that a person
+holds in its place still fights: its order spares missiles and fighters for
+targets in range (`+0x5a` is 0 for missions 2 and 3, `0x5434e0`), but the
+planet's own fighters come to it, and its answer goes on to the planet.
+
 **A retreat** (`0x5423f0`, `0x546290`) ends the task force's other orders
 (`0x544c90`), its shooting among them, and sends it straight ahead for
 its fifteen seconds.
@@ -792,10 +802,15 @@ that look's retreats are weighed.
 
 **In the port** (`battle::tactics`, since network protocol 57; an older
 save's turns still play by `PastRules::guns_fire_when_ready`). As above, with
-these simplifications: missile racks and fighter bays launch only at task
-forces, orbitals and planets, not at missiles or fighters; a fighter whose
-target is gone flies to the nearest enemy from there; the time a planet's
-moons have been turning is rolled.
+these simplifications: what is sent at incoming missiles or fighters meets them
+near the one that sent it, and turns from there; a fighter whose target is gone
+flies to the nearest enemy from there; the time a planet's moons have been
+turning is rolled. Until network protocol 58 racks and bays launched only at task
+forces, orbitals and planets (`PastRules::launches_spare_incoming`). In
+QA's save `qaB_landing_orig_t202`, Pinell under Control Combat with no orders,
+the port then ran to the time limit and lost ships to the space base's fighters.
+Now it is a victory with nobody lost in 8 of 8 dice, after 30 to 37 seconds; QA
+timed the original at 46 to 61.
 
 **Firing at recharge** (cthis, 2026-12-27). `tactics::Firing` has a second
 way, `Recharge`: each weapon fires as soon as it has recharged, with all

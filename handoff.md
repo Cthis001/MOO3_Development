@@ -1,9 +1,10 @@
-# Handoff: a new game's first turn (row 7.14, QA items 314 and 315), 2026-12-27
+# Handoff: launches at incoming fighters (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
+([a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
+[the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
 [**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
 [**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
 [the space battle's controls and looks, first part](docs/handoffs/space-battle-controls/handoff.md),
@@ -62,21 +63,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/new-game-staffing.md). Network protocol 58.
+[Plan](docs/plans/8.1-launches-at-incoming.md). Network protocol 59.
 
-* The original staffs every homeworld as it makes a game, before the galaxy ages for the first
-  time. The port did not, so turn 1 had a colony factor of 1: too little food, minerals and
-  industry, another budget, and a first colony ship without turns. It does now
-  (`economy::first_staffing`): 93 of 102 home planets in the original's first autosaves have
-  a like in the port to the last bit, where none had.
-* The New Orions' home opened with every advanced building. It has the original's four now.
-* Tax rate (17% or 21%), research funding (4% or about 30%) and the research points on turn 1
-  are chance in both games.
-* Saves begun before load from the earlier start (`PastRules::starts_unstaffed`).
+* QA found the battle at Pinell (save `qaB_landing_orig_t202`, Control Combat, no orders)
+  running to the time limit, a draw with ships lost. PR 677 did it: a planet with a base keeps a
+  battle on, and the player's fleet, holding still, never reached it.
+* In the original, carriers and missile ships also launch at enemy fighters and missiles that come
+  near, and what they launched then goes on to the nearest enemy, here the planet. The port does so
+  now (`battle/tactics.rs`): a victory with no ship lost in 8 of 8 dice.
+* Unchanged: Pinell IV loses its space base when the computer leads (8 of 8), Atria under Assault
+  Planet is won (6 of 6), and against the original's saves ships match at 557 of 746 battle stars,
+  survivors 631, bases 696.
 
 ## Left
 
-* Nine of the 102 home planets still differ in a figure or two. Not looked into.
-* When a new game's budget has nothing for the military, the Planets list says "0 trn" for the
-  colony ship. That is what the original's code does (`0x4ca950`); it was not seen on its screen.
-* The computers' own orders on turn 1 were left to the thread on leftovers outside space battles.
+* The Pinell battle ends after 30 to 37 seconds here; QA timed the original at 46 to 61. Not looked
+  into. How long the fighters take to reach and beat the planet is the place to start (row 9.12).
+* What is sent at incoming fighters meets them near the ship that sent it, not somewhere between.
+* The rest of [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md)' list still
+  stands. Detection (row 9.68) is a thread of its own.
+* The probe for one battle is `MOO3_RE/tactics81/tac_probe.rs` (copy it to
+  `crates/moo3-headless/examples/`): `HELD=1` holds the player's side without orders, and a fourth
+  argument `58` or `past` plays by earlier rules.

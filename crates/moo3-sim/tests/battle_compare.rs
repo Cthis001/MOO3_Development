@@ -50,6 +50,7 @@ fn battles_against_the_next_save() {
                 played.seed = played.seed.wrapping_add(n);
                 let rules = moo3_sim::PastRules {
                     guns_fire_when_ready: past,
+                    launches_spare_incoming: past,
                     ..Default::default()
                 };
                 let report = played.advance_by(&[], rules);
