@@ -1,9 +1,10 @@
-# Handoff: clicks on planets as the original's (row 7.14), 2026-12-26
+# Handoff: a saved SitRep's wording (row 7.14), 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
+([clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
+[the bombardment screen](docs/handoffs/bombardment-screen/handoff.md),
 [a spy's link](docs/handoffs/spy-link-picks-a-line/handoff.md),
 [the ground battle's screen](docs/handoffs/ground-battle-screen/handoff.md),
 [which list ESPIONAGE opens on](docs/handoffs/espionage-opens-on-agents/handoff.md),
@@ -53,23 +54,16 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA saw a single click on the picked line of the Planets list open the planet
-([plan](docs/plans/planet-list-clicks.md); the original's handlers are in
-`ui-layouts.md`, "Clicks on the lines" and "System panel buttons").
+QA saw "The new spy Porous is available for insertion." in the port and "A new spy Porous is
+ready for an assignment." in the original, on one original save
+([plan](docs/plans/saved-sitrep-wording.md)).
 
-* Planets list: a click only picks. A double click anywhere on the line opens an own
-  planet; on others' and free ones it does nothing.
-* With LOCATION showing, a double click closes the list and takes the map to the
-  planet's star, whoever owns the planet.
-* Star system screen: a second click on a picked planet sent a colony ship or landed
-  troops. The original has nothing like it, so it is gone. Ships go by SEND COLONY and
-  SEND OUTPOST, troops land in the bombardment phase.
+* Both are the original's lines for the same report. It draws one of three by chance and keeps
+  the draw in the save, in the last byte of the report. The port read the byte but drew again;
+  now it shows the saved wording.
 
 ## Left
 
-* The original picks a line, and counts a double click, by the button's release; the
-  port by its press.
-* In the original, a click on the star while SEND COLONY waits for a planet may also call
-  back the picked task force (`0x490ed0`, order 73 with -1). Read only; not compared.
-* From the thread before, for row 8.1: which planet an assaulting fleet shoots at
-  ([handoff](docs/handoffs/bombardment-screen/handoff.md)).
+* On a turn played on, the draw is by chance in the original (`rand()`), so wordings differ
+  between the games there. That is not a fault.
+* A spy's link has been watched only for a new spy on the first line; see the handoff on it.
