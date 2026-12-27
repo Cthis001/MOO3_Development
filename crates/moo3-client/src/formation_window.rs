@@ -373,9 +373,9 @@ impl Window {
         self.menu.is_some()
     }
 
-    /// A key while it is; Enter or Escape (`None`) ends it.
-    pub fn key(&mut self, key: Option<&Key>) {
-        self.typing = key.is_some_and(|k| self.name.key(k));
+    /// A key while it is; Enter ends it. Escape is the screen's own.
+    pub fn key(&mut self, key: &Key) {
+        self.typing = self.name.key(key);
     }
 
     /// A list's lines: under each quality that has units, those units in
@@ -1106,7 +1106,7 @@ mod tests {
         assert!(w.menu(game, &all).is_none() && w.formation.kind == 0);
         // The name takes the keys once it is clicked.
         press(&mut w, middle(NAME), false);
-        w.key(Some(&Key::Text("s".into())));
+        w.key(&Key::Text("s".into()));
         assert!(w.typing() && w.name.text.ends_with("Divisions"));
         // A corps needs more: the minimum is broken until it is built, and
         // the name starts again.

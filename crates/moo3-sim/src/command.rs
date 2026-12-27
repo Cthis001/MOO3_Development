@@ -836,8 +836,8 @@ impl Command {
 
     /// Whether the player sees what the order does before the turn is played
     /// ([`crate::GameState::with_orders_shown`]): it puts together a task
-    /// force or a ground force, changes the empire's ship designs, or takes the
-    /// computer's duties off its task forces.
+    /// force or a ground force, changes the empire's ship designs, takes the
+    /// computer's duties off its task forces, or names a planet or a star.
     pub fn shows_at_once(&self) -> bool {
         self.forms_task_force()
             || matches!(
@@ -848,6 +848,8 @@ impl Command {
                     | Command::DeleteDesign { .. }
                     | Command::SetDesignObsolete { .. }
                     | Command::EndDuties
+                    | Command::SetPlanetName { .. }
+                    | Command::SetStarName { .. }
             )
     }
 

@@ -1,9 +1,10 @@
-# Handoff: undetected ships in space battles (row 9.68), 2026-12-27
+# Handoff: keys in the boxes the player types in (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
+([undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
+[the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
 [random events are told](docs/handoffs/random-events/handoff.md),
 [planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
 [a new game's early economy](docs/handoffs/early-economy/handoff.md),
@@ -70,29 +71,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/9.68-detection.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Who hides, and who is seen".
-Network protocol 63, `PastRules::scouts_attack` for what was before.
+[Plan and evidence](docs/plans/typing-boxes.md) (QA item 330). No turn rule, save
+or network protocol changed.
 
-* Visiting scouts were destroyed because they flew at the enemy. In the original scouts, transports,
-  colony ships and outposts hide as missile ships and carriers do. They do now, and the `recur81`
-  scouts get away in 26 of 48 dice (0 before; both got away in the original).
-* Every task force starts a battle facing one fixed way, as in the original, not the star.
-* In a battle somebody plays or watches, an enemy task force, orbital, missile or fighter can go out
-  of sight. Nobody fires at it, and the battle screen shows no ship, outline, bar or name for it and
-  does not find it under the pointer. Battles nobody watches have no such thing, in the original too.
-* Sensors, ECM and cloaks do nothing in the original's space battles (its own bug); kept.
-* `battle_compare` before and after is in the notes. A lone scout or colony ship now gets away more
-  often than not, and in two of the long game's battles the original's did not.
+* Escape is no text box's key any more: it closes the screen the box is on, by one
+  place in `main.rs` before the boxes' own keys. New for the encyclopedia's search,
+  a star's RENAME, the names on the ASSEMBLY screens and the ENGINES panel's speed
+  box; a planet's RENAME had it from PR 687.
+* A planet's or star's new name shows on every screen the same turn
+  (`Command::shows_at_once`).
+* SAVE GAME and SAVE DEV PLAN take typing as they open, after the name's end, from
+  the menu and by Ctrl+S (original bug 200: it means to mark the name and does not).
 
 ## Left
 
-* Missiles and fighters look for task forces and orbitals, not for each other.
-* What the numbers 0.45, 0.55, 0.75 and 0.99 are that a task force is given as it starts
-  (`0x46c410`, kept at `+0x48` and `+0x4c`) is not known. Scouts and transports get 0.75.
-* The lists of [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand, and that of
-  [wars that have ended](docs/handoffs/ended-wars/handoff.md).
-* The probe for one battle is now `MOO3_RE/detect968/tac_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`). `LOG=1` with `FILM=1` prints where everyone is each second;
-  a fourth argument plays by the rules before.
+* For QA to watch in the original: Escape while a name is typed on the two ASSEMBLY
+  screens and in the ENGINES panel's speed box. By its code each closes its screen.
+* QA found no RENAME for a star in the original. Its code has one, on the star
+  system screen with no planet picked, at a star where the player has a planet, not
+  in a network game (`0x491374`, `0x490c20`). Worth another look there.

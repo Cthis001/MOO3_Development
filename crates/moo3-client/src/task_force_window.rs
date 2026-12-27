@@ -830,21 +830,21 @@ impl Window {
         self.error.is_some()
     }
 
-    /// A key while it is. Enter presses ACCEPT (`0x4dee80`); Escape
-    /// (`None`) ends the typing.
-    pub fn key(&mut self, game: Game<'_>, key: Option<&Key>, held: Held) -> Answer {
-        if key == Some(&Key::Enter) {
+    /// A key while it is. Enter presses ACCEPT (`0x4dee80`). Escape
+    /// is the screen's own.
+    pub fn key(&mut self, game: Game<'_>, key: &Key, held: Held) -> Answer {
+        if *key == Key::Enter {
             self.typing = false;
             if self.drawn.accept {
                 return self.press_accept(game, held);
             }
             return Answer::Stay;
         }
-        self.typing = key.is_some_and(|k| self.name.key(k));
+        self.typing = self.name.key(key);
         Answer::Stay
     }
 
-    /// Escape while no name is typed: closes the box over the screen.
+    /// Escape: closes the box over the screen.
     /// Whether there was one.
     pub fn escape(&mut self) -> bool {
         self.error.take().is_some()
@@ -1605,9 +1605,9 @@ mod tests {
             assert_eq!(w.drawn.total, 1);
             // The name is typed; Enter accepts.
             press(&mut w, game, middle(NAME));
-            w.key(game, Some(&Key::Text("!".into())), Held::default());
+            w.key(game, &Key::Text("!".into()), Held::default());
             assert!(w.typing());
-            let answer = w.key(game, Some(&Key::Enter), Held::default());
+            let answer = w.key(game, &Key::Enter, Held::default());
             let Answer::Order(order) = answer else {
                 panic!("{answer:?}")
             };
