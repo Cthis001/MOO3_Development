@@ -852,7 +852,10 @@ no perspective: `x = 400 + zoom * across` and
 `y = 300 - zoom * (sin(above) * along + cos(above) * (z - 200))`. A
 battle opens over the middle of the player's own task forces at 13.5
 degrees (`0x4d84a0`, which overwrites the constructor's angle), with
-nothing selected.
+nothing selected. In QA's picture of Pinell at 9:45 the player's two task
+forces are at 266, 345 and 509, 262, whose middle is 12 pixels from the
+screen's; the port opens the same way, and what differs there is where the
+fleets are.
 
 After that the camera stays where it is until the player moves it. No code
 frames or zooms it by itself. It follows task forces only when told to:
@@ -1497,7 +1500,8 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
 * Any press on a row picks it (`0x484940`); `outline`
   (`pic_selcombatentry_2pb`) is drawn round it, the top row's at first.
 * SYSTEM VIEW starts grey and is lit when a row on Assault Planet is
-  pressed. It shows the system to choose the planet in (below).
+  pressed; the top row being picked from the start does not light it (QA saw
+  this at Pinell, 2026-12-26; `Phase::pressed`). It shows the system to choose the planet in (below).
 * The strength shown (`0x471710`, `Scheduled::strength`) is each side's
   ships in the battle: the live ships of its task forces, less any that
   got away, and its system ships there. When a side's mission is Assault
@@ -1539,6 +1543,13 @@ not watched in the original.
   the enemy cursor, over any other the invalid one. A click on the other
   side's planet (`0x48fb00`, event 5) sends `tCombatSchedulerActions` kind 4
   with the planet; the view stays up.
+* That click also puts up PLANET FORCES, the planet's name and its ground
+  units, bases and orbitals (`SystemForces_PlanetInfo_Panel`, `0x48f800`), and
+  makes the ring; both come from the same call. The box is a child of
+  `CmbtsBkg` and keeps its place from the bottom of a system 535 high, so it is
+  at 20, 323, as in QA's picture. The port shows ring and box together for the
+  planet the side goes for, from the view's opening on. Whether the original
+  has them before the first click was not seen.
 * The port's order is `Command::BattleTarget { star, against, orbit }` (tag 140,
   protocol 55), kept in `BattleOrders::aims`. It counts while the side's
   mission is Assault Planet and the planet is the other side's; with none the

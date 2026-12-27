@@ -230,6 +230,9 @@ pub struct Phase {
     /// The row picked (`0x958710`), and the first one the list shows.
     pub picked: usize,
     pub first: usize,
+    /// A row has been pressed. The top one is picked from the start, but only
+    /// a press lights SYSTEM VIEW (`0x484940`).
+    pub pressed: bool,
     /// A battle to watch or control has ceded those above it (`0x9eb9a0`).
     pub ceded: bool,
     /// The `CEDEALL` question is up.
@@ -241,12 +244,12 @@ pub struct Phase {
 }
 
 impl Phase {
-    /// How SYSTEM VIEW stands: lit while the row picked is on Assault Planet
-    /// and not yet committed.
+    /// How SYSTEM VIEW stands: lit while the row pressed last is on Assault
+    /// Planet and not yet committed.
     pub fn system_button(&self, rows: &[Row]) -> SystemButton {
         let open =
             |r: &&Row| !r.done && !r.committed && r.mission() == moo3_sim::battle_missions::ASSAULT;
-        match rows.get(self.picked).filter(open) {
+        match rows.get(self.picked).filter(|_| self.pressed).filter(open) {
             None => SystemButton::Off,
             Some(_) if self.system => SystemButton::Back,
             Some(_) => SystemButton::On,
@@ -339,7 +342,7 @@ pub struct Screen {
 /// How SYSTEM VIEW stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SystemButton {
-    /// Grey, until a row on Assault Planet is picked.
+    /// Grey, until a row on Assault Planet is pressed.
     #[default]
     Off,
     On,
@@ -351,6 +354,13 @@ pub enum SystemButton {
 /// Where the system goes: the list's box (`CmbtsBkg`), by its corner and
 /// size.
 pub const SYSTEM_AREA: ([f32; 2], [f32; 2]) = ([13.0, 69.0], [774.0, 428.0]);
+/// Where the picked planet's PLANET FORCES box goes, as an origin for its
+/// layout: that is made for a system 535 high and the box keeps its place
+/// from the bottom (at 20, 323 in QA's picture of the original).
+pub const SYSTEM_FORCES_AT: [f32; 2] = [
+    SYSTEM_AREA.0[0],
+    SYSTEM_AREA.0[1] + SYSTEM_AREA.1[1] - 535.0,
+];
 /// SYSTEM VIEW, below that box.
 pub const SYSTEM_VIEW: ([f32; 2], [f32; 2]) = ([306.0, 497.0], [242.0, 34.0]);
 
@@ -824,6 +834,9 @@ mod tests {
         let mut phase = Phase::default();
         assert_eq!(phase.system_button(&rows), SystemButton::Off);
         rows[0].battle.missions[0] = ASSAULT;
+        // Picked from the start, but not pressed yet.
+        assert_eq!(phase.system_button(&rows), SystemButton::Off);
+        phase.pressed = true;
         assert_eq!(phase.system_button(&rows), SystemButton::On);
         assert_eq!(click([400.0, 510.0], &rows, 0), Some(Click::SystemView));
         assert!(phase.viewed(&rows).is_none());

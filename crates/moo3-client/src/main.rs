@@ -3591,7 +3591,8 @@ impl Hud {
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
         if let Some(row) = phase.viewed(&self.schedule) {
             let state = self.before_battles.as_deref().unwrap_or(state);
-            // The planet the side goes for has the picked one's ring.
+            // The planet the side goes for has the picked one's ring, and the
+            // box with its forces.
             let star = row.battle.star.0 as usize;
             let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
             let target = row.battle.targets[row.side];
@@ -3599,6 +3600,11 @@ impl Hud {
             let shown = (star, planet.map(|p| p.orbit));
             let me = Some(row.me);
             out.extend(self.system_at(sch::SYSTEM_AREA, shown, state, me, &[], painter));
+            use moo3_client::system_screen as sys;
+            let forces = planet.and_then(|p| sys::planet_forces(state, me, (star, p.orbit)));
+            if let Some((c, l)) = forces.zip(self.layout_named(sys::FORCES_PLANET)) {
+                out.extend(content_pictures(l, sch::SYSTEM_FORCES_AT, &c, painter));
+            }
             return out;
         }
         let rows = self.schedule.iter().enumerate();
@@ -3700,6 +3706,7 @@ impl Hud {
         // Whatever is pressed on a row picks it (`0x484940`).
         if let Click::Mode(i, _) | Click::Mission(i, _) | Click::Commit(i) | Click::Row(i) = click {
             self.phase.picked = i;
+            self.phase.pressed = true;
         }
         match click {
             Click::Mode(i, mode) => {
