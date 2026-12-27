@@ -80,6 +80,10 @@ stops a game.
    ENVIRONMENT's "View Specific to" lists 20 species in the original, 8 in the port. On
    Personnel the emblems are half the size, the counts 23 pixels too far left, and a sixth row
    shows cut off in the original. Exchange Items: ADD SELECTED greys by the other side's list.
+   QA's 321: just after loading the turn 200 Klackon save, SURVEY of another empire's planet,
+   Alahain-B I (Muror), shows 18759 / 66020 in the original and 18759 / 52488 in the port;
+   a turn later both show 52488. QA's guess, not proven: the original shows a figure from the
+   save where the port works it out anew ([background](docs/plans/survey-most-people.md)).
 2. Up, Down, Page Up and Page Down in lists (`0x7075a0`).
 3. Ship Design, CURRENT DESIGNS: +, -, REMOVE and the item panels work there and light CONFIRM
    (`0x90b080`); the mark after an obsolete design's name with Hide Obsolete off.
