@@ -15256,7 +15256,7 @@ impl App {
             return true;
         }
         if self.hud.front.is_some() {
-            if self.hud.front_wheel(self.cursor, far) {}
+            self.hud.front_wheel(self.cursor, far);
             return true;
         }
         if self.hud.setup.is_some() {
@@ -15338,16 +15338,14 @@ impl App {
         if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
             let (state, player) = (self.session.view(), self.session.player);
             let queued = self.session.queued();
-            if self
-                .hud
-                .planet_wheel(self.cursor, far, state, player, queued)
-            {}
+            self.hud
+                .planet_wheel(self.cursor, far, state, player, queued);
             return true;
         }
         if self.hud.open.as_deref() == Some("MainUI_TechPanel_Frame") {
             let (state, player) = (self.session.view(), self.session.player);
             let queued = self.session.queued();
-            if self.hud.tech_wheel(self.cursor, far, state, player, queued) {}
+            self.hud.tech_wheel(self.cursor, far, state, player, queued);
             return true;
         }
         if self.hud.foreign_office_open() && !self.hud.fo_senate && !self.hud.fo_diplomacy {
