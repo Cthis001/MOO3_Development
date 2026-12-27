@@ -3591,14 +3591,22 @@ impl Hud {
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
         if let Some(row) = phase.viewed(&self.schedule) {
             let state = self.before_battles.as_deref().unwrap_or(state);
-            // The planet the side goes for has the picked one's ring.
+            // The planet the side goes for has the picked one's ring, and the
+            // box with its forces.
             let star = row.battle.star.0 as usize;
             let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
             let target = row.battle.targets[row.side];
             let planet = target.zip(system).and_then(|(p, s)| s.planets.get(p));
             let shown = (star, planet.map(|p| p.orbit));
             let me = Some(row.me);
-            out.extend(self.system_at(sch::SYSTEM_AREA, shown, state, me, &[], painter));
+            let (at, size) = sch::SYSTEM_AREA;
+            let area = (at, size, false);
+            out.extend(self.system_at(area, shown, state, me, &[], painter));
+            use moo3_client::system_screen as sys;
+            let forces = planet.and_then(|p| sys::planet_forces(state, me, (star, p.orbit)));
+            if let Some((c, l)) = forces.zip(self.layout_named(sys::FORCES_PLANET)) {
+                out.extend(content_pictures(l, sch::SYSTEM_FORCES_AT, &c, painter));
+            }
             return out;
         }
         let rows = self.schedule.iter().enumerate();
@@ -3700,6 +3708,7 @@ impl Hud {
         // Whatever is pressed on a row picks it (`0x484940`).
         if let Click::Mode(i, _) | Click::Mission(i, _) | Click::Commit(i) | Click::Row(i) = click {
             self.phase.picked = i;
+            self.phase.pressed = true;
         }
         match click {
             Click::Mode(i, mode) => {
@@ -12658,15 +12667,16 @@ impl Hud {
         let (Some(v), None) = (&self.system_view, &self.open) else {
             return Vec::new();
         };
-        let (area, shown) = ((AREA_AT, AREA_SIZE), (v.star, v.planet));
+        let (area, shown) = ((AREA_AT, AREA_SIZE, true), (v.star, v.planet));
         self.system_at(area, shown, state, player, queued, painter)
     }
 
-    /// A star's system in a rect, by its corner and size: `shown` is the star
-    /// and the orbit of the planet with the ring.
+    /// A star's system in a rect, by its corner and size and whether the
+    /// orbits have their `lines`: `shown` is the star and the orbit of the
+    /// planet with the ring.
     fn system_at(
         &self,
-        (star_at, area): ([f32; 2], [f32; 2]),
+        (star_at, area, lines): ([f32; 2], [f32; 2], bool),
         (star_shown, picked): (usize, Option<u8>),
         state: &GameState,
         player: Option<EmpireId>,
@@ -12722,8 +12732,9 @@ impl Hud {
         let mut spots = sys::orbit_spots_in((star_at, area), state, star_shown, player);
         let colour = |s: &sys::OrbitSpot| sys::orbit_colour(state, s);
         // A ring for each planet, in its holder's colour (`0x492190`),
-        // cut off at the map's edges.
-        for s in &spots {
+        // cut off at the map's edges. The combat scheduler's view has none
+        // (its `+0x114`).
+        for s in spots.iter().filter(|_| lines) {
             if let Some(ring) = painter.picture(&sys::ring_picture(s.ring)) {
                 let w = (ring.width as f32).min(area[0]);
                 let h = (ring.height as f32).min(area[1]);
