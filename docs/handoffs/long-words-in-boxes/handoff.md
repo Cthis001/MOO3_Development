@@ -1,9 +1,10 @@
-# Handoff: visiting scouts get away (rows 9.68, 8.1), 2026-12-27
+# Handoff: long words in boxes, SAVE GAME's question (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoffs before
-([unrest words, Escape on Ship Design and box limits](../unrest-words-and-box-limits/handoff.md),
+([visiting scouts get away](../visiting-scouts/handoff.md),
+[unrest words, Escape on Ship Design and box limits](../unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](../remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](../shots-behind-ships/handoff.md),
 [SURVEY's second look](../survey-second-look/handoff.md),
@@ -82,19 +83,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](../../plans/scouts-get-away.md), rules in
-[combat-and-columns.md](../../reverse-engineering/combat-and-columns.md) ("In a side", "Who hides, and
-who is seen"). Network protocol 67; earlier saves keep the old rule (`PastRules::system_ships_first`).
+Two changes. The [first](../../plans/unrest-words-and-box-limits.md) has its own handoff in
+the list above. The [second](../../plans/long-words-in-boxes.md), no turn rule, save or
+network protocol changed:
 
-* QA's "0/1" for the scouts at Onnahee means "no longer there", not "destroyed": the original's row
-  leaves out ships that got away, and its next save has the scout alive. The port's row now does so too.
-* A planet's system ships line up last, after the task forces. The port had them first, opposite the
-  visitor. Scouts now get away in 351 of 400 dice (125 of 200 before); in the original in 21 of 22 games.
+* Words longer than their box scroll so that the cursor shows, in every box. They are cut at the
+  box's edges where the layout says so, and run out over what is beside them elsewhere,
+  as in the original.
+* The question about saving over a save sits in the middle of SAVE GAME, and CANCEL or
+  Escape on it closes both.
 
 ## Left
 
-* For QA, if wanted: the same two saves in a build with protocol 67 always show 0/1; the next autosave says whether the scout lives.
-* An original save's dice can be changed: three numbers in its `GAMMGRSV` record, 29 bytes after the
-  name's start. That gives many different runs of one turn.
-* The lists of [unrest words and box limits](../unrest-words-and-box-limits/handoff.md),
-  [undetected ships](../undetected-ships/handoff.md) and the handoffs they name still stand.
+* The engine speed box has no limit in the original, 6 digits here.
+* An item panel part way through its slide takes no Escape here, as on the planet
+  screen. Nobody has watched the original there.
+* Enter on the question about overwriting confirms here; not traced in the original.
+* What [visiting scouts](../visiting-scouts/handoff.md),
+  [unrest words](../unrest-words-and-box-limits/handoff.md) and the
+  handoffs it names list under "Left" still stands, but for the words longer than their box.

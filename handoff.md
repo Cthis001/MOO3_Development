@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([visiting scouts get away](docs/handoffs/scouts-get-away/handoff.md),
+([SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
+[long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+[visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
 [unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
@@ -110,7 +112,8 @@ its way". Network protocol 68; earlier saves keep the old rule (`PastRules::fire
   `MOO3_RE/launch81` (`quick.py`, `quickw.py`, `film.py`, `filmz.py`, `live.py` with `pfilm.py`,
   `psheet.py`). The copy of the original they play was deleted; make a new one from the install, never
   play the install itself.
-* The lists of [visiting scouts](docs/handoffs/scouts-get-away/handoff.md),
+* The lists of [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
+  [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
   [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md),
   [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
   [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
