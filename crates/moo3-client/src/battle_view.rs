@@ -20,6 +20,7 @@ use moo3_sim::GameState;
 
 use crate::assets::Assets;
 use crate::battle_canvas::Canvas;
+use crate::battle_controls::Controls;
 use crate::image::Image;
 use crate::wrecks::{self, Wreck};
 
@@ -28,14 +29,14 @@ use crate::wrecks::{self, Wreck};
 /// distance, and angles in radians.
 const ZOOM: [f32; 2] = [0.025, 0.3];
 const START_ZOOM: f32 = 0.12;
-const ABOVE: [f32; 2] = [0.04 * PI, 0.5 * PI];
-const START_ABOVE: f32 = 0.075 * PI;
+pub(crate) const ABOVE: [f32; 2] = [0.04 * PI, 0.5 * PI];
+pub(crate) const START_ABOVE: f32 = 0.075 * PI;
 const START_TURN: f32 = PI - PI / 3.0;
 
 /// The grid on the ground (`0x5a9880`): a line every this far, out to the
 /// edge of the battle.
 const GRID: i32 = 3_400;
-const EDGE: i32 = 68_000;
+pub(crate) const EDGE: i32 = 68_000;
 const GRID_COLOR: [f32; 3] = [0.0, 41.0, 0.0];
 
 /// How large each family draws its seven ships (`0x915d90`).
@@ -75,6 +76,9 @@ const OWN_LINES: [[f32; 3]; 2] = [[3.0, 10.0, 3.0], [2.0, 6.0, 2.0]];
 const ENEMY_LINES: [[f32; 3]; 2] = [[10.0, 3.0, 3.0], [6.0, 2.0, 4.0]];
 const PICKED_LINES: [[f32; 3]; 2] = [[20.0, 20.0, 10.0], [7.0, 7.0, 2.0]];
 const LIT: f32 = 10.0;
+/// The box drawn to pick task forces, and to pick what to attack.
+const BOX_LINES: [f32; 3] = [10.0, 18.0, 10.0];
+const ATTACK_BOX_LINES: [f32; 3] = [18.0, 10.0, 10.0];
 
 /// How long a battle's number shows, the wait before it does (`0x5ad140`),
 /// how far it rises in layout pixels and its size in points.
@@ -234,10 +238,6 @@ pub enum Aim {
     Patrol,
 }
 
-/// How near the mouse must be to a task force to pick it, in layout
-/// pixels.
-const PICK: f32 = 24.0;
-
 /// What to draw for an actor.
 #[derive(Debug, Clone)]
 enum Look {
@@ -294,10 +294,11 @@ pub struct View {
     star: StarId,
     /// The main empire of the side left alone at the end, if one was.
     winner: Option<EmpireId>,
-    /// The person's task force picked, by piece, and an order waiting for
+    /// The pieces picked, in the order they were, and an order waiting for
     /// its place or enemy.
-    pub selected: Option<usize>,
+    pub selected: Vec<usize>,
     pub aim: Option<Aim>,
+    pub controls: Controls,
     looks: Vec<Look>,
     colors: Vec<[f32; 3]>,
     /// How large a hit on each actor is drawn.
@@ -318,10 +319,10 @@ pub struct View {
     /// Seconds into the battle.
     pub time: f32,
     pub paused: bool,
-    focus: [f32; 2],
-    zoom: f32,
-    above: f32,
-    turn: f32,
+    pub(crate) focus: [f32; 2],
+    pub(crate) zoom: f32,
+    pub(crate) above: f32,
+    pub(crate) turn: f32,
     /// Who watches, whose task forces the camera starts over.
     me: Option<EmpireId>,
     /// The battle's clock in seconds, counted down in the corner; none
@@ -527,7 +528,7 @@ pub fn health_colour(health: f32) -> [f32; 3] {
     }
 }
 
-fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
+pub(crate) fn apart(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
@@ -537,11 +538,11 @@ fn between(a: [f32; 2], b: [f32; 2], k: f32) -> [f32; 2] {
 }
 
 /// The ground as the camera sees it, in window pixels.
-struct Lens {
+pub(crate) struct Lens {
     middle: [f32; 2],
     focus: [f32; 2],
     /// Pixels a unit.
-    zoom: f32,
+    pub(crate) zoom: f32,
     turn: f32,
     above: f32,
 }
@@ -553,7 +554,7 @@ impl Lens {
         [v[0] * c + v[1] * s, v[1] * c - v[0] * s]
     }
 
-    fn spot(&self, at: [f32; 2]) -> [f32; 2] {
+    pub(crate) fn spot(&self, at: [f32; 2]) -> [f32; 2] {
         let [right, away] = self.seen([at[0] - self.focus[0], at[1] - self.focus[1]]);
         [
             self.middle[0] + right * self.zoom,
@@ -622,8 +623,9 @@ impl View {
             film,
             star: b.star,
             winner: b.winner,
-            selected: None,
+            selected: Vec::new(),
             aim: None,
+            controls: Controls::default(),
             looks,
             colors,
             hits,
@@ -732,13 +734,23 @@ impl View {
             pieces.sort_unstable();
             pieces.dedup();
         }
-        let n = pieces.len().max(1) as f32;
-        let all = pieces.iter().map(|&p| self.spot(p).0);
-        let sum = all.fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
-        self.focus = sum.map(|v| v / n);
+        self.focus = self.middle(&pieces);
         self.zoom = START_ZOOM;
         self.above = START_ABOVE;
         self.turn = START_TURN;
+    }
+
+    /// The middle of where some pieces are.
+    pub(crate) fn middle(&self, pieces: &[usize]) -> [f32; 2] {
+        let n = pieces.len().max(1) as f32;
+        let all = pieces.iter().map(|&p| self.spot(p).0);
+        let sum = all.fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
+        sum.map(|v| v / n)
+    }
+
+    /// Who watches the battle.
+    pub(crate) fn watcher(&self) -> Option<EmpireId> {
+        self.me
     }
 
     /// The seconds left on the battle's clock.
@@ -962,11 +974,12 @@ impl View {
         self.clock = from.clock;
         self.hover = from.hover;
         self.detail = from.detail;
-        self.selected = from.selected;
+        self.selected.clone_from(&from.selected);
         self.aim = from.aim;
+        self.controls = from.controls.clone();
     }
 
-    fn lens(&self, size: [f32; 2], scale: f32) -> Lens {
+    pub(crate) fn lens(&self, size: [f32; 2], scale: f32) -> Lens {
         Lens {
             middle: size.map(|v| v / 2.0),
             focus: self.focus,
@@ -988,26 +1001,18 @@ impl View {
         ]
     }
 
-    /// The task force, lone ship or planet nearest a window pixel, if one
-    /// is near enough.
-    pub fn piece_at(&self, pixel: [f32; 2], size: [f32; 2], scale: f32) -> Option<usize> {
-        let lens = self.lens(size, scale);
-        let mut best: Option<(f32, usize)> = None;
-        for (i, a) in self.film.actors.iter().enumerate() {
-            let fighter = matches!(a.kind, ActorKind::Fighter { .. });
-            if fighter || !self.here(i) {
-                continue;
-            }
-            let far = apart(lens.spot(self.spot(a.piece).0), pixel);
-            let reach = match self.looks[i] {
-                Look::Planet { radius, .. } => (radius * lens.zoom).max(PICK * scale),
-                Look::Model { .. } => PICK * scale,
-            };
-            if far <= reach && best.is_none_or(|b| far < b.0) {
-                best = Some((far, a.piece));
-            }
+    /// The task forces, lone ships and planets here now.
+    pub(crate) fn standing(&self) -> Vec<usize> {
+        let first = self.pieces();
+        first.iter().map(|&i| self.film.actors[i].piece).collect()
+    }
+
+    /// How large a planet is, in units of distance.
+    pub(crate) fn radius(&self, piece: usize) -> Option<f32> {
+        match self.looks[self.first(piece)?] {
+            Look::Planet { radius, .. } => Some(radius),
+            Look::Model { .. } => None,
         }
-        best.map(|b| b.1)
     }
 
     /// How long the battle lasted, in seconds.
@@ -1158,16 +1163,14 @@ impl View {
         }
     }
 
-    pub fn restart(&mut self) {
-        self.time = 0.0;
-        self.paused = false;
-        self.start_camera();
-    }
-
     /// Slide the ground by layout pixels.
     pub fn pan(&mut self, by: [f32; 2]) {
-        let right = -by[0] / self.zoom;
-        let away = by[1] / self.zoom / self.above.sin();
+        self.slide(-by[0] / self.zoom, by[1] / self.zoom / self.above.sin());
+    }
+
+    /// Move the camera over the ground by units of distance, to the right
+    /// and away from the viewer.
+    pub(crate) fn slide(&mut self, right: f32, away: f32) {
         let (s, c) = self.turn.sin_cos();
         let edge = EDGE as f32;
         self.focus[0] = (self.focus[0] + right * c - away * s).clamp(-edge, edge);
@@ -1203,7 +1206,7 @@ impl View {
 
     /// Where a task force or planet is, its heading in radians and its
     /// health from 0 to 1.
-    fn spot(&self, piece: usize) -> ([f32; 2], f32, f32) {
+    pub(crate) fn spot(&self, piece: usize) -> ([f32; 2], f32, f32) {
         self.spot_at(piece, self.time)
     }
 
@@ -1310,8 +1313,10 @@ impl View {
             [self.turn / TAU, self.above / PI],
             [scale.clamp(1.0, 2.0); 2],
         );
+        let shown = self.controls.shown;
         let edge = EDGE as f32;
-        for at in (-EDGE..=EDGE).step_by(GRID as usize) {
+        let lines = (-EDGE..=EDGE).step_by(GRID as usize);
+        for at in lines.filter(|_| shown.grid) {
             let at = at as f32;
             let ends = [[at, -edge], [at, edge]].map(|p| lens.spot(p));
             canvas.line(ends[0], ends[1], GRID_COLOR, 1.0);
@@ -1325,12 +1330,32 @@ impl View {
             .map(|i| (lens.seen(self.place(i).0)[1], i))
             .collect();
         order.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // The key that hides the ships stops working at the end.
+        let ships = shown.ships || self.moment().is_none();
         for (_, i) in order {
+            let planet = matches!(self.looks[i], Look::Planet { .. });
+            if !ships && !planet {
+                continue;
+            }
             self.actor(assets, &mut canvas, &lens, scale, i);
         }
         self.wrecks(assets, &mut canvas, &lens);
         self.fire(assets, effects, &mut canvas, &lens, scale);
-        self.bars(&mut canvas, &lens, scale);
+        if shown.bars && self.moment().is_some() {
+            self.bars(&mut canvas, &lens, scale);
+        }
+        if let Some([a, b]) = self.controls.drawn {
+            let line = match self.aim {
+                Some(Aim::Attack) => ATTACK_BOX_LINES,
+                _ => BOX_LINES,
+            };
+            let line = line.map(|v| v * 255.0 / 31.0);
+            let [a, b] = [a, b].map(|p| p.map(|v| v * scale));
+            let corners = [a, [b[0], a[1]], b, [a[0], b[1]]];
+            for k in 0..4 {
+                canvas.line(corners[k], corners[(k + 1) % 4], line, scale);
+            }
+        }
         canvas.image
     }
 
@@ -1357,9 +1382,12 @@ impl View {
     fn outlines(&self, canvas: &mut Canvas, lens: &Lens, scale: f32) {
         for i in self.pieces() {
             let a = &self.film.actors[i];
+            if !self.controls.shown.outlines && self.hover != Some(a.piece) {
+                continue;
+            }
             let (at, heading, _) = self.spot(a.piece);
             let mine = self.me.is_some_and(|me| owner(&self.film, i) == me);
-            let mut lines = match self.selected == Some(a.piece) {
+            let mut lines = match self.selected.contains(&a.piece) {
                 true => PICKED_LINES,
                 false if mine => OWN_LINES,
                 false => ENEMY_LINES,
@@ -1778,14 +1806,14 @@ impl View {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use moo3_sim::film::{Actor, Spot};
 
     /// A ship of each side closing in for ten seconds, and a planet. The
     /// second side's ship fires at two seconds (a made-up bolt, look 7,
     /// that a shield and the hull took) and is lost at eight.
-    fn battle() -> View {
+    pub(crate) fn battle() -> View {
         let ship = |side: u8| Actor {
             side,
             piece: usize::from(side),
@@ -2061,8 +2089,6 @@ mod tests {
         v.paused = false;
         v.advance(3.0);
         assert_eq!(v.time, 3.0);
-        v.restart();
-        assert_eq!(v.time, 0.0);
     }
 
     #[test]
@@ -2133,7 +2159,8 @@ mod tests {
             let back = v.ground_at(lens.spot(at), size, 1.0);
             assert!(apart(back, at) < 1.0, "{back:?}");
         }
-        let on = |piece| v.piece_at(lens.spot(v.spot(piece).0), size, 1.0);
+        let window = crate::battle_controls::Window { size, scale: 1.0 };
+        let on = |piece| v.piece_at(lens.spot(v.spot(piece).0), window);
         assert_eq!([on(0), on(1), on(2)], [Some(0), Some(1), Some(2)]);
         assert_eq!(v.pieces_of(&[EmpireId(1)]), [0]);
         assert_eq!(

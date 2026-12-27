@@ -82,6 +82,9 @@ pub struct Now {
     /// The window's edge the pointer is at, with the map free to scroll
     /// ([`edge`]).
     pub edge: Option<[i8; 2]>,
+    /// What the field of a battle on the screen gives the pointer
+    /// ([`crate::battle_view::View::cursor`]).
+    pub battle: Option<Kind>,
 }
 
 pub fn pick(now: Now) -> Pointer {
@@ -93,6 +96,8 @@ pub fn pick(now: Now) -> Pointer {
         Pointer::Game(Kind::Direction)
     } else if let Some(way) = now.edge {
         Pointer::Game(arrow(way))
+    } else if let Some(kind) = now.battle {
+        Pointer::Game(kind)
     } else if now.over_text {
         Pointer::Text
     } else {
@@ -405,6 +410,16 @@ mod tests {
         assert_eq!(pick(Now::default()), Pointer::Game(Kind::Arrow));
         assert_eq!(pick(now), Pointer::Game(Kind::TopRight));
         assert_eq!(pick(Now { edge: None, ..now }), Pointer::Text);
+        let fights = Now {
+            battle: Some(Kind::Attack),
+            ..now
+        };
+        assert_eq!(pick(fights), Pointer::Game(Kind::TopRight));
+        let inside = Now {
+            edge: None,
+            ..fights
+        };
+        assert_eq!(pick(inside), Pointer::Game(Kind::Attack));
         let waits = Now {
             waiting: true,
             ..now

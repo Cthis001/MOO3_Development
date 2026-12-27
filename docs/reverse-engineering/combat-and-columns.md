@@ -1175,8 +1175,71 @@ These are the port's own:
 * Indirect fire and carriers are not separate: every task force closes
   in to its best range against its target.
 * A battle someone leads with no combat timer stops after an hour.
-* Keys M, A, P, H and R for the orders (the labels have them in
-  brackets), G for the general retreat and Tab for the next task force.
+* The mouse and the keys are the original's but for what the next section
+  names.
+
+### The battle's mouse and keys (8.1, 9.28, 9.29)
+
+A piece is a task force, a lone ship or a planet. Its flags (`+0x25`) say
+whether the pointer is on it (1) and whether it is picked (4).
+
+**Pointer** (`0x533380`). It is on a piece less than 750 units away as
+seen on the screen.
+
+**Left button.** A drag draws a box (green, or red while an attack waits
+for its enemy); it never moves the camera. On letting go:
+
+* A click picks what is under it, a box what is in it: the player's own
+  pieces if there are any, else enemies, else the rest. Only one kind is
+  picked at a time. With nothing there what was picked stays.
+* With Shift a click adds a piece or lets it go, and a box adds.
+* A double click (half a second, 250 units), or one with Ctrl, on a piece
+  of the player's picks all theirs on the screen with the same mission
+  (the name at `+0x9c`, the one the panel shows).
+
+**Right button.** With an order waiting it lets that go. Else the
+player's task forces picked attack the enemy under it, or go there.
+
+**Waiting orders** (`+0x1d8`). Move and Patrol take their place as the left
+button goes down. Attack takes the enemy under the pointer as it comes up;
+on open ground they go there and fire at anything on the way (`0x535120`);
+on a piece that is no enemy the order is dropped.
+
+**Keys** (table `0x41b2b5`, done by `0x4d9070`; capitals the same):
+
+| Key | Does |
+|---|---|
+| M, A, P | Move, Attack, Patrol wait for their place or enemy |
+| H, R | Halt, Retreat |
+| Tab, F | The camera follows what is picked, or stops |
+| 1 to 9, 0 | Picks that group; picked already, brings the camera over it at 13.5 degrees (`0x4d84a0`). With Ctrl: makes the group |
+| G, V, X, T | The grid, the ships, the health bars and the outlines on or off. With the outlines off the one under the pointer still shows. The bars go at the end of the battle |
+| Enter | Above the star, straight down, unturned |
+| Escape | Drops the order that waits; after the end, leaves |
+| E | Starts an order (`0x534940`) that nothing finishes |
+| S, C, D, Z, J | In the table, but do nothing |
+
+**Held keys** (`0x4d8db0`), by the key as for the map: the arrows move the
+camera `1200 * 0.95 / zoom` units a second, `[` and `]` (Insert, Page Up)
+turn it and `;` and `'` (Home, End) tilt it half a circle a second, `=` and
+`-` zoom by six times the zoom a second. Each gathers its speed, and loses
+it, in a quarter of a second. The window's edges move it as the arrows do.
+A notch of the wheel (`0x531670`) holds the zoom key for
+`MouseWheelSensitivity * 1.5` frames.
+
+**Cursors**: friend over the player's own, enemy over an enemy; attack
+while an attack waits, attack (moving) over an enemy then and invalid over
+their own; move and patrol while those wait; the arrows at the edges.
+
+**In the port** (`battle_controls.rs`):
+
+* The nearest piece in reach is the one under the pointer; the original
+  marks every one in reach.
+* A planet can be pointed at anywhere on its disc.
+* Kept from before, where the original has nothing: the middle button
+  drags the ground, a drag with the right button turns the camera, Space
+  stops the battle and Escape leaves it before its end too.
+* The wheel's frames are sixtieths of a second, as for the map.
 
 ## Battle missions (pass 209)
 

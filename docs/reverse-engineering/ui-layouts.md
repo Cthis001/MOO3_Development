@@ -5763,7 +5763,7 @@ cursor file at the system's size, so the edge arrows, 64 pixels in their files, 
 | Over a text box (`0x72f940`), both ways of the option | | text beam |
 | A movie plays (`0x4c3cb0`) | hidden | hidden |
 | Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`, which only the combat scheduler sets, `0x47f0d0`) | 3 enemy, 7 invalid | cross, no |
-| Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow, cross, size, up |
+| Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow; cross for an enemy or an attack; no; up for move; size west-east for patrol |
 
 **The edges scroll the map.** `MainUI_Screen` has eight rects 2 pixels wide round the
 800 x 600 screen (`ScrollTL` to `ScrollLf`; the code calls them `ScrlMH0` to `7`,
@@ -5779,8 +5779,9 @@ opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
 pixels, a second. The arrow keys use the same two functions.
 
 **The port** (`cursors.rs`, `App::show_pointer`, `App::scroll_at_edge`) does all of
-the table but its last two rows, whose cursors come with the battles they belong to
-(8.1). The zone is the window's own edge. Cursors grow with the window in
+the table but picking a planet to attack, which comes with the scheduler's system view
+(9.29). In a battle `View::cursor` says which one ("The battle's mouse and keys" in
+[combat-and-columns.md](combat-and-columns.md)). The zone is the window's own edge. Cursors grow with the window in
 whole steps. Both settings are read from `Settings.ini` under the original's names.
 
 ## Personnel: leaders and spies (9.31)
