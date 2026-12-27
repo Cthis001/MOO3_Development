@@ -1619,6 +1619,10 @@ struct Hud {
     /// The planet whose figures a screen holds, and whether that is the star
     /// system's (see [`Hud::planet_loads`]).
     loaded: Option<((usize, u8), bool)>,
+    /// The planet whose figures SURVEY holds, and the planets the screens
+    /// have asked who lives there (see [`Hud::ask_planets`]).
+    surveyed: Option<(usize, u8)>,
+    asked: std::collections::BTreeSet<(usize, u8)>,
     /// The star system screen a double click on a star opens over the
     /// map (plan 7.12).
     system_view: Option<moo3_client::system_screen::SystemView>,
@@ -3174,6 +3178,8 @@ impl Hud {
             tech_matrix: false,
             info_at: None,
             loaded: None,
+            surveyed: None,
+            asked: Default::default(),
             system_view: None,
             planet: Default::default(),
             ship_fleets: false,
@@ -5496,6 +5502,8 @@ impl Hud {
         self.panel_held = None;
         self.info_at = None;
         self.loaded = None;
+        self.surveyed = None;
+        self.asked.clear();
         self.show_planet(Default::default());
         self.planet_pick = None;
         self.planet_bar = Default::default();
@@ -7233,6 +7241,46 @@ impl Hud {
         let new = now != self.loaded;
         self.loaded = now;
         now.filter(|_| new).map(|(at, _)| at)
+    }
+
+    /// Notes which planets the screens have asked who lives there, on a game
+    /// just loaded from one of the original's saves: from then on SURVEY gives
+    /// their regions' own people's limits. SURVEY itself asks only after it
+    /// has shown the limit (`0x48ee2e`), so its first look at a planet is
+    /// another figure than the next. It looks again when another planet or
+    /// the star was shown, or the FORCES tab (`0x48ff40`).
+    ///
+    /// The original's planets remember this themselves, for the turn too. Here
+    /// it stays with the screens: a look on one player's computer must not
+    /// change the game.
+    fn ask_planets(&mut self, state: &GameState, player: Option<EmpireId>) {
+        if !state.just_loaded() {
+            self.surveyed = None;
+            self.asked.clear();
+            return;
+        }
+        // `planets_shown` has put the list in its place.
+        if self.planets_up && self.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
+            let spots = self.planet_spots(state, player).unwrap_or_default();
+            let first = self.planet_bar.first(scroll_bar::LineFit {
+                room: 0.0,
+                total: spots.len(),
+                shown: main_screen::PLANET_LINES,
+            });
+            let lines = first..first + main_screen::PLANET_LINES;
+            let picks = self.planet_picks();
+            self.asked
+                .extend(main_screen::planets_asked(state, picks, &spots, lines));
+        }
+        let view = self.system_view.as_mut().filter(|v| !v.forces);
+        let now = view.as_ref().and_then(|v| Some((v.star, v.planet?)));
+        if now == self.surveyed {
+            return;
+        }
+        self.surveyed = now;
+        if let (Some(view), Some(at)) = (view, now) {
+            view.asked = !self.asked.insert(at);
+        }
     }
 
     /// Puts a new planet information screen in place of the last, which
@@ -15266,6 +15314,8 @@ impl App {
                 self.session.planet_loaded(moo3_core::StarId(star), orbit);
             }
         }
+        self.hud
+            .ask_planets(self.session.view(), self.session.player);
     }
 
     /// Gives the orders the planet screen asked for, and takes back those
@@ -20856,6 +20906,119 @@ mod tests {
             hud.system_view.as_mut().unwrap().planet = Some(orbit);
             assert_eq!(hud.planet_loads(), Some((0, orbit)));
         }
+    }
+
+    /// QA on the turn-200 save just loaded, no turn played: SURVEY of the
+    /// Muror's Alahain-B I reads 66020 the first time and 52488 from then on.
+    #[test]
+    fn a_second_survey_goes_by_the_people_who_live_there() {
+        let Some((mut hud, mut state, me)) = klackon_map() else {
+            return;
+        };
+        let star = star_named(&state, "Alahain-B");
+        let orbit = |state: &GameState, nth: usize| {
+            state.galaxy.systems[star.0 as usize]
+                .as_ref()
+                .unwrap()
+                .planets[nth]
+                .orbit
+        };
+        let (first, second) = (orbit(&state, 0), orbit(&state, 1));
+        let pick = |hud: &mut Hud, state: &GameState, planet: Option<u8>, forces: bool| {
+            let v = hud.system_view.as_mut().unwrap();
+            (v.planet, v.forces) = (planet, forces);
+            hud.ask_planets(state, me);
+        };
+        let reads = |hud: &Hud, state: &GameState| {
+            let v = hud.system_view.as_ref().unwrap();
+            let c =
+                moo3_client::system_screen::survey_content(state, me, &hud.names, v, &[], false);
+            c.unwrap().1.view.texts["PopulatR#2"].clone()
+        };
+        let (new, known) = ("18759 / 66020", "18759 / 52488");
+        let before = state.state_hash();
+        hud.open_system(&state, star, me);
+        pick(&mut hud, &state, Some(first), false);
+        assert_eq!(reads(&hud, &state), new);
+        // It keeps the figure while it shows, and with a screen over it.
+        hud.ask_planets(&state, me);
+        hud.open = Some(main_screen::SITREP.to_owned());
+        hud.ask_planets(&state, me);
+        hud.open = None;
+        hud.ask_planets(&state, me);
+        assert_eq!(reads(&hud, &state), new);
+        // Another planet, or the FORCES tab, and back.
+        for (planet, forces) in [(second, false), (first, true)] {
+            hud.asked.clear();
+            pick(&mut hud, &state, Some(second), true);
+            pick(&mut hud, &state, Some(first), false);
+            assert_eq!(reads(&hud, &state), new);
+            pick(&mut hud, &state, Some(planet), forces);
+            pick(&mut hud, &state, Some(first), false);
+            assert_eq!(reads(&hud, &state), known);
+        }
+        // The system closed and opened again.
+        hud.system_view = None;
+        hud.ask_planets(&state, me);
+        hud.open_system(&state, star, me);
+        pick(&mut hud, &state, Some(first), false);
+        assert_eq!(reads(&hud, &state), known);
+        // The looks are the screens' own: the game is the same.
+        assert_eq!(state.state_hash(), before);
+        let mut unseen = state.clone();
+        state.advance(&[]);
+        unseen.advance(&[]);
+        assert_eq!(state.state_hash(), unseen.state_hash());
+        hud.ask_planets(&state, me);
+        assert!(hud.asked.is_empty());
+        // Another game has none of it.
+        hud.asked.insert((0, 0));
+        hud.leave_game();
+        assert!(hud.asked.is_empty() && hud.surveyed.is_none());
+    }
+
+    /// The Planets list asks who lives on a planet as its line comes into view
+    /// (`0x705590` makes only those), so SURVEY has the later figure at once.
+    #[test]
+    fn the_planets_list_asks_the_planets_in_view() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let star = star_named(&state, "Alahain-B").0 as usize;
+        let planets = &state.galaxy.systems[star].as_ref().unwrap().planets;
+        let (at, free) = ((star, planets[0].orbit), (star, planets[1].orbit));
+        assert!(planets[0].owner.is_some() && planets[1].owner.is_none());
+        hud.ask_planets(&state, me);
+        assert!(hud.asked.is_empty(), "not drawn yet");
+        hud.planets_shown(&state, me);
+        hud.ask_planets(&state, me);
+        let spots = hud.planet_spots(&state, me).unwrap();
+        let top = spots[..main_screen::PLANET_LINES].iter().copied();
+        assert_eq!(hud.asked, top.collect());
+        assert!(!hud.asked.contains(&at));
+        // Scrolled to it, for a species: only a planet with an owner asks.
+        hud.asked.clear();
+        hud.planet_view = 1;
+        hud.planet_pick = Some(at);
+        hud.planets_again(&state, me);
+        hud.ask_planets(&state, me);
+        assert!(hud.asked.contains(&at));
+        hud.planet_pick = Some(free);
+        hud.planets_again(&state, me);
+        hud.ask_planets(&state, me);
+        assert!(!hud.asked.contains(&free));
+        hud.planet_view = 0;
+        hud.ask_planets(&state, me);
+        assert!(hud.asked.contains(&free));
+        // Sorted by race, all are asked.
+        hud.planet_sort = [15, 0];
+        hud.ask_planets(&state, me);
+        assert_eq!(hud.asked.len(), spots.len());
+        // SURVEY then has the later figure from the first.
+        hud.open_system(&state, moo3_core::StarId(star as u32), me);
+        hud.system_view.as_mut().unwrap().planet = Some(at.1);
+        hud.ask_planets(&state, me);
+        assert!(hud.system_view.as_ref().unwrap().asked);
     }
 
     /// The encyclopedia is a screen like the departments: each closes the

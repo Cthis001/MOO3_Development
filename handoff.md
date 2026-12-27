@@ -1,9 +1,10 @@
-# Handoff: the ship design list (row 7.14, QA 331), 2026-12-27
+# Handoff: SURVEY's second look (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
+([the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
+[**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
@@ -74,29 +75,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/design-list-scrolling.md).
+[Plan and evidence](docs/plans/survey-second-look.md). No turn rule changed, so no
+network protocol.
 
-* CURRENT DESIGNS on Shipyards > SHIP DESIGN scrolls to the same pixel as the
-  original by arrow, track and wheel, and Hide Obsolete and the filters leave
-  it where it was. `scroll_bar::Reach` is a `Fit` whose bar is shorter than the
-  height the list scrolls by.
-* Words with a rounded letter (C, S, G, O) in 8 and 12 point text sat a pixel low
-  on every screen. A letter is now measured by the whole pixels its outline
-  touches, as FreeType does.
-* The save game list was no different: the original's wheel cuts rows there too.
+* On an original save just loaded, SURVEY of a planet not the player's shows the
+  original's first figure once and its later one from then on: Alahain-B I 66020,
+  then 52488. A planet whose line was in view in the Planets list has the later
+  one at once.
+* In the original such a look can change the first turn after loading, on planets
+  nobody owns (read, not watched). In the port the screens alone know of it
+  (`Hud::ask_planets`), so network games stay in step.
 
 ## Left
 
-* The original cuts a row's place to a whole pixel, the port rounds it, so other
-  lists that scroll by pixels can be a pixel off part way down. Only CURRENT
-  DESIGNS was set right, as the others were asked to stay. A list's rect
-  may also be a pixel or two higher than its box, as here (the save list's track
-  is 147 high in the original and 146 in the port).
-* The parts list of SHIP DESIGN probably scrolls by 194, not 192. It needs a design
-  with more than twelve kinds of parts to see in the original.
-* Runs of blanks in SHIP DESIGN's details are 2 or 3 pixels wider in the original
-  ("Cruiser   Starship   Long Range Attack"). Not looked into.
-* The lists of
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
-  [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md) and the
-  handoffs they name still stand.
+* For QA in the original, on the KLACKON turn 200 save just loaded: Alahain-B I in
+  view in the Planets list first, then SURVEY. By the program it reads 52488 at
+  once.
+* The seven planets of
+  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md)
+  that QA did not list are still worth a look in the original.
+* The lists of [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md)
+  and the handoffs they name still stand.
