@@ -3,9 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which random events come](docs/handoffs/random-event-reports/handoff.md),
-[the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
-[**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
+([how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+[which random events come](docs/handoffs/random-event-counts/handoff.md),
+[the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
+[the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
@@ -103,7 +104,8 @@ fighters" and the rolls of a hit. Network protocol 65; earlier saves keep the ol
   `MOO3_RE/fighters81` (`orig.py`, `play.py`, `runs.sh`, `rec.py`, `an.py`, `tac_probe.rs`, which goes in
   `crates/moo3-headless/examples`; `HELD=1 FILM=1 LOG=1`). The copy of the original it plays was deleted;
   make a new one from the install, never play the install itself.
-* The lists of [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
+* The lists of [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
   [undetected ships](docs/handoffs/undetected-ships/handoff.md),
   [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
   [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
