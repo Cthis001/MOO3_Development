@@ -1053,6 +1053,13 @@ nobody's target, but its drawing does not ask for the mark. Their outlines
 point back (half a turn from a heading of 0) and go round the ball: the near
 part before it, the far part behind (QA's pictures of Pinell IV and its moon). They turn 0.005 of
 a circle a second, 0.00025 with no holder. In the port they are `Film::globes`.
+The ball is drawn with the camera's own axes (`0x5a8fa0`) but the screen's up
+and down reversed (`0x74fb30`, `0x750340`, `0x750120`): the top of the surface
+picture is at the bottom of the screen, and the ball is seen from as far below
+its middle as the camera is above the ground. The light comes along the field's
+x axis whichever way the camera turns, 6 to 32 of 32. In QA's picture of the
+original the tan planet at Pinell has its blue cap at the bottom, as this says.
+The port does the same (`battle_canvas::planet_at`).
 The picture comes from `terrainmaps.txt`
 (`0x6b0d50`, `0x6b1040`): `TerrainMaps` gives a kind for the temperature
 index (columns) and atmosphere (rows), each the first step that is not
@@ -1195,8 +1202,10 @@ rasteriser `0x755110`, `0x753ac0`: bits `0x10` add, `0x40` repeat).
 The port draws them so (`battle_view`'s `bolt`, `beam` and `hit`,
 `Canvas::{turned, beam, picture}`). The film has each missile that lands and
 its result bits (`Happening::Burst`). Its own choices: a planet's hits are
-drawn as the largest ship's (its class is not traced); hits are drawn over
-ships and planets whatever is in front, where the original tests depth; a
+drawn as the largest ship's (its class is not traced); hits, ships
+and planets are drawn from the farthest to the nearest, a ship after a hit at
+its own place, where the original tests the depth of each point (ships stand
+before their own explosion in both; bolts and beams are still drawn last); a
 bolt's flight is measured as it is fired; and the Guardian has no size of
 its own. Before this the port drew bolts and hits by layout pixels, whatever
 the zoom: bolts five times too large (QA's pale green sparkles were the
@@ -1416,7 +1425,13 @@ their own; move and patrol while those wait; the arrows at the edges.
 * Kept from before, where the original has nothing: the middle button
   drags the ground, a drag with the right button turns the camera, Space
   stops the battle and Escape leaves it before its end too.
-* The wheel's frames are sixtieths of a second, as for the map.
+* The wheel's frames are sixtieths of a second, as for the map, and the zoom
+  moves by whole ones however seldom the battle is drawn. One long step for
+  each drawing zoomed too far on a slow computer. A notch sets the frames
+  left (`0x531670`), it does not add to them: six at the usual sensitivity,
+  which with the speed gathered and lost (`0x52f1c0`) make the zoom 0.78 of
+  what it was. Three notches out go from 0.12 to 0.058; QA's picture of the
+  original shows about 0.061.
 * A key let go before the camera's next step still counts for that one, on the
   galaxy map too (`HeldKeys`): the port moves the camera 25 times a second, and
   short taps were lost.

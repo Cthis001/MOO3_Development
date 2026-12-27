@@ -1,10 +1,11 @@
-# Handoff: which random events come (row 8.8), 2026-12-27
+# Handoff: how a space battle looks (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
-[**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
+([which random events come](docs/handoffs/random-event-counts/handoff.md),
+[the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
+[the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
@@ -75,22 +76,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Counts](docs/plans/random-event-reports.md), "Which events come". No code changed.
+[Plan](docs/plans/8.1-battle-looks.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Planets", the hits' table and
+"Held keys". No rule and no network protocol changed: battles come out exactly as before. It is the
+looks half of QA item 332, which compared build 7c3575b.
 
-* QA had 8 event lines in turns 51 to 106 of one game, 7 of them on the whole empire, and asked
-  whether the port picks the original's events. It does: the pick was read again next to
-  `0x6baba0` and counted against it, 1.9 million picks alone, 44 played games, and the 89 events in
-  the original's own saves.
-* The "about half" QA was given was of all events that are modifiers on an empire. Of the lines an empire
-  is told, 64% act on all of it. QA's eight were all good luck, and of good luck's lines 86%
-  read as empire-wide, so 7 or 8 of 8 is what to expect (68%).
-* `SysEntStar` has one text for two rows. "Alien performers ... all over the empire" is three
-  times in four an event on one planet, in the original too.
+* **Explosions.** They were already the original's pictures and sizes on main; QA's build was older and
+  its pictures stop before the heavy fire. The small purple puffs are hits on shields and on fighters,
+  and are in the original too. What did differ: they were drawn over the ships and washed them out.
+  Ships now stand before their own explosion.
+* **Wheel.** A notch zoomed too far when the battle was drawn seldom (a slow computer, Wine). It is
+  now six whole sixtieths of a second each, 0.78 of the zoom, and quick notches do not add up.
+* **Planets** stand on their heads, as in the original (its own bug, kept).
 
 ## Left
 
-* Nothing of this item. The probe is `MOO3_RE/eventmix/event_mix.rs`, run by `run.sh` next to it.
-* The lists of
-  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md) and the
-  handoffs they name still stand.
+* Bolts, beams and missiles are still drawn over everything; the original tests depth for them too.
+* Not timed under Wine: QA can check the wheel there against the original.
+* To picture Pinell with its planet, load the turn 200 save without `--battle space`, choose Control
+  Combat and Assault Planet (`MOO3_RE/battlectl/live/lk5.py`). With `--battle space` the planet is
+  only blockaded and is not drawn. Its second battle, Amoont, soon has heavy fire
+  on the player's ships (`lk7.py` beside it).
+* What the [first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md) lists under
+  "Left" still stands: how the original's fighters fly, and rings closing up after losses.
