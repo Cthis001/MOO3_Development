@@ -6861,12 +6861,12 @@ fn real_new_designs_from_the_catalog() {
     assert!(added.warp_speed > moo3_core::Fixed::ZERO);
 }
 
-/// Without any ECM part, AUTO-BUILD with the Stealth box ticked gives a
-/// colony ship its Colony Bay on every size and class (cthis's choice). The
-/// other missions keep the original's design, which stops before the
-/// mission's own part (`original-bugs.md`, 196).
+/// Without any ECM part, AUTO-BUILD with the Stealth box ticked gives every
+/// mission its own part or weapons, on every size and class, as with the box
+/// unticked (cthis's choice). The original's stops before them
+/// (`original-bugs.md`, 196).
 #[test]
-fn real_colony_ships_keep_their_bay_without_ecm() {
+fn real_ships_keep_their_parts_without_ecm() {
     use moo3_data::ships::Item;
     use moo3_sim::designer::{self, Catalog};
     let Some(install) = moo3_data::Install::from_env() else {
@@ -6897,10 +6897,8 @@ fn real_colony_ships_keep_their_bay_without_ecm() {
                     "InfoFWpn" => matches!(c.item, Item::FighterChassis(_)),
                     want => has(c, want),
                 });
-                assert_eq!(part, row.mandatory == "Colony", "{at}");
-                if part {
-                    assert_eq!(d, made(false), "{at}");
-                }
+                assert!(part, "{at}");
+                assert_eq!(d, made(false), "{at}");
             }
         }
     }

@@ -1,4 +1,4 @@
-# Handoff: colony ships keep their Colony Bay (part of row 8.7), 2026-12-27
+# Handoff: Stealth designs without ECM keep their parts (part of row 8.7), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
@@ -66,14 +66,11 @@ what they list under "Left", as do the older ones they name.
 
 Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md), 4.
 
-* With the Stealth box ticked and no ECM known, AUTO-BUILD gives a colony ship its Colony
-  Bay (`designer::person_design`). The original leaves it out (bug 196); the difference is
-  cthis's choice.
+* With the Stealth box ticked and no ECM known, AUTO-BUILD makes the design as with the box
+  unticked (`designer::person_design`). The original leaves out the mission's own part or
+  weapons on all ten missions (bug 196); the difference is cthis's choice.
 * No turn rule, order or save changed.
 
 ## Left
 
-* The nine other missions still stop short of their part there, as in the original: warships
-  without weapons, outposts without their module, transports without troop pods, scouts
-  without detection arrays. Whether to correct those too is cthis's to say.
-* What the handoffs above list under "Left" still stands.
+* Nothing here. What the handoffs above list under "Left" still stands.
