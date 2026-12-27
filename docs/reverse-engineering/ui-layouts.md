@@ -3611,6 +3611,9 @@ the tab instead, and the map goes to its star at the nearest zoom and picks it
 (`0x8f8db8`, `0x570b70`, `0x570a70`), not at all if it is picked already, and
 only once the star system screen is gone (`0x451b39`). LOCATION and the picked
 line stay for the next opening. A right click does nothing.
+In the port a press counts from the earliest it can have come
+(`double_click.rs`): the window's system gives no times, and a second press made
+during a slow picture is seen only after it.
 
 **Food and minerals colours** (`0x4c9e70`; planet slots `0x400`, `0x404`,
 `0x408` for food and `0x40c`, `0x410`, `0x414` for minerals: `0x6a2320`,

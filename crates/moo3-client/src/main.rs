@@ -667,9 +667,6 @@ fn noted() -> Placed {
     veil(moo3_client::masters_box::VEIL)
 }
 
-/// Two clicks on a star closer together than this are a double click.
-const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(500);
-
 /// A new game's empires: the player's (if any) first, then `computers`
 /// computer empires on `races`, in order. Without them, the n-th empire
 /// plays race n.
@@ -14178,6 +14175,7 @@ struct App {
     last_star_click: Option<(moo3_core::StarId, std::time::Instant)>,
     /// Where and when the last left press was, for double clicks.
     last_press: Option<([f32; 2], std::time::Instant)>,
+    rounds: moo3_client::double_click::Rounds,
     error: Option<String>,
 }
 
@@ -16894,8 +16892,9 @@ fn wake_by(event_loop: &ActiveEventLoop, next: std::time::Instant) {
     event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
 }
 
-impl ApplicationHandler for App {
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+impl App {
+    /// What goes on by itself, after each round of events.
+    fn tend(&mut self, event_loop: &ActiveEventLoop) {
         // The game before it, if there is one, stands still.
         if self.loading.is_some() {
             self.poll_movie(event_loop);
@@ -16945,6 +16944,17 @@ impl ApplicationHandler for App {
             wake_by(event_loop, next);
         }
         self.show_pointer(event_loop);
+    }
+}
+
+impl ApplicationHandler for App {
+    fn new_events(&mut self, _: &ActiveEventLoop, _: winit::event::StartCause) {
+        self.rounds.begin(std::time::Instant::now());
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.tend(event_loop);
+        self.rounds.end(std::time::Instant::now());
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -17075,6 +17085,7 @@ impl ApplicationHandler for App {
                 self.refresh();
             }
             WindowEvent::RedrawRequested => {
+                self.rounds.draw(std::time::Instant::now());
                 if self.frame.is_stale() {
                     self.lay_out();
                 }
@@ -17228,7 +17239,7 @@ impl ApplicationHandler for App {
                     self.hud.double = left
                         && self
                             .last_press
-                            .is_some_and(|(p, t)| near(p) && now.duration_since(t) < DOUBLE_CLICK);
+                            .is_some_and(|(p, t)| near(p) && self.rounds.pairs(t, now));
                     // A third press starts another pair.
                     self.last_press = (left && !self.hud.double).then_some((self.cursor, now));
                 }
@@ -17352,9 +17363,9 @@ impl ApplicationHandler for App {
                         // the first opens its system screen
                         // (`0x4897b0`, case 2).
                         let now = std::time::Instant::now();
-                        let double = self.last_star_click.is_some_and(|(s, t)| {
-                            Some(s) == at && now.duration_since(t) < DOUBLE_CLICK
-                        });
+                        let double = self
+                            .last_star_click
+                            .is_some_and(|(s, t)| Some(s) == at && self.rounds.pairs(t, now));
                         self.last_star_click = at.map(|s| (s, now));
                         if let (true, Some(star)) = (double, at) {
                             self.last_star_click = None;
@@ -18640,6 +18651,7 @@ fn run() -> ExitCode {
         pressed_at: None,
         last_star_click: None,
         last_press: None,
+        rounds: moo3_client::double_click::Rounds::default(),
         error: None,
     };
     let event_loop = match EventLoop::new() {
