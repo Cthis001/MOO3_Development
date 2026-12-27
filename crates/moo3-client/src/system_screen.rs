@@ -132,6 +132,10 @@ pub enum Force {
 pub struct SystemView {
     pub star: usize,
     pub planet: Option<u8>,
+    /// Whether that planet had been asked who lives there before SURVEY
+    /// showed it. Only a game just loaded from one of the original's saves
+    /// goes by it ([`GameState::survey_room`]).
+    pub asked: bool,
     pub forces: bool,
     pub others: bool,
     pub picked: Option<Force>,
@@ -247,6 +251,7 @@ impl SystemView {
         SystemView {
             star,
             planet,
+            asked: false,
             forces: false,
             others: false,
             picked: None,
@@ -697,7 +702,9 @@ pub fn survey_content(
     // (`0x48ea50`: `fx_mul_int(.., 1000)` and rounded).
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
     let species = asked.and_then(|s| u8::try_from(s).ok());
-    let most = viewer.map_or(0.0, |v| state.survey_room(p, v, species).to_f64());
+    let most = viewer.map_or(0.0, |v| {
+        state.survey_room(p, v, species, view.asked).to_f64()
+    });
     let population = if owner.is_none() && people <= 0.0 && most <= 0.0 {
         unknown(names)
     } else {
@@ -2316,7 +2323,7 @@ pub(crate) mod tests {
         let mut p = at("Drakka").1.planets[0].clone();
         p.owner = Some(moo3_sim::guardian::GUARDIAN);
         let own = Some(state.races.as_ref().unwrap().race(1).unwrap().race.species as u8);
-        assert!(state.survey_room(&p, me, own) > moo3_core::Fixed::ZERO);
+        assert!(state.survey_room(&p, me, own, false) > moo3_core::Fixed::ZERO);
     }
 
     #[test]

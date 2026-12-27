@@ -1,9 +1,10 @@
-# Handoff: how long a planet holds out in a space battle (row 8.1), 2026-12-27
+# Handoff: SURVEY's second look (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+[how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
 [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
@@ -77,35 +78,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-planet-holds-out.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Fighters do not fight
-fighters" and the rolls of a hit. Network protocol 65; earlier saves keep the old rules
-(`PastRules::before_wings`).
+[Plan and evidence](docs/plans/survey-second-look.md). No turn rule changed, so no
+network protocol.
 
-* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, was read out of the running original's
-  memory four times: over after 34, 40, 42 and 44 seconds. The port takes 28 to 49, 36 on average (34
-  before), and wins with nobody lost in 12 of 12.
-* Changed: each hit does a random share of its damage, in every space battle; fighters go straight for
-  the nearest ship or planet, fire together about every 3 seconds and from 3400; a battle ends at a
-  side's next look.
-* Nothing got worse against the original's saves (`battle_compare` with 12 dice, `driver.sh parity`).
+* On an original save just loaded, SURVEY of a planet not the player's shows the
+  original's first figure once and its later one from then on: Alahain-B I 66020,
+  then 52488. A planet whose line was in view in the Planets list has the later
+  one at once.
+* Such a look never reaches the turn: the original plays it from a snapshot without
+  the figure (read, not watched), and in the port the screens alone know of it
+  (`Hud::ask_planets`). So network games stay in step.
 
 ## Left
 
-* The original's space base sends its fighters 1.7 to 2.6 seconds into the battle, the port's at once.
-  Not traced. The port's battles run about that much ahead.
-* A person's missiles sent at incoming fighters still meet them near the ship that sent them.
-* The jitter of a side's 5 second look is 0 to 16 tenths in the original, 0 to 17 here.
-* For QA: our fighters do not wait until the base's are gone, they fly for the planet at once. Times
-  taken at the VICTORY box are some seconds longer than the battle.
-* When ships are lost, the original's others spread out round the circle again (`0x533127`,
-  `0x530980`). Here they stay where they stood.
-* How to read the original's memory in a battle, the recordings and the probe for the port:
-  `MOO3_RE/fighters81` (`orig.py`, `play.py`, `runs.sh`, `rec.py`, `an.py`, `tac_probe.rs`, which goes in
-  `crates/moo3-headless/examples`; `HELD=1 FILM=1 LOG=1`). The copy of the original it plays was deleted;
-  make a new one from the install, never play the install itself.
-* The lists of [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
-  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
-  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
+* For QA in the original, on the KLACKON turn 200 save just loaded: Alahain-B I in
+  view in the Planets list first, then SURVEY. By the program it reads 52488 at
+  once.
+* The seven planets of
+  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md)
+  that QA did not list are still worth a look in the original.
+* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md)
+  and the handoffs they name still stand.

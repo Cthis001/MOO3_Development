@@ -1845,6 +1845,13 @@ impl GameState {
         1 + usize::from(self.loaded)
     }
 
+    /// Whether this is one of the original's saves, loaded and not turned
+    /// yet. Then a region's limit goes by what the screens have asked
+    /// ([`GameState::survey_room`]).
+    pub fn just_loaded(&self) -> bool {
+        self.loaded
+    }
+
     /// A game from one of the original's saves (`.gam`), going on from
     /// where it was saved; `file` names it in errors. `config` gives the
     /// rules (its race and fleet rules are needed) and the game options;
@@ -4058,31 +4065,36 @@ impl GameState {
         viewer: EmpireId,
         species: Option<u8>,
     ) -> Fixed {
-        self.room_for(planet, viewer, species, true)
+        self.room_for(planet, viewer, species, (true, true))
     }
 
     /// The most people a planet holds as SURVEY gives it to `viewer`
     /// (`0x48ea50`): [`GameState::planet_room`], but asked for the planet's
     /// owner. So on a planet nobody owns no empire's technologies count, on
     /// its moons either. In a game just loaded from one of the original's
-    /// saves every region of a planet not the viewer's goes by `species`.
+    /// saves every region of a planet not the viewer's goes by `species`,
+    /// until the planet has been `asked` who lives there. What a screen has
+    /// asked is the screen's to know: it is no part of the game, which must
+    /// be the same on every player's computer.
     pub fn survey_room(
         &self,
         planet: &crate::system::Planet,
         viewer: EmpireId,
         species: Option<u8>,
+        asked: bool,
     ) -> Fixed {
-        self.room_for(planet, viewer, species, false)
+        self.room_for(planet, viewer, species, (false, asked))
     }
 
     /// [`GameState::planet_room`]; `counts` is whether the viewer's
-    /// technologies are asked for on a planet nobody owns.
+    /// technologies are asked for on a planet nobody owns, `asked_who`
+    /// whether the planet has been asked who lives there.
     fn room_for(
         &self,
         planet: &crate::system::Planet,
         viewer: EmpireId,
         species: Option<u8>,
-        counts: bool,
+        (counts, asked_who): (bool, bool),
     ) -> Fixed {
         // The Guardian's planets have no empire for an owner either.
         let owner = planet.owner.filter(|&o| o != crate::guardian::GUARDIAN);
@@ -4094,8 +4106,8 @@ impl GameState {
         // Asking a planet who most of its people are makes its regions
         // remember their own people's limits (`0x6958a0`). The planets list
         // and the planet screen ask that first, SURVEY only on the viewer's
-        // own planet.
-        let asked_who = counts || owner == Some(viewer);
+        // own planet and of any other only after it has asked for the limit.
+        let asked_who = asked_who || owner == Some(viewer);
         // The limit reads the species' race 0 row.
         let asked = species.map(|species| crate::system::People { species, race: 0 });
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
