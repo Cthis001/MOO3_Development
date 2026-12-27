@@ -1,9 +1,10 @@
-# Handoff: which random events come (row 8.8), 2026-12-27
+# Handoff: how long a planet holds out in a space battle (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
+([which random events come](docs/handoffs/random-event-reports/handoff.md),
+[the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
 [**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
@@ -75,22 +76,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Counts](docs/plans/random-event-reports.md), "Which events come". No code changed.
+[Plan and outcome](docs/plans/8.1-planet-holds-out.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Fighters do not fight
+fighters" and the rolls of a hit. Network protocol 65; earlier saves keep the old rules
+(`PastRules::before_wings`).
 
-* QA had 8 event lines in turns 51 to 106 of one game, 7 of them on the whole empire, and asked
-  whether the port picks the original's events. It does: the pick was read again next to
-  `0x6baba0` and counted against it, 1.9 million picks alone, 44 played games, and the 89 events in
-  the original's own saves.
-* The "about half" QA was given was of all events that are modifiers on an empire. Of the lines an empire
-  is told, 64% act on all of it. QA's eight were all good luck, and of good luck's lines 86%
-  read as empire-wide, so 7 or 8 of 8 is what to expect (68%).
-* `SysEntStar` has one text for two rows. "Alien performers ... all over the empire" is three
-  times in four an event on one planet, in the original too.
+* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, was read out of the running original's
+  memory four times: over after 34, 40, 42 and 44 seconds. The port takes 28 to 49, 36 on average (34
+  before), and wins with nobody lost in 12 of 12.
+* Changed: each hit does a random share of its damage, in every space battle; fighters go straight for
+  the nearest ship or planet, fire together about every 3 seconds and from 3400; a battle ends at a
+  side's next look.
+* Nothing got worse against the original's saves (`battle_compare` with 12 dice, `driver.sh parity`).
 
 ## Left
 
-* Nothing of this item. The probe is `MOO3_RE/eventmix/event_mix.rs`, run by `run.sh` next to it.
-* The lists of
-  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md) and the
-  handoffs they name still stand.
+* The original's space base sends its fighters 1.7 to 2.6 seconds into the battle, the port's at once.
+  Not traced. The port's battles run about that much ahead.
+* A person's missiles sent at incoming fighters still meet them near the ship that sent them.
+* The jitter of a side's 5 second look is 0 to 16 tenths in the original, 0 to 17 here.
+* For QA: our fighters do not wait until the base's are gone, they fly for the planet at once. Times
+  taken at the VICTORY box are some seconds longer than the battle.
+* When ships are lost, the original's others spread out round the circle again (`0x533127`,
+  `0x530980`). Here they stay where they stood.
+* How to read the original's memory in a battle, the recordings and the probe for the port:
+  `MOO3_RE/fighters81` (`orig.py`, `play.py`, `runs.sh`, `rec.py`, `an.py`, `tac_probe.rs`, which goes in
+  `crates/moo3-headless/examples`; `HELD=1 FILM=1 LOG=1`). The copy of the original it plays was deleted;
+  make a new one from the install, never play the install itself.
+* The lists of [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
+  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.

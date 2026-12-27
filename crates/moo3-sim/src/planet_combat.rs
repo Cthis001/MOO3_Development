@@ -29,7 +29,7 @@
 //! with none; it has no armor of its own.
 //!
 //! Not ported: buildings put out of action (no damage to buildings yet),
-//! the weapon's `DmgDelta` and the stat-14 value (`0x5a6f90`), and the
+//! the stat-14 value (`0x5a6f90`), and the
 //! planet's flags (`+0xd8`, `+0xd9`, `+0xc0`).
 
 // Original functions this module covers (checked for plan section 8, see
@@ -285,6 +285,7 @@ pub fn combatant(
                 w.far_damage = w.far_damage * v("FarDamag");
                 w.damage_start = w.damage_start * v("DmgDisSt");
                 w.damage_end = w.damage_end * v("DmgDisEn");
+                w.damage_delta = w.damage_delta.map(|d| d * v("DmgDelta"));
                 w.shield_penetration = w.shield_penetration * v("ShldPen");
                 w.armor_piercing = w.armor_piercing * v("ArmrPier");
                 w.fire_delay = w.fire_delay * v("FireDlay");
@@ -405,6 +406,7 @@ mod tests {
             far_damage: f(4),
             damage_start: f(1000),
             damage_end: f(2000),
+            damage_delta: None,
             shots: 1,
             fire_delay: f(3),
             shield_penetration: Fixed::ONE,
