@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+([shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
+[SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
