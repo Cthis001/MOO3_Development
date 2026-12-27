@@ -3364,8 +3364,15 @@ first line to 0, but then the thumb (`0x7072d0`) hands its own line back
 into view, whichever side it is on (`0x705260`).
 The Planets list does so (`scroll_bar::Lines`). The shipyards' FLEETS lists
 still go by `screen::bar_step`, whole lines too, which rounds a dragged thumb
-to the nearest line. Page
-Up, Page Down, Up and Down over such a list (`0x7075a0`) are not in the port.
+to the nearest line.
+
+The keys go to the list under the pointer (codes `0x105`, `0x107`, `0x100`,
+`0x101` in `0x9d90d8`). In a list by pixels Up and Down are a press of an arrow
+and Page Up and Page Down a press on the track (`0x706c10`). In a list of whole
+lines Page Up and Page Down go a page; Up and Down pick the line before or after
+the picked one and bring it into view (`0x705590`, `0x705520`), or scroll a line
+while none is picked (`0x7075a0`). The port does so in the lists the wheel turns
+(`list_key`); End Game's and the Combat Scheduler's Up and Down only scroll.
 
 In an exchange's lists a name that takes two lines makes its row 36 pixels
 high, not 16: a text of more than one line asks for a line more (`0x72bb00`).

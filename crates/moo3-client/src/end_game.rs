@@ -275,6 +275,7 @@ impl Screen {
     /// The list `by` empires on, as PAGE UP and PAGE DOWN go three.
     pub fn scroll(&mut self, by: isize) {
         let most = self.others.len().saturating_sub(SHOWN);
+        let by = crate::scroll_bar::lines(by, SHOWN);
         self.first = self.first.saturating_add_signed(by).min(most);
     }
 
