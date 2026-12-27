@@ -1,9 +1,10 @@
-# Handoff: wars that have ended (rows 7.14 and 8.4), 2026-12-27
+# Handoff: a new game's early economy (row 7.14, QA items 324 and 326), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
+([wars that have ended](docs/handoffs/ended-wars/handoff.md),
+[AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
 [**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
 [a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
 [the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
@@ -65,22 +66,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/ended-war-marks.md). QA item 325. Network protocol 60.
+[Plan and evidence](docs/plans/early-economy.md). Network protocol 61.
 
-* A war that ended kept its declaration in the port. So the Foreign Matrix's red line and the
-  in-box's red frame stayed for good, and the two empires could not sign a treaty or a trade
-  agreement again. The declaration now goes with the war, as in the original's code
-  (`0x5b2656`) and in its saves (8 of 8 wars that had just ended).
-* A game saved with such a mark loses it at the next turn.
-* In QA's Trilarian game the Tudu really declared a new war on turn 43, and the SitRep said so.
-  The Victory screen was right on every turn. Write-up:
-  [diplomacy.md](docs/reverse-engineering/diplomacy.md), "When a war is over".
+* **324 is chance**: the turn 1 budget follows the order in which the planet's governor happens to
+  build. QA's two sets of figures (pollution 0 and 46 AU, production 275 and 149) both come up in the
+  port's own Trilarian games, 16 and 4 of 40.
+* **326 is chance**: over 36 turns of ten original games the computer empires ordered as many
+  Government, Industry, Mine and Research areas as the port expects.
+* **One fault found on the way**: a game loaded from one of the original's saves played its first
+  turn without what governments and entourages do, so most industry went to another region than
+  in the original. Fixed; new games and later turns never had it.
 
 ## Left
 
-* Nothing of item 325. A picture of the original on the turn a war ends would still be good to
-  have; the code and the saves leave no doubt.
-* What [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [small differences](docs/handoffs/small-differences/handoff.md) list under "Left" still stands.
-* The probe that plays a save on and prints relations is `MOO3_RE/war325/war_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`): `SAVE TURN [58|59]`, or `gams FILES` for the original's saves.
+* Nine of 102 home planets still have no like among 60 of the port's new games. Not looked into:
+  more seeds first, as they may only be rarer orders of building.
+* On turns 1 to 5 the New Orions put industry in their sixth region 10 times where 4.8 is
+  expected, and one kind of queue entry (PlanetCm) comes 9 times for 4.3. Few cases; may be chance.
+* The probe is `MOO3_RE/opening/zz_open2.rs` (copy it to `crates/moo3-sim/tests/`; tests `yh` and
+  `yf` need debug code that is gone, delete them). `ye` is the count of orders against the dice.
