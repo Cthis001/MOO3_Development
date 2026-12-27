@@ -983,7 +983,9 @@ with a ball of its own and an outline `8 * size + 50` out (`0x537040`): the
 planet's holder's colours for its moons too, grey (10 and 3 of 31) round what
 nobody holds. All of them start marked `+0x1e` and a working base alone takes
 the mark off: a marked one has no health bar (`0x4d94e0`, `0x4d85b0`) and is
-nobody's target, but its drawing does not ask for the mark. They turn 0.005 of
+nobody's target, but its drawing does not ask for the mark. Their outlines
+point back (half a turn from a heading of 0) and go round the ball: the near
+part before it, the far part behind (QA's pictures of Pinell IV and its moon). They turn 0.005 of
 a circle a second, 0.00025 with no holder. In the port they are `Film::globes`.
 The picture comes from `terrainmaps.txt`
 (`0x6b0d50`, `0x6b1040`): `TerrainMaps` gives a kind for the temperature
@@ -1330,7 +1332,10 @@ turn it and `;` and `'` (Home, End) tilt it half a circle a second, `=` and
 `-` zoom by six times the zoom a second. Each gathers its speed, and loses
 it, in a quarter of a second. The window's edges move it as the arrows do.
 A notch of the wheel (`0x531670`) holds the zoom key for
-`MouseWheelSensitivity * 1.5` frames.
+`MouseWheelSensitivity * 1.5` frames. Whether a key is down is asked once for
+each frame drawn (`0x6e4ba0`, `GetKeyState`), and counts for that frame's whole
+time: a tap goes further where frames are slow (QA under Wine, 2026-12-27:
+twelve taps went as far as half a second's hold).
 
 **Cursors**: friend over the player's own, enemy over an enemy; attack
 while an attack waits, attack (moving) over an enemy then and invalid over
@@ -1345,6 +1350,9 @@ their own; move and patrol while those wait; the arrows at the edges.
   drags the ground, a drag with the right button turns the camera, Space
   stops the battle and Escape leaves it before its end too.
 * The wheel's frames are sixtieths of a second, as for the map.
+* A key let go before the camera's next step still counts for that one, on the
+  galaxy map too (`HeldKeys`): the port moves the camera 25 times a second, and
+  short taps were lost.
 
 ## Battle missions (pass 209)
 

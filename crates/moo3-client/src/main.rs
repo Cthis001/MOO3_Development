@@ -14460,7 +14460,7 @@ struct App {
     pointer_in: bool,
     edge_step: Option<std::time::Instant>,
     /// The map's keys held down, and when they last moved it.
-    held: Vec<(winit::keyboard::PhysicalKey, moo3_client::hotkeys::MapMove)>,
+    held: moo3_client::hotkeys::HeldKeys<winit::keyboard::PhysicalKey>,
     held_step: Option<std::time::Instant>,
     /// When what the left button is held down on makes its next step.
     held_clock: moo3_client::held::Clock,
@@ -14979,6 +14979,10 @@ impl App {
         use moo3_client::hotkeys::{zoom_step, MapMove, TURN_RATE};
         const STEP: std::time::Duration = std::time::Duration::from_millis(16);
         if self.held.is_empty() || !self.on_map() || self.hud.keys_wait() {
+            // A battle takes its own steps.
+            if self.hud.battle.is_none() {
+                self.held.pass();
+            }
             self.held_step = None;
             return;
         }
@@ -14990,7 +14994,7 @@ impl App {
             let seconds = passed.as_secs_f32().min(0.1);
             let (scale, _) = main_screen::fit(self.camera.viewport);
             let before = self.camera;
-            for (_, way) in self.held.clone() {
+            for way in self.held.step() {
                 let turn = |back| if back { -1.0 } else { 1.0 } * TURN_RATE * seconds;
                 match way {
                     MapMove::Zoom { out } => self.camera.zoom_by(zoom_step(out, seconds)),
@@ -15642,8 +15646,7 @@ impl App {
     /// second.
     fn play_battle(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(40);
-        let held = self.held.iter().map(|h| h.1);
-        let drive = battle_controls::Drive::of(held, self.at_edge());
+        let edge = self.at_edge();
         let Some(view) = &mut self.hud.battle else {
             self.battle_step = None;
             self.battle_drawn = None;
@@ -15658,6 +15661,7 @@ impl App {
             let was = view.time;
             let seconds = passed.as_secs_f32().min(0.25);
             view.advance(seconds);
+            let drive = battle_controls::Drive::of(self.held.step(), edge);
             view.steer(drive, seconds);
             // What moves under a still pointer changes what it is on.
             if self.battle_grab.is_none() {
@@ -15950,7 +15954,7 @@ impl App {
     fn battle_typed(&mut self, event: &winit::event::KeyEvent) {
         let (held, _) = hot_key(event, self.hud.keys);
         if let Some(way) = held {
-            self.held.push((event.physical_key, way));
+            self.held.press(event.physical_key, way);
             return;
         }
         if self.hud.keys.alt_key() {
@@ -17612,7 +17616,7 @@ impl App {
         use moo3_client::hotkeys::HotKey;
         let (held, key) = hot_key(event, self.hud.keys);
         if let Some(way) = held.filter(|_| !event.repeat) {
-            self.held.push((event.physical_key, way));
+            self.held.press(event.physical_key, way);
         }
         // CONFIRM on the question whether to end the game (`0x44e390`),
         // under a Master's note too.
@@ -17878,7 +17882,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { ref event, .. }
                 if event.state == ElementState::Released =>
             {
-                self.held.retain(|(key, _)| *key != event.physical_key);
+                self.held.release(&event.physical_key);
             }
             // A key can close the screen a held thumb or button is on.
             WindowEvent::KeyboardInput { ref event, .. } => {
@@ -19338,7 +19342,7 @@ fn run() -> ExitCode {
         pointers: Pointers::default(),
         pointer_in: false,
         edge_step: None,
-        held: Vec::new(),
+        held: Default::default(),
         held_step: None,
         held_clock: moo3_client::held::Clock::default(),
         held_button: None,

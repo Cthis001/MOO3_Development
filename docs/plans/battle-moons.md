@@ -13,3 +13,11 @@ stopped movement and fire unseen, and so did a planet without a base.
    size. Done.
 4. Test it, and look at two battles at Pinell on the turn-200 and turn-202 KLACKON saves: V has
    no base, IV has one. Done.
+
+QA did not find the planet in build 4d4040a (2026-12-27):
+
+5. Do QA's steps in a window. The planet is there; the camera had not zoomed out, as it lost
+   taps shorter than its step of 40 ms. A tap counts for one step now, on the galaxy map too.
+   Done.
+6. Set QA's pictures of the original beside the port's. Sizes and distance agree. The outline
+   of a planet or moon pointed the wrong way and was all behind the ball: put right. Done.

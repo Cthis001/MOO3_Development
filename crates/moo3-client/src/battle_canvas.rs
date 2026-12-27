@@ -67,6 +67,11 @@ impl Canvas {
 
     /// A line of light, `wide` pixels across.
     pub fn line(&mut self, a: [f32; 2], b: [f32; 2], color: [f32; 3], wide: f32) {
+        self.stroke(a, b, color, wide, false);
+    }
+
+    /// A line `wide` pixels across, of light or, `solid`, over what is there.
+    pub fn stroke(&mut self, a: [f32; 2], b: [f32; 2], color: [f32; 3], wide: f32, solid: bool) {
         // Only the part in the picture.
         let size = self.size();
         let d = [b[0] - a[0], b[1] - a[1]];
@@ -98,7 +103,10 @@ impl Canvas {
                 let off = (o as f32 + 0.5 - across).abs();
                 let k = (half + 0.5 - off).clamp(0.0, 1.0);
                 let (x, y) = if long == 0 { (along, o) } else { (o, along) };
-                self.add(x, y, color, k);
+                match solid {
+                    true => self.mix(x, y, color, k),
+                    false => self.add(x, y, color, k),
+                }
             }
         }
     }

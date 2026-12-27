@@ -79,6 +79,73 @@ pub enum MapMove {
     Tilt { back: bool },
 }
 
+/// The keys held that move the map or a battle's camera. The original looks
+/// at them for every frame it draws (`0x6e4ba0`); the port moves in steps,
+/// so a key let go before the next step still counts for that one.
+#[derive(Debug, Clone)]
+pub struct HeldKeys<K>(Vec<Held<K>>);
+
+#[derive(Debug, Clone)]
+struct Held<K> {
+    key: K,
+    way: MapMove,
+    /// It has counted for a step.
+    stepped: bool,
+    up: bool,
+}
+
+impl<K> Default for HeldKeys<K> {
+    fn default() -> HeldKeys<K> {
+        HeldKeys(Vec::new())
+    }
+}
+
+impl<K: PartialEq> HeldKeys<K> {
+    /// `key` goes down, or repeats.
+    pub fn press(&mut self, key: K, way: MapMove) {
+        if let Some(h) = self.0.iter_mut().find(|h| h.key == key) {
+            h.up = false;
+            return;
+        }
+        self.0.push(Held {
+            key,
+            way,
+            stepped: false,
+            up: false,
+        });
+    }
+
+    pub fn release(&mut self, key: &K) {
+        for h in self.0.iter_mut().filter(|h| h.key == *key) {
+            h.up = true;
+        }
+        self.0.retain(|h| !(h.up && h.stepped));
+    }
+
+    /// What the keys ask of the step that comes now.
+    pub fn step(&mut self) -> Vec<MapMove> {
+        let ways = self.0.iter().map(|h| h.way).collect();
+        self.pass();
+        ways
+    }
+
+    /// A step that no key moves: the ones let go are forgotten.
+    pub fn pass(&mut self) {
+        self.0.retain(|h| !h.up);
+        for h in &mut self.0 {
+            h.stepped = true;
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// How fast the map turns and tilts: 1000 of 8192 parts of a circle a
 /// second.
 pub const TURN_RATE: f32 = 1000.0 / 8192.0;
@@ -327,5 +394,31 @@ mod tests {
         assert_eq!(step(Some(0), 3, true), Some(2));
         assert_eq!(step(Some(9), 3, true), Some(2));
         assert_eq!(step(Some(0), 0, false), None);
+    }
+
+    /// A tap between two steps counts for one, a key held for each.
+    #[test]
+    fn a_tap_between_two_steps_counts() {
+        let out = MapMove::Zoom { out: true };
+        let mut keys = HeldKeys::default();
+        keys.press('-', out);
+        keys.release(&'-');
+        assert_eq!(keys.step(), [out]);
+        assert!(keys.is_empty());
+        // Held over two steps, and let go after them.
+        keys.press('-', out);
+        assert_eq!((keys.step(), keys.step()), (vec![out], vec![out]));
+        keys.release(&'-');
+        assert!(keys.is_empty());
+        // Its repeats are one key.
+        keys.press('-', out);
+        keys.press('-', out);
+        assert_eq!(keys.step(), [out]);
+        // A tap where nothing moves is not kept for later.
+        keys.clear();
+        keys.press('-', out);
+        keys.release(&'-');
+        keys.pass();
+        assert!(keys.is_empty());
     }
 }
