@@ -1,9 +1,10 @@
-# Handoff: the Planets list's most people (row 7.14), 2026-12-27
+# Handoff: undetected ships in space battles (row 9.68), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([random events are told](docs/handoffs/random-events/handoff.md),
+([the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
+[random events are told](docs/handoffs/random-events/handoff.md),
 [planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
 [a new game's early economy](docs/handoffs/early-economy/handoff.md),
 [wars that have ended](docs/handoffs/ended-wars/handoff.md),
@@ -69,20 +70,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/list-most-people.md). No turn rule changed, so no
-network protocol.
+[Plan](docs/plans/9.68-detection.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Who hides, and who is seen".
+Network protocol 63, `PastRules::scouts_attack` for what was before.
 
-* The most people of another empire's planet with several peoples is the
-  original's on a save just loaded, whatever VIEW BY names. All 110 planets QA
-  read on the KLACKON turn 200 save match.
-* Empty regions of another empire's planet count the viewer's technologies in
-  the moons' shares.
+* Visiting scouts were destroyed because they flew at the enemy. In the original scouts, transports,
+  colony ships and outposts hide as missile ships and carriers do. They do now, and the `recur81`
+  scouts get away in 26 of 48 dice (0 before; both got away in the original).
+* Every task force starts a battle facing one fixed way, as in the original, not the star.
+* In a battle somebody plays or watches, an enemy task force, orbital, missile or fighter can go out
+  of sight. Nobody fires at it, and the battle screen shows no ship, outline, bar or name for it and
+  does not find it under the pointer. Battles nobody watches have no such thing, in the original too.
+* Sensors, ECM and cloaks do nothing in the original's space battles (its own bug); kept.
+* `battle_compare` before and after is in the notes. A lone scout or colony ship now gets away more
+  often than not, and in two of the long game's battles the original's did not.
 
 ## Left
 
-* SURVEY of another empire's planet on a save just loaded: by the program it
-  should give the regions' own figure from its second look on, or once the
-  Planets list has been opened (Alahain-B I 52488 instead of 66020). The port
-  gives 66020 until a turn is played. For QA to watch in the original first.
-* Seven planets changed that QA did not list (in the plan's outcome): worth a
-  look in the original.
+* Missiles and fighters look for task forces and orbitals, not for each other.
+* What the numbers 0.45, 0.55, 0.75 and 0.99 are that a task force is given as it starts
+  (`0x46c410`, kept at `+0x48` and `+0x4c`) is not known. Scouts and transports get 0.75.
+* The lists of [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand, and that of
+  [wars that have ended](docs/handoffs/ended-wars/handoff.md).
+* The probe for one battle is now `MOO3_RE/detect968/tac_probe.rs` (copy it to
+  `crates/moo3-headless/examples/`). `LOG=1` with `FILM=1` prints where everyone is each second;
+  a fourth argument plays by the rules before.

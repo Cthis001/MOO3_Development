@@ -14,6 +14,8 @@
 // - 0x54aa60: The nearest enemy, a task force before an orbital before a planet.
 // - 0x54b7d0: The target kept while it can be fired at.
 // - 0x54fa20: An orbital's way around its planet.
+// - 0x552740: Whether a side sees an enemy, looked at anew every ten seconds.
+// - 0x5523d0: The chance of seeing it.
 
 use moo3_core::{Fixed, GameRng};
 
@@ -52,6 +54,12 @@ const LOOK_UNPLAYED: i64 = 500;
 const CIRCLE_EVERY: i64 = 500;
 const THERE: i64 = 100;
 const PLACES: i64 = 25;
+/// Between a side's looks at whether it sees an enemy (`0x5522b0`, 10.0).
+const DETECT_EVERY: i64 = 1000;
+/// The chance in a hundred of seeing it from [`DEFENSE_RANGE`], and what is
+/// added for every 500 nearer (`0x90d8cc`).
+const DETECT: i64 = 75;
+const DETECT_NEARER: [i64; 16] = [1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35, 40, 45, 50];
 
 /// A period, give or take up to a third of it in tenths of a second: a coin
 /// flip, then a roll below a third and one more.
@@ -60,6 +68,20 @@ fn jittered(period: i64, ai: &mut GameRng) -> i64 {
     // To the nearest tenth, as the processor rounds it.
     let tenths = ai.range_i64(0, (period * 10 / 3 + 150) / 100);
     period + if down { -tenths } else { tenths } * 10
+}
+
+/// The chance in a hundred that something so far off is seen (`0x5523d0`).
+/// The original also weighs the looker's sensors against the target's
+/// ECM, but both always come out as 1: a part's first modifier is never
+/// counted (`0x520260`), and those have only one.
+fn detection(far: Fixed) -> i64 {
+    let near = Fixed::from_int(DEFENSE_RANGE);
+    if far < near {
+        let step = (near - far).trunc() / 500;
+        DETECT + DETECT_NEARER[step.clamp(0, 15) as usize]
+    } else {
+        DETECT - (far - near).trunc() / 500
+    }
 }
 
 /// What a piece of the map is.
@@ -74,7 +96,7 @@ enum Kind {
 type Volley = (u8, (Option<u32>, usize), i64);
 
 /// What a shooter fires at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Aim {
     /// The ships of a piece of the map.
     Piece(usize),
@@ -120,6 +142,24 @@ struct Post {
     /// On its way out of the battle, and fires no more (`0x544c90` ends its
     /// shooting orders).
     leaves: bool,
+    /// Whether it has ever had a ship or planet that fights: a moon has not.
+    owned: bool,
+    sight: Sight,
+}
+
+/// Whether the enemy sees something, and when it next looks.
+#[derive(Debug, Clone, Copy)]
+struct Sight {
+    seen: bool,
+    next: i64,
+}
+
+impl Sight {
+    /// Of something nobody ever looks for.
+    const PLAIN: Self = Self {
+        seen: true,
+        next: i64::MAX,
+    };
 }
 
 /// Where a launched fighter came from, what it is to hit, and since when.
@@ -143,6 +183,11 @@ pub struct Tactics {
     at_incoming: bool,
     /// By the fighter's place in the ships.
     sorties: std::collections::BTreeMap<usize, Sortie>,
+    /// Enemies can be out of sight. Only in a battle somebody plays or
+    /// watches: in any other the original sees everything (`0x552740`).
+    detects: bool,
+    /// Whether the missiles and fighters under way are seen.
+    launched: std::collections::BTreeMap<Aim, Sight>,
 }
 
 /// An orbital in a battle: its place in the ships, its planet's, and how far
@@ -219,6 +264,8 @@ impl Tactics {
                     next: 0,
                 }),
                 leaves: false,
+                owned: crew().next().is_some(),
+                sight: Sight::PLAIN,
             });
         }
         Self {
@@ -227,6 +274,29 @@ impl Tactics {
             posts,
             at_incoming: true,
             sorties: Default::default(),
+            detects: false,
+            launched: Default::default(),
+        }
+    }
+
+    /// Enemies are seen or not from now on, with dice from `ai`.
+    pub(super) fn detect(&mut self, ai: &mut GameRng) {
+        self.detects = true;
+        for post in self.posts.iter_mut().filter(|p| p.kind != Kind::Planet) {
+            post.sight.next = jittered(DETECT_EVERY, ai);
+        }
+    }
+
+    /// Whether the enemy of piece `p` sees it.
+    pub(super) fn sees_piece(&self, p: usize) -> bool {
+        self.posts[p].sight.seen
+    }
+
+    /// Whether `aim`'s enemy sees it.
+    fn sees(&self, aim: Aim) -> bool {
+        match aim {
+            Aim::Piece(q) => self.sees_piece(q),
+            _ => self.launched.get(&aim).map_or(true, |s| s.seen),
         }
     }
 
@@ -312,6 +382,9 @@ impl Tactics {
     pub(super) fn next(&self) -> (i64, i64) {
         let looks = self.posts.iter().map(|p| p.look);
         let circles = self.posts.iter().filter_map(|p| p.orbit).map(|o| o.next);
+        let sights = self.posts.iter().map(|p| p.sight);
+        let sights = sights.chain(self.launched.values().copied());
+        let circles = circles.chain(sights.map(|s| s.next));
         let shooters = self.posts.iter().flat_map(|p| [p.anything, p.attack]);
         let shots = shooters.filter(|s| s.aim.is_some()).map(|s| s.next);
         (
@@ -375,10 +448,11 @@ impl Field<'_> {
             m.side != side
                 && !m.defenses.destroyed
                 && m.launched_at < self.t
+                && self.tactics.sees(Aim::Missiles(volley(m)))
                 && self.missile(p, m) <= near
         });
         if let Some(m) = missile {
-            return Some(Aim::Missiles((m.side, m.from, m.launched_at)));
+            return Some(Aim::Missiles(volley(m)));
         }
         self.tactics
             .sorties
@@ -388,6 +462,7 @@ impl Field<'_> {
                 s.side != side
                     && s.present()
                     && s.launched_at < self.t
+                    && (self.tactics).sees(Aim::Fighters(self.of[k], s.launched_at))
                     && self.fighter(p, k) <= near
             })
             .map(|&k| Aim::Fighters(self.of[k], self.ships[k].launched_at))
@@ -436,11 +511,141 @@ impl Field<'_> {
                         self.alive[q]
                             && self.map.pieces[q].side != self.map.pieces[p].side
                             && self.tactics.posts[q].kind == kind
+                            && self.tactics.sees_piece(q)
                             && (far || self.open(p, q))
                     })
                     .min_by_key(|&q| (self.map.apart(p, q), q))
             })
             .map(Aim::Piece)
+    }
+
+    /// Whether the enemy of `aim` sees it now (`0x5523d0`): each of the
+    /// enemy's pieces has a try, gone or not, and so has each of its
+    /// missiles and fighters under way at a piece.
+    fn detected(&self, aim: Aim, ai: &mut GameRng) -> bool {
+        let far = |p: usize| match aim {
+            Aim::Piece(q) => Some(self.map.apart(p, q)),
+            Aim::Missiles(key) => {
+                let mut all = self.flying.iter();
+                let m = all.find(|m| volley(m) == key && !m.defenses.destroyed);
+                m.map(|m| self.missile(p, m))
+            }
+            Aim::Fighters(from, at) => {
+                let mut all = self.tactics.sorties.keys().copied();
+                let k = all.find(|&k| self.is_of(k, from, at));
+                k.map(|k| self.fighter(p, k))
+            }
+        };
+        let side = match aim {
+            Aim::Piece(q) => self.map.pieces[q].side,
+            Aim::Missiles(key) => key.0,
+            Aim::Fighters(from, _) => self.map.pieces[from].side,
+        };
+        let posts = self.tactics.posts.iter().enumerate();
+        let pieces = posts.filter(|(p, x)| x.owned && self.map.pieces[*p].side != side);
+        let mut offs: Vec<Fixed> = pieces.filter_map(|(p, _)| far(p)).collect();
+        if let Aim::Piece(q) = aim {
+            let missiles = self.flying.iter().filter(|m| m.side != side);
+            let missiles = missiles.filter(|m| !m.defenses.destroyed);
+            offs.extend(missiles.map(|m| self.missile(q, m)));
+            let fighters = self.tactics.sorties.keys().copied();
+            let fighters =
+                fighters.filter(|&k| self.ships[k].side != side && self.ships[k].present());
+            offs.extend(fighters.map(|k| self.fighter(q, k)));
+        }
+        offs.into_iter()
+            .any(|d| ai.range_i64(0, 10_000) <= detection(d) * 100)
+    }
+
+    /// Whether ship `k` is a fighter still about that left piece `from` at
+    /// `at`.
+    fn is_of(&self, k: usize, from: usize, at: i64) -> bool {
+        let s = &self.ships[k];
+        self.of[k] == from && s.launched_at == at && s.present()
+    }
+}
+
+/// The missiles `m` flies with.
+fn volley(m: &Missile) -> Volley {
+    (m.side, m.from, m.launched_at)
+}
+
+/// The looks at whether an enemy is seen that are due at `t` (`0x552740`).
+fn look_out(
+    ships: &[CombatShip],
+    flying: &[Missile],
+    (map, of): (&Map, &[usize]),
+    (tactics, alive): (&mut Tactics, &[bool]),
+    t: i64,
+    ai: &mut GameRng,
+    mut film: Option<&mut Film>,
+) {
+    if !tactics.detects {
+        return;
+    }
+    // What has been launched since the last time, and what is gone. The
+    // first look goes by the battle's clock, so most of it is looked at at
+    // once.
+    let mut about: Vec<Aim> = (flying.iter().filter(|m| !m.defenses.destroyed))
+        .map(|m| Aim::Missiles(volley(m)))
+        .collect();
+    let fighters = tactics.sorties.keys().filter(|&&k| ships[k].present());
+    about.extend(fighters.map(|&k| Aim::Fighters(of[k], ships[k].launched_at)));
+    about.sort_unstable();
+    about.dedup();
+    tactics
+        .launched
+        .retain(|aim, _| about.binary_search(aim).is_ok());
+    for &aim in &about {
+        tactics.launched.entry(aim).or_insert_with(|| Sight {
+            seen: true,
+            next: jittered(DETECT_EVERY, ai).max(t),
+        });
+    }
+    let pieces = (0..alive.len()).map(Aim::Piece);
+    for aim in pieces.chain(about) {
+        if let Aim::Piece(p) = aim {
+            if !alive[p] {
+                tactics.posts[p].sight.next = i64::MAX;
+                continue;
+            }
+        }
+        let sight = match aim {
+            Aim::Piece(p) => tactics.posts[p].sight,
+            _ => tactics.launched[&aim],
+        };
+        if sight.next > t {
+            continue;
+        }
+        let next = t + jittered(DETECT_EVERY, ai);
+        let field = Field {
+            ships,
+            flying,
+            map,
+            of,
+            alive,
+            tactics,
+            t,
+        };
+        let seen = field.detected(aim, ai);
+        let from = match aim {
+            Aim::Piece(_) => None,
+            Aim::Missiles(key) => {
+                let m = flying.iter().find(|m| volley(m) == key);
+                m.map(|m| (true, of[m.launcher], key.2))
+            }
+            Aim::Fighters(from, at) => Some((false, from, at)),
+        };
+        if let (Some(film), Some(from), true) = (film.as_deref_mut(), from, seen != sight.seen) {
+            film.sight(from, t, seen);
+        }
+        let now = Sight { seen, next };
+        match aim {
+            Aim::Piece(p) => tactics.posts[p].sight = now,
+            _ => {
+                tactics.launched.insert(aim, now);
+            }
+        }
     }
 }
 
@@ -475,6 +680,15 @@ pub(super) fn act(
         return 0;
     };
     let alive = alive(ships, of, map.pieces.len());
+    look_out(
+        ships,
+        flying,
+        (map, of),
+        (tactics, &alive),
+        t,
+        ai,
+        film.as_deref_mut(),
+    );
     for (p, &here) in alive.iter().enumerate() {
         if !here || tactics.posts[p].leaves {
             let post = &mut tactics.posts[p];
@@ -568,6 +782,11 @@ pub(super) fn act(
             (marks, far, open)
         };
         let gone = marks.is_empty();
+        // Nobody fires at what they do not see, though their time goes on
+        // (`0x54e8f5`).
+        if !tactics.sees(aim) {
+            marks.clear();
+        }
         let mut fired = false;
         if open {
             'guns: for &i in &crew {
@@ -703,8 +922,8 @@ pub(super) fn act(
     volleys
 }
 
-/// What fighter `i` can fire at now. When what it was sent at is gone
-/// it turns to the nearest enemy from there, a flight of so long.
+/// What fighter `i` can fire at now. When what it was sent at is gone or
+/// out of sight it turns to the nearest enemy from there, a flight of so long.
 pub(super) fn quarry(
     ships: &[CombatShip],
     flying: &[Missile],
@@ -726,13 +945,13 @@ pub(super) fn quarry(
     };
     let aim = sortie.foe.unwrap_or(Aim::Piece(sortie.to));
     let here = tactics.marks(ships, flying, of, aim);
-    if !here.is_empty() {
+    if !here.is_empty() && tactics.sees(aim) {
         return Ok(here);
     }
     let alive = alive(ships, of, map.pieces.len());
     let was = sortie.to;
     let next = (0..alive.len())
-        .filter(|&q| alive[q] && map.pieces[q].side != ships[i].side)
+        .filter(|&q| alive[q] && map.pieces[q].side != ships[i].side && tactics.sees_piece(q))
         .min_by_key(|&q| (map.distance(was, q), q));
     let Some(to) = next else {
         return Err(LOOK_AGAIN);
@@ -950,6 +1169,87 @@ mod tests {
         assert!(hurt <= left_at / 100 + 1, "{hurt} hits in {left_at}");
     }
 
+    /// `0x5523d0`: a certain look close by, three in four at 8500, and one
+    /// in a hundred less for every 500 further.
+    #[test]
+    fn the_chance_of_seeing_an_enemy_falls_with_the_distance() {
+        let all = [0, 1000, 5000, 8499, 8500, 8999, 9000, 18_500];
+        let all = all.map(|d| detection(f(d)));
+        assert_eq!(all, [125, 125, 91, 76, 75, 75, 74, 55]);
+    }
+
+    /// Two armed task forces side by side with everything in range, the
+    /// second out of the first's sight.
+    fn blinded() -> (Vec<CombatShip>, Ground) {
+        let ships = vec![
+            group(ship(0, 1, 1_000_000), 1),
+            group(ship(1, 0, 1_000_000), 2),
+        ];
+        let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+        if let Ground::Map {
+            map,
+            tactics: Some(x),
+            ..
+        } = &mut field
+        {
+            let at = map.pieces[1].place();
+            map.pieces[0] = Piece::new(0, at, f(1000), map.pieces[0].range);
+            x.posts[1].sight = Sight {
+                seen: false,
+                next: i64::MAX,
+            };
+        }
+        (ships, field)
+    }
+
+    #[test]
+    fn nobody_fires_at_an_enemy_out_of_sight() {
+        let (ships, field) = blinded();
+        let lead = Lead::default();
+        assert_eq!(fight(ships, field, 3000, [None; 2], &lead).volleys, 0);
+        // A look finds one so near again.
+        let (ships, mut field) = blinded();
+        field.detect(&mut GameRng::new(5));
+        assert!(fight(ships, field, 3000, [None; 2], &lead).volleys > 5);
+    }
+
+    /// Far off an enemy goes out of sight and comes back, and the film has
+    /// it; with nobody watching everything is always seen.
+    #[test]
+    fn a_far_enemy_goes_out_of_sight_and_comes_back() {
+        let run = |detects: bool| {
+            let ships = vec![
+                group(ship(0, 1, 1_000_000), 1),
+                group(ship(1, 1, 1_000_000), 2),
+            ];
+            let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+            if let Ground::Map { map, .. } = &mut field {
+                for (p, x) in [(0, -20_000), (1, 20_000)] {
+                    map.pieces[p] = Piece::new(p as u8, [x, 0], f(0), 1000);
+                }
+            }
+            if detects {
+                field.detect(&mut GameRng::new(5));
+            }
+            let mut film = Film::default();
+            let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
+            let lead = Lead::default();
+            resolve_on(
+                ships,
+                field,
+                60_000,
+                ([None; 2], &lead),
+                rngs,
+                Some(&mut film),
+            );
+            let seen: Vec<bool> = film.frames.iter().map(|f| f[1].seen).collect();
+            assert!(seen[0]);
+            seen.windows(2).filter(|w| w[0] != w[1]).count()
+        };
+        assert_eq!(run(false), 0);
+        assert!(run(true) > 5);
+    }
+
     #[test]
     fn a_task_force_told_to_move_holds_its_fire() {
         let run = |task| {
@@ -1011,7 +1311,8 @@ mod tests {
             if let Ground::Map { map, .. } = &field {
                 let at = map.pieces[0].place();
                 let off = far(at);
-                assert!((radius / 2..=radius * 3 / 2).contains(&off), "{off} at {t}");
+                // It has to turn first, as it starts facing another way.
+                assert!((radius / 4..=radius * 2).contains(&off), "{off} at {t}");
                 assert_eq!(map.pieces[0].after, None);
                 places.insert(at);
             }
