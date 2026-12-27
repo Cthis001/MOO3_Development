@@ -9741,6 +9741,8 @@ impl Hud {
         if self.to_map {
             self.go_to_map();
         }
+        // SURVEY is laid out once as it opens, so its look counts before that.
+        self.ask_planets(state, me);
         if self.depth() > 0 {
             return;
         }
@@ -20984,6 +20986,45 @@ mod tests {
         hud.asked.insert((0, 0));
         hud.leave_game();
         assert!(hud.asked.is_empty() && hud.surveyed.is_none());
+    }
+
+    /// The window lays the screen out within the click that opens it, and
+    /// not again until something else happens: that first layout must have
+    /// the look's own figure already.
+    #[test]
+    fn a_second_survey_is_right_from_its_first_layout() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        let star = star_named(&state, "Alahain-B");
+        let planets = &state.galaxy.systems[star.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets;
+        let (first, second) = (planets[0].orbit, planets[1].orbit);
+        let mut camera = Camera::new([800.0, 600.0]);
+        let mut look = |hud: &mut Hud, orbit: u8| {
+            hud.system_view.as_mut().unwrap().planet = Some(orbit);
+            hud.catch_up(&state, me, &[], &mut camera);
+            let v = hud.system_view.as_ref().unwrap();
+            let c =
+                moo3_client::system_screen::survey_content(&state, me, &hud.names, v, &[], false);
+            c.unwrap().1.view.texts["PopulatR#2"].clone()
+        };
+        hud.open_system(&state, star, me);
+        assert_eq!(look(&mut hud, first), "18759 / 66020");
+        assert_eq!(look(&mut hud, first), "18759 / 66020");
+        // Another planet and back, each laid out once.
+        look(&mut hud, second);
+        assert_eq!(look(&mut hud, first), "18759 / 52488");
+        // Escape, the map laid out, and the system opened again.
+        hud.asked.clear();
+        look(&mut hud, second);
+        assert_eq!(look(&mut hud, first), "18759 / 66020");
+        hud.system_view = None;
+        hud.catch_up(&state, me, &[], &mut Camera::new([800.0, 600.0]));
+        hud.open_system(&state, star, me);
+        assert_eq!(look(&mut hud, first), "18759 / 52488");
     }
 
     /// The Planets list asks who lives on a planet as its line comes into view
