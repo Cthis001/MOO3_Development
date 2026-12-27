@@ -2381,7 +2381,12 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   the sum, so its system's tax leaves it out until the next turn. Right after a load each
   government area is counted twice (`original-bugs.md`, row 148).
   The areas push with the colony factor the turn worked with (colony
-  `+0x1f8`, saved), not one for the people there now.
+  `+0x1f8`, saved), not one for the people there now. After a turn the two
+  multipliers are those the turn collected at: ageing (`0x4ac190`) fills the
+  lists (`0x4ac140`) before the empires' turns give and take labourers
+  (`0x6736f0`), nothing fills them again, and the screen only reads them. So
+  a government area's labourer lost in the turn counts from the next one
+  ([plan](../plans/planet-tax-income.md)). In the port: `Budget::collected_at`.
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
   (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149).

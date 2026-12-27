@@ -20,7 +20,7 @@ use moo3_data::rules::{GameRules, SpeciesHabitability};
 use crate::economy::{BaseValues, Conditions, Context, Local, Species};
 use crate::government::{
     empire_taxes, planet_taxes, planet_unrest, system_taxes, tags as unrest_tags, tax_unrest,
-    update_unrest, viceroy_rate, TaxRates,
+    update_unrest, viceroy_rate, Collection, TaxRates,
 };
 use crate::modifiers::{Combine, Entry, Modifiers, Tag};
 use crate::population::{
@@ -1860,6 +1860,11 @@ fn standing_modifiers(
 /// as Tax Income (planet slot `0x2dc`, `0x69d930`): its own at its rate
 /// and, where it collects for its system, the system's (`0x6da4c0`).
 /// `planet.budget.income` is what it did collect last turn.
+///
+/// The screen reads the lists as the last turn filled them, so the rates
+/// are those the turn collected at. Loading one of the original's saves
+/// fills them again (`0x4ac6c0`), and a planet with a new owner has none
+/// yet: then they are worked out as things stand.
 pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64 {
     let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
     let place = |s: &StarSystem| s.planets.iter().position(|p| p.orbit == planet.orbit);
@@ -1869,17 +1874,22 @@ pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64
     let Some(empire) = planet.owner.and_then(|o| state.empire(o)) else {
         return 0;
     };
-    // What reaches its tax: its own system's areas and those that hold the
-    // empire's seat, wherever they are.
-    let all = standing_modifiers(state, |at, s| {
-        let mut held = s.planets.iter().filter(|p| p.owner == planet.owner);
-        at == star || held.any(crate::gov_areas::holds_the_seat)
+    let kept = planet.budget.collected_at;
+    let kept = kept.filter(|k| Some(k.owner) == planet.owner);
+    let rates = kept.map(|k| k.rates).or_else(|| {
+        // What reaches its tax: its own system's areas and those that hold
+        // the empire's seat, wherever they are.
+        let all = standing_modifiers(state, |at, s| {
+            let mut held = s.planets.iter().filter(|p| p.owner == planet.owner);
+            at == star || held.any(crate::gov_areas::holds_the_seat)
+        });
+        all.get(star)?.get(index).map(Collection::of)
     });
-    let Some(mods) = all.get(star).and_then(|s| s.get(index)) else {
+    let Some(rates) = rates else {
         return 0;
     };
     let l = &planet.economy;
-    let own = planet_taxes(l.gross_product, l.trade, planet.tax_rate, mods);
+    let own = planet_taxes(l.gross_product, l.trade, planet.tax_rate, rates);
     if crate::system::collects(system, empire.id, star as u32, &empire.holdings) != Some(index) {
         return own;
     }
@@ -1893,7 +1903,7 @@ pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64
         .fold((0, 0), |(g, t), p| {
             (g + p.economy.gross_product, t + p.economy.trade)
         });
-    own + system_taxes(product, trade, empire.taxes.system, mods)
+    own + system_taxes(product, trade, empire.taxes.system, rates)
 }
 
 /// The AU that would finish terraforming the planet, rounded up (planet
@@ -3860,7 +3870,11 @@ pub(crate) fn produce(
         keep_made(planet, kept);
         planet.economy = ledger;
         let (product, trade) = (ledger.gross_product, ledger.trade);
-        let own = planet_taxes(product, trade, planet.tax_rate, &work.mods);
+        let rates = Collection::of(&work.mods);
+        let own = planet_taxes(product, trade, planet.tax_rate, rates);
+        planet.budget.collected_at = planet
+            .owner
+            .map(|owner| crate::spending::CollectedAt { owner, rates });
         planet.budget.receive_grants();
         planet.budget.income = own;
         planet.budget.balance = planet.budget.balance.saturating_add(own);
@@ -3886,7 +3900,8 @@ pub(crate) fn produce(
         {
             continue;
         }
-        let tax = system_taxes(product, trade, empire.taxes.system, &work.mods);
+        let rates = Collection::of(&work.mods);
+        let tax = system_taxes(product, trade, empire.taxes.system, rates);
         if let Some(planet) = system.planets.get_mut(work.index) {
             planet.budget.income = planet.budget.income.saturating_add(tax);
             planet.budget.balance = planet.budget.balance.saturating_add(tax);
