@@ -1595,6 +1595,8 @@ struct Hud {
     planet_view: usize,
     /// How far the planets list is scrolled.
     planet_bar: scroll_bar::Lines,
+    /// The Planets screen was up when last drawn, its list made for the turn.
+    planets_up: bool,
     /// The planets list's picked line, for its buttons: star and orbit.
     planet_pick: Option<(usize, u8)>,
     /// The planets screen's LOCATION tab is open: a map of the galaxy
@@ -2501,7 +2503,7 @@ impl Hud {
             return None;
         }
         let orders = [queued, &sends].concat();
-        let (low, high) = moo3_client::orders::arrival(state, &chosen, &orders)?;
+        let (low, high) = moo3_client::orders::arrival(state, &chosen, star, &orders)?;
         let turns = if low == high {
             low.to_string()
         } else {
@@ -3152,6 +3154,7 @@ impl Hud {
             planet_filters: 0,
             planet_view: 0,
             planet_bar: Default::default(),
+            planets_up: false,
             planet_pick: None,
             planets_location: false,
             awaited_star: None,
@@ -4199,11 +4202,22 @@ impl Hud {
         // the star system screen there.
         let hidden = self.picks_in_game;
         let planet = self.open.as_deref() == Some(main_screen::PLANET_INFO);
-        let closed = self.formation.take().is_some()
+        let over = self.formation.take().is_some()
             || self.task_force.as_mut().is_some_and(|f| f.escape())
             || self.task_force.take().is_some()
             || (self.new_design_open() && self.new_design.asks.take().is_some())
-            || self.encyclopedia.take().is_some()
+            || self.encyclopedia.take().is_some();
+        // A panel of the planet screen goes alone; one on its way has no
+        // button to press yet.
+        if !over && planet && !hidden {
+            if self.planet.moving() {
+                return Closed::Dead;
+            }
+            if self.planet.close_panel() {
+                return Closed::Yes;
+            }
+        }
+        let closed = over
             || (!(hidden && planet) && self.close_open())
             || (!hidden && self.system_view.take().is_some());
         if closed {
@@ -5370,6 +5384,7 @@ impl Hud {
         self.chat.open = false;
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
+        self.planets_up = false;
         self.sitrep = match session.player {
             Some(me) => moo3_client::sitrep::changes(session.view(), report, me, &self.names),
             None => Vec::new(),
@@ -7294,11 +7309,11 @@ impl Hud {
         None
     }
 
-    /// A key while the planet screen's RENAME box is open: `None` for
-    /// Escape. Gives the order to rename.
+    /// A key while the planet screen's RENAME box is open. Gives the order
+    /// to rename.
     fn planet_key(
         &mut self,
-        key: Option<&moo3_client::setup::Key>,
+        key: &moo3_client::setup::Key,
         state: &GameState,
         player: Option<EmpireId>,
         queued: &[Command],
@@ -12373,8 +12388,7 @@ impl Hud {
         };
         let worth = moo3_sim::planet_value::planet_value(state, g.star, p).total();
         if let Some(ring) = painter.picture(&format!("ring_{:02}", worth.min(1000) / 50)) {
-            let at = [area.at[0] + 1.0, area.at[1]];
-            out.push(Placed::at(ring, at));
+            out.push(Placed::at(ring, area.at));
         }
         let map = self.planet_map(p, painter);
         let px = (area.size[0].min(area.size[1]) * 0.87 * k).round().max(8.0) as u32;
@@ -12385,8 +12399,10 @@ impl Hud {
         let size = px as f32 / k;
         out.push(Placed {
             image,
+            // In the middle of the ring, a little narrower than its rect (as
+            // on the original's pictures).
             at: [
-                area.at[0] + (area.size[0] - size) / 2.0,
+                area.at[0] + (area.size[0] - size) / 2.0 - 1.0,
                 area.at[1] + (area.size[1] - size) / 2.0,
             ],
             size: [size, size],
@@ -12475,6 +12491,18 @@ impl Hud {
             shown: main_screen::PLANET_LINES,
         };
         self.planet_bar = self.planet_bar.kept(picked, fit);
+    }
+
+    /// The Planets screen is about to be drawn, or not. As it opens, and for
+    /// a new turn, its list is made anew (`0x4ccdd0`): from the top, or as far
+    /// as shows the picked planet.
+    fn planets_shown(&mut self, state: &GameState, player: Option<EmpireId>) {
+        let up = self.open.as_deref() == Some(main_screen::PLANETS_FRAME);
+        if up && !self.planets_up {
+            self.planet_bar = Default::default();
+            self.planets_again(state, player);
+        }
+        self.planets_up = up;
     }
 
     /// Whether `p` in the window is on the open screen's list `name`.
@@ -14195,6 +14223,7 @@ impl Hud {
         }
         let personnel = self.open.as_deref() == Some("MainUI_LeadersPanel_Frame");
         self.personnel.shown(personnel);
+        self.planets_shown(state, player);
         if self.front.is_some() {
             return self.front_pictures(state, player, window);
         }
@@ -18499,20 +18528,21 @@ impl ApplicationHandler for App {
                 self.refresh();
             }
             // The planet screen's RENAME box takes the keys while it is
-            // open.
+            // open, but for Escape: BACK is live beside it, so that leaves
+            // the screen (`0x452160`).
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.planet.typing()
+                    && !is_escape(&event)
                     && self.hud.open.as_deref() == Some(main_screen::PLANET_INFO)
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event, self.hud.keys);
-                if key.is_none() && !is_escape(&event) {
-                    // Shift, Num Lock and the like: not Escape.
+                // Shift, Num Lock and the like type nothing.
+                let Some(key) = typed(&event, self.hud.keys) else {
                     return;
-                }
+                };
                 let order = self.hud.planet_key(
-                    key.as_ref(),
+                    &key,
                     self.session.view(),
                     self.session.player,
                     self.session.queued(),
@@ -21914,6 +21944,93 @@ mod tests {
         assert_eq!(hud.planet_bar.first(less), total - fit.shown);
     }
 
+    /// The list starts at the top each time the screen opens and after END
+    /// TURN (`0x4ccdd0`), but shows the picked planet, and keeps its place
+    /// from one picture to the next.
+    #[test]
+    fn the_planets_list_starts_at_the_top_each_turn() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let camera = Camera::new([800.0, 600.0]);
+        let spots = hud.planet_spots(&state, me).unwrap();
+        let fit = scroll_bar::LineFit {
+            room: 310.0,
+            total: spots.len(),
+            shown: main_screen::PLANET_LINES,
+        };
+        let mut session = Session::new(state.clone(), me);
+        hud.pictures(&state, me, &[], &camera);
+        hud.planet_bar = hud.planet_bar.step(10, fit);
+        hud.pictures(&state, me, &[], &camera);
+        assert_eq!(hud.planet_bar.first(fit), 10);
+        hud.end_turn(&mut session);
+        hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
+        hud.pictures(&session.state, me, &[], &camera);
+        assert_eq!(hud.planet_bar.first(fit), 0, "after END TURN");
+        // Shut and opened again, with a planet picked further down.
+        hud.planet_bar = hud.planet_bar.step(10, fit);
+        hud.planet_pick = Some(spots[6]);
+        hud.open = None;
+        hud.pictures(&state, me, &[], &camera);
+        hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
+        hud.pictures(&state, me, &[], &camera);
+        assert_eq!(hud.planet_bar.first(fit), 7 - fit.shown);
+    }
+
+    /// Escape on the planet screen closes the open panel alone, a build list
+    /// with its ECONOMICS, and leaves the screen with none open or with the
+    /// RENAME box up (`0x452160`). While a panel slides it does nothing; the
+    /// `g` key goes on after it.
+    #[test]
+    fn escape_closes_a_planets_panel_before_the_screen() {
+        use moo3_client::planet_screen::PlanetScreen;
+        use moo3_client::sitrep::Shows;
+        use std::time::{Duration, Instant};
+        let (mut hud, _) = bars_game();
+        let left = |hud: &Hud| hud.open.as_deref() != Some(main_screen::PLANET_INFO);
+        let open = |hud: &mut Hud| {
+            hud.open_planet((0, 1), Opener::List);
+            hud.planet = PlanetScreen::open_at(Opener::List, Shows::Infrastructure);
+        };
+        let start = Instant::now();
+        let on = |s: u64| start + Duration::from_secs(s);
+        open(&mut hud);
+        (0..4).for_each(|s| drop(hud.planet.step(on(s), 10.0)));
+        assert!(!hud.planet.moving());
+        assert!(hud.close_top() == Closed::Yes && !left(&hud), "the panel");
+        hud.planet.step(on(4), 10.0);
+        assert!(hud.planet.moving());
+        assert!(hud.close_top() == Closed::Dead && !left(&hud), "sliding");
+        (5..9).for_each(|s| drop(hud.planet.step(on(s), 10.0)));
+        assert!(!hud.planet.moving());
+        assert!(hud.close_top() == Closed::Yes && left(&hud), "nothing open");
+        open(&mut hud);
+        hud.go_to_map();
+        assert_eq!(hud.open, None, "the g key goes all the way");
+    }
+
+    #[test]
+    fn escape_leaves_the_planet_with_its_name_box_up() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        let spots = hud.planet_spots(&state, me).unwrap();
+        let own = spots.iter().find(|(star, orbit)| {
+            let system = state.galaxy.systems[*star].as_ref().unwrap();
+            system
+                .planets
+                .iter()
+                .any(|p| p.orbit == *orbit && p.owner == me)
+        });
+        hud.open_planet(*own.unwrap(), Opener::List);
+        hud.click([288.0, 333.0], false, &state, me, &[]);
+        assert!(hud.planet.typing());
+        assert!(hud.escape());
+        assert_eq!(hud.open.as_deref(), Some(main_screen::PLANETS_FRAME));
+    }
+
     /// Up and Down go through the lines of a list once one is picked, and
     /// scroll it before; a page scrolls either way (`0x705590`, `0x7075a0`).
     #[test]
@@ -22850,7 +22967,10 @@ mod tests {
             hud.click(at, false, &state, me, &[]);
             assert!(hud.close_list(), "{what}: a click opens the list");
             hud.click(at, false, &state, me, &[]);
-            assert!(hud.escape() && hud.open.is_none(), "{what}: Escape");
+            assert!(hud.escape(), "{what}: Escape");
+            // The planet window's is a panel's, which goes alone.
+            let panel = screen.as_deref() == Some(main_screen::PLANET_INFO);
+            assert_eq!(hud.open.is_some(), panel, "{what}: Escape");
             assert!(!hud.close_list(), "{what}: the list went too");
             hud.open = screen;
         };

@@ -46,8 +46,9 @@ pub use slides::tab_sound;
 /// Layouts by lowercase name.
 pub type Layouts = HashMap<String, Layout>;
 
-/// Where the screen's layout goes: under the main screen's top bar.
-pub const ORIGIN: [f32; 2] = [0.0, 22.0];
+/// Where the screen's layout goes: the corner of the map display, as the
+/// original hangs it (`0x491d30`). Every corner below counts its 2 across.
+pub const ORIGIN: [f32; 2] = [2.0, 22.0];
 
 /// Where the star's lower right quarter goes, and its size.
 pub const STAR_AT: [f32; 2] = [2.0, 22.0];
@@ -675,6 +676,17 @@ impl PlanetScreen {
         self.panel = panel;
     }
 
+    /// Closes the open panel, with its build list, as Escape does: it
+    /// presses the panel's own closing button (`0x9e3708`), since BACK is
+    /// only a picture under a panel (`0x571f00`). Whether one was open.
+    pub fn close_panel(&mut self) -> bool {
+        let open = self.panel.is_some();
+        if open {
+            self.show(None);
+        }
+        open
+    }
+
     /// Whether a name is being typed, so the keys go to it.
     pub fn typing(&self) -> bool {
         self.rename.is_some()
@@ -685,13 +697,12 @@ impl PlanetScreen {
         self.rename.as_mut()
     }
 
-    /// A key while a name is typed: Enter accepts it, Escape (`None`)
-    /// leaves it.
-    pub fn key(&mut self, g: &Game, key: Option<&Key>) -> Done {
+    /// A key while a name is typed: Enter accepts it. Escape is the
+    /// screen's own and leaves it.
+    pub fn key(&mut self, g: &Game, key: &Key) -> Done {
         match key {
-            None => self.rename = None,
-            Some(Key::Enter) => return self.accept_name(g),
-            Some(k) => {
+            Key::Enter => return self.accept_name(g),
+            k => {
                 if let Some(f) = &mut self.rename {
                     f.key(k);
                 }
