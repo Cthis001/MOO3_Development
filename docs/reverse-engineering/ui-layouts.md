@@ -247,7 +247,7 @@ The list is made of the box's own picture and its words' own type:
   `0x452160`, which press the close button of the first thing up: the alarm
   box, the save, options and exit boxes, the open screen (`0x9d9254`), the
   system view, the planet window's BACK (`PltBackB`), a planet sub-panel. So
-  the screen closes and its list with it. All read in the code, not watched.
+  the screen, or the planet's panel alone, closes and its list with it. All read in the code, not watched.
 * The pointer within 9 pixels (`0x934d58`) of a long list's top or bottom
   edge scrolls it. The port does not do this.
 
@@ -1279,8 +1279,15 @@ screen by its Back. With none it asks whether to end the game (`0x44e400`). It
 never closes the picked star's box, the fleet panel or GAME MENU. A planet
 screen from the Planets list goes back to the list (the list's department closed as the
 planet opened, `0x5714e0`, so it is Back that is pressed; QA saw it, 2026-12-27);
-from the SitRep back to it; from the star system screen back to that. A Master's
-note takes only Space and `m`, its button, and lets no Escape through
+from the SitRep back to it; from the star system screen back to that. With one
+of the planet's panels open it closes that panel alone: the panel turns
+everything in `PlntView` into a still picture (`0x571f00`), BACK with it, so
+Escape does not find `PltBackB` and presses the button in `0x9e3708`, which each
+panel sets to its own once it has opened (`0x584060`, `0x57e790`, `0x583430`,
+`0x578540`) and clears as it has shut. ECONOMICS shuts its build list first
+(`0x578060`). The RENAME box hides nothing, so with it up Escape leaves the
+screen (QA saw both, item 327). A panel on its way takes no Escape in the port.
+A Master's note takes only Space and `m`, its button, and lets no Escape through
 (`0x4ee240`).
 
 The encyclopedia (`0x44e180`) is a screen like the departments: one closes the
@@ -1639,6 +1646,8 @@ With it the original writes the turns, 20 pixels right of the star
 2): "ETA: 5 turn(s)", or "3 - 5" for the soonest and the latest of the picked
 task forces (`0x49d370` for each). With Ctrl held (`0x6e4b60`) the way is the
 one star, straight there off the lanes, and so is the order a click gives.
+Over the star a task force is at the way holds that star alone and the turns are 0:
+"ETA: 0 turn(s)", with Ctrl and without.
 Ported (`orders::arrival`, `orders::Way`). Shift, which adds to the route
 already planned, is the port's own.
 
@@ -2099,7 +2108,10 @@ after the scheduler, which the original does not have, is gone.
 
 ## Planet information
 
-`Planet_information` fills the map area. It has Back... (`PltBackR`),
+`Planet_information` fills the map area. It hangs in the map display
+(`0x491d30`), whose corner is (2, 22), and its first rect lies 2 further right, so
+the ECONOMICS panel's edge is at 4 (measured on pictures of the original,
+panels open and shut; the port had it all 2 pixels too far left). It has Back... (`PltBackR`),
 previous and next planet (`PrvPlntR`, `NxtPlntR`), the planet's picture,
 a statistics box (`PlntStat`: title, then Controlled by, Planet Size,
 Mineral Rating, Biodiversity, Average Fertility, Population, Gravity,
@@ -3369,7 +3381,9 @@ or filter (`0x4c8760`) keeps the list's place: slot 24 (`0x704fb0`) sets the
 first line to 0, but then the thumb (`0x7072d0`) hands its own line back
 (`0x704de0`), no further than the new end. The picked line is then brought just
 into view, whichever side it is on (`0x705260`).
-The Planets list does so (`scroll_bar::Lines`). The shipyards' FLEETS lists
+The Planets list does so (`scroll_bar::Lines`). The screen makes its list anew each
+time it opens and after END TURN (`0x4ccdd0`), so it starts at the top then, or
+as far down as shows the picked planet; the pick lasts (`0x958ab0`). The shipyards' FLEETS lists
 still go by `screen::bar_step`, whole lines too, which rounds a dragged thumb
 to the nearest line.
 
@@ -5228,7 +5242,10 @@ layout) follows the worst region's state as the top bar's does.
   Agreement (31, 31, 0), Diplomatic Channels (31, 31, 31), Enforced Peace
   (31, 14, 0), At War (31, 0, 0). The port's player colours are in another
   order, so the table is written out rather than looked up.
-- A greyed button (frame 3) has grey words, 156, 154, 156.
+- A greyed button (frame 3) has grey words, 156, 154, 156, and so has a
+  greyed tab: one routine turns all the words on a button to their greyed
+  colour (`0x734790`). LIST OF SPIES greys AGENT INSERTION so while the picked
+  spy is away, and the star system screen OTHER FORCES.
 - The espionage lists (`espSRNIA`, `espSRLis`, `espSRRmA`) sit on pale
   panels and take dark words.
 

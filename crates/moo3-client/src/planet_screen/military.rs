@@ -27,10 +27,10 @@ pub enum ForcePick {
 
 /// Where the panel goes: its foot stays where the small panel's was
 /// (`0x728c60`: 466 + 20 - 454, and 22 for the top bar).
-const AT: [f32; 2] = [206.0, 54.0];
+const AT: [f32; 2] = [208.0, 54.0];
 /// The heading's panel (`MilInfo2`) has the same top; the bar itself is 22
 /// above it.
-const HEAD_AT: [f32; 2] = [384.0, AT[1]];
+const HEAD_AT: [f32; 2] = [386.0, AT[1]];
 const DISBAND: &str = "DsbndSlR";
 /// A ground unit's three lists of figures, and the blank before them.
 const FIGURES: [&str; 3] = ["CbtValsR", "PrfValsR", "EqpValsR"];

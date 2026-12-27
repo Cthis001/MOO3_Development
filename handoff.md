@@ -1,9 +1,10 @@
-# Handoff: Stealth designs without ECM keep their parts (part of row 8.7), 2026-12-27
+# Handoff: small differences on the planet, fleet and spy screens (part of row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
+([Stealth designs keep their parts](docs/handoffs/stealth-keeps-parts/handoff.md),
+[**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
 [a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
 [the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
 [**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
@@ -64,13 +65,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md), 4.
+Plan and outcome: [`docs/plans/planet-fleet-spy-screens.md`](docs/plans/planet-fleet-spy-screens.md).
 
-* With the Stealth box ticked and no ECM known, AUTO-BUILD makes the design as with the box
-  unticked (`designer::person_design`). The original leaves out the mission's own part or
-  weapons on all ten missions (bug 196); the difference is cthis's choice.
+* Planet screen: Escape closes the open panel alone (ECONOMICS with its build
+  list), and leaves the screen with none open or the RENAME box up (QA 327).
+* Planet screen: all of it is 2 pixels further right. QA saw it on the shut
+  ECONOMICS panel; the pictures show it everywhere, opened panels too.
+* Fleet box: "ETA: 0 turn(s)" over the star the picked force is at.
+* Greyed tabs have grey words: AGENT INSERTION, and OTHER FORCES on the star
+  system screen by the same routine.
+* The Planets list starts at the top each time its screen opens and after END
+  TURN, or as far down as shows the picked planet.
 * No turn rule, order or save changed.
 
 ## Left
 
-* Nothing here. What the handoffs above list under "Left" still stands.
+* Other text boxes in the port still take Escape for themselves: a star's
+  RENAME, the names on the ASSEMBLY screens, the encyclopedia's search and the
+  shipyards' speed box. In the original's code Escape goes to what is behind the
+  box, as here. Not seen in the original yet; ask QA before changing them.
+* Opened from the star system screen, the planet screen also shows that system's
+  star and row of planets. Whether those are 2 pixels further right too is
+  not known: there is no picture of the original with them.
+* What the handoffs above list under "Left" still stands, but for "ETA: 0 turn(s)".
