@@ -62,7 +62,7 @@ use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
-use crate::film::{Actor, ActorKind, Film, Happening, Taken};
+use crate::film::{Actor, ActorKind, Film, Happening, Source, Taken, Tally};
 use crate::fleet::CombatProfile;
 use tactics::{Firing, Station, Tactics};
 
@@ -1371,7 +1371,13 @@ pub fn resolve_on(
         // either, and looking draws nothing ([`aim`] depends only on the
         // side and the piece).
         let mut blind: Vec<(u8, Option<usize>)> = Vec::new();
+        let mut tally = Tally::default();
         for &i in &acting {
+            let source = if ships[i].fighter {
+                Source::Launched(false, ships[i].launched_at)
+            } else {
+                Source::Guns
+            };
             for m in 0..ships[i].mounts.len() {
                 if ships[i].mounts[m].ready_at != t {
                     continue;
@@ -1390,7 +1396,7 @@ pub fn resolve_on(
                                 let hit = strike(&mut ships, &mut flying, to, &weapon, at, t, rng);
                                 volleys += 1;
                                 if let Some(film) = film.as_deref_mut() {
-                                    note_shot(film, t, i, &weapon, to, hit);
+                                    note_shot(film, &mut tally, t, i, &weapon, to, (source, hit));
                                 }
                             }
                             next_fire(t, &weapon)
@@ -1426,7 +1432,7 @@ pub fn resolve_on(
                 };
                 volleys += u32::from(fired.is_some());
                 if let (Some(film), Some((target, hit))) = (film.as_deref_mut(), fired) {
-                    note_shot(film, t, i, &weapon, target, hit);
+                    note_shot(film, &mut tally, t, i, &weapon, target, (source, hit));
                 }
             }
             for r in 0..ships[i].racks.len() {
@@ -1522,7 +1528,8 @@ pub fn resolve_on(
                                 struck,
                             },
                         );
-                        film.hurt(t, taken.hurt(k));
+                        let source = Source::Launched(true, m.launched_at);
+                        tally.add(film, (from, source), k, taken);
                     }
                 }
                 Burst::Met => {
@@ -1543,6 +1550,7 @@ pub fn resolve_on(
             }
         }
         if let Some(film) = film.as_deref_mut() {
+            tally.show(film, t);
             for (who, (s, gone)) in ships.iter().zip(&mut gone).enumerate() {
                 if !s.alive() && !*gone {
                     *gone = true;
@@ -1565,14 +1573,15 @@ pub fn resolve_on(
     }
 }
 
-/// Keep a shot of ship `i`'s in the film.
+/// Keep a shot of ship `i`'s in the film, and what it took in the tally.
 fn note_shot(
     film: &mut Film,
+    tally: &mut Tally,
     t: i64,
     i: usize,
     weapon: &Weapon,
     target: Target,
-    (struck, taken): (u8, Taken),
+    (source, (struck, taken)): (Source, (u8, Taken)),
 ) {
     let what = match target {
         Target::Ship(to) => Happening::Shot {
@@ -1585,7 +1594,7 @@ fn note_shot(
     };
     film.note(t, what);
     if let Target::Ship(to) = target {
-        film.hurt(t, taken.hurt(to));
+        tally.add(film, (i, source), to, taken);
     }
 }
 
