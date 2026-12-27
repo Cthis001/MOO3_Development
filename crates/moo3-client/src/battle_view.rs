@@ -2359,7 +2359,9 @@ pub(crate) mod tests {
         };
         let on = |i: usize| Glare::blast(format!("on {i}"), v.place(i).0, 1.0);
         let away = |i: usize| lens.seen(v.place(i).0)[1];
-        let mut ships: Vec<usize> = (0..v.film.actors.len()).filter(|&i| v.here(i)).collect();
+        let mut ships: Vec<usize> = (0..v.film.actors.len())
+            .filter(|&i| v.here(i) && matches!(v.looks[i], Look::Model { .. }))
+            .collect();
         ships.sort_by(|&a, &b| away(b).total_cmp(&away(a)));
         ships.dedup_by(|a, b| away(*a) == away(*b));
         let (far, near) = (ships[0], ships[ships.len() - 1]);
