@@ -47,7 +47,7 @@ pub const FIND_BOX: &str = "TextEntR";
 const FIND_WORDS: &str = "TextEntR/@3,2";
 pub const FIND: &str = "FindBRct";
 /// The longest keyword (the last number of the box's `SRTXTEDT`).
-pub const FIND_MAX: usize = 28;
+const FIND_MAX: usize = 28;
 /// The words a search leaves out (`UNI_ARTS`), and the order the index
 /// sorts by (`UNI_SORT`: each entry's letters are alike).
 const ARTICLES: &str = "UNI_ARTS";

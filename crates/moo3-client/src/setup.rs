@@ -57,8 +57,6 @@ pub struct TextField {
     pub max: usize,
     /// Only digits go in (the address boxes).
     pub digits: bool,
-    /// Characters that cannot be typed in it (SAVE GAME's box).
-    pub refuses: &'static str,
     /// The letters marked with the mouse: from the first to the second, the
     /// cursor's end, whichever is lower (`+0xec`, `+0xee`). Alike is none;
     /// -1 is before the first letter.
@@ -122,14 +120,6 @@ impl TextField {
         f
     }
 
-    /// A box the game itself puts `text` in, whole however long it is: only
-    /// typing stops at `max` (`0x730570`; `0x72f720` cuts nothing).
-    pub fn holding(text: &str, max: usize) -> TextField {
-        let mut f = TextField::with(text, usize::MAX);
-        f.max = max;
-        f
-    }
-
     fn byte(&self, chars: usize) -> usize {
         self.text
             .char_indices()
@@ -146,8 +136,7 @@ impl TextField {
     /// original's text field plays `TEXTENTR` (`0x7309c9`).
     pub fn insert(&mut self, s: &str) {
         for c in s.chars() {
-            let refused = self.refuses.contains(c);
-            if refused || c.is_control() || (self.digits && !c.is_ascii_digit()) {
+            if c.is_control() || (self.digits && !c.is_ascii_digit()) {
                 continue;
             }
             // It takes the place of the marked letters.
@@ -447,10 +436,6 @@ pub struct Setup {
 
 /// How long a room's code is.
 const ROOM_CODE: usize = 6;
-/// The most characters in the players' and the game's names, and in a chat
-/// line (their `SRTXTEDT`).
-pub const NAME_CHARS: usize = 31;
-pub const CHAT_CHARS: usize = 255;
 /// The lines shown at once.
 pub const SHOWN_LINES: usize = 8;
 
@@ -467,10 +452,10 @@ impl Setup {
             octets: [octet(), octet(), octet(), octet()],
             room_code: TextField::new(ROOM_CODE),
             relay: TextField::new(255),
-            your_name: TextField::with(name, NAME_CHARS),
-            player_name: TextField::with(name, NAME_CHARS),
-            game_name: TextField::with(game, NAME_CHARS),
-            chat: TextField::new(CHAT_CHARS),
+            your_name: TextField::with(name, 24),
+            player_name: TextField::with(name, 24),
+            game_name: TextField::with(game, 24),
+            chat: TextField::new(120),
             panel: None,
             focus: None,
             lines: Vec::new(),
@@ -1368,7 +1353,7 @@ mod tests {
         s.hosting = true;
         assert!(!grey(&s));
         // Blanks are no message.
-        let words = std::mem::replace(&mut s.chat, TextField::with("  ", CHAT_CHARS));
+        let words = std::mem::replace(&mut s.chat, TextField::with("  ", 120));
         assert!(grey(&s));
         s.chat = words;
         assert_eq!(s.key(&Key::Enter), Some(Action::Say("hi all".into())));

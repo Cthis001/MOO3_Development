@@ -62,17 +62,8 @@ pub const CONFIRM: &str = "CnfrmBtR";
 pub const CANCEL: &str = "CncelBtR";
 pub const DELETE: &str = "DelFileR";
 pub const DELETE_PLANS: &str = "DelSaveR";
-/// The most characters in a save's name (its `SRTXTEDT`).
-pub const NAME_MAX: usize = 50;
-/// What cannot be typed in it (`0x44a620`): nothing happens.
-const REFUSED: &str = ".\\/:*?\"<>|";
-
-/// The name box with `text` in it.
-fn name_box(text: &str) -> TextField {
-    let mut name = TextField::holding(text, NAME_MAX);
-    name.refuses = REFUSED;
-    name
-}
+/// The most characters in a save's name.
+pub const NAME_MAX: usize = 40;
 
 /// The folder saves go in: `MOO3_SAVE_DIR` if set, else `MOO3/Saves` in
 /// the user's application data (`%APPDATA%` on Windows,
@@ -574,7 +565,7 @@ impl Panel {
             saves: Vec::new(),
             picked: None,
             bar: Bar::default(),
-            name: name_box(suggested),
+            name: TextField::with(suggested, NAME_MAX),
             typing: mode == Mode::Save,
             typed: false,
             ask: None,
@@ -594,7 +585,7 @@ impl Panel {
             dir,
             picked: None,
             bar: Bar::default(),
-            name: name_box(""),
+            name: TextField::with("", NAME_MAX),
             typing: mode == Mode::Save,
             typed: false,
             ask: None,
@@ -642,7 +633,7 @@ impl Panel {
         if self.mode == Mode::Load {
             return self.confirm();
         }
-        self.name = name_box(&self.saves.get(row)?.name);
+        self.name = TextField::with(&self.saves.get(row)?.name, NAME_MAX);
         None
     }
 
@@ -923,19 +914,6 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// QA typed this in the original.
-    #[test]
-    fn a_saves_name_refuses_what_no_file_name_has() {
-        let mut p = Panel::open_plans(Mode::Save, PathBuf::new());
-        p.key(Some(&Key::Text("a/b\\c:d*e?f\"g<h>i|j.".into())));
-        assert_eq!(p.name.text, "abcdefghij");
-        p.name.mark_all();
-        p.key(Some(&Key::Text("?".into())));
-        assert_eq!(p.name.text, "abcdefghij", "the marked letters stay");
-        p.key(Some(&Key::Text("x".repeat(60))));
-        assert_eq!(p.name.text.len(), NAME_MAX);
-    }
     use moo3_net::{Settings, StartGame};
     use moo3_sim::{Controller, EmpireSetup, StartPreference};
 

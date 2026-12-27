@@ -14659,6 +14659,57 @@ fn staging_game() -> moo3_sim::GameState {
     s
 }
 
+/// A ship a planet finishes this turn is in this turn's battle there, and
+/// counts in the strength the scheduler shows. Until network protocol 66
+/// planets built after the battles.
+#[test]
+fn a_ship_finished_this_turn_is_in_this_turns_battle() {
+    use moo3_sim::staging::{stage_battle, Staging};
+    let played = |queued: bool, spends_after_battles: bool| {
+        let mut s = staging_game();
+        let (star, orbit) = home_planet(&s, 2);
+        // One of the owner's designs guards the system it is built in.
+        let mut guard = s.empires[2].designs[0].clone();
+        guard.kind = moo3_sim::fleet::HullKind::System;
+        let design = u16::try_from(s.empires[2].designs.len()).unwrap();
+        s.empires[2].designs.push(guard);
+        let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+        let home = system.planets.iter_mut().find(|p| p.orbit == orbit);
+        let home = home.unwrap();
+        home.ship_queue.clear();
+        if queued {
+            home.ship_queue.push(moo3_sim::shipyard::BuildItem {
+                design,
+                count: 1,
+                cost: 1,
+                min_turns: 0,
+                turns: 1,
+                progress: 0,
+                building: None,
+                troop: false,
+                governor: false,
+                region: None,
+                scrap: false,
+            });
+        }
+        let me = s.empires[1].id;
+        stage_battle(&mut s, me, Some(star), Staging::Space).unwrap();
+        let past = moo3_sim::PastRules {
+            spends_after_battles,
+            ..Default::default()
+        };
+        let report = s.advance_by(&[], past);
+        let fight = report.schedule.iter().find(|c| c.star == star).unwrap();
+        let own = s.fleets.ships.iter().filter(|x| x.design == design).count();
+        (fight.strength_of(0) + fight.strength_of(1), own)
+    };
+    let (without, none) = played(false, false);
+    assert_eq!(none, 0);
+    assert_eq!(played(true, false).0, without + 1);
+    // It is built either way.
+    assert_eq!(played(true, true), (without, 1));
+}
+
 /// `--battle space`: staging moves the attacker's task forces to the
 /// nearest enemy's home, makes them enemies, and the next turn fights a
 /// space battle there, the same way every time.

@@ -383,12 +383,55 @@ pub struct PastRules {
     /// ([`crate::system::Region::remembered`]). As until network protocol 65.
     /// The start of a game ([`GameState::with_empires_by`]) goes by it too.
     pub crumbs_stay: bool,
+    /// The planets spend their budgets and finish what they build after the
+    /// turn's battles, so what is finished this turn is not in them. As until
+    /// network protocol 66.
+    pub spends_after_battles: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 36] = [
+    pub const ALL: [PastRules; 37] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            spends_after_battles: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -426,6 +469,7 @@ impl PastRules {
             unrest_before_work: false,
             before_wings: false,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -464,6 +508,7 @@ impl PastRules {
             unrest_before_work: false,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -502,6 +547,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -540,6 +586,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -578,6 +625,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -616,6 +664,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -654,6 +703,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -692,6 +742,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -730,6 +781,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -768,6 +820,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -806,6 +859,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -844,6 +898,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -882,6 +937,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -920,6 +976,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -958,6 +1015,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -996,6 +1054,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1034,6 +1093,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1072,6 +1132,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1110,6 +1171,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1148,6 +1210,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1186,6 +1249,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1224,6 +1288,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1262,6 +1327,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1300,6 +1366,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1338,6 +1405,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1376,6 +1444,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1414,6 +1483,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1452,6 +1522,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1490,6 +1561,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1528,6 +1600,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1566,6 +1639,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1604,6 +1678,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1642,6 +1717,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1680,6 +1756,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1718,6 +1795,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1756,6 +1834,7 @@ impl PastRules {
             unrest_before_work: true,
             before_wings: true,
             crumbs_stay: true,
+            spends_after_battles: true,
         },
     ];
 
@@ -2683,7 +2762,7 @@ impl GameState {
             state.dice = Some(state.shared_dice());
             state.past.unrest_before_work = past.unrest_before_work;
             state.past.crumbs_stay = past.crumbs_stay;
-            state.age_galaxy(&mut Steps::default());
+            state.age_galaxy(&mut Steps::default(), None);
             state.past = PastRules::default();
             state.opening = false;
         }
@@ -2990,14 +3069,19 @@ impl GameState {
         let mut conflicts = Vec::new();
         // How every battle was set up, those between computers too.
         let mut planned = Vec::new();
+        // What the planets spent before the battles, for the ageing.
+        let mut spent = None;
         let mut owners = self.owners();
         let mut known = self.empires.len();
         for phase in Phase::ALL {
             match phase {
-                Phase::ApplyOrders => self.apply_orders(orders, &mut report, &mut steps),
+                Phase::ApplyOrders => {
+                    self.apply_orders(orders, &mut report, &mut steps);
+                    spent = self.spend_budgets(&mut steps);
+                }
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => {
-                    self.age_galaxy(&mut steps);
+                    self.age_galaxy(&mut steps, spent.take());
                     // Each empire's AI ages the orders it keeps, this turn's
                     // too (empire slot 44, `0x6737c4`): the viceroys of the
                     // turn that opens next see them as the autosave has them.
@@ -3311,8 +3395,199 @@ impl GameState {
         }
     }
 
+    /// What the planets' economy reads of each empire, by slot.
+    fn economies<'a>(
+        (empires, effects): (&'a [Empire], &'a [Vec<crate::modifiers::Entry>]),
+        kept_upkeep: &[(EmpireId, i64)],
+        past: PastRules,
+        opening: bool,
+    ) -> Vec<crate::homeworld::EmpireEconomy<'a>> {
+        empires
+            .iter()
+            .zip(effects)
+            .map(|(e, fx)| crate::homeworld::EmpireEconomy {
+                id: e.id,
+                race: e.race,
+                government: e.government,
+                taxes: e.taxes,
+                oppression: e.oppression,
+                slave_oppression: e.slave_oppression,
+                effects: fx,
+                tech: &e.tech,
+                holdings: &e.holdings,
+                kept_orders: &e.kept_orders,
+                // Kept for exactly those whose turn opened as a
+                // person's, also when they left since.
+                viceroys_ran: kept_upkeep.iter().any(|k| k.0 == e.id),
+                owners_work_moons: past.before_prompt_footing,
+                owners_judge_sites: past.owners_judge_sites,
+                // Paid with the orders (`pay_budget_items`), which do
+                // not come while a game is made.
+                military_grants: if e.alive && !opening {
+                    e.budget_items[crate::empire::MILITARY_GRANTS].max(0)
+                } else {
+                    0
+                },
+            })
+            .collect()
+    }
+
+    /// Every planet's star, orbit and owner, in the order of the map.
+    fn held_planets(&self) -> impl Iterator<Item = crate::homeworld::Held> + '_ {
+        let systems = self.galaxy.systems.iter().enumerate();
+        systems.flat_map(|(star, s)| {
+            let planets = s.iter().flat_map(|s| &s.planets);
+            planets.map(move |p| (star, p.orbit, p.owner))
+        })
+    }
+
+    /// What keeping ships and buildings costs, by [`moo3_data::rules::fleet::upkeep`].
+    fn maintenance_rates(&self) -> [Fixed; 10] {
+        let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
+        rates.unwrap_or([Fixed::ZERO; 10])
+    }
+
+    /// Every planet spends its budget and finishes what it can (planet slot
+    /// 45), then its empire's military grants are spent: near the end of the
+    /// empires' updates after the orders (slot 78, `0x6777c0`), and so before
+    /// the turn's battles. A ship finished now is in them. It reads the
+    /// modifiers as the orders left them ([`Self::spend_research`]).
+    /// Production comes with the ageing ([`Self::age_galaxy`]).
+    fn spend_budgets(&mut self, steps: &mut Steps) -> Option<crate::homeworld::Spent> {
+        if self.past.spends_after_battles {
+            return None;
+        }
+        let rules = self.races.clone()?;
+        for e in &mut self.empires {
+            crate::sharing::hold(&mut e.holdings, e.id, &self.galaxy.systems);
+        }
+        // The step fills the empires' own lists first (slot 47), so they go
+        // by what the orders changed. The Heavy Foot is still last turn's:
+        // the saves' planets have paid by that one.
+        for e in &mut self.empires {
+            e.government_effects = government_effects(&rules, e);
+        }
+        let labour = self
+            .held_planets()
+            .zip(self.labour_facts(&rules).into_iter().flatten())
+            .collect();
+        let effects: Vec<_> = self.empires.iter().map(Empire::effects).collect();
+        let economies = Self::economies(
+            (&self.empires, &effects),
+            &self.kept_upkeep,
+            self.past,
+            self.opening,
+        );
+        let rates = self.maintenance_rates();
+        let links = crate::homeworld::Links::new(&self.galaxy);
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
+        let stood = crate::homeworld::labourers(&self.galaxy.systems);
+        let mut spent = crate::homeworld::spend(
+            &rules,
+            &mut self.galaxy.systems,
+            &links,
+            &economies,
+            &crate::homeworld::SpendingFacts {
+                building_rate: rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
+                stood: &stood,
+                garrisons: &crate::fleet::garrison_upkeep(&rates, &self.empires, &self.fleets),
+                opening: self.opening,
+                old_main_keeps: self.past.before_lost_seats,
+            },
+            &mut rng,
+        );
+        self.settle_spending(&mut spent.income, steps);
+        self.launch_built(&mut spent.income);
+        spent.labour = labour;
+        Some(spent)
+    }
+
+    /// Tells the empires what their planets finished and scrapped, sends new
+    /// ground units to their pools and gives back the grants left over.
+    fn settle_spending(
+        &mut self,
+        income: &mut [crate::homeworld::EmpireIncome],
+        steps: &mut Steps,
+    ) {
+        for (e, i) in self.empires.iter_mut().zip(income) {
+            steps.at(Step::Spending, &self.reports);
+            let mut told = Vec::new();
+            for (star, orbit, category) in std::mem::take(&mut i.scrapped) {
+                use crate::reports::{kind, Report, Value};
+                let kind = match category {
+                    crate::spending::IMPROVEMENTS => kind::ECON_MAINT_SCRAP,
+                    crate::spending::MILITARY => kind::SECURITY_MAINT_SCRAP,
+                    // Told under a name no text has (see `kind`).
+                    _ => continue,
+                };
+                let planet = Value::Planet { star, orbit };
+                told.push((star, orbit, Report::new(e.id, kind).value1(planet)));
+            }
+            let built = |(star, orbit, item, military): &(_, _, _, bool)| {
+                let planet = crate::reports::Value::Planet {
+                    star: *star,
+                    orbit: *orbit,
+                };
+                crate::reports::built(e.id, planet, item, *military, &e.designs)
+            };
+            told.extend(i.finished.iter().map(|f| (f.0, f.1, built(f))));
+            // The planets spend in the order the empire gained them.
+            told.sort_by_key(|&(star, orbit, _)| crate::sharing::place(&e.holdings, star.0, orbit));
+            self.reports.extend(told.into_iter().map(|t| t.2));
+            steps.at(Step::Grants, &self.reports);
+            self.reports.extend(i.granted.iter().map(built));
+            // New ground units join the pool (empire slot 231), where
+            // they train once with the rest of it, further on this turn
+            // (`train_pool`).
+            for mut unit in std::mem::take(&mut i.recruits) {
+                if self.past.recruits_train_twice {
+                    unit.train(crate::ground::Duty::Pool);
+                }
+                crate::ground::return_to_pool(&mut e.troop_pool, unit);
+            }
+            // What its planets could not keep up.
+            for ship in std::mem::take(&mut i.scrapped_ships) {
+                if let Some(s) = self.fleets.ships.get_mut(ship) {
+                    s.gone = true;
+                    s.task_force = None;
+                }
+            }
+            // The military grants nothing was left to build with go
+            // back at once, so the ageing starts with them.
+            if i.grants_left > 0 {
+                e.treasury = e.treasury.saturating_add(i.grants_left);
+                e.ledger.start_treasury = e.ledger.start_treasury.saturating_add(i.grants_left);
+                e.ledger.debt_interest = debt_interest(e, e.ledger.start_treasury);
+            }
+        }
+    }
+
+    /// Finished ship queue items become ships at their star, or in the
+    /// reserve.
+    fn launch_built(&mut self, income: &mut [crate::homeworld::EmpireIncome]) {
+        let of = self.empires.iter().map(|e| e.id).zip(income);
+        let built: Vec<_> = of
+            .flat_map(|(id, i)| {
+                std::mem::take(&mut i.built)
+                    .into_iter()
+                    .map(move |b| (id, b))
+            })
+            .collect();
+        for (owner, (star, orbit, item, crew)) in built {
+            let kind = self.design(owner, item.design).map(|d| d.kind);
+            let home = self.empire(owner).and_then(|e| e.home);
+            let star = match home {
+                Some(home) if kind == Some(crate::fleet::HullKind::Star) => home,
+                _ => star,
+            };
+            let orbital = kind == Some(crate::fleet::HullKind::Orbital);
+            let orbit = orbital.then_some(orbit);
+            crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item, crew);
+        }
+    }
+
     /// Production, growth and research; only growth so far.
-    fn age_galaxy(&mut self, steps: &mut Steps) {
+    fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) {
         // Each empire's own modifier list empties first (slot 49,
         // `0x6781f0`), taking what specials found last turn gave.
         for e in &mut self.empires {
@@ -3549,7 +3824,18 @@ impl GameState {
             crate::trade_stars::note_near(&mut self.empires, &self.galaxy);
             // Each empire's forced labour (`0x6838d0`) comes before its
             // planets' turns.
-            let facts = self.labour_facts(rules);
+            let mut facts = self.labour_facts(rules);
+            if let Some(spent) = &spent {
+                // An area finished this turn is not staffed until the next
+                // (area `+0x28`), so it has no room for labourers yet. A
+                // planet taken since goes by its new owner's.
+                let now = facts.iter_mut().flatten().zip(self.held_planets());
+                for ((facts, at), (then, before)) in now.zip(&spent.labour) {
+                    if at == *then {
+                        facts.clone_from(before);
+                    }
+                }
+            }
             let stood = crate::homeworld::labourers(&self.galaxy.systems);
             let mut labour_rng = self.take_dice();
             Self::forced_labour(
@@ -3603,53 +3889,35 @@ impl GameState {
             };
             // Unrest rolls on these, the planets' own steps on theirs.
             let mut shared = self.take_dice();
-            let economies: Vec<_> = self
-                .empires
-                .iter()
-                .zip(&effects)
-                .map(|(e, fx)| crate::homeworld::EmpireEconomy {
-                    id: e.id,
-                    race: e.race,
-                    government: e.government,
-                    taxes: e.taxes,
-                    oppression: e.oppression,
-                    slave_oppression: e.slave_oppression,
-                    effects: fx,
-                    tech: &e.tech,
-                    holdings: &e.holdings,
-                    kept_orders: &e.kept_orders,
-                    // Kept for exactly those whose turn opened as a
-                    // person's, also when they left since.
-                    viceroys_ran: self.kept_upkeep.iter().any(|k| k.0 == e.id),
-                    owners_work_moons: self.past.before_prompt_footing,
-                    owners_judge_sites: self.past.owners_judge_sites,
-                    // Paid with the orders (`pay_budget_items`), which do
-                    // not come while a game is made.
-                    military_grants: if e.alive && !self.opening {
-                        e.budget_items[crate::empire::MILITARY_GRANTS].max(0)
-                    } else {
-                        0
-                    },
-                })
-                .collect();
-            let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
-            let rates = rates.unwrap_or([Fixed::ZERO; 10]);
+            let economies = Self::economies(
+                (&self.empires, &effects),
+                &self.kept_upkeep,
+                self.past,
+                self.opening,
+            );
+            let rates = self.maintenance_rates();
             let garrisons = crate::fleet::garrison_upkeep(&rates, &self.empires, &self.fleets);
             let lifted = crate::blockade::lifted(self);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let links = crate::homeworld::Links::new(&self.galaxy);
-            let (income, unsettled) = crate::homeworld::produce(
+            let calmed = std::mem::take(&mut self.calmed);
+            let settled = spent.is_some();
+            let (mut income, unsettled) = crate::homeworld::produce(
                 rules,
                 &mut self.galaxy.systems,
                 &links,
                 &economies,
-                &std::mem::take(&mut self.calmed),
-                &crate::homeworld::TurnFacts {
+                &calmed,
+                crate::homeworld::TurnFacts {
                     unrest_first: self.past.unrest_before_work,
-                    building_rate: rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
-                    stood: &stood,
-                    garrisons: &garrisons,
-                    opening: self.opening,
+                    spending: crate::homeworld::SpendingFacts {
+                        building_rate: rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
+                        stood: &stood,
+                        garrisons: &garrisons,
+                        opening: self.opening,
+                        old_main_keeps: self.past.before_lost_seats,
+                    },
+                    spent,
                     fallen: &self.ground.fallen,
                     lanes: &self.galaxy.lanes,
                     offroad: &self.galaxy.offroad,
@@ -3669,80 +3937,23 @@ impl GameState {
                                 crate::piracy::built_guard(d.kind, d.hull_size, item.count)
                             })
                     },
-                    old_main_keeps: self.past.before_lost_seats,
                 },
                 (&mut rng, &mut shared),
             );
             self.keep_dice(shared);
             restless = unsettled;
-            let mut built = Vec::new();
-            let mut repeats = Vec::new();
-            for (e, i) in self.empires.iter_mut().zip(income) {
-                built.extend(
-                    i.built
-                        .into_iter()
-                        .map(|(s, orbit, item, crew)| (e.id, s, orbit, item, crew)),
-                );
-                repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
-                steps.at(Step::Spending, &self.reports);
-                let mut told = Vec::new();
-                for (star, orbit, category) in i.scrapped {
-                    use crate::reports::{kind, Report, Value};
-                    let kind = match category {
-                        crate::spending::IMPROVEMENTS => kind::ECON_MAINT_SCRAP,
-                        crate::spending::MILITARY => kind::SECURITY_MAINT_SCRAP,
-                        // Told under a name no text has (see `kind`).
-                        _ => continue,
-                    };
-                    let planet = Value::Planet { star, orbit };
-                    told.push((star, orbit, Report::new(e.id, kind).value1(planet)));
-                }
-                let built = |(star, orbit, item, military): &(_, _, _, bool)| {
-                    let planet = crate::reports::Value::Planet {
-                        star: *star,
-                        orbit: *orbit,
-                    };
-                    crate::reports::built(e.id, planet, item, *military, &e.designs)
-                };
-                told.extend(i.finished.iter().map(|f| (f.0, f.1, built(f))));
-                // The planets spend in the order the empire gained them.
-                told.sort_by_key(|&(star, orbit, _)| {
-                    crate::sharing::place(&e.holdings, star.0, orbit)
-                });
-                self.reports.extend(told.into_iter().map(|t| t.2));
-                steps.at(Step::Grants, &self.reports);
-                self.reports.extend(i.granted.iter().map(built));
-                // New ground units join the pool (empire slot 231), where
-                // they train once with the rest of it, further on this turn
-                // (`train_pool`).
-                for mut unit in i.recruits {
-                    if self.past.recruits_train_twice {
-                        unit.train(crate::ground::Duty::Pool);
-                    }
-                    crate::ground::return_to_pool(&mut e.troop_pool, unit);
-                }
-                // What its planets could not keep up.
-                for ship in i.scrapped_ships {
-                    if let Some(s) = self.fleets.ships.get_mut(ship) {
-                        s.gone = true;
-                        s.task_force = None;
-                    }
-                }
+            if !settled {
+                self.settle_spending(&mut income, steps);
+            }
+            for (e, i) in self.empires.iter_mut().zip(&income) {
                 steps.at(Step::Stars, &self.reports);
-                for (star, orbit, count) in i.revolts {
+                for &(star, orbit, count) in &i.revolts {
                     use crate::reports::{kind, Report, Value};
                     self.reports.push(
                         Report::new(e.id, kind::REVOLT_DESTROY_BUILDINGS)
                             .value1(Value::Planet { star, orbit })
                             .value2(Value::Number(i64::from(count))),
                     );
-                }
-                // The military grants nothing was left to build with go
-                // back at once, so the turn starts with them.
-                if i.grants_left > 0 {
-                    e.treasury = e.treasury.saturating_add(i.grants_left);
-                    e.ledger.start_treasury = e.ledger.start_treasury.saturating_add(i.grants_left);
-                    e.ledger.debt_interest = debt_interest(e, e.ledger.start_treasury);
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
@@ -3785,26 +3996,17 @@ impl GameState {
                     system.planets[i].standing.set(classes);
                 }
             }
-            // Finished ship queue items become ships at their star, or in
-            // the reserve.
-            for (owner, star, orbit, item, crew) in built {
-                let kind = self.design(owner, item.design).map(|d| d.kind);
-                let home = self.empire(owner).and_then(|e| e.home);
-                let star = match home {
-                    Some(home) if kind == Some(crate::fleet::HullKind::Star) => home,
-                    _ => star,
-                };
-                let orbital = kind == Some(crate::fleet::HullKind::Orbital);
-                let orbit = orbital.then_some(orbit);
-                crate::fleet::launch(&mut self.fleets, owner, (star, orbit), &item, crew);
-            }
+            self.launch_built(&mut income);
             // A repeating queue orders what it finished again, as its
             // owner (order 61, posted for the next orders): a design
             // deleted since, or a unit type no longer known, is refused,
             // as the original finds it missing from what the planet can
             // build (`0x666650`).
-            for (owner, command) in repeats {
-                let _ = self.apply(Issuer::Empire(owner), &command);
+            let owners: Vec<_> = self.empires.iter().map(|e| e.id).collect();
+            for (owner, i) in owners.into_iter().zip(income) {
+                for command in i.repeats {
+                    let _ = self.apply(Issuer::Empire(owner), &command);
+                }
             }
             // Colony and outpost ships land once the planets have had
             // their turn (`tSector` slot 44 runs the planets first).

@@ -69,8 +69,8 @@ const ADD: &str = "AddShipR";
 const REMOVE: &str = "ScrapRct";
 const CLEAR: &str = "ClearBtn";
 
-/// The most characters typed in either ASSEMBLY screen's name (`SRTXTEDT`).
-pub const MAX_NAME: usize = 17;
+/// The longest name the box takes, as the turn cuts it.
+const MAX_NAME: usize = moo3_sim::ground::MAX_FORCE_NAME;
 
 /// The sizes, by their row: their words, and the short ones of a name
 /// (`0x5a37b0`).
@@ -704,7 +704,7 @@ impl Window {
         let mission = short(&MISSIONS, self.mission);
         let size = short(&SIZES, self.size);
         let name = format!("{}  {mission} {size}", self.number);
-        self.name = TextField::holding(&name, MAX_NAME);
+        self.name = TextField::with(&name, MAX_NAME);
     }
 
     /// A dropdown's line picked (`0x4df9a0`, `0x4dfc20`).

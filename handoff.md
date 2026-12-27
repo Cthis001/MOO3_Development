@@ -1,9 +1,9 @@
-# Handoff: unrest words, Escape on Ship Design, box limits (row 7.14), 2026-12-27
+# Handoff: our strength at Tania (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
+([Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
@@ -81,27 +81,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/unrest-words-and-box-limits.md) (QA items 333 and 334).
-No turn rule, save or network protocol changed.
+[Plan and evidence](docs/plans/8.1-tania-strength.md). Network protocol 67.
 
-* The planet screen says "Unrest Level 1", 2 or 3, "Revolt" and "Subjugated".
-* Escape shuts an open item panel of NEW DESIGN alone, any of the four; the next one
-  the screen.
-* Both ASSEMBLY names stop typing at 17 characters, an empire's name at 20, a save's at
-  50, multiplayer names at 31, chat at 255. SAVE GAME refuses `. \ / : * ? " < > |`. `text_boxes_stop_typing_where_the_originals_do` checks them against the install.
-* A new spy's three sentences are all there; which one shows is chance.
+* The scheduler at Tania (KLACKON, turn 202) shows 11 against 180, as in the
+  original; it showed 10. The strength was counted right. A system ship that Tania
+  finishes that turn is in the battle in the original, and came after it in the port.
+* Planets now spend their budgets and finish their queues with the orders, before the
+  battles. Ships and orbitals finished in a turn fight in it, everywhere.
+* Older saves keep the old rule (`PastRules::spends_after_battles`,
+  `rules-67.moo3save`).
 
 ## Left
 
-* **Words longer than their box** (QA, 2026-12-27, original against port). In the original
-  a save's name, both network names and the chat line scroll inside the box, the cursor
-  at its right edge; the encyclopedia's search and an empire's name spill to the left
-  over their label; 20 W fit a planet's, a star's and a design's box. The port spills
-  to the right in every box, the cursor with it, and 20 W do not fit.
-* The engine speed box has no limit in the original, 6 digits here.
-* An item panel part way through its slide takes no Escape here, as on the planet
-  screen. By the original's code Escape while one opens would find the screen's own
-  button; nobody has watched it.
-* What [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
-  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md) and the
-  handoffs they name list under "Left" still stands.
+* In the same step the original also disbands and scraps the task forces marked for it
+  and breaks up marked ground forces (`0x6c34a0`), before the battles. The port does
+  that after them, so a marked task force still fights.
+* A planet's missile base destroys too much. Tania's planet finishes one on turn 202;
+  the enemy then loses about 40 of 180 ships in the port (18 to 57 over 12 dice) and
+  12 to 18 in the original (six runs). QA's note of 180/180 did not come again.
+  Scripts that load the save in a copy of the original, end the turn, read planets'
+  buildings and cede the battle are in `MOO3_RE/tania` (`one.py`, `r7.py`; the copy
+  itself is deleted).
+* The lists of [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
+  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md),
+  [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [how a space battle looks](docs/handoffs/battle-looks/handoff.md)
+  and the handoffs they name still stand.
