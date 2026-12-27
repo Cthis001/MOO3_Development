@@ -31,8 +31,8 @@ pub const SHUT: [f32; 2] = [0.0, -117.0];
 
 /// The lines the list shows at once (57 pixels of 18-pixel rows).
 pub const SHOWN: usize = 3;
-/// The most characters a line holds.
-pub const LONGEST: usize = 80;
+/// The most characters a line holds (its `SRTXTEDT`).
+pub const LONGEST: usize = crate::setup::CHAT_CHARS;
 
 /// The chat panel's state.
 #[derive(Debug, Clone, PartialEq, Eq)]

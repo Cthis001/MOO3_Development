@@ -2298,6 +2298,7 @@ fn unfought(
                     ships: 0,
                     planets: planets[i].iter().filter(|p| p.0 == empire).count() as u32,
                     lost: 0,
+                    retreated: 0,
                 })
                 .collect()
         }),
@@ -2478,6 +2479,17 @@ fn ships_at(state: &crate::GameState, star: StarId, owners: &[EmpireId]) -> Vec<
             None => true,
         })
         .collect()
+}
+
+/// Put a side's ships in the order the original makes its task forces in
+/// (`0x46bf70`): the task forces by id, and after them each empire's system
+/// ships (`0x46bd90`). The first stands opposite the enemy and the rest
+/// farther out on each side in turn, so the system ships are far off.
+fn line_up(state: &crate::GameState, ships: &mut [usize]) {
+    ships.sort_by_key(|&i| {
+        let s = &state.fleets.ships[i];
+        s.task_force.map_or((1, s.owner.0), |t| (0, t.0))
+    });
 }
 
 /// The ships some empires have at a star, not on a lane nor in reserve, in
@@ -2664,7 +2676,11 @@ pub fn fight_scheduled_battles(
         let mut ships = Vec::new();
         // The orbitals of the battle's planet, by their place in `ships`.
         let mut orbitals: Vec<usize> = Vec::new();
-        for (side, list) in sides.iter().enumerate() {
+        let mut lines = sides.clone();
+        if today && !state.past.system_ships_first {
+            lines.iter_mut().for_each(|l| line_up(state, l));
+        }
+        for (side, list) in lines.iter().enumerate() {
             for &i in list {
                 let ship = &state.fleets.ships[i];
                 let Some(design) = state.design(ship.owner, ship.design) else {
@@ -2865,6 +2881,7 @@ pub fn fight_scheduled_battles(
                     ships: 0,
                     planets: planets[i].iter().filter(|p| p.0 == empire).count() as u32,
                     lost: 0,
+                    retreated: 0,
                 };
                 c.allies[i].iter().map(ally).collect()
             }),
@@ -2980,6 +2997,9 @@ pub fn fight_scheduled_battles(
             if ship.alive() {
                 if ship.retreated {
                     record.retreated[side] += 1;
+                    if let Some(ally) = record.ally_mut(side, owner) {
+                        ally.retreated += 1;
+                    }
                     away.extend(state.fleets.ships[i].task_force.map(|t| t.0 as usize));
                 }
                 continue;
@@ -3204,6 +3224,7 @@ pub struct Ally {
     pub ships: u32,
     pub planets: u32,
     pub lost: u32,
+    pub retreated: u32,
 }
 
 impl BattleRecord {
@@ -3225,11 +3246,13 @@ impl BattleRecord {
             ships: self.ships[side],
             planets: self.planets[side],
             lost: self.lost[side],
+            retreated: self.retreated[side],
         };
         for a in &self.allies[side] {
             own.ships -= a.ships;
             own.planets -= a.planets;
             own.lost -= a.lost;
+            own.retreated -= a.retreated;
         }
         std::iter::once(own)
             .chain(self.allies[side].iter().cloned())
@@ -3849,6 +3872,7 @@ mod tests {
             ships: 1,
             planets: 0,
             lost: 1,
+            retreated: 0,
         };
         assert_eq!(r.allies, [vec![ally], vec![]]);
         assert_eq!((r.side_of(e(3)), r.side_of(e(0))), (Some(0), None));
@@ -4003,6 +4027,7 @@ mod tests {
             ships: 0,
             planets: 0,
             lost: 0,
+            retreated: 0,
         });
         let mut off = fought.clone();
         off[0].called_off = true;
@@ -4237,6 +4262,20 @@ mod tests {
         }
         let fight: Vec<usize> = (0..9).chain(13..31).collect();
         assert_eq!(ships_at(&s, star, &[me]), fight);
+        // The system ships line up behind the task forces, though they are
+        // older ships than some of them.
+        for i in 13..31 {
+            s.fleets.ships.swap(i, i - 13);
+        }
+        let mut line = ships_at(&s, star, &[me]);
+        assert!(s.fleets.ships[line[0]].task_force.is_none());
+        line_up(&s, &mut line);
+        let forces: Vec<_> = line.iter().map(|&i| s.fleets.ships[i].task_force).collect();
+        let expected = (0..9).map(|t| Some(TaskForceId(t)));
+        assert_eq!(forces, expected.chain([None; 18]).collect::<Vec<_>>());
+        for i in (13..31).rev() {
+            s.fleets.ships.swap(i, i - 13);
+        }
         // A ship in reserve alone starts no battle.
         for ship in &mut s.fleets.ships {
             ship.gone = ship.id.0 != 12;

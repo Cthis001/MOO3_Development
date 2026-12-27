@@ -1275,8 +1275,8 @@ elsewhere clears. The picture that stands for several empires is nobody's.
 
 **Escape** (`0x452160`) closes the first of these that is up: the alarm's box,
 the save panel's question, the save or load panel, the hot key list, GAME
-OPTIONS, the questions to quit and to end the game, a question on SHIP DESIGN, the
-open department, SitRep or encyclopedia, the star system screen, and a planet
+OPTIONS, the questions to quit and to end the game, an item panel on NEW DESIGN
+(`0x9d9368`, below), the open department, SitRep or encyclopedia, the star system screen, and a planet
 screen by its Back. With none it asks whether to end the game (`0x44e400`). It
 never closes the picked star's box, the fleet panel or GAME MENU. A planet
 screen from the Planets list goes back to the list (the list's department closed as the
@@ -1289,6 +1289,10 @@ panel sets to its own once it has opened (`0x584060`, `0x57e790`, `0x583430`,
 `0x578540`) and clears as it has shut. ECONOMICS shuts its build list first
 (`0x578060`). The RENAME box hides nothing, so with it up Escape leaves the
 screen (QA saw both, item 327). A panel on its way takes no Escape in the port.
+Each of NEW DESIGN's item panels (weapons, engines, defense, specials) puts its own
+tab's button in `0x9d9368` once it has opened (`0x51b5b7`, `0x51bc28`, `0x51c315`,
+`0x51cb05`) and clears it as it has shut, so Escape shuts the panel alone, with the
+speed box in use or not (QA saw ENGINES, item 333), and a second Escape the screen.
 A Master's note takes only Space and `m`, its button, and lets no Escape through
 (`0x4ee240`).
 
@@ -2098,7 +2102,8 @@ text at 0, 5 and a planet picture in `PlntBmpR`), the allied side
 `pic_defeatcircle` or `pic_drawcircle` with a word over it).
 
 It is the combat scheduler's row for a finished battle (`0x482a80`), not a
-screen of its own. The numbers are ships, left and brought ("0 / 11"), for
+screen of its own. The numbers are ships, left and brought ("0 / 11"; one that
+got away is not left), for
 the whole side in the heading and for each empire in the lists. The player's
 own line is in the header (`AllysBkg`, the name at 21, 1 and the count at
 156, 1), the allies and enemies below it from the templates `resAllyEnt` and
@@ -5960,9 +5965,20 @@ the Planets list has a new name the same turn (QA saw it, item 330).
 - Escape is never the box's (`0x4d0020`): it closes the screen the box is on, and
   what was typed is lost. QA saw it on a planet's RENAME, a design's name and the
   encyclopedia's search (item 330). By the same code it is so for a star's RENAME,
-  the names on the two ASSEMBLY screens and the ENGINES panel's speed box, which
-  nobody has watched. The port has one place for all of them, before the boxes' own
+  and the names on the two ASSEMBLY screens. In the ENGINES panel's speed box it shuts
+  the panel (QA, item 333). The port has one place for all of them, before the boxes' own
   keys in `main.rs`.
+- Typing stops at a number of characters, not at a width: the last `u32` of the box's
+  `SRTXTEDT` (`+0x12c`, tested in `0x730570`), with no limit at -1. Words the game
+  puts in itself are never cut (`0x72f720`), so a force's own "57 Command Center
+  Division" stands in a box of 17 and takes no letter until some are deleted. The
+  limits: both ASSEMBLY names 17 (QA measured 17, item 334), an empire's name on CHOOSE
+  PLAYER RACE and RACE PICKS 20, a design's, a planet's and a star's 20, the
+  encyclopedia's search 28, SAVE GAME and SAVE DEV PLAN 50, the turns to run 4, the
+  multiplayer names 31, a chat line 255, the speed box none. The port's are
+  the same but the last, 6 digits. QA measured the names and the save too (2026-12-27).
+- SAVE GAME and SAVE DEV PLAN refuse `.`, `\`, `/`, `:`, `*`, `?`, `"`, `<`, `>` and `|`
+  (`0x44a620`): such a key does nothing, marked letters stay. No other box refuses any.
 - Letters are marked with the mouse (layout flag 4, which every box the port uses
   has). The field keeps two ends, `+0xec` and `+0xee`, alike when nothing is marked;
   -1 is before the first letter. A press puts the cursor and both ends at the gap

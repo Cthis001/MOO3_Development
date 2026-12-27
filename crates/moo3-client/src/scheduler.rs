@@ -679,16 +679,18 @@ pub fn result_content(
     let v = &mut c.view;
     star(state, row.battle.star, v);
     let me = row.me;
-    // The strength brought, less the ships lost.
-    let of = |brought: usize, lost: u32| {
-        let left = brought.saturating_sub(lost as usize);
+    // The strength brought, less the ships lost and those that got away: the
+    // original counts again (`0x471710`), and leaves out a task force marked
+    // as got away (`+0x2c`). So "0 / 1" can be a scout that fled.
+    let of = |brought: usize, gone: u32| {
+        let left = brought.saturating_sub(gone as usize);
         format!("{left} / {brought}")
     };
     // The record's own sides, which may be the other way round.
     let mine = record.and_then(|b| b.side_of(me)).unwrap_or(row.side);
     let whole = |i: usize, scheduled: usize| {
-        let lost = record.map_or(0, |b| b.lost[i]);
-        of(row.battle.strength_of(scheduled), lost)
+        let gone = record.map_or(0, |b| b.lost[i] + b.retreated[i]);
+        of(row.battle.strength_of(scheduled), gone)
     };
     v.texts
         .insert("FriendsR/@169,7".into(), whole(mine, row.side));
@@ -704,7 +706,7 @@ pub fn result_content(
                     let at = side.iter().position(|&e| e == a.empire);
                     let brought = at.and_then(|n| row.battle.strength[scheduled].get(n));
                     let brought = brought.copied().unwrap_or(a.ships as usize);
-                    (a.empire, of(brought, a.lost))
+                    (a.empire, of(brought, a.lost + a.retreated))
                 })
                 .collect(),
             None => {
@@ -1027,6 +1029,7 @@ mod tests {
             ships: 1,
             planets: 0,
             lost: 1,
+            retreated: 0,
         };
         let mut b = BattleRecord {
             star: StarId(3),
@@ -1057,5 +1060,17 @@ mod tests {
         assert_eq!(badge(Some(&b)), "DRAW");
         // Called off: no battle at all.
         assert_eq!(badge(None), "NO COMBAT");
+        // Ships that got away are not left either: in the original a lone
+        // scout that fled at Onnahee is "0 / 1", and is alive in the next save.
+        b.lost = [0, 0];
+        b.allies[0][0].lost = 0;
+        b.retreated = [2, 3];
+        b.allies[0][0].retreated = 1;
+        let (c, names) = result_content(&state, &row, Some(&b), &words);
+        assert_eq!(c.view.texts["FriendsR/@169,7"], "1 / 3");
+        assert_eq!(c.view.texts["HostileR/@173,7"], "0 / 3");
+        assert_eq!(c.view.texts["AllysBkg/@156,1"], "0 / 1");
+        assert_eq!(names[0].view.texts["FrndEntR#2"], "1 / 2");
+        assert_eq!(names[1].view.texts["HstlEntR#2"], "0 / 3");
     }
 }
