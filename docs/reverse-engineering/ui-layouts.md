@@ -154,7 +154,9 @@ the same (`Image::from_spaced_text`, `image::as_drawn`):
   makes each shown pixel from 4 by 4 of these: it is as solid as the share that is on.
 * The squares of 16 are counted from the ink's own left and top edge, and the ink starts
   at the text's x and at the base line less the ink's height cut to whole pixels
-  (`0x75e0a0`). So the first stem and the tops of the capitals are sharp. A blank counts as
+  (`0x75e0a0`). The ink is measured by the whole pixels each letter's outline touches
+  (`0x75d470`), on or off: at 12 points a round capital is 36 large pixels high and a
+  flat one 35, so "Cost" starts a row higher than "ALL". A blank counts as
   ink at its place, which keeps leading blanks.
 * `0x75e0a0` draws the text **twice** over itself, so a pixel half covered ends three
   quarters solid. The second time passes over a pixel that is already as high as the
@@ -3338,7 +3340,10 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 arrow moves the thumb five pixels, a notch of the wheel 20, the track moves the
 list by its box's height, and rows are cut at the box's edges. The list follows
 the thumb by its part of its way, so the longer the list the more an arrow
-moves it. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
+moves it. On the screen a row's place is cut to a whole pixel: a list whose rows
+start on one shows 90.1 as 91, and the save list, whose row template starts at 39.5
+(`GListTmp`), 155.1 as 155. The port rounds, except on CURRENT DESIGNS, so
+its other lists can be a pixel off part way down. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
 pixels in a box of 276, whose thumb of 30 has 216 to go: an arrow moves the
 list by 46 pixels, a row and a half, and fourteen arrows end in Region 2. A
 notch moves it by 184, about six rows, and three by 552, about 18.
@@ -5697,9 +5702,17 @@ rows stand as far apart as the template is high:
   scroll by pixels") and cut rows at both edges. With everything showing the arrows
   are grey and there is no thumb. `0x516b40` puts the parts back to the top
   only when they all fit, so another part or design leaves them where they are.
-- In the port: `moo3_client::design_lists`. Going back to the top of the designs
-  as a filter changes is the port's choice; what the original does then is not
-  traced.
+- **How far.** The height it scrolls by is that of the rect with the `SCRRHOOK`
+  (132 by 91 for the designs), not of the box inside its edge; the track is 59
+  high. Measured with 52 designs: an arrow gives 91, 181, 271 pixels, the track 91
+  at a time, a notch 361, the end 793 ([plan](../plans/design-list-scrolling.md)).
+- **Filled again** (`0x517cd0`, by a filter or Hide Obsolete) it keeps its thumb's
+  place. `0x706c10` pulls the thumb back when a longer one would pass the end of
+  its track. While everything fits, the list shows from the top, the thumb's
+  place is kept, and neither wheel nor arrows change it.
+- In the port: `moo3_client::design_lists`. The parts' region is 194 high by the
+  same reading; the port still scrolls them by 192, as no design with more than
+  twelve kinds of parts was looked at in the original.
 
 ## FLEETS: row spacing and the order of equal names (2026-12-24)
 
