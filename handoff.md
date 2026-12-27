@@ -1,9 +1,10 @@
-# Handoff: Tax Income after END TURN (row 7.14), 2026-12-27
+# Handoff: words at the original's height (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
+([Tax Income after a turn](docs/handoffs/tax-income-after-turn/handoff.md),
+[when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
 [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
 [visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
@@ -86,22 +87,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/planet-tax-income.md). No turn rule or network protocol changed.
+[Plan and outcome](docs/plans/word-heights.md). Drawing only: no turn rule or network protocol changed.
 
-* The planet screen's Tax Income after a turn goes by the rates the turn collected at
-  (`Budget::collected_at`), as the original's does. The port worked them out again with the
-  labourers left after the turn, so a lost one showed up to 3% too little. What planets really
-  collected was right before.
-* PR 702 does not change this figure: measured on its branch.
-* What is left between QA's turns 201 and 202 is the dice, Achird I's one person fewer included.
+* QA 336: some words stood a pixel high after PR 693 and some still a pixel low. PR 693's letter
+  heights were right. The port cut them to whole pixels of the window, and QA plays it at 1280 by
+  800; the original cuts them to whole pixels of its 800 by 600 screen. `Image::from_spaced_text`
+  now does that in any window.
+* The room over a word in the middle of its rect is cut to a whole pixel (`0x72d807`). Ghidra
+  prints that as `ROUND`; the code sets the processor to cut first (`or ..., 0xc` before `fistp`).
+* What lies on a greyed button goes 1 right and down where its flags have `0x10`; the encyclopedia's
+  pressed button moves its words by 2; its list's rows have a y offset of -1; the FLEETS ship and
+  task force buttons sit at 0, 0 of their spot.
+* 18 screens beside the running original at 800 by 600 and 1280 by 800: about 1,100 words right at
+  each size and none off, but for star names on the map.
 
 ## Left
 
-* Older saves load slowly once, as the state has a new field.
-* `tests/tax_income_spread.rs` sets a turn from an original save beside the port's spread over many
-  dice: use it before calling a difference on KLACKON's planets a rule.
-* The original's saves say what a planet collected, not what its screen shows: a save just loaded
-  counts each government area twice (`docs/original-bugs.md`, row 148).
-* The lists of [when fighters leave](docs/handoffs/first-launch/handoff.md),
-  [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md) and the handoffs
-  they name still stand.
+* Star names on the galaxy map were 2 or 3 pixels up and left of the original's, both ways alike, so
+  it is where the map stands and not the height of the words.
+* The original cuts a word's x to a whole pixel too (`0x75e0a0`): of 223 words that fall on a half,
+  210 are a pixel further left there. The encyclopedia's panel is also 2 pixels left of the
+  original's in the port.
+* The original draws a dark copy of the bottom tabs' and top bar's words 1 right and down behind
+  them (text flag `0x800`); the port draws none.
+* A button held down moves its words as a greyed one does; the port draws no held button.
+* The scripts that measure words are in `MOO3_RE/heights336` (`orig.py`, `cache.py`, `shots.sh`,
+  `words.py`).
+* The lists of [Tax Income after a turn](docs/handoffs/tax-income-after-turn/handoff.md) and the
+  handoffs it names still stand.
