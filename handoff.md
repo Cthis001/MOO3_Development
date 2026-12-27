@@ -1,9 +1,10 @@
-# Handoff: the first minute of a space battle (row 8.1), 2026-12-27
+# Handoff: how a space battle looks (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
+([the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
+[an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
 [the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
@@ -73,30 +74,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-first-minute.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Formations" and "Damage
-numbers". No rule and no network protocol changed: battles come out exactly as before.
+[Plan](docs/plans/8.1-battle-looks.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Planets", the hits' table and
+"Held keys". No rule and no network protocol changed: battles come out exactly as before. It is the
+looks half of QA item 332, which compared build 7c3575b.
 
-* QA compared build 7c3575b. On main the first hit at Pinell (`KLACKON_Turn_0200.gam`, no orders)
-  already came 3.3 to 10.5 seconds in, by the dice, against 12 in the original.
-* A volley now shows one number, all that a task force's guns, a launch of missiles or a group of
-  fighters took from what they fired at. At Pinell that is 7 to 285, nearly all red; it was 2 to 64.
-* Ships of a task force stand in three circles, as in QA's picture of the original at 10:00, not in
-  wedges.
-* Whether the second task force is up or down from the first is the roll for the direction.
+* **Explosions.** They were already the original's pictures and sizes on main; QA's build was older and
+  its pictures stop before the heavy fire. The small purple puffs are hits on shields and on fighters,
+  and are in the original too. What did differ: they were drawn over the ships and washed them out.
+  Ships now stand before their own explosion.
+* **Wheel.** A notch zoomed too far when the battle was drawn seldom (a slow computer, Wine). It is
+  now six whole sixtieths of a second each, 0.78 of the zoom, and quick notches do not add up.
+* **Planets** stand on their heads, as in the original (its own bug, kept).
 
 ## Left
 
-* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, is won after 30 to 35 seconds; QA timed
-  the original at 46 to 61. Here the fighters meet the base's at 12.7 seconds, reach the planet at 27.4
-  and beat it in four volleys, 2.5 seconds apart. Not traced: how the original's fighters fly
-  (`tSCAI_FighterIntercept`, `0x551a00`, `0x54fe50`, `0x5500c0`; they look for a target again only about
-  every 2 seconds) and whether they stay within 2550 of a planet all the time. That is a rule, so it
-  takes the next network protocol.
-* When ships are lost, the original's others spread out round the circle again (`0x533127`,
-  `0x530980`). Here they stay where they stood.
-* The probe is still `MOO3_RE/detect968/tac_probe.rs`; outputs and pictures of this thread are in
-  `MOO3_RE/first10`.
-* The lists of [undetected ships](docs/handoffs/undetected-ships/handoff.md),
-  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
+* Bolts, beams and missiles are still drawn over everything; the original tests depth for them too.
+* Not timed under Wine: QA can check the wheel there against the original.
+* To picture Pinell with its planet, load the turn 200 save without `--battle space`, choose Control
+  Combat and Assault Planet (`MOO3_RE/battlectl/live/lk5.py`). With `--battle space` the planet is
+  only blockaded and is not drawn.
+* What the [first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md) lists under
+  "Left" still stands: how the original's fighters fly, and rings closing up after losses.
