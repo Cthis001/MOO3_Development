@@ -388,7 +388,7 @@ fn owner(film: &Film, i: usize) -> EmpireId {
 }
 
 /// The race family an empire's ships are drawn from.
-fn family(state: &GameState, owner: EmpireId) -> i64 {
+pub(crate) fn family(state: &GameState, owner: EmpireId) -> i64 {
     if owner == moo3_sim::guardian::GUARDIAN {
         return GUARDIAN_FAMILY;
     }
@@ -718,6 +718,16 @@ impl View {
             .take_while(|&ago| ago < life)
             .map(|ago| (ago, 1.0 - ago / life))
             .collect()
+    }
+
+    /// How far round the planets are: they turn only at the highest detail,
+    /// once in 200 seconds (`0x528f91`, `0x46b9fc`).
+    fn planets_turned(&self) -> f32 {
+        const TURN: f32 = 0.005;
+        match self.effects {
+            0 | 1 => TURN,
+            _ => TURN + self.time * TURN,
+        }
     }
 
     /// The camera as a battle starts it (`0x4d84a0`): over the middle of
@@ -1163,6 +1173,15 @@ impl View {
         }
     }
 
+    /// What the picture goes by but for what a person's click or key
+    /// changes: the moment, the camera and what the mouse is over. While it
+    /// stays the same nothing on the screen moves.
+    pub fn look(&self) -> ([f32; 6], Option<usize>) {
+        let [x, y] = self.focus;
+        let at = [self.time, x, y, self.zoom, self.above, self.turn];
+        (at, self.hover)
+    }
+
     /// Slide the ground by layout pixels.
     pub fn pan(&mut self, by: [f32; 2]) {
         self.slide(-by[0] / self.zoom, by[1] / self.zoom / self.above.sin());
@@ -1309,10 +1328,6 @@ impl View {
             turn: self.turn,
             above: self.above,
         };
-        canvas.stars(
-            [self.turn / TAU, self.above / PI],
-            [scale.clamp(1.0, 2.0); 2],
-        );
         let shown = self.controls.shown;
         let edge = EDGE as f32;
         let lines = (-EDGE..=EDGE).step_by(GRID as usize);
@@ -1431,7 +1446,7 @@ impl View {
         let alpha = self.fading(i).unwrap_or(1.0);
         match self.looks[i].clone() {
             Look::Planet { picture, radius } => {
-                let turned = self.time * 0.02;
+                let turned = self.planets_turned();
                 let picture = picture.and_then(|p| self.picture(assets, &p));
                 canvas.globe(spot, radius * lens.zoom, picture, turned);
             }
@@ -1960,6 +1975,33 @@ pub(crate) mod tests {
         assert_eq!(v.trail(3.0).len(), 1);
         v.effects = 0;
         assert_eq!(v.trail(1.0).len(), 5);
+    }
+
+    #[test]
+    fn planets_turn_at_the_highest_detail_only() {
+        let mut v = battle();
+        v.time = 100.0;
+        assert!((v.planets_turned() - 0.505).abs() < 1e-4);
+        v.effects = 1;
+        assert_eq!(v.planets_turned(), 0.005);
+    }
+
+    /// A paused battle looks the same until the camera or the pointer
+    /// moves.
+    #[test]
+    fn a_paused_battle_stays_as_it_is() {
+        let mut v = battle();
+        v.advance(1.0);
+        v.paused = true;
+        let was = v.look();
+        v.advance(1.0);
+        assert_eq!(v.look(), was);
+        v.zoom_by(0.5);
+        assert_ne!(v.look(), was);
+        let was = v.look();
+        v.paused = false;
+        v.advance(0.04);
+        assert_ne!(v.look(), was);
     }
 
     #[test]

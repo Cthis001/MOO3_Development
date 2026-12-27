@@ -1,9 +1,10 @@
-# Handoff: no holds on sections 1 to 9, and what is left outside space battles, 2026-12-26
+# Handoff: the space battle's controls, speed and looks, 2026-12-26
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([parts that turn](docs/handoffs/parts-that-turn/handoff.md),
+([**what is left outside space battles**, in order](docs/handoffs/outside-space-battles/handoff.md),
+[parts that turn](docs/handoffs/parts-that-turn/handoff.md),
 [double clicks on a slow computer](docs/handoffs/slow-double-clicks/handoff.md),
 [a saved SitRep's wording](docs/handoffs/saved-sitrep-wording/handoff.md),
 [clicks on planets](docs/handoffs/planet-list-clicks/handoff.md),
@@ -57,56 +58,39 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-cthis, 2026-12-26: "any delay of the plan on 9 and below remove and proceed", read as sections
-1 to 9. Only 9.67 (Discord invites) stays on hold.
+cthis, 2026-12-26: "any delay of the plan on 9 and below remove and proceed". This thread took
+the battle screen a player sees and uses; the battle's rules are the thread "Match space battle
+tactics to the original".
 
-* PR 667: the holds are off in the plan.
-* PR 668: QA's items 316 to 320 ([plan](docs/plans/qa-copy-b-316-to-320.md)).
-* PR 670: letters in text boxes are marked with the mouse
-  ([plan](docs/plans/mark-text-in-boxes.md)), and a ship picture dragged onto a star sends its
-  task forces there.
-* The PR this file came with: a task force with an order that loses its last colony or
-  outpost ship, or its last transport, ends; its other ships go to the reserve and its troops
-  to the pool ([plan](docs/plans/forces-without-colony-ships.md)). Protocol 56. The threads on
-  space battles change turn rules too: whoever merges later takes the next number.
+* PR 669: several task forces picked, orders by right click, the camera's keys and following,
+  groups, the battle's key table and cursors ([plan](docs/plans/battle-controls.md)).
+* PR 671: SYSTEM VIEW picks the planet to assault. Protocol 55.
+* PR 674, with this file: a battle costs less to draw, no stars behind it, planets turn as the
+  original's, a station has its race's icon ([plan](docs/plans/battle-drawing.md)).
 
-## Left outside space battles, in this order
+Rows 9.14, 9.22, 9.26, 9.28, 9.29 and 9.43 are done. Nothing was missing for bombarding and
+invading: the original has them on ORBITAL ATTACK only.
 
-One PR for each subject. Each was found by comparing the two games or the code, and none
-stops a game.
+## Left
 
-1. Escape on a planet's screen opened from the Planets list goes back to the list in the
-   original (QA saw it, turn 200 of the Klackon game), to the galaxy map in the port.
-   ENVIRONMENT's "View Specific to" lists 20 species in the original, 8 in the port. On
-   Personnel the emblems are half the size, the counts 23 pixels too far left, and a sixth row
-   shows cut off in the original. Exchange Items: ADD SELECTED greys by the other side's list.
-   QA's 321: just after loading the turn 200 Klackon save, SURVEY of another empire's planet,
-   Alahain-B I (Muror), shows 18759 / 66020 in the original and 18759 / 52488 in the port;
-   a turn later both show 52488. QA's guess, not proven: the original shows a figure from the
-   save where the port works it out anew ([background](docs/plans/survey-most-people.md)).
-2. Up, Down, Page Up and Page Down in lists (`0x7075a0`).
-3. Ship Design, CURRENT DESIGNS: +, -, REMOVE and the item panels work there and light CONFIRM
-   (`0x90b080`); the mark after an obsolete design's name with Hide Obsolete off.
-4. Small faults of drawing: the header line and the black tick of LOAD GAME and LOAD DEV PLAN
-   (at y 389, x 107 to 116); the edges of the tabs UNREST and POPULATION CHANGES on the planet
-   screen; Victory's grey headings for a victory that is off, its HISTORY drop-down and forced
-   labour; a click on the PLANETARY heading lets the pick go; FIND IT lights its row; a filter
-   that hides the picked planet drops the pick (`0x4c881b`); drop-downs scroll near their edges;
-   "ETA: 0 turn(s)"; the bar of a star panel's list; a department's open panel slides shut as
-   the department is left.
-5. RESUME GAME's LOAD GAME panel in MULTI-PLAYER SETUP. The computer's own orders on turn 1 and
-   as an auto-run starts: another thread has QA's 314 and 315 (turn 1's figures), so read what
-   it did first.
-6. The plan's rows 8.3, 8.5, 8.6 and 8.8 call some functions "not checked yet". Most have a
-   verdict in `docs/parity/function-verdicts.tsv`; the notes can be cleared.
-
-4.12 (two real PCs) waits only for the Linux PC to be on.
+1. **Detection's screen part** (9.68). The rule comes first and is the tactics thread's. Then
+   the battle view hides a piece its viewer's side has not seen: its ships, outline, health bar
+   and name, and the pointer and a box must not find it. Today both sides show everything.
+2. **The original beside the port**, once the Linux PC is on: the purple clouds of the
+   original's hits, a planet's turning and the station's icon. These were read in the code, not
+   watched.
+3. 8.1's row lists what else is left of the rules.
 
 ## Good to know
 
-* Not watched in a running copy of the original, only read in its code: the green ground of
-  marked letters, the fleet drag, and the rule for spent task forces.
-* The original marks nothing on a double click right at a blank; the port does the same.
-* `MOO3_RE/ency_order/live.py SCRIPT.py` runs a client window of its own on the turn 200 save
-  and posts clicks, drags and keys to it alone; `shot.sh` and `race.sh` take pictures without a
-  window.
+* Measure before and after a change to drawing. The first try here changed nothing: each
+  drawing of the window counted as an event that asked for the next one, and the command
+  panel's words cost more than the field.
+* Playing still takes about half a processor core at 3834 by 2037: the field is drawn by the
+  processor, 25 times a second.
+* `MOO3_RE/battlectl/live.py EXE OUTDIR STEPS.py [client args]` runs a client window of its own
+  off the screen and posts clicks and keys to it alone; `live/speed.py` prints processor time
+  and memory, `live/s2.py` and `live/pz.py` try the controls. `k200.moo3save` with
+  `--battle space` opens a battle.
+* `cargo test -p` for one crate rebuilds everything here. Build once with
+  `cargo test --release --workspace --no-run` and run the programs it lists.

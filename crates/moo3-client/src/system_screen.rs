@@ -92,7 +92,7 @@ pub const GREYED: [u8; 3] = [110, 110, 110];
 /// The pictures of a task force's formation and of a system ship, by
 /// species group (`0x588e50`, `0x588ed0`, tables at `0x9124cc`): Humanoid,
 /// Ethereal, Geodic, Cybernetic, Ithkul, Harvester, Insectoid, Sauri.
-const SPECIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ith", "Har", "Ins", "Sau"];
+pub(crate) const SPECIES: [&str; 8] = ["Hum", "Eth", "Geo", "Cyb", "Ith", "Har", "Ins", "Sau"];
 /// The system ships' picture of the Ithkul is spelt `IchSysShip`.
 const SYSTEM_SHIP: [&str; 8] = [
     "HumSysShip",

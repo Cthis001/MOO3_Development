@@ -194,7 +194,23 @@ fn details(
     (FORCE_BOX, view)
 }
 
-/// The picture of a task force or planet (`0x4d6590`).
+/// The icon of a lone ship: a station has its race's (`0x4d65d0`, table at
+/// `0x905ddc`), by the owner's species group, 19 the New Orions'.
+fn ship_icon(orbital: bool, species: i64) -> String {
+    use crate::system_screen::{SPECIES, SYSTEM_SHIP_ICON};
+    let race = match species {
+        19 => Some("Ori"),
+        s => usize::try_from(s)
+            .ok()
+            .and_then(|s| SPECIES.get(s).copied()),
+    };
+    match race.filter(|_| orbital) {
+        Some(race) => format!("{race}OrbitalIcon"),
+        None => SYSTEM_SHIP_ICON.to_owned(),
+    }
+}
+
+/// The picture of a task force, planet or lone ship (`0x4d6590`).
 fn tile(battle: &Battle, state: &GameState, piece: usize) -> View {
     use crate::system_screen::{MISSION_ICONS, SYSTEM_SHIP_ICON};
     let mut view = View::default();
@@ -208,7 +224,15 @@ fn tile(battle: &Battle, state: &GameState, piece: usize) -> View {
             .planet_picture(piece)
             .map(|p| format!("{p}_s"))
             .unwrap_or_default(),
-        _ => SYSTEM_SHIP_ICON.to_owned(),
+        Some(Party::Ship(s)) => {
+            let ship = state.fleets.ships.get(s.0 as usize);
+            let orbital = ship
+                .and_then(|s| state.design(s.owner, s.design))
+                .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital);
+            let species = ship.map_or(0, |s| crate::battle_view::family(state, s.owner));
+            ship_icon(orbital, species)
+        }
+        None => SYSTEM_SHIP_ICON.to_owned(),
     };
     view.pictures.insert("TFrcIcnR".into(), icon);
     view
@@ -220,7 +244,39 @@ fn fill(at: [f32; 2], size: [f32; 2], colour: [u8; 4]) -> Placed {
     Placed { image, at, size }
 }
 
-/// The panel, in layout pixels.
+/// What the panel's own pictures and words go by: whether it is up, how
+/// large it is drawn and each button's frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShelfLook {
+    up: bool,
+    scale: f32,
+    frames: Vec<(&'static str, u8)>,
+}
+
+impl ShelfLook {
+    pub fn of(up: bool, scale: f32, battle: &Battle) -> ShelfLook {
+        let frames = frames(battle);
+        ShelfLook { up, scale, frames }
+    }
+}
+
+/// The panel without what is picked, in layout pixels. Kept while its look
+/// stays the same: drawing its words took longer than the whole field.
+pub fn shelf(
+    all: &Layouts,
+    look: ShelfLook,
+    painter: &mut dyn Painter,
+) -> (ShelfLook, Vec<Placed>) {
+    let mut view = View::default();
+    for &(name, frame) in &look.frames {
+        view.buttons.insert(name.to_owned(), frame);
+    }
+    let layout = find(all, if look.up { UP } else { DOWN });
+    let placed = layout.map(|l| screen::lay_out(l, [0.0, 0.0], &view, painter));
+    (look, placed.unwrap_or_default())
+}
+
+/// What is picked, on the panel, in layout pixels.
 pub fn pictures(
     all: &Layouts,
     up: bool,
@@ -229,18 +285,11 @@ pub fn pictures(
     strings: Option<&Strings>,
     painter: &mut dyn Painter,
 ) -> Vec<Placed> {
-    let Some(layout) = find(all, if up { UP } else { DOWN }) else {
-        return Vec::new();
-    };
-    let mut view = View::default();
-    for (name, frame) in frames(battle) {
-        view.buttons.insert(name.to_owned(), frame);
-    }
-    let mut out = screen::lay_out(layout, [0.0, 0.0], &view, painter);
-    if !up {
+    let mut out = Vec::new();
+    let Some(layout) = find(all, UP).filter(|_| up) else {
         return out;
-    }
-    let areas = screen::areas(layout, [0.0, 0.0], &view);
+    };
+    let areas = screen::areas(layout, [0.0, 0.0], &View::default());
     let area = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
     if let (Some(list), Some(layout)) = (area(LIST), find(all, TILE)) {
         for (i, &piece) in battle.picked().iter().take(TILES).enumerate() {
@@ -317,6 +366,15 @@ mod tests {
         assert_eq!(hit(&all, false, [400.0, 450.0]), None);
         assert_eq!(hit(&all, true, [50.0, 500.0]), Some(Hit::Nothing));
         assert_eq!(hit(&all, true, [50.0, 300.0]), None);
+    }
+
+    #[test]
+    fn a_station_has_its_races_icon() {
+        assert_eq!(ship_icon(true, 0), "HumOrbitalIcon");
+        assert_eq!(ship_icon(true, 4), "IthOrbitalIcon");
+        assert_eq!(ship_icon(true, 19), "OriOrbitalIcon");
+        assert_eq!(ship_icon(true, 32), "icon_tf_SysShips");
+        assert_eq!(ship_icon(false, 0), "icon_tf_SysShips");
     }
 
     #[test]
