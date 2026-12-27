@@ -1,9 +1,10 @@
-# Handoff: SURVEY's second look (row 7.14), 2026-12-27
+# Handoff: shots go behind nearer ships in a space battle (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+([SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+[how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
@@ -78,27 +79,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/survey-second-look.md). No turn rule changed, so no
-network protocol.
+[Plan and outcome](docs/plans/8.1-shots-behind-ships.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "What hides a shot". Drawing
+only: no rule, save or network protocol changed.
 
-* On an original save just loaded, SURVEY of a planet not the player's shows the
-  original's first figure once and its later one from then on: Alahain-B I 66020,
-  then 52488. A planet whose line was in view in the Planets list has the later
-  one at once.
-* Such a look never reaches the turn: the original plays it from a snapshot without
-  the figure (read, not watched), and in the port the screens alone know of it
-  (`Hud::ask_planets`). So network games stay in step.
+* Read in the original's code: it keeps how near each drawn point is, and bolts, beams and missiles are
+  all hidden point by point by ships and planets nearer the camera. A bolt is as deep as the place it is
+  at, a beam slopes from the one who fires to its target, a missile hides things as a ship does.
+* The port does the same (`Canvas::near`, `Canvas::solid`, `model::Solid`, `Lens::depth`).
+* The original's missile trails go behind every ship in the far half of the picture and in front of every
+  ship in the near half, a fault of its own that is kept (`docs/original-bugs.md`, 201).
+* Speed, one picture of a battle with 73 ships and fighters at 3834x2037: 30 to 35 ms, 26 to 30 before.
 
 ## Left
 
-* For QA in the original, on the KLACKON turn 200 save just loaded: Alahain-B I in
-  view in the Planets list first, then SURVEY. By the program it reads 52488 at
-  once.
-* The seven planets of
-  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md)
-  that QA did not list are still worth a look in the original.
-* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+* Hits and explosions still go in front of or behind a whole ship, not point by point.
+* The pieces of a lost ship and its shock wave are drawn over every ship. Not traced.
+* A planet hiding a shot is covered by a test only; no picture of the port caught one.
+* The original was read, not watched: no picture of it with a shot passing behind a ship was compared.
+* Pictures of the port at a battle's shots, with the camera on them: `MOO3_RE/depth81/zz_depth.rs` (goes in
+  `crates/moo3-client/examples`; `OUT SAVE scan ZOOM`, `BEAMS=1` turns every shot into a beam).
+* The lists of [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
   [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
-  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md)
-  and the handoffs they name still stand.
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
+  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
