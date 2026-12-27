@@ -1,9 +1,10 @@
-# Handoff: how long a planet holds out in a space battle (row 8.1), 2026-12-27
+# Handoff: shots go behind nearer ships in a space battle (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+[how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
 [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
@@ -77,34 +78,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-planet-holds-out.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Fighters do not fight
-fighters" and the rolls of a hit. Network protocol 65; earlier saves keep the old rules
-(`PastRules::before_wings`).
+[Plan and outcome](docs/plans/8.1-shots-behind-ships.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "What hides a shot". Drawing
+only: no rule, save or network protocol changed.
 
-* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, was read out of the running original's
-  memory four times: over after 34, 40, 42 and 44 seconds. The port takes 28 to 49, 36 on average (34
-  before), and wins with nobody lost in 12 of 12.
-* Changed: each hit does a random share of its damage, in every space battle; fighters go straight for
-  the nearest ship or planet, fire together about every 3 seconds and from 3400; a battle ends at a
-  side's next look.
-* Nothing got worse against the original's saves (`battle_compare` with 12 dice, `driver.sh parity`).
+* Read in the original's code: it keeps how near each drawn point is, and bolts, beams and missiles are
+  all hidden point by point by ships and planets nearer the camera. A bolt is as deep as the place it is
+  at, a beam slopes from the one who fires to its target, a missile hides things as a ship does.
+* The port does the same (`Canvas::near`, `Canvas::solid`, `model::Solid`, `Lens::depth`).
+* The original's missile trails go behind every ship in the far half of the picture and in front of every
+  ship in the near half, a fault of its own that is kept (`docs/original-bugs.md`, 201).
+* Speed, one picture of a battle with 73 ships and fighters at 3834x2037: 30 to 35 ms, 26 to 30 before.
 
 ## Left
 
-* The original's space base sends its fighters 1.7 to 2.6 seconds into the battle, the port's at once.
-  Not traced. The port's battles run about that much ahead.
-* A person's missiles sent at incoming fighters still meet them near the ship that sent them.
-* The jitter of a side's 5 second look is 0 to 16 tenths in the original, 0 to 17 here.
-* For QA: our fighters do not wait until the base's are gone, they fly for the planet at once. Times
-  taken at the VICTORY box are some seconds longer than the battle.
-* When ships are lost, the original's others spread out round the circle again (`0x533127`,
-  `0x530980`). Here they stay where they stood.
-* How to read the original's memory in a battle, the recordings and the probe for the port:
-  `MOO3_RE/fighters81` (`orig.py`, `play.py`, `runs.sh`, `rec.py`, `an.py`, `tac_probe.rs`, which goes in
-  `crates/moo3-headless/examples`; `HELD=1 FILM=1 LOG=1`). The copy of the original it plays was deleted;
-  make a new one from the install, never play the install itself.
-* The lists of [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+* Hits and explosions still go in front of or behind a whole ship, not point by point.
+* The pieces of a lost ship and its shock wave are drawn over every ship. Not traced.
+* The original was read, not watched: no picture of it with a shot passing behind a ship was compared.
+* Pictures of the port at a battle's shots, with the camera on them: `MOO3_RE/depth81/zz_depth.rs` (goes in
+  `crates/moo3-client/examples`; `OUT SAVE scan ZOOM`, `BEAMS=1` turns every shot into a beam).
+* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
   [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
   [undetected ships](docs/handoffs/undetected-ships/handoff.md),
   [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
