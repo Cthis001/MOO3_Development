@@ -64,6 +64,14 @@ impl Display {
     }
 }
 
+/// A model's picture and how near each of its points is, in quarters of a
+/// pixel toward the viewer from the middle the model turns about.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Solid {
+    pub image: Image,
+    pub near: Vec<i16>,
+}
+
 type Matrix = [[f32; 3]; 3];
 
 fn times(a: &Matrix, b: &Matrix) -> Matrix {
@@ -172,13 +180,13 @@ pub fn draw(
     let [tilt, roll, turn] = [0, 1, 2].map(|i| about(i, -angles[i]));
     let light = apply(&times(&times(&turn, &tilt), &roll), display.light);
     let size = [0, 1].map(|i| (size[i] * zoom).round().max(1.0) as u32);
-    paint(file, object, &m, (light, 1.0), scale * zoom, size)
+    paint(file, object, &m, (light, 1.0), scale * zoom, size).map(|s| s.image)
 }
 
 /// An object standing on the ground of a scene seen from `above` degrees
 /// over it, turned by `turn` degrees, at `scale` pixels a voxel, in the
 /// middle of a picture just large enough for any turn.
-pub fn stand(file: &ModelFile, name: &str, turn: f32, above: f32, scale: f32) -> Option<Image> {
+pub fn stand(file: &ModelFile, name: &str, turn: f32, above: f32, scale: f32) -> Option<Solid> {
     tumbling(file, name, [above, 0.0, turn], scale, 1.0)
 }
 
@@ -191,7 +199,7 @@ pub fn tumbling(
     [above, roll, turn]: [f32; 3],
     scale: f32,
     bright: f32,
-) -> Option<Image> {
+) -> Option<Solid> {
     let object = file.object(name)?;
     let s = file.sequence(object, 0).ok()?;
     let frame = file.frame(s.first_frame).ok()?;
@@ -220,7 +228,7 @@ fn paint(
     (light, bright): ([f32; 3], f32),
     scale: f32,
     size: [u32; 2],
-) -> Option<Image> {
+) -> Option<Solid> {
     let frame = |level: u32| -> Option<Frame> {
         let s = file.sequence(object, level).ok()?;
         file.frame(s.first_frame).ok()
@@ -276,13 +284,16 @@ fn paint(
     }
 
     let mut out = Image::new(w, h);
+    let mut near = vec![0; (w * h) as usize];
     for (i, pixel) in out.rgba.chunks_exact_mut(4).enumerate() {
         let (x, y) = (i as u32 % w * FINER, i as u32 / w * FINER);
         let mut sum = [0.0; 3];
         let mut hits = 0u32;
+        let mut nearest = f32::MIN;
         for at in (0..FINER * FINER).map(|k| (y + k / FINER) * fine_w + x + k % FINER) {
-            if let Some(Some((_, color))) = canvas.get(at as usize) {
+            if let Some(Some((z, color))) = canvas.get(at as usize) {
                 hits += 1;
+                nearest = nearest.max(*z);
                 for (s, c) in sum.iter_mut().zip(color) {
                     *s += c;
                 }
@@ -293,9 +304,10 @@ fn paint(
                 *p = (s / hits as f32).round() as u8;
             }
             pixel[3] = (hits * 255 / (FINER * FINER)) as u8;
+            near[i] = (nearest * 4.0 / FINER as f32) as i16;
         }
     }
-    Some(out)
+    Some(Solid { image: out, near })
 }
 
 #[cfg(test)]

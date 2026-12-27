@@ -235,6 +235,8 @@ fn region(r: &gam::Region) -> Region {
         eco_raised: eco(1) - eco(0),
         eco_new: 0,
         infrastructure: fixed(r.field_38[1]),
+        // Not in the save.
+        remembered: None,
         kept,
         specials: r.specials.iter().filter_map(special).collect(),
         marked,
@@ -387,6 +389,7 @@ fn moon(m: &gam::Moon) -> Body {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: Fixed::ONE,
+            remembered: None,
             kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),
