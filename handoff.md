@@ -1,9 +1,10 @@
-# Handoff: launches at incoming fighters (row 8.1), 2026-12-27
+# Handoff: Stealth designs without ECM keep their parts (part of row 8.7), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
+([**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
+[a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
 [the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
 [**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
 [**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
@@ -63,25 +64,13 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-launches-at-incoming.md). Network protocol 59.
+Plan and outcome: [`docs/plans/auto-build-capacity.md`](docs/plans/auto-build-capacity.md), 4.
 
-* QA found the battle at Pinell (save `qaB_landing_orig_t202`, Control Combat, no orders)
-  running to the time limit, a draw with ships lost. PR 677 did it: a planet with a base keeps a
-  battle on, and the player's fleet, holding still, never reached it.
-* In the original, carriers and missile ships also launch at enemy fighters and missiles that come
-  near, and what they launched then goes on to the nearest enemy, here the planet. The port does so
-  now (`battle/tactics.rs`): a victory with no ship lost in 8 of 8 dice.
-* Unchanged: Pinell IV loses its space base when the computer leads (8 of 8), Atria under Assault
-  Planet is won (6 of 6), and against the original's saves ships match at 557 of 746 battle stars,
-  survivors 631, bases 696.
+* With the Stealth box ticked and no ECM known, AUTO-BUILD makes the design as with the box
+  unticked (`designer::person_design`). The original leaves out the mission's own part or
+  weapons on all ten missions (bug 196); the difference is cthis's choice.
+* No turn rule, order or save changed.
 
 ## Left
 
-* The Pinell battle ends after 30 to 37 seconds here; QA timed the original at 46 to 61. Not looked
-  into. How long the fighters take to reach and beat the planet is the place to start (row 9.12).
-* What is sent at incoming fighters meets them near the ship that sent it, not somewhere between.
-* The rest of [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md)' list still
-  stands. Detection (row 9.68) is a thread of its own.
-* The probe for one battle is `MOO3_RE/tactics81/tac_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`): `HELD=1` holds the player's side without orders, and a fourth
-  argument `58` or `past` plays by earlier rules.
+* Nothing here. What the handoffs above list under "Left" still stands.
