@@ -1639,6 +1639,16 @@ fn place(
                 ),
             };
             let (words, before, marked) = without_marks(words);
+            // A text box keeps its words on one line and scrolls them.
+            let edits = class == "SRTXTEDT";
+            let mut scrolled = 0.0;
+            if edits {
+                (style.wrap, style.breaks) = (false, false);
+                let cursor = before.as_deref().map(|b| words_wide(b, &style, paint));
+                let long = words_wide(&words, &style, paint);
+                scrolled = scroll_words((at, size), (cursor, long), &style);
+            }
+            let cuts = edits && rect.clips();
             let start = out.len();
             if !words.is_empty() {
                 place_text(at, size, &words, &style, paint, out);
@@ -1654,7 +1664,23 @@ fn place(
                 }
                 // Words the view clips stop at the rect's right edge, or at
                 // their column's (the FLEETS rows' cells).
-                let edge = if view.clip.contains(&name) {
+                for p in &mut out[start..] {
+                    p.at[0] -= scrolled;
+                }
+                if cuts {
+                    let k = paint.scale();
+                    for p in &mut out[start..] {
+                        let under = at[0] - p.at[0];
+                        if under > 0.0 {
+                            let gone = ((under * k).ceil() as u32).min(p.image.width);
+                            let keep = p.image.width - gone;
+                            p.image = p.image.crop(gone, 0, keep, p.image.height);
+                            p.at[0] += gone as f32 / k;
+                            p.size[0] = keep as f32 / k;
+                        }
+                    }
+                }
+                let edge = if cuts || view.clip.contains(&name) {
                     Some(at[0] + size[0])
                 } else if view.column.contains(&name) {
                     Some(at[0] - pos[0] + TRACK.with(std::cell::Cell::get)[0])
@@ -1676,9 +1702,11 @@ fn place(
                 }
             }
             if before.is_some() || marked.is_some() {
-                let from = out
-                    .get(start)
-                    .map_or(text_starts(at, size, &style), |p| p.at[0]);
+                // Where the first letter is, seen or not.
+                let from = match out.get(start) {
+                    Some(p) if !edits || style.align != Align::Left => p.at[0],
+                    _ => text_starts(at, size, &style) - scrolled,
+                };
                 if before.is_some() {
                     note_box((at, size), from, &words, &style);
                 }
@@ -1686,6 +1714,7 @@ fn place(
                 if let Some(ends) = marked {
                     let [a, b] = ends.map(|w| from + words_wide(&w, &style, paint));
                     let right = b.min(at[0] + size[0]);
+                    let a = if cuts { a.max(at[0]) } else { a };
                     out.insert(start, mark(at, size, a, right));
                 } else if let Some(before) = before {
                     out.extend(caret((at, size), from, &before, &style, paint));
@@ -1940,6 +1969,11 @@ pub struct EditBox {
 }
 
 impl EditBox {
+    /// Whether `other` is this box, laid out at another time.
+    pub fn same_place(&self, other: &EditBox) -> bool {
+        (self.at, self.size) == (other.at, other.size)
+    }
+
     pub fn contains(&self, q: [f32; 2]) -> bool {
         (0..2).all(|i| (self.at[i]..self.at[i] + self.size[i]).contains(&q[i]))
     }
@@ -1949,9 +1983,60 @@ thread_local! {
     static BOXES: std::cell::RefCell<Vec<EditBox>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The text boxes with the focus laid out since the last call.
+/// The text boxes with the focus laid out since the last call. How far the
+/// boxes not laid out since then were scrolled is forgotten.
 pub fn take_boxes() -> Vec<EditBox> {
+    WORDS_AT.with(|s| {
+        s.borrow_mut().retain(|_, (_, seen)| std::mem::take(seen));
+    });
     BOXES.with(|b| b.take())
+}
+
+thread_local! {
+    /// How far each text box's words are scrolled, by the box's place, and
+    /// whether it was laid out since [`take_boxes`].
+    static WORDS_AT: std::cell::RefCell<std::collections::BTreeMap<[i32; 3], (f32, bool)>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// What [`WORDS_AT`] knows the text box `at`, `wide` by.
+fn box_key(at: [f32; 2], wide: f32) -> [i32; 3] {
+    [at[0], at[1], wide].map(|v| v.round() as i32)
+}
+
+/// How far to the left the words of a text box are drawn (`0x72fcf0`): no
+/// farther than the cursor needs to show, and none for words that fit.
+/// `cursor` is how wide the words before it are, `None` without the focus,
+/// `long` how wide all are. The box keeps its place while the cursor moves
+/// in what shows. Only words that start at the left scroll here: all the
+/// game's boxes are so.
+fn scroll_words(
+    (at, size): ([f32; 2], [f32; 2]),
+    (cursor, long): (Option<f32>, f32),
+    style: &TextStyle,
+) -> f32 {
+    if style.align != Align::Left {
+        return 0.0;
+    }
+    let key = box_key(at, size[0]);
+    let was = WORDS_AT.with(|s| s.borrow().get(&key).map_or(0.0, |v| v.0));
+    let room = size[0] - 2.0;
+    let cursor = cursor.map(|c| c + style.inset);
+    let long = long + style.inset;
+    let step = |was: f32| {
+        let by = match cursor {
+            Some(c) if c < was => c,
+            Some(c) if c > was + room => c - room,
+            _ if long < was + room => long - room,
+            _ => was,
+        };
+        by.max(0.0)
+    };
+    // The game does one step a frame: words cut short while scrolled go
+    // to the cursor first and then back into view.
+    let by = step(step(was));
+    WORDS_AT.with(|s| s.borrow_mut().insert(key, (by, true)));
+    by
 }
 
 fn note_box((at, size): ([f32; 2], [f32; 2]), from: f32, words: &str, style: &TextStyle) {
@@ -2048,7 +2133,9 @@ pub fn edit_at(layout: &Layout, origin: [f32; 2], p: [f32; 2]) -> Option<(f32, T
         let hooks = l.hooks(n);
         let edit = hooks.iter().find(|h| h.class.text() == "SRTXTEDT");
         if let (true, Some(style)) = (on, edit.and_then(|h| TextStyle::of(h))) {
-            return Some((p[0] - at[0] - style.inset, style));
+            let key = box_key(at, size[0]);
+            let by = WORDS_AT.with(|s| s.borrow().get(&key).map_or(0.0, |v| v.0));
+            return Some((p[0] - at[0] - style.inset + by, style));
         }
         let children = l.children(n);
         children.iter().find_map(|c| inside(l, c, at, p))
@@ -3252,7 +3339,7 @@ pub(crate) mod tests {
         // One in from the left with nothing before it, and kept in the box.
         assert_eq!(draw(&CARET.to_string()).0, Some([124.0, 80.0]));
         let long = format!("{}{CARET}", "w".repeat(30));
-        assert_eq!(draw(&long).0, Some([179.0, 80.0]));
+        assert_eq!(draw(&long).0, Some([178.0, 80.0]));
         // Its dark half: gone, but still there to blink.
         light_caret(false);
         assert_eq!(draw(&marked), (None, Some(20.0)));
@@ -3280,6 +3367,60 @@ pub(crate) mod tests {
         assert_eq!(letters_before("abcd", 13.0, &style, &mut Fake), 3);
         assert_eq!(letters_before("abcd", 50.0, &style, &mut Fake), 4);
         assert!(edit_at(&l, [0.0, 0.0], [110.0, 60.0]).is_none());
+    }
+
+    /// Words longer than their text box (`0x72fcf0`): they scroll so that
+    /// the cursor shows, and are cut at the edges only where the box's rect
+    /// clips.
+    #[test]
+    fn long_words_scroll_in_their_text_box() {
+        let mut l = panel("", 4);
+        let edit = l.nodes.iter_mut().find(|n| n.class == tag("SRTEXT"));
+        edit.unwrap().class = tag("SRTXTEDT");
+        // The box is 60 wide from 120, its words start 3 in, 5 a letter.
+        let draw = |l: &Layout, words: &str| {
+            let mut view = View::default();
+            view.texts.insert("Label".into(), words.into());
+            let placed = lay_out(l, [0.0, 0.0], &view, &mut Fake);
+            let line = placed.iter().find(|p| p.size == [1.0, 40.0]);
+            let line = line.map(|p| p.at[0]);
+            let text = placed.iter().rev().find(|p| p.size != [1.0, 40.0]);
+            let boxes = take_boxes();
+            let from = boxes.first().map(|b| b.from);
+            (text.map(|p| (p.at[0], p.size[0])), line, from)
+        };
+        take_boxes();
+        let w = |n: usize| "w".repeat(n);
+        // The cursor at the end: two in from the right edge, and the words
+        // run out of the box to the left.
+        let end = format!("{}{CARET}", w(30));
+        let shown = draw(&l, &end);
+        assert_eq!(shown, (Some((28.0, 150.0)), Some(178.0), Some(28.0)));
+        // A step back within what shows moves the cursor alone.
+        let back = format!("{}{CARET}{}", w(25), w(5));
+        assert_eq!(draw(&l, &back).1, Some(153.0));
+        assert_eq!(draw(&l, &back).2, Some(28.0));
+        // Without the focus they stay where they were.
+        assert_eq!(draw(&l, &w(30)).0, Some((28.0, 150.0)));
+        // A click there finds the letter that shows.
+        let (x, _) = edit_at(&l, [0.0, 0.0], [153.0, 90.0]).unwrap();
+        assert_eq!(x, 125.0);
+        // Before the first letter that shows: that far back, no farther.
+        let start = format!("{}{CARET}{}", w(10), w(20));
+        assert_eq!(draw(&l, &start).2, Some(70.0));
+        // Fewer words than fit are not scrolled.
+        assert_eq!(draw(&l, &format!("{}{CARET}", w(4))).2, Some(123.0));
+        // A box that clips cuts them at both edges.
+        let label = l.nodes.iter_mut().find(|n| n.name.text() == "Label");
+        let values = &mut label.unwrap().values;
+        values.resize(22, Value::U32(0));
+        values[20] = Value::U16(0x10);
+        assert_eq!(draw(&l, &end).0, Some((120.0, 58.0)));
+        assert_eq!(draw(&l, &back).0, Some((120.0, 58.0)));
+        assert_eq!(draw(&l, &start).0, Some((120.0, 60.0)));
+        // Forgotten once the box is gone.
+        take_boxes();
+        assert_eq!(draw(&l, &w(30)).0, Some((123.0, 57.0)));
     }
 
     #[test]

@@ -1,9 +1,10 @@
-# Handoff: unrest words, Escape on Ship Design, box limits (row 7.14), 2026-12-27
+# Handoff: long words in boxes, SAVE GAME's question (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
+([unrest words, Escape on Ship Design, box limits](docs/handoffs/unrest-words/handoff.md),
+[Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
@@ -81,27 +82,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/unrest-words-and-box-limits.md) (QA items 333 and 334).
-No turn rule, save or network protocol changed.
+Two changes. The [first](docs/plans/unrest-words-and-box-limits.md) has its own handoff in
+the list above. The [second](docs/plans/long-words-in-boxes.md), no turn rule, save or
+network protocol changed:
 
-* The planet screen says "Unrest Level 1", 2 or 3, "Revolt" and "Subjugated".
-* Escape shuts an open item panel of NEW DESIGN alone, any of the four; the next one
-  the screen.
-* Both ASSEMBLY names stop typing at 17 characters, an empire's name at 20, a save's at
-  50, multiplayer names at 31, chat at 255. SAVE GAME refuses `. \ / : * ? " < > |`. `text_boxes_stop_typing_where_the_originals_do` checks them against the install.
-* A new spy's three sentences are all there; which one shows is chance.
+* Words longer than their box scroll so that the cursor shows, in every box. They are cut at the
+  box's edges where the layout says so, and run out over what is beside them elsewhere,
+  as in the original.
+* The question about saving over a save sits in the middle of SAVE GAME, and CANCEL or
+  Escape on it closes both.
 
 ## Left
 
-* **Words longer than their box** (QA, 2026-12-27, original against port). In the original
-  a save's name, both network names and the chat line scroll inside the box, the cursor
-  at its right edge; the encyclopedia's search and an empire's name spill to the left
-  over their label; 20 W fit a planet's, a star's and a design's box. The port spills
-  to the right in every box, the cursor with it, and 20 W do not fit.
 * The engine speed box has no limit in the original, 6 digits here.
 * An item panel part way through its slide takes no Escape here, as on the planet
-  screen. By the original's code Escape while one opens would find the screen's own
-  button; nobody has watched it.
-* What [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
-  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md) and the
-  handoffs they name list under "Left" still stands.
+  screen. Nobody has watched the original there.
+* Enter on the question about overwriting confirms here; not traced in the original.
+* What [unrest words](docs/handoffs/unrest-words/handoff.md) and the
+  handoffs it names list under "Left" still stands, but for the words longer than their box.
