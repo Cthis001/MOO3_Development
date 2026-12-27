@@ -9736,13 +9736,6 @@ impl Hud {
         if let Some(mode) = panel {
             self.close_list();
             self.open_saves(mode, state, me);
-            // By the key the name box has the focus at once, its whole name
-            // marked (`0x44a620`); from the menu the click that opened it
-            // takes both away again.
-            if let Some(p) = self.saves.as_mut().filter(|p| p.mode == Mode::Save) {
-                p.focus(Some(p.name.text.chars().count()));
-                p.name.mark_all();
-            }
             return KeyDone::Shown(None);
         }
         self.settle();
@@ -10486,7 +10479,7 @@ impl Hud {
                 let parts = moo3_client::screen::areas(l, AT, &View::default());
                 window.click(game, &parts, q, self.double, right, held)
             }
-            TaskForceAct::Key(key) => window.key(game, key.as_ref(), held),
+            TaskForceAct::Key(key) => window.key(game, &key, held),
             TaskForceAct::Drop(q) => {
                 let parts = moo3_client::screen::areas(l, AT, &View::default());
                 window.drop_at(game, &parts, q);
@@ -13125,24 +13118,19 @@ impl Hud {
                 .is_some_and(|v| v.rename.is_some())
     }
 
-    /// A key while the star's RENAME box is open: `None` for Escape.
+    /// A key while the star's RENAME box is open. Escape is the screen's own
+    /// and closes it.
     fn star_key(
         &mut self,
-        key: Option<&moo3_client::setup::Key>,
+        key: &moo3_client::setup::Key,
         state: &GameState,
         queued: &[Command],
     ) -> Option<Command> {
         use moo3_client::setup::Key;
-        if key == Some(&Key::Enter) {
+        if *key == Key::Enter {
             return self.accept_star_name(state, queued);
         }
-        let v = self.system_view.as_mut()?;
-        match key {
-            None => v.rename = None,
-            Some(k) => {
-                v.rename.as_mut()?.key(k);
-            }
-        }
+        self.system_view.as_mut()?.rename.as_mut()?.key(key);
         None
     }
 
@@ -18423,19 +18411,28 @@ impl ApplicationHandler for App {
                 self.send_chat();
                 self.refresh();
             }
-            // So does the ground force's name while it is typed.
+            // Escape goes past a text box to the screen it is on, which closes;
+            // what was typed is lost (`0x4d0020`, `0x452160`).
+            WindowEvent::KeyboardInput { event, .. }
+                if is_escape(&event)
+                    && self.hud.box_typing()
+                    && !self.session.playing()
+                    && event.state == ElementState::Pressed =>
+            {
+                self.game_key(&event);
+            }
+            // The ground force's name takes the keys while it is typed.
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.formation.as_ref().is_some_and(|f| f.typing())
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event, self.hud.keys);
-                if key.is_none() && !is_escape(&event) {
-                    // Shift, Num Lock and the like: not Escape.
+                // Shift, Num Lock and the like type nothing.
+                let Some(key) = typed(&event, self.hud.keys) else {
                     return;
-                }
+                };
                 if let Some(window) = &mut self.hud.formation {
-                    window.key(key.as_ref());
+                    window.key(&key);
                 }
                 self.refresh();
             }
@@ -18445,11 +18442,10 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event, self.hud.keys);
-                if key.is_none() && !is_escape(&event) {
-                    // Shift, Num Lock and the like: not Escape.
+                // Shift, Num Lock and the like type nothing.
+                let Some(key) = typed(&event, self.hud.keys) else {
                     return;
-                }
+                };
                 let order = self.hud.task_force_act(
                     TaskForceAct::Key(key),
                     self.session.view(),
@@ -18466,14 +18462,13 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event, self.hud.keys);
-                if key.is_none() && !is_escape(&event) {
-                    // Shift, Num Lock and the like: not Escape.
+                // Shift, Num Lock and the like type nothing.
+                let Some(key) = typed(&event, self.hud.keys) else {
                     return;
-                }
-                let order =
-                    self.hud
-                        .star_key(key.as_ref(), self.session.view(), self.session.queued());
+                };
+                let order = self
+                    .hud
+                    .star_key(&key, self.session.view(), self.session.queued());
                 if let Some(order) = order {
                     self.session.queue(order);
                 }
@@ -18484,26 +18479,23 @@ impl ApplicationHandler for App {
                 if self.hud.encyclopedia.as_ref().is_some_and(|w| w.typing)
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event, self.hud.keys);
-                if key.is_none() && !is_escape(&event) {
-                    // Shift, Num Lock and the like: not Escape.
+                // Shift, Num Lock and the like type nothing.
+                let Some(key) = typed(&event, self.hud.keys) else {
                     return;
-                }
+                };
                 if let (Some(w), Some(book)) = (&mut self.hud.encyclopedia, &self.hud.book) {
-                    w.key(key.as_ref(), book);
+                    w.key(&key, book);
                 }
                 self.refresh();
             }
-            // So does the shipyards' NAME box. Escape closes the screen.
+            // So does the shipyards' NAME box.
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.design_typing()
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
                 let key = typed(&event, self.hud.keys);
-                if is_escape(&event) {
-                    self.hud.close_top();
-                } else if let (Some(key), Some(name)) = (key, self.hud.design_name()) {
+                if let (Some(key), Some(name)) = (key, self.hud.design_name()) {
                     name.key(&key);
                 } else {
                     // Shift, Num Lock and the like.
@@ -18518,21 +18510,17 @@ impl ApplicationHandler for App {
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
             {
-                let key = typed(&event, self.hud.keys);
-                if key.is_none() && !is_escape(&event) {
-                    // Shift, Num Lock and the like: not Escape.
+                // Shift, Num Lock and the like type nothing.
+                let Some(key) = typed(&event, self.hud.keys) else {
                     return;
-                }
+                };
                 let (state, player) = (self.session.view(), self.session.player);
-                design_panels::key(key.as_ref(), state, player, &mut self.hud.new_design);
+                design_panels::key(&key, state, player, &mut self.hud.new_design);
                 self.refresh();
             }
-            // The planet screen's RENAME box takes the keys while it is
-            // open, but for Escape: BACK is live beside it, so that leaves
-            // the screen (`0x452160`).
+            // So does the planet screen's RENAME box while it is open.
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.planet.typing()
-                    && !is_escape(&event)
                     && self.hud.open.as_deref() == Some(main_screen::PLANET_INFO)
                     && !self.session.playing()
                     && event.state == ElementState::Pressed =>
@@ -18665,10 +18653,10 @@ fn hot_key(
 }
 
 /// What the player does on the SHIP TASK FORCE screen: a click at a point,
-/// with the right button or not, or a key (`None` for Escape).
+/// with the right button or not, or a key.
 enum TaskForceAct {
     Click([f32; 2], bool),
-    Key(Option<moo3_client::setup::Key>),
+    Key(moo3_client::setup::Key),
     /// The left button let go.
     Drop([f32; 2]),
 }
@@ -20785,6 +20773,25 @@ mod tests {
         assert!(!hud.confirm_new);
     }
 
+    /// Escape in a text box is the screen's own: it closes the encyclopedia and
+    /// the star system screen though their boxes have the keys.
+    #[test]
+    fn escape_closes_a_screen_with_its_box_in_use() {
+        let (mut hud, state) = bars_game();
+        hud.open = None;
+        let me = Some(EmpireId(0));
+        hud.open_system(&state, moo3_core::StarId(0), me);
+        hud.system_view.as_mut().unwrap().rename =
+            Some(moo3_client::setup::TextField::with("Sol", 20));
+        assert!(hud.box_typing());
+        hud.encyclopedia = Some(moo3_client::encyclopedia::Window::open(None));
+        hud.encyclopedia.as_mut().unwrap().typing = true;
+        assert!(hud.escape_or_ask() && hud.encyclopedia.is_none());
+        assert!(hud.star_typing());
+        assert!(hud.escape_or_ask() && hud.system_view.is_none());
+        assert!(!hud.confirm_new && !hud.box_typing());
+    }
+
     /// When the original forgets which sliders were moved (`0x572b30`): as a
     /// screen takes a planet's figures in, not while it goes on showing them.
     #[test]
@@ -21519,15 +21526,17 @@ mod tests {
             hud.saves = None;
             press(&mut hud, &state, me, key);
             assert!(hud.saves.is_some(), "{key:?}");
-            // SAVE GAME takes the keys, its whole name marked.
-            let marked = hud.focused_field().map(|f| (f.marked(), f.text.len()));
+            // SAVE GAME takes the keys, after its name and with nothing
+            // marked (`0x72f850`).
+            let field = hud.focused_field();
+            let at = field.map(|f| (f.marked(), f.cursor, f.text.chars().count()));
             match key {
                 HotKey::Save => {
-                    let (range, letters) = marked.unwrap();
-                    assert!(letters > 0);
-                    assert_eq!(range, Some(0..letters));
+                    let (marked, cursor, letters) = at.unwrap();
+                    assert!(letters > 0 && cursor == letters);
+                    assert_eq!(marked, None);
                 }
-                _ => assert_eq!(marked, None),
+                _ => assert_eq!(at, None),
             }
         }
     }

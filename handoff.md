@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**undetected ships in space battles**](docs/handoffs/battle-detection/handoff.md),
+([keys in text boxes](docs/handoffs/text-box-keys/handoff.md),
+[undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
 [the Planets list's most people](docs/handoffs/most-people-column/handoff.md),
 [random events are told](docs/handoffs/random-events/handoff.md),
 [planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
@@ -95,6 +96,6 @@ numbers". No rule and no network protocol changed: battles come out exactly as b
   `0x530980`). Here they stay where they stood.
 * The probe is still `MOO3_RE/detect968/tac_probe.rs`; outputs and pictures of this thread are in
   `MOO3_RE/first10`.
-* The lists of [undetected ships](docs/handoffs/battle-detection/handoff.md),
+* The lists of [undetected ships](docs/handoffs/undetected-ships/handoff.md),
   [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
   [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.

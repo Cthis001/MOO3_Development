@@ -5915,7 +5915,9 @@ save. The watched steps are marked (seen).
 **Orders count at once.** `0x6faf70` runs an order on the player's own game
 and then logs it for the turn (`0x6fbe60`). So a mark or a new design shows
 the moment it is given. The port's orders wait for the turn; `Session::view`
-is the game with the waiting design orders done, and the screens draw from it.
+is the game with the waiting design orders done, and the screens draw from it. The
+names given by a planet's and a star's RENAME (orders 99 and 98) are among them, so
+the Planets list has a new name the same turn (QA saw it, item 330).
 
 ### The mark
 
@@ -5936,10 +5938,18 @@ is the game with the waiting design orders done, and the screens draw from it.
 
 - A box takes keys and shows a cursor only with the focus. A click in it gives it
   that; a click anywhere else takes it away (`0x70bdb0`); Tab hands it to the next
-  box (`0x730570`). No screen opens with a box in focus but SAVE GAME and SAVE DEV
-  PLAN (`0x44a620`: the whole name selected, and no cursor while it is). Opened from
-  the menu, they show neither (seen), presumably as the click that opened them ends
-  it.
+  box (`0x730570`). A box has the focus as it opens on SAVE GAME and SAVE DEV PLAN
+  (`0x44a620`), from the menu as by Ctrl+S, and as the RENAME boxes come up
+  (`0x490c20`). The cursor is at the end of the words and nothing is marked, so
+  typing adds to the name: "KLACKON Turn 0200zz" (QA, item 330). The call after it
+  asks for everything to be marked, from -1 to the length, but `0x72f850` puts the
+  second figure in both ends (`docs/original-bugs.md`, 200).
+- Escape is never the box's (`0x4d0020`): it closes the screen the box is on, and
+  what was typed is lost. QA saw it on a planet's RENAME, a design's name and the
+  encyclopedia's search (item 330). By the same code it is so for a star's RENAME,
+  the names on the two ASSEMBLY screens and the ENGINES panel's speed box, which
+  nobody has watched. The port has one place for all of them, before the boxes' own
+  keys in `main.rs`.
 - Letters are marked with the mouse (layout flag 4, which every box the port uses
   has). The field keeps two ends, `+0xec` and `+0xee`, alike when nothing is marked;
   -1 is before the first letter. A press puts the cursor and both ends at the gap

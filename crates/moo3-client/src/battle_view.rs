@@ -2144,10 +2144,11 @@ pub(crate) mod tests {
     fn ships_move_between_frames_and_go_when_lost() {
         let mut v = battle();
         assert_eq!(v.sides(), [vec![EmpireId(1)], vec![EmpireId(2)]]);
-        assert_eq!(v.place(0).0, [0.0, -10_000.0]);
+        // A ship alone is 60 off the middle.
+        assert_eq!(v.place(0).0, [0.0, -10_060.0]);
         v.advance(0.1);
         // Halfway to the second frame.
-        assert!((v.place(0).0[1] + 9_950.0).abs() < 0.1);
+        assert!((v.place(0).0[1] + 10_010.0).abs() < 0.1);
         assert_eq!(v.left(&[EmpireId(2)]), 1);
         v.advance(8.0);
         assert_eq!(v.left(&[EmpireId(2)]), 0);
@@ -2385,8 +2386,8 @@ pub(crate) mod tests {
         assert_eq!((lost.who, lost.wreck.since), (1, 8.0));
         // 500 units a second, down the field.
         assert!((lost.speed - 500.0).abs() < 1.0);
-        assert_eq!(lost.at, [0.0, 6_000.0]);
-        assert!((lost.place(0.5)[1] - 5_750.0).abs() < 1.0);
+        assert_eq!(lost.at, [0.0, 5_940.0]);
+        assert!((lost.place(0.5)[1] - 5_690.0).abs() < 1.0);
         assert_eq!(lost.place(9.0), lost.place(lost.wreck.life));
         assert!((7..=11).contains(&lost.wreck.pieces.len()));
     }
