@@ -1202,15 +1202,53 @@ rasteriser `0x755110`, `0x753ac0`: bits `0x10` add, `0x40` repeat).
 The port draws them so (`battle_view`'s `bolt`, `beam` and `hit`,
 `Canvas::{turned, beam, picture}`). The film has each missile that lands and
 its result bits (`Happening::Burst`). Its own choices: a planet's hits are
-drawn as the largest ship's (its class is not traced); hits, ships
-and planets are drawn from the farthest to the nearest, a ship after a hit at
+drawn as the largest ship's (its class is not traced); hits are drawn between
+the ships and planets from the farthest to the nearest, a ship after a hit at
 its own place, where the original tests the depth of each point (ships stand
-before their own explosion in both; bolts and beams are still drawn last); a
-bolt's flight is measured as it is fired; and the Guardian has no size of
+before their own explosion in both; for the shots see "What hides a shot"
+below); a bolt's flight is measured as it is fired; and the Guardian has no size of
 its own. Before this the port drew bolts and hits by layout pixels, whatever
 the zoom: bolts five times too large (QA's pale green sparkles were the
 `Photon` bolts of the first volley, on the ships that fired them), beams a
 quarter as wide, and only the row's picture for any hit.
+
+### What hides a shot (row 8.1)
+
+Everything on the field is drawn into one buffer of a 32-bit word a point:
+the colour below, and above it how near the point is, in quarters of a pixel
+(`0x74ad60` pictures it). A place's depth is 1000 less how far past the middle
+of the picture it is from the viewer, in pixels, kept within 0 and 8000
+(`0x5a8ee0`), so the larger is the nearer. Nothing clears it between the
+layers (`0x759ed0`). The mode of each thing says what it does with it: 0
+draws, 1 draws and writes where it is nearer, 2 draws there and writes
+nothing.
+
+| What | Mode | Its depth |
+| --- | --- | --- |
+| Ships, fighters, missiles, a dying hull (`0x5a9ca0`) | writes | each voxel's own |
+| A planet's ball (`0x5ab040`, `0x750340`) | 1 | its middle's and 10 more, the same all over |
+| A bolt (`0x52a190`) | 2 | its place's, the same all over |
+| A beam (`0x52aea0`) | 2 | from the shooter's middle to the target's; past a target it misses, still the target's |
+| A hit or explosion (`0x52bad0`, `0x52c0a0`) | 2 | its place's |
+| A missile's trail (`0x529b30`, `0x74da40`) | 1 | see below |
+
+So a shot is hidden point by point by whatever ship, missile or planet is
+nearer, its own shooter's hull too: a beam comes out of the hull, not from on
+top of it. The shots are in a later layer (8) than the ships (6) and planets
+(2), so what hides them is always there first.
+
+**A trail's depth is the wrong way round**: it is asked for without the turn
+from "how far" to "how near" (the last argument of `0x5a8ee0` is 0). Past the
+middle of the picture it is a small number, behind every ship; on the
+viewer's side it is below 0, comes round to the largest, and is before them
+all. The port keeps this.
+
+In the port `Canvas` holds the depths (made when the first ship is drawn, so
+a large window pays only for the points something stands on), and a model's
+picture comes with them (`model::Solid`). `Canvas::{solid, planet}` test and
+write, `turned`, `beam` and `line_at` test. Hits still go by the order they
+are drawn in, and the pieces of a lost ship and its shock wave are drawn over
+the ships.
 
 ### How a ship goes (plan 9.15)
 

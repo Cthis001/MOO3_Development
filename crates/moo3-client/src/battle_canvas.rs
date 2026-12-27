@@ -4,10 +4,21 @@
 use std::f32::consts::{PI, TAU};
 
 use crate::image::Image;
+use crate::model::Solid;
 
 /// An opaque picture drawn on in place. Colours go from 0 to 255.
 pub struct Canvas {
     pub image: Image,
+    /// How near what stands at each pixel is, the larger the nearer, in the
+    /// original's steps (`0x74ad60`): quarters of one of its pixels, 16 bits.
+    /// Empty until something stands there; 0 where nothing does.
+    near: Vec<u16>,
+}
+
+/// A depth in the original's pixels as it is kept. Below 0 it comes round
+/// to the nearest, as the original's does.
+fn step(depth: f32) -> u16 {
+    (depth * 4.0).floor() as i32 as u16
 }
 
 impl Canvas {
@@ -16,7 +27,33 @@ impl Canvas {
         for p in image.rgba.chunks_exact_mut(4) {
             p[3] = 255;
         }
-        Canvas { image }
+        Canvas {
+            image,
+            near: Vec::new(),
+        }
+    }
+
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        let (w, h) = (self.image.width as i32, self.image.height as i32);
+        let inside = x >= 0 && y >= 0 && x < w && y < h;
+        inside.then(|| y as usize * w as usize + x as usize)
+    }
+
+    /// Does something nearer than `near` stand at a pixel?
+    fn hidden(&self, x: i32, y: i32, near: u16) -> bool {
+        let i = self.index(x, y);
+        i.and_then(|i| self.near.get(i)).is_some_and(|n| *n > near)
+    }
+
+    /// Something as near as `near` stands at a pixel now.
+    fn cover(&mut self, x: i32, y: i32, near: u16) {
+        if self.near.is_empty() {
+            let size = self.image.width as usize * self.image.height as usize;
+            self.near = vec![0; size];
+        }
+        if let Some(n) = self.index(x, y).and_then(|i| self.near.get_mut(i)) {
+            *n = near;
+        }
     }
 
     fn size(&self) -> [f32; 2] {
@@ -70,8 +107,33 @@ impl Canvas {
         self.stroke(a, b, color, wide, false);
     }
 
+    /// A [`line`](Canvas::line) of light as deep as `depths` at its ends,
+    /// behind what stands nearer; `covers` when it hides what is behind it.
+    pub fn line_at(
+        &mut self,
+        [a, b]: [[f32; 2]; 2],
+        color: [f32; 3],
+        wide: f32,
+        depths: [f32; 2],
+        covers: bool,
+    ) {
+        self.strokes(a, b, color, wide, false, Some((depths, covers)));
+    }
+
     /// A line `wide` pixels across, of light or, `solid`, over what is there.
     pub fn stroke(&mut self, a: [f32; 2], b: [f32; 2], color: [f32; 3], wide: f32, solid: bool) {
+        self.strokes(a, b, color, wide, solid, None);
+    }
+
+    fn strokes(
+        &mut self,
+        a: [f32; 2],
+        b: [f32; 2],
+        color: [f32; 3],
+        wide: f32,
+        solid: bool,
+        depths: Option<([f32; 2], bool)>,
+    ) {
         // Only the part in the picture.
         let size = self.size();
         let d = [b[0] - a[0], b[1] - a[1]];
@@ -99,10 +161,19 @@ impl Canvas {
             let t = from + (to - from) * i as f32 / steps as f32;
             let along = (a[long] + d[long] * t).floor() as i32;
             let across = a[1 - long] + d[1 - long] * t;
+            let near = depths.map(|([a, b], covers)| (step(a + (b - a) * t), covers));
             for o in (across - half).floor() as i32..=(across + half).floor() as i32 {
                 let off = (o as f32 + 0.5 - across).abs();
                 let k = (half + 0.5 - off).clamp(0.0, 1.0);
                 let (x, y) = if long == 0 { (along, o) } else { (o, along) };
+                if let Some((near, covers)) = near {
+                    if self.hidden(x, y, near) {
+                        continue;
+                    }
+                    if covers && k >= 0.5 {
+                        self.cover(x, y, near);
+                    }
+                }
                 match solid {
                     true => self.mix(x, y, color, k),
                     false => self.add(x, y, color, k),
@@ -164,16 +235,61 @@ impl Canvas {
         }
     }
 
+    /// A model's picture with its middle at `at` and as deep there as
+    /// `depth`, behind what stands nearer at each point and hiding what is
+    /// farther away. `scale` is the window's pixels for one of the original's.
+    pub fn solid(&mut self, p: &Solid, at: [f32; 2], depth: f32, scale: f32, alpha: f32) {
+        let (w, h) = (p.image.width as i32, p.image.height as i32);
+        if !self.shows(at, w.max(h) as f32 / 2.0) {
+            return;
+        }
+        let corner = [at[0] - w as f32 / 2.0, at[1] - h as f32 / 2.0].map(|v| v.round() as i32);
+        let whole = [self.image.width as i32, self.image.height as i32];
+        let shown = |i: usize, last: i32| (-corner[i]).max(0)..last.min(whole[i] - corner[i]);
+        for y in shown(1, h) {
+            for x in shown(0, w) {
+                let i = y as usize * w as usize + x as usize;
+                let (Some(&[r, g, b, a]), Some(near)) =
+                    (p.image.rgba.get(i * 4..i * 4 + 4), p.near.get(i))
+                else {
+                    continue;
+                };
+                if a == 0 {
+                    continue;
+                }
+                let near = (depth + f32::from(*near) / 4.0 / scale).max(0.0);
+                let (x, y, near) = (corner[0] + x, corner[1] + y, step(near));
+                if self.hidden(x, y, near) {
+                    continue;
+                }
+                let k = f32::from(a) / 255.0 * alpha;
+                if k >= 0.5 {
+                    self.cover(x, y, near);
+                }
+                self.mix(x, y, [r, g, b].map(f32::from), k);
+            }
+        }
+    }
+
     /// A picture as light with its middle at `at`, `large` times its size,
     /// turned by `angle` (radians, clockwise on the screen), as bright as
-    /// `light`.
-    pub fn turned(&mut self, p: &Image, at: [f32; 2], large: f32, angle: f32, light: f32) {
+    /// `light`. With a `depth` it is behind what stands nearer.
+    pub fn turned(
+        &mut self,
+        p: &Image,
+        at: [f32; 2],
+        large: f32,
+        angle: f32,
+        light: f32,
+        depth: Option<f32>,
+    ) {
         let half = [p.width as f32 * large / 2.0, p.height as f32 * large / 2.0];
         let reach = half[0].hypot(half[1]);
         if large <= 0.0 || p.width == 0 || p.height == 0 || !self.shows(at, reach) {
             return;
         }
         let (s, c) = angle.sin_cos();
+        let near = depth.map(step);
         let r = reach.ceil() as i32;
         // Only the part that shows.
         let whole = self.size();
@@ -196,6 +312,9 @@ impl Canvas {
                 };
                 if a > 0 {
                     let spot = [at[0] + fx, at[1] + fy].map(|v| v.round() as i32);
+                    if near.is_some_and(|n| self.hidden(spot[0], spot[1], n)) {
+                        continue;
+                    }
                     self.add(
                         spot[0],
                         spot[1],
@@ -245,7 +364,8 @@ impl Canvas {
     /// A beam from `a` to `b` as light: `wide` pixels across at `a` and
     /// `narrow` of that at `b`. The picture's height runs along it, its top
     /// toward `b`, `laid` times over the whole and slid on toward `b` by
-    /// `slid` of its height; `lights` is how bright each end is.
+    /// `slid` of its height; `lights` is how bright each end is and `depths`
+    /// how deep, and it is behind what stands nearer.
     pub fn beam(
         &mut self,
         [a, b]: [[f32; 2]; 2],
@@ -253,6 +373,7 @@ impl Canvas {
         [wide, narrow]: [f32; 2],
         (laid, slid): (f32, f32),
         lights: [f32; 2],
+        depths: [f32; 2],
     ) {
         let along = [b[0] - a[0], b[1] - a[1]];
         let long = along[0].hypot(along[1]);
@@ -283,13 +404,16 @@ impl Canvas {
                 if !(0.0..=1.0).contains(&k) || !(0.0..1.0).contains(&across) {
                     continue;
                 }
+                let (x, y) = if main == 0 { (m, o) } else { (o, m) };
+                if self.hidden(x, y, step(depths[0] + (depths[1] - depths[0]) * k)) {
+                    continue;
+                }
                 let sx = ((across * w) as u32).min(p.width - 1);
                 let turn = (slid + laid * (1.0 - k)).rem_euclid(1.0);
                 let sy = ((turn * h) as u32).min(p.height - 1);
                 let i = (sy * p.width + sx) as usize * 4;
                 if let Some(&[r, g, bl, al]) = p.rgba.get(i..i + 4) {
                     let light = lights[0] + (lights[1] - lights[0]) * k;
-                    let (x, y) = if main == 0 { (m, o) } else { (o, m) };
                     let color = [r, g, bl].map(f32::from);
                     self.add(x, y, color, f32::from(al) / 255.0 * light);
                 }
@@ -300,7 +424,7 @@ impl Canvas {
     /// A planet: a ball with its map wrapped round it, lit from the side
     /// and `turned` by a part of a circle.
     pub fn globe(&mut self, at: [f32; 2], radius: f32, map: Option<&Image>, turned: f32) {
-        self.ball(at, radius, map, |[dx, dy]| {
+        self.ball(at, radius, map, None, |[dx, dy]| {
             let dz = (1.0 - dx * dx - dy * dy).max(0.0).sqrt();
             let u = (dx.atan2(dz) / TAU + turned).rem_euclid(1.0);
             ([u, dy.asin() / PI + 0.5], light([dx, dy], dz))
@@ -308,7 +432,7 @@ impl Canvas {
     }
 
     /// A planet of a space battle, seen by a camera turned and as high as
-    /// `seen` ([`planet_at`]).
+    /// `seen` ([`planet_at`]). The whole ball is as deep as `depth`.
     pub fn planet(
         &mut self,
         at: [f32; 2],
@@ -316,8 +440,11 @@ impl Canvas {
         map: Option<&Image>,
         turned: f32,
         seen: [f32; 2],
+        depth: f32,
     ) {
-        self.ball(at, radius, map, |d| planet_at(d, turned, seen));
+        self.ball(at, radius, map, Some(step(depth)), |d| {
+            planet_at(d, turned, seen)
+        });
     }
 
     /// A ball with its `map` round it. `shown` tells which part of the map
@@ -327,6 +454,7 @@ impl Canvas {
         at: [f32; 2],
         radius: f32,
         map: Option<&Image>,
+        near: Option<u16>,
         shown: impl Fn([f32; 2]) -> ([f32; 2], f32),
     ) {
         let r = radius.max(2.0);
@@ -346,6 +474,9 @@ impl Canvas {
                 if flat >= 1.0 {
                     continue;
                 }
+                if near.is_some_and(|n| self.hidden(x, y, n)) {
+                    continue;
+                }
                 let ([u, v], light) = shown([dx, dy]);
                 let color = match map {
                     Some(m) => {
@@ -361,6 +492,9 @@ impl Canvas {
                 };
                 let edge = ((1.0 - flat.sqrt()) * r).min(1.0);
                 self.mix(x, y, color.map(|c| (c * light).min(255.0)), edge);
+                if let Some(n) = near.filter(|_| edge >= 0.5) {
+                    self.cover(x, y, n);
+                }
             }
         }
     }
@@ -436,12 +570,101 @@ mod tests {
     fn a_turned_picture_turns() {
         let at = |c: &Canvas, x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4];
         let mut c = Canvas::new([40, 40]);
-        c.turned(&half_lit(), [20.0, 20.0], 2.0, 0.0, 1.0);
+        c.turned(&half_lit(), [20.0, 20.0], 2.0, 0.0, 1.0, None);
         assert!(at(&c, 14, 20) > 0 && at(&c, 26, 20) == 0);
         // Half a turn puts the lit half on the right.
         let mut c = Canvas::new([40, 40]);
-        c.turned(&half_lit(), [20.0, 20.0], 2.0, PI, 1.0);
+        c.turned(&half_lit(), [20.0, 20.0], 2.0, PI, 1.0, None);
         assert!(at(&c, 14, 20) == 0 && at(&c, 26, 20) > 0);
+    }
+
+    /// A shot goes behind the part of a ship that is nearer than it, and
+    /// over the part that is farther away.
+    #[test]
+    fn a_ship_hides_what_is_behind_it() {
+        // Its left half is 10 pixels nearer than its middle, its right half
+        // 10 farther.
+        let mut image = Image::new(20, 20);
+        image.rgba.chunks_mut(4).for_each(|p| p[3] = 255);
+        let near = (0..400).map(|i| if i % 20 < 10 { 40 } else { -40 });
+        let ship = Solid {
+            image,
+            near: near.collect(),
+        };
+        let mut lamp = Image::new(30, 4);
+        lamp.rgba.fill(200);
+        let drawn = |shot: &dyn Fn(&mut Canvas)| {
+            let mut c = Canvas::new([40, 40]);
+            c.solid(&ship, [20.0, 20.0], 1_000.0, 1.0, 1.0);
+            shot(&mut c);
+            // Left of the ship, on its near half, its far half and right of it.
+            [7, 15, 25, 32].map(|x| c.image.rgba[(20 * 40 + x) * 4] > 0)
+        };
+        let ends = [[2.0, 20.0], [38.0, 20.0]];
+        for (depth, seen) in [
+            (1_000.0, [true, false, true, true]),
+            (980.0, [true, false, false, true]),
+            (1_020.0, [true; 4]),
+        ] {
+            let bolt = |c: &mut Canvas| c.turned(&lamp, [20.0; 2], 1.0, 0.0, 1.0, Some(depth));
+            assert_eq!(drawn(&bolt), seen, "a bolt at {depth}");
+            let beam = |c: &mut Canvas| {
+                c.beam(ends, &lamp, [4.0, 1.0], (1.0, 0.0), [1.0; 2], [depth; 2]);
+            };
+            assert_eq!(drawn(&beam), seen, "a beam at {depth}");
+            let line = |c: &mut Canvas| c.line_at(ends, [200.0; 3], 2.0, [depth; 2], false);
+            assert_eq!(drawn(&line), seen, "a line at {depth}");
+        }
+        // A beam that starts before the ship and ends behind it.
+        let beam = |c: &mut Canvas| {
+            c.beam(
+                ends,
+                &lamp,
+                [4.0, 1.0],
+                (1.0, 0.0),
+                [1.0; 2],
+                [1_060.0, 900.0],
+            );
+        };
+        assert_eq!(drawn(&beam), [true, true, false, true]);
+        // A light with no depth is over everything.
+        let light = |c: &mut Canvas| c.turned(&lamp, [20.0; 2], 1.0, 0.0, 1.0, None);
+        assert_eq!(drawn(&light), [true; 4]);
+    }
+
+    /// Ships hide each other point by point, whichever is drawn first, and a
+    /// planet's ball is as deep all over.
+    #[test]
+    fn the_nearer_is_in_front_whatever_the_order() {
+        let plain = |shade: u8| {
+            let mut image = Image::new(20, 20);
+            image.rgba.fill(255);
+            image.rgba.chunks_mut(4).for_each(|p| p[0] = shade);
+            let near = vec![0; 400];
+            Solid { image, near }
+        };
+        let (near, far) = (plain(200), plain(50));
+        for nearer_first in [true, false] {
+            let mut c = Canvas::new([40, 40]);
+            let mut ships = [(&far, 900.0), (&near, 1_100.0)];
+            if nearer_first {
+                ships.reverse();
+            }
+            for (ship, depth) in ships {
+                c.solid(ship, [20.0; 2], depth, 1.0, 1.0);
+            }
+            c.planet([20.0; 2], 18.0, None, 0.0, [0.0, 1.0], 1_000.0);
+            let at = |x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4];
+            assert_eq!(at(20, 20), 200);
+            assert!(at(20, 5) > 0 && at(20, 5) != 200);
+        }
+    }
+
+    /// A trail on the viewer's side of the middle comes round to the nearest.
+    #[test]
+    fn a_depth_below_nothing_is_the_nearest() {
+        assert_eq!(step(1_000.0), 4_000);
+        assert!(step(-0.1) > step(8_000.0));
     }
 
     /// A ring's quarter goes all the way round, flat on the ground.
@@ -465,7 +688,7 @@ mod tests {
         let mut p = half_lit();
         p.rgba.iter_mut().for_each(|v| *v = 255);
         let ends = [[5.0, 20.0], [35.0, 20.0]];
-        c.beam(ends, &p, [8.0, 0.5], (4.0, 0.0), [1.0, 0.5]);
+        c.beam(ends, &p, [8.0, 0.5], (4.0, 0.0), [1.0, 0.5], [0.0; 2]);
         let at = |x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4];
         assert!(at(5, 20) > 0 && at(20, 21) > 0 && at(35, 20) > 0);
         assert!(at(20, 25) == 0 && at(38, 20) == 0 && at(2, 20) == 0);
