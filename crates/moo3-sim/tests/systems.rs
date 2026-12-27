@@ -10183,6 +10183,41 @@ fn a_planet_that_breaks_away_counts_as_settled_that_turn() {
     }
 }
 
+/// A planet that comes to another empire without a fight has all its regions
+/// at Unrest2, in revolt or content before (planet slot 138, `0x693c90`, and
+/// `0x6bca90`). Until network protocol 62 they kept their unrest, so a planet
+/// that broke away was in revolt still and broke away again.
+#[test]
+fn a_planet_with_a_new_owner_settles_at_unrest_two() {
+    use moo3_sim::government::REVOLT;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (to, owner) = (s.empires[0].id, s.empires[1].id);
+    let mut given = s.clone();
+    for r in &mut planet_at(&mut s, star, orbit).body.regions {
+        r.unrest_state = REVOLT;
+    }
+    let past = moo3_sim::PastRules {
+        unrest_before_work: true,
+        ..Default::default()
+    };
+    let states = |s: &mut moo3_sim::GameState| -> Vec<u8> {
+        let p = planet_at(s, star, orbit);
+        assert_ne!(p.owner, Some(owner));
+        p.body.regions.iter().map(|r| r.unrest_state).collect()
+    };
+    for (rules, state) in [(Default::default(), 2), (past, REVOLT)] {
+        let mut s = s.clone();
+        s.advance_by(&[], rules);
+        assert!(states(&mut s).iter().all(|&u| u == state));
+    }
+    for r in &mut planet_at(&mut given, star, orbit).body.regions {
+        r.unrest_state = 0;
+    }
+    assert!(given.hand_over(star, orbit, owner, to));
+    assert!(states(&mut given).iter().all(|&u| u == 2));
+}
+
 /// The items of an exchange come in the original's order: planets as the
 /// empire came to have them (`0x6763b0`), one gained since at the end of its
 /// system, and technologies by id, the last letter counting most
@@ -11146,6 +11181,39 @@ fn restless_regions_make_less() {
     restless.advance(&[]);
     let mined = |s: &mut moo3_sim::GameState| planet_at(s, star, orbit).economy.minerals;
     assert!(mined(&mut restless) < mined(&mut s));
+}
+
+/// A region works the turn in the unrest it had, and comes to its new unrest
+/// after that (planet slot 359 of the star turn, `0x699630`, after the
+/// treasury turn `0x673a20`). Until network protocol 62 it was the other way
+/// round, so a tax rise cost food and money a turn too early.
+#[test]
+fn unrest_comes_after_the_turns_work() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = calm_places(&mut s)[0];
+    let region = &mut planet_at(&mut s, star, orbit).body.regions[0];
+    region.areas.0[0] = Some(AreaKind::Mine);
+    let mut angry = s.clone();
+    planet_at(&mut angry, star, orbit).body.regions[0].unrest = Fixed::from_int(1000);
+    let past = moo3_sim::PastRules {
+        unrest_before_work: true,
+        ..Default::default()
+    };
+    let play = |s: &moo3_sim::GameState, rules| {
+        let mut s = s.clone();
+        s.advance_by(&[], rules);
+        let p = planet_at(&mut s, star, orbit);
+        (p.body.regions[0].unrest_state, p.economy.minerals)
+    };
+    let (calm, mined) = play(&s, Default::default());
+    assert_eq!(calm, 0);
+    let (state, after) = play(&angry, Default::default());
+    assert!(state > 0);
+    assert_eq!(after, mined, "it worked as a calm region");
+    let (state, before) = play(&angry, past);
+    assert!(state > 0);
+    assert!(before < mined);
 }
 
 #[test]
