@@ -354,7 +354,7 @@ impl Ground {
         }
     }
 
-    /// Everyone starts facing the star, as until network protocol 60
+    /// Everyone starts facing the star, as until network protocol 61
     /// ([`Map::face_star`]).
     fn face_star(&mut self) {
         if let Self::Map { map, .. } = self {

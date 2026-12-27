@@ -287,7 +287,8 @@ fn hull_at(state: &GameState, owner: EmpireId, star: StarId) -> i64 {
 /// For an invasion: adds ships of the attacker's strongest warship design
 /// (the most weapons, then the most hull points, then the first) at
 /// `star`, as many as `count` says for that design's hull points, in new
-/// task forces of the last staged one's mission and size: as many as
+/// task forces of the last staged one's size, and of its mission unless
+/// that one hides in a space battle: as many as
 /// still fight in a battle ([`crate::battle::MOST_TASK_FORCES`] less the
 /// staged ones). The troops' own task force is left as it is: a landing
 /// disbands it. Returns how many ships were added.
@@ -324,7 +325,14 @@ fn escort(
     };
     let (mission, size) = {
         let t = &state.fleets.task_forces[tf.0 as usize];
-        (t.mission, t.size)
+        // Warships that go for the enemy: a troops' task force, and what
+        // else is of its mission, keeps under cover in a space battle.
+        let mission = if matches!(t.mission, 2..=7) {
+            0
+        } else {
+            t.mission
+        };
+        (mission, t.size)
     };
     let count = count(hull);
     // In as many task forces as a side brings to a battle besides the

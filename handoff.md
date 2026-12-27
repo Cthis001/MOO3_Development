@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([wars that have ended](docs/handoffs/ended-wars/handoff.md),
+([a new game's early economy](docs/handoffs/early-economy/handoff.md),
+[wars that have ended](docs/handoffs/ended-wars/handoff.md),
 [AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
 [**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
 [a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
@@ -68,7 +69,7 @@ what they list under "Left", as do the older ones they name.
 
 [Plan](docs/plans/9.68-detection.md), notes in
 [combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Who hides, and who is seen".
-Network protocol 61, `PastRules::scouts_attack` for what was before.
+Network protocol 62, `PastRules::scouts_attack` for what was before.
 
 * Visiting scouts were destroyed because they flew at the enemy. In the original scouts, transports,
   colony ships and outposts hide as missile ships and carriers do. They do now, and the `recur81`

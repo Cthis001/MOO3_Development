@@ -787,7 +787,7 @@ impl Map {
     }
 
     /// Every piece that moves faces the star instead, as they started until
-    /// network protocol 60.
+    /// network protocol 61.
     pub fn face_star(&mut self) {
         for p in self.pieces.iter_mut().filter(|p| !p.planet) {
             p.heading = bearing([Fixed::ZERO - p.at[0], Fixed::ZERO - p.at[1]]);
