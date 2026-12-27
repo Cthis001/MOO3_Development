@@ -93,6 +93,7 @@ looks half of QA item 332, which compared build 7c3575b.
 * Not timed under Wine: QA can check the wheel there against the original.
 * To picture Pinell with its planet, load the turn 200 save without `--battle space`, choose Control
   Combat and Assault Planet (`MOO3_RE/battlectl/live/lk5.py`). With `--battle space` the planet is
-  only blockaded and is not drawn.
+  only blockaded and is not drawn. Its second battle, Amoont, soon has heavy fire
+  on the player's ships (`lk7.py` beside it).
 * What the [first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md) lists under
   "Left" still stands: how the original's fighters fly, and rings closing up after losses.
