@@ -1,9 +1,10 @@
-# Handoff: how a space battle looks (row 8.1), 2026-12-27
+# Handoff: how long a planet holds out in a space battle (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which random events come](docs/handoffs/random-event-counts/handoff.md),
+([how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+[which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
 [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
@@ -76,26 +77,35 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-battle-looks.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Planets", the hits' table and
-"Held keys". No rule and no network protocol changed: battles come out exactly as before. It is the
-looks half of QA item 332, which compared build 7c3575b.
+[Plan and outcome](docs/plans/8.1-planet-holds-out.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Fighters do not fight
+fighters" and the rolls of a hit. Network protocol 65; earlier saves keep the old rules
+(`PastRules::before_wings`).
 
-* **Explosions.** They were already the original's pictures and sizes on main; QA's build was older and
-  its pictures stop before the heavy fire. The small purple puffs are hits on shields and on fighters,
-  and are in the original too. What did differ: they were drawn over the ships and washed them out.
-  Ships now stand before their own explosion.
-* **Wheel.** A notch zoomed too far when the battle was drawn seldom (a slow computer, Wine). It is
-  now six whole sixtieths of a second each, 0.78 of the zoom, and quick notches do not add up.
-* **Planets** stand on their heads, as in the original (its own bug, kept).
+* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, was read out of the running original's
+  memory four times: over after 34, 40, 42 and 44 seconds. The port takes 28 to 49, 36 on average (34
+  before), and wins with nobody lost in 12 of 12.
+* Changed: each hit does a random share of its damage, in every space battle; fighters go straight for
+  the nearest ship or planet, fire together about every 3 seconds and from 3400; a battle ends at a
+  side's next look.
+* Nothing got worse against the original's saves (`battle_compare` with 12 dice, `driver.sh parity`).
 
 ## Left
 
-* Bolts, beams and missiles are still drawn over everything; the original tests depth for them too.
-* Not timed under Wine: QA can check the wheel there against the original.
-* To picture Pinell with its planet, load the turn 200 save without `--battle space`, choose Control
-  Combat and Assault Planet (`MOO3_RE/battlectl/live/lk5.py`). With `--battle space` the planet is
-  only blockaded and is not drawn. Its second battle, Amoont, soon has heavy fire
-  on the player's ships (`lk7.py` beside it).
-* What the [first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md) lists under
-  "Left" still stands: how the original's fighters fly, and rings closing up after losses.
+* The original's space base sends its fighters 1.7 to 2.6 seconds into the battle, the port's at once.
+  Not traced. The port's battles run about that much ahead.
+* A person's missiles sent at incoming fighters still meet them near the ship that sent them.
+* The jitter of a side's 5 second look is 0 to 16 tenths in the original, 0 to 17 here.
+* For QA: our fighters do not wait until the base's are gone, they fly for the planet at once. Times
+  taken at the VICTORY box are some seconds longer than the battle.
+* When ships are lost, the original's others spread out round the circle again (`0x533127`,
+  `0x530980`). Here they stay where they stood.
+* How to read the original's memory in a battle, the recordings and the probe for the port:
+  `MOO3_RE/fighters81` (`orig.py`, `play.py`, `runs.sh`, `rec.py`, `an.py`, `tac_probe.rs`, which goes in
+  `crates/moo3-headless/examples`; `HELD=1 FILM=1 LOG=1`). The copy of the original it plays was deleted;
+  make a new one from the install, never play the install itself.
+* The lists of [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
+  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
