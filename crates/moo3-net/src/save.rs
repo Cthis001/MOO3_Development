@@ -318,6 +318,7 @@ impl SaveGame {
                     |p| p.before_kept_orders,
                 ],
                 None => &[
+                    |p| p.crumbs_stay,
                     |p| p.unrest_before_work,
                     |p| p.starts_unstaffed,
                     |p| p.starts_in_task_forces,

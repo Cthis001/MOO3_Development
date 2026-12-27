@@ -1,9 +1,10 @@
-# Handoff: shots go behind nearer ships in a space battle (row 8.1), 2026-12-27
+# Handoff: Alzirr's most people a turn after loading (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+([shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
+[SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
@@ -79,30 +80,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-shots-behind-ships.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "What hides a shot". Drawing
-only: no rule, save or network protocol changed.
+[Plan and outcome](docs/plans/remembered-limits.md), rules in
+[population.md](docs/reverse-engineering/population.md), "What an empty region remembers". Network
+protocol 66; earlier saves keep the old rules (`PastRules::crumbs_stay`).
 
-* Read in the original's code: it keeps how near each drawn point is, and bolts, beams and missiles are
-  all hidden point by point by ships and planets nearer the camera. A bolt is as deep as the place it is
-  at, a beam slopes from the one who fires to its target, a missile hides things as a ship does.
-* The port does the same (`Canvas::near`, `Canvas::solid`, `model::Solid`, `Lens::depth`).
-* The original's missile trails go behind every ship in the far half of the picture and in front of every
-  ship in the near half, a fault of its own that is kept (`docs/original-bugs.md`, 201).
-* Speed, one picture of a battle with 73 ships and fighters at 3834x2037: 30 to 35 ms, 26 to 30 before.
+* QA's difference at Alzirr I and II was not chance. The Muror settle 0.05 people a turn there, too few
+  for the Planets list to show.
+* An empty region that settlers weigh remembers what it holds for no species, and gives that to whoever
+  asks once they move in, until the next turn starts (`Region::remembered`).
+* Growth empties a region it leaves with under 0.0008 people.
+* All six of QA's figures match on turn 201; the test is
+  `free_planets_most_people_match_the_original_on_the_turn_200_save`.
 
 ## Left
 
-* Hits and explosions still go in front of or behind a whole ship, not point by point.
-* The pieces of a lost ship and its shock wave are drawn over every ship. Not traced.
-* A planet hiding a shot is covered by a test only; no picture of the port caught one.
-* The original was read, not watched: no picture of it with a shot passing behind a ship was compared.
-* Pictures of the port at a battle's shots, with the camera on them: `MOO3_RE/depth81/zz_depth.rs` (goes in
-  `crates/moo3-client/examples`; `OUT SAVE scan ZOOM`, `BEAMS=1` turns every shot into a beam).
+* The same shows on a planet with an owner, for one turn, in a region that migrants settled that turn.
+  It follows from the program and the port does it; nobody has looked in the original.
+* A region whose people die out and that others spill into the same turn, without having been weighed,
+  still remembers the first people's limit in the original. Not ported.
+* Equal figures over several runs of the original do not rule out chance: its saves hold the dice.
 * The lists of [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
   [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
-  [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
-  [undetected ships](docs/handoffs/undetected-ships/handoff.md),
-  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md) still stand.
+  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md) and
+  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md) still stand.

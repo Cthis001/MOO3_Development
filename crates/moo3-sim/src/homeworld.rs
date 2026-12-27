@@ -1198,8 +1198,16 @@ impl PlanetLists {
 
     /// What each region holds when asked for no species, as an empty
     /// region is ([`crate::population::empty_limit`]), with the same
-    /// lists as [`RaceInfo::region_limits_as`].
-    pub(crate) fn empty_limits(&self, tables: &PopulationTables, planet: &Planet) -> Vec<Fixed> {
+    /// lists as [`RaceInfo::region_limits_as`]. A moon's share is 0 for no
+    /// species (`0x6b1e30`); `moons_count` is the rule until network
+    /// protocol 65, which added the moons' regions.
+    pub(crate) fn empty_limits(
+        &self,
+        tables: &PopulationTables,
+        planet: &Planet,
+        moons_count: bool,
+    ) -> Vec<Fixed> {
+        let counted = if moons_count { &planet.moons[..] } else { &[] };
         let max_pop = Tag::new("MaxPop");
         let whole = CapModifiers::of(&self.chain);
         let base = CapModifiers::of(&Modifiers(self.own_chain().collect()));
@@ -1219,7 +1227,7 @@ impl PlanetLists {
                     caps.max_pop_mult =
                         caps.max_pop_mult * ecosystem_mult(tables, r.listed_ecosystem());
                 }
-                crate::population::empty_limit(tables, &planet.body, &planet.moons, (caps, moons))
+                crate::population::empty_limit(tables, &planet.body, counted, (caps, moons))
             })
             .collect()
     }
@@ -1350,12 +1358,22 @@ pub(crate) fn grow(
     out
 }
 
-/// Adds [`grow`]'s changes to the regions. A region left with no one
-/// forgets whose people they were.
-pub(crate) fn apply_growth(systems: &mut [Option<StarSystem>], deltas: &[Vec<Fixed>]) {
+/// Adds [`grow`]'s changes to the regions through region slot 13
+/// (`0x6bccc0`, [`crate::migration::add`]): one left with next to no one is
+/// empty and forgets whose people they were. `crumbs_stay` is
+/// [`crate::PastRules::crumbs_stay`].
+pub(crate) fn apply_growth(
+    systems: &mut [Option<StarSystem>],
+    deltas: &[Vec<Fixed>],
+    crumbs_stay: bool,
+) {
     let planets = systems.iter_mut().flatten().flat_map(|s| &mut s.planets);
     for (planet, deltas) in planets.zip(deltas) {
         for (region, &d) in planet.body.regions.iter_mut().zip(deltas) {
+            if !crumbs_stay && region.population > Fixed::ZERO {
+                crate::migration::add(region, d);
+                continue;
+            }
             region.population = (region.population + d).max(Fixed::ZERO);
             if region.population == Fixed::ZERO {
                 region.people = None;
@@ -3892,6 +3910,48 @@ pub(crate) fn produce(
 #[cfg(test)]
 mod tests {
 
+    /// A region growth leaves with under 0.0008 people is empty (`0x6be030`):
+    /// the settlers of Alzirr I on the turn-200 KLACKON save die out so.
+    #[test]
+    fn growth_empties_a_region_with_next_to_no_one() {
+        let settled = |people: &str| Region {
+            population: Fixed::parse_decimal(people).unwrap(),
+            people: Some(People {
+                species: 7,
+                race: 13,
+            }),
+            holder: Some(EmpireId(9)),
+            ..crate::planet_buildings::tests::region([None; 3], 0)
+        };
+        let left = |crumbs_stay| {
+            let mut planet = crate::planet_buildings::tests::planet(Vec::new());
+            planet.owner = None;
+            planet.body.regions = vec![settled("0.0074"), settled("0.0151")];
+            let mut systems = vec![Some(StarSystem {
+                blockaded: Vec::new(),
+                old_claims: Vec::new(),
+                star: crate::system::StarInfo {
+                    luminosity_class: "V".into(),
+                    spectral: "G2".into(),
+                    temperature: 5800,
+                    luminosity: Fixed::ONE,
+                    mass: Fixed::ONE,
+                    radius: Fixed::ONE,
+                    first_orbit: 1,
+                    age: 1000,
+                },
+                planets: vec![planet],
+            })];
+            let shrink = Fixed::parse_decimal("-0.0073").unwrap();
+            apply_growth(&mut systems, &[vec![shrink; 2]], crumbs_stay);
+            let regions = &systems[0].as_ref().unwrap().planets[0].body.regions;
+            [0, 1].map(|i| (regions[i].population > Fixed::ZERO, regions[i].holder))
+        };
+        let me = Some(EmpireId(9));
+        assert_eq!(left(false), [(false, None), (true, me)]);
+        assert_eq!(left(true), [(true, me), (true, me)]);
+    }
+
     /// Each planet pays for its own orbitals, the main one for the system
     /// ships and for an orbital at no known planet.
     #[test]
@@ -4200,6 +4260,7 @@ mod tests {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: Fixed::ONE,
+            remembered: None,
             kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),
