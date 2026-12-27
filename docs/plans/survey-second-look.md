@@ -17,10 +17,9 @@ played.
 * **A.** SURVEY asks for the limit and only then who lives there, which makes the
   regions remember their own people's limit. The Planets list asks as a line comes
   into view. See [`population.md`](../reverse-engineering/population.md), "The cache".
-* **B.** In the original a look can reach the first turn after loading, on planets
-  nobody owns, through what the computer players think a colony there is worth. In
-  the port it cannot: the screens keep what they have asked, and a test plays the
-  turn with and without a look and compares the games.
+* **B.** It does not. The original plays each turn from a snapshot that lacks the
+  figure (`0x4ac5c0` before `0x4ac530`). In the port the screens keep what they have
+  asked, and a test plays the turn with and without a look and compares the games.
 * **C.** Alahain-B I reads 66020, then 52488. It also reads 52488 at once when its
   line was in view in the Planets list before. No turn rule changed, so no network
   protocol.

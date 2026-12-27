@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+[how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
 [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
@@ -84,9 +85,9 @@ network protocol.
   original's first figure once and its later one from then on: Alahain-B I 66020,
   then 52488. A planet whose line was in view in the Planets list has the later
   one at once.
-* In the original such a look can change the first turn after loading, on planets
-  nobody owns (read, not watched). In the port the screens alone know of it
-  (`Hud::ask_planets`), so network games stay in step.
+* Such a look never reaches the turn: the original plays it from a snapshot without
+  the figure (read, not watched), and in the port the screens alone know of it
+  (`Hud::ask_planets`). So network games stay in step.
 
 ## Left
 
@@ -96,7 +97,8 @@ network protocol.
 * The seven planets of
   [the Planets list's most people](docs/handoffs/most-people-column/handoff.md)
   that QA did not list are still worth a look in the original.
-* The lists of [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
   [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
   [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md)
   and the handoffs they name still stand.

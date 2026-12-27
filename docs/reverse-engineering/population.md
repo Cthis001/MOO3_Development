@@ -185,18 +185,12 @@ fertility while VIEW BY is Dominant (`0x4cd940`). Not in the port: a second sort
 these, which asks only planets the first leaves equal, and a sorted list of planets
 in a diplomatic offer (`0x5b9630`).
 
-**Does a look reach the turn?** In the original it can, on the first turn after
-loading. The figure is the planet's own, and the turn asks the same slot 15.
-
-* Not on a planet with an owner: the step after the orders forgets every such
-  planet's figures again (`0x4ac140`, slot 85), as loading does.
-* On a planet nobody owns nothing forgets them. A computer player that weighs it
-  as a colony (`0x6c1ea0`) asks what its own species could hold in each region. A
-  natives' region answers with the natives' limit if a screen has looked, and with
-  the asker's if none has. Growth, at the end of the turn, asks every region, so
-  from the second turn on it is the same everywhere. A network game of the original
-  resumed from a save could so come apart by one player opening a screen.
-  Read from the program, not watched.
+**Does a look reach the turn?** No. The figure is the planet's own, and the turn
+asks the same slot 15, but each turn is played from the snapshot of the game: the
+turn's start (`0x4d0a36`'s function) destroys the planets (`0x4ac5c0`) before the
+orders (`0x4ac530`), and the figure is not in what is read back
+([`turn-and-multiplayer.md`](turn-and-multiplayer.md), "After a reload"). So what a
+player looked at before END TURN is forgotten. Read from the program, not watched.
 
 **The port** keeps no figure in the game. It works each limit out when asked, by
 the table above while a loaded original save has not been turned

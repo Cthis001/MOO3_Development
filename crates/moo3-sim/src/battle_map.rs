@@ -1346,6 +1346,7 @@ mod tests {
             far_damage: f(5),
             damage_start: f(1000),
             damage_end: f(end),
+            damage_delta: None,
             shots: 1,
             fire_delay: f(2),
             shield_penetration: Fixed::ONE,

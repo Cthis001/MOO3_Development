@@ -7250,9 +7250,9 @@ impl Hud {
     /// another figure than the next. It looks again when another planet or
     /// the star was shown, or the FORCES tab (`0x48ff40`).
     ///
-    /// The original's planets remember this themselves, for the turn too. Here
-    /// it stays with the screens: a look on one player's computer must not
-    /// change the game.
+    /// The original's planets remember this themselves, until the turn is
+    /// played from its snapshot. Here it stays with the screens: a look on one
+    /// player's computer must not change the game.
     fn ask_planets(&mut self, state: &GameState, player: Option<EmpireId>) {
         if !state.just_loaded() {
             self.surveyed = None;
