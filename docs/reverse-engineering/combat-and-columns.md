@@ -1594,9 +1594,11 @@ their own; move and patrol while those wait; the arrows at the edges.
   (`0x531670`), it does not add to them: six at the usual sensitivity, however
   long they last. So in the original a notch goes farther the slower the
   battle is drawn: to 0.87 at 80 frames a second (measured in a copy's memory,
-  `+0x70` of the scene), and to about 0.65 for QA under Wine. PR 694 took
-  sixtieths, as for the map, which gave 0.78; a fortieth gives 0.6 out and 1.7
-  in, near what QA sees.
+  `+0x70` of the scene), and to about 0.65 for QA under Wine. A copy on Windows
+  draws the empty opening at Tania 80 to 95 times a second and the fight 33 to
+  60. PR 694 took sixtieths, which gave 0.78; a fortieth
+  (`hotkeys::DRAWN_FRAME`, for the galaxy map too) gives 0.6 out and 1.7 in,
+  near what QA sees.
 * A key let go before the camera's next step still counts for that one, on the
   galaxy map too (`HeldKeys`): the port moves the camera 25 times a second, and
   short taps were lost.

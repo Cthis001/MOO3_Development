@@ -1415,8 +1415,10 @@ pictures go through it; the pictures and names stay upright. A game opens at
   `0x5677c0`, `0x5678e0`). Up and down swap for a map seen from behind.
 * `=` and `-` change the zoom by twice itself a second, about the middle of
   the screen. The wheel does so for one frame, times `MouseWheelSensitivity`
-  (4) and 2/3, so its step hangs on the frame rate; the port takes 60 a
-  second.
+  (4) and 2/3, so its step hangs on the frame rate. A notch out leaves 0.85
+  of the picture's size for QA under Wine and 0.88 in a copy on Windows,
+  about 35 and 44 frames a second; the port takes 40, which gives 0.87
+  (it took 60 until 2026-12-27, 0.91).
 * `h`, `s` and `f` go to a star at zoom 6 and leave the angles.
 
 The map and the star's panel are inside `StarDspR` ((2, 22), 796 by 533),

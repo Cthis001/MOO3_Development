@@ -31,10 +31,9 @@ const CLOSER: f32 = 6.0;
 const GATHER: f32 = 4.0;
 /// The original's wheel turns the zoom for a number of its frames,
 /// however long they last, so the slower it draws a battle the farther a
-/// notch goes: 0.87 times out at 80 frames a second, 0.65 at 40, where QA
-/// watched it. The zoom moves here by whole frames of a fortieth of a
-/// second, however fast or seldom the battle is drawn.
-const FRAME: f32 = 1.0 / 40.0;
+/// notch goes: 0.87 times out at 80 frames a second, 0.65 at 40. The zoom
+/// moves here by whole frames, however fast or seldom the battle is drawn.
+const FRAME: f32 = crate::hotkeys::DRAWN_FRAME;
 /// A notch of the wheel holds the zoom key this many frames for each step
 /// of `MouseWheelSensitivity` (`0x531670`).
 const NOTCH: f32 = 1.5;
