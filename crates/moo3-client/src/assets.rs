@@ -7,6 +7,7 @@ use moo3_data::qsm::{self, Mesh};
 use moo3_data::{Install, MobArchive};
 
 use crate::image::Image;
+use crate::turning::{Part, Turning};
 
 type Archive = MobArchive<std::io::BufReader<std::fs::File>>;
 
@@ -28,9 +29,9 @@ pub struct Assets {
     stations: std::collections::BTreeMap<String, Option<Station>>,
     /// How long the 3D models have been turning, in seconds.
     pub model_time: f32,
-    /// Whether a turning model was drawn since this was last cleared: the
-    /// window then draws again soon.
-    pub turning: bool,
+    /// What was drawn since this was last cleared that turns or plays by
+    /// itself: the window then draws again soon.
+    pub turning: Vec<Turning>,
     /// The `.ifl` animations read so far, by path.
     animations: std::collections::BTreeMap<String, Vec<Image>>,
     movies: Option<Archive>,
@@ -98,7 +99,7 @@ impl Assets {
             models: std::collections::BTreeMap::new(),
             stations: std::collections::BTreeMap::new(),
             model_time: 0.0,
-            turning: false,
+            turning: Vec::new(),
             animations: Default::default(),
             movies: MobArchive::open(install.movies_mob()).ok(),
             sun: None,
@@ -128,15 +129,19 @@ impl Assets {
                 let frames = self.animation(&path);
                 self.animations.insert(path.clone(), frames);
             }
-            let frames = self.animations.get(&path)?;
-            if frames.len() > 1 {
-                self.turning = true;
+            if self.animations.get(&path)?.len() > 1 {
+                return self.turning(Part::Animation(path));
             }
-            let n = frames.len().max(1);
-            let at = (self.model_time / ANIMATION_STEP) as usize % n;
-            return frames.get(at).cloned();
+            return self.animation_now(&path);
         }
         self.picture(&path).ok()
+    }
+
+    /// The frame an animation read before shows now.
+    pub(crate) fn animation_now(&self, path: &str) -> Option<Image> {
+        let frames = self.animations.get(path)?;
+        let at = (self.model_time / ANIMATION_STEP) as usize % frames.len().max(1);
+        frames.get(at).cloned()
     }
 
     /// Show a clip's picture `clip` where the still `name` goes.
@@ -150,6 +155,10 @@ impl Assets {
     /// The star system screen's sun now: the frame of its small movie,
     /// which plays round and round (`0x492190`), 128 by 128.
     pub fn sun(&mut self, name: &str) -> Option<Image> {
+        self.turning(Part::Sun(name.to_owned()))
+    }
+
+    pub(crate) fn sun_now(&mut self, name: &str) -> Option<Image> {
         if self.sun.as_ref().is_none_or(|s| s.0 != name) {
             let clip = format!("Movies/Suns/{name}.bik");
             let data = self.movies.as_mut()?.read(&clip);
@@ -164,9 +173,7 @@ impl Assets {
         }
         let (_, (frames, fps)) = self.sun.as_ref()?;
         let now = (f64::from(self.model_time) * fps) as usize;
-        let frame = frames.get(now % frames.len().max(1)).cloned()?;
-        self.turning = true;
-        Some(frame)
+        frames.get(now % frames.len().max(1)).cloned()
     }
 
     /// The frames of an `.ifl` animation, by its path in `Graphics.mob`.
@@ -191,22 +198,47 @@ impl Assets {
         size: [f32; 2],
         zoom: f32,
     ) -> Option<Image> {
+        if display.spin == [0.0; 3] {
+            return self.model_now(file, object, display, size, zoom);
+        }
+        self.turning(Part::Model {
+            file: file.to_owned(),
+            object: object.to_owned(),
+            display: *display,
+            size,
+            zoom,
+        })
+    }
+
+    pub(crate) fn model_now(
+        &mut self,
+        file: &str,
+        object: &str,
+        display: &crate::model::Display,
+        size: [f32; 2],
+        zoom: f32,
+    ) -> Option<Image> {
         let time = self.model_time;
         let model = self.model_file(file)?;
-        let image = crate::model::draw(model, object, display, time, size, zoom)?;
-        self.turning |= display.spin != [0.0; 3];
-        Some(image)
+        crate::model::draw(model, object, display, time, size, zoom)
     }
 
     /// An orbital station (a `.QSM` file in `Graphics.mob`) as it stands
     /// now, in a rect of `size` layout pixels of `zoom` window pixels.
     pub fn station(&mut self, file: &str, size: [f32; 2], zoom: f32) -> Option<Image> {
+        self.turning(Part::Station {
+            file: file.to_owned(),
+            size,
+            zoom,
+        })
+    }
+
+    pub(crate) fn station_now(&mut self, file: &str, size: [f32; 2], zoom: f32) -> Option<Image> {
         if !self.stations.contains_key(file) {
             let read = self.read_station(file);
             self.stations.insert(file.to_owned(), read);
         }
         let (mesh, textures) = self.stations.get(file)?.as_ref()?;
-        self.turning = true;
         let time = self.model_time;
         Some(crate::station::draw(file, mesh, textures, time, size, zoom))
     }

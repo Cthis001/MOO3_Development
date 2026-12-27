@@ -58,10 +58,12 @@ use std::sync::Arc;
 use moo3_client::budget_slider::{Shares as BudgetShares, Sliders as BudgetSliders};
 use moo3_client::design_lists;
 use moo3_client::fleet_box;
+use moo3_client::frame::Due;
 use moo3_client::held::{Now as Held, Waits};
 use moo3_client::panel_drag::{self, Panel};
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::scroll_bar::{self, Bar};
+use moo3_client::turning::{self, Part};
 use moo3_client::{battle_panel, choose_race, design_panels, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
@@ -12183,15 +12185,13 @@ impl Hud {
         }
         let map = self.planet_map(p, painter);
         let px = (area.size[0].min(area.size[1]) * 0.87 * k).round().max(8.0) as u32;
-        let half = px as f32 / 2.0;
-        let turned = painter.assets.model_time / 60.0;
-        painter.assets.turning = true;
-        let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
-        c.globe([half, half], half - 1.0, map.as_ref(), turned);
-        see_past(&mut c.image);
+        let ball = Part::Ball { map, wide: px };
+        let Some(image) = painter.assets.turning(ball) else {
+            return out;
+        };
         let size = px as f32 / k;
         out.push(Placed {
-            image: c.image,
+            image,
             at: [
                 area.at[0] + (area.size[0] - size) / 2.0,
                 area.at[1] + (area.size[1] - size) / 2.0,
@@ -12654,9 +12654,7 @@ impl Hud {
             }
             // The picked planet's ring, turning.
             if v.planet == Some(s.orbit) {
-                let turned = painter.assets.model_time;
-                painter.assets.turning = true;
-                if let Some(mark) = painter.picture(&sys::target_picture(s.size, turned)) {
+                if let Some(mark) = painter.assets.turning(Part::Target(s.size)) {
                     let half = [mark.width as f32 / 2.0, mark.height as f32 / 2.0];
                     let at = [s.centre[0] - half[0], s.centre[1] - half[1]];
                     out.push(Placed::at(mark, at));
@@ -13793,6 +13791,11 @@ impl Hud {
         lay_out(layout, [-c[0], -c[1]], &view, painter)
     }
 
+    /// Whether something on the screen turns or plays by itself.
+    fn turns(&self) -> bool {
+        self.assets.as_ref().is_some_and(|a| !a.turning.is_empty())
+    }
+
     fn pictures(
         &mut self,
         state: &GameState,
@@ -13864,7 +13867,7 @@ impl Hud {
         }
         moo3_client::screen::begin_shown();
         if let Some(a) = &mut self.assets {
-            a.turning = false;
+            a.turning.clear();
         }
         let personnel = self.open.as_deref() == Some("MainUI_LeadersPanel_Frame");
         self.personnel.shown(personnel);
@@ -14281,7 +14284,10 @@ impl App {
             &self.camera,
         );
         self.caret_shown = moo3_client::screen::caret_seen();
+        let turning = self.hud.assets.as_ref().map(|a| a.turning.clone());
+        let spots = turning.and_then(|t| turning::find(t, &self.hud.stars, &pictures));
         self.frame.show(pictures, true);
+        self.frame.turns(spots);
         if let Some(w) = &self.window {
             w.set_title(&self.title());
         }
@@ -14916,7 +14922,7 @@ impl App {
     /// fifteenth of a second.
     fn turn_models(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(66);
-        if self.movie.is_some() || !self.hud.assets.as_ref().is_some_and(|a| a.turning) {
+        if self.movie.is_some() || !self.hud.turns() {
             self.model_step = None;
             return;
         }
@@ -14928,7 +14934,14 @@ impl App {
             if let Some(a) = &mut self.hud.assets {
                 a.model_time += passed.as_secs_f32().min(1.0);
             }
-            self.refresh_soon();
+            let hud = &mut self.hud;
+            let assets = &mut hud.assets;
+            let now = |p: &Part| assets.as_mut()?.turned(p);
+            if self.frame.turn(&mut hud.stars, now) {
+                self.redraw();
+            } else {
+                self.refresh_soon();
+            }
         }
         let next = self.model_step.unwrap_or(now) + STEP;
         // Another part of the window may want to wake sooner.
@@ -17098,12 +17111,19 @@ impl ApplicationHandler for App {
                     } else {
                         0.0
                     };
-                    if let Some((pictures, scene)) = shown {
-                        if scene {
-                            r.set_scene(&self.scene);
-                            r.set_stars(&self.hud.stars);
+                    match shown {
+                        Some(Due::All { scene }) => {
+                            if scene {
+                                r.set_scene(&self.scene);
+                                r.set_stars(&self.hud.stars);
+                            }
+                            r.set_overlay(self.frame.pictures());
                         }
-                        r.set_overlay(&pictures);
+                        Some(Due::Some { stars, over }) => {
+                            r.change_stars(&self.hud.stars, &stars);
+                            r.change_overlay(self.frame.pictures(), &over);
+                        }
+                        None => {}
                     }
                     r.set_motion(detail, seconds);
                     r.draw(&self.camera);
@@ -19024,7 +19044,7 @@ fn ball(px: u32, map: Option<&Image>) -> Image {
     let half = px as f32 / 2.0;
     let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
     c.globe([half, half], half, map, 0.0);
-    see_past(&mut c.image);
+    turning::see_past(&mut c.image);
     c.image
 }
 
@@ -19050,15 +19070,6 @@ fn skin_map((surface, clouds): &Skin, painter: &mut InstallPainter<'_>) -> Optio
         }
     }
     Some(map)
-}
-
-/// The black outside a planet's ball shows what is behind.
-fn see_past(image: &mut Image) {
-    for p in image.rgba.chunks_exact_mut(4) {
-        if p[..3] == [0, 0, 0] {
-            p[3] = 0;
-        }
-    }
 }
 
 fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {

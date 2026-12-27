@@ -78,6 +78,7 @@ pub mod station;
 pub mod system_screen;
 pub mod task_force_window;
 pub mod thumb;
+pub mod turning;
 pub mod wrecks;
 
 pub use assets::Assets;

@@ -241,7 +241,7 @@ mod tests {
                 assert_ne!(first, later, "{file}");
             }
         }
-        assert!(assets.turning);
+        assert!(!assets.turning.is_empty());
         assert!(assets.station("none.QSM", [9.0; 2], 1.0).is_none());
     }
 }
