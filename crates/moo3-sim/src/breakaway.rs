@@ -178,11 +178,19 @@ impl GameState {
     }
 
     /// `to` takes a planet nobody owns: it sees it in full and explores
-    /// the system (empire slot 90, planet slot 169).
+    /// the system (empire slot 90, planet slot 169). Every region that was not
+    /// its own comes to it at Unrest2, a content one and one in revolt alike
+    /// (planet slot 138, `0x693c90`, through the regions' `0x6bca90`).
     fn take(&mut self, star: StarId, orbit: u8, to: EmpireId) {
         let own = self.own_people(to);
+        let settles = !self.past.unrest_before_work;
         if let Some(p) = self.planet_mut(star, orbit) {
             p.owner = Some(to);
+            for r in p.body.regions.iter_mut().filter(|_| settles) {
+                if r.holder != Some(to) || r.unrest_state == crate::government::SUBJUGATED {
+                    r.unrest_state = crate::ground::RETAKEN;
+                }
+            }
             crate::migration::rename(&mut p.body.regions, None, own);
             for e in crate::fog::raise(p, to, crate::fog::Scan::Full, star) {
                 self.fog.found.push((to, e));

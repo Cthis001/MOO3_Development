@@ -2811,6 +2811,9 @@ impl Working {
 
 /// What else a turn of [`produce`] reads.
 pub(crate) struct TurnFacts<'a> {
+    /// The regions' unrest is settled before their planets work, an earlier
+    /// build's rule ([`crate::PastRules::unrest_before_work`]).
+    pub unrest_first: bool,
     /// The buildings' maintenance rate.
     pub building_rate: Fixed,
     /// Who laboured before this turn's forced labour.
@@ -3478,6 +3481,83 @@ pub(crate) fn run_viceroys(
     }
 }
 
+/// What a planet's regions are restless about this turn, by the modifier
+/// lists the ageing step filled before the planets worked. Its unrest is
+/// settled from it once the planet's people have grown ([`unrest_turn`]).
+pub(crate) struct Restless {
+    pub star: usize,
+    /// The planet's place in its system's list.
+    pub index: usize,
+    pub owner: EmpireId,
+    race: u8,
+    government: u8,
+    oppression: i64,
+    causes: crate::government::Causes,
+    /// Each region's list, and what feeds the people there.
+    lists: Vec<(Modifiers, Species)>,
+    /// What Harvesters did to single regions, by the region's index.
+    harvesters: Vec<(usize, Fixed)>,
+}
+
+/// One planet's unrest (planet slot 359, `0x699630`), the last thing in its
+/// turn with its star (slot 358, `0x699150`): after the empires' planets have
+/// worked and paid their taxes, and after its people have grown. So a region
+/// works a turn in the state the turn before left it in. Each region answers
+/// for its own people: what feeds them, how much oppression they expect, and
+/// their race's modifiers. Returns how many buildings and areas its revolts
+/// pulled down.
+pub(crate) fn unrest_turn(
+    rules: &RaceRules,
+    restless: Restless,
+    effects: &[Entry],
+    planet: &mut Planet,
+    fallen: bool,
+    dice: &mut GameRng,
+) -> u32 {
+    let gov = &rules.government;
+    let Some(info) = rules.race_for(restless.owner, restless.race) else {
+        return 0;
+    };
+    let mut causes = restless.causes;
+    let mut wrecked = 0u32;
+    for (i, (mut m, people)) in restless.lists.into_iter().enumerate() {
+        let Some(region) = planet.body.regions.get_mut(i) else {
+            break;
+        };
+        for &(_, v) in restless.harvesters.iter().filter(|(r, _)| *r == i) {
+            m.push(unrest_tags::UNREST, Combine::Add, v);
+            causes.add("Harvester", v);
+        }
+        if region.population > Fixed::ZERO {
+            causes.region();
+            let who = region
+                .others()
+                .and_then(|p| rules.people(p))
+                .unwrap_or(info);
+            let food =
+                crate::economy::food_share(&planet.economy, people.bio_food, people.mineral_food);
+            let oppressed = (people.family, restless.government, restless.oppression);
+            causes.of_region(gov, who, food, oppressed, &mut m);
+        }
+        // One just taken is Subjugated until the ownership check
+        // settles it at Unrest2, and nothing is rolled for it.
+        if !fallen {
+            update_unrest(gov, region, &m, dice);
+        }
+        // A region in revolt wrecks what is around it (`0x6be950`),
+        // before the next region's unrest is worked out.
+        if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
+            let max = crate::migration::rooms(rules, planet, Some((&info, effects)))
+                .get(i)
+                .copied()
+                .unwrap_or(Fixed::ONE);
+            wrecked += crate::government::revolt(&rules.research, planet, i, max, dice);
+        }
+    }
+    planet.unrest_causes = causes.sorted();
+    wrecked
+}
+
 /// One turn of every owned planet's economy (see `crate::economy`): the
 /// planet spends its budget (buying research), the viceroy sets the
 /// planet's tax rate, each region's unrest is updated, the planet
@@ -3494,8 +3574,9 @@ pub(crate) fn produce(
     calmed: &[(moo3_core::StarId, u8, Fixed)],
     turn: &TurnFacts<'_>,
     (rng, shared): (&mut GameRng, &mut GameRng),
-) -> Vec<EmpireIncome> {
+) -> (Vec<EmpireIncome>, Vec<Restless>) {
     let tables = &rules.population;
+    let mut restless = Vec::new();
     let mut income = vec![EmpireIncome::default(); empires.len()];
     // Each empire's gross product and trade.
     let mut gross = vec![(0i64, 0i64); empires.len()];
@@ -3587,12 +3668,7 @@ pub(crate) fn produce(
         if !mine.is_empty() {
             ports.push(((star, index), mine));
         }
-        // Planet slot 48: unrest from taxes on the planet, hunger (from
-        // growth, `0x6bccc0`) and oppression in each region, then each
-        // region's unrest. Growth ran on last turn's food, as here.
-        // Each region answers for its own people: what feeds them, how
-        // much oppression they expect, and their race's modifiers.
-        // Harvesters feed first (planet slot 21 comes before unrest).
+        // Harvesters feed first (planet slot 21).
         let worth = |p| {
             let info = rules.people(p).unwrap_or(info);
             Fixed::from_raw((info.race.food_value.unwrap_or(0.0) * 65536.0) as i64)
@@ -3605,6 +3681,7 @@ pub(crate) fn produce(
         );
         let locals = locals(rules, &info, planet);
         let own = species_of(&info, tables, planet);
+        // Planet slot 48: unrest from taxes on the planet.
         let mut planet_mods = mods.clone();
         let mut causes = crate::government::Causes::default();
         if let Some((op, v)) = tax_unrest(gov, empire.government, total_rate) {
@@ -3633,14 +3710,10 @@ pub(crate) fn produce(
         {
             planet_mods.push(unrest_tags::UNREST, Combine::Sub, *v);
         }
-        let fallen = turn
-            .fallen
-            .contains(&(moo3_core::StarId(star as u32), planet.orbit));
-        let mut wrecked = 0u32;
-        for i in 0..planet.body.regions.len() {
-            let region = &mut planet.body.regions[i];
+        // Each region's list as the ageing step fills it (`0x6bff60`), with
+        // the state it is in now.
+        let lists = planet.body.regions.iter().enumerate().map(|(i, region)| {
             let local = locals.get(i).and_then(Option::as_ref);
-            let people = local.map_or(own, |l| l.species);
             let mut m = crate::planet_buildings::region_modifiers(
                 &rules.research,
                 region,
@@ -3654,46 +3727,33 @@ pub(crate) fn produce(
             if let Some(extra) = government.regions.get(&(star, index, i)) {
                 m.0.extend_from_slice(extra);
             }
-            for &(_, v) in meal.unrest.iter().filter(|(r, _)| *r == i) {
-                m.push(unrest_tags::UNREST, Combine::Add, v);
-                causes.add("Harvester", v);
+            let people = local.map_or(own, |l| l.species);
+            (m, people)
+        });
+        let unrest = Restless {
+            star,
+            index,
+            owner: empire.id,
+            race: empire.race,
+            government: empire.government,
+            oppression: empire.oppression,
+            causes,
+            lists: lists.collect(),
+            harvesters: meal.unrest.clone(),
+        };
+        if turn.unrest_first {
+            let fallen = turn
+                .fallen
+                .contains(&(moo3_core::StarId(star as u32), planet.orbit));
+            let wrecked = unrest_turn(rules, unrest, empire.effects, planet, fallen, shared);
+            // The planet tells its owner how much its revolts pulled down
+            // (`0x699630`, `RevoltDestroyBuildings`).
+            if wrecked > 0 {
+                let at = (moo3_core::StarId(star as u32), planet.orbit, wrecked);
+                income[slot].revolts.push(at);
             }
-            if region.population > Fixed::ZERO {
-                causes.region();
-                let who = region
-                    .others()
-                    .and_then(|p| rules.people(p))
-                    .unwrap_or(info);
-                let food = crate::economy::food_share(
-                    &planet.economy,
-                    people.bio_food,
-                    people.mineral_food,
-                );
-                let oppressed = (people.family, empire.government, empire.oppression);
-                causes.of_region(gov, who, food, oppressed, &mut m);
-            }
-            // One just taken is Subjugated until the ownership check
-            // settles it at Unrest2, and nothing is rolled for it.
-            if !fallen {
-                update_unrest(gov, region, &m, shared);
-            }
-            // A region in revolt wrecks what is around it (`0x6be950`),
-            // before the next region's unrest is worked out.
-            if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
-                let max = crate::migration::rooms(rules, planet, Some((&info, empire.effects)))
-                    .get(i)
-                    .copied()
-                    .unwrap_or(Fixed::ONE);
-                wrecked += crate::government::revolt(&rules.research, planet, i, max, shared);
-            }
-        }
-        planet.unrest_causes = causes.sorted();
-        // The planet tells its owner how much its revolts pulled down
-        // (`0x699630`, `RevoltDestroyBuildings`).
-        if wrecked > 0 {
-            income[slot]
-                .revolts
-                .push((moo3_core::StarId(star as u32), planet.orbit, wrecked));
+        } else {
+            restless.push(unrest);
         }
         let work = Working {
             star,
@@ -3826,7 +3886,7 @@ pub(crate) fn produce(
         turn.stood,
         &fresh,
     );
-    income
+    (income, restless)
 }
 
 #[cfg(test)]

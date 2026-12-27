@@ -317,7 +317,11 @@ impl SaveGame {
                     |p| p.before_seen_stances,
                     |p| p.before_kept_orders,
                 ],
-                None => &[|p| p.starts_unstaffed, |p| p.starts_in_task_forces],
+                None => &[
+                    |p| p.unrest_before_work,
+                    |p| p.starts_unstaffed,
+                    |p| p.starts_in_task_forces,
+                ],
             };
             for other in starts {
                 let Some(past) = PastRules::ALL.into_iter().find(other) else {

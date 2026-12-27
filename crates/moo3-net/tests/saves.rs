@@ -68,6 +68,11 @@ fn migration() -> MigrationTables {
 /// colonies it gained from the farthest star to the nearest, one planet
 /// marked for migrants, and people on planets nobody owns.
 fn first(s: &StartGame) -> GameState {
+    first_by(s, moo3_sim::PastRules::default())
+}
+
+/// [`first`] as an earlier build made it.
+fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
     let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
@@ -81,7 +86,7 @@ fn first(s: &StartGame) -> GameState {
         planet_specials: Some(moo3_sim::specials::SpecialRules::new(&g, 1)),
         ..GalaxyConfig::default()
     };
-    let mut state = GameState::with_empires(s.seed, &config, &s.empires);
+    let mut state = GameState::with_empires_by(s.seed, &config, &s.empires, past);
     let ids: Vec<EmpireId> = state.empires.iter().skip(1).map(|e| e.id).collect();
     let mut next = 0;
     for star in (0..state.galaxy.systems.len()).rev() {
@@ -231,7 +236,9 @@ fn saves_of_earlier_builds_load() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let save = SaveGame::decode(&std::fs::read(&path).unwrap())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let state = save.replay(first).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let start = |past| Ok(first_by(&save.start, past));
+        let played = save.replay_started(start, &|_, _| {});
+        let (state, _) = played.unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(state.turn, TURNS, "{name}");
         seen += 1;
     }
@@ -367,6 +374,13 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
 fn a_game_carried_on_by_a_newer_build_loads() {
     let bytes = std::fs::read(folder().join("rules-22.moo3save")).unwrap();
     let mut save = SaveGame::decode(&bytes).unwrap();
+    let first = |s: &StartGame| {
+        let past = moo3_sim::PastRules {
+            unrest_before_work: true,
+            ..Default::default()
+        };
+        first_by(s, past)
+    };
     let mut state = save.replay(first).unwrap();
     for _ in 0..5 {
         let report = state.advance(&[]);

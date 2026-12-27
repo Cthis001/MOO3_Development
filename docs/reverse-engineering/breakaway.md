@@ -38,7 +38,11 @@ through `0x6a2c40` directly, not through slot 140.)
    reason 0 records a war loss (`0x5bed00`). The planet's owner becomes
    `0xff`.
 4. With no heir, `0x4adbf0` founds an empire (below). With one, empire
-   slot 90 (`0x6761d0`) takes the planet.
+   slot 90 (`0x6761d0`) takes the planet. Either way planet slot 138
+   (`0x693c90`) sets the owner, and each region's set-owner (`0x6bca90`)
+   puts a region that was another empire's at Unrest2, in revolt or content
+   before. A gift does the same. (In the port `GameState::take`, from
+   network protocol 64 on.)
 5. The new owner's presence in the system rises, and planet slot 169
    (`0x698280`) gives it the planet (the AI's planet records, and the
    scan that explores the system).
