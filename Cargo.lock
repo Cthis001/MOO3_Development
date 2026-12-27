@@ -958,6 +958,7 @@ dependencies = [
  "moo3-core",
  "moo3-data",
  "moo3-net",
+ "moo3-press-time",
  "moo3-sim",
  "png",
  "pollster",
@@ -998,6 +999,13 @@ dependencies = [
  "moo3-data",
  "moo3-sim",
  "rustix 1.1.6",
+]
+
+[[package]]
+name = "moo3-press-time"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -60,13 +60,17 @@ line ([plan](docs/plans/planet-list-clicks.md), "A second round").
 
 * The port timed a press when it saw it, after the picture it was drawing. Over half a
   second of drawing between two presses made two single clicks of a double click, on any
-  screen. A press now counts from the earliest it can have come (`double_click.rs`).
+  screen. Windows' own time of each press now settles it (`double_click.rs`).
+* That call is `unsafe`, so it stands alone in `crates/moo3-press-time`; every other crate
+  still forbids `unsafe`.
 
 ## Left
 
 * With LOCATION and a picked planet the whole screen is laid out again every 66 ms, for the
   turning marker alone (`turn_models`). It keeps a slow computer busy; drawing only the
   marker anew would end that.
+* Linux and macOS builds have no such time. There a press counts from the earliest it can
+  have come, which on a very slow computer takes some slow clicks for a double one.
 * A double click whose pointer moves 4 pixels or more between the presses is two single
   clicks. The original asks only for the same line or planet.
 * It picks a line, and counts a double click, by the button's release; the port by its press.

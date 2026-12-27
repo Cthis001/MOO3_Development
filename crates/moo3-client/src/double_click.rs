@@ -3,8 +3,10 @@
 //! The window's system hands events on without their times, and only between
 //! two pictures: a press made while a picture is laid out and drawn is seen
 //! when that is done. On a computer slow to draw, the second press of a
-//! double click is seen long after the first, though it came at once. So a
-//! press counts from the earliest it can have come.
+//! double click is seen long after the first, though it came at once.
+//! Windows stamps its messages, so there the stamps say. Elsewhere a press
+//! counts from the earliest it can have come, which on a very slow computer
+//! takes some slow clicks for a double one.
 
 use std::time::{Duration, Instant};
 
@@ -14,6 +16,25 @@ pub const APART: Duration = Duration::from_millis(500);
 
 /// A wait at least this long was one: what ends it came just then.
 const RESTED: Duration = Duration::from_millis(2);
+
+/// A press of a button, or its release.
+#[derive(Debug, Clone, Copy)]
+pub struct Press {
+    /// When the game saw it.
+    seen: Instant,
+    /// When the system says it came, in milliseconds that wrap round.
+    stamp: Option<u32>,
+}
+
+impl Press {
+    /// The one being handled.
+    pub fn now() -> Press {
+        Press {
+            seen: Instant::now(),
+            stamp: moo3_press_time::of_this_message(),
+        }
+    }
+}
 
 /// The rounds of the window's loop: events, pictures, then a wait.
 #[derive(Debug, Clone, Copy, Default)]
@@ -49,9 +70,13 @@ impl Rounds {
         self.done = Some(now);
     }
 
-    /// Whether a press seen at `now` makes a double click with the one seen
-    /// at `first`.
-    pub fn pairs(&self, first: Instant, now: Instant) -> bool {
+    /// Whether `now`, the press being handled, makes a double click with
+    /// `first`.
+    pub fn pairs(&self, first: Press, now: Press) -> bool {
+        if let (Some(a), Some(b)) = (first.stamp, now.stamp) {
+            return u128::from(b.wrapping_sub(a)) < APART.as_millis();
+        }
+        let (first, now) = (first.seen, now.seen);
         let came = self.since.map_or(now, |t| t.min(now));
         came.saturating_duration_since(first) < APART
     }
@@ -60,6 +85,25 @@ impl Rounds {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn seen(seen: Instant) -> Press {
+        Press { seen, stamp: None }
+    }
+
+    /// The stamps settle it, whenever the presses were seen.
+    #[test]
+    fn the_systems_times_go_first() {
+        let start = Instant::now();
+        let at = |ms: u64, stamp: u32| Press {
+            seen: start + Duration::from_millis(ms),
+            stamp: Some(stamp),
+        };
+        let r = Rounds::default();
+        assert!(r.pairs(at(0, 7000), at(900, 7100)));
+        assert!(!r.pairs(at(0, 7000), at(10, 7700)));
+        // They wrap round after 49 days.
+        assert!(r.pairs(at(0, u32::MAX - 50), at(900, 50)));
+    }
 
     /// The second press comes `gap` ms after the first, whose picture takes
     /// `drawing` ms.
@@ -72,9 +116,9 @@ mod tests {
         r.begin(at(1000));
         let first = at(1000);
         r.end(at(1000 + drawing));
-        let seen = at(1000 + gap.max(drawing));
-        r.begin(seen);
-        r.pairs(first, seen)
+        let later = at(1000 + gap.max(drawing));
+        r.begin(later);
+        r.pairs(seen(first), seen(later))
     }
 
     #[test]
@@ -100,12 +144,12 @@ mod tests {
             r.end(at(n * 300 + 300));
         }
         r.begin(at(1500));
-        assert!(!r.pairs(at(600), at(1500)));
-        assert!(r.pairs(at(900), at(1500)));
+        assert!(!r.pairs(seen(at(600)), seen(at(1500))));
+        assert!(r.pairs(seen(at(900)), seen(at(1500))));
         // Several pictures in one round: no further back than the last.
         r.draw(at(1600));
-        assert!(r.pairs(at(1590), at(2300)));
+        assert!(r.pairs(seen(at(1590)), seen(at(2300))));
         r.draw(at(2300));
-        assert!(!r.pairs(at(1590), at(3000)));
+        assert!(!r.pairs(seen(at(1590)), seen(at(3000))));
     }
 }

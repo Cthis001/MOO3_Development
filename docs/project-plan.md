@@ -25,7 +25,7 @@ player's own install, without that class of bug.
 | Topic | Decision | Recorded |
 |---|---|---|
 | Language | Rust, stable toolchain | 2026-12-09 |
-| Memory safety | `unsafe` forbidden workspace-wide | PR #1 |
+| Memory safety | `unsafe` forbidden workspace-wide, but for one call to Windows in `moo3-press-time` | PR #1 |
 | Determinism | Sim is deterministic from a seed (`GameRng`, no OS RNG or clock). Needed for lockstep multiplayer and replayable bugs | PR #1 |
 | Original files | Never in the repo. Read at runtime from the player's install via `MOO3_INSTALL_DIR` | PR #2, #4 |
 | Graphics library | **wgpu + winit** (see [decision doc](decisions/graphics-library.md)). Added only in the client crate when phase 6 starts. Core and sim may never depend on one | 2026-12-12 |

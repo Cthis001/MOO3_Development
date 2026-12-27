@@ -23,6 +23,8 @@ crates/
                   Rust data. Contains no game data.
   moo3-headless/  Command-line runner that plays the simulation with no
                   graphics. Used for tests, soak runs and debugging.
+  moo3-press-time/ When Windows says a mouse press was made: the one
+                  crate with an `unsafe` call.
   moo3-net/       Lockstep multiplayer over sockets, LAN discovery and
                   the internet relay (`moo3-relay`).
   moo3-client/    The game's window (wgpu + winit): reads the

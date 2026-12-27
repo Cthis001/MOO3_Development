@@ -14172,9 +14172,9 @@ struct App {
     /// Where the left button went down, to tell a click from a drag.
     pressed_at: Option<[f32; 2]>,
     /// The star last clicked and when, to tell a double click.
-    last_star_click: Option<(moo3_core::StarId, std::time::Instant)>,
+    last_star_click: Option<(moo3_core::StarId, moo3_client::double_click::Press)>,
     /// Where and when the last left press was, for double clicks.
-    last_press: Option<([f32; 2], std::time::Instant)>,
+    last_press: Option<([f32; 2], moo3_client::double_click::Press)>,
     rounds: moo3_client::double_click::Rounds,
     error: Option<String>,
 }
@@ -17234,6 +17234,7 @@ impl ApplicationHandler for App {
                 if pressed {
                     let now = std::time::Instant::now();
                     self.pressed_when = Some(now);
+                    let now = moo3_client::double_click::Press::now();
                     let left = button == MouseButton::Left;
                     let near = |p: [f32; 2]| (0..2).all(|i| (p[i] - self.cursor[i]).abs() < 4.0);
                     self.hud.double = left
@@ -17362,7 +17363,7 @@ impl ApplicationHandler for App {
                         // A second click on the same star soon after
                         // the first opens its system screen
                         // (`0x4897b0`, case 2).
-                        let now = std::time::Instant::now();
+                        let now = moo3_client::double_click::Press::now();
                         let double = self
                             .last_star_click
                             .is_some_and(|(s, t)| Some(s) == at && self.rounds.pairs(t, now));
