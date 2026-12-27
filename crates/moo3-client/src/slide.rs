@@ -10,7 +10,7 @@
 //! takes one over the UI animation speed seconds (`0x41f947`). Tabs marked
 //! "instant" in the layouts never slide.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// How many parts a panel behind a tab takes: away from the edge, then
 /// along it.
@@ -23,7 +23,7 @@ pub const STRUT: [f32; 2] = [22.0, 22.0];
 /// says (`0x70aec0`, called with 15), but at once with the option on Off.
 const EDGE: f32 = 15.0;
 /// Animations off.
-const OFF: f32 = 500.0;
+pub const OFF: f32 = 500.0;
 
 /// A corner and a size.
 pub type Place = ([f32; 2], [f32; 2]);
@@ -47,6 +47,32 @@ pub fn edge(speed: f32) -> f32 {
         speed
     } else {
         EDGE
+    }
+}
+
+/// The longest a slide goes on from one picture to the next, in seconds.
+const STRIDE: f32 = 1.0 / 30.0;
+
+/// The time slides go by. A big window can take longer to draw than a
+/// slide lasts, which would be over by the second picture; the original
+/// draws several on the way. So the clock moves no more than [`STRIDE`]
+/// from one picture to the next: on a slow drawing a slide takes longer,
+/// but it is seen.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Clock {
+    /// When the last picture was laid out, and what the clock said then.
+    last: Option<(Instant, Instant)>,
+}
+
+impl Clock {
+    /// The slides' time for a picture laid out at `now`.
+    pub fn tick(&mut self, now: Instant) -> Instant {
+        let at = self.last.map_or(now, |(real, at)| {
+            let passed = now.saturating_duration_since(real);
+            at + passed.min(Duration::from_secs_f32(STRIDE))
+        });
+        self.last = Some((now, at));
+        at
     }
 }
 
@@ -89,7 +115,9 @@ impl<K> Default for Drawer<K> {
 impl<K: PartialEq> Drawer<K> {
     /// Moves on to `at`, towards showing `want`: the open panel, and how
     /// many parts it opens in, none for one that is there at once. A panel
-    /// that is shown shuts before another opens.
+    /// that is shown shuts before another opens. Once a panel is as large as
+    /// it gets, it shows so for one step more, still empty, and its contents
+    /// come with the next (states 1 to 2 of `0x728c60`).
     pub fn step(&mut self, want: Option<(K, f32)>, at: Instant, speed: f32) -> Turn {
         let mut turn = Turn::default();
         let same = self.now.as_ref().map(|m| &m.panel) == want.as_ref().map(|w| &w.0);
@@ -112,6 +140,7 @@ impl<K: PartialEq> Drawer<K> {
             .last
             .map_or(0.0, |l| at.duration_since(l).as_secs_f32());
         let part = passed * speed;
+        let full = self.now.as_ref().is_none_or(|m| m.way >= m.parts);
         match &mut self.now {
             Some(m) if same => m.way = (m.way + part).min(m.parts),
             Some(m) if m.way > part => {
@@ -135,7 +164,7 @@ impl<K: PartialEq> Drawer<K> {
                 return turn;
             }
         }
-        let still = same && self.now.as_ref().is_none_or(|m| m.way >= m.parts);
+        let still = same && full;
         if still && self.last.is_some() {
             turn.done = Some(true);
         }
@@ -289,8 +318,10 @@ mod tests {
         // A tenth of a second later it is as high as it gets.
         s.step(sliding(TECH), at(1100), 10.0);
         assert!(close(place(&s).unwrap(), ([39.0, 4.0], [22.0, 524.0])));
-        // And another tenth opens it.
+        // And another tenth opens it, empty for one picture.
         s.step(sliding(TECH), at(1210), 10.0);
+        assert!(close(place(&s).unwrap(), FRAME.panel));
+        s.step(sliding(TECH), at(1220), 10.0);
         assert!(!s.moving());
         assert_eq!(place(&s), None);
         // Another tab: this one shuts first.
@@ -334,16 +365,38 @@ mod tests {
         };
         assert_eq!(step(Some(1), 0, 10.0), (Some(true), None));
         assert_eq!(step(Some(1), 100, 10.0), (None, None));
-        assert_eq!(step(Some(1), 250, 10.0), (None, Some(true)));
+        assert_eq!(step(Some(1), 250, 10.0), (None, None));
+        assert_eq!(step(Some(1), 260, 10.0), (None, Some(true)));
         assert_eq!(step(Some(1), 900, 10.0), (None, None));
         // Another: the first shuts, and the other opens after it.
         assert_eq!(step(Some(2), 1000, 10.0), (Some(false), None));
         assert_eq!(step(Some(2), 1250, 10.0), (Some(true), Some(false)));
-        assert_eq!(step(Some(2), 1500, 10.0), (None, Some(true)));
+        assert_eq!(step(Some(2), 1500, 10.0), (None, None));
+        assert_eq!(step(Some(2), 1510, 10.0), (None, Some(true)));
         // With the animations off it is done as it begins.
         assert_eq!(step(None, 2000, OFF), (Some(false), Some(false)));
         assert_eq!(step(Some(2), 2100, OFF), (Some(true), Some(true)));
         assert_eq!(step(Some(2), 2200, OFF), (None, None));
+    }
+
+    /// Pictures that take longer than a slide lasts still show it.
+    #[test]
+    fn a_slow_window_shows_the_way_too() {
+        let start = Instant::now();
+        for (gap, least) in [(60, 1), (300, 1), (16, 3)] {
+            let mut clock = Clock::default();
+            let mut s: Drawer<()> = Drawer::default();
+            let mut between = 0;
+            for n in 0..20 {
+                // It opens long after the picture before.
+                let at = clock.tick(start + Duration::from_millis(n * gap + 5000 * n.min(1)));
+                s.step((n > 0).then_some(((), 1.0)), at, EDGE);
+                let part = |(_, way)| (0.05..0.95).contains(&way);
+                between += u32::from(s.way().is_some_and(part));
+            }
+            assert!(between >= least, "{gap} ms a picture: {between}");
+            assert!(!s.moving() && s.there().is_some());
+        }
     }
 
     #[test]
