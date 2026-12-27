@@ -498,11 +498,12 @@ launched record becomes a combat ship of task force type 3 (`Fighter`,
 `DiveBomb`) the same way a missile does. Its hull is the fighter
 weapon's first value (bay item `+0xb0`), and the first warhead value is
 the hull for missiles too (rack item `+0x90`, the chassis's first value).
-The launch count (`+0xb0` of the bay) comes from stat 14 of the weapon
-table for the fighter's weapon and is not decoded.
+The launch count is the bay's `+0x9c`: for a ship the number of the item it
+carries, for a space base its ` NumLnch`. What `+0xb0` is for (stat 14 of the
+weapon table for the fighter's weapon) is not decoded.
 
-The provisional battle launches one fighter per bay at once and every
-90 seconds. It flies in at the original's speed, fires from 2550 away as
+The battle launches a bay's fighters at once and every 90 seconds. Each
+flies in at the original's speed, fires from 2550 away as
 a ship does, has its chassis's armor and shield, and can be shot down
 from the moment after its launch (pass 193). It never returns to its carrier.
 
@@ -564,7 +565,7 @@ planet's battle: when it was beaten, each of its `PlnShd01`, `MisBase1`,
 every empire of the other side. Ported as `planet_combat::lose_bases`; the
 bases go at once rather than at the planet's next turn. No other building
 is touched. Not ported: buildings out of action, `DmgDelta`,
-the stat-14 value, a fighter base's launch count (one fighter a bay, as
+the stat-14 value, a fighter base's launch count (one fighter a bay until protocol 55, as
 for ships), and the planet's flags.
 
 ## The real-time battle (pass 90)
@@ -627,13 +628,28 @@ attacker's range (`+0x78`) and nothing lies on the line between them
 indirect fire (`+0xd8`, or launchers at `+0xdc`) also shoots indirectly
 (missiles and fighters) whatever the distance. Shooting stops when
 either task force is gone or away (`+0x1e`, `+0x20`; see "Retreats").
+The ticks are the same whether anybody plays the battle or not, and a new
+shooter's first comes at once. Every ship's ready weapons go off, each at a
+random ship still there of the target.
+
+**Anything in range** (`tSCAI_FireAtAnything`, `0x54b9a0`). A task force
+has two shooters: the one above, at the enemy it was sent after, and one at
+whatever this order picks. It picks at once, then every 5 seconds, or
+every second in a battle somebody plays (here is the five seconds these
+notes once took for a rate of fire): missiles within 8500 of it, then
+fighters, then the target it has while that is alive, in range (without the
+1000 a planet is let off) and in clear sight, then the nearest task force,
+the nearest orbital, the nearest planet (`0x54a850`, `0x54aa60`,
+`0x54b7d0`). One with launchers or fighters takes the last three at any
+distance. The shooter keeps its time when its target changes (`0x54b620`).
 
 **The computer's goal** (`tSCAI_DestroyEverythingActionGoal`, slots 2
 and 3) gives each of its task forces a fire-at-anything-in-range order
 (`0x54a5d0`; one flag is 0 for task forces of kinds 2 and 3, `+0x1b` or
-`+0x1c`, and 1 for the rest), orbital movement (`0x54f560`) and a
+`+0x1c`, and 1 for the rest), its orbitals orbital movement (`0x54f560`), and a
 detection AI (`0x5522b0`). Slot 3 also gives task forces of kinds 2 and
-3, and any its slot 9 turns down, indirect fire and carrier attack
+3, and any its slot 9 turns down (`0x5430d0`: one with no estimated
+damage at 1700, such as colony ships), indirect fire and carrier attack
 (`0x54bb20`), and the rest a group attack together (`0x546680`). The
 kinds are the task force's mission (`MissionShips`): 2 is indirect fire
 and 3 is carrier. See "Indirect fire and carriers" below.
@@ -708,8 +724,9 @@ that a second and turns at twice what it moves (`0x46c410`).
 
 **Who attacks whom** (`tSCAI_GroupAttack`). The task forces of a side that
 are not on indirect fire or carrier missions attack together. Their
-targets are the enemy's task forces; with none, its kind 5 task forces;
-with none of those, its planets. Attacker `i` takes target `i` modulo the
+targets are the enemy's task forces, and after them in the same list its
+orbitals (kind 5) and its armed planets; with no task force, the orbitals
+alone, and with none of those the planets (`0x5438c0`). Attacker `i` takes target `i` modulo the
 number of targets, both in order. The game rolls two coins to choose
 between ten ways of sharing out the targets, and then clears both
 (`0x546dbc`), so the other nine are never used. When a target is gone,
@@ -735,18 +752,67 @@ it plans again once it is further from the target than that distance.
 speeds, turning, targets, best range and angles are as above, in fixed
 point, with a step of a tenth of a second. What is simpler or a guess:
 
-* a task force shoots at the one it is after when that is in its range,
-  and else at any enemy that is. The original's separate fire-at-anything
-  order is not read closely enough to say which comes first;
-* a gun fires when it is ready. The original lets a task force shoot
-  every 1.5 seconds, or five in a battle no one plays;
-* task forces without guns, other than those on indirect fire and carrier
-  orders, stay where they start;
 * ships do not slow down before their goal (`0x532bc0` eases the last
   second in 25 steps); in a battle someone watches they find their way
   around planets (see "Ways around the planets");
 * all ships of a task force are at its one place, and fighters fly from
   where their carrier is.
+
+## How the computer's fleets fight (row 8.1)
+
+Beside the shooting, targets and goal above, read for `battle/tactics.rs`:
+
+**What is on the map** (`0x46b480`). A battle is at one planet: that planet
+stands in the middle with its moons around it, and no other planet of the
+system is there. The planet is made gone (`+0x1e`), and `0x520e80` brings
+it back only for a working `MisBase1`, `BeamBase` or `SpaceBas`. So a planet
+without one is no target and holds nothing up, and one with one is a
+target and keeps the battle on until its hull is gone.
+
+**Orbitals** (kind 5, `0x523300`) are there only in a battle at their
+planet, up to three each at the planet and its moons. Each circles it, 1.6
+times (its size x 17 + 1000) out, through 25 points, looking every 5 seconds
+or so whether it is within 100 of the next (`0x54fa20`). They fire at
+anything in range and never chase.
+
+**System ships** (`0x46bd90`, `0x525970`) are one ordinary task force for each
+empire. It attacks as any other does, but cannot retreat (`+0x1d`).
+
+**A space base** sends out ` NumLnch` fighters at a time, 70 in the
+game's rules (`0x540b30` case 8, record `+4` from the bay's `+0x9c`), and a
+missile launch is as many missiles as it has shots, each with a hull of its
+own (`0x5404a0`). The port had one of each.
+
+**A retreat** (`0x5423f0`, `0x546290`) ends the task force's other orders
+(`0x544c90`), its shooting among them, and sends it straight ahead for
+its fifteen seconds.
+
+**Nobody can do harm** (slot 8): the battle ends without a winner, before
+that look's retreats are weighed.
+
+**In the port** (`battle::tactics`, since network protocol 55; an older
+save's turns still play by `PastRules::guns_fire_when_ready`). As above, with
+these simplifications: missile racks and fighter bays launch only at task
+forces, orbitals and planets, not at missiles or fighters; a fighter whose
+target is gone flies to the nearest enemy from there; the time a planet's
+moons have been turning is rolled.
+
+**Firing at recharge** (cthis, 2026-12-27). `tactics::Firing` has a second
+way, `Recharge`: each weapon fires as soon as it has recharged, with all
+the rest the same. `tactics::FIRING` is `Ticks`, as the original. `Recharge`
+is for versions 1.3 (plan row 10.6) and 2.0 (row 11.4); it is not
+something left to resolve.
+
+**Against the original's saves** (`battle_compare`, each turn played with 4
+dice): of the long game's 746 battle stars, ships match at 557 (524 before),
+survivors at 631 (608) and bases at 696 (694); of the 243 of
+`saves_install_2026-12-23` (8 dice; 97, 177 and 224; before 89, 171 and 223).
+Pinell IV loses its space base with every dice tried, as the original's did.
+
+Still open: the scouts that visit the player's home in the `recur81`
+autosaves (turns 30 and 35) got away in the original and are destroyed in the
+port, before their fifteen seconds are over. Perhaps the original's ships do
+not see them at first (row 9.68); not checked.
 
 ## Indirect fire and carriers (pass 214)
 
@@ -1105,7 +1171,7 @@ None of them works once the battle is over (combat `+0x1a4`).
 | --- | --- | --- |
 | Move | `0x534a40` with flag 0, then the click `0x535820` | Clears the task force's own AIs (`0x544c90`) and gives it waypoint movement (`0x545a70`) to the place clicked, firing on the way (`0x54a5d0`, `0x54a7d0`) at missiles and fighters only: the flag for any target (`+0x5c`) is 0 here, and 1 for Patrol and Halt. |
 | Patrol | `0x534a40` with flag 1, then `0x535820` | The same with two waypoints, the place clicked and where it is, round and round. |
-| Attack | `0x534900`, then `0x534b50` | Targets the enemy clicked. Most task forces attack it as one group (`0x546680`) and fire at anything besides; those of kinds 2 and 3 use indirect fire or their carriers (`0x54bb20`); a planet or base fires at it first. |
+| Attack | `0x534900`, then `0x534b50` | Targets the enemy clicked. Most task forces attack it as one group (`0x546680`) and besides fire only at missiles and fighters; those of kinds 2 and 3 use indirect fire or their carriers (`0x54bb20`); a planet or base fires at it first. |
 | Halt | `0x5360f0` | Clears its AIs; one on the move makes for a point 600 ahead (`0x90c878`) and stops there. It still fires at anything in range. |
 | Retreat | `0x5364e0` | Each task force not already going clears its AIs and makes for a point 10000 ahead (`0x90c87c`, GroupRetreat `0x546080`). It is away like any other that retreats. |
 | General retreat | `0x4d7550` | Picks every task force of the player's still there and not going, then retreats them all. |
@@ -1129,7 +1195,7 @@ are one of two lists:
   enemy is; it does not turn or chase. Task forces on the indirect fire and
   carrier missions (2 and 3) then launch only at what their guns reach
   (`+0x5a` 0, `0x54aa60`); others with launchers launch at the nearest
-  enemy at any distance. System ships still orbit.
+  enemy at any distance. Orbitals still circle their planet.
 
 The step that finds new targets and weighs a retreat every 5 seconds
 (`0x544340`) does nothing for a controlled side, so it never retreats
@@ -1162,18 +1228,14 @@ These are the port's own:
   the computer leads until an order, and every task force without one.
 * In a network battle another person is in, control counts from the host's
   clock, not from the start: they may have watched that far already.
-* A task force on the move, or attacking, fires at anything in range, not
-  only at missiles and fighters.
 * Orders are checked only in the battle: one for a battle or task force
   that is not there, or for someone else's task force, does nothing.
 * A retreat makes for a point 10000 away from the middle of the enemy,
   not straight ahead, which for a task force facing the enemy would be
-  through them. It is away fifteen seconds later, as for any retreat, and
+  through them (the computer's own retreats do go straight ahead). It is away fifteen seconds later, as for any retreat, and
   then takes no more orders.
-* A task force sent after an enemy fires at it first while it is in
-  range, and stops where it is once that enemy is lost.
-* Indirect fire and carriers are not separate: every task force closes
-  in to its best range against its target.
+* A task force sent after an enemy stops where it is once that enemy is
+  lost, and fires at anything in range again.
 * A battle someone leads with no combat timer stops after an hour.
 * Keys M, A, P, H and R for the orders (the labels have them in
   brackets), G for the general retreat and Tab for the next task force.
@@ -1726,8 +1788,9 @@ called first in the side's think (`0x46caa0` -> `0x545710`). If every
 object of the enemy's map has gone (`+0x1e`) or away (`+0x20`) set, this
 side wins (`+0x30` = 1 or 2) and the battle is over (`+0x1a4`); if every
 one of its own has, the other side does. A planet's combat object
-(`0x46b480`, kind 2) is made with `+0x1e` set, so planets never keep a
-battle on; task forces, system ships, fighters and missiles (kinds 3 and
+(`0x46b480`, kind 2) is made with `+0x1e` set, so an unarmed planet never
+keeps a battle on (an armed one does: see "How the computer's fleets
+fight"); task forces, system ships, fighters and missiles (kinds 3 and
 4, `0x51f960` with `+0x1e` clear) do. A planet whose side has nothing
 else is beaten at the next look, about five seconds in, and only what
 was lost by then counts (`0x526140` flags the planet as beaten only when
@@ -1754,22 +1817,15 @@ from the global generator. `battle::tests` checks both rules
 `real_beaten_planets_lose_their_bases` now has a ship that is fast enough
 to beat the planet before the first look.
 
-Still open: turn 46 star 3 itself. The New Orion cruisers launch all
-their racks at once from 60,000 and the defenders are gone by 23.5
-seconds; the original's fight is slower. The port fires a weapon the
-instant it is ready, while the original's shooting goal fires on its
-1.5-second ticks; and the bombardment power after the strike (`ai.md`,
+Since then the shooting goal's 1.5-second ticks and the rest of "How the
+computer's fleets fight" are ported (row 8.1). Still open: the bombardment
+power after the strike (`ai.md`,
 "After the strike": the port's 26,897 against about 44,000). The one-turn
 compare (`driver.sh compare`, longrun saves) gives the same counts before
 and after.
 
 ## Open items
 
-- The shooting cadence (5.11): the port fires a weapon the instant it is
-  ready; the original's shooting goal fires what is ready on its
-  1.5-second ticks (five in a battle no one plays). Turn 46's strike on
-  Jeloeriue star 3 is over in 23.5 seconds in the port and slower in the
-  original.
 - The bombardment power after a strike (`0x475bd0`, `0x525c70`,
   `0x637080`): the port's 26,897 against about 44,000 (`ai.md`, "After
   the strike").

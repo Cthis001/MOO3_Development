@@ -94,6 +94,19 @@ pub fn orbits(orbit: &[u8], rng: &mut GameRng) -> Vec<Point> {
     out
 }
 
+/// How far from its planet an orbital circles (`0x523300`: 1000 and 17 for
+/// each point of the planet's size, times 1.6; the port has one size of
+/// planet, [`PLANET_SIZE`]).
+const ORBIT: i64 = PLANET_SIZE * 8 / 5;
+
+/// The place on an orbital's circle around `centre` in the direction
+/// `angle`, in 8192nds of a circle from +x toward +y.
+pub fn circle(centre: Point, angle: i64) -> Point {
+    let (sin, cos) = sin_cos(angle.rem_euclid(CIRCLE) as u32);
+    let at = |part: Fixed| (part * Fixed::from_int(ORBIT)).trunc();
+    [centre[0] + at(cos), centre[1] + at(sin)]
+}
+
 /// Where each side's task forces start: `count` of them a side, `distance`
 /// apart. `planets` are the places of the planets each side holds.
 ///
@@ -184,7 +197,7 @@ fn ranks(count: usize, from: Point, out: i64) -> Vec<Point> {
 /// ship's speed (0.2171, `0x8fcf1c`).
 const PACE: Fixed = Fixed::from_raw(14_228);
 /// The circle has this many steps.
-const CIRCLE: i64 = 8192;
+pub(crate) const CIRCLE: i64 = 8192;
 /// How much time one step of the movement takes, in hundredths of a
 /// second. The original moves its ships every frame.
 const STEP: i64 = 10;
@@ -247,6 +260,8 @@ pub struct Piece {
     /// way ([`Map::way`]), and the goal it was found for.
     path: Vec<[Fixed; 2]>,
     path_for: Option<[Fixed; 2]>,
+    /// An orbital, which circles its planet ([`circle`]).
+    pub circles: bool,
 }
 
 /// A task force on indirect fire or carrier orders
@@ -298,6 +313,7 @@ impl Piece {
             cover: None,
             path: Vec::new(),
             path_for: None,
+            circles: false,
         }
     }
 
@@ -793,6 +809,33 @@ impl Map {
         squared([p.at[0] - q.at[0], p.at[1] - q.at[1]]) < next * next
     }
 
+    /// How far apart two pieces are, planets counted from their middles.
+    pub fn apart(&self, a: usize, b: usize) -> Fixed {
+        let (p, q) = (&self.pieces[a], &self.pieces[b]);
+        length([p.at[0] - q.at[0], p.at[1] - q.at[1]])
+    }
+
+    /// Whether piece `a` has a clear line of fire to piece `b` (`0x54e3e0`):
+    /// no planet but the two themselves stands on it.
+    pub fn clear(&self, a: usize, b: usize) -> bool {
+        self.clear_from(self.pieces[a].place(), b, Some(a))
+    }
+
+    /// [`Map::clear`] from a place, as the piece `but` will be there.
+    pub fn clear_from(&self, from: Point, b: usize, but: Option<usize>) -> bool {
+        let to = self.pieces[b].place();
+        !self.pieces.iter().enumerate().any(|(i, c)| {
+            c.planet && i != b && Some(i) != but && crosses(from, to, c.place(), BLOCKS)
+        })
+    }
+
+    /// The place `hold` from piece `e`, at `angle` from where it faces.
+    pub fn beside(&self, e: usize, hold: i64, angle: i64) -> Point {
+        let q = &self.pieces[e];
+        let there = toward(q.heading + angle, Fixed::from_int(hold));
+        on_map([q.at[0] + there[0], q.at[1] + there[1]]).map(Fixed::floor)
+    }
+
     /// The planets' middles.
     fn planets(&self) -> Vec<Point> {
         self.pieces
@@ -949,7 +992,8 @@ impl Map {
             self.now += STEP;
             for i in 0..self.pieces.len() {
                 let Some((enemy, hold, angle)) = self.pieces[i].after else {
-                    if self.pieces[i].led || self.pieces[i].cover.is_some() {
+                    let p = &self.pieces[i];
+                    if p.led || p.cover.is_some() || p.circles {
                         self.steer(i, &planets);
                         self.pieces[i].advance();
                     }
