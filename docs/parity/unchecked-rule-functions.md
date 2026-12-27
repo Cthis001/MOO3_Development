@@ -80,9 +80,11 @@ original had its queued place opened by the handover itself (`0x6a2c40`), so no
 queued place is left without its item. The port did not open it, and now does
 (row 9.96). The seat a lost region loses (gap 1) was seen in the same tests.
 
-## The gaps in battles (on hold with row 8.1)
+## The gaps in battles (in progress with row 8.1)
 
-Fourteen, all known to the plan already except the last two.
+Fourteen, all known to the plan already except two. Four are ported since (2026-12-27,
+row 8.1): the 1.5-second firing ticks, the line of fire, the end when neither side can
+do harm, and system ships as one task force. The rest:
 
 | The original | The port | Functions | Plan row |
 |---|---|---|---|
@@ -90,8 +92,6 @@ Fourteen, all known to the plan already except the last two.
 | Ships of a task force stand in three rings, each with a shape and spacing | A task force moves as one point; only the picture draws formations | `0x530c60`, `0x53dd20` | 9.13 |
 | Other task forces are obstacles for the path finder | Planets only | `0x5b0680` | 9.13 |
 | The camera's follow key, next task force key and group number key | None of them | `0x4d7f00`, `0x4d8020`, `0x4d8250` | 9.29 |
-| A battle ends at once when neither side can do harm | It runs on until its time is up | `0x542a40` | 8.1 |
-| A star's system ships (up to 18) fight as one pseudo task force | Each fights as a ship with no task force | `0x525970` | 8.1 |
 
 Already Gaps before this row, and unchanged: the order sort (`0x61ca30`, kept
 out on purpose) and the battle's debris models (`0x4d94e0`, row 9.15).

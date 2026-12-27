@@ -565,7 +565,7 @@ planet's battle: when it was beaten, each of its `PlnShd01`, `MisBase1`,
 every empire of the other side. Ported as `planet_combat::lose_bases`; the
 bases go at once rather than at the planet's next turn. No other building
 is touched. Not ported: buildings out of action, `DmgDelta`,
-the stat-14 value, a fighter base's launch count (one fighter a bay until protocol 55, as
+the stat-14 value, a fighter base's launch count (one fighter a bay until protocol 56, as
 for ships), and the planet's flags.
 
 ## The real-time battle (pass 90)
@@ -790,7 +790,7 @@ its fifteen seconds.
 **Nobody can do harm** (slot 8): the battle ends without a winner, before
 that look's retreats are weighed.
 
-**In the port** (`battle::tactics`, since network protocol 55; an older
+**In the port** (`battle::tactics`, since network protocol 56; an older
 save's turns still play by `PastRules::guns_fire_when_ready`). As above, with
 these simplifications: missile racks and fighter bays launch only at task
 forces, orbitals and planets, not at missiles or fighters; a fighter whose
@@ -1237,8 +1237,71 @@ These are the port's own:
 * A task force sent after an enemy stops where it is once that enemy is
   lost, and fires at anything in range again.
 * A battle someone leads with no combat timer stops after an hour.
-* Keys M, A, P, H and R for the orders (the labels have them in
-  brackets), G for the general retreat and Tab for the next task force.
+* The mouse and the keys are the original's but for what the next section
+  names.
+
+### The battle's mouse and keys (8.1, 9.28, 9.29)
+
+A piece is a task force, a lone ship or a planet. Its flags (`+0x25`) say
+whether the pointer is on it (1) and whether it is picked (4).
+
+**Pointer** (`0x533380`). It is on a piece less than 750 units away as
+seen on the screen.
+
+**Left button.** A drag draws a box (green, or red while an attack waits
+for its enemy); it never moves the camera. On letting go:
+
+* A click picks what is under it, a box what is in it: the player's own
+  pieces if there are any, else enemies, else the rest. Only one kind is
+  picked at a time. With nothing there what was picked stays.
+* With Shift a click adds a piece or lets it go, and a box adds.
+* A double click (half a second, 250 units), or one with Ctrl, on a piece
+  of the player's picks all theirs on the screen with the same mission
+  (the name at `+0x9c`, the one the panel shows).
+
+**Right button.** With an order waiting it lets that go. Else the
+player's task forces picked attack the enemy under it, or go there.
+
+**Waiting orders** (`+0x1d8`). Move and Patrol take their place as the left
+button goes down. Attack takes the enemy under the pointer as it comes up;
+on open ground they go there and fire at anything on the way (`0x535120`);
+on a piece that is no enemy the order is dropped.
+
+**Keys** (table `0x41b2b5`, done by `0x4d9070`; capitals the same):
+
+| Key | Does |
+|---|---|
+| M, A, P | Move, Attack, Patrol wait for their place or enemy |
+| H, R | Halt, Retreat |
+| Tab, F | The camera follows what is picked, or stops |
+| 1 to 9, 0 | Picks that group; picked already, brings the camera over it at 13.5 degrees (`0x4d84a0`). With Ctrl: makes the group |
+| G, V, X, T | The grid, the ships, the health bars and the outlines on or off. With the outlines off the one under the pointer still shows. The bars go at the end of the battle |
+| Enter | Above the star, straight down, unturned |
+| Escape | Drops the order that waits; after the end, leaves |
+| E | Starts an order (`0x534940`) that nothing finishes |
+| S, C, D, Z, J | In the table, but do nothing |
+
+**Held keys** (`0x4d8db0`), by the key as for the map: the arrows move the
+camera `1200 * 0.95 / zoom` units a second, `[` and `]` (Insert, Page Up)
+turn it and `;` and `'` (Home, End) tilt it half a circle a second, `=` and
+`-` zoom by six times the zoom a second. Each gathers its speed, and loses
+it, in a quarter of a second. The window's edges move it as the arrows do.
+A notch of the wheel (`0x531670`) holds the zoom key for
+`MouseWheelSensitivity * 1.5` frames.
+
+**Cursors**: friend over the player's own, enemy over an enemy; attack
+while an attack waits, attack (moving) over an enemy then and invalid over
+their own; move and patrol while those wait; the arrows at the edges.
+
+**In the port** (`battle_controls.rs`):
+
+* The nearest piece in reach is the one under the pointer; the original
+  marks every one in reach.
+* A planet can be pointed at anywhere on its disc.
+* Kept from before, where the original has nothing: the middle button
+  drags the ground, a drag with the right button turns the camera, Space
+  stops the battle and Escape leaves it before its end too.
+* The wheel's frames are sixtieths of a second, as for the map.
 
 ## Battle missions (pass 209)
 
@@ -1479,7 +1542,7 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
 * Any press on a row picks it (`0x484940`); `outline`
   (`pic_selcombatentry_2pb`) is drawn round it, the top row's at first.
 * SYSTEM VIEW starts grey and is lit when a row on Assault Planet is
-  pressed. It opens the system's screen to choose the planet.
+  pressed. It shows the system to choose the planet in (below).
 * The strength shown (`0x471710`, `Scheduled::strength`) is each side's
   ships in the battle: the live ships of its task forces, less any that
   got away, and its system ships there. When a side's mission is Assault
@@ -1505,8 +1568,34 @@ strength brought, less the ships lost, against the strength brought. The origina
 left (battle `+0x158`, `+0x168`, `+0x178`) was not followed to its source, so
 ships that retreated may count otherwise there.
 
-Not ported: SYSTEM VIEW (always grey), the timer's flashing, and
-the bombardment and ground versions of the screen.
+Not ported: the timer's flashing. (The bombardment and ground versions came
+with 9.16.)
+
+**SYSTEM VIEW (2026-12-26, `0x47f0d0` to `0x47f5c8`).** Read from the program,
+not watched in the original.
+
+* Opening it hides the list (`CbatsLst`) and draws the battle's system in the
+  list's box (`CmbtsBkg`, 774 by 428) with the star system screen's own view
+  (`0x4919f0`), so the planets lie on that box's diagonal. The planet the side
+  goes for has the turning ring (`0x9d9104`). CEDE ALL and NEXT PHASE go grey,
+  and the button reads `SCHSCLDR`, RETURN TO COMBAT SCHEDULER; pressed again
+  (`0x47f0e0`) it brings the list back.
+* While it is up (`0x9eb9d5`), the pointer over a planet of the other side is
+  the enemy cursor, over any other the invalid one. A click on the other
+  side's planet (`0x48fb00`, event 5) sends `tCombatSchedulerActions` kind 4
+  with the planet; the view stays up.
+* The port's order is `Command::BattleTarget { star, against, orbit }` (tag 140,
+  protocol 55), kept in `BattleOrders::aims`. It counts while the side's
+  mission is Assault Planet and the planet is the other side's; with none the
+  computer's choice stands, or the first planet as the missions are paired.
+  `Scheduled::targets` holds what each side went in with.
+
+**No bombarding or invading from the battle screen.** The space combat screen
+has no such button. BOMBARD PLANET, UNLOAD ALL ORDNANCE and LAND TROOPS are in
+one layout only, `GroundCombat_Phase1_Panel` (`BombdPl`, used at `0x44386e`),
+which is ORBITAL ATTACK, opened from the bombardment phase after the battle;
+the port has it (9.16). Of the `SystemOperational_*` layouts the program names
+only `SystemOperational_PlanetInformation_Panel` (`0x495028`).
 
 ### The scheduler in a network game (2026-12-25)
 
@@ -1834,7 +1923,7 @@ and after.
   a sheet column.
 - The detection AI (`0x552740`) of a battle, `0x54d910`'s rows, and the
   path finder's other obstacles (`0x5b0680`'s second list, `0x5aef10`).
-- The combat scheduler's SYSTEM VIEW button and its ground phase (`0x486a30`).
+- The combat scheduler's ground phase (`0x486a30`).
   The bombardment phase (`0x484dd0`) is ported
   ([ground-combat.md](ground-combat.md), "The bombardment phase").
 - Column-level use inside `DEATables` and the other big loaders: the loader

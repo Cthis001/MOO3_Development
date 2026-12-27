@@ -1644,6 +1644,12 @@ already planned, is the port's own.
 A click on a picture opens `MainUI_Fleets_Panel` (`0x44cfc0`). Traced in the
 program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
 
+* **A picture dragged to a star.** The press opens the panel and is kept (`+0xc8`);
+  let go over a star, every task force of the picture gets that one star as its way
+  (`0x5686fe`, `0x49de40`): straight there off the lanes, as with Ctrl held, and with
+  no look at whether an order holds it. The original does not look whose they are
+  either; the port sends only the player's own (`Hud::drop_fleet`). Traced, not
+  watched in the original.
 * **Place.** The layout's own, (15, 15) on the map's rect, whichever picture
   was clicked: (17, 37) of the screen. It can then be dragged:
   "Panels that can be dragged", below.
@@ -1675,6 +1681,9 @@ program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
   click on a star does nothing**. Otherwise a click sends them all, along
   "A person's way" in [`ai.md`](ai.md), and on their own star drops their
   route. The map is then after no star until a line is picked again (`+0xdb`).
+  **Either way the panel then goes**: after each click the map also calls `0x44cfc0`
+  with the ship picture under the pointer (`+0xf0`, `+0xc4`), and none, as on a star,
+  takes the panel away.
 
 Not the same in the port: with no line picked the original leaves CLEAR AI
 ORDERS and the details as they were, where the port greys and empties them; its
@@ -3206,6 +3215,10 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   one matching the race picked is drawn pressed. The pictures,
   `but_species` and `but_species_end`, stack four frames (up, lit, down,
   greyed); a name ending `-m` is the picture mirrored.
+  A species button only changes whose cards show: the race picked, its
+  picture and its name stay until a card is clicked (`0x957860` and
+  `0x957862` keep it; `0x424948` draws a card down only if it is that
+  one). The line `ConLineR` hangs only from the button that is down.
 * Three race cards, `RaceCh0R` to `RaceCh2R` (`CALBKI32` values 0 to 2,
   pictures `but_racebox01` and `02`), one for each race of the species;
   a card whose `RACE{species}_{race}` string is missing is hidden
@@ -4561,11 +4574,13 @@ empire's name (`0x4c6ac0`).
 ### "Resolving Remaining Space Combats" (QA v14, 8.1)
 
 The screen: `CombatSchedulerScreen.dat`'s `waiting` panel, 800 by 600:
-the picture `pic_waitingbkgd` (purple sky, a planet), six twinkle
-movies (`HTCSWNS1` to `HTCSNSH6`) and a text rect at 164,138 (472 by
+the picture `pic_waitingbkgd` (purple sky, a planet), six
+rects of 1 to 9 pixels on its stars with hover help (`SRMOVRTX`, the words
+`HTCSWNS1` on: "You are here.", "You are not here.") and a text rect at 164,138 (472 by
 101). `0x4883d0` closes the scheduler, opens the panel, puts its argument
-in the text (`txtLabel`) and plays a sound (`0x7396d0` with 4 when
-`0x97a064` is 1, else 0x23). The words are `wsCombatSchedulerScreen.txt`'s
+in the text (`txtLabel`) and sets the waiting cursor (`0x7396d0` is
+the cursors' own object; 4 when `0x97a064`, the CURSOR option, is 1, else
+0x23). It plays no sound and no movie. The words are `wsCombatSchedulerScreen.txt`'s
 `SCHWAIT0` "Resolving Remaining Space Combats"; `SCHWAIT1` and
 `SCHWAIT2` say "Bombardments" and "Ground Combats", `SCHWAITG` is
 "WAITING FOR ALLIES". The text hook's field 9 (`+0x94`) is 0.65: it is
@@ -4620,8 +4635,8 @@ battle of the player's, and when the space phase ends (NEXT PHASE with every
 battle done, or CEDE ALL). The bombardment and ground combat phases end with their
 own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
-text's opacity is read for every text (`screen::text_opacity`). Not ported:
-the sound and the twinkle movies. In a network game the panel stays, with the
+text's opacity is read for every text (`screen::text_opacity`). The hover
+help is noted as every layout's is, and the cursor is `cursors::pick`'s. In a network game the panel stays, with the
 phase's words, until everyone is done with the phase.
 
 ## Main screens filled out (6.9, 6.10)
@@ -5239,7 +5254,8 @@ layout) follows the worst region's state as the top bar's does.
 - `PlntImgR` (208 square) is filled at run time with the planet: the port
   draws its climate's map on a lit ball (`Canvas::globe`, not the lists' ball) inside
   the value ring, turning with the model clock.
-- `LSACRBTN` is a panel's heading bar: `but_vacdnup_1pb`, four frames of 24
+- `LSACRBTN` is a panel's heading bar (the fourth frame, with grey words, when
+  disabled, as PROPOSE NEW BILL in an election): `but_vacdnup_1pb`, four frames of 24
   high and a guide column; the port draws the first frame smart-stretched,
   so the ^^ mark keeps its size at the right.
 - `PStrBtnR`'s `but_acdn-lg2_2pb-m` is smart-stretched like the side tabs.
@@ -5755,7 +5771,7 @@ cursor file at the system's size, so the edge arrows, 64 pixels in their files, 
 | Over a text box (`0x72f940`), both ways of the option | | text beam |
 | A movie plays (`0x4c3cb0`) | hidden | hidden |
 | Picking a planet to attack in the system view (`0x48fb00`, on while `0x9eb9d5`, which only the combat scheduler sets, `0x47f0d0`) | 3 enemy, 7 invalid | cross, no |
-| Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow, cross, size, up |
+| Space combat (`0x4d6d50`, `0x4d9070`, `0x533380`) | 1 to 3, 5 to 17 | arrow; cross for an enemy or an attack; no; up for move; size west-east for patrol |
 
 **The edges scroll the map.** `MainUI_Screen` has eight rects 2 pixels wide round the
 800 x 600 screen (`ScrollTL` to `ScrollLf`; the code calls them `ScrlMH0` to `7`,
@@ -5771,8 +5787,9 @@ opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
 pixels, a second. The arrow keys use the same two functions.
 
 **The port** (`cursors.rs`, `App::show_pointer`, `App::scroll_at_edge`) does all of
-the table but its last two rows, whose cursors come with the battles they belong to
-(8.1). The zone is the window's own edge. Cursors grow with the window in
+the table; `App::target_cursor` has the two for picking a planet to attack.
+In a battle `View::cursor` says which one ("The battle's mouse and keys" in
+[combat-and-columns.md](combat-and-columns.md)). The zone is the window's own edge. Cursors grow with the window in
 whole steps. Both settings are read from `Settings.ini` under the original's names.
 
 ## Personnel: leaders and spies (9.31)
@@ -5806,7 +5823,8 @@ is done, with those of the rows above. DELETE SELECTED marks a row, dark red, an
 RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
 THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
 runs too early as the screen opens, so it is lit until RECRUIT or DELETE SELECTED is
-pressed (`0x446664`, `0x4467df`). The port
+pressed (`0x446664`, `0x4467df`). DELETE SELECTED, grey with nobody in training, is
+checked by `0x4451c0`, too early in the same way. The port
 does the same (`personnel::Picks::checked`).
 
 **AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
@@ -5887,6 +5905,18 @@ is the game with the waiting design orders done, and the screens draw from it.
   PLAN (`0x44a620`: the whole name selected, and no cursor while it is). Opened from
   the menu, they show neither (seen), presumably as the click that opened them ends
   it.
+- Letters are marked with the mouse (layout flag 4, which every box the port uses
+  has). The field keeps two ends, `+0xec` and `+0xee`, alike when nothing is marked;
+  -1 is before the first letter. A press puts the cursor and both ends at the gap
+  nearest the pointer (`0x72f0a0`); while it is held the second end and the cursor
+  follow it, -1 and 0 once it is left of the words (`0x72f260`). Let go twice within
+  a quarter of a second the word at the cursor is marked with the blank before it, a
+  third time everything (`0x72f430`). The ground of marked letters is green (15-bit
+  `0x3e0`, `0x72fcf0`) and there is no cursor meanwhile.
+- With letters marked, a character that is typed takes their place, and Backspace and
+  Delete take them out (`0x730460`). Left puts the cursor after the first of them,
+  Right after the last, Home and Up at the start, End and Down at the end, and each
+  lets them go (`0x730570`).
 - The cursor is a black line (the layout's value 15) as high as the text's rect, at
   the width of the letters before it, one pixel in with none, never past the rect's
   right edge. It changes every half second, lit first (`0x72ea40`).
@@ -5898,6 +5928,11 @@ is the game with the waiting design orders done, and the screens draw from it.
 
 The port: `screen::caret` draws it where `setup::CARET` stands in the words,
 `App::blink_caret` blinks it, and the front screens' `focus` follows the clicks.
+`TextField::mark` has the two ends, `screen::mark` draws the ground, and
+`App::press_text`, `drag_text` and `drop_text` follow the mouse in whichever box
+`Hud::focused_field` gives. A box without the focus shows no mark: from the menu SAVE
+GAME opens without one (seen). Traced only, not seen in the original: the green itself.
+The relay's address, the port's own box, cannot be marked.
 
 ### The NAME box
 

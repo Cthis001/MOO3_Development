@@ -602,7 +602,6 @@ impl Tab {
         if senate.election {
             // No new bill meanwhile (`0x43b610`).
             v.buttons.insert(PROPOSE_OPEN.into(), 3);
-            v.colours.insert(PROPOSE_OPEN.into(), GREYED);
         }
         if let Some(law) = self.open_law(senate) {
             // From off its parent's left edge it slides in to it.

@@ -73,12 +73,17 @@ impl Rounds {
     /// Whether `now`, the press being handled, makes a double click with
     /// `first`.
     pub fn pairs(&self, first: Press, now: Press) -> bool {
+        self.pairs_in(first, now, APART)
+    }
+
+    /// The same, for two that must be less than `apart` from each other.
+    pub fn pairs_in(&self, first: Press, now: Press, apart: Duration) -> bool {
         if let (Some(a), Some(b)) = (first.stamp, now.stamp) {
-            return u128::from(b.wrapping_sub(a)) < APART.as_millis();
+            return u128::from(b.wrapping_sub(a)) < apart.as_millis();
         }
         let (first, now) = (first.seen, now.seen);
         let came = self.since.map_or(now, |t| t.min(now));
-        came.saturating_duration_since(first) < APART
+        came.saturating_duration_since(first) < apart
     }
 }
 

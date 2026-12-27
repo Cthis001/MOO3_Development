@@ -320,7 +320,7 @@ pub fn page_content(
     phase: (&str, &str),
     (rows, first, done): (usize, usize, bool),
     time: Option<u64>,
-    words: &[String; 7],
+    words: &[String; 8],
     strings: &Strings,
 ) -> ScreenContent {
     let mut c = sch::screen_content(
@@ -330,6 +330,7 @@ pub fn page_content(
             rows,
             first,
             done,
+            system: sch::SystemButton::Off,
         },
         words,
     );

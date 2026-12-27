@@ -164,6 +164,7 @@ pub enum Click {
     Scroll(bool),
     NextPhase,
     CedeAll,
+    SystemView,
 }
 
 pub(crate) fn inside(p: [f32; 2], (at, size): ([f32; 2], [f32; 2])) -> bool {
@@ -190,6 +191,9 @@ pub fn click(p: [f32; 2], rows: &[Row], first: usize) -> Option<Click> {
     }
     if inside(p, CEDE_ALL) {
         return Some(Click::CedeAll);
+    }
+    if inside(p, SYSTEM_VIEW) {
+        return Some(Click::SystemView);
     }
     if inside(p, LIST_UP) || inside(p, LIST_DOWN) {
         return Some(Click::Scroll(inside(p, LIST_DOWN)));
@@ -232,6 +236,28 @@ pub struct Phase {
     pub asking: bool,
     /// The row whose battle is on the screen.
     pub showing: Option<usize>,
+    /// The picked battle's system is up in the list's place.
+    pub system: bool,
+}
+
+impl Phase {
+    /// How SYSTEM VIEW stands: lit while the row picked is on Assault Planet
+    /// and not yet committed.
+    pub fn system_button(&self, rows: &[Row]) -> SystemButton {
+        let open =
+            |r: &&Row| !r.done && !r.committed && r.mission() == moo3_sim::battle_missions::ASSAULT;
+        match rows.get(self.picked).filter(open) {
+            None => SystemButton::Off,
+            Some(_) if self.system => SystemButton::Back,
+            Some(_) => SystemButton::On,
+        }
+    }
+
+    /// The row whose system is up.
+    pub fn viewed<'a>(&self, rows: &'a [Row]) -> Option<&'a Row> {
+        let up = self.system_button(rows) == SystemButton::Back;
+        rows.get(self.picked).filter(|_| up)
+    }
 }
 
 /// Commit row `i` (`0x483a40`). The first battle committed in the phase to
@@ -280,7 +306,7 @@ const HEADER_POINTS: f32 = 14.0;
 
 /// The words the screen takes from the game's strings, with the English in
 /// case there are none.
-pub const WORDS: [(&str, &str); 7] = [
+pub const WORDS: [(&str, &str); 8] = [
     ("CSBTLEFT", "COMBATS LEFT TO CONTROL OR WATCH: "),
     ("SCHVICTR", "VICTORY"),
     ("SCHDFEAT", "DEFEAT"),
@@ -288,6 +314,7 @@ pub const WORDS: [(&str, &str); 7] = [
     ("SCHNONE", "NO COMBAT"),
     ("CEDEALL", "Do you wish to cede the rest of your battles?"),
     ("SCHSYSVW", "SYSTEM VIEW for SELECTED BATTLE"),
+    ("SCHSCLDR", "RETURN TO COMBAT SCHEDULER"),
 ];
 
 /// The status of a battle everyone on the player's side has committed to
@@ -306,13 +333,60 @@ pub struct Screen {
     pub rows: usize,
     pub first: usize,
     pub done: bool,
+    pub system: SystemButton,
+}
+
+/// How SYSTEM VIEW stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SystemButton {
+    /// Grey, until a row on Assault Planet is picked.
+    #[default]
+    Off,
+    On,
+    /// The picked battle's system is up in the list's place, and the button
+    /// goes back to the list (`0x47f0e0`).
+    Back,
+}
+
+/// Where the system goes: the list's box (`CmbtsBkg`), by its corner and
+/// size.
+pub const SYSTEM_AREA: ([f32; 2], [f32; 2]) = ([13.0, 69.0], [774.0, 428.0]);
+/// SYSTEM VIEW, below that box.
+pub const SYSTEM_VIEW: ([f32; 2], [f32; 2]) = ([306.0, 497.0], [242.0, 34.0]);
+
+/// What a click does while the picked battle's system is up: only the button
+/// back works, the others being grey (`0x47f340`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemClick {
+    Back,
+    /// The other side's planet at this orbit is the one to assault.
+    Target(u8),
+}
+
+/// The orbit of the planet under `p` in the system of `row`'s battle, and
+/// whether it is the other side's, which the side may go for (`0x48fb00`).
+pub fn planet_at(p: [f32; 2], state: &GameState, row: &Row) -> Option<(u8, bool)> {
+    use crate::system_screen::{orbit_spots_in, planet_under};
+    let star = row.battle.star.0 as usize;
+    let orbit = planet_under(&orbit_spots_in(SYSTEM_AREA, state, star, Some(row.me)), p)?;
+    let system = state.galaxy.systems.get(star)?.as_ref()?;
+    let planet = system.planets.iter().find(|q| q.orbit == orbit)?;
+    let theirs = &row.battle.sides[1 - row.side];
+    Some((orbit, planet.owner.is_some_and(|o| theirs.contains(&o))))
+}
+
+pub fn system_click(p: [f32; 2], state: &GameState, row: &Row) -> Option<SystemClick> {
+    if inside(p, SYSTEM_VIEW) {
+        return Some(SystemClick::Back);
+    }
+    let (orbit, theirs) = planet_at(p, state, row)?;
+    theirs.then_some(SystemClick::Target(orbit))
 }
 
 /// The screen's own words and buttons (`0x47f840`): the combats left while
 /// there are any, the time left when there is a limit, CEDE ALL greyed once
-/// every battle is done and SYSTEM VIEW greyed always (the port has no
-/// view of a battle's system to choose a target in).
-pub fn screen_content(s: Screen, words: &[String; 7]) -> ScreenContent {
+/// every battle is done and SYSTEM VIEW as [`SystemButton`] says.
+pub fn screen_content(s: Screen, words: &[String; 8]) -> ScreenContent {
     let mut c = ScreenContent::default();
     let v = &mut c.view;
     let left = s.combats.filter(|&n| n > 0);
@@ -329,8 +403,16 @@ pub fn screen_content(s: Screen, words: &[String; 7]) -> ScreenContent {
         }
         Some(_) => {}
     }
-    v.buttons.insert("SysViewR".into(), 3);
-    if s.done {
+    let back = s.system == SystemButton::Back;
+    if s.system == SystemButton::Off {
+        v.buttons.insert("SysViewR".into(), 3);
+    }
+    if back {
+        v.texts.insert("SysViewR".into(), words[7].clone());
+        v.hide.push("CbatsLst".into());
+        v.buttons.insert("NextPhsR".into(), 3);
+    }
+    if s.done || back {
         v.buttons.insert("CedeAllR".into(), 3);
     }
     if s.rows <= SHOWN {
@@ -563,7 +645,7 @@ pub fn result_content(
     state: &GameState,
     row: &Row,
     record: Option<&BattleRecord>,
-    words: &[String; 7],
+    words: &[String; 8],
 ) -> (ScreenContent, Vec<Name>) {
     let mut c = ScreenContent::default();
     let v = &mut c.view;
@@ -653,6 +735,7 @@ mod tests {
                 rows,
                 first,
                 done,
+                system: SystemButton::Off,
             };
             screen_content(s, &words).view
         };
@@ -682,6 +765,7 @@ mod tests {
             open: [[false, true, false, true, false], open],
             computer: [3, 1],
             missions: [3, 1],
+            targets: [None; 2],
             came: moo3_sim::battle_missions::Came::Fought(Some(0)),
         }
     }
@@ -703,6 +787,43 @@ mod tests {
         was[0].done = true;
         let again = rows(&[b], EmpireId(4), &was);
         assert_eq!((again[0].mode, again[0].done), (Mode::Control, true));
+    }
+
+    /// SYSTEM VIEW is lit by a row on Assault Planet, puts the system in the
+    /// list's place and takes a click on the other side's planets alone.
+    #[test]
+    fn system_view_picks_a_planet_to_assault() {
+        use moo3_sim::battle_missions::ASSAULT;
+        // Its third planet alone is empire 2's.
+        let mut state = crate::system_screen::tests::three_planets(true);
+        let (star, theirs) = (0, 3);
+        state
+            .fog
+            .explore(&mut state.galaxy, EmpireId(1), StarId(star as u32));
+        let mut b = battle([true; 5]);
+        b.star = StarId(star as u32);
+        let mut rows = rows(&[b], EmpireId(1), &[]);
+        let mut phase = Phase::default();
+        assert_eq!(phase.system_button(&rows), SystemButton::Off);
+        rows[0].battle.missions[0] = ASSAULT;
+        assert_eq!(phase.system_button(&rows), SystemButton::On);
+        assert_eq!(click([400.0, 510.0], &rows, 0), Some(Click::SystemView));
+        assert!(phase.viewed(&rows).is_none());
+        phase.system = true;
+        let row = phase.viewed(&rows).unwrap();
+        let area = SYSTEM_AREA;
+        let spots = crate::system_screen::orbit_spots_in(area, &state, star, Some(EmpireId(1)));
+        for s in &spots {
+            let to = system_click(s.centre, &state, row);
+            let mine = s.orbit == theirs;
+            assert_eq!(to, mine.then_some(SystemClick::Target(theirs)));
+            assert!(inside(s.centre, area), "{s:?}");
+        }
+        let back = system_click([400.0, 510.0], &state, row);
+        assert_eq!(back, Some(SystemClick::Back));
+        // A battle committed to is not aimed any more.
+        rows[0].done = true;
+        assert!(phase.viewed(&rows).is_none());
     }
 
     fn five_rows() -> Vec<Row> {

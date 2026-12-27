@@ -4,7 +4,7 @@ use moo3_data::layout::{Layout, Node, Value};
 
 use crate::image::{Image, Placed};
 use crate::scroll_bar::{Bar, Fit};
-use crate::setup::CARET;
+use crate::setup::{CARET, MARK_FROM, MARK_TO};
 
 /// Hooks that draw a picture: stretched over the rect.
 const STRETCHED: &[&str] = &["SMSTTILE", "BKNDTILE", "BMPDISP", "TRISTILE", "ANIMBMP"];
@@ -1367,7 +1367,11 @@ fn place(
             // Its guide column (97 wide for a 96-wide bar) marks only the
             // frames' tops, so it goes whatever `guide` finds.
             let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
-            let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
+            let frame = view.buttons.get(&name).map_or(0, |f| u32::from(*f).min(3));
+            if frame == 3 {
+                tab_words = Some(GREYED_WORDS);
+            }
+            let image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             out.extend(Placed::nine_slice(&image, at, size));
         } else if matches!(class, "TMADJBTN" | "VLSPNBTN") {
             // A scroll bar's arrow, or a number box's: its picture stacks four frames (up,
@@ -1616,7 +1620,7 @@ fn place(
                     view,
                 ),
             };
-            let (words, before) = without_caret(words);
+            let (words, before, marked) = without_marks(words);
             let start = out.len();
             if !words.is_empty() {
                 place_text(at, size, &words, &style, paint, out);
@@ -1653,9 +1657,21 @@ fn place(
                     }
                 }
             }
-            if let Some(before) = before {
-                let from = out.get(start).map(|p| p.at[0]);
-                out.extend(caret((at, size), from, &before, &style, paint));
+            if before.is_some() || marked.is_some() {
+                let from = out
+                    .get(start)
+                    .map_or(text_starts(at, size, &style), |p| p.at[0]);
+                if before.is_some() {
+                    note_box((at, size), from, &words, &style);
+                }
+                // Marked letters have a green ground, and no cursor shows.
+                if let Some(ends) = marked {
+                    let [a, b] = ends.map(|w| from + words_wide(&w, &style, paint));
+                    let right = b.min(at[0] + size[0]);
+                    out.insert(start, mark(at, size, a, right));
+                } else if let Some(before) = before {
+                    out.extend(caret((at, size), from, &before, &style, paint));
+                }
             }
         }
     }
@@ -1894,21 +1910,91 @@ pub fn light_caret(lit: bool) {
     CARET_LIT.with(|c| c.set(lit));
 }
 
-/// `words` without the cursor's mark ([`CARET`]), and those before it.
-fn without_caret(words: String) -> (String, Option<String>) {
-    match words.split_once(CARET) {
-        Some((before, after)) => (format!("{before}{after}"), Some(before.to_owned())),
-        None => (words, None),
+/// A text box with the focus as it was last laid out: its place and size,
+/// where its words start, the words, and their look.
+#[derive(Debug, Clone)]
+pub struct EditBox {
+    at: [f32; 2],
+    size: [f32; 2],
+    pub from: f32,
+    pub words: String,
+    pub style: TextStyle,
+}
+
+impl EditBox {
+    pub fn contains(&self, q: [f32; 2]) -> bool {
+        (0..2).all(|i| (self.at[i]..self.at[i] + self.size[i]).contains(&q[i]))
+    }
+}
+
+thread_local! {
+    static BOXES: std::cell::RefCell<Vec<EditBox>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The text boxes with the focus laid out since the last call.
+pub fn take_boxes() -> Vec<EditBox> {
+    BOXES.with(|b| b.take())
+}
+
+fn note_box((at, size): ([f32; 2], [f32; 2]), from: f32, words: &str, style: &TextStyle) {
+    let (words, style) = (words.to_owned(), style.clone());
+    BOXES.with(|b| {
+        b.borrow_mut().push(EditBox {
+            at,
+            size,
+            from,
+            words,
+            style,
+        });
+    });
+}
+
+/// The ground of marked letters, from `left` to `right`, in the colour of
+/// the boxes' hooks (`0x3e0`) and two down from the box's top (`0x72fcf0`).
+fn mark(at: [f32; 2], size: [f32; 2], left: f32, right: f32) -> Placed {
+    let [r, g, b] = colour_15(0x3e0);
+    let mut image = Image::new(1, 1);
+    image.rgba = vec![r, g, b, 255];
+    Placed {
+        image,
+        at: [left, at[1] + 2.0],
+        size: [(right - left).max(0.0), size[1] - 2.0],
+    }
+}
+
+/// `words` without the marks a text box puts in them ([`CARET`],
+/// [`MARK_FROM`], [`MARK_TO`]), those before the cursor, and those before
+/// the marked letters and up to their end.
+fn without_marks(words: String) -> (String, Option<String>, Option<[String; 2]>) {
+    let marks = [CARET, MARK_FROM, MARK_TO];
+    if !words.contains(marks) {
+        return (words, None, None);
+    }
+    let before = |m: char| words.split_once(m).map(|(b, _)| b.replace(marks, ""));
+    let ends = before(MARK_FROM).zip(before(MARK_TO));
+    (
+        words.replace(marks, ""),
+        before(CARET),
+        ends.map(|(a, b)| [a, b]),
+    )
+}
+
+/// Where the words of a box start that has none.
+fn text_starts(at: [f32; 2], size: [f32; 2], style: &TextStyle) -> f32 {
+    match style.align {
+        Align::Left => at[0] + style.inset,
+        Align::Centre => at[0] + size[0] / 2.0,
+        Align::Right => at[0] + size[0],
     }
 }
 
 /// The cursor of a text box as the original draws it (`0x72ea40`): a black
 /// line as high as the text's rect `at`, `size` big, after the words
 /// `before` it, or one in from the left with none, and never past the
-/// rect's right edge. The box's words start at `from`, if it has any.
+/// rect's right edge. The box's words start at `from`.
 fn caret(
     (at, size): ([f32; 2], [f32; 2]),
-    from: Option<f32>,
+    from: f32,
     before: &str,
     style: &TextStyle,
     paint: &mut dyn Painter,
@@ -1917,11 +2003,6 @@ fn caret(
     if !CARET_LIT.with(std::cell::Cell::get) {
         return None;
     }
-    let from = from.unwrap_or(match style.align {
-        Align::Left => at[0] + style.inset,
-        Align::Centre => at[0] + size[0] / 2.0,
-        Align::Right => at[0] + size[0],
-    });
     let x = from + words_wide(before, style, paint).max(1.0);
     let mut image = Image::new(1, 1);
     image.rgba = vec![0, 0, 0, 255];
@@ -3159,6 +3240,21 @@ pub(crate) mod tests {
         assert_eq!(draw(&marked), (None, Some(20.0)));
         assert!(caret_seen());
         light_caret(true);
+        // Marked letters: a green ground under them, and no line.
+        take_boxes();
+        let mut view = View::default();
+        let marked = format!("a{CARET}{MARK_FROM}bc{MARK_TO}d");
+        view.texts.insert("Label".into(), marked);
+        let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+        let green = |p: &Placed| p.image.rgba == [0, 255, 0, 255];
+        let ground = placed.iter().position(green).unwrap();
+        assert_eq!(placed[ground].at, [128.0, 82.0]);
+        assert_eq!(placed[ground].size, [10.0, 38.0]);
+        assert_eq!(placed[ground + 1].at[0], 123.0, "the words over it");
+        assert!(!placed.iter().any(|p| p.size == [1.0, 40.0]));
+        let boxes = take_boxes();
+        assert_eq!((boxes[0].from, boxes[0].words.as_str()), (123.0, "abcd"));
+        assert!(boxes[0].contains([130.0, 90.0]) && !boxes[0].contains([110.0, 90.0]));
         // A click finds the box and the nearest gap between two letters.
         let (x, style) = edit_at(&l, [0.0, 0.0], [132.0, 90.0]).unwrap();
         assert_eq!(x, 9.0);

@@ -247,7 +247,7 @@ pub(crate) fn get_news(r: &mut Reader) -> Result<Option<BattleNews>, WireError> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BattleMove {
     /// Orders for the battles (only `Command::BattleOrder`,
-    /// `Command::BattleMission`, `Command::OrbitalAttack`,
+    /// `Command::BattleMission`, `Command::BattleTarget`, `Command::OrbitalAttack`,
     /// `Command::GroundPlan` and `Command::GroundWeapons`).
     Orders(Vec<Command>),
     Step(BattleStep),
@@ -338,6 +338,7 @@ fn battle_orders(b: &CommandBuffer) -> Result<u8, TurnError> {
             c,
             Command::BattleOrder { .. }
                 | Command::BattleMission { .. }
+                | Command::BattleTarget { .. }
                 | Command::TakePart { .. }
                 | Command::OrbitalAttack { .. }
                 | Command::GroundPlan { .. }
@@ -465,7 +466,8 @@ impl Table {
     fn sift(&self, b: &mut CommandBuffer, empire: u8) {
         let me = EmpireId(empire.into());
         b.commands.retain_mut(|c| match c {
-            Command::BattleMission { star, against, .. } => {
+            Command::BattleMission { star, against, .. }
+            | Command::BattleTarget { star, against, .. } => {
                 let of = |m: &Meeting| {
                     // An ally names the other side's main empire too.
                     m.star == *star && m.empires.contains(against) && *against != me
@@ -860,6 +862,7 @@ mod tests {
             open: [[true; 5]; 2],
             computer: [0, 0],
             missions: [0, 0],
+            targets: [None; 2],
             came: Came::CalledOff,
         }
     }

@@ -187,6 +187,14 @@ pub enum Command {
         against: EmpireId,
         mission: u8,
     },
+    /// The planet the issuer's side goes for in this turn's space battle at
+    /// `star` against `against`, by its orbit, while its mission is Assault
+    /// Planet. See [`crate::battle_orders::Aim`].
+    BattleTarget {
+        star: StarId,
+        against: EmpireId,
+        orbit: u8,
+    },
     /// The issuer watches (or with `control`, leads their side of) this
     /// turn's space battle at `star` against `against`, from `at`
     /// hundredths of a second into it. See [`crate::battle_orders::Part`].
@@ -973,6 +981,7 @@ impl Command {
             Self::GroundWeapons { .. } => 78,
             Self::BattleOrder { .. } => 79,
             Self::BattleMission { .. } => 80,
+            Self::BattleTarget { .. } => 140,
             Self::AimSmackdown { .. } => 81,
             Self::SetPlanetClass { .. } => 82,
             Self::SetDevelopmentPlan { .. } => 83,
@@ -1635,6 +1644,15 @@ impl CommandBuffer {
                     w.extend(against.0.to_le_bytes());
                     w.push(*mission);
                 }
+                Command::BattleTarget {
+                    star,
+                    against,
+                    orbit,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend(against.0.to_le_bytes());
+                    w.push(*orbit);
+                }
                 Command::OrbitalAttack { star, orbit, act } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -2094,6 +2112,11 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     against: EmpireId(r.u32()?),
                     mission: r.u8()?,
+                },
+                140 => Command::BattleTarget {
+                    star: StarId(r.u32()?),
+                    against: EmpireId(r.u32()?),
+                    orbit: r.u8()?,
                 },
                 99 => Command::OrbitalAttack {
                     star: StarId(r.u32()?),
@@ -2690,6 +2713,11 @@ mod tests {
             star: StarId(9),
             against: EmpireId(3),
             mission: 4,
+        })
+        .push(Command::BattleTarget {
+            star: StarId(9),
+            against: EmpireId(3),
+            orbit: 2,
         })
         .push(Command::OrbitalAttack {
             star: StarId(9),

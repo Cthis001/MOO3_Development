@@ -331,7 +331,7 @@ pub struct PastRules {
     /// In a space battle every gun fires as soon as it is ready, at anything
     /// in range; planets without a weapon are targets; and orbitals and
     /// system ships chase the enemy one by one, as until network protocol
-    /// 54. Not the switch for firing at recharge
+    /// 55. Not the switch for firing at recharge
     /// ([`crate::battle::tactics::Firing`]), which leaves the rest as it is.
     pub guns_fire_when_ready: bool,
 }
@@ -6085,6 +6085,7 @@ impl GameState {
                 | Command::GroundPlan { .. }
                 | Command::BattleOrder { .. }
                 | Command::BattleMission { .. }
+                | Command::BattleTarget { .. }
                 | Command::TakePart { .. }
                 | Command::OrbitalAttack { .. }
                 | Command::GroundWeapons { .. }
@@ -7088,6 +7089,26 @@ impl GameState {
                     star: *star,
                     against: *against,
                     mission: *mission,
+                });
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::BattleTarget {
+                    star,
+                    against,
+                    orbit,
+                },
+            ) => {
+                // As a mission: the last word counts, for a planet of the
+                // other side's.
+                let aims = &mut self.fleets.battle_orders.aims;
+                aims.retain(|m| !(m.by == id && m.star == *star && m.against == *against));
+                aims.push(crate::battle_orders::Aim {
+                    by: id,
+                    star: *star,
+                    against: *against,
+                    orbit: *orbit,
                 });
                 Ok(())
             }
