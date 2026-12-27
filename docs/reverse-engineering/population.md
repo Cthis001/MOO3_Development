@@ -112,12 +112,12 @@ technologies count. Drakka I, II and V on the turn-200 KLACKON save read
 | Growth `0x6bcd99`, spill `0x6b69f4`, emigrants `0x6b72e6` | the region's people, the empire holding it | same since protocol 36 (below) |
 | Planet pull `0x6b7d7c` | the leaving region's people and holder | same since protocol 36 |
 | Weight of a region to settle in `0x6b6b5f`, region pull `0x6b81bc` | the empire holding **that** region | the port asks for the migrants' empire where nobody owns the planet: its technologies count on the moons there. Not changed |
-| Region pull, an empty region (`0x6b81bc`, species `0xff`) | a moon's share is 0 for species 21 and up (`0x6b1e30`) | `empty_limit` still counts the moons' regions. Not changed |
+| Region pull, an empty region (`0x6b81bc`, species `0xff`) | a moon's share is 0 for species 21 and up (`0x6b1e30`) | same since protocol 65; the region remembers it ("What an empty region remembers" below) |
 | Colony value `0x6c1ed8` (computer players' colony targets, homeworld search) | the race and empire that looks | `colony_regions` still adds the empire's `MaxPop` and `MnMaxPop` to the planet's own figure. Not changed |
 | Damage to a region `0x6c10b7` | the region's people and holder | `migration::rooms` counts no technologies on a planet nobody owns: the moons' shares miss the holder's. Not changed |
 | Region development `area_sites` | own planets only | nothing to differ |
 
-The four not changed are rules of the turn that the saves at hand cannot
+The three not changed are rules of the turn that the saves at hand cannot
 settle: they only weigh what is then drawn by dice, or need a battle. They are
 read from the program. A moon also keeps the last share it worked out, by
 species and empire (`+0xac` to `+0xb0`), so a new technology may count late
@@ -136,8 +136,8 @@ species and owner at `+0xa0` (-1 when made, and again whenever slot 85
 runs). While it is 0 or more and the region's species is below 22, slot
 15 returns it **whoever asks**: an empire asking what its own species
 could hold in another people's region gets that people's limit. On a
-planet nobody owns nothing resets it, so natives keep the limit first
-worked out for them.
+planet nobody owns only the start of the next turn resets it ("What an empty
+region remembers" below).
 
 `+0xa0` was not found in what a save holds, so a game just loaded has nothing
 remembered, and slot 15 works every region out for the species asked for,
@@ -180,6 +180,34 @@ been opened, or on its second look (read from the program, not watched), and a
 save of the port's own does not forget
 ([`original-bugs.md`](../original-bugs.md), row 36).
 
+**What an empty region remembers.** Migration weighs every region of the
+planet it has picked (`0x6b7fb0`), asking slot 15 for the region's own species
+and holder. Both are `0xff` in an empty region, so the question is the region's
+own and the answer is kept: `PopCapSize` by the planet's size plus `MaxPop`,
+with no climate class, no lifestyle and no moons. Settlers who then move in
+(`0x6be030` and region slot 22 leave `+0xa0` alone) make the species one below
+22, and slot 15 goes on giving that figure for them, whoever asks.
+
+It lasts until the next turn starts. Step 4 of a turn empties the map and reads
+it back from the snapshot (`0x4ac0a0`, `0x4ac100`), and a region just made
+remembers nothing; growth then asks for its people's own limit. So it shows in
+the screens for one turn, on any planet with a region settled by migration that
+turn, and it counts when a later lot of the same turn weighs the region again.
+
+Seen on Alzirr I and II of the turn-200 KLACKON save (QA, 2026-12-27), where the
+Muror send 0.05 people a turn to each: each group shrinks and is gone after six
+turns, as another lands. A turn on, Alzirr I (7 regions) has five settled earlier
+(3.08 each, by the Muror's technologies), one just settled that says 7 and one
+empty; Alzirr II (5 regions) has three (5.39), one that says 6 and one empty:
+
+| VIEW BY | Alzirr I | Original | Alzirr II | Original |
+|---|---|---|---|---|
+| Dominant | 15.4 + 7 + 3.12 = 25.5 | 26 | 16.2 + 6 + 5.39 = 27.6 | 28 |
+| Humanoid | 15.4 + 7 + 2.19 = 24.6 | 25 | 16.2 + 6 + 3.77 = 25.9 | 26 |
+| Geodic | 15.4 + 7 + 7.55 = 30.0 | 30 | 16.2 + 6 + 7.81 = 30.0 | 30 |
+
+In the port: `Region::remembered`, not hashed, since it follows from the turn.
+
 ## Growth (`0x6bccc0`)
 
 Per region, for the region's own species and race (`+0x18`, `+0x19`),
@@ -203,7 +231,8 @@ when the population `P` is above 0:
   multipliers`, and `r = rate × (1 - (L - P) / L')`. A starvation flag is
   set.
 - `delta = r × (P + L' - L)` goes to the population (vtable slot `0x34`,
-  which empties a region left with under 0.0008).
+  which empties a region left with under 0.0008; the port kept such a region
+  until protocol 64).
 
 So a fed population grows fastest when small and **stops at the limit
 itself**; above it the population shrinks. The tenth over the limit only

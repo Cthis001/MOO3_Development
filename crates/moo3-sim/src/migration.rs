@@ -37,6 +37,8 @@ pub(crate) struct Cx<'a> {
     pub bare: &'a [(StarId, u8)],
     /// [`PlanetLists::by_past`]'s.
     pub past: bool,
+    /// [`crate::PastRules::crumbs_stay`].
+    pub crumbs_stay: bool,
 }
 
 type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
@@ -162,7 +164,9 @@ struct Site<'a> {
     /// The owner's own people.
     own: Option<People>,
     terms: Vec<(People, Option<GrowthTerms>)>,
-    empty: Option<Vec<Fixed>>,
+    /// What its regions hold for no species, and that with the moons'
+    /// regions counted ([`PlanetLists::empty_limits`]).
+    empty: [Option<Vec<Fixed>>; 2],
     pulls: Option<(Fixed, Fixed)>,
 }
 
@@ -191,7 +195,7 @@ impl<'a> Site<'a> {
             own: owner.as_ref().map(|(i, _)| people_of(i)),
             owner,
             terms: Vec::new(),
-            empty: None,
+            empty: [None, None],
             pulls: None,
         }
     }
@@ -241,21 +245,44 @@ impl<'a> Site<'a> {
     }
 
     /// Region slot 15 asked with the region's own species: the limit for
-    /// whoever lives there, or an empty region's.
+    /// whoever lives there, or an empty region's. One settled since it was
+    /// asked while empty still answers as it did then
+    /// ([`Region::remembered`]).
     fn own_limit(&mut self, cx: &Cx<'a>, planet: &Planet, region: usize) -> Fixed {
+        let remembered = planet.body.regions.get(region).and_then(|r| r.remembered);
+        if let Some(limit) = remembered.filter(|_| !cx.crumbs_stay) {
+            if self.living(planet, region).is_some() {
+                return limit;
+            }
+        }
         let known = match self.living(planet, region) {
             Some(who) => self.limit(cx, planet, who, region),
             None => None,
         };
         match known {
             Some(limit) => limit,
-            None => {
-                let lists = &self.lists;
-                self.empty
-                    .get_or_insert_with(|| lists.empty_limits(&cx.rules.population, planet))
-                    .get(region)
-                    .copied()
-                    .unwrap_or(Fixed::ZERO)
+            None => self.empty_limit(cx, planet, region, cx.crumbs_stay),
+        }
+    }
+
+    /// What an empty region holds for no species.
+    fn empty_limit(&mut self, cx: &Cx<'a>, planet: &Planet, region: usize, moons: bool) -> Fixed {
+        let lists = &self.lists;
+        self.empty[usize::from(moons)]
+            .get_or_insert_with(|| lists.empty_limits(&cx.rules.population, planet, moons))
+            .get(region)
+            .copied()
+            .unwrap_or(Fixed::ZERO)
+    }
+
+    /// Weighing a planet's regions for settlers ([`pick_region`]) asks each
+    /// what it holds for its own people. An empty one remembers its answer
+    /// for no species, and still gives it once somebody moves in.
+    fn remember(&mut self, cx: &Cx<'a>, planet: &mut Planet, from: Option<usize>) {
+        for j in (0..planet.body.regions.len()).filter(|&j| Some(j) != from) {
+            if self.living(planet, j).is_none() {
+                let limit = self.empty_limit(cx, planet, j, false);
+                planet.body.regions[j].remembered = Some(limit);
             }
         }
     }
@@ -1057,10 +1084,11 @@ pub(crate) fn crowding_for(
         let Some(who) = first.or(main) else {
             continue;
         };
-        let most = limits_of(who, first.is_some())
-            .get(i)
-            .copied()
-            .unwrap_or(Fixed::ZERO);
+        let kept = region.remembered.filter(|_| first.is_some());
+        let most = kept.unwrap_or_else(|| {
+            let limits = limits_of(who, first.is_some());
+            limits.get(i).copied().unwrap_or(Fixed::ZERO)
+        });
         limit += most;
         if here.is_some() {
             fill += region.population.checked_div(most).unwrap_or(Fixed::ZERO);
@@ -1106,6 +1134,9 @@ pub(crate) fn room<'a>(
     let each = regions.map(|(i, region)| {
         let lives = living(region, None).filter(|_| remembered(region));
         let own = lives.and_then(|people| {
+            if region.remembered.is_some() {
+                return region.remembered;
+            }
             let holder = region.holder.and_then(held);
             let info = match &holder {
                 Some((info, _)) if people_of(info) == people => *info,
@@ -1235,14 +1266,16 @@ fn place<'a>(
                 };
                 let (s, p) = list[k].0;
                 let planet = systems
-                    .get(s)
-                    .and_then(Option::as_ref)
-                    .and_then(|sys| sys.planets.get(p));
+                    .get_mut(s)
+                    .and_then(Option::as_mut)
+                    .and_then(|sys| sys.planets.get_mut(p));
                 let from = ((s, p) == home).then_some(lot.region);
                 let region = planet.and_then(|planet| {
                     let at = flows.first[s] + p;
                     let site = flows.site(cx, at, StarId(s as u32), planet, lot.owner);
-                    pick_region(cx, site, planet, from, lot.who, rng)
+                    let region = pick_region(cx, site, planet, from, lot.who, rng);
+                    site.remember(cx, planet, from);
+                    region
                 });
                 match region {
                     Some(r) => found = Some((s, p, r)),
@@ -1254,14 +1287,17 @@ fn place<'a>(
             found
         } else {
             systems
-                .get(lot.star)
-                .and_then(Option::as_ref)
-                .and_then(|sys| sys.planets.get(lot.planet))
+                .get_mut(lot.star)
+                .and_then(Option::as_mut)
+                .and_then(|sys| sys.planets.get_mut(lot.planet))
                 .and_then(|planet| {
                     let star = StarId(lot.star as u32);
                     let at = flows.first[lot.star] + lot.planet;
                     let site = flows.site(cx, at, star, planet, lot.owner);
-                    pick_region(cx, site, planet, Some(lot.region), lot.who, rng)
+                    let from = Some(lot.region);
+                    let region = pick_region(cx, site, planet, from, lot.who, rng);
+                    site.remember(cx, planet, from);
+                    region
                 })
                 .map(|r| (lot.star, lot.planet, r))
         };
@@ -1568,6 +1604,7 @@ mod tests {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: Fixed::ONE,
+            remembered: None,
             kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),

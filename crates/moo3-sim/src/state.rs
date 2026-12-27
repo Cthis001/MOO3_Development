@@ -371,12 +371,56 @@ pub struct PastRules {
     /// Unrest2. As until network protocol 63. The start of a game
     /// ([`GameState::with_empires_by`]) goes by it too.
     pub unrest_before_work: bool,
+    /// Growth leaves a region with any people at all, not only with 0.0008
+    /// or more ([`crate::migration::add`]); and when a region is weighed for
+    /// settlers, an empty one counts its planet's moons, and one settled
+    /// earlier that turn goes by its new people's limit
+    /// ([`crate::system::Region::remembered`]). As until network protocol 64.
+    /// The start of a game ([`GameState::with_empires_by`]) goes by it too.
+    pub crumbs_stay: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 34] = [
+    pub const ALL: [PastRules; 35] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            crumbs_stay: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -412,6 +456,7 @@ impl PastRules {
             events_strike_the_dead: false,
             scouts_attack: false,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -448,6 +493,7 @@ impl PastRules {
             events_strike_the_dead: false,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -484,6 +530,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -520,6 +567,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -556,6 +604,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -592,6 +641,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -628,6 +678,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -664,6 +715,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -700,6 +752,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -736,6 +789,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -772,6 +826,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -808,6 +863,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -844,6 +900,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -880,6 +937,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -916,6 +974,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -952,6 +1011,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -988,6 +1048,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1024,6 +1085,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1060,6 +1122,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1096,6 +1159,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1132,6 +1196,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1168,6 +1233,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1204,6 +1270,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1240,6 +1307,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1276,6 +1344,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1312,6 +1381,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1348,6 +1418,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1384,6 +1455,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1420,6 +1492,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1456,6 +1529,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1492,6 +1566,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1528,6 +1603,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1564,6 +1640,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1600,6 +1677,7 @@ impl PastRules {
             events_strike_the_dead: true,
             scouts_attack: true,
             unrest_before_work: true,
+            crumbs_stay: true,
         },
     ];
 
@@ -2519,6 +2597,7 @@ impl GameState {
             state.opening = true;
             state.dice = Some(state.shared_dice());
             state.past.unrest_before_work = past.unrest_before_work;
+            state.past.crumbs_stay = past.crumbs_stay;
             state.age_galaxy(&mut Steps::default());
             state.past = PastRules::default();
             state.opening = false;
@@ -2790,6 +2869,11 @@ impl GameState {
         let planets = self.galaxy.systems.iter_mut().flatten();
         for p in planets.flat_map(|s| &mut s.planets) {
             p.standing.just_fallen = false;
+            // The map is read anew from the snapshot (`0x4ac0a0`), without
+            // what its regions remembered.
+            for r in &mut p.body.regions {
+                r.remembered = None;
+            }
         }
         // What was told as the turn opened went with its SitRep, which the
         // original empties as the turn ends (`0x4d0760`, `0x587ca0`). Only a
@@ -3947,7 +4031,7 @@ impl GameState {
                 p.standing.struck = p.standing.struck.saturating_sub(1);
             }
         }
-        crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
+        crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth, self.past.crumbs_stay);
         // What the planet screen shows of it.
         let planets = self.galaxy.systems.iter_mut().flatten();
         for (planet, deltas) in planets.flat_map(|s| &mut s.planets).zip(&growth) {
@@ -4161,6 +4245,7 @@ impl GameState {
             fresh,
             bare,
             past: self.past.holders_limits_whole,
+            crumbs_stay: self.past.crumbs_stay,
         };
         let (seed, key) = (self.seed, self.turn_key());
         crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {

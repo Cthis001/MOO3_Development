@@ -8542,6 +8542,7 @@ pub(crate) mod tests {
             eco_raised: 0,
             eco_new: 0,
             infrastructure: moo3_core::Fixed::ONE,
+            remembered: None,
             kept: Default::default(),
             specials: Vec::new(),
             marked: Default::default(),
@@ -8758,6 +8759,13 @@ pub(crate) mod tests {
         state.advance(&[]);
         let own = most(&state, "Alahain-B II", "Dominant");
         assert_eq!(most(&state, "Alahain-B II", "Cybernetik"), own);
+        // The turn after, in the original (QA, 2026-12-27). On both planets
+        // the smallest group of settlers dies out and a new one lands: the
+        // region it lands in still gives what it held while empty.
+        let seen = [("Alzirr I", [26, 25, 30]), ("Alzirr II", [28, 26, 30])];
+        let views = ["Dominant", "Humanoid", "Geodic"];
+        let port = seen.map(|(name, _)| (name, views.map(|view| most(&state, name, view))));
+        assert_eq!(port, seen);
     }
 
     /// QA read these off the same save just loaded: on an empire's planet
