@@ -98,9 +98,10 @@ regions' scores, and at least 0; the viceroy reads it.
 
 Ported in `crates/moo3-sim/src/government.rs`: the score, the check and
 state, tax and oppression unrest, and the states' effects on each
-region's output. Each turn the viceroy runs first, then tax unrest, then
-each region's oppression and unrest update, then production with the
-regions' new states. Starvation unrest is ported too (see Starvation below), and so are the
+region's output. Each turn the viceroy runs first, then every planet works
+with the states its regions had, and pays; only then, as the last step of its
+star's turn, comes each region's unrest update (`homeworld::unrest_turn`;
+until network protocol 63 the port did that before the work). Starvation unrest is ported too (see Starvation below), and so are the
 two Harvester causes (11 and 12; see
 [`economy-turn.md`](economy-turn.md), "Harvesters feeding").
 
@@ -147,7 +148,7 @@ revolt is `RevoltPlanetLeft` (`0x6aeca0`, see `breakaway.rs`).
 
 **In the port**: `government::revolt` (two `range_i64(1, 51)` draws, then
 `planet_buildings::collateral` with class 2 and
-`ground::bombard_population`), run from `homeworld::produce` right after
+`ground::bombard_population`), run from `homeworld::unrest_turn` right after
 each region's unrest update; the planet's total goes to the owner as
 `reports::kind::REVOLT_DESTROY_BUILDINGS` (every owner gets the report,
 since the port has no local player in the rules; the client shows only its
@@ -164,7 +165,10 @@ The autosaves settle what counts. In one turn:
    49, `0x699c70`, clears planet `+0x50`), then slot 47 fills them again.
 3. The spending and sharing steps run.
 4. **The star step**: planet slot 358 (`0x699150`, growth), then slot 359
-   (`0x699630`), which runs each region's slot 3, the unrest score.
+   (`0x699630`), which runs each region's slot 3, the unrest score. The
+   planets have worked and paid by then (`0x673a20`), so a region's new state
+   counts from the next turn
+   ([plan](../plans/high-taxes.md)).
 
 Two things follow:
 

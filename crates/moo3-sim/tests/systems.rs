@@ -11191,17 +11191,19 @@ fn restless_regions_make_less() {
 fn unrest_comes_after_the_turns_work() {
     use moo3_sim::economy::AreaKind;
     // Whatever the dice, every region goes `step` states up.
-    let world = |step| {
-        let mut check = vec![step; 30];
-        check[0] = 1000;
-        let mut s = calm_world(|r| r.government.unrest_check = vec![check]);
-        let (star, orbit) = calm_places(&mut s)[0];
-        let region = &mut planet_at(&mut s, star, orbit).body.regions[0];
-        region.areas.0[0] = Some(AreaKind::Mine);
-        (s, star, orbit)
+    let check = |step| {
+        let mut row = vec![step; 30];
+        row[0] = 1000;
+        vec![row]
     };
-    let (s, star, orbit) = world(0);
-    let angry = world(1).0;
+    let mut s = calm_world(|r| r.government.unrest_check = check(0));
+    let (star, orbit) = calm_places(&mut s)[0];
+    let region = &mut planet_at(&mut s, star, orbit).body.regions[0];
+    region.areas.0[0] = Some(AreaKind::Mine);
+    let mut angry = s.clone();
+    let mut rules = s.races.clone().unwrap();
+    std::sync::Arc::make_mut(&mut rules).government.unrest_check = check(1);
+    angry.races = Some(rules);
     let past = moo3_sim::PastRules {
         unrest_before_work: true,
         ..Default::default()

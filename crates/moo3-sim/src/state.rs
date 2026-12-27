@@ -368,7 +368,8 @@ pub struct PastRules {
     /// works at once in the state it comes to, not from the next turn, and
     /// hunger counts from the turn before; and a planet that breaks away or
     /// is given keeps the unrest its regions had, and does not settle at
-    /// Unrest2. As until network protocol 63.
+    /// Unrest2. As until network protocol 63. The start of a game
+    /// ([`GameState::with_empires_by`]) goes by it too.
     pub unrest_before_work: bool,
 }
 
@@ -2517,7 +2518,9 @@ impl GameState {
         if !state.empires.is_empty() {
             state.opening = true;
             state.dice = Some(state.shared_dice());
+            state.past.unrest_before_work = past.unrest_before_work;
             state.age_galaxy(&mut Steps::default());
+            state.past = PastRules::default();
             state.opening = false;
         }
         // The people's starting task forces are formed only now, by the
