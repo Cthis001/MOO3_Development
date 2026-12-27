@@ -47,25 +47,25 @@ fn folds(panel: Panel) -> Option<Folds> {
         Panel::Environment => Folds {
             layout: "Environment_panel2",
             heading: "ToPlEnv1",
-            at: [609.0, 134.0],
+            at: [611.0, 134.0],
             tall: 173.0,
             ..column
         },
         Panel::Military => Folds {
             layout: "Military_info_panel2",
             heading: "ToMlInf1",
-            at: [384.0, 54.0],
-            behind: Some(("Military_Info_background", [206.0, 54.0], "c1vii_wb_2pb")),
+            at: [386.0, 54.0],
+            behind: Some(("Military_Info_background", [208.0, 54.0], "c1vii_wb_2pb")),
             ..column
         },
         Panel::Classes => Folds {
             layout: "Planet_Classifications_panel2",
             heading: "ToPltCl1",
-            at: [384.0, 201.0],
+            at: [386.0, 201.0],
             tall: 83.0,
             behind: Some((
                 "Planet_Classifications_background",
-                [341.0, 201.0],
+                [343.0, 201.0],
                 "c1vii_wb_2pb",
             )),
             ..column
@@ -73,10 +73,10 @@ fn folds(panel: Panel) -> Option<Folds> {
         Panel::Demographics => Folds {
             layout: "Demographics_info_panel2",
             heading: "ToDmInf1",
-            at: [384.0, 102.0],
+            at: [386.0, 102.0],
             behind: Some((
                 "Demographics_Info_background",
-                [316.0, 102.0],
+                [318.0, 102.0],
                 "c3iii_wb_1pb",
             )),
             ..column

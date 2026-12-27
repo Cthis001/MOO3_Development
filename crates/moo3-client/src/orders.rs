@@ -51,17 +51,25 @@ pub enum Way {
     Straight,
 }
 
-/// How many turns the task forces `picked` need for where `orders` sends
-/// them: the fewest and the most (`0x44d290`). `None` when none of them
-/// goes anywhere.
+/// How many turns the task forces `picked` need for `to`, where `orders`
+/// sends them: the fewest and the most (`0x44d290`). One that is there
+/// needs none. `None` when no way there is known.
 pub fn arrival(
     state: &GameState,
     picked: &[TaskForceId],
+    to: StarId,
     orders: &[Command],
 ) -> Option<(u32, u32)> {
+    let there = |id: TaskForceId| {
+        let force = state.fleets.task_forces.get(id.0 as usize);
+        force.is_some_and(|t| t.star == to && t.travel.is_none())
+    };
     let turns = picked
         .iter()
-        .filter_map(|id| heading(state, *id, orders).and_then(|(_, turns)| turns));
+        .filter_map(|id| match heading(state, *id, orders) {
+            Some((_, turns)) => turns,
+            None => there(*id).then_some(0),
+        });
     turns.fold(None, |all: Option<(u32, u32)>, n| {
         let (low, high) = all.unwrap_or((n, n));
         Some((low.min(n), high.max(n)))
@@ -330,9 +338,15 @@ pub(crate) mod tests {
         }
         // Shift goes on from the end of what is planned.
         // The turns that takes, and straight there it is one leg.
-        let turns = arrival(&state, &[*first], &orders).unwrap();
+        let turns = arrival(&state, &[*first], far, &orders).unwrap();
         assert!(turns.0 == turns.1 && turns.0 > 0, "{turns:?}");
-        assert_eq!(arrival(&state, &[*first], &[]), None);
+        assert_eq!(arrival(&state, &[*first], far, &[]), None);
+        // To the star it is at: none, also where the click drops its way.
+        assert_eq!(arrival(&state, &[*first], home, &[]), Some((0, 0)));
+        let stay = send_picked(&state, me, &[*first], home, Way::Lanes, &orders);
+        assert_eq!(stay.len(), 1);
+        let all = [orders.clone(), stay].concat();
+        assert_eq!(arrival(&state, &[*first], home, &all), Some((0, 0)));
         let straight = send_picked(&state, me, &[*first], far, Way::Straight, &[]);
         assert_eq!(planned_routes(&state, &straight), [(*first, vec![far])]);
         let back = send_picked(&state, me, &[*first], home, Way::On, &orders);
