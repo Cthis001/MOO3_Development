@@ -1,9 +1,10 @@
-# Handoff: Tax Income after END TURN (row 7.14), 2026-12-27
+# Handoff: a space battle seen up close (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
+([Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
+[when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
 [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
 [visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
@@ -86,22 +87,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/planet-tax-income.md). No turn rule or network protocol changed.
+[Plan and outcome](docs/plans/8.1-battle-close-up.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Which shots are shown",
+"Fighters over their target", "The end" and "In the port". Drawing only: no turn rule, save or network
+protocol changed.
 
-* The planet screen's Tax Income after a turn goes by the rates the turn collected at
-  (`Budget::collected_at`), as the original's does. The port worked them out again with the
-  labourers left after the turn, so a lost one showed up to 3% too little. What planets really
-  collected was right before.
-* PR 702 does not change this figure: measured on its branch.
-* What is left between QA's turns 201 and 202 is the dice, Achird I's one person fewer included.
+* **Explosions and beams.** The original does not draw every shot, as was read before. A few stand for all
+  a ring's, one by one over two seconds, between ships picked at random (`volleys.rs`).
+* **The white and pink spokes** were the port's own line for shots without a look. Fighters' shots have
+  one, in their own weapon table: the red and blue beams.
+* **Fighters over a fleet** open out from 200 to 2,000 units round their middle and criss-cross it, so
+  their beams come from every side (`swarm.rs`).
+* **The wheel**, in a battle and on the galaxy map: a notch lasts a number of the original's drawn frames,
+  so it depends on the computer. PR 694 took 60 a second. The original draws about 40, under Wine and in
+  a copy on Windows; the port now goes by that (`hotkeys::DRAWN_FRAME`).
+* **DEFEAT!** is dark red, VICTORY! dark green, a draw dark yellow.
 
 ## Left
 
-* Older saves load slowly once, as the state has a new field.
-* `tests/tax_income_spread.rs` sets a turn from an original save beside the port's spread over many
-  dice: use it before calling a difference on KLACKON's planets a rule.
-* The original's saves say what a planet collected, not what its screen shows: a save just loaded
-  counts each government area twice (`docs/original-bugs.md`, row 148).
-* The lists of [when fighters leave](docs/handoffs/first-launch/handoff.md),
-  [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md) and the handoffs
-  they name still stand.
+* At Tania the original still shows somewhat more beams at one time (5 to 10, here 2 to 6). Not explained.
+* There the original's enemy fighters open out over the fleet 18.6 to 22 seconds into the battle by its
+  clock, the port's at about 14. Where fleets start was not compared.
+* A missile launch is drawn as one missile; the original draws each.
+* How long fighters take to open out and close up (a second) is the port's own.
+* Scripts in `MOO3_RE/closeup81`: `live.py` with `ptania.py` or `pend.py` films the port at Tania,
+  `orig.py` with `mapload.py`, `endturn.py`, `tania.py` or `starttania.py` a copy of the original,
+  `wing.py` and `wan.py` read its fighters' places. The copy was deleted; make a new one from the
+  install, never play the install itself.
+* The lists of [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
+  [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand,
+  but for what a wing does over its target.
