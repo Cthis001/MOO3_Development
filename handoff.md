@@ -1,9 +1,10 @@
-# Handoff: launches at incoming fighters (row 8.1), 2026-12-27
+# Handoff: wars that have ended (rows 7.14 and 8.4), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
+([launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md),
+[a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
 [the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
 [**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
 [**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
@@ -63,25 +64,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-launches-at-incoming.md). Network protocol 59.
+[Plan](docs/plans/ended-war-marks.md). QA item 325. Network protocol 60.
 
-* QA found the battle at Pinell (save `qaB_landing_orig_t202`, Control Combat, no orders)
-  running to the time limit, a draw with ships lost. PR 677 did it: a planet with a base keeps a
-  battle on, and the player's fleet, holding still, never reached it.
-* In the original, carriers and missile ships also launch at enemy fighters and missiles that come
-  near, and what they launched then goes on to the nearest enemy, here the planet. The port does so
-  now (`battle/tactics.rs`): a victory with no ship lost in 8 of 8 dice.
-* Unchanged: Pinell IV loses its space base when the computer leads (8 of 8), Atria under Assault
-  Planet is won (6 of 6), and against the original's saves ships match at 557 of 746 battle stars,
-  survivors 631, bases 696.
+* A war that ended kept its declaration in the port. So the Foreign Matrix's red line and the
+  in-box's red frame stayed for good, and the two empires could not sign a treaty or a trade
+  agreement again. The declaration now goes with the war, as in the original's code
+  (`0x5b2656`) and in its saves (8 of 8 wars that had just ended).
+* A game saved with such a mark loses it at the next turn.
+* In QA's Trilarian game the Tudu really declared a new war on turn 43, and the SitRep said so.
+  The Victory screen was right on every turn. Write-up:
+  [diplomacy.md](docs/reverse-engineering/diplomacy.md), "When a war is over".
 
 ## Left
 
-* The Pinell battle ends after 30 to 37 seconds here; QA timed the original at 46 to 61. Not looked
-  into. How long the fighters take to reach and beat the planet is the place to start (row 9.12).
-* What is sent at incoming fighters meets them near the ship that sent it, not somewhere between.
-* The rest of [computer-led fleets](docs/handoffs/computer-led-fleets/handoff.md)' list still
-  stands. Detection (row 9.68) is a thread of its own.
-* The probe for one battle is `MOO3_RE/tactics81/tac_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`): `HELD=1` holds the player's side without orders, and a fourth
-  argument `58` or `past` plays by earlier rules.
+* Nothing of item 325. A picture of the original on the turn a war ends would still be good to
+  have; the code and the saves leave no doubt.
+* What [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
+  [small differences](docs/handoffs/small-differences/handoff.md) list under "Left" still stands.
+* The probe that plays a save on and prints relations is `MOO3_RE/war325/war_probe.rs` (copy it to
+  `crates/moo3-headless/examples/`): `SAVE TURN [58|59]`, or `gams FILES` for the original's saves.
