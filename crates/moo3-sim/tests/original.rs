@@ -2833,38 +2833,53 @@ fn saved_projects_need_the_turns_the_original_says() {
     let rules = install.rules().unwrap().game_rules().unwrap();
     let rules = moo3_sim::RaceRules::new(&rules, 2);
     let rules = &rules.research;
-    let (mut checked, mut padded) = (0, 0);
-    for path in files {
-        let name = path.display().to_string();
-        let data = std::fs::read(&path).unwrap();
-        let save = moo3_data::gam::Save::parse(&name, &data).unwrap();
-        let tech = save.technology(&name).unwrap();
-        for (slot, own) in tech.research.iter().enumerate() {
-            let slot = u8::try_from(slot).unwrap();
-            let read = moo3_sim::original::research(&tech, slot, rules);
-            for (rule, app) in rules.applications.iter().zip(&read.apps) {
-                let Some(p) = app.project.filter(|p| p.state == 2 && p.funding >= 2) else {
-                    continue;
-                };
-                // Sabotage raises the cost and leaves the rate and the
-                // figure as they were until the next turn.
-                let percent = [0, 0, 25, 50, 75, 100, 125][usize::from(p.funding)];
-                if p.cost * p.percent * percent / 10_000 != p.rate {
+    let check = |files: &[std::path::PathBuf]| {
+        let (mut checked, mut padded) = (0, 0);
+        for path in files {
+            let name = path.display().to_string();
+            let data = std::fs::read(path).unwrap();
+            let save = moo3_data::gam::Save::parse(&name, &data).unwrap();
+            let tech = save.technology(&name).unwrap();
+            for (slot, own) in tech.research.iter().enumerate() {
+                if own.progress.is_empty() {
                     continue;
                 }
-                let id = rule.id.trim();
-                let saved = own.progress.iter().find(|s| s.application.trim() == id);
-                let Some(saved) = saved.filter(|s| s.field_04 == slot) else {
-                    continue;
-                };
-                let said = p.turns_left();
-                assert_eq!(said, i64::from(saved.field_38), "{name} {slot} {id}");
-                checked += 1;
-                let left = (p.cost - p.points + p.rate - 1) / p.rate;
-                padded += usize::from(said != left);
+                let slot = u8::try_from(slot).unwrap();
+                let read = moo3_sim::original::research(&tech, slot, rules);
+                for (rule, app) in rules.applications.iter().zip(&read.apps) {
+                    let Some(p) = app.project.filter(|p| p.state == 2 && p.funding >= 2) else {
+                        continue;
+                    };
+                    // Sabotage raises the cost and leaves the rate and the
+                    // figure as they were until the next turn.
+                    let percent = [0, 0, 25, 50, 75, 100, 125][usize::from(p.funding)];
+                    if p.cost * p.percent * percent / 10_000 != p.rate {
+                        continue;
+                    }
+                    let id = rule.id.trim();
+                    let saved = own.progress.iter().find(|s| s.application.trim() == id);
+                    let Some(saved) = saved.filter(|s| s.field_04 == slot) else {
+                        continue;
+                    };
+                    let said = p.turns_left();
+                    assert_eq!(said, i64::from(saved.field_38), "{name} {slot} {id}");
+                    checked += 1;
+                    let left = (p.cost - p.points + p.rate - 1) / p.rate;
+                    padded += usize::from(said != left);
+                }
             }
         }
-    }
+        (checked, padded)
+    };
+    // A long game's saves are large: a few at a time.
+    let (checked, padded) = std::thread::scope(|s| {
+        let parts = files.chunks(files.len().div_ceil(6));
+        let parts: Vec<_> = parts.map(|p| s.spawn(move || check(p))).collect();
+        parts
+            .into_iter()
+            .map(|p| p.join().unwrap())
+            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    });
     println!("{checked} projects, {padded} not the turns they really need");
     assert!(checked > 0);
 }
