@@ -341,7 +341,7 @@ impl PlanetScreen {
 
     pub(super) fn environment<'a>(&self, g: &Game<'a>) -> Option<Vec<Layer<'a>>> {
         let planet = g.planet()?;
-        let mut l = Layer::seated(g, "Environment_panel2", [609.0, 134.0])?;
+        let mut l = Layer::seated(g, "Environment_panel2", [611.0, 134.0])?;
         // The original keeps the small panel's ground under it.
         let size = l.layout.roots().next()?.size().unwrap_or_default();
         let corner = l.areas().first()?.at;
@@ -364,10 +364,10 @@ impl PlanetScreen {
 
     pub(super) fn classes<'a>(&self, g: &Game<'a>) -> Option<Vec<Layer<'a>>> {
         let me = g.state.empire(g.me()?)?;
-        let corner = [341.0, 201.0];
+        let corner = [343.0, 201.0];
         let back = Layer::seated(g, "Planet_Classifications_background", corner)?;
         let mut l = Layer::seated(g, "Planet_Classifications", corner)?;
-        let head = Layer::seated(g, "Planet_Classifications_panel2", [384.0, 201.0])?;
+        let head = Layer::seated(g, "Planet_Classifications_panel2", [386.0, 201.0])?;
         let plans = dev_plans::shown(&me.plans, g.queued);
         let (row, node) = template(g, "PlanetClassification_Policy_Template")?;
         for (k, name) in ["PCls1Scr", "PCls2Scr"].into_iter().enumerate() {
@@ -392,10 +392,10 @@ impl PlanetScreen {
 
     pub(super) fn demographics<'a>(&self, g: &Game<'a>) -> Option<Vec<Layer<'a>>> {
         let planet = g.planet()?;
-        let corner = [316.0, 102.0];
+        let corner = [318.0, 102.0];
         let back = Layer::seated(g, "Demographics_Info_background", corner)?;
         let mut l = Layer::seated(g, "Demographics_Info", corner)?;
-        let head = Layer::seated(g, "Demographics_info_panel2", [384.0, 102.0])?;
+        let head = Layer::seated(g, "Demographics_info_panel2", [386.0, 102.0])?;
         let regions = &planet.body.regions;
         let total = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
         // The bar runs to what the planet holds; 85% of it is crowded and

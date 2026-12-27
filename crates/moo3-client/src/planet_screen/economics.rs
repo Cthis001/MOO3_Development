@@ -18,8 +18,8 @@ pub(super) enum Choice {
 }
 
 /// Where the panel, the build list and its two struts go.
-pub(super) const AT: [f32; 2] = [2.0, 49.0];
-pub(super) const LIST_AT: [f32; 2] = [383.0, 52.0];
+pub(super) const AT: [f32; 2] = [4.0, 49.0];
+pub(super) const LIST_AT: [f32; 2] = [385.0, 52.0];
 const STRUTS: [(&str, &str, f32); 2] = [
     ("Planet_MilitaryBQ_Strut", "MiltBQuR", 329.0),
     ("Planet_PlanetaryBQ_Strut", "PlntBQuR", 374.0),

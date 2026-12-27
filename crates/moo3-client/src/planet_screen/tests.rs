@@ -334,7 +334,7 @@ fn the_panels_slide_one_after_another() {
     assert!(d.screen.moving());
     assert_eq!(
         ground(&d),
-        Some(("c4iii_wb_1pb", [2.0, 380.0], [374.0, 173.0]))
+        Some(("c4iii_wb_1pb", [4.0, 380.0], [374.0, 173.0]))
     );
     // Another heading waits its turn: this press is lost.
     d.press("ToPlEnv2");
@@ -347,7 +347,7 @@ fn the_panels_slide_one_after_another() {
     d.press(queue);
     d.screen.step(on(200), 10.0);
     let (_, slit, size) = ground(&d).unwrap();
-    assert_eq!((slit[0], size), (383.0, [2.0, 50.0]));
+    assert_eq!((slit[0], size), (385.0, [2.0, 50.0]));
     d.press(queue);
     assert_eq!(d.screen.queue, Some(0), "the tab does nothing");
     assert!(d.screen.step(on(400), 10.0).is_empty());
@@ -1774,7 +1774,7 @@ fn a_held_bar_moves_as_the_originals_on_turn_200() {
         for (held, percent) in [(150, "11%"), (1000, "44%"), (1500, "71%"), (3000, "71%")] {
             d.screen = opened.clone();
             d.orders.clear();
-            let q = [235.0, 353.0];
+            let q = [237.0, 353.0];
             let mut screen = d.screen.clone();
             let done = screen.press(&d.game(), q, false, false).unwrap();
             d.screen = screen;

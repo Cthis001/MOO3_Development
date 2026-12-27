@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a new game's early economy](docs/handoffs/early-economy/handoff.md),
+([random events are told](docs/handoffs/random-events/handoff.md),
+[planet, fleet and spy screens](docs/handoffs/planet-fleet-spy-screens/handoff.md),
+[a new game's early economy](docs/handoffs/early-economy/handoff.md),
 [wars that have ended](docs/handoffs/ended-wars/handoff.md),
 [AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
 [**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),

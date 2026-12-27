@@ -1600,6 +1600,46 @@ pub(crate) mod tests {
         assert_eq!(office(&state, me, &[]).insert(&picks), [Act::Queue(insert)]);
     }
 
+    /// On the original's own LIST OF SPIES the words AGENT INSERTION are grey
+    /// while the picked spy is in the field, and not while at home.
+    #[test]
+    fn the_insertion_tabs_words_grey_for_a_spy_away() {
+        use crate::image::Image;
+        use crate::screen::{self, Painter, TextStyle, GREYED_WORDS};
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        struct Words(Vec<(String, Option<[u8; 3]>)>);
+        impl Painter for Words {
+            fn picture(&mut self, _: &str) -> Option<Image> {
+                Some(Image::new(40, 80))
+            }
+            fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
+                self.0.push((line.to_uppercase(), style.colour));
+                Some(Image::new(5, 5))
+            }
+        }
+        let files = moo3_data::layout::from_mob_file(install.layouts_mob()).unwrap();
+        let mut all = files.iter().flat_map(|(_, f)| &f.layouts);
+        let layout = all.find(|l| l.name == SPIES_TAB).unwrap();
+        let mut state = game();
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        with_spies(&mut state, me, them);
+        for (spy, grey) in [(0, false), (2, true)] {
+            let picks = Picks {
+                spy: Some(spy),
+                ..Picks::default()
+            };
+            let c = spy_list_content(&office(&state, me, &[]), &picks);
+            let mut words = Words(Vec::new());
+            screen::lay_out(layout, [0.0; 2], &c.view, &mut words);
+            let tab = words.0.iter().find(|(w, _)| w.contains("INSERTION"));
+            let colour = tab.unwrap().1;
+            assert_eq!(colour == Some(GREYED_WORDS), grey, "{spy}: {colour:?}");
+        }
+    }
+
     #[test]
     fn a_pick_stays_until_its_spy_is_gone() {
         let mut state = game();
