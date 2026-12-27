@@ -824,15 +824,63 @@ survivors at 631 (608) and bases at 696 (694); of the 243 of
 `saves_install_2026-12-23` (8 dice; 97, 177 and 224; before 89, 171 and 223).
 Pinell IV loses its space base with every dice tried, as the original's did.
 
-Still open: the scouts that visit the player's home in the `recur81`
-autosaves (turns 30 and 35) got away in the original and are destroyed in the
-port, before their fifteen seconds are over. Perhaps the original's ships do
-not see them at first (row 9.68); not checked.
+## Who hides, and who is seen (row 9.68)
+
+The scouts that visit the player's home in the `recur81` autosaves (turns 30
+and 35) got away in the original and were destroyed in the port, before their
+fifteen seconds were over. That was not detection, which does nothing in a
+battle nobody plays or watches. It was their orders.
+
+**Who hides.** The goal (`0x544340`) gives a task force of mission 0 or 1 a
+group attack, and one of mission 2 to 7 the cover order (`0x54bb20`, below):
+not only missile ships and carriers but scouts (4), transports (5), colony
+ships (6) and outposts (7). The port sent those at the enemy.
+
+**Which way they face.** Every task force starts with the heading `0x1000`
+(`0x46c410`), half a circle in the units headings are kept in. It is given to
+`0x531250`, which takes radians, so it comes out as 7361 of 8192 for all.
+The port had them face the star. A retreat runs straight ahead, so this
+matters to who gets away.
+
+**Detection** (`tSCAI_DetectionAI`, ctor `0x5522b0`, tick `0x552740`, test
+`0x5523d0`). Each side's goal gives every enemy task force, orbital and
+launch of missiles or fighters (`0x470440`) one of these; planets have none.
+It returns at once with `disableFogOfWar` (`0x97a11c`) set, or in a battle
+nobody plays or watches (combat `+0x2b`).
+
+* Everything starts out seen (`+0x21` = 1). Every 10 seconds (`+0x30`), with
+  the jitter the shooters have, it is looked at again. The first look goes by
+  the battle's clock and not from when it was launched.
+* Every object of the looking side has a try, even one that is gone. The
+  chance is 75% plus, within 8500, `table[min(15, (8500 - d) x 0.002)]` percent
+  (`0x90d8cc`: 1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35, 40, 45, 50), and
+  past it 1% less for every 500. One success is enough.
+* The 75% is meant to be weighed with the looker's sensors (`OffTgtRg`) and
+  the target's ECM or cloak (`DefTgtRg`), but both always come out as 1:
+  `0x520260` counts a part's modifiers down with `while (--n > 0)` and so
+  never takes the first, and these parts have theirs first.
+* What is not seen is left out when a target is chosen (`0x54aa60`,
+  `0x54b230`), aimed at from cover (`0x54dbe0`), fired at (`0x54e730`; the
+  shooter's time goes on) and intercepted (`0x550ad0`, `0x551a00`,
+  `0x549ac0`). A group attack's list (`0x5438c0`) does not ask, so task forces
+  still go after an enemy they do not see.
+* On the screen an enemy out of sight has no ships, name (`0x4d65d0`) or
+  health bar (`0x4d85b0`).
+
+**In the port** (`tactics::{look_out, detection}`, `Film::unseen`,
+`Spot::seen`, `View::sees`): as above, for network protocol PROTO on
+(`PastRules::scouts_attack` keeps the rules before). The port's own: how far a
+missile or fighter is from an onlooker is taken as elsewhere in the port, at
+most what is left of its way and then on from its target; and missiles and
+fighters look only for task forces and orbitals, not for each other. Someone
+who watches without a side in the battle sees everything.
+
+RESULTS
 
 ## Indirect fire and carriers (pass 214)
 
 `tSCAI_IndirectFireAndCarrierAttack` (built by `0x54bb20`, slot 3
-`0x54dd10`) runs for a computer's task force of mission 2 or 3. It looks
+`0x54dd10`) runs for a computer's task force of mission 2 to 7. It looks
 again every 5 seconds (`+0x38`), moved each time by a jitter as the
 shooting's is (a coin flip, then 0 to 17 tenths of a second). Each time:
 
@@ -867,7 +915,7 @@ the task force goes (`0x54c030`, kept on a movement order `0x54ece0` and
 pointed again by `0x54c1f0`).
 
 **In the port** (`battle_map::{Cover, Map::hide}`, `battle::cover`):
-`CombatShip::cover` marks a ship whose task force has mission 2 or 3,
+`CombatShip::cover` marks a ship whose task force has mission 2 to 7,
 and its piece gets cover orders unless a person leads it. The aim,
 the 5 seconds with the jitter, the map, the shadows, their weights and the
 wander are as above, in whole numbers. Missiles launch at the aim first,

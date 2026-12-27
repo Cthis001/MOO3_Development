@@ -110,9 +110,10 @@ pub struct CombatShip {
     pub group: Option<u32>,
     /// It got away from the battle: it neither fires nor is fired at.
     pub retreated: bool,
-    /// Its task force is on indirect fire or carrier missions (task force
-    /// missions 2 and 3), which the computer keeps under cover
-    /// ([`crate::battle_map::Cover`]).
+    /// Its task force is on a mission the computer keeps under cover
+    /// ([`crate::battle_map::Cover`]): indirect fire, carriers, scouts,
+    /// transports, colony and outpost ships (task force missions 2 to 7,
+    /// `0x544340`).
     pub cover: bool,
 }
 
@@ -343,6 +344,24 @@ impl Ground {
         }
     }
 
+    /// Enemies can be out of sight ([`Tactics::detect`]).
+    fn detect(&mut self, ai: &mut GameRng) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.detect(ai);
+        }
+    }
+
+    /// Everyone starts facing the star, as until network protocol 59
+    /// ([`Map::face_star`]).
+    fn face_star(&mut self) {
+        if let Self::Map { map, .. } = self {
+            map.face_star();
+        }
+    }
+
     fn tactics(&self) -> Option<&Tactics> {
         match self {
             Self::Flat(_) => None,
@@ -455,9 +474,13 @@ impl Ground {
 
     /// Film the battle up to time `t`.
     fn film(&mut self, ships: &[CombatShip], full: &[Fixed], t: i64, film: &mut Film) {
-        let Self::Map { map, of, .. } = self else {
+        let Self::Map {
+            map, of, tactics, ..
+        } = self
+        else {
             return;
         };
+        let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
         let mut health = None;
         while let Some(at) = film.due(t) {
             map.advance(at);
@@ -475,7 +498,7 @@ impl Ground {
                 };
                 sums.into_iter().map(share).collect::<Vec<u16>>()
             });
-            film.take(map, health);
+            film.take(map, health, seen);
         }
     }
 
@@ -514,7 +537,8 @@ impl Ground {
                 }
             }
         }
-        cover(map, &alive, rng, t);
+        let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
+        cover(map, &alive, seen, rng, t);
         for side in 0..2u8 {
             // Those without guns hang back.
             let idle: Vec<usize> = (0..alive.len())
@@ -630,9 +654,9 @@ impl Ground {
 
 /// The task forces on cover orders that are due look again
 /// (`0x54dd10`): each takes the nearest enemy task force, or planet when
-/// none is left, as its aim (`0x54dbe0`) and goes where it is hidden
-/// ([`Map::hide`]). A person who leads one takes it off these orders.
-fn cover(map: &mut Map, alive: &[bool], rng: &mut GameRng, t: i64) {
+/// none is left, that it sees as its aim (`0x54dbe0`) and goes where it is
+/// hidden ([`Map::hide`]). A person who leads one takes it off these orders.
+fn cover(map: &mut Map, alive: &[bool], seen: impl Fn(usize) -> bool, rng: &mut GameRng, t: i64) {
     for p in 0..map.pieces.len() {
         let piece = &map.pieces[p];
         let Some(c) = piece.cover else {
@@ -646,7 +670,7 @@ fn cover(map: &mut Map, alive: &[bool], rng: &mut GameRng, t: i64) {
             (0..map.pieces.len())
                 .filter(|&q| {
                     let other = &map.pieces[q];
-                    other.side != side && alive[q] && other.planet == planet
+                    other.side != side && alive[q] && other.planet == planet && seen(q)
                 })
                 .min_by_key(|&q| map.distance(p, q))
         };
@@ -2600,7 +2624,10 @@ pub fn fight_scheduled_battles(
                 combatant.cover = ship
                     .task_force
                     .and_then(|t| state.fleets.task_forces.get(t.0 as usize))
-                    .is_some_and(|t| matches!(t.mission, 2 | 3));
+                    .is_some_and(|t| match state.past.scouts_attack {
+                        true => matches!(t.mission, 2 | 3),
+                        false => matches!(t.mission, 2..=7),
+                    });
                 ships.push(combatant);
             }
         }
@@ -2740,6 +2767,11 @@ pub fn fight_scheduled_battles(
             if state.past.launches_spare_incoming {
                 ground.spare_incoming();
             }
+        }
+        if state.past.scouts_attack {
+            ground.face_star();
+        } else if led || played {
+            ground.detect(&mut ai);
         }
         let hulls: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
         let mut record = BattleRecord {
@@ -3367,18 +3399,19 @@ mod tests {
         ]);
         let mut rng = GameRng::new(9);
         let alive = [true; 5];
-        cover(&mut map, &alive, &mut rng, 0);
+        cover(&mut map, &alive, |_| true, &mut rng, 0);
         let c = map.pieces[0].cover.unwrap();
         // Task forces before planets, the nearest first.
         assert_eq!(c.aim, Some(3));
         assert!((330..=670).contains(&c.next), "{}", c.next);
         // Not due again yet.
-        cover(&mut map, &alive, &mut rng, c.next - 1);
+        cover(&mut map, &alive, |_| true, &mut rng, c.next - 1);
         assert_eq!(map.pieces[0].cover, Some(c));
         // With the task forces gone, the planet.
         cover(
             &mut map,
             &[true, true, false, false, true],
+            |_| true,
             &mut rng,
             c.next,
         );

@@ -325,6 +325,13 @@ These original faults are corrected:
   empire's gross product, is negated as an unsigned number and becomes a very large one. The port
   does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), the top bar).
 
+* **Sensors, ECM and cloaks do nothing in a space battle** (`0x520260`): the loop over a part's
+  modifiers never takes the first, and theirs is the first. They should decide who is hit and who is
+  seen. The port does the same ([combat-and-columns.md](reverse-engineering/combat-and-columns.md),
+  "Who hides, and who is seen").
+* **Every task force starts a space battle facing the same way** (`0x46c410`): the heading is half a
+  circle in its own units, given to a function that takes radians. The port does the same (same page).
+
 ## Dead code, not a fault
 
 Code the game never runs is noted where it was found, and is not listed

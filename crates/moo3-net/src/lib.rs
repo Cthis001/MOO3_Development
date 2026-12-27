@@ -109,8 +109,10 @@ pub use turn::{
 /// there; 58 a new game's homeworlds are staffed before their first turn, and the
 /// New Orions' home has only the buildings they could build before they were given
 /// their technologies; 59 missiles and fighters are sent at incoming ones too, and
-/// go on from there at the nearest enemy.
-pub const PROTOCOL: u16 = 59;
+/// go on from there at the nearest enemy; 60 scouts, transports, colony and outpost
+/// ships hide in a space battle, and in one somebody plays or watches ships can be
+/// out of the enemy's sight.
+pub const PROTOCOL: u16 = 60;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
