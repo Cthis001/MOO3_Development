@@ -1438,6 +1438,8 @@ struct Hud {
     /// new mission to play the turn again with, and the missions' names and
     /// the screen's other words.
     schedule: Vec<moo3_client::scheduler::Row>,
+    /// The game before the turn whose battles those are, for SYSTEM VIEW.
+    before_battles: Option<Box<GameState>>,
     /// How each weapon's shots look in a battle (`SCD_Effects`).
     shot_looks: Vec<moo3_data::rules::effects::WeaponEffect>,
     scheduling: bool,
@@ -1469,6 +1471,8 @@ struct Hud {
     /// The battle being watched, over everything else, and which picture
     /// each planet has in one.
     battle: Option<moo3_client::battle_view::View>,
+    /// Its command panel, as it was last drawn.
+    battle_shelf: Option<(battle_panel::ShelfLook, Vec<Placed>)>,
     /// The player may give orders in the battles shown: their turn was
     /// played here and can be played again.
     lead: bool,
@@ -3056,6 +3060,7 @@ impl Hud {
             schedule_clock: None,
             combat: Vec::new(),
             schedule: Vec::new(),
+            before_battles: None,
             shot_looks: install
                 .and_then(|i| i.rules().ok())
                 .and_then(|r| moo3_data::rules::effects::load(&r).ok())
@@ -3083,6 +3088,7 @@ impl Hud {
             }),
             lead: false,
             battle: None,
+            battle_shelf: None,
             planet_pictures: install
                 .and_then(|i| i.rules().ok())
                 .and_then(|r| moo3_data::rules::PlanetPictures::load(&r)),
@@ -3545,6 +3551,11 @@ impl Hud {
             placed.extend(line(&mut painter, "PAUSED", 12.0, middle, None));
         }
         if panel {
+            let look = battle_panel::ShelfLook::of(up, scale, view);
+            let kept = self.battle_shelf.take().filter(|s| s.0 == look);
+            let kept = kept.unwrap_or_else(|| battle_panel::shelf(&self.all, look, &mut painter));
+            placed.extend(kept.1.iter().cloned());
+            self.battle_shelf = Some(kept);
             let shelf = battle_panel::pictures(&self.all, up, view, state, strings, &mut painter);
             placed.extend(shelf);
         }
@@ -3579,6 +3590,7 @@ impl Hud {
         let content = sch::screen_content(shown, &self.schedule_words);
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
         if let Some(row) = phase.viewed(&self.schedule) {
+            let state = self.before_battles.as_deref().unwrap_or(state);
             // The planet the side goes for has the picked one's ring.
             let star = row.battle.star.0 as usize;
             let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
@@ -3668,6 +3680,7 @@ impl Hud {
             return;
         }
         if let Some(row) = self.phase.viewed(&self.schedule) {
+            let state = self.before_battles.as_deref().unwrap_or(state);
             match sch::system_click(q, state, row) {
                 Some(sch::SystemClick::Back) => self.phase.system = false,
                 Some(sch::SystemClick::Target(orbit)) => {
@@ -3917,6 +3930,7 @@ impl Hud {
         self.shared = false;
         self.scheduling = false;
         self.schedule.clear();
+        self.before_battles = None;
         self.steps_out.clear();
         self.mission_out.clear();
         self.committed.clear();
@@ -3981,6 +3995,7 @@ impl Hud {
     fn end_phase(&mut self) {
         self.scheduling = false;
         self.schedule.clear();
+        self.before_battles = None;
         self.combat.clear();
         self.phase = Default::default();
         self.resolve(main_screen::RESOLVING_SPACE);
@@ -4684,6 +4699,7 @@ impl Hud {
     /// Close the battle shown: back to the scheduler, its row finished.
     fn close_battle(&mut self) {
         self.battle = None;
+        self.battle_shelf = None;
         if let Some(i) = self.phase.showing.take() {
             if let Some(row) = self.schedule.get_mut(i) {
                 if self.shared {
@@ -5314,6 +5330,28 @@ impl Hud {
         }
     }
 
+    /// Keeps the game as it was `before` the turn just played while its
+    /// battles are to be fought. The same turn played again has the same.
+    fn keep_before(&mut self, before: Option<&GameState>, session: &Session) {
+        let last = |s: &GameState| s.turn + 1 == session.state.turn;
+        let Some(me) = session.player.filter(|_| !self.schedule.is_empty()) else {
+            self.before_battles = None;
+            return;
+        };
+        if self.before_battles.as_deref().is_some_and(last) {
+            return;
+        }
+        self.before_battles = before.filter(|s| last(s)).map(|before| {
+            let after = &session.state;
+            Box::new(moo3_client::scheduler::before_battles(
+                before,
+                after,
+                me,
+                &self.schedule,
+            ))
+        });
+    }
+
     /// What the player hears after a turn.
     fn turn_done(&mut self, session: &Session, report: &TurnReport) {
         self.follow_new_forces(session);
@@ -5340,6 +5378,7 @@ impl Hud {
             .player
             .map(|me| moo3_client::scheduler::rows(&report.schedule, me, &self.schedule))
             .unwrap_or_default();
+        self.keep_before(session.before_last(), session);
         let settings = session.record.as_ref().map(|r| &r.start.settings);
         self.phase = moo3_client::scheduler::Phase {
             me: session.player,
@@ -14230,6 +14269,9 @@ enum Opened {
     ),
 }
 
+/// What a battle on the screen looks like ([`battle_view::View::look`]).
+type BattleLook = ([f32; 6], Option<usize>);
+
 /// What a mouse button held down in a battle does, from where in the
 /// window it went down.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -14317,8 +14359,11 @@ struct App {
     caret_lit: bool,
     /// When the nebulae started turning.
     map_start: std::time::Instant,
-    /// When the battle being watched was last drawn.
+    /// When the battle being watched last moved on.
     battle_step: Option<std::time::Instant>,
+    /// When it was last drawn, and what it looked like then; none once a
+    /// click or a key may have changed it.
+    battle_drawn: Option<(std::time::Instant, BattleLook)>,
     /// When the ground battle report last moved on.
     report_step: Option<std::time::Instant>,
     /// When the planet attacked on the screen last moved on.
@@ -14555,11 +14600,13 @@ impl App {
     /// graphic detail above 0, its lanes shimmer and its nebulae turn
     /// with it above 1 (`tUIMapDisplay_v13` checks `0x97a048`, kept from
     /// `GraphicLevelDetail`). A picked task force's route always moves.
+    /// Under a space battle nobody sees it.
     fn map_moves(&self) -> bool {
         let detail = self.hud.settings.lists[4];
         let scene = &self.scene;
         let high = !scene.nebulae.is_empty() || scene.lanes.iter().any(|l| l.shimmer.is_some());
         self.hud.main
+            && self.hud.battle.is_none()
             && (!scene.routes.is_empty()
                 || (detail > 0 && !scene.dust.is_empty())
                 || (detail > 1 && high))
@@ -15261,6 +15308,7 @@ impl App {
         let drive = battle_controls::Drive::of(held, self.at_edge());
         let Some(view) = &mut self.hud.battle else {
             self.battle_step = None;
+            self.battle_drawn = None;
             self.battle_grab = None;
             return;
         };
@@ -15288,10 +15336,21 @@ impl App {
                     a.play_combat(&s, &mut view.crowd, view.time);
                 }
             }
+            // A paused battle is drawn anew only when something on it
+            // changed, and now and then for what else may have.
+            const STILL: std::time::Duration = std::time::Duration::from_secs(1);
+            let look = view.look();
+            let same = |(at, was): &(std::time::Instant, BattleLook)| {
+                *was == look && now.duration_since(*at) < STILL
+            };
+            let still = self.battle_drawn.as_ref().is_some_and(same);
             if view.finished() {
                 self.hud.close_battle();
             }
-            self.refresh();
+            if !still {
+                self.battle_drawn = Some((now, look));
+                self.refresh();
+            }
         }
         let next = self.battle_step.unwrap_or(now) + STEP;
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(next));
@@ -15381,7 +15440,9 @@ impl App {
         let row = self.hud.phase.viewed(&self.hud.schedule)?;
         let (scale, at) = main_screen::fit(self.camera.viewport);
         let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-        let (_, theirs) = moo3_client::scheduler::planet_at(q, self.session.view(), row)?;
+        let before = self.hud.before_battles.as_deref();
+        let state = before.unwrap_or_else(|| self.session.view());
+        let (_, theirs) = moo3_client::scheduler::planet_at(q, state, row)?;
         Some(if theirs { Kind::Enemy } else { Kind::Invalid })
     }
 
@@ -15390,6 +15451,17 @@ impl App {
     fn battle_input(&mut self, event: &WindowEvent) -> bool {
         if self.hud.battle.is_none() {
             return false;
+        }
+        // Not at every event: the window's own drawing is one.
+        let changes = match event {
+            WindowEvent::CursorMoved { .. } => self.battle_grab.is_some(),
+            WindowEvent::MouseInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::KeyboardInput { .. } => true,
+            _ => false,
+        };
+        if changes {
+            self.battle_drawn = None;
         }
         match event {
             WindowEvent::CursorMoved { position, .. } => {
@@ -15721,6 +15793,7 @@ impl App {
                     let (before, after, report) = *f;
                     self.session.state = after;
                     self.show_turn(&report);
+                    self.hud.keep_before(Some(&before), &self.session);
                     if self.fight.is_none() {
                         let settings = self.session.record.as_ref().map(|r| &r.start.settings);
                         self.hud.phase = moo3_client::scheduler::Phase {
@@ -19061,6 +19134,7 @@ fn run() -> ExitCode {
         caret_lit: true,
         map_start: std::time::Instant::now(),
         battle_step: None,
+        battle_drawn: None,
         report_step: None,
         siege_step: None,
         battle_grab: None,

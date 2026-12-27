@@ -1158,6 +1158,23 @@ second, and a line a pixel wide runs back through those points, its grey
 going from 20 of 31 to nothing. In the port `View::trail`; it draws one
 missile for a launch, so each has one.
 
+**The space combat detail** (`0x97a06c`, 0 to 2) changes the trails, the
+shock wave and the Guardian's pieces, as above, and whether planets turn:
+only at 2 (`0x528f91`), by 0.005 of a circle a second from 0.005 (`0x46b9fc`),
+once in 200 seconds. (The 0.00025 at `0x46bc27` is for the planet shown when
+neither side has one there, a battle the port shows without a planet.) It also
+picks how finely a planet's ball is cut (`0x9eba09`, 150 less 25 a step,
+`0x5ab040`); the port's is worked out for each pixel.
+
+**Behind the battle** there is only black and the grid. The battle's frame
+(`0x4d9f00`) draws no stars, and visual QA's picture of the original at
+Pinell has none; the port drew 500 of its own until 2026-12-26.
+
+**The list's icons** (`0x4d7014`): a task force has its mission's
+(`0x4d6590`), a planet its own small picture, and a station (kind 5) its
+owner's race's, `HumOrbitalIcon` and so on by species group (`0x4d65d0`, table
+at `0x905ddc`; the New Orions' is `OriOrbitalIcon`).
+
 ## Orders in a battle (pass 204)
 
 The battle screen's command panel (layout `SpaceCombatScreen2`, the strip
@@ -1589,6 +1606,10 @@ not watched in the original.
   mission is Assault Planet and the planet is the other side's; with none the
   computer's choice stands, or the first planet as the missions are paired.
   `Scheduled::targets` holds what each side went in with.
+* The port plays the whole turn first and again after each choice, so its game
+  already has the battles' outcome while the scheduler is up. The view and its
+  clicks go by the game before the turn (`scheduler::before_battles`); until
+  2026-12-26 a planet the assault would take showed in its new owner's colour.
 
 **No bombarding or invading from the battle screen.** The space combat screen
 has no such button. BOMBARD PLANET, UNLOAD ALL ORDNANCE and LAND TROOPS are in

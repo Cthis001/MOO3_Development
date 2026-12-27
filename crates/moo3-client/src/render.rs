@@ -846,27 +846,46 @@ impl Overlay {
 
     /// Replaces the pictures shown. One that was there before, as most were,
     /// keeps its texture: a screen has hundreds, and making them all anew
-    /// is slow.
+    /// is slow. A new one goes to the texture of one that is gone, if they
+    /// are as large: a battle's field is another picture 25 times a second.
     pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Placed]) {
         let mut before: HashMap<[u32; 2], VecDeque<Sprite>> = HashMap::new();
         for s in self.sprites.drain(..).flatten() {
             let size = [s.image.width, s.image.height];
             before.entry(size).or_default().push_back(s);
         }
+        let mut new = Vec::new();
         for (i, p) in pictures.iter().enumerate() {
             let img = moo3_client::image::as_drawn(pictures, i);
             if img.width == 0 || img.height == 0 {
                 self.sprites.push(None);
                 continue;
             }
-            let (at, size) = p.on_pixels();
             let kept = before.get_mut(&[img.width, img.height]).and_then(|same| {
                 let at = same.iter().position(|s| s.image == *img)?;
                 same.remove(at)
             });
-            let mut sprite = kept.unwrap_or_else(|| self.sprite(device, queue, img.into_owned()));
-            (sprite.at, sprite.size) = (at, size);
+            let Some(mut sprite) = kept else {
+                self.sprites.push(None);
+                new.push((i, img));
+                continue;
+            };
+            (sprite.at, sprite.size) = p.on_pixels();
             self.sprites.push(Some(sprite));
+        }
+        // Only once every picture that stayed has its own again.
+        for (i, img) in new {
+            let same = before.get_mut(&[img.width, img.height]);
+            let mut sprite = match same.and_then(VecDeque::pop_front) {
+                Some(mut gone) => {
+                    gone.image = img.into_owned();
+                    send(queue, &gone.texture, &gone.image);
+                    gone
+                }
+                None => self.sprite(device, queue, img.into_owned()),
+            };
+            (sprite.at, sprite.size) = pictures[i].on_pixels();
+            self.sprites[i] = Some(sprite);
         }
     }
 
