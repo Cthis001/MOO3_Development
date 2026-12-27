@@ -1,9 +1,10 @@
-# Handoff: SURVEY's second look in the window (row 7.14), 2026-12-27
+# Handoff: Tax Income after END TURN (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+([SURVEY's second look in the window](docs/handoffs/survey-look-in-the-window/handoff.md),
+[long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
 [visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
 [unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
@@ -84,19 +85,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/survey-second-look.md), its last part. No turn rule or network protocol
-changed.
+[Plan and outcome](docs/plans/planet-tax-income.md). No turn rule or network protocol changed.
 
-* QA still saw 66020 on every look at Alahain-B I. The game knew of the second look, but only after
-  the click that opened the planet had laid the screen out, and nothing laid it out again.
-  `Hud::catch_up`, which runs before every layout, now notes the look first.
-* The older test called the step by hand between the click and the reading, so it could not see this.
-  The new one goes by `catch_up` alone, as the window does.
+* The planet screen's Tax Income after a turn goes by the rates the turn collected at
+  (`Budget::collected_at`), as the original's does. The port worked them out again with the
+  labourers left after the turn, so a lost one showed up to 3% too little. What planets really
+  collected was right before.
+* PR 702 does not change this figure: measured on its branch.
+* What is left between QA's turns 201 and 202 is the dice, Achird I's one person fewer included.
 
 ## Left
 
-* A test of what a screen shows should lay it out once, as the window does within a click.
-* The lists of [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
-  [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
-  [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the handoffs
-  they name still stand.
+* Older saves load slowly once, as the state has a new field.
+* `tests/tax_income_spread.rs` sets a turn from an original save beside the port's spread over many
+  dice: use it before calling a difference on KLACKON's planets a rule.
+* The original's saves say what a planet collected, not what its screen shows: a save just loaded
+  counts each government area twice (`docs/original-bugs.md`, row 148).
+* The lists of [SURVEY's second look in the window](docs/handoffs/survey-look-in-the-window/handoff.md) and the handoffs it
+  names still stand.

@@ -84,13 +84,18 @@ fn tax_income_a_turn_after_loading() {
         let mut anew = p.clone();
         anew.budget.collected_at = None;
         format!(
-            "tax {} (worked out anew {}) took {} gdp {} trade {} rate {:.3}",
+            "tax {} (worked out anew {}) took {} gdp {} trade {} rate {:.3} people {:.1}",
             tax_income(s, star, p),
             tax_income(s, star, &anew),
             p.budget.income,
             p.economy.gross_product,
             p.economy.trade,
-            p.tax_rate.to_f64()
+            p.tax_rate.to_f64(),
+            p.body
+                .regions
+                .iter()
+                .map(|r| r.population.to_f64())
+                .sum::<f64>()
         )
     };
     println!("turn {}: orbits {orbits:?}", first.turn + 1);
@@ -202,5 +207,120 @@ fn tax_income_a_turn_after_loading() {
         for (k, v) in tally {
             println!("  {k:?}: {v:?}");
         }
+    }
+}
+
+/// One figure of the person's empire over the dice, and QA's original:
+/// where it falls in the port's spread.
+fn place(name: &str, mut ours: Vec<f64>, original: Option<f64>) -> bool {
+    ours.sort_by(f64::total_cmp);
+    let at = |part: f64| ours[((ours.len() - 1) as f64 * part) as usize];
+    let (least, most) = (at(0.0), at(1.0));
+    let Some(o) = original else {
+        println!("  {name:<24} {least:.1} to {most:.1}");
+        return true;
+    };
+    let under = ours.iter().filter(|v| **v < o).count();
+    let inside = (least..=most).contains(&o);
+    println!(
+        "{} {name:<24} original {o:.1}, port {least:.1} / {:.1} / {most:.1}, {under} of {} under it",
+        if inside { " " } else { "!" },
+        at(0.5),
+        ours.len()
+    );
+    inside
+}
+
+/// Whether anything of the person's planets and ledger on turns 201 and 202
+/// lies outside what the port's dice give. The first of `NEXT_SAVES` is the
+/// original's turn 201; its ledger and turn 202 are QA's of 2026-12-27.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR, KEPT_SAVES and NEXT_SAVES"]
+fn what_is_left_is_the_dice() {
+    let (Ok(path), Ok(next)) = (std::env::var("KEPT_SAVES"), std::env::var("NEXT_SAVES")) else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR, KEPT_SAVES and NEXT_SAVES");
+        return;
+    };
+    let seeds: u64 = std::env::var("SEEDS").map_or(200, |s| s.parse().unwrap());
+    let config = common::config();
+    let first = common::load(&PathBuf::from(path), &config);
+    let next = next.split(';').next().unwrap().to_owned();
+    let b = common::load(&PathBuf::from(next), &config);
+    let human = |e: &&moo3_sim::Empire| e.controller == Controller::Human;
+    let me = first.empires.iter().find(human).unwrap().id;
+    let star = first.galaxy.names.iter().position(|n| n == "Achird");
+    let star = star.unwrap();
+    let figures = |s: &GameState| {
+        let mut out = BTreeMap::new();
+        for (star, system) in s.galaxy.systems.iter().enumerate() {
+            for p in system.iter().flat_map(|s| &s.planets) {
+                if p.owner != Some(me) {
+                    continue;
+                }
+                let at = format!("{} {}", s.galaxy.names[star], p.orbit);
+                let people = p.body.regions.iter().map(|r| r.population.to_f64());
+                out.insert(format!("{at} people"), people.sum::<f64>());
+                out.insert(format!("{at} tax"), p.budget.income as f64);
+                out.insert(format!("{at} unrest"), f64::from(p.worst_unrest()));
+                let points = p.body.regions.iter().map(|r| r.unrest.to_f64());
+                out.insert(format!("{at} points"), points.sum::<f64>());
+            }
+        }
+        let e = s.empire(me).unwrap();
+        out.insert("ledger taxes".into(), e.ledger.taxes as f64);
+        out.insert("ledger gifts".into(), e.ledger.planet_gifts as f64);
+        out.insert("trade".into(), e.trade_income as f64);
+        out
+    };
+    let all: Vec<u64> = (0..seeds).collect();
+    let runs = spread(&all, |seed| {
+        let mut s = first.clone();
+        s.seed = s
+            .seed
+            .wrapping_add(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        s.advance(&[]);
+        let mut one = figures(&s);
+        let seat = planet(&s, star, 1).body.regions[1].labourers[1].len();
+        one.insert("seat labourers".into(), seat as f64);
+        s.advance(&[]);
+        (one, figures(&s))
+    });
+    let of = |two: bool, name: &str| -> Vec<f64> {
+        let runs = runs.iter().map(|r| if two { &r.1 } else { &r.0 });
+        runs.filter_map(|r| r.get(name).copied()).collect()
+    };
+    println!("== turn 201");
+    let (mut inside, mut count) = (0, 0);
+    for (name, original) in figures(&b) {
+        let ours = of(false, &name);
+        if !ours.is_empty() {
+            count += 1;
+            inside += u32::from(place(&name, ours, Some(original)));
+        }
+    }
+    println!("{inside} of {count} inside the spread");
+    for (name, original) in [
+        ("ledger taxes", 47_306.0),
+        ("ledger gifts", 24_347.0),
+        ("trade", 4247.0),
+    ] {
+        place(&format!("QA {name}"), of(false, name), Some(original));
+    }
+    println!("== turn 202");
+    for (name, original) in [("ledger taxes", 46_911.0), ("ledger gifts", 37_549.0)] {
+        place(&format!("QA {name}"), of(true, name), Some(original));
+    }
+    // Unrest there on turn 202 by the labourers left in the system seat's
+    // area as turn 201 opens.
+    let mut kinds: BTreeMap<String, u32> = BTreeMap::new();
+    for (one, two) in &runs {
+        let worst = [2, 3, 4, 6].map(|o| two[&format!("Achird {o} unrest")]);
+        let points = [2, 3, 4, 6].map(|o| two[&format!("Achird {o} points")].round());
+        let left = one["seat labourers"];
+        let key = format!("{left} labourers: states {worst:?} points {points:?}");
+        *kinds.entry(key).or_default() += 1;
+    }
+    for (k, n) in kinds {
+        println!("{n:>5} x {k}");
     }
 }
