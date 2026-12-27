@@ -961,8 +961,16 @@ The game's own test screen (`0x4e7770`) uses wedge, wedge and circle. Which
 shapes and spacing a real battle passes (`0x53dd20`) is not traced.
 
 **Planets** (`0x5ab040`): a ball with its surface picture wrapped round it,
-turning, `10 * size * zoom` pixels wide. Where the size (object `+0x18`)
-comes from is not traced. The picture comes from `terrainmaps.txt`
+turning, `10 * size * zoom` pixels wide, where the size (object `+0x18`, from
+the ship record's `+0x10`) is 17 for each point of the body's own
+(`0x46b480`). The planet the battle is at and each of its moons is a piece
+with a ball of its own and an outline `8 * size + 50` out (`0x537040`): the
+planet's holder's colours for its moons too, grey (10 and 3 of 31) round what
+nobody holds. All of them start marked `+0x1e` and a working base alone takes
+the mark off: a marked one has no health bar (`0x4d94e0`, `0x4d85b0`) and is
+nobody's target, but its drawing does not ask for the mark. They turn 0.005 of
+a circle a second, 0.00025 with no holder. In the port they are `Film::globes`.
+The picture comes from `terrainmaps.txt`
 (`0x6b0d50`, `0x6b1040`): `TerrainMaps` gives a kind for the temperature
 index (columns) and atmosphere (rows), each the first step that is not
 below the planet's value, else the last; `TerrainFiles` has the pictures of
@@ -1612,8 +1620,9 @@ not watched in the original.
   makes the ring; both come from the same call. The box is a child of
   `CmbtsBkg` and keeps its place from the bottom of a system 535 high, so it is
   at 20, 323, as in QA's picture. The port shows ring and box together for the
-  planet the side goes for, from the view's opening on. Whether the original
-  has them before the first click was not seen.
+  planet the side goes for, from the view's opening on, and so does the
+  original: QA saw it open on Pinell V, all five counts 0, on the turn-200
+  KLACKON save, and the port opens on the same planet with the same counts.
 * The port's order is `Command::BattleTarget { star, against, orbit }` (tag 140,
   protocol 55), kept in `BattleOrders::aims`. It counts while the side's
   mission is Assault Planet and the planet is the other side's; with none the

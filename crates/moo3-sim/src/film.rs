@@ -154,9 +154,24 @@ pub enum Happening {
     },
 }
 
+/// A planet or moon the battle is at. It stays where it is and may have no
+/// part in the fighting (`0x46b480`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Globe {
+    pub at: Point,
+    /// The planet's holder, for its moons too.
+    pub owner: Option<EmpireId>,
+    /// By its place in the system's list.
+    pub planet: usize,
+    /// By its place in the planet's list, for a moon.
+    pub moon: Option<usize>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Film {
     pub actors: Vec<Actor>,
+    /// The planet it is at, first, and that one's moons.
+    pub globes: Vec<Globe>,
     /// By [`FRAME`], each piece of the map in order.
     pub frames: Vec<Vec<Spot>>,
     /// In the order they happened, with the time of each in hundredths of
