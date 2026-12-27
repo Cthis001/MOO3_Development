@@ -1543,6 +1543,8 @@ not watched in the original.
   the enemy cursor, over any other the invalid one. A click on the other
   side's planet (`0x48fb00`, event 5) sends `tCombatSchedulerActions` kind 4
   with the planet; the view stays up.
+* The view is marked (`+0x114`, set at `0x47f43d`), which leaves the orbits'
+  lines out (`0x492190`); QA's picture has none either.
 * That click also puts up PLANET FORCES, the planet's name and its ground
   units, bases and orbitals (`SystemForces_PlanetInfo_Panel`, `0x48f800`), and
   makes the ring; both come from the same call. The box is a child of

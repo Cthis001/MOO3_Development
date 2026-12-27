@@ -70,7 +70,7 @@ tactics to the original".
 * The PR after it: SYSTEM VIEW no longer shows who wins before the battle is fought. While the
   scheduler is up the port's game has the turn's outcome in it already: anything new shown
   there must go by `Hud::before_battles`.
-* The last PR: the picked planet's PLANET FORCES box in SYSTEM VIEW, and its button grey until
+* The last PR: the picked planet's PLANET FORCES box in SYSTEM VIEW, no orbit lines there, its button grey until
   a row is pressed. QA also saw the battle open with another camera; the rule is the same in
   both (the middle of the player's own task forces), the fleets stand elsewhere. Not seen in
   the original: whether ring and box are there before the first click on a planet.

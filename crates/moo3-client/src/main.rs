@@ -3599,7 +3599,9 @@ impl Hud {
             let planet = target.zip(system).and_then(|(p, s)| s.planets.get(p));
             let shown = (star, planet.map(|p| p.orbit));
             let me = Some(row.me);
-            out.extend(self.system_at(sch::SYSTEM_AREA, shown, state, me, &[], painter));
+            let (at, size) = sch::SYSTEM_AREA;
+            let area = (at, size, false);
+            out.extend(self.system_at(area, shown, state, me, &[], painter));
             use moo3_client::system_screen as sys;
             let forces = planet.and_then(|p| sys::planet_forces(state, me, (star, p.orbit)));
             if let Some((c, l)) = forces.zip(self.layout_named(sys::FORCES_PLANET)) {
@@ -12660,15 +12662,16 @@ impl Hud {
         let (Some(v), None) = (&self.system_view, &self.open) else {
             return Vec::new();
         };
-        let (area, shown) = ((AREA_AT, AREA_SIZE), (v.star, v.planet));
+        let (area, shown) = ((AREA_AT, AREA_SIZE, true), (v.star, v.planet));
         self.system_at(area, shown, state, player, queued, painter)
     }
 
-    /// A star's system in a rect, by its corner and size: `shown` is the star
-    /// and the orbit of the planet with the ring.
+    /// A star's system in a rect, by its corner and size and whether the
+    /// orbits have their `lines`: `shown` is the star and the orbit of the
+    /// planet with the ring.
     fn system_at(
         &self,
-        (star_at, area): ([f32; 2], [f32; 2]),
+        (star_at, area, lines): ([f32; 2], [f32; 2], bool),
         (star_shown, picked): (usize, Option<u8>),
         state: &GameState,
         player: Option<EmpireId>,
@@ -12724,8 +12727,9 @@ impl Hud {
         let mut spots = sys::orbit_spots_in((star_at, area), state, star_shown, player);
         let colour = |s: &sys::OrbitSpot| sys::orbit_colour(state, s);
         // A ring for each planet, in its holder's colour (`0x492190`),
-        // cut off at the map's edges.
-        for s in &spots {
+        // cut off at the map's edges. The combat scheduler's view has none
+        // (its `+0x114`).
+        for s in spots.iter().filter(|_| lines) {
             if let Some(ring) = painter.picture(&sys::ring_picture(s.ring)) {
                 let w = (ring.width as f32).min(area[0]);
                 let h = (ring.height as f32).min(area[1]);
