@@ -78,6 +78,21 @@ pub struct Budget {
     /// The build points an AU of building money bought in each of the last
     /// five turns, the oldest first (planet `+0x180`).
     pub yields: Vec<Fixed>,
+    /// The rates the last turn collected its taxes at. Its screen reads
+    /// them until the next turn. It follows from the rest of the turn and
+    /// no rule reads it, so it is not hashed.
+    pub collected_at: Option<CollectedAt>,
+}
+
+/// What a planet's taxes were multiplied by. The original fills the
+/// modifier lists before the turn's forced labour (`0x4ac140`) and only
+/// reads them afterwards, so labourers lost or gained since do not count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CollectedAt {
+    /// Whose planet it was.
+    pub owner: moo3_core::EmpireId,
+    /// The collection multipliers.
+    pub rates: crate::government::Collection,
 }
 
 impl Default for Budget {
@@ -95,6 +110,7 @@ impl Default for Budget {
             gift_on: true,
             gift: 0,
             yields: Vec::new(),
+            collected_at: None,
         }
     }
 }

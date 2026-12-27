@@ -2523,6 +2523,23 @@ fn a_loaded_planet_taxes_as_the_original_shows() {
     assert_eq!(p.budget.balance + tax - spent.total(), 108_400);
 }
 
+/// After END TURN it is what the turn collected, though a labourer lost in
+/// the turn would now make it less: QA's original showed 11927 AU, which its
+/// turn 201 save has as collected.
+#[test]
+fn a_turn_later_a_planet_taxes_as_it_collected() {
+    let Some(first) = klackon() else { return };
+    for dice in 0..4u64 {
+        let mut state = first.clone();
+        state.seed = state.seed.wrapping_add(dice);
+        state.advance_turn();
+        let (star, p) = achird(&state);
+        let tax = moo3_sim::homeworld::tax_income(&state, star, p);
+        assert_eq!(tax, p.budget.income, "dice {dice}");
+        assert!((11_800..12_100).contains(&tax), "{tax}");
+    }
+}
+
 /// The original's own turns 201 to 205 of the KLACKON game (QA,
 /// 2026-12-24): each autosave holds the rate the turn was played with, and
 /// the screens the viceroy's next one. Turn 202 left Achird II to IV restless,
