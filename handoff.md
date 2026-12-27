@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
+([long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+[visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
 [unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
@@ -95,6 +96,7 @@ changed.
 ## Left
 
 * A test of what a screen shows should lay it out once, as the window does within a click.
-* The lists of [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
+* The lists of [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+  [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
   [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the handoffs
   they name still stand.

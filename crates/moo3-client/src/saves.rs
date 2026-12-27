@@ -749,10 +749,7 @@ impl Panel {
                         }
                     }
                 }
-                CANCEL => {
-                    self.ask = None;
-                    None
-                }
+                CANCEL => self.give_up(),
                 _ => None,
             };
         }
@@ -765,6 +762,14 @@ impl Panel {
             }
             _ => None,
         }
+    }
+
+    /// CANCEL or Escape on a question. The one about saving over a save
+    /// takes the panel with it (`0x4497d0`); the one about deleting closes
+    /// alone (`0x44b3b0`).
+    fn give_up(&mut self) -> Option<Act> {
+        let ask = self.ask.take();
+        (ask == Some(Ask::Overwrite)).then_some(Act::Close)
     }
 
     /// SAVE or LOAD: saving over a save asks first.
@@ -793,10 +798,7 @@ impl Panel {
     /// (the question, then the panel). LOAD GAME knows only Escape.
     pub fn key(&mut self, key: Option<&Key>) -> Option<Act> {
         match key {
-            None if self.ask.is_some() => {
-                self.ask = None;
-                None
-            }
+            None if self.ask.is_some() => self.give_up(),
             None => Some(Act::Close),
             Some(_) if self.mode == Mode::Load => None,
             Some(Key::Enter) if self.ask.is_some() => self.click(CONFIRM),
@@ -1334,8 +1336,10 @@ mod tests {
         assert_eq!(p.name.text, "mine");
         assert_eq!(p.click(CONFIRM), None);
         assert_eq!(p.question(), Some(OVERWRITE_PANEL));
-        assert_eq!(p.click(CANCEL), None);
+        assert_eq!(p.click(CANCEL), Some(Act::Close));
         assert_eq!(p.ask, None);
+        assert_eq!(p.key(Some(&Key::Enter)), None);
+        assert_eq!(p.key(None), Some(Act::Close));
         assert_eq!(p.key(Some(&Key::Enter)), None);
         assert_eq!(
             p.key(Some(&Key::Enter)),
