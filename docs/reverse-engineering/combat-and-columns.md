@@ -855,6 +855,16 @@ middle, straight for the task force at 2171 a second. The camera starts at the
 player's fleet with the planet out of the picture, so the group shows only when
 it flies in, 8 to 10 seconds into the battle.
 
+**Fighters over their target** (`0x5297a0`, `0x532a90`, `0x532a10`; read and
+measured in a running copy 2026-12-27). Each fighter has a spot of its own from
+the group's middle. Every 0.2 seconds (`0x90c6c8`) it jumps by up to `N` along each
+axis at random, and is kept within a square reaching `R` each way. On the way `N` is
+20 and `R` 200; within about a second's flight of the target (2180 units at Tania)
+they are 2000 and 2000. The fighter turns to its spot by up to 6400 of 8192 a
+second and flies at it by its distance from it a second. So a wing opens out all
+round the fleet and criss-crosses it, and its beams come from every side. In the
+port: `moo3_client::swarm`, with ways worked out once and shared.
+
 **A retreat** (`0x5423f0`, `0x546290`) ends the task force's other orders
 (`0x544c90`), its shooting among them, and sends it straight ahead for
 its fifteen seconds.
@@ -1226,10 +1236,10 @@ from the battle results.
 These are the port's own, not traced:
 
 * planets' sizes: `250 + 50 * size` units across half of one;
-* what fighters do once they are there: the group turns on the spot over what
-  it was sent at (shots are drawn from the weapons' own rows, see
-  "Weapons' pictures" below, and a shot with none is not seen, as in the
-  original);
+* how long fighters take to open out over their target and to close up again
+  when they leave it, about a second (shots are drawn from the weapons' own
+  rows, see "Weapons' pictures" below, and a shot with none is not seen, as in
+  the original);
 * every missile is drawn as `mis01`, one for a launch;
 * a planet without a picture of its own gets the row of `TerrainFiles` its
   number picks ("When a planet's pictures change" in `ui-layouts.md`);

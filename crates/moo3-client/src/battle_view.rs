@@ -118,6 +118,8 @@ const FADE: f32 = 1.0;
 /// How far to each side of its middle a wing of fighters reaches, as read in
 /// the running original.
 const WING: f32 = 200.0;
+/// Seconds before it gets to its enemy that it opens out.
+const OPENS: f32 = 1.0;
 
 /// A bolt is drawn as if the camera were no farther than this
 /// (`0x90c74c`), and a beam than this (`0x90c6d0`).
@@ -1452,12 +1454,13 @@ impl View {
     }
 
     /// A wing of fighters flies straight from the middle of the task force or
-    /// planet that launched it for one enemy after another, all together, and
-    /// circles the one it has got to.
+    /// planet that launched it for one enemy after another, all together. A
+    /// second from its enemy it opens out and flies about over it.
     fn flight(&self, i: usize, from: usize, launched: f32, time: f32) -> ([f32; 2], f32) {
         let home = self.film.actors.get(from).map_or(0, |a| a.piece);
         let (mut at, mut heading, _) = self.spot_at(home, launched);
-        let mut there_for = 0.0;
+        // How far it has opened out, from 0 to 1.
+        let mut open = 0.0f32;
         let legs = self.flights.get(&i).map_or(&[][..], Vec::as_slice);
         for (n, &(since, piece)) in legs.iter().enumerate() {
             if since > time {
@@ -1473,27 +1476,24 @@ impl View {
             if far > 1.0 {
                 heading = (-way[0]).atan2(way[1]);
             }
-            there_for = (flown - far).max(0.0) / speed;
+            let gone = until - since;
+            let there_for = (gone - far / speed + OPENS).clamp(0.0, gone.max(0.0));
+            open *= (there_for - gone).exp();
+            open = 1.0 - (1.0 - open) * (-there_for).exp();
             at = match flown < far {
                 true => between(at, there, flown / far),
                 false => there,
             };
         }
-        // Strewn over a square, which turns once it has got there.
-        let off = [12.9898, 78.233].map(|k| {
+        // Strewn over a small square on the way.
+        let strewn = [12.9898, 78.233].map(|k| {
             let at_random = ((i as f32 * k).sin() * 437.585).rem_euclid(1.0);
             WING * (2.0 * at_random - 1.0)
         });
-        let turned = there_for * 1.5;
-        let (s, c) = turned.sin_cos();
-        let at = [
-            at[0] + off[0] * c - off[1] * s,
-            at[1] + off[0] * s + off[1] * c,
-        ];
-        let heading = match there_for > 0.0 {
-            true => off[1].atan2(off[0]) + turned,
-            false => heading,
-        };
+        let (about, turned) = crate::swarm::about(i, time);
+        let off = between(strewn, about, open);
+        let at = [at[0] + off[0], at[1] + off[1]];
+        let heading = if open > 0.5 { turned } else { heading };
         (at, heading)
     }
 
@@ -2345,19 +2345,22 @@ pub(crate) mod tests {
             let all: Vec<[f32; 2]> = (3..73).map(|i| v.place_at(i, time).0).collect();
             let mean = [0, 1].map(|k| all.iter().map(|p| p[k]).sum::<f32>() / 70.0);
             let far = |p: &[f32; 2]| (p[0] - mean[0]).hypot(p[1] - mean[1]);
-            assert!(all.iter().all(|p| far(p) < WING * 1.6), "{time}: {all:?}");
-            mean
+            let near = all.iter().filter(|p| far(p) < WING * 1.6).count();
+            (mean, near)
         };
         // From the planet at 12,000 down to the ship, 2,171 a second.
         for (time, y) in [(2.0, 12_000.0), (4.0, 7_658.0), (5.0, 5_487.0)] {
-            let at = middle(time);
+            let (at, near) = middle(time);
+            assert_eq!(near, 70, "{time}");
             assert!(
                 at[0].abs() < 60.0 && (at[1] - y).abs() < 60.0,
                 "{time}: {at:?}"
             );
         }
-        let (at, ship) = (middle(10.0), v.spot_at(0, 10.0).0);
-        assert!((at[1] - ship[1]).abs() < 60.0, "{at:?} {ship:?}");
+        // There they fly about all round it.
+        let ((at, near), ship) = (middle(16.0), v.spot_at(0, 16.0).0);
+        assert!((at[1] - ship[1]).abs() < 400.0, "{at:?} {ship:?}");
+        assert!(near < 20, "{near}");
     }
 
     #[test]
