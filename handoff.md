@@ -1,9 +1,10 @@
-# Handoff: the ship design list (row 7.14, QA 331), 2026-12-27
+# Handoff: which random events come (row 8.8), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
+([the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
+[**the first minute of a space battle**](docs/handoffs/battle-first-minute/handoff.md),
 [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md),
 [keys in the boxes the player types in](docs/handoffs/typing-boxes/handoff.md),
 [undetected ships in space battles](docs/handoffs/undetected-ships/handoff.md),
@@ -74,29 +75,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/design-list-scrolling.md).
+[Counts](docs/plans/random-event-reports.md), "Which events come". No code changed.
 
-* CURRENT DESIGNS on Shipyards > SHIP DESIGN scrolls to the same pixel as the
-  original by arrow, track and wheel, and Hide Obsolete and the filters leave
-  it where it was. `scroll_bar::Reach` is a `Fit` whose bar is shorter than the
-  height the list scrolls by.
-* Words with a rounded letter (C, S, G, O) in 8 and 12 point text sat a pixel low
-  on every screen. A letter is now measured by the whole pixels its outline
-  touches, as FreeType does.
-* The save game list was no different: the original's wheel cuts rows there too.
+* QA had 8 event lines in turns 51 to 106 of one game, 7 of them on the whole empire, and asked
+  whether the port picks the original's events. It does: the pick was read again next to
+  `0x6baba0` and counted against it, 1.9 million picks alone, 44 played games, and the 89 events in
+  the original's own saves.
+* The "about half" QA was given was of all events that are modifiers on an empire. Of the lines an empire
+  is told, 64% act on all of it. QA's eight were all good luck, and of good luck's lines 86%
+  read as empire-wide, so 7 or 8 of 8 is what to expect (68%).
+* `SysEntStar` has one text for two rows. "Alien performers ... all over the empire" is three
+  times in four an event on one planet, in the original too.
 
 ## Left
 
-* The original cuts a row's place to a whole pixel, the port rounds it, so other
-  lists that scroll by pixels can be a pixel off part way down. Only CURRENT
-  DESIGNS was set right, as the others were asked to stay. A list's rect
-  may also be a pixel or two higher than its box, as here (the save list's track
-  is 147 high in the original and 146 in the port).
-* The parts list of SHIP DESIGN probably scrolls by 194, not 192. It needs a design
-  with more than twelve kinds of parts to see in the original.
-* Runs of blanks in SHIP DESIGN's details are 2 or 3 pixels wider in the original
-  ("Cruiser   Starship   Long Range Attack"). Not looked into.
+* Nothing of this item. The probe is `MOO3_RE/eventmix/event_mix.rs`, run by `run.sh` next to it.
 * The lists of
-  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
-  [an empire under very high taxes](docs/handoffs/high-taxes/handoff.md) and the
+  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md),
+  [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md) and the
   handoffs they name still stand.
