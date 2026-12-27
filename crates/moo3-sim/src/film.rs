@@ -89,6 +89,16 @@ pub struct Unseen {
     pub until: i64,
 }
 
+/// A fighter makes for a piece of the map from a time on, until its next
+/// flight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Flight {
+    /// The actor that flies.
+    pub who: usize,
+    pub since: i64,
+    pub to: usize,
+}
+
 /// The part of a ship a number is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -303,6 +313,8 @@ pub struct Film {
     pub events: Vec<(i64, Happening)>,
     /// What was launched and is not seen, and when.
     pub unseen: Vec<Unseen>,
+    /// Where fighters went, each one's in order.
+    pub flights: Vec<Flight>,
     /// When it was over.
     pub length: i64,
 }

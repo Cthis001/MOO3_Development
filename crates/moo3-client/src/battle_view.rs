@@ -115,6 +115,9 @@ const SOUNDS_BACK: f32 = 0.5;
 /// to fade. The port's own.
 const AFTER: f32 = 4.0;
 const FADE: f32 = 1.0;
+/// How far to each side of its middle a wing of fighters reaches, as read in
+/// the running original.
+const WING: f32 = 200.0;
 
 /// A bolt is drawn as if the camera were no farther than this
 /// (`0x90c74c`), and a beam than this (`0x90c6d0`).
@@ -339,10 +342,10 @@ pub struct View {
     places: Vec<[f32; 2]>,
     /// When each actor is gone, and whether it got away.
     ends: Vec<Option<(f32, bool)>>,
-    /// Each fighter's shots: when, and at what.
-    strikes: BTreeMap<usize, Vec<(f32, usize)>>,
     /// The shots that are shown, by when they go off.
     shots: Vec<Fired>,
+    /// Since when each fighter makes for which piece, in order.
+    flights: BTreeMap<usize, Vec<(f32, usize)>>,
     /// Seconds into the battle.
     pub time: f32,
     pub paused: bool,
@@ -723,19 +726,11 @@ impl View {
             }
         }
         let mut ends: Vec<Option<(f32, bool)>> = vec![None; count];
-        let mut strikes: BTreeMap<usize, Vec<(f32, usize)>> = BTreeMap::new();
         for &(t, what) in &film.events {
             let t = t as f32 / 100.0;
             let (who, away) = match what {
                 Happening::Lost { who } => (who, false),
                 Happening::Away { who } => (who, true),
-                Happening::Shot { from, to, .. } => {
-                    let kind = film.actors.get(from).map(|a| a.kind);
-                    if matches!(kind, Some(ActorKind::Fighter { .. })) {
-                        strikes.entry(from).or_default().push((t, to));
-                    }
-                    continue;
-                }
                 _ => continue,
             };
             if let Some(e) = ends.get_mut(who) {
@@ -743,6 +738,11 @@ impl View {
             }
         }
         let shots = fired(&film, &ends);
+        let mut flights: BTreeMap<usize, Vec<(f32, usize)>> = BTreeMap::new();
+        for f in &film.flights {
+            let leg = (f.since as f32 / 100.0, f.to);
+            flights.entry(f.who).or_default().push(leg);
+        }
         let mut view = View {
             film,
             star: b.star,
@@ -760,8 +760,8 @@ impl View {
             crowd: Crowd::default(),
             places,
             ends,
-            strikes,
             shots,
+            flights,
             time: 0.0,
             paused: false,
             focus: [0.0; 2],
@@ -1451,38 +1451,50 @@ impl View {
         ([at[0] + off[0], at[1] + off[1]], heading)
     }
 
-    /// A fighter flies from its carrier to its first target and then
-    /// circles whatever it fires at.
+    /// A wing of fighters flies straight from the middle of the task force or
+    /// planet that launched it for one enemy after another, all together, and
+    /// circles the one it has got to.
     fn flight(&self, i: usize, from: usize, launched: f32, time: f32) -> ([f32; 2], f32) {
-        let (home, facing) = self.place_at(from, time);
-        let Some(strikes) = self.strikes.get(&i).filter(|s| !s.is_empty()) else {
-            // It never got to fire: straight out.
-            let far = (time - launched) * FIGHTER_SPEED.to_f64() as f32;
-            let (s, c) = facing.sin_cos();
-            return ([home[0] - s * far, home[1] + c * far], facing);
-        };
-        let first = strikes[0].0;
-        let now = strikes.iter().rposition(|s| s.0 <= time);
-        let target = strikes[now.unwrap_or(0)].1;
-        // A target launched after it would lead back here.
-        let there = if target < i {
-            self.place_at(target, time).0
-        } else {
-            let piece = self.film.actors.get(target).map_or(0, |a| a.piece);
-            self.spot_at(piece, time).0
-        };
-        let angle = i as f32 * 2.4 + (time - first).max(0.0) * 1.5;
-        let (s, c) = angle.sin_cos();
-        let round = [there[0] + c * 350.0, there[1] + s * 350.0];
-        if now.is_some() {
-            return (round, angle);
+        let home = self.film.actors.get(from).map_or(0, |a| a.piece);
+        let (mut at, mut heading, _) = self.spot_at(home, launched);
+        let mut there_for = 0.0;
+        let legs = self.flights.get(&i).map_or(&[][..], Vec::as_slice);
+        for (n, &(since, piece)) in legs.iter().enumerate() {
+            if since > time {
+                break;
+            }
+            let end = legs.get(n + 1).map_or(f32::INFINITY, |l| l.0);
+            let until = end.min(time);
+            let there = self.spot_at(piece, until).0;
+            let way = [there[0] - at[0], there[1] - at[1]];
+            let far = way[0].hypot(way[1]);
+            let speed = FIGHTER_SPEED.to_f64() as f32;
+            let flown = (until - since) * speed;
+            if far > 1.0 {
+                heading = (-way[0]).atan2(way[1]);
+            }
+            there_for = (flown - far).max(0.0) / speed;
+            at = match flown < far {
+                true => between(at, there, flown / far),
+                false => there,
+            };
         }
-        let k = (time - launched) / (first - launched).max(0.01);
-        let way = [round[0] - home[0], round[1] - home[1]];
-        (
-            between(home, round, k.clamp(0.0, 1.0)),
-            (-way[0]).atan2(way[1]),
-        )
+        // Strewn over a square, which turns once it has got there.
+        let off = [12.9898, 78.233].map(|k| {
+            let at_random = ((i as f32 * k).sin() * 437.585).rem_euclid(1.0);
+            WING * (2.0 * at_random - 1.0)
+        });
+        let turned = there_for * 1.5;
+        let (s, c) = turned.sin_cos();
+        let at = [
+            at[0] + off[0] * c - off[1] * s,
+            at[1] + off[0] * s + off[1] * c,
+        ];
+        let heading = match there_for > 0.0 {
+            true => off[1].atan2(off[0]) + turned,
+            false => heading,
+        };
+        (at, heading)
     }
 
     /// The shots fired by `to` that may still fly at `from`.
@@ -2232,8 +2244,13 @@ pub(crate) mod tests {
                 (800, Happening::Lost { who: 1 }),
             ],
             unseen: Vec::new(),
+            flights: Vec::new(),
             length: 1000,
         };
+        battle_of(film)
+    }
+
+    fn battle_of(film: Film) -> View {
         let setups = [0, 1].map(|i| moo3_sim::EmpireSetup {
             name: format!("E{i}"),
             controller: moo3_sim::Controller::Ai,
@@ -2304,6 +2321,43 @@ pub(crate) mod tests {
             assert_eq!(v.unseen((true, 1, 100)), hidden);
             assert!(!v.unseen((false, 1, 100)));
         }
+    }
+
+    /// A wing that is shot down before it fires was on its way to its enemy
+    /// all the same, and it keeps together.
+    #[test]
+    fn fighters_fly_together_at_the_enemy_they_were_sent_at() {
+        let mut film = battle().film;
+        let planet = film.actors[2];
+        for _ in 0..70 {
+            film.flights.push(moo3_sim::film::Flight {
+                who: film.actors.len(),
+                since: 200,
+                to: 0,
+            });
+            film.actors.push(Actor {
+                kind: ActorKind::Fighter { from: 2, at: 200 },
+                ..planet
+            });
+        }
+        let v = battle_of(film);
+        let middle = |time: f32| {
+            let all: Vec<[f32; 2]> = (3..73).map(|i| v.place_at(i, time).0).collect();
+            let mean = [0, 1].map(|k| all.iter().map(|p| p[k]).sum::<f32>() / 70.0);
+            let far = |p: &[f32; 2]| (p[0] - mean[0]).hypot(p[1] - mean[1]);
+            assert!(all.iter().all(|p| far(p) < WING * 1.6), "{time}: {all:?}");
+            mean
+        };
+        // From the planet at 12,000 down to the ship, 2,171 a second.
+        for (time, y) in [(2.0, 12_000.0), (4.0, 7_658.0), (5.0, 5_487.0)] {
+            let at = middle(time);
+            assert!(
+                at[0].abs() < 60.0 && (at[1] - y).abs() < 60.0,
+                "{time}: {at:?}"
+            );
+        }
+        let (at, ship) = (middle(10.0), v.spot_at(0, 10.0).0);
+        assert!((at[1] - ship[1]).abs() < 60.0, "{at:?} {ship:?}");
     }
 
     #[test]
