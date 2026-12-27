@@ -378,6 +378,16 @@ impl Ground {
         }
     }
 
+    /// As until network protocol 65 ([`Tactics::fires_at_first_look`]).
+    fn fires_at_first_look(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.fires_at_first_look();
+        }
+    }
+
     /// Enemies can be out of sight ([`Tactics::detect`]).
     fn detect(&mut self, ai: &mut GameRng) {
         if let Self::Map {
@@ -1421,7 +1431,15 @@ pub fn resolve_on(
                 }
                 let weapon = ships[i].mounts[m].weapon;
                 if shooters {
-                    let next = match tactics::quarry(&ships, &flying, &mut ground, i, t, ai) {
+                    let next = match tactics::quarry(
+                        &ships,
+                        &flying,
+                        &mut ground,
+                        i,
+                        t,
+                        ai,
+                        film.as_deref_mut(),
+                    ) {
                         Err(flight) => t + flight,
                         Ok(list) => {
                             if let Some(to) = pick(&list, rng) {
@@ -2820,6 +2838,9 @@ pub fn fight_scheduled_battles(
             }
             if state.past.before_wings {
                 ground.before_wings();
+            }
+            if state.past.fires_at_first_look {
+                ground.fires_at_first_look();
             }
         }
         if state.past.scouts_attack {

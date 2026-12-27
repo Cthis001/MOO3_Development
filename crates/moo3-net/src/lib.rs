@@ -119,8 +119,10 @@ pub use turn::{
 /// comes to its new unrest after, and a planet that breaks away or is given to
 /// another empire settles at Unrest2; 65 a hit in a space battle does a random share
 /// of its weapon's damage, fighters go for the nearest ship or planet at once and
-/// fire together, and a battle ends when a side next looks at who is left.
-pub const PROTOCOL: u16 = 65;
+/// fire together, and a battle ends when a side next looks at who is left; 66 a
+/// space battle's fleets, bases and planets pick nothing to fire at on their first
+/// look, nor on the first after an order, so fighters leave a little into it.
+pub const PROTOCOL: u16 = 66;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

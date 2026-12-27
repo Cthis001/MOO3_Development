@@ -1,9 +1,10 @@
-# Handoff: how long a planet holds out in a space battle (row 8.1), 2026-12-27
+# Handoff: when fighters leave in a space battle, and how they fly in (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+[how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
 [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
@@ -77,34 +78,35 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-planet-holds-out.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Fighters do not fight
-fighters" and the rolls of a hit. Network protocol 65; earlier saves keep the old rules
-(`PastRules::before_wings`).
+[Plan and outcome](docs/plans/8.1-first-launch.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "The first look" and "A wing on
+its way". Network protocol 66; earlier saves keep the old rule (`PastRules::fires_at_first_look`).
 
-* Pinell in `qaB_landing_orig_t202.gam`, held with no orders, was read out of the running original's
-  memory four times: over after 34, 40, 42 and 44 seconds. The port takes 28 to 49, 36 on average (34
-  before), and wins with nobody lost in 12 of 12.
-* Changed: each hit does a random share of its damage, in every space battle; fighters go straight for
-  the nearest ship or planet, fire together about every 3 seconds and from 3400; a battle ends at a
-  side's next look.
-* Nothing got worse against the original's saves (`battle_compare` with 12 dice, `driver.sh parity`).
+* The first look for anything in range picks nothing, at the start and after every order of a person's.
+  So a base launches 1 to 3.3 seconds into a battle that is watched, as the original's (1.2 to 3), and
+  4 to 8 seconds into one that is not.
+* The original never hid the fighters. The port drew them spread over the whole fleet; they now fly as
+  one tight group from the middle of what launched them. At Pinell nothing shows until about 9:49.
+* Pinell with no orders: 31 to 44 seconds, 12 of 12 won with nobody lost. The original took 34 to 44.
+  Against the original's saves nothing got clearly better or worse.
 
 ## Left
 
-* The original's space base sends its fighters 1.7 to 2.6 seconds into the battle, the port's at once.
-  Not traced. The port's battles run about that much ahead.
+* The original's launches come about a third of a second later than its own times add up to. Not
+  explained, not modelled.
+* A bay's readiness (`+0xd8`) is cleared by a launch and set again by the goal (`0x544290`). The port
+  uses its own relaunch time.
+* What a wing does over its target was not measured: here the group turns on the spot.
 * A person's missiles sent at incoming fighters still meet them near the ship that sent them.
 * The jitter of a side's 5 second look is 0 to 16 tenths in the original, 0 to 17 here.
-* For QA: our fighters do not wait until the base's are gone, they fly for the planet at once. Times
-  taken at the VICTORY box are some seconds longer than the battle.
 * When ships are lost, the original's others spread out round the circle again (`0x533127`,
   `0x530980`). Here they stay where they stood.
-* How to read the original's memory in a battle, the recordings and the probe for the port:
-  `MOO3_RE/fighters81` (`orig.py`, `play.py`, `runs.sh`, `rec.py`, `an.py`, `tac_probe.rs`, which goes in
-  `crates/moo3-headless/examples`; `HELD=1 FILM=1 LOG=1`). The copy of the original it plays was deleted;
-  make a new one from the install, never play the install itself.
-* The lists of [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
+* Scripts that time launches and film a battle in the running original and in the port's window:
+  `MOO3_RE/launch81` (`quick.py`, `quickw.py`, `film.py`, `filmz.py`, `live.py` with `pfilm.py`,
+  `psheet.py`). The copy of the original they play was deleted; make a new one from the install, never
+  play the install itself.
+* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+  [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
   [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
   [undetected ships](docs/handoffs/undetected-ships/handoff.md),
   [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and

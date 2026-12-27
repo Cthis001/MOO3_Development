@@ -639,9 +639,11 @@ random ship still there of the target.
 
 **Anything in range** (`tSCAI_FireAtAnything`, `0x54b9a0`). A task force
 has two shooters: the one above, at the enemy it was sent after, and one at
-whatever this order picks. It picks at once, then every 5 seconds, or
-every second in a battle somebody plays (here is the five seconds these
-notes once took for a rate of fire): missiles within 8500 of it, then
+whatever this order picks. It looks every 5 seconds, or every second in a
+battle somebody plays (here is the five seconds these notes once took for a
+rate of fire). Its first look (flag `+0x48` still 0) picks nothing and only
+makes a shooter with no target (`0x54b710`); see "The first look" below. Every
+later one picks: missiles within 8500 of it, then
 fighters, then the target it has while that is alive, in range (without the
 1000 a planet is let off) and in clear sight, then the nearest task force,
 the nearest orbital, the nearest planet (`0x54a850`, `0x54aa60`,
@@ -825,8 +827,30 @@ The port's are the means of 8 dice from a corner and 4 from a side; all 12 run
 from 28 to 49 seconds, 36 on average, and by the rules before from 27 to 47, 34
 on average. (A corner is 1.41 times as far off as a side; where run 1 began was
 not read, only that its first shot came as late as from a corner.) What is left
-of the difference is there from the start, and not traced: nothing leaves a base
-in the first second and a half.
+of the difference is there from the start: nothing leaves a base in the first
+second and a half (next).
+
+**The first look** of a fire-at-anything-in-range order (`0x54b9a0`) picks no
+target. It makes a shooter with target -1, which keeps its own time from then on:
+every 1.5 seconds, half a second more or less (`0x54e730`), and does nothing
+while it has no target. The second look comes a second later, or 5 seconds later
+when nobody plays or watches, with up to a third of that more or less, and hands
+the shooter its first target (`0x54b620`). The shooter fires at its next moment.
+So a base launches from 1.0 to 3.3 seconds into a battle somebody watches, 1.6 on
+average, by the code. An order by a person makes a new fire-at-anything order,
+which waits the same way again. Group attacks and cover start at once: theirs is
+a shooter with a target. One whose target is gone is replaced by a new one, which
+fires at once.
+
+In the running original Pinell's base launched 1.78, 2.03, 1.73, 2.57, 2.98,
+1.23, 1.73, 1.55, 1.86, 1.98 and 2.03 seconds in: 2.0 on average. The third of a
+second more than the code's own times gives is not explained.
+
+**A wing on its way** is in plain sight in the original too. All 70 fighters fly
+as one group, evenly spread over a square that reaches 200 units each way from its
+middle, straight for the task force at 2171 a second. The camera starts at the
+player's fleet with the planet out of the picture, so the group shows only when
+it flies in, 8 to 10 seconds into the battle.
 
 **A retreat** (`0x5423f0`, `0x546290`) ends the task force's other orders
 (`0x544c90`), its shooting among them, and sends it straight ahead for
@@ -854,6 +878,15 @@ before) nothing got worse: of the long game's 2238 battle stars ships match at
 `saves_install_2026-12-23`'s 365 at 142, 271 and 344 (142, 269 and 342). Pinell
 ceded is still won with nobody lost (12 of 12), and Atria under Assault Planet too
 (6 of 6).
+
+Until network protocol 65 (`PastRules::fires_at_first_look`) the first look picked
+a target and its shooter fired at once. With the wait, Pinell with no orders takes
+31 to 44 seconds over 12 dice, 38 on average (36 by the rules before with the same
+dice), and is still won with nobody lost in 12 of 12, ceded too. Against the
+original's saves nothing got clearly better or worse: of the long game's 2238
+battle stars ships match at 1656 (1648 before), survivors at 1897 (1899) and bases
+at 2093 (2090); of `saves_install_2026-12-23`'s, with 48 dice, 1472: 592, 1080 and
+1379 (578, 1087 and 1386).
 
 **Firing at recharge** (cthis, 2026-12-27). `tactics::Firing` has a second
 way, `Recharge`: each weapon fires as soon as it has recharged, with all
@@ -1177,8 +1210,8 @@ from the battle results.
 These are the port's own, not traced:
 
 * planets' sizes: `250 + 50 * size` units across half of one;
-* the way fighters fly: straight to their first target, then round
-  whatever they fire at (shots are drawn from the weapons' own rows, see
+* what fighters do once they are there: the group turns on the spot over what
+  it was sent at (shots are drawn from the weapons' own rows, see
   "Weapons' pictures" below, and a shot with none as a 0.3-second line);
 * every missile is drawn as `mis01`, one for a launch;
 * a planet without a picture of its own gets the row of `TerrainFiles` its
