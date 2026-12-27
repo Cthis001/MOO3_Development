@@ -1282,9 +1282,8 @@ pub fn force_stat(
     }
 }
 
-/// The longest name a force may have. The original's box makes names longer
-/// than it shows ("57 Command Center Division"); its own limit on typing is
-/// not traced.
+/// The longest name a force may have. The original's box stops typing at 17
+/// characters but starts with longer names ("57 Command Center Division").
 pub const MAX_FORCE_NAME: usize = 32;
 
 /// The ground forces an empire has now, on planets and aboard its task

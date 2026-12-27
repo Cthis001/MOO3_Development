@@ -51,7 +51,7 @@ const PICTURE: &str = "RacePicR";
 const PICTURE_NAME: &str = "RacePicR@10,292/RaceNmeR@16,11";
 /// The empire name box.
 const NAME_BOX: &str = "EUINRect@154,2/@2,5";
-const NAME_CHARS: usize = 24;
+use crate::choose_race::NAME_CHARS;
 /// The options' descriptions: a row each (`OptDtlR%d`), with a name and a
 /// description.
 const DETAIL_ROWS: usize = 5;

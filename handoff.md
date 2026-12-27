@@ -1,9 +1,10 @@
-# Handoff: Alzirr's most people a turn after loading (row 7.14), 2026-12-27
+# Handoff: unrest words, Escape on Ship Design, box limits (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
+([Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
+[shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
@@ -80,26 +81,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/remembered-limits.md), rules in
-[population.md](docs/reverse-engineering/population.md), "What an empty region remembers". Network
-protocol 66; earlier saves keep the old rules (`PastRules::crumbs_stay`).
+[Plan and outcome](docs/plans/unrest-words-and-box-limits.md) (QA items 333 and 334).
+No turn rule, save or network protocol changed.
 
-* QA's difference at Alzirr I and II was not chance. The Muror settle 0.05 people a turn there, too few
-  for the Planets list to show.
-* An empty region that settlers weigh remembers what it holds for no species, and gives that to whoever
-  asks once they move in, until the next turn starts (`Region::remembered`).
-* Growth empties a region it leaves with under 0.0008 people.
-* All six of QA's figures match on turn 201; the test is
-  `free_planets_most_people_match_the_original_on_the_turn_200_save`.
+* The planet screen says "Unrest Level 1", 2 or 3, "Revolt" and "Subjugated".
+* Escape shuts an open item panel of NEW DESIGN alone, any of the four; the next one
+  the screen.
+* Both ASSEMBLY names stop typing at 17 characters, an empire's name at 20, a save's at
+  50, multiplayer names at 31, chat at 255. SAVE GAME refuses `. \ / : * ? " < > |`. `text_boxes_stop_typing_where_the_originals_do` checks them against the install.
+* A new spy's three sentences are all there; which one shows is chance.
 
 ## Left
 
-* The same shows on a planet with an owner, for one turn, in a region that migrants settled that turn.
-  It follows from the program and the port does it; nobody has looked in the original.
-* A region whose people die out and that others spill into the same turn, without having been weighed,
-  still remembers the first people's limit in the original. Not ported.
-* Equal figures over several runs of the original do not rule out chance: its saves hold the dice.
-* The lists of [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
-  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
-  [the ship design list](docs/handoffs/design-list-scrolling/handoff.md) and
-  [the Planets list's most people](docs/handoffs/most-people-column/handoff.md) still stand.
+* **Words longer than their box** (QA, 2026-12-27, original against port). In the original
+  a save's name, both network names and the chat line scroll inside the box, the cursor
+  at its right edge; the encyclopedia's search and an empire's name spill to the left
+  over their label; 20 W fit a planet's, a star's and a design's box. The port spills
+  to the right in every box, the cursor with it, and 20 W do not fit.
+* The engine speed box has no limit in the original, 6 digits here.
+* An item panel part way through its slide takes no Escape here, as on the planet
+  screen. By the original's code Escape while one opens would find the screen's own
+  button; nobody has watched it.
+* What [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
+  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md) and the
+  handoffs they name list under "Left" still stands.
