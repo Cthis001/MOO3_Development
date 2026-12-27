@@ -2470,6 +2470,19 @@ fn klackon() -> Option<moo3_sim::GameState> {
     Some(moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap())
 }
 
+/// A loaded game's first orders go by what its empires' governments and
+/// entourages do to them (`0x4ac6c0`), which until network protocol 59 only the
+/// first turn worked out.
+#[test]
+fn a_loaded_game_has_its_empires_effects_at_once() {
+    let Some(state) = klackon() else { return };
+    let with = |f: fn(&moo3_sim::Empire) -> bool| state.empires.iter().filter(|e| f(e)).count();
+    let governed = with(|e| !e.government_effects.is_empty());
+    let led = with(|e| !e.leader_effects.is_empty());
+    println!("{governed} governed, {led} led of {}", state.empires.len());
+    assert!(governed > 1 && led > 0);
+}
+
 /// Achird I: its star, and itself.
 fn achird(state: &moo3_sim::GameState) -> (usize, &moo3_sim::system::Planet) {
     let at = state.galaxy.names.iter().position(|n| n == "Achird");

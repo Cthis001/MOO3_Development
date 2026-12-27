@@ -84,7 +84,7 @@ are not ported.
 A dead empire's place in the table is empty (`0x4ae1b0`), and the first loop
 of `0x6baba0` counts only the places that are not. So dead empires are not
 rolled for, not struck, and not among the `players` of the luck formula. The
-port rolled for them until network protocol 62 (`PastRules::
+port rolled for them until network protocol 61 (`PastRules::
 events_strike_the_dead`).
 
 `tEmpireModifiersEffect` (table at `0x927f04`) shares slot 4 with

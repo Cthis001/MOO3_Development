@@ -352,15 +352,19 @@ pub struct PastRules {
     /// war and the two can hold no treaty or trade agreement, as until network
     /// protocol 59.
     pub ended_wars_stay_declared: bool,
+    /// A game begun from one of the original's saves plays its first turn
+    /// without what its empires' governments, war footings and entourages do to them
+    /// ([`GameState::from_original_by`]), as until network protocol 60.
+    pub loads_without_effects: bool,
     /// Random events are rolled for dead empires too, and strike them, as
-    /// until network protocol 62.
+    /// until network protocol 61.
     pub events_strike_the_dead: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 31] = [
+    pub const ALL: [PastRules; 32] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -392,6 +396,41 @@ impl PastRules {
             starts_unstaffed: false,
             launches_spare_incoming: false,
             ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -425,6 +464,7 @@ impl PastRules {
             starts_unstaffed: false,
             launches_spare_incoming: false,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -458,6 +498,7 @@ impl PastRules {
             starts_unstaffed: false,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -491,6 +532,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -524,6 +566,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -557,6 +600,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -590,6 +634,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -623,6 +668,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -656,6 +702,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -689,6 +736,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -722,6 +770,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -755,6 +804,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -788,6 +838,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -821,6 +872,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -854,6 +906,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -887,6 +940,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -920,6 +974,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -953,6 +1008,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -986,6 +1042,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1019,6 +1076,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1052,6 +1110,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1085,6 +1144,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1118,6 +1178,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1151,6 +1212,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1184,6 +1246,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1217,6 +1280,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1250,6 +1314,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1283,6 +1348,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1316,6 +1382,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1349,6 +1416,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
         PastRules {
@@ -1382,6 +1450,7 @@ impl PastRules {
             starts_unstaffed: true,
             launches_spare_incoming: true,
             ended_wars_stay_declared: true,
+            loads_without_effects: true,
             events_strike_the_dead: true,
         },
     ];
@@ -1786,6 +1855,14 @@ impl GameState {
             reports: Vec::new(),
             movies: Vec::new(),
         };
+        // The original fills every empire's modifier lists as a game is
+        // loaded (`0x4ac6c0`), so its first orders go by them.
+        if !past.loads_without_effects {
+            for e in &mut state.empires {
+                e.leader_effects = crate::leaders::modifiers(&races.leaders, &e.entourage);
+                e.government_effects = government_effects(&races, e);
+            }
+        }
         Self::apply_events(&state.events, &mut state.empires, &mut state.galaxy.systems);
         state.pay_discoveries();
         let parties = state.parties(&races);

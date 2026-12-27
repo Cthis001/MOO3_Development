@@ -850,7 +850,7 @@ mod tests {
             assert_eq!(events.len(), 2);
             assert!(events.iter().all(|e| living.contains(&e.empire)));
         }
-        // By the rules until protocol 62 the dead get good events.
+        // By the rules until protocol 61 the dead get good events.
         let events = struck(5, &all, &all);
         assert_eq!(events.len(), 4);
         assert!(events.iter().all(|e| r.rows[e.row].good));

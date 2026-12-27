@@ -312,7 +312,11 @@ impl SaveGame {
         if today.is_err() {
             // The newest build of each other start, the newest first.
             let starts: &[fn(&PastRules) -> bool] = match self.original {
-                Some(_) => &[|p| p.before_seen_stances, |p| p.before_kept_orders],
+                Some(_) => &[
+                    |p| p.loads_without_effects,
+                    |p| p.before_seen_stances,
+                    |p| p.before_kept_orders,
+                ],
                 None => &[|p| p.starts_unstaffed, |p| p.starts_in_task_forces],
             };
             for other in starts {

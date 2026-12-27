@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([wars that have ended](docs/handoffs/ended-war-marks/handoff.md),
+([a new game's early economy](docs/handoffs/early-economy/handoff.md),
+[wars that have ended](docs/handoffs/ended-wars/handoff.md),
 [AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
 [**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
 [a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
@@ -66,7 +67,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and counts](docs/plans/random-event-reports.md). QA item 328. Network protocol 63.
+[Plan and counts](docs/plans/random-event-reports.md). QA item 328. Network protocol 62.
 
 * The port rolls random events as often as the original: 0.102 a turn for each empire over 54
   games against 0.098 in the original's saves. What was missing were the reports of events that act on a
@@ -79,8 +80,9 @@ what they list under "Left", as do the older ones they name.
 
 ## Left
 
-* Nothing of item 328. QA's count of whole SitRep lists over 20 turns from the KLACKON save was
-  still to come; expect about one event in 11 turns for each empire at Normal.
+* Nothing of item 328. QA's count of whole SitRep lists from the KLACKON save (19 turns, a build
+  without this fix) had 1 event in the original and 2 in the port, too few to tell. Expect about one
+  event in 11 turns for each empire at Normal.
 * What [small differences](docs/handoffs/small-differences/handoff.md) and
   [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) list under "Left"
   still stands.
