@@ -1425,7 +1425,7 @@ addr	row	verdict	port	note
 0x463ea0	9.94	Covered	moo3-sim/src/antarans.rs	Antaran expedition, tech term: average highest level of the empire's fields of a school.
 0x464020	9.94	Covered	moo3-sim/src/antarans.rs	The same average for the inbound phase's schools.
 0x465060	9.94	Covered	moo3-data/src/rules/events.rs	Reads the expedition's LotteryBalls table, a column per phase.
-0x525970	9.94	Gap		A star's system ships (up to 18) formed into one pseudo task force for a battle, named Guardian or System Defense Ships. In the port each fights as a ship with no task force. Battle work (8.1).
+0x525970	9.94	Covered	moo3-sim/src/battle.rs	A star's system ships (up to 18) formed into one pseudo task force for a battle, named Guardian or System Defense Ships, which cannot retreat. One group for each empire in the port, without the limit of 18.
 0x559d20	9.94	Covered	moo3-sim/src/breakaway.rs	A dead empire's research emptied with its slot (GameState::clear_slot).
 0x6b3b10	9.94	Covered	moo3-sim/src/breakaway.rs	A breakaway empire made: player record, flag, starting government, leaders, treasury and policies.
 0x6c7000	9.94	Covered	moo3-sim/src/antarans.rs	An Antaran X special is made and takes one artifact out of the pool.
@@ -1525,7 +1525,7 @@ addr	row	verdict	port	note
 0x53e2b0	9.94	N/A		The same, kind 1.
 0x53e350	9.94	N/A		The same, kind 2.
 0x53e660	9.94	Covered	moo3-sim/src/battle.rs	A task force's retreat event: it is marked away.
-0x542a40	9.94	Gap		The side's AI goal, slot 8: can anyone still do harm? When neither side can (no estimated damage, no indirect fire, nothing in flight) the battle ends at once. The port has its own rule: with nothing left to fire the battle runs on until its time is up. Battle work (8.1).
+0x542a40	9.94	Covered	moo3-sim/src/battle/tactics.rs	The side's AI goal, slot 8: can anyone still do harm? When neither side can (no estimated damage, no indirect fire, nothing in flight) the battle ends at once. `tactics::harmless`.
 0x5438c0	9.94	Covered	moo3-sim/src/battle.rs	The goals of a side nobody controls: group attack, or indirect fire and carriers, and the retreat rule.
 0x5445d0	9.94	Covered	moo3-sim/src/battle.rs	The side's AI goal, each frame: counts ships at first, then acts every 5 seconds with jitter.
 0x545710	9.94	Covered	moo3-sim/src/battle.rs	A side's think: the end check first, then its goals.
@@ -1540,9 +1540,9 @@ addr	row	verdict	port	note
 0x54c2e0	9.94	Covered	moo3-sim/src/battle.rs	Cover: a new shooting order when the aim changes.
 0x54d910	9.94	Covered	moo3-sim/src/battle_map.rs	Cover: lays a shadow strip out in rows of cells. The port tests each cell's corner against the strip's four sides instead.
 0x54de80	9.94	Covered	moo3-sim/src/battle.rs	Makes a shooting order for one target.
-0x54e3e0	9.94	Gap		Whether anything lies on the line of fire between two task forces; a shot waits when something does. Nothing blocks a line of fire in the port (row 9.12). Battle work (8.1).
+0x54e3e0	9.94	Covered	moo3-sim/src/battle_map.rs	Whether anything lies on the line of fire between two task forces; a shot waits when something does. `Map::clear` in `battle::tactics`, for planets and moons (row 8.1).
 0x54e550	9.94	Covered	moo3-sim/src/battle.rs	Opens an attack once distance and line of fire allow.
-0x54e730	9.94	Gap		The shooting AI: fires what is ready on ticks 1.5 seconds apart with jitter (5 seconds in a battle nobody plays). The port fires each weapon the instant it is ready, so its battles are over sooner (row 9.12, open item 5.11). Battle work (8.1).
+0x54e730	9.94	Covered	moo3-sim/src/battle/tactics.rs	The shooting AI: fires what is ready on ticks 1.5 seconds apart with jitter, whether or not anybody plays. `battle::tactics` (row 8.1); firing at recharge is kept as a switch, off.
 0x54ece0	9.94	Covered	moo3-sim/src/battle_map.rs	Cover: the movement order kept for the hiding place.
 0x54ee30	9.94	Covered	moo3-sim/src/battle_map.rs	Finds a way round the planets in a battle someone plays.
 0x54f560	9.94	Covered	moo3-sim/src/battle_map.rs	Gives a task force its orbital movement order.
