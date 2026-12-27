@@ -827,12 +827,17 @@ pub(crate) struct Seat<'a> {
 /// where it was found. Orion's star is then named "Orion". The planet
 /// replaced goes with its specials (`0x410b10`); an Antaran X on it lets
 /// its artifact go (`0x6c5f60`). Returns each empire's home star.
+///
+/// The New Orions' home gets its buildings by `own`, what they knew before
+/// `0x40a780` gave them their technologies, everyone else's by `first`,
+/// what they know after: `0x405260` calls it between the two. Without `own`
+/// every home goes by `first`, as before network protocol 58.
 pub(crate) fn place_homeworlds(
     rules: &RaceRules,
     sheet: &StarSheet,
     galaxy: &mut crate::galaxy::Galaxy,
     seats: &[Seat<'_>],
-    first: Option<&crate::research::Research>,
+    [own, first]: [Option<&crate::research::Research>; 2],
     artifacts: &mut crate::antarans::Antarans,
     seed: u64,
 ) -> Vec<Option<StarId>> {
@@ -894,9 +899,9 @@ pub(crate) fn place_homeworlds(
             rules
                 .homeworlds
                 .buildings(HomeworldKind::for_species(species)),
-            first,
+            own.filter(|_| id == crate::empire::NEW_ORIONS).or(first),
         ) {
-            add_home_buildings(&rules.research, research, b, &mut planet);
+            add_home_buildings(&rules.research, research, b, &mut planet, own.is_none());
         }
         let old = system.place_homeworld(sheet, planet);
         let mut lost = old.iter().flat_map(|p| &p.body.regions);
@@ -929,17 +934,21 @@ pub const ORION: &str = "Orion";
 /// buildings in every region, and each area kind's buildings in every area
 /// of that kind. Only buildings whose field levels `research` has are
 /// built; the original checks the first empire's research (record 0, the
-/// New Orions) for every homeworld.
+/// New Orions) for every homeworld, as it is when that home is made. No
+/// empire has the Antaran field, so a building that needs it is left out
+/// but with `antaran`, as before network protocol 58.
 fn add_home_buildings(
     rules: &crate::research::ResearchRules,
     research: &crate::research::Research,
     table: &moo3_data::rules::homeworld::HomeBuildings,
     planet: &mut Planet,
+    antaran: bool,
 ) {
-    use crate::planet_buildings::qualifies;
+    use crate::planet_buildings::{qualifies, rule};
     let ok = |id: &String| {
         let t = Tag::new(id);
-        qualifies(rules, research, t).then_some(t)
+        let held = || rule(rules, t).is_some_and(|a| a.requires.iter().all(|r| !r.antaran));
+        (qualifies(rules, research, t) && (antaran || held())).then_some(t)
     };
     let mut on_planet: Vec<(Tag, [u8; 8])> = table
         .planet
@@ -3917,6 +3926,57 @@ mod tests {
         assert_ne!(made(true), Fixed::from_int(77));
     }
 
+    /// A new game's homeworlds are staffed before their first turn, and the
+    /// New Orions' home has the buildings they could build before they were
+    /// given their technologies: the figures of the original's own first
+    /// autosaves. Until network protocol 57 nobody worked there yet, and
+    /// the home had every building.
+    #[test]
+    fn a_new_game_opens_with_its_homeworlds_staffed() {
+        use crate::state::PastRules;
+        let Some(install) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+        let config = crate::GalaxyConfig {
+            star_count: 12,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(RaceRules::new(&g, 0)),
+            ..crate::GalaxyConfig::default()
+        };
+        // Klackon, whose people all start with the same government's taxes.
+        let setup = crate::EmpireSetup {
+            name: "One".into(),
+            controller: crate::Controller::Human,
+            start: Default::default(),
+            race: 6,
+            banner: Default::default(),
+            picks: None,
+        };
+        let home = |past, empire: u32| {
+            let setups = std::slice::from_ref(&setup);
+            let s = crate::GameState::with_empires_by(3, &config, setups, past);
+            let mut all = s.galaxy.systems.iter().flatten().flat_map(|s| &s.planets);
+            let home = all.find(|p| p.owner == Some(EmpireId(empire)));
+            home.unwrap().clone()
+        };
+        let areas = |p: &Planet| -> usize {
+            let all = p.body.regions.iter().flat_map(|r| &r.area_buildings);
+            all.map(Vec::len).sum()
+        };
+        let now = PastRules::default();
+        let mut all = PastRules::ALL.into_iter();
+        let before = all.find(|p| p.starts_unstaffed).unwrap();
+        let factor = |past, empire| home(past, empire).economy.factor.to_f64();
+        assert_eq!(factor(now, 1), 1.1125335693359375);
+        assert_eq!(factor(now, 0), 1.2459564208984375);
+        assert_eq!(factor(before, 1), 1.0);
+        // The two seats of government.
+        assert_eq!(areas(&home(now, 0)), 2);
+        assert!(areas(&home(before, 0)) > 2);
+    }
+
     /// What a farm and a mine would give in a region goes by who lives
     /// there, and in an empty one by who is most of the planet
     /// (`0x6bf9c0`). The owner's race row counts for both whoever lives
@@ -4131,7 +4191,7 @@ mod tests {
             Areas([Some(AreaKind::Farm), None, Some(AreaKind::Spaceport)]),
             Areas([Some(AreaKind::Mine), Some(AreaKind::Farm), None]),
         ]);
-        add_home_buildings(&rules, &research, &table, &mut p);
+        add_home_buildings(&rules, &research, &table, &mut p, false);
         // Map order, each once, and only what the field levels allow.
         assert_eq!(p.buildings, vec![Tag::new("PlanA"), Tag::new("PlanB")]);
         for r in &p.body.regions {

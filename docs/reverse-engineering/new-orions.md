@@ -83,7 +83,8 @@ Defense Ships" pseudo task force (`0x46bd90`, `0x525970`), and
 4. The galaxy (`0x405260`): empire 0's homeworld at Orion through the same
    path as a player's (`0x406180`, `0x4106b0`, `0x4116c0`, `0x4062d0`),
    the system named `Orion`; then seat 2 (`0x5c0ed0(0, 2)`) and
-   `0x40a780`; then the players' seats (a member when the start is inner,
+   `0x40a780`, so their home's buildings go by what they knew before they were given
+   their technologies (below); then the players' seats (a member when the start is inner,
    by the race's `+5` byte or a coin when it is either) and homes.
 5. Each empire's start (`+0x128`, `+0x7c`), the senate (`0x5c1000`, which
    also makes empire 0 president), the power snapshot.
@@ -101,6 +102,11 @@ Defense Ships" pseudo task force (`0x46bd90`, `0x525970`), and
 * `0x40a780`'s technologies: the five Antaran technologies and then every
   project they have are known at once (`projects::know`). Knowing them is
   no Antaran win: the original checks when a technology is learned.
+* Their home's buildings (`0x40a540`, 2026-12-27): the Elder table lists nearly every building,
+  but `0x6645e0` finds the fields at their starting levels and no Antaran field, so
+  only `BscSysMd` and `SWLEMMod` are built, beside the two seats. All ten of the
+  original's first autosaves looked at agree. The port went by the technologies given
+  after, and built them all, until network protocol 58.
 * Multiplayer: lobby and soak seats map client `c` to empire `c + 1`.
 
 * Their fields' starting levels, rolled as above on the galaxy's

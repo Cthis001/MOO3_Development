@@ -315,6 +315,31 @@ fn a_game_begun_with_task_forces_formed_loads() {
     assert!(save.replay_started(start, &|_, _| {}).is_err());
 }
 
+/// A new game begun on a build that left its homeworlds unstaffed until their
+/// first turn loads from that start, by the newest rules that had it.
+#[test]
+fn a_game_begun_with_unstaffed_homeworlds_loads() {
+    let start = |past: moo3_sim::PastRules| {
+        let mut state = first(&self::start());
+        if past.starts_unstaffed {
+            state.empires[1].maintenance += 6;
+        }
+        Ok(state)
+    };
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.starts_unstaffed).unwrap();
+    assert!(!before.starts_in_task_forces);
+    let mut state = start(before).unwrap();
+    let mut save = SaveGame::new([1; 32], [2; 32], self::start());
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        save.record(&[], report.hash.full);
+    }
+    assert!(save.replay(first).is_err(), "today's start is another");
+    let (loaded, _) = save.replay_started(start, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// This build plays and writes the kept save of its own [`PROTOCOL`]
 /// exactly. When it does not, saves and network games of the build before
 /// would break without a word.

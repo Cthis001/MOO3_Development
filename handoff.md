@@ -1,9 +1,10 @@
-# Handoff: the space battle's controls and looks (rows 8.1, 9.29), 2026-12-27
+# Handoff: a new game's first turn (row 7.14, QA items 314 and 315), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
+([the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
+[**what is left outside space battles**, in order](docs/handoffs/small-differences/handoff.md),
 [**computer-led fleets**](docs/handoffs/computer-led-fleets/handoff.md),
 [the space battle's controls and looks, first part](docs/handoffs/space-battle-controls/handoff.md),
 [what was left outside space battles](docs/handoffs/outside-space-battles/handoff.md),
@@ -61,51 +62,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-cthis, 2026-12-26: "any delay of the plan on 9 and below remove and proceed". This thread took
-the battle screen a player sees and uses; the battle's rules were the thread before this file's.
+[Plan](docs/plans/new-game-staffing.md). Network protocol 58.
 
-* PR 669: several task forces picked, orders by right click, the camera's keys and following,
-  groups, the battle's key table and cursors ([plan](docs/plans/battle-controls.md)).
-* PR 671, 675 and 678: SYSTEM VIEW ([plan](docs/plans/scheduler-system-view.md)). It picks the
-  planet to assault, does not show who will win, has the PLANET FORCES box and no orbit lines,
-  and its button is grey until a row is pressed. It opens on the original's planet at Pinell.
-* PR 674: a battle costs less to draw, no stars behind it, planets turn as the original's, a
-  station has its race's icon ([plan](docs/plans/battle-drawing.md)).
-* The PR with this file: the planet a battle is at and its moons are drawn, whether they fight
-  or not (`Film::globes`), at the original's sizes. Only a planet with a base has a health bar
-  and can be picked ([`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md),
-  "Planets").
-
-Rows 9.14, 9.22, 9.26, 9.28, 9.29 and 9.43 are done. Nothing was missing for bombarding and
-invading: the original has them on ORBITAL ATTACK only.
+* The original staffs every homeworld as it makes a game, before the galaxy ages for the first
+  time. The port did not, so turn 1 had a colony factor of 1: too little food, minerals and
+  industry, another budget, and a first colony ship without turns. It does now
+  (`economy::first_staffing`): 93 of 102 home planets in the original's first autosaves have
+  a like in the port to the last bit, where none had.
+* The New Orions' home opened with every advanced building. It has the original's four now.
+* Tax rate (17% or 21%), research funding (4% or about 30%) and the research points on turn 1
+  are chance in both games.
+* Saves begun before load from the earlier start (`PastRules::starts_unstaffed`).
 
 ## Left
 
-1. **Detection's screen part** (9.68). The rule comes first; nobody has it yet. Then
-   the battle view hides a piece its viewer's side has not seen: its ships, outline, health bar
-   and name, and the pointer and a box must not find it. Today both sides show everything.
-2. **The original beside the port**: the purple clouds of the
-   original's hits, a planet's turning, the station's icon and the moons. These were read in the code, not
-   watched.
-3. 8.1's row lists what else is left of the rules.
-
-## Good to know
-
-* TASK FORCES IN BATTLE lists only what is picked, so it is empty as a battle opens, in the
-  original too. QA took that for a fault in a two-player battle; tried with two windows, both
-  players pick their own task forces with a box or a click, and their orders count.
-* While the scheduler is up the port's game has the turn's outcome in it already: anything new
-  shown there must go by `Hud::before_battles`.
-* A battle opens over the middle of the player's own task forces in both games.
-* The rules still use one size for every planet (`PLANET_SIZE`); the drawing uses the body's own.
-* Measure before and after a change to drawing. The first try here changed nothing: each
-  drawing of the window counted as an event that asked for the next one, and the command
-  panel's words cost more than the field.
-* Playing still takes about half a processor core at 3834 by 2037: the field is drawn by the
-  processor, 25 times a second.
-* `MOO3_RE/battlectl/live.py EXE OUTDIR STEPS.py [client args]` runs a client window of its own
-  off the screen and posts clicks and keys to it alone; `live/speed.py` prints processor time
-  and memory, `live/s2.py` and `live/pz.py` try the controls. `k200.moo3save` with
-  `--battle space` opens a battle.
-* `cargo test -p` for one crate rebuilds everything here. Build once with
-  `cargo test --release --workspace --no-run` and run the programs it lists.
+* Nine of the 102 home planets still differ in a figure or two. Not looked into.
+* When a new game's budget has nothing for the military, the Planets list says "0 trn" for the
+  colony ship. That is what the original's code does (`0x4ca950`); it was not seen on its screen.
+* The computers' own orders on turn 1 were left to the thread on leftovers outside space battles.

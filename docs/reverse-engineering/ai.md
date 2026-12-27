@@ -2606,6 +2606,28 @@ planet's output, the empires' taxes, research and the senate's trade
 already worked out. The port does the same in `GameState::with_empires`;
 that pass draws its random numbers with turn key 0, which no turn uses.
 
+**The homeworlds are staffed first** (2026-12-27). In `0x4c62d0`, after
+"Placing Civilizations", each empire's slot 74 (`0x128`: the starting
+government, and its tax rate on the capital) is followed by its slot 31
+(`0x7c`, `0x6772a0`, then the sector's `0x6c4320` and the planet's `0x6988e0`),
+which staffs every planet it has. Only then come the senate (`0x5c1000`) and the
+starting ships (slot 76, `0x130`). So when the galaxy ages, the government area reads a colony
+factor (planet slot 136, `0x698ba0`) of 1.10 to 1.25 where the port had nobody at work
+and so 1. The buildings on the planet and in its regions (`BscSysMd` and `SWLEMMod`,
+0.125 jobs each) do not count yet: their values come through modifier lists first built
+in `0x4ac140`, as the galaxy ages. The areas' jobs and the buildings in the areas do
+(`0x669880`). Ported as `economy::first_staffing`.
+
+With it 93 of the 102 home planets in ten of the original's first autosaves have a like in 60
+of the port's new games, to the last bit in food, minerals, industry, research, gross product,
+balance, colony factor and idle people; none had before. The other nine differ in one or two
+figures only; not looked into further.
+
+Three things on turn 1 are chance in both games, not faults: the tax rate (a Sakkra start is
+government 2 four times in five, 20.6%, else government 1, 17.0%), a research funding of a few
+percent or of some thirty, and research points in the top bar (the senate's trade: every member
+has some, hardly anyone else).
+
 ## The New Orions' punishment (pass 149)
 
 The New Orions' AI military keeps one empire to punish at `+0x27c` (a

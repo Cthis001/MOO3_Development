@@ -11900,7 +11900,8 @@ fn real_empires_scrap_what_they_cannot_maintain() {
             .count()
     };
     for controller in [Controller::Ai, Controller::Human] {
-        let mut s = GameState::with_empires(3, &config, &[setup(controller)]);
+        // A game whose empire has more by then than the ships it never scraps.
+        let mut s = GameState::with_empires(1, &config, &[setup(controller)]);
         let me = s.empires[1].id;
         // Twenty turns of paying its way: nothing is scrapped, and the
         // budget is what the units cost.

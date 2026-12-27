@@ -313,7 +313,7 @@ impl SaveGame {
             // The newest build of each other start, the newest first.
             let starts: &[fn(&PastRules) -> bool] = match self.original {
                 Some(_) => &[|p| p.before_seen_stances, |p| p.before_kept_orders],
-                None => &[|p| p.starts_in_task_forces],
+                None => &[|p| p.starts_unstaffed, |p| p.starts_in_task_forces],
             };
             for other in starts {
                 let Some(past) = PastRules::ALL.into_iter().find(other) else {
