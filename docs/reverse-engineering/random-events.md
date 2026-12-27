@@ -79,6 +79,18 @@ The other classes (sector, system, building, ship, ground unit,
 technology and leader effects) are never used by the shipped table and
 are not ported.
 
+### Who is rolled for, and who is told (QA item 328)
+
+A dead empire's place in the table is empty (`0x4ae1b0`), and the first loop
+of `0x6baba0` counts only the places that are not. So dead empires are not
+rolled for, not struck, and not among the `players` of the luck formula. The
+port rolled for them until network protocol 62 (`PastRules::
+events_strike_the_dead`).
+
+`tEmpireModifiersEffect` (table at `0x927f04`) shares slot 4 with
+`tPlanetModifiersEffect` (`0x67ebc0`): on the first turn it posts the row's
+report to the unit's owner. The port had taken it for the planets' alone.
+
 ### From a save (pass 176)
 
 `EVENTSSV` holds the setting as its turns per event, then each event: the
@@ -93,8 +105,8 @@ original.
 
 ### Ported later
 
-The reports are raised since the situation reports' first part
-([sitreps.md](sitreps.md)). Collateral damage reaches buildings and areas
+The reports are raised since the situation reports' first part, those of
+empire modifiers since QA item 328 ([sitreps.md](sitreps.md)). Collateral damage reaches buildings and areas
 since pass 95 (`planet_buildings::collateral`, aimed at the event's
 class).
 

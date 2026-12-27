@@ -110,8 +110,9 @@ pub use turn::{
 /// New Orions' home has only the buildings they could build before they were given
 /// their technologies; 59 missiles and fighters are sent at incoming ones too, and
 /// go on from there at the nearest enemy; 60 a war that lapses takes its declaration
-/// with it, so the two empires can sign treaties and trade agreements again.
-pub const PROTOCOL: u16 = 60;
+/// with it, so the two empires can sign treaties and trade agreements again; 63
+/// random events are rolled for the empires still in the game, not for dead ones.
+pub const PROTOCOL: u16 = 63;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

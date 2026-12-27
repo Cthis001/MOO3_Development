@@ -1,9 +1,10 @@
-# Handoff: wars that have ended (rows 7.14 and 8.4), 2026-12-27
+# Handoff: random events are told (rows 7.14 and 8.8), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
+([wars that have ended](docs/handoffs/ended-war-marks/handoff.md),
+[AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
 [**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
 [a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
 [the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),
@@ -65,22 +66,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/ended-war-marks.md). QA item 325. Network protocol 60.
+[Plan and counts](docs/plans/random-event-reports.md). QA item 328. Network protocol 63.
 
-* A war that ended kept its declaration in the port. So the Foreign Matrix's red line and the
-  in-box's red frame stayed for good, and the two empires could not sign a treaty or a trade
-  agreement again. The declaration now goes with the war, as in the original's code
-  (`0x5b2656`) and in its saves (8 of 8 wars that had just ended).
-* A game saved with such a mark loses it at the next turn.
-* In QA's Trilarian game the Tudu really declared a new war on turn 43, and the SitRep said so.
-  The Victory screen was right on every turn. Write-up:
-  [diplomacy.md](docs/reverse-engineering/diplomacy.md), "When a war is over".
+* The port rolls random events as often as the original: 0.102 a turn for each empire over 54
+  games against 0.098 in the original's saves. What was missing were the reports of events that act on a
+  whole empire, about half of them all. The SitRep now tells them.
+* A spy mission that acts on a whole empire (repair yards, civil trade, citizens' fear) now tells
+  its target too; it is the same effect in the original.
+* Collateral damage (earthquakes and the like) names the planet hit, not the capital, and a
+  planet's event is told to whoever holds the planet by then.
+* Dead empires are no longer rolled for (`PastRules::events_strike_the_dead` for older saves).
 
 ## Left
 
-* Nothing of item 325. A picture of the original on the turn a war ends would still be good to
-  have; the code and the saves leave no doubt.
-* What [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) and
-  [small differences](docs/handoffs/small-differences/handoff.md) list under "Left" still stands.
-* The probe that plays a save on and prints relations is `MOO3_RE/war325/war_probe.rs` (copy it to
-  `crates/moo3-headless/examples/`): `SAVE TURN [58|59]`, or `gams FILES` for the original's saves.
+* Nothing of item 328. QA's count of whole SitRep lists over 20 turns from the KLACKON save was
+  still to come; expect about one event in 11 turns for each empire at Normal.
+* What [small differences](docs/handoffs/small-differences/handoff.md) and
+  [launches at incoming fighters](docs/handoffs/launches-at-incoming/handoff.md) list under "Left"
+  still stands.
+* The probe that counts events in saves and in played games is `MOO3_RE/events328/events_probe.rs`
+  (copy it to `crates/moo3-sim/tests/`; `PROBE_DIRS`, `PROBE_GAMES`).

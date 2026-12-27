@@ -352,12 +352,8 @@ pub fn from_special(
 
 /// `0x6bb0a0`: whether the event that strikes an empire is good. The
 /// further from the middle of the ranking, the likelier the luck turns
-/// against the leaders and for the stragglers. An empire not in the
-/// game always gets good luck.
-fn good_luck(rank: Option<u8>, players: i64, mult: i64, rng: &mut GameRng) -> bool {
-    let Some(rank) = rank else {
-        return true;
-    };
+/// against the leaders and for the stragglers.
+fn good_luck(rank: u8, players: i64, mult: i64, rng: &mut GameRng) -> bool {
     let x = (i64::from(rank) * 2 - players - 1) * mult;
     let r = rng.range_i64(0, 10_000_000);
     let p = 100_000_000 / (x.abs() + 20);
@@ -401,8 +397,11 @@ fn duration(row: &EventRow, rng: &mut GameRng) -> i64 {
 /// What the events need of the galaxy.
 pub struct World<'a> {
     pub rules: &'a EventRules,
-    /// Each slot's empire, if it is in the game.
-    pub alive: &'a [bool],
+    /// The empires in the game, in order of their slots.
+    pub empires: &'a [EmpireId],
+    /// Those of them that are dead and always get good luck: none by today's
+    /// rules ([`crate::state::PastRules::events_strike_the_dead`]).
+    pub dead: &'a [EmpireId],
     /// Each empire's planets, in the empire's order.
     pub planets: &'a [Vec<(StarId, u8)>],
 }
@@ -436,6 +435,8 @@ pub trait Host {
         let _ = empire;
         None
     }
+    /// Who holds a planet now.
+    fn owner(&self, at: (StarId, u8)) -> Option<EmpireId>;
     /// Collateral damage to a region (region slot 64).
     fn collateral(
         &mut self,
@@ -452,12 +453,12 @@ pub trait Host {
 /// Research and collateral effects act here, so they come the turn after
 /// the event strikes.
 ///
-/// On its first turn an event with a report posts it to its empire
-/// (each effect's slot 4 with the first-turn flag): planet modifiers with
-/// the planet (`0x67ebc0`), research and sabotage once for each project
-/// with its technology (`0x67f1e0`, `0x67f9f0`), collateral damage with
-/// the empire's capital, not the planet hit (`0x67fe00` hands the empire
-/// to `0x587170`, which takes its slot 85). Empire modifiers, leader
+/// On its first turn an event with a report posts it (each effect's slot 4
+/// with the first-turn flag): empire modifiers to the empire, with its
+/// capital, and planet modifiers to whoever holds the planet by then, with
+/// the planet (both `0x67ebc0`); research and sabotage once for each project
+/// with its technology (`0x67f1e0`, `0x67f9f0`); collateral damage with the
+/// planet hit (`0x67fe00`), and none when there was nothing to hit. Leader
 /// modifiers (which find no leader) and the entourage post none here.
 pub fn tick(
     events: &mut Events,
@@ -469,21 +470,24 @@ pub fn tick(
         let e = events.active[i].empire;
         let sitrep = (events.active[i].first && !events.active[i].sitrep.is_empty())
             .then(|| events.active[i].sitrep.clone());
-        let post = |host: &mut dyn Host, v: Option<crate::reports::Value>| {
+        let planet = |(star, orbit)| crate::reports::Value::Planet { star, orbit };
+        let post = |host: &mut dyn Host, to: EmpireId, v: Option<crate::reports::Value>| {
             if let Some(kind) = &sitrep {
-                let mut r = crate::reports::Report::new(e, kind.as_str());
+                let mut r = crate::reports::Report::new(to, kind.as_str());
                 r.value1 = v;
                 host.report(r);
             }
         };
         match &events.active[i].effect {
-            Effect::Planet { at: Some(at), .. } => post(
-                host,
-                Some(crate::reports::Value::Planet {
-                    star: at.0,
-                    orbit: at.1,
-                }),
-            ),
+            Effect::Empire(_) => {
+                let capital = host.capital(e).map(planet);
+                post(host, e, capital);
+            }
+            Effect::Planet { at: Some(at), .. } => {
+                if let Some(owner) = host.owner(*at) {
+                    post(host, owner, Some(planet(*at)));
+                }
+            }
             Effect::Research(n) | Effect::Sabotage(n) => {
                 let n = *n;
                 let research = matches!(events.active[i].effect, Effect::Research(_));
@@ -499,7 +503,7 @@ pub fn tick(
                         host.sabotage(e, k);
                     }
                     let tech = host.tech_id(k).map(crate::reports::Value::Tech);
-                    post(host, tech);
+                    post(host, e, tech);
                 }
             }
             Effect::Collateral { strength, class } => {
@@ -511,12 +515,9 @@ pub fn tick(
                     if n > 0 {
                         let region = rng.range_i64(0, n as i64) as usize;
                         host.collateral(at, region, strength, class, rng);
+                        post(host, e, Some(planet(at)));
                     }
                 }
-                let capital = host
-                    .capital(e)
-                    .map(|(star, orbit)| crate::reports::Value::Planet { star, orbit });
-                post(host, capital);
             }
             Effect::Hire => host.hire(e, rng),
             _ => {}
@@ -530,25 +531,22 @@ pub fn tick(
     }
 }
 
-/// The rest of `0x6baba0`: new events. Each slot in the game has a one in
+/// The rest of `0x6baba0`: new events. Each empire in the game has a one in
 /// `TurnsPerEventPerEmpire` chance (`0x6bb140`); each event strikes a
 /// random empire, rolls its luck and its row, reads its effect, rolls its
 /// duration and picks its target (a planet for planet modifiers).
 pub fn strike(events: &mut Events, world: &World<'_>, rng: &mut GameRng) {
     let rules = world.rules;
-    let slots = world.alive.len() as i64;
+    let players = world.empires.len() as i64;
     let every = rules.turns_per_event(events.setting);
-    let count = (0..slots).filter(|_| rng.range_i64(0, every) == 0).count();
+    let count = (0..players)
+        .filter(|_| rng.range_i64(0, every) == 0)
+        .count();
     for _ in 0..count {
-        let slot = rng.range_i64(0, slots) as usize;
-        let empire = EmpireId(slot as u32);
-        let rank = world
-            .alive
-            .get(slot)
-            .copied()
-            .unwrap_or(false)
-            .then(|| events.ranks.get(slot).copied().unwrap_or(1));
-        let good = good_luck(rank, slots, rules.pgraph_mult, rng);
+        let empire = world.empires[rng.range_i64(0, players) as usize];
+        let slot = empire.0 as usize;
+        let rank = events.ranks.get(slot).copied().unwrap_or(1);
+        let good = world.dead.contains(&empire) || good_luck(rank, players, rules.pgraph_mult, rng);
         let Some(row) = pick(&rules.rows, good, rng) else {
             return;
         };
@@ -724,6 +722,10 @@ mod tests {
         fn capital(&self, e: EmpireId) -> Option<(StarId, u8)> {
             Some((StarId(e.0 + 20), 1))
         }
+        fn owner(&self, at: (StarId, u8)) -> Option<EmpireId> {
+            // Star 4's planet has gone over to empire 0.
+            Some(EmpireId(u32::from(at.0 .0 != 4)))
+        }
     }
 
     fn row(name: &str, good: bool, balls: i64, class: &str, mods: &str) -> EventRow {
@@ -766,11 +768,10 @@ mod tests {
         let mut top = 0;
         let mut bottom = 0;
         for _ in 0..2000 {
-            top += i32::from(good_luck(Some(1), 8, 5, &mut rng));
-            bottom += i32::from(good_luck(Some(8), 8, 5, &mut rng));
+            top += i32::from(good_luck(1, 8, 5, &mut rng));
+            bottom += i32::from(good_luck(8, 8, 5, &mut rng));
         }
         assert!(top < 600 && bottom > 1400, "{top} {bottom}");
-        assert!(good_luck(None, 8, 5, &mut rng));
     }
 
     #[test]
@@ -790,7 +791,8 @@ mod tests {
         let planets = vec![vec![(StarId(3), 2)], vec![]];
         let world = World {
             rules: &r,
-            alive: &[true, true],
+            empires: &[EmpireId(0), EmpireId(1)],
+            dead: &[],
             planets: &planets,
         };
         let mut rng = GameRng::new(5);
@@ -823,6 +825,64 @@ mod tests {
             tick(&mut ev, &planets, &mut host, &mut rng);
         }
         assert!(ev.active.is_empty());
+    }
+
+    #[test]
+    fn only_empires_in_the_game_are_struck() {
+        let r = rules();
+        let planets = vec![Vec::new(); 4];
+        let struck = |seed, empires: &[EmpireId], dead: &[EmpireId]| {
+            let mut ev = Events::default();
+            let world = World {
+                rules: &r,
+                empires,
+                dead,
+                planets: &planets,
+            };
+            // One in 1: as many events as empires.
+            strike(&mut ev, &world, &mut GameRng::new(seed));
+            ev.active
+        };
+        let all = [0, 1, 2, 3].map(EmpireId);
+        let living = [0, 3].map(EmpireId);
+        for seed in 0..20 {
+            let events = struck(seed, &living, &[]);
+            assert_eq!(events.len(), 2);
+            assert!(events.iter().all(|e| living.contains(&e.empire)));
+        }
+        // By the rules until protocol 62 the dead get good events.
+        let events = struck(5, &all, &all);
+        assert_eq!(events.len(), 4);
+        assert!(events.iter().all(|e| r.rows[e.row].good));
+    }
+
+    #[test]
+    fn events_come_as_often_as_the_table_says() {
+        let r = EventRules {
+            frequency: vec![20, 10, 6],
+            ..rules()
+        };
+        let empires: Vec<EmpireId> = (0..9).map(EmpireId).collect();
+        let world = World {
+            rules: &r,
+            empires: &empires,
+            dead: &[],
+            planets: &vec![Vec::new(); 9],
+        };
+        for (setting, every) in [(0, 20), (1, 10), (2, 6)] {
+            let mut ev = Events {
+                setting,
+                ..Events::default()
+            };
+            let mut rng = GameRng::new(3);
+            let turns = 20_000;
+            for _ in 0..turns {
+                strike(&mut ev, &world, &mut rng);
+            }
+            let mine = ev.active.iter().filter(|e| e.empire.0 == 1).count();
+            let expected = turns / every;
+            assert!(mine.abs_diff(expected) < expected / 8, "{setting}: {mine}");
+        }
     }
 
     #[test]
@@ -880,6 +940,22 @@ mod tests {
                 },
             ),
             (1, Effect::Empire(Vec::new())),
+            (
+                1,
+                Effect::Planet {
+                    at: Some((StarId(4), 1)),
+                    mods: Vec::new(),
+                },
+            ),
+            // Nothing of empire 2's to hit, so nothing to tell.
+            (
+                2,
+                Effect::Collateral {
+                    strength: 5,
+                    class: 1,
+                },
+            ),
+            (0, Effect::Leader(Vec::new())),
         ] {
             ev.active.push(Event {
                 row: 1,
@@ -895,22 +971,23 @@ mod tests {
         let mut rng = GameRng::new(9);
         tick(&mut ev, &planets, &mut host, &mut rng);
         let reports: Vec<&String> = host.0.iter().filter(|l| l.starts_with("report")).collect();
-        // Last first; the collateral names the capital, not the planet hit.
-        let capital = Value::Planet {
-            star: StarId(20),
-            orbit: 1,
+        // Last first. A planet's event goes to who holds it now, an empire's
+        // has the capital, and the collateral damage has the planet hit.
+        let planet = |star, orbit| {
+            Some(Value::Planet {
+                star: StarId(star),
+                orbit,
+            })
         };
-        let planet = Value::Planet {
-            star: StarId(3),
-            orbit: 2,
-        };
-        let tech = Value::Tech("T7".into());
+        let tech = Some(Value::Tech("T7".into()));
         assert_eq!(
             reports,
             [
-                &format!("report 0 Ev0 {:?}", Some(capital)),
-                &format!("report 1 Ev1 {:?}", Some(planet)),
-                &format!("report 0 Ev0 {:?}", Some(tech)),
+                &format!("report 0 Ev1 {:?}", planet(4, 1)),
+                &format!("report 1 Ev1 {:?}", planet(21, 1)),
+                &format!("report 0 Ev0 {:?}", planet(3, 2)),
+                &format!("report 1 Ev1 {:?}", planet(3, 2)),
+                &format!("report 0 Ev0 {tech:?}"),
             ]
         );
         // Not again on the second turn.

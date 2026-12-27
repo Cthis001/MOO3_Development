@@ -1538,6 +1538,13 @@ fn strike(
         return done;
     }
     match crate::events::effect_of(&m.class, &text, rng)? {
+        // `0x67ebc0`, as for planet modifiers.
+        Effect::Empire(_) if !m.target.is_empty() => {
+            let mut r = Report::new(target, m.target.as_str());
+            let capital = host.capital(target);
+            r.value1 = capital.map(|(star, orbit)| Value::Planet { star, orbit });
+            host.report(r);
+        }
         Effect::Planet { .. } => {
             if let (Some((star, orbit)), false) = (at, m.target.is_empty()) {
                 let mut r = Report::new(target, m.target.as_str());
@@ -2721,10 +2728,9 @@ mod tests {
         let mut log = Log::default();
         phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
         assert!(log.flags.is_empty());
-        // The owner hears of the mission, the target of its people's fear.
+        // Both hear of the mission, the target of its people's fear too.
         let told: Vec<_> = log.reports.iter().map(|r| r.kind.as_str()).collect();
-        assert_eq!(told.len(), 2, "{told:?}");
-        assert!(told.contains(&crate::reports::kind::CITIZEN_FEAR));
+        assert_eq!(told, ["LoudT", "LoudS", crate::reports::kind::CITIZEN_FEAR]);
     }
 
     #[test]
@@ -2899,6 +2905,23 @@ mod tests {
             spies.offices[0].spies[0].as_ref().unwrap().mission,
             Some((0, 0))
         );
+    }
+
+    #[test]
+    fn a_mission_against_a_whole_empire_tells_it() {
+        let mut m = mission("Fear", 6, 0, "EvEmpMod", 1, "MdUnrest+=5");
+        let mut log = Log::default();
+        let mut rng = GameRng::new(2);
+        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng).is_some());
+        assert_eq!(log.reports.len(), 1);
+        assert_eq!(
+            (log.reports[0].empire, log.reports[0].kind.as_str()),
+            (EmpireId(1), "FearT")
+        );
+        // A row with no report for the target tells nothing.
+        m.target.clear();
+        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng).is_some());
+        assert_eq!(log.reports.len(), 1);
     }
 
     #[test]
