@@ -1644,6 +1644,12 @@ already planned, is the port's own.
 A click on a picture opens `MainUI_Fleets_Panel` (`0x44cfc0`). Traced in the
 program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
 
+* **A picture dragged to a star.** The press opens the panel and is kept (`+0xc8`);
+  let go over a star, every task force of the picture gets that one star as its way
+  (`0x5686fe`, `0x49de40`): straight there off the lanes, as with Ctrl held, and with
+  no look at whether an order holds it. The original does not look whose they are
+  either; the port sends only the player's own (`Hud::drop_fleet`). Traced, not
+  watched in the original.
 * **Place.** The layout's own, (15, 15) on the map's rect, whichever picture
   was clicked: (17, 37) of the screen. It can then be dragged:
   "Panels that can be dragged", below.

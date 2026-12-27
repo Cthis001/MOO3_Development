@@ -2577,6 +2577,30 @@ impl Hud {
         true
     }
 
+    /// The ship picture `spot` was dragged from its place with the left
+    /// button and let go on the star `to`: its panel opens, as the press
+    /// opened it in the original, and its task forces are sent there,
+    /// straight and off the lanes (`0x5686fe`, `0x49de40`).
+    fn drop_fleet(
+        &mut self,
+        spot: FleetSpot,
+        to: Option<moo3_core::StarId>,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Vec<Command> {
+        use moo3_client::orders::{send_picked, Way};
+        let orders = match (player, to) {
+            (Some(me), Some(to)) if spot.owner == me => {
+                send_picked(state, me, &spot.forces, to, Way::Straight, queued)
+            }
+            _ => Vec::new(),
+        };
+        self.pick_star(state, None);
+        self.show_fleet(spot, player);
+        orders
+    }
+
     /// Opens the fleet panel for the ship picture `spot`, which the keys
     /// go on from (`+0xd0`). The one that stands for several empires is
     /// none's.
@@ -14241,6 +14265,8 @@ struct App {
     panning: bool,
     /// Where the left button went down, to tell a click from a drag.
     pressed_at: Option<[f32; 2]>,
+    /// The ship picture the left button went down on.
+    fleet_held: Option<FleetSpot>,
     /// The star last clicked and when, to tell a double click.
     last_star_click: Option<(moo3_core::StarId, moo3_client::double_click::Press)>,
     /// Where and when the last left press was, for double clicks.
@@ -17515,8 +17541,28 @@ impl ApplicationHandler for App {
                                 to,
                             )
                         });
+                    let held = self.fleet_held.take();
                     if pressed {
                         self.pressed_at = Some(self.cursor);
+                        self.fleet_held = self.hud.fleet_at(
+                            self.session.view(),
+                            self.session.player,
+                            self.session.queued(),
+                            &self.camera,
+                            self.cursor,
+                        );
+                    } else if let Some(spot) = held.filter(|_| click.is_none() && self.dragging) {
+                        let orders = self.hud.drop_fleet(
+                            spot,
+                            at,
+                            self.session.view(),
+                            self.session.player,
+                            self.session.queued(),
+                        );
+                        for order in orders {
+                            self.session.queue(order);
+                        }
+                        self.refresh();
                     } else if let Some(orders) = sent {
                         self.hud.fleet_panel = None;
                         for order in orders {
@@ -18829,6 +18875,7 @@ fn run() -> ExitCode {
         dragging: false,
         panning: false,
         pressed_at: None,
+        fleet_held: None,
         last_star_click: None,
         last_press: None,
         text_due: None,
@@ -22737,8 +22784,32 @@ mod tests {
         let arrow = |p: &&Placed| p.at == [list[0] + 166.0, list[1]];
         assert_eq!(drawn.iter().filter(arrow).count(), 1);
 
-        // One of them has an order: a star gets nothing from any.
+        // Dragged to a star they all go, straight there, whatever orders
+        // they have; another empire's do not, nor any let go beside a star.
         let to = state.galaxy.stars.iter().find(|s| s.id != star).unwrap().id;
+        let spot = hud.fleet_at(&state, Some(me), &[], &camera, spot.centre);
+        let spot = spot.unwrap();
+        hud.fleet_panel = None;
+        let sent = hud.drop_fleet(spot.clone(), Some(to), &state, Some(me), &[]);
+        let route = |id| {
+            [None, Some(to)].map(|star| Command::AddWaypoint {
+                task_force: id,
+                star,
+            })
+        };
+        assert_eq!(
+            sent,
+            ids.iter().copied().flat_map(route).collect::<Vec<_>>()
+        );
+        assert_eq!(hud.fleet_panel.as_ref().unwrap().picked, ids);
+        let sent = hud.drop_fleet(spot.clone(), None, &state, Some(me), &[]);
+        assert!(sent.is_empty());
+        let theirs = Some(EmpireId(me.0 + 1));
+        let sent = hud.drop_fleet(spot.clone(), Some(to), &state, theirs, &[]);
+        assert!(sent.is_empty());
+        hud.show_fleet(spot, Some(me));
+
+        // One of them has an order: a star gets nothing from any.
         assert_eq!(
             hud.fleet_panel_send(&state, Some(me), &[], to),
             Some(vec![])
