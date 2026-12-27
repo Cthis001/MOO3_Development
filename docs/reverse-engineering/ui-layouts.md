@@ -1675,6 +1675,9 @@ program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
   click on a star does nothing**. Otherwise a click sends them all, along
   "A person's way" in [`ai.md`](ai.md), and on their own star drops their
   route. The map is then after no star until a line is picked again (`+0xdb`).
+  **Either way the panel then goes**: after each click the map also calls `0x44cfc0`
+  with the ship picture under the pointer (`+0xf0`, `+0xc4`), and none, as on a star,
+  takes the panel away.
 
 Not the same in the port: with no line picked the original leaves CLEAR AI
 ORDERS and the details as they were, where the port greys and empties them; its
@@ -3206,6 +3209,10 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   one matching the race picked is drawn pressed. The pictures,
   `but_species` and `but_species_end`, stack four frames (up, lit, down,
   greyed); a name ending `-m` is the picture mirrored.
+  A species button only changes whose cards show: the race picked, its
+  picture and its name stay until a card is clicked (`0x957860` and
+  `0x957862` keep it; `0x424948` draws a card down only if it is that
+  one). The line `ConLineR` hangs only from the button that is down.
 * Three race cards, `RaceCh0R` to `RaceCh2R` (`CALBKI32` values 0 to 2,
   pictures `but_racebox01` and `02`), one for each race of the species;
   a card whose `RACE{species}_{race}` string is missing is hidden
@@ -5239,7 +5246,8 @@ layout) follows the worst region's state as the top bar's does.
 - `PlntImgR` (208 square) is filled at run time with the planet: the port
   draws its climate's map on a lit ball (`Canvas::globe`, not the lists' ball) inside
   the value ring, turning with the model clock.
-- `LSACRBTN` is a panel's heading bar: `but_vacdnup_1pb`, four frames of 24
+- `LSACRBTN` is a panel's heading bar (the fourth frame, with grey words, when
+  disabled, as PROPOSE NEW BILL in an election): `but_vacdnup_1pb`, four frames of 24
   high and a guide column; the port draws the first frame smart-stretched,
   so the ^^ mark keeps its size at the right.
 - `PStrBtnR`'s `but_acdn-lg2_2pb-m` is smart-stretched like the side tabs.
@@ -5806,7 +5814,8 @@ is done, with those of the rows above. DELETE SELECTED marks a row, dark red, an
 RESUME TRAINING; a recruit taken on the same turn leaves at once (`0x6ce7d0`). RECRUIT
 THIS SPY TYPE is meant to be grey on a full line (`0x446610`, `0x445140`), but the check
 runs too early as the screen opens, so it is lit until RECRUIT or DELETE SELECTED is
-pressed (`0x446664`, `0x4467df`). The port
+pressed (`0x446664`, `0x4467df`). DELETE SELECTED, grey with nobody in training, is
+checked by `0x4451c0`, too early in the same way. The port
 does the same (`personnel::Picks::checked`).
 
 **AGENTS IN THE FIELD, AGENT INSERTION** (`0x446000`). A row (`Leaders_Esp_Empire`) has
