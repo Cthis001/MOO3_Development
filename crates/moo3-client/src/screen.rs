@@ -4406,7 +4406,7 @@ pub(crate) mod tests {
         for (flags, by) in [(21, 1.0), (20, 1.0), (5, 0.0), (1, 0.0)] {
             let mut h = hook(10, 1, 20, "CALBKATO", Value::U8(flags));
             h.values.push(Value::Strs(vec!["but_action".into()]));
-            let mut button = rect(1, [0, 0, 2, 0, 10], [10.0, 10.0], [50.0, 20.0]);
+            let mut button = rect(1, [2, 0, 0, 0, 10], [10.0, 10.0], [50.0, 20.0]);
             button.name = tag("Btn");
             let layout = Layout {
                 name: "T".into(),
@@ -4415,7 +4415,7 @@ pub(crate) mod tests {
                     button,
                     h,
                     text_hook(20, 1, "OWN", 0xa4, 0),
-                    rect(2, [1, 0, 0, 0, 30], [5.0, 4.0], [40.0, 12.0]),
+                    rect(2, [0, 1, 0, 0, 30], [5.0, 4.0], [40.0, 12.0]),
                     text_hook(30, 2, "INSIDE", 0xa4, 0),
                 ],
             };
