@@ -31,8 +31,20 @@ pub enum Part {
     },
     /// The ring round a picked planet of this size.
     Target(u8),
+    /// The talking ambassador in place of this still ([`Assets::show_clip`]).
+    Talking(String),
+    /// Words of this opacity that pulse ([`Assets::pulse`]).
+    Pulse { words: Image, opacity: f32 },
     /// The selected star's planet, a ball this many pixels wide.
     Ball { map: Option<Image>, wide: u32 },
+}
+
+impl Part {
+    /// Whether it goes by [`Assets::model_time`]; the others have a clock of
+    /// their own.
+    pub fn steps(&self) -> bool {
+        !matches!(self, Part::Talking(_) | Part::Pulse { .. })
+    }
 }
 
 /// A part as a layout drew it.
@@ -123,6 +135,15 @@ impl Assets {
                 *size,
                 self.model_time,
             )),
+            Part::Talking(name) => {
+                let live = self.live.as_ref().filter(|l| l.0 == *name);
+                live.map(|l| l.1.clone())
+            }
+            Part::Pulse { words, opacity } => {
+                let mut now = words.clone();
+                now.fade(opacity * self.pulse);
+                Some(now)
+            }
             Part::Ball { map, wide } => Some(ball(map.as_ref(), *wide, self.model_time)),
         }
     }

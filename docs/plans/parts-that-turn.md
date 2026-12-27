@@ -28,3 +28,19 @@ With whole layouts and new textures forced, the bound alone keeps the memory ste
 
 Each step matched a whole layout exactly, pictures and words, in the Planets list, the ship
 designer, on a selected star, in the star system and on the planet screen.
+
+## Then: the treasury's pulse, the ambassadors, battles
+
+6. The pulse of the treasury while in debt and a talking ambassador's picture go the same way
+   (`Part::Pulse`, `Part::Talking`); the clock of each stays its own. Each step matched a whole
+   layout exactly: the pulse on the map and in the Foreign Office, the ambassador there.
+7. Measure a battle and write down what it would take.
+
+| 3840x2054 window, graphics card | Before | After |
+|---|---|---|
+| A talking ambassador | 0.8 core | 0.2 core |
+| The map with the treasury pulsing | not measured | 0.02 core |
+| A space battle | | 0.55 core, 500 MB steady (not changed) |
+
+A battle is one picture of the whole window made on the processor 25 times a second, so there
+is no small part to draw alone. It is left to the space battle work (see `handoff.md`).

@@ -1880,6 +1880,17 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
     fn station(&mut self, file: &str, size: [f32; 2]) -> Option<Image> {
         self.assets.station(file, size, self.scale)
     }
+
+    fn pulse(&mut self, words: &mut Image, opacity: f32, lit: f32) {
+        self.assets.pulse = lit;
+        let part = Part::Pulse {
+            words: words.clone(),
+            opacity,
+        };
+        if let Some(now) = self.assets.turning(part) {
+            *words = now;
+        }
+    }
 }
 
 /// Rows of text in columns across `area`, the first row as headings.
@@ -13793,7 +13804,9 @@ impl Hud {
 
     /// Whether something on the screen turns or plays by itself.
     fn turns(&self) -> bool {
-        self.assets.as_ref().is_some_and(|a| !a.turning.is_empty())
+        self.assets
+            .as_ref()
+            .is_some_and(|a| a.turning.iter().any(|t| t.part.steps()))
     }
 
     fn pictures(
@@ -14408,7 +14421,11 @@ impl App {
         let Some(since) = hud.debt_since else { return };
         let step = since.elapsed().as_millis() / main_screen::PULSE_STEP_MS;
         if step != hud.debt_step {
-            self.refresh_soon();
+            self.hud.debt_step = step;
+            if let Some(a) = &mut self.hud.assets {
+                a.pulse = main_screen::pulse(step);
+            }
+            self.turn_parts(|p| matches!(p, Part::Pulse { .. }));
         }
         let next = (step + 1) * main_screen::PULSE_STEP_MS;
         let next = std::time::Duration::from_millis(u64::try_from(next).unwrap_or(0));
@@ -14454,7 +14471,7 @@ impl App {
         let Some(assets) = &mut self.hud.assets else {
             return;
         };
-        let mut changed = false;
+        let (mut changed, mut moved) = (false, false);
         if let Some(voices) = clips.view(viewed) {
             changed = assets.live.take().is_some();
             if let Some(a) = &self.audio {
@@ -14466,11 +14483,13 @@ impl App {
             if let Some(name) = clips.still() {
                 assets.show_clip(name, &p);
             }
-            changed = true;
+            moved = true;
         }
         let playing = clips.playing();
         if changed {
             self.refresh();
+        } else if moved {
+            self.turn_parts(|p| matches!(p, Part::Talking(_)));
         }
         if playing {
             let next = now + std::time::Duration::from_millis(15);
@@ -14918,6 +14937,19 @@ impl App {
         }
     }
 
+    /// Draws anew the parts `of` picks, and the whole screen only where that
+    /// does not do.
+    fn turn_parts(&mut self, of: impl Fn(&Part) -> bool) {
+        let hud = &mut self.hud;
+        let assets = &mut hud.assets;
+        let now = |p: &Part| assets.as_mut()?.turned(p);
+        if self.frame.turn(&mut hud.stars, of, now) {
+            self.redraw();
+        } else {
+            self.refresh_soon();
+        }
+    }
+
     /// While a 3D model shows, draw it a little further round every
     /// fifteenth of a second.
     fn turn_models(&mut self, event_loop: &ActiveEventLoop) {
@@ -14934,14 +14966,7 @@ impl App {
             if let Some(a) = &mut self.hud.assets {
                 a.model_time += passed.as_secs_f32().min(1.0);
             }
-            let hud = &mut self.hud;
-            let assets = &mut hud.assets;
-            let now = |p: &Part| assets.as_mut()?.turned(p);
-            if self.frame.turn(&mut hud.stars, now) {
-                self.redraw();
-            } else {
-                self.refresh_soon();
-            }
+            self.turn_parts(Part::steps);
         }
         let next = self.model_step.unwrap_or(now) + STEP;
         // Another part of the window may want to wake sooner.

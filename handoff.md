@@ -65,16 +65,26 @@ Both leftovers of the double click work ([plan](docs/plans/parts-that-turn.md)).
 * Memory did grow without end, but only when one drawing takes over a second (software
   drawing in a very large window): wgpu gives up waiting for the window after a second and
   the next drawing was handed over anyway. `Renderer::catch_up` lets two wait at most.
+* The treasury's pulse while in debt draws only its figure anew, and a talking ambassador only
+  their picture (0.8 of a core to 0.2 at 3840x2054).
 * A picture that did not change keeps its texture from one layout to the next.
 
 ## Left
 
-* The treasury's pulse while in debt still lays out the whole screen 20 times a second
-  (`flash_debt`). The blinking SITREP button and chat tab (once a second) and the text cursor
-  (twice a second) do too, which is little. None of them piles up memory any more.
+* For the space battle work: a battle being watched is laid out whole every 40 ms
+  (`play_battle`), 0.55 of a core and a steady 500 MB in a 3840x2054 window on the graphics
+  card. It is not the same small change: `Hud::battle_pictures` makes one picture of the
+  whole window on the processor and nearly all of it differs each step. What could be spared
+  is the shelf below, which is laid out again with it; the rest needs the battle drawn on the
+  graphics card.
+* ORBITAL ATTACK and a landing's planet (`play_siege`) lay out whole every 40 ms as well, for
+  the globe and the count of people. The globe could be a turning part like the planet
+  screen's ball; the count is words that change. Read in the code, not measured.
+* The blinking SITREP button and chat tab (once a second) and the text cursor (twice a
+  second) lay out whole too, which is little. None of these piles up memory any more.
 * A part that is cut at an edge, faded or shown twice the same is not found by `turning::find`
   and is laid out as before. None was met on the screens looked at.
 * Checked on Windows, with the graphics card and with Windows' software drawing. Not checked:
-  the Linux PC under Wine, battles, ORBITAL ATTACK and the ambassadors.
+  the Linux PC under Wine, ORBITAL ATTACK, and battles on software drawing.
 * In a 3840x2054 window software drawing takes over a second a picture whatever shows, and a
   panel's slide takes some eight seconds.

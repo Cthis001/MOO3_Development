@@ -40,6 +40,8 @@ pub struct Assets {
     /// A picture that stands in for the one of that name for now: a
     /// talking ambassador for their still.
     pub live: Option<(String, Image)>,
+    /// How lit words that pulse are now, 0 to 1.
+    pub pulse: f32,
 }
 
 /// A station's model and its textures.
@@ -104,6 +106,7 @@ impl Assets {
             movies: MobArchive::open(install.movies_mob()).ok(),
             sun: None,
             live: None,
+            pulse: 1.0,
         })
     }
 
@@ -117,8 +120,8 @@ impl Assets {
     /// (`pic_background_1pb`). An animation (`name.ifl`) gives its first
     /// frame.
     pub fn picture_named(&mut self, name: &str) -> Option<Image> {
-        if let Some((_, live)) = self.live.as_ref().filter(|l| l.0 == name) {
-            return Some(live.clone());
+        if self.live.as_ref().is_some_and(|l| l.0 == name) {
+            return self.turning(Part::Talking(name.to_owned()));
         }
         let path = self.by_name.get(&name.to_ascii_lowercase())?.clone();
         if path.to_ascii_lowercase().ends_with(".ifl") {
