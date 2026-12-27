@@ -33,6 +33,7 @@ look at the answer, so the design shows. CONFIRM DESIGN refuses it. (Read from t
    part or weapons, on all ten missions (bug 196). cthis chose to correct it, first for
    colony ships and then for the other nine (2026-12-27): the design is made as with the
    box unticked.
+   (The weapon that destroys planets is still too large for the smaller hulls, ticked or not.)
 
 ## Checks
 

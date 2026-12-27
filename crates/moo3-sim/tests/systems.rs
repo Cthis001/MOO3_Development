@@ -6897,7 +6897,10 @@ fn real_ships_keep_their_parts_without_ecm() {
                     "InfoFWpn" => matches!(c.item, Item::FighterChassis(_)),
                     want => has(c, want),
                 });
-                assert!(part, "{at}");
+                // The planet-destroying weapon is too large for small hulls,
+                // ticked or not.
+                let large = row.maximize == "PntDstWp" && hull + 1 < catalog.hulls.len();
+                assert!(part || large, "{at}");
                 assert_eq!(d, made(false), "{at}");
             }
         }
