@@ -853,13 +853,15 @@ fn draw_lines(
     };
     // To place them in the middle or at the bottom each line counts as high
     // as its point size (`0x72d700`, `0x72d807`, `0x72d837`), whatever the
-    // font: Immigration on the population changes panel.
+    // font: Immigration on the population changes panel. The room over them is
+    // a whole number of pixels, what is over cut off: 18 over an 8 point tab
+    // name in a rect of 45, not 18.5.
     let laid: f32 = lines.iter().map(|i| high(i).min(style.size)).sum();
     let down = paint.sink(style);
     let mut y = match style.valign {
         Align::Left => at[1],
-        Align::Right => at[1] + (size[1] - laid).max(0.0),
-        Align::Centre => at[1] + ((size[1] - laid) / 2.0).max(0.0),
+        Align::Right => at[1] + (size[1] - laid).trunc(),
+        Align::Centre => at[1] + ((size[1] - laid) / 2.0).trunc(),
     } + style.drop
         + down;
     for image in lines {
@@ -1042,6 +1044,8 @@ fn place(
     // A tab's words may sit in a rect inside it (the Finance screen's
     // LEDGER): they take the tab's colour too.
     let mut tab_words: Option<[u8; 3]> = TAB_WORDS.with(std::cell::Cell::get);
+    // How far right and down a greyed button's words and the rects on it go.
+    let mut sunk = 0.0;
     let shared = layout
         .hooks(rect)
         .iter()
@@ -1185,6 +1189,9 @@ fn place(
             // too: one routine greys them all (`0x734790`).
             if frame == 3 {
                 tab_words = Some(GREYED_WORDS);
+                if sinks(hook) {
+                    sunk = 1.0;
+                }
             }
             // One the size of its rect is left whole: cut up, its parts can
             // part by a pixel when the window is scaled.
@@ -1604,6 +1611,8 @@ fn place(
                 style.inset += x;
                 style.drop += y;
             }
+            style.inset += sunk;
+            style.drop += sunk;
             // A rect named like others is told apart by its place.
             let placed = format!("{name}@{},{}{suffix}", pos[0], pos[1]);
             // Unnamed rects can also go by their parent: `parent/@x,y`,
@@ -1733,6 +1742,7 @@ fn place(
     let boxed = scroll_box(layout, (rect, &full), at, size, view, paint, out);
     let view = boxed.as_ref().unwrap_or(view);
     let children = layout.children(rect);
+    let at = at.map(|v| v + sunk);
     let raised = |c: &&Node| view.raise.iter().any(|r| *r == c.name.text());
     for child in children.iter().filter(|c| !raised(c)) {
         place(layout, (child, &full), at, view, paint, out);
@@ -1749,6 +1759,14 @@ fn place(
 thread_local! {
     /// The words' colour a tab sets for the rects inside it.
     static TAB_WORDS: std::cell::Cell<Option<[u8; 3]>> = const { std::cell::Cell::new(None) };
+}
+
+/// Whether what lies on a button goes a pixel right and down with it while
+/// it is greyed (or held down): bit `0x10` of its flags (`0x734790`,
+/// `0x734620`; how far is the button's `+0x38`, always 1). The tabs have it
+/// not.
+fn sinks(button: &Node) -> bool {
+    matches!(button.values.get(3), Some(Value::U8(flags)) if flags & 0x10 != 0)
 }
 
 /// Whether a scroll bar's arrow (`TMADJBTN`) is of a bar with nothing to
@@ -3729,6 +3747,14 @@ pub(crate) mod tests {
         assert_eq!(at(Align::Left), 103.0);
         assert_eq!(at(Align::Centre), 100.0 + (28.0 - 12.0) / 2.0 + 3.0);
         assert_eq!(at(Align::Right), 100.0 + 28.0 - 12.0 + 3.0);
+        // The room over a line in the middle is whole, a half cut off
+        // (FINANCE's 18.5 and TECHNOLOGY's 19.5), towards none.
+        for (high, over) in [(21.0, 4.0), (23.0, 5.0), (24.0, 6.0), (11.0, 0.0)] {
+            let mut out = Vec::new();
+            let mid = style(Align::Centre);
+            place_text([0.0; 2], [80.0, high], "x", &mid, &mut Tall, &mut out);
+            assert_eq!(out[0].at[1], over + 3.0, "{high}");
+        }
         // One line taller than its rect keeps its size (the net change).
         let mut out = Vec::new();
         place_text(
@@ -3773,6 +3799,7 @@ pub(crate) mod tests {
         // 2 wide, 2 high: orange then near-black down the first column.
         let strip = Image {
             words: 0,
+            lift: 0,
             width: 2,
             height: 2,
             rgba: [
@@ -3786,6 +3813,7 @@ pub(crate) mod tests {
         assert_eq!(guide(&strip), 1);
         let plain = Image {
             words: 0,
+            lift: 0,
             width: 2,
             height: 1,
             rgba: [px([200, 200, 210, 255]), px([220, 220, 220, 255])].concat(),
@@ -3794,6 +3822,7 @@ pub(crate) mod tests {
         // REFRESH SERVERS' picture marks its frames in a lighter orange.
         let refresh = Image {
             words: 0,
+            lift: 0,
             width: 2,
             height: 2,
             rgba: [
@@ -3851,6 +3880,7 @@ pub(crate) mod tests {
     fn a_pictures_placement_byte_stretches_centres_or_pins_it() {
         let dot = || Image {
             words: 0,
+            lift: 0,
             width: 2,
             height: 2,
             rgba: vec![0; 16],
@@ -4217,6 +4247,7 @@ pub(crate) mod tests {
                 // Four 2-high frames, each filled with its number.
                 (name == "radio").then(|| Image {
                     words: 0,
+                    lift: 0,
                     width: 1,
                     height: 8,
                     rgba: (0..8u8).flat_map(|y| [y / 2; 4]).collect(),
@@ -4268,6 +4299,7 @@ pub(crate) mod tests {
                 let base = if name == "pill" { 100 } else { 0 };
                 Some(Image {
                     words: 0,
+                    lift: 0,
                     width: 3,
                     height: 12,
                     rgba: (0..12u8).flat_map(|y| [base + y / 3; 12]).collect(),
@@ -4310,6 +4342,7 @@ pub(crate) mod tests {
         fn picture(&mut self, _: &str) -> Option<Image> {
             Some(Image {
                 words: 0,
+                lift: 0,
                 width: 5,
                 height: 12,
                 rgba: (0..60u8).flat_map(|i| [i, i, i, 200]).collect(),
@@ -4354,6 +4387,49 @@ pub(crate) mod tests {
                 let placed = lay_out(&own, [0.0, 0.0], &View::default(), &mut Button);
                 assert_eq!(placed.len(), 1, "{class} {kind}");
             }
+        }
+    }
+
+    /// What lies on a greyed button goes a pixel right and down where the
+    /// button's flags have `0x10` (RECALL AGENTS), and not on a tab.
+    #[test]
+    fn a_greyed_buttons_words_go_a_pixel_right_and_down() {
+        struct Words;
+        impl Painter for Words {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                Button.picture(name)
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+                Some(Image::new(5, 5))
+            }
+        }
+        for (flags, by) in [(21, 1.0), (20, 1.0), (5, 0.0), (1, 0.0)] {
+            let mut h = hook(10, 1, 20, "CALBKATO", Value::U8(flags));
+            h.values.push(Value::Strs(vec!["but_action".into()]));
+            let mut button = rect(1, [0, 0, 2, 0, 10], [10.0, 10.0], [50.0, 20.0]);
+            button.name = tag("Btn");
+            let layout = Layout {
+                name: "T".into(),
+                flags: 0,
+                nodes: vec![
+                    button,
+                    h,
+                    text_hook(20, 1, "OWN", 0xa4, 0),
+                    rect(2, [1, 0, 0, 0, 30], [5.0, 4.0], [40.0, 12.0]),
+                    text_hook(30, 2, "INSIDE", 0xa4, 0),
+                ],
+            };
+            let words = |frame| {
+                let mut view = View::default();
+                view.buttons.insert("Btn".into(), frame);
+                let placed = lay_out(&layout, [0.0; 2], &view, &mut Words);
+                let n = placed.len();
+                assert!(n > 2, "{flags}");
+                [placed[n - 2].at, placed[n - 1].at]
+            };
+            let (up, grey) = (words(0), words(3));
+            assert_ne!(up[0], up[1]);
+            assert_eq!(grey, up.map(|p| p.map(|v| v + by)), "{flags}");
         }
     }
 

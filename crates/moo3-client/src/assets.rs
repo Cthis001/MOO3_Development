@@ -61,6 +61,7 @@ fn sun_frames(name: &str, data: Vec<u8>) -> Result<Sun, String> {
         video.decode(packet).map_err(|e| e.to_string())?;
         frames.push(Image {
             words: 0,
+            lift: 0,
             width: movie.header.width,
             height: movie.header.height,
             rgba: video.rgba(),
