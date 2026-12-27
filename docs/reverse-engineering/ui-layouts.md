@@ -5974,8 +5974,10 @@ the Planets list has a new name the same turn (QA saw it, item 330).
   limits: both ASSEMBLY names 17 (QA measured 17, item 334), an empire's name on CHOOSE
   PLAYER RACE and RACE PICKS 20, a design's, a planet's and a star's 20, the
   encyclopedia's search 28, SAVE GAME and SAVE DEV PLAN 50, the turns to run 4, the
-  multiplayer names 31, a chat line 255, the speed box none. The port's differ in the
-  last three: 24, 80 (120 in the lobby) and 6.
+  multiplayer names 31, a chat line 255, the speed box none. The port's are
+  the same but the last, 6 digits. QA measured the names and the save too (2026-12-27).
+- SAVE GAME and SAVE DEV PLAN refuse `.`, `\`, `/`, `:`, `*`, `?`, `"`, `<`, `>` and `|`
+  (`0x44a620`): such a key does nothing, marked letters stay. No other box refuses any.
 - Letters are marked with the mouse (layout flag 4, which every box the port uses
   has). The field keeps two ends, `+0xec` and `+0xee`, alike when nothing is marked;
   -1 is before the first letter. A press puts the cursor and both ends at the gap

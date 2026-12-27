@@ -22650,7 +22650,7 @@ mod tests {
         hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
         // The panels' tabs, and the speed box of ENGINES.
         for down in 0..4 {
-            hud.click([112.0, 414.0 + 38.0 * down as f32], false, &state, me, &[]);
+            hud.click([112.0, 300.0 + 38.0 * down as f32], false, &state, me, &[]);
             let panel = hud.new_design.panel.as_mut().expect("a panel opens");
             assert_eq!(panel.kind, down);
             panel.typing = down == 1;
@@ -22690,6 +22690,9 @@ mod tests {
             ("EncyclopediaScreen", moo3_client::encyclopedia::FIND_MAX),
             ("ShipDesign_Ship", main_screen::DESIGN_NAME_MAX),
             ("Planet_RenameObject", planet),
+            ("MainUI_Screen", moo3_client::chat::LONGEST),
+            ("upperRT1", moo3_client::setup::NAME_CHARS),
+            ("upperRT2", moo3_client::setup::NAME_CHARS),
             (moo3_client::system_screen::RENAME_BOX, planet),
         ] {
             let layout = hud.layout_named(name).expect(name);

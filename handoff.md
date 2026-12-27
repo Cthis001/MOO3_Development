@@ -86,14 +86,17 @@ No turn rule, save or network protocol changed.
 * Escape shuts an open item panel of NEW DESIGN alone, any of the four; the next one
   the screen.
 * Both ASSEMBLY names stop typing at 17 characters, an empire's name at 20, a save's at
-  50. `text_boxes_stop_typing_where_the_originals_do` checks them against the install.
+  50, multiplayer names at 31, chat at 255. SAVE GAME refuses `. \ / : * ? " < > |`. `text_boxes_stop_typing_where_the_originals_do` checks them against the install.
 * A new spy's three sentences are all there; which one shows is chance.
 
 ## Left
 
-* The multiplayer names (31 in the original, 24 here), chat lines (255; 80 here, 120 in
-  the lobby) and the engine speed box (no limit; 6 digits here) still differ in what
-  they take. How the original shows words longer than their box was not looked at.
+* **Words longer than their box** (QA, 2026-12-27, original against port). In the original
+  a save's name, both network names and the chat line scroll inside the box, the cursor
+  at its right edge; the encyclopedia's search and an empire's name spill to the left
+  over their label; 20 W fit a planet's, a star's and a design's box. The port spills
+  to the right in every box, the cursor with it, and 20 W do not fit.
+* The engine speed box has no limit in the original, 6 digits here.
 * An item panel part way through its slide takes no Escape here, as on the planet
   screen. By the original's code Escape while one opens would find the screen's own
   button; nobody has watched it.
