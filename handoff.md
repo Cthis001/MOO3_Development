@@ -1,9 +1,10 @@
-# Handoff: unrest words, Escape on Ship Design, box limits (row 7.14), 2026-12-27
+# Handoff: visiting scouts get away (rows 9.68, 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
+([unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
+[Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
 [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
@@ -81,27 +82,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/unrest-words-and-box-limits.md) (QA items 333 and 334).
-No turn rule, save or network protocol changed.
+[Plan and outcome](docs/plans/scouts-get-away.md), rules in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md) ("In a side", "Who hides, and
+who is seen"). Network protocol 67; earlier saves keep the old rule (`PastRules::system_ships_first`).
 
-* The planet screen says "Unrest Level 1", 2 or 3, "Revolt" and "Subjugated".
-* Escape shuts an open item panel of NEW DESIGN alone, any of the four; the next one
-  the screen.
-* Both ASSEMBLY names stop typing at 17 characters, an empire's name at 20, a save's at
-  50, multiplayer names at 31, chat at 255. SAVE GAME refuses `. \ / : * ? " < > |`. `text_boxes_stop_typing_where_the_originals_do` checks them against the install.
-* A new spy's three sentences are all there; which one shows is chance.
+* QA's "0/1" for the scouts at Onnahee means "no longer there", not "destroyed": the original's row
+  leaves out ships that got away, and its next save has the scout alive. The port's row now does so too.
+* A planet's system ships line up last, after the task forces. The port had them first, opposite the
+  visitor. Scouts now get away in 351 of 400 dice (125 of 200 before); in the original in 21 of 22 games.
 
 ## Left
 
-* **Words longer than their box** (QA, 2026-12-27, original against port). In the original
-  a save's name, both network names and the chat line scroll inside the box, the cursor
-  at its right edge; the encyclopedia's search and an empire's name spill to the left
-  over their label; 20 W fit a planet's, a star's and a design's box. The port spills
-  to the right in every box, the cursor with it, and 20 W do not fit.
-* The engine speed box has no limit in the original, 6 digits here.
-* An item panel part way through its slide takes no Escape here, as on the planet
-  screen. By the original's code Escape while one opens would find the screen's own
-  button; nobody has watched it.
-* What [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
-  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md) and the
-  handoffs they name list under "Left" still stands.
+* For QA, if wanted: the same two saves in a build with protocol 67 always show 0/1; the next autosave says whether the scout lives.
+* An original save's dice can be changed: three numbers in its `GAMMGRSV` record, 29 bytes after the
+  name's start. That gives many different runs of one turn.
+* The lists of [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
+  [undetected ships](docs/handoffs/undetected-ships/handoff.md) and the handoffs they name still stand.
