@@ -3379,9 +3379,9 @@ impl GameState {
     /// owns what it could hold ([`crate::migration::room`]). A region with
     /// people holds what it can of them. An empty one goes by `species`,
     /// the one the list shows the planet for, or without one by the
-    /// planet's main people. So does every region of a planet nobody owns
-    /// in a game just loaded from one of the original's saves, until a turn
-    /// is played (`docs/original-bugs.md`, row 36).
+    /// planet's main people. With a species named so does every region in a
+    /// game just loaded from one of the original's saves, whoever owns the
+    /// planet, until a turn is played (`docs/original-bugs.md`, row 36).
     pub fn planet_room(
         &self,
         planet: &crate::system::Planet,
@@ -3425,7 +3425,11 @@ impl GameState {
         rules.race_for(e.id, e.race).map_or(Fixed::ZERO, |info| {
             if owner.is_some() {
                 let reader = (&info, &effects[..]);
-                return crate::migration::crowding_for(rules, planet, reader, false, asked).limit;
+                let remembered = !self.loaded;
+                return crate::migration::crowding_for(
+                    rules, planet, reader, false, asked, remembered,
+                )
+                .limit;
             }
             let own = crate::migration::people_of(&info);
             let who = asked

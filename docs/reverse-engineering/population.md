@@ -150,7 +150,9 @@ not seen in the running original.
 
 The port remembers nothing. It works each limit out when asked, for the
 region's own people, or for the species asked for until a turn is played on a
-loaded original save (`GameState::loaded`, on planets nobody owns). Two things
+loaded original save (`GameState::loaded`), on an empire's planets too: SURVEY of
+the Muror's Alahain-B I reads 66020 just loaded and 52488 a turn later in the original
+(QA 321, 2026-12-27), which also shows the change with a turn in the running game. Two things
 it leaves out: the original also remembers a region when the planets list
 itself asks for its own species and owner, and a save of the port's own does
 not forget ([`original-bugs.md`](../original-bugs.md), row 36).

@@ -1008,17 +1008,20 @@ pub(crate) fn crowding(
     owner: (&RaceInfo<'_>, &[Entry]),
     fresh: bool,
 ) -> Crowding {
-    crowding_for(rules, planet, owner, fresh, None)
+    crowding_for(rules, planet, owner, fresh, None, true)
 }
 
 /// [`crowding`] with the empty regions' limit that of the `asked` people
-/// (planet slot 171's species), or of the planet's main people.
+/// (planet slot 171's species), or of the planet's main people. Until the
+/// lived-in regions' limits are `remembered` they go by the `asked` people
+/// too, as in [`room`].
 pub(crate) fn crowding_for(
     rules: &RaceRules,
     planet: &Planet,
     owner: (&RaceInfo<'_>, &[Entry]),
     fresh: bool,
     asked: Option<People>,
+    remembered: bool,
 ) -> Crowding {
     let lists = PlanetLists::new(rules, planet, Some(owner), fresh);
     let own = people_of(owner.0);
@@ -1043,7 +1046,8 @@ pub(crate) fn crowding_for(
     let main = asked.or_else(|| main_people(&planet.body.regions, Some(own)));
     for (i, region) in planet.body.regions.iter().enumerate() {
         let here = living(region, Some(own));
-        let Some(who) = here.or(main) else {
+        let first = here.filter(|_| remembered || asked.is_none());
+        let Some(who) = first.or(main) else {
             continue;
         };
         let most = limits_of(who).get(i).copied().unwrap_or(Fixed::ZERO);
