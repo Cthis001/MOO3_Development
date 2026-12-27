@@ -1,9 +1,10 @@
-# Handoff: long words in boxes, SAVE GAME's question (row 7.14), 2026-12-27
+# Handoff: SURVEY's second look in the window (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
+([long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+[visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
 [unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
@@ -83,22 +84,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-Two changes. The [first](docs/plans/unrest-words-and-box-limits.md) has its own handoff in
-the list above. The [second](docs/plans/long-words-in-boxes.md), no turn rule, save or
-network protocol changed:
+[Plan and outcome](docs/plans/survey-second-look.md), its last part. No turn rule or network protocol
+changed.
 
-* Words longer than their box scroll so that the cursor shows, in every box. They are cut at the
-  box's edges where the layout says so, and run out over what is beside them elsewhere,
-  as in the original.
-* The question about saving over a save sits in the middle of SAVE GAME, and CANCEL or
-  Escape on it closes both.
+* QA still saw 66020 on every look at Alahain-B I. The game knew of the second look, but only after
+  the click that opened the planet had laid the screen out, and nothing laid it out again.
+  `Hud::catch_up`, which runs before every layout, now notes the look first.
+* The older test called the step by hand between the click and the reading, so it could not see this.
+  The new one goes by `catch_up` alone, as the window does.
 
 ## Left
 
-* The engine speed box has no limit in the original, 6 digits here.
-* An item panel part way through its slide takes no Escape here, as on the planet
-  screen. Nobody has watched the original there.
-* Enter on the question about overwriting confirms here; not traced in the original.
-* What [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
-  [unrest words](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the
-  handoffs it names list under "Left" still stands, but for the words longer than their box.
+* A test of what a screen shows should lay it out once, as the window does within a click.
+* The lists of [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+  [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
+  [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the handoffs
+  they name still stand.
