@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+([SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+[how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
@@ -97,6 +98,7 @@ protocol 66; earlier saves keep the old rules (`PastRules::crumbs_stay`).
 * A region whose people die out and that others spill into the same turn, without having been weighed,
   still remembers the first people's limit in the original. Not ported.
 * Equal figures over several runs of the original do not rule out chance: its saves hold the dice.
-* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+* The lists of [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
   [the ship design list](docs/handoffs/design-list-scrolling/handoff.md) and
   [the Planets list's most people](docs/handoffs/most-people-column/handoff.md) still stand.

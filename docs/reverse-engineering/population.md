@@ -158,10 +158,10 @@ question names nobody. Who asks slot `0x2a8` first on a save just loaded:
 
 | Screen | Before the limit is asked | The limit shown |
 |---|---|---|
-| Planets list `0x4cbc60` | yes, for every row: it opens on Dominant (`0x4c7e40`) | the regions' own people's, whatever VIEW BY names |
+| Planets list `0x4cbc60` | yes, for every line made: it opens on Dominant (`0x4c7e40`), and a line of a planet with an owner names its main people first (`0x4ca400`) | the regions' own people's, whatever VIEW BY names |
 | Planet screen `0x572b30` | yes (`0x5731ba`) | the same |
 | SURVEY of the viewer's planet `0x48ea50` | yes (`0x48ebc1`) | the same |
-| SURVEY of any other | no, only after it (`0x48ee2e`) | the species asked for, the first time |
+| SURVEY of any other | no, only after it (`0x48ee2e`, for DOMINANT POPULATION) | the species asked for the first time, the regions' own people's from then on |
 
 The Planets list of the turn-200 KLACKON save, just loaded, bears this out: all
 110 planets QA read there (2026-12-27) match the port, five of them under three
@@ -171,14 +171,33 @@ viewer's technologies count in the moons' shares (`0x6b1e30`) and the owner's
 in the planet's own figure: Persea V 15, Pinell V 41, Rigil-B II 71
 (`PlanetLists::asked_by`).
 
-The port remembers nothing. It works each limit out when asked, by the table
-above while a loaded original save has not been turned (`GameState::loaded`).
-SURVEY of the Muror's Alahain-B I reads 66020 just loaded and 52488 a turn later
-in the running original (QA 321, 2026-12-27). Two things the port leaves out:
-such a SURVEY should go by the regions' own people once the planets list has
-been opened, or on its second look (read from the program, not watched), and a
-save of the port's own does not forget
-([`original-bugs.md`](../original-bugs.md), row 36).
+SURVEY of the Muror's Alahain-B I bears out its row: on that save just loaded the
+running original reads 66020 the first time and 52488 every time after, on two
+loads (QA, 2026-12-27).
+
+**What counts as another look.** SURVEY is made anew when another planet or the
+star was picked, after the FORCES tab, and when the system is opened again. A
+click on the planet it already shows makes nothing (`0x48ff40`), and a screen
+over it leaves it as it is. The Planets list makes only the lines in view, as they
+come into view (`0x705590`), so a planet nobody has scrolled to is still
+forgotten. Two things ask every planet at once: a first sort by race, and by
+fertility while VIEW BY is Dominant (`0x4cd940`). Not in the port: a second sort by
+these, which asks only planets the first leaves equal, and a sorted list of planets
+in a diplomatic offer (`0x5b9630`).
+
+**Does a look reach the turn?** No. The figure is the planet's own, and the turn
+asks the same slot 15, but each turn is played from the snapshot of the game: the
+turn's start (`0x4d0a36`'s function) destroys the planets (`0x4ac5c0`) before the
+orders (`0x4ac530`), and the figure is not in what is read back
+([`turn-and-multiplayer.md`](turn-and-multiplayer.md), "After a reload"). So what a
+player looked at before END TURN is forgotten. Read from the program, not watched.
+
+**The port** keeps no figure in the game. It works each limit out when asked, by
+the table above while a loaded original save has not been turned
+(`GameState::just_loaded`). Which planets have been asked is kept by the screens
+(`Hud::ask_planets`, `SystemView::asked`) and forgotten with the turn or the game.
+So a look changes no turn, and no other player's game. A save of the port's own
+does not forget ([`original-bugs.md`](../original-bugs.md), row 36).
 
 **What an empty region remembers.** Migration weighs every region of the
 planet it has picked (`0x6b7fb0`), asking slot 15 for the region's own species

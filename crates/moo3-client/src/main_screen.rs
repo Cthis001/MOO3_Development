@@ -7364,6 +7364,30 @@ fn planet_sort_key(
     (String::new(), figure)
 }
 
+/// Which of the listed planets `spots` the planets screen asks who lives
+/// there, with the lines `shown` in view (from, to): their regions then
+/// remember their limits (`docs/reverse-engineering/population.md`, "The
+/// cache"). A line of a planet with an owner always asks (`0x4ca400`), one of
+/// a planet nobody owns only for Dominant (`0x4c7e40`). A first sort by race,
+/// or by fertility for Dominant, asks every planet (`0x4cd940`).
+pub fn planets_asked(
+    state: &GameState,
+    picks: PlanetPicks,
+    spots: &[(usize, u8)],
+    shown: std::ops::Range<usize>,
+) -> Vec<(usize, u8)> {
+    let dominant = viewed_species(picks.view).is_none();
+    let all = picks.sort[0] == 15 || (picks.sort[0] == 5 && dominant);
+    let owned = |&(star, orbit): &(usize, u8)| {
+        planet_at(state, star, orbit).is_some_and(|p| p.owner.is_some())
+    };
+    let lines = spots.iter().enumerate();
+    lines
+        .filter(|(i, at)| all || (shown.contains(i) && (dominant || owned(at))))
+        .map(|(_, at)| *at)
+        .collect()
+}
+
 /// The planets screen: its list as `picks` filters and sorts it, the
 /// boxes naming the sorts and the view, and each line's star.
 pub fn planets_list(
@@ -10735,6 +10759,7 @@ pub(crate) mod tests {
             let view = SystemView {
                 star: home,
                 planet: Some(orbit),
+                asked: false,
                 forces: false,
                 others: false,
                 picked: None,
