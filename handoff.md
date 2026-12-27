@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+([SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+[how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
 [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
 [which random events come](docs/handoffs/random-event-counts/handoff.md),
 [the ship design list and the row words sit on](docs/handoffs/design-list-scrolling/handoff.md),
@@ -94,10 +95,12 @@ only: no rule, save or network protocol changed.
 
 * Hits and explosions still go in front of or behind a whole ship, not point by point.
 * The pieces of a lost ship and its shock wave are drawn over every ship. Not traced.
+* A planet hiding a shot is covered by a test only; no picture of the port caught one.
 * The original was read, not watched: no picture of it with a shot passing behind a ship was compared.
 * Pictures of the port at a battle's shots, with the camera on them: `MOO3_RE/depth81/zz_depth.rs` (goes in
   `crates/moo3-client/examples`; `OUT SAVE scan ZOOM`, `BEAMS=1` turns every shot into a beam).
-* The lists of [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
+* The lists of [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
+  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
   [how a space battle looks](docs/handoffs/battle-looks/handoff.md),
   [the first minute of a space battle](docs/handoffs/battle-first-minute/handoff.md),
   [undetected ships](docs/handoffs/undetected-ships/handoff.md),
