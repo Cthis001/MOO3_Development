@@ -343,7 +343,9 @@ when it has an order (`+0x20` not -1; a person's have -1): the last
 colony or outpost ship, or a transport when the rest carry no troops.
 It disbands (`0x49a340`) and that ship is lost without being counted. A
 transport taken out of one that still carries troops drops any it has
-no room for (`0x49ba50`). Ported (pass 141) as
+no room for (`0x49ba50`). Until protocol 55 the port had this the wrong way
+round: a person's task forces ended so and a computer's did not, and the troops
+aboard were lost. Ported (pass 141) as
 `Fleets::destroy_drawn`, over the target's task forces in order. The other unit classes (`EvShADly`, `EvShRDes`, `EvGrADly`,
 `EvGrADes`, `EvGrRDes`, slots 149, 152, 153, 155, 156) no table uses.
 (tEmpire's vtable is `0x926958`.)

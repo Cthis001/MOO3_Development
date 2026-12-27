@@ -252,7 +252,7 @@ pub enum Ground {
         /// For the angles they come from.
         rng: GameRng,
         /// Who fires at what and when, as the original has it. `None` for
-        /// the rules until network protocol 55: every gun when it is ready,
+        /// the rules until network protocol 56: every gun when it is ready,
         /// at anything in range.
         tactics: Option<Box<Tactics>>,
     },
@@ -590,7 +590,7 @@ impl Ground {
 
     /// The computer takes `side`'s task forces out: each drops what it was
     /// doing, its firing too, and runs straight ahead (`0x5423f0`,
-    /// `0x546290`). Only with tactics: until network protocol 55 they
+    /// `0x546290`). Only with tactics: until network protocol 56 they
     /// fought on where they were until they were away.
     fn retreat(&mut self, ships: &[CombatShip], side: u8) {
         let Self::Map {
@@ -2821,6 +2821,13 @@ pub fn fight_scheduled_battles(
             state.fleets.ships[i].gone = true;
             if let Some(t) = state.fleets.ships[i].task_force.take() {
                 if let Some(tf) = state.fleets.task_forces.get_mut(t.0 as usize) {
+                    let ring = [&tf.rings.core, &tf.rings.escorts, &tf.rings.pickets]
+                        .iter()
+                        .position(|r| r.contains(&id));
+                    if let Some(ring) = ring {
+                        let design = state.fleets.ships[i].design;
+                        state.fleets.fallen.push((t, ring as u8, design));
+                    }
                     tf.rings.core.retain(|&s| s != id);
                     tf.rings.escorts.retain(|&s| s != id);
                     tf.rings.pickets.retain(|&s| s != id);

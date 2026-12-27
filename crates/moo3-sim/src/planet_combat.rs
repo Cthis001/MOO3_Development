@@ -320,7 +320,7 @@ pub fn combatant(
 
 /// A space base sends out as many fighters at once as its ` NumLnch` says,
 /// 70 in the game's rules (`0x520e80`, bay item `+0x9c`), where
-/// [`combatant`] has the single one of the rules until network protocol 55.
+/// [`combatant`] has the single one of the rules until network protocol 56.
 pub fn full_wings(ship: &mut CombatShip, rules: &ResearchRules) {
     let wing = value(rules, Tag::new("SpaceBas"), "NumLnch").trunc();
     let wing = usize::try_from(wing).unwrap_or(0);

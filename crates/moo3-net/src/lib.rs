@@ -102,9 +102,12 @@ pub use turn::{
 /// another empire keeps the turn it was settled and is not marked conquered, nor is
 /// one that breaks away; 54 a planet's militia fight with the attacker's equipment,
 /// as in the original; 55 the order for the planet a side assaults in a space
-/// battle; 56 task forces fire at the original's moments, at the target it would
-/// choose, and planets, orbitals and system ships fight as there.
-pub const PROTOCOL: u16 = 56;
+/// battle; 56 a task force with an order ends once its last colony or outpost
+/// ship, or its last transport, is lost, its other ships and its troops going to
+/// the reserves; 57 task forces fire at the original's moments, at the
+/// target it would choose, and planets, orbitals and system ships fight as
+/// there.
+pub const PROTOCOL: u16 = 57;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

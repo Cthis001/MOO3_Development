@@ -565,7 +565,7 @@ planet's battle: when it was beaten, each of its `PlnShd01`, `MisBase1`,
 every empire of the other side. Ported as `planet_combat::lose_bases`; the
 bases go at once rather than at the planet's next turn. No other building
 is touched. Not ported: buildings out of action, `DmgDelta`,
-the stat-14 value, a fighter base's launch count (one fighter a bay until protocol 56, as
+the stat-14 value, a fighter base's launch count (one fighter a bay until protocol 57, as
 for ships), and the planet's flags.
 
 ## The real-time battle (pass 90)
@@ -790,7 +790,7 @@ its fifteen seconds.
 **Nobody can do harm** (slot 8): the battle ends without a winner, before
 that look's retreats are weighed.
 
-**In the port** (`battle::tactics`, since network protocol 56; an older
+**In the port** (`battle::tactics`, since network protocol 57; an older
 save's turns still play by `PastRules::guns_fire_when_ready`). As above, with
 these simplifications: missile racks and fighter bays launch only at task
 forces, orbitals and planets, not at missiles or fighters; a fighter whose
