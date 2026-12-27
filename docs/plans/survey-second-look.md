@@ -23,3 +23,17 @@ played.
 * **C.** Alahain-B I reads 66020, then 52488. It also reads 52488 at once when its
   line was in view in the Planets list before. No turn rule changed, so no network
   protocol.
+
+## The window (2026-12-27, later)
+
+QA on build `ff0380a`: the port reads 66020 every time. The same clicks in that build's
+window showed it here too. A click lays the screen out before it ends, and the look was
+noted only afterwards, so the later figure waited for a layout that never came.
+
+| Step | What | Done when |
+|---|---|---|
+| E | The look is noted before each layout (`Hud::catch_up`) | a test that lays out once per click passes, and failed before |
+| F | QA's clicks in a running window, before and after | first 66020; reopened, and after planet II, 52488 |
+
+Outcome: E and F hold. The window tests pass (112), and in the running window QA's clicks
+read 66020, then 52488 on reopening the system and on coming back from planet II.

@@ -417,7 +417,7 @@ orders (the same pass moves task forces; see
 capacity. Production and taxes come later, in aging. The turn's battles are
 found and fought in between (`0x4d0a50`), so ships and orbitals finished now
 are in them. The port spent after the battles, at the start of the ageing,
-until network protocol 66; now `GameState::spend_budgets` runs with the
+until network protocol 68; now `GameState::spend_budgets` runs with the
 orders. Two things go with that order: the interest on a planet's debt, which
 ends the planet's ageing, is not yet in the money it spends, and forced labour,
 in the ageing, finds no room in an area finished this turn (its staffing,

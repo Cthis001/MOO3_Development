@@ -2102,7 +2102,8 @@ text at 0, 5 and a planet picture in `PlntBmpR`), the allied side
 `pic_defeatcircle` or `pic_drawcircle` with a word over it).
 
 It is the combat scheduler's row for a finished battle (`0x482a80`), not a
-screen of its own. The numbers are ships, left and brought ("0 / 11"), for
+screen of its own. The numbers are ships, left and brought ("0 / 11"; one that
+got away is not left), for
 the whole side in the heading and for each empire in the lists. The player's
 own line is in the header (`AllysBkg`, the name at 21, 1 and the count at
 156, 1), the allies and enemies below it from the templates `resAllyEnt` and
@@ -5993,6 +5994,18 @@ the Planets list has a new name the same turn (QA saw it, item 330).
 - The cursor is a black line (the layout's value 15) as high as the text's rect, at
   the width of the letters before it, one pixel in with none, never past the rect's
   right edge. It changes every half second, lit first (`0x72ea40`).
+- Words longer than the box scroll (`0x72fcf0`). With W the rect's width, c the width of
+  the letters before the cursor, T that of all and s how far they are scrolled (`+0xcc`,
+  kept): c < s makes s = c; else c > s + W - 2 makes s = c - W + 2; else T < s + W - 2
+  makes s = T - W + 2; never below 0. So the cursor stands two pixels in from the right
+  edge while typing on, and moves alone within what shows (seen in SAVE GAME).
+- Whether they are cut at the box's edges is the flag 0x10 of the text's rect (`+0xb0`,
+  the layout's last `u16`; "Clipping" in the game's editor, `0x6ef940`, `0x6efba0`). It
+  is set for the planet, star and design names, both ASSEMBLY names, the multiplayer names and both
+  chat lines. It is not for the encyclopedia's search, an empire's name, SAVE GAME, SAVE DEV PLAN,
+  the speed box and the turns to run: their words run out over what is beside them, to the
+  left while typing and to the right after stepping back (seen in SAVE GAME, where the
+  left side is black on black). The port: `screen::scroll_words`, `Node::clips`.
 - Blanks at the words' end count (`0x730e70`). Every race's name ends in one in
   `wStrings` (`RACE4_00 TRILARIAN `), and the empire name box starts with the name
   as it is there (`0x4276d0`), so on CHOOSE PLAYER RACE and RACE PICKS the cursor
@@ -6006,6 +6019,16 @@ The port: `screen::caret` draws it where `setup::CARET` stands in the words,
 `Hud::focused_field` gives. A box without the focus shows no mark: from the menu SAVE
 GAME opens without one (seen). Traced only, not seen in the original: the green itself.
 The relay's address, the port's own box, cannot be marked.
+
+### SAVE GAME's two questions
+
+Watched in the original on 2026-12-27, at 800x600. "Are you sure you want to overwrite this
+file?" (`LoadSave_OverwriteSave`, `0x4497d0`) becomes a part of the save panel and is
+centred there, at 204,226, not at its layout's 243,164. CANCEL (QA) and Escape (seen) on it
+close SAVE GAME as well. "Are you sure you want to delete this file?" (`0x449cc0`) lies over
+the whole screen at its layout's place, and Escape closes it alone (seen; CANCEL by the code,
+`0x44b3b0`). SAVE DEV PLAN has the same code. The port: `question_origin`,
+`saves::Panel::give_up`.
 
 ### The NAME box
 

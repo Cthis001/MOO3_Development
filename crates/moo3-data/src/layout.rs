@@ -244,6 +244,11 @@ const POSITION: usize = 8;
 /// A rect's own fields follow the 14 shared ones; its width and height are
 /// the fourth and fifth.
 const RECT_SIZE: usize = 17;
+/// A rect's flags (`+0xb0` in the game), and the one that cuts what is
+/// drawn in the rect at its edges ("Clipping" in the game's UI editor,
+/// `0x6ef940`; `0x6efba0`).
+const RECT_FLAGS: usize = 20;
+const CLIPS: u16 = 0x10;
 
 fn class(tag: &Tag) -> Option<(Kind, &'static str)> {
     let text = std::str::from_utf8(&tag.0).ok()?;
@@ -322,6 +327,12 @@ impl Node {
             return None;
         }
         self.f32s::<2>(RECT_SIZE)
+    }
+
+    /// Whether a rect cuts what is drawn in it at its edges.
+    pub fn clips(&self) -> bool {
+        let flags = self.values.get(RECT_FLAGS);
+        self.kind == Kind::Rect && matches!(flags, Some(Value::U16(f)) if f & CLIPS != 0)
     }
 
     /// A hook's rect, and the hooks before and after it in the rect's chain.

@@ -14660,7 +14660,7 @@ fn staging_game() -> moo3_sim::GameState {
 }
 
 /// A ship a planet finishes this turn is in this turn's battle there, and
-/// counts in the strength the scheduler shows. Until network protocol 66
+/// counts in the strength the scheduler shows. Until network protocol 68
 /// planets built after the battles.
 #[test]
 fn a_ship_finished_this_turn_is_in_this_turns_battle() {

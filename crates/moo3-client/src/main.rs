@@ -656,6 +656,28 @@ fn shaded() -> Placed {
     veil(main_screen::SHADE)
 }
 
+/// Where the layout of a save panel's question goes. The one about saving
+/// over a save is put in the panel and centred there (`0x4497d0`); the one
+/// about deleting stays where its layout has it.
+fn question_origin(
+    all: &HashMap<String, moo3_data::layout::Layout>,
+    saves: &moo3_client::saves::Panel,
+) -> [f32; 2] {
+    if saves.ask != Some(moo3_client::saves::Ask::Overwrite) {
+        return [0.0; 2];
+    }
+    let whole = |name: &str| {
+        let l = all.get(&name.to_ascii_lowercase())?;
+        let parts = moo3_client::screen::areas(l, [0.0; 2], &View::default());
+        parts.first().map(|a| (a.at, a.size))
+    };
+    let ask = saves.question().and_then(whole);
+    let Some(((panel, room), (own, size))) = whole(saves.layout()).zip(ask) else {
+        return [0.0; 2];
+    };
+    std::array::from_fn(|k| (panel[k] + (room[k] - size[k]) / 2.0).floor() - own[k])
+}
+
 /// Black this opaque over the whole screen.
 fn veil(opaque: u8) -> Placed {
     let mut dim = dimmed();
@@ -4189,7 +4211,9 @@ impl Hud {
             if panel.plans && panel.ask != Some(Ask::Delete) {
                 return Some(Closed::Dead);
             }
-            if panel.ask.take().is_some() {
+            // Escape presses the panel's own CANCEL under the question about
+            // saving over a save, and both go.
+            if panel.ask.take() == Some(Ask::Delete) {
                 return Some(Closed::Yes);
             }
         }
@@ -8145,7 +8169,8 @@ impl Hud {
         if let Some(panel) = &mut self.saves {
             let shown = panel.question().unwrap_or(panel.layout());
             if let Some(l) = self.all.get(&shown.to_ascii_lowercase()) {
-                let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+                let origin = question_origin(&self.all, panel);
+                let parts = moo3_client::screen::areas(l, origin, &View::default());
                 let list = parts
                     .iter()
                     .find(|a| a.name == moo3_client::saves::LIST && a.contains(q));
@@ -9741,6 +9766,8 @@ impl Hud {
         if self.to_map {
             self.go_to_map();
         }
+        // SURVEY is laid out once as it opens, so its look counts before that.
+        self.ask_planets(state, me);
         if self.depth() > 0 {
             return;
         }
@@ -11156,7 +11183,8 @@ impl Hud {
                 }
                 out.push(dim);
                 moo3_client::screen::cover();
-                out.extend(lay_out(ask, [0.0, 0.0], &View::default(), painter));
+                let origin = question_origin(&self.all, saves);
+                out.extend(lay_out(ask, origin, &View::default(), painter));
             }
         }
         if let Over::Options(screen) = panel {
@@ -14754,6 +14782,12 @@ impl App {
     /// cursor goes there and the letters can be marked from there on.
     fn press_text(&mut self) {
         let boxes = moo3_client::screen::take_boxes();
+        // The words of a box held on may have scrolled.
+        if let Some(held) = &mut self.text_held {
+            if let Some(b) = boxes.iter().find(|b| b.same_place(held)) {
+                *held = b.clone();
+            }
+        }
         let Some(q) = self.text_due.take() else {
             return;
         };
@@ -20986,6 +21020,45 @@ mod tests {
         assert!(hud.asked.is_empty() && hud.surveyed.is_none());
     }
 
+    /// The window lays the screen out within the click that opens it, and
+    /// not again until something else happens: that first layout must have
+    /// the look's own figure already.
+    #[test]
+    fn a_second_survey_is_right_from_its_first_layout() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        let star = star_named(&state, "Alahain-B");
+        let planets = &state.galaxy.systems[star.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets;
+        let (first, second) = (planets[0].orbit, planets[1].orbit);
+        let mut camera = Camera::new([800.0, 600.0]);
+        let mut look = |hud: &mut Hud, orbit: u8| {
+            hud.system_view.as_mut().unwrap().planet = Some(orbit);
+            hud.catch_up(&state, me, &[], &mut camera);
+            let v = hud.system_view.as_ref().unwrap();
+            let c =
+                moo3_client::system_screen::survey_content(&state, me, &hud.names, v, &[], false);
+            c.unwrap().1.view.texts["PopulatR#2"].clone()
+        };
+        hud.open_system(&state, star, me);
+        assert_eq!(look(&mut hud, first), "18759 / 66020");
+        assert_eq!(look(&mut hud, first), "18759 / 66020");
+        // Another planet and back, each laid out once.
+        look(&mut hud, second);
+        assert_eq!(look(&mut hud, first), "18759 / 52488");
+        // Escape, the map laid out, and the system opened again.
+        hud.asked.clear();
+        look(&mut hud, second);
+        assert_eq!(look(&mut hud, first), "18759 / 66020");
+        hud.system_view = None;
+        hud.catch_up(&state, me, &[], &mut Camera::new([800.0, 600.0]));
+        hud.open_system(&state, star, me);
+        assert_eq!(look(&mut hud, first), "18759 / 52488");
+    }
+
     /// The Planets list asks who lives on a planet as its line comes into view
     /// (`0x705590` makes only those), so SURVEY has the later figure at once.
     #[test]
@@ -21730,6 +21803,41 @@ mod tests {
                 _ => assert_eq!(at, None),
             }
         }
+    }
+
+    /// The question about saving over a save sits in the middle of its
+    /// panel (seen in the original at 204,226), and CANCEL or Escape on it
+    /// closes both; the one about deleting closes alone.
+    #[test]
+    fn giving_up_saving_over_a_save_shuts_the_panel() {
+        use moo3_client::saves::{Act, Ask};
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let ask = |hud: &mut Hud, ask: Ask| {
+            hud.saves = None;
+            hud.save_acts.clear();
+            press(hud, &state, me, HotKey::Save);
+            hud.saves.as_mut().unwrap().ask = Some(ask);
+        };
+        ask(&mut hud, Ask::Overwrite);
+        let origin = question_origin(&hud.all, hud.saves.as_ref().unwrap());
+        assert_eq!(origin, [204.0 - 243.0, 226.0 - 164.0]);
+        assert!(hud.panel_click([351.0, 340.0]));
+        assert_eq!(hud.save_acts, [Act::Close]);
+        ask(&mut hud, Ask::Overwrite);
+        assert!(hud.escape_or_ask());
+        assert!(hud.saves.is_none());
+
+        ask(&mut hud, Ask::Delete);
+        let origin = question_origin(&hud.all, hud.saves.as_ref().unwrap());
+        assert_eq!(origin, [0.0, 0.0]);
+        assert!(hud.panel_click([390.0, 278.0]));
+        assert!(hud.save_acts.is_empty());
+        assert_eq!(hud.saves.as_ref().unwrap().ask, None);
+        ask(&mut hud, Ask::Delete);
+        assert!(hud.escape_or_ask());
+        assert_eq!(hud.saves.as_ref().unwrap().ask, None);
     }
 
     /// The Planets screen of the turn-200 save in the install.

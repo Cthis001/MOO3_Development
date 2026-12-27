@@ -725,6 +725,7 @@ mod tests {
             ships: 0,
             planets: 1,
             lost: 0,
+            retreated: 0,
         };
         r.winner = Some(a);
         r.planets[1] = 2;
@@ -758,6 +759,7 @@ mod tests {
             ships: 18,
             planets: 0,
             lost: 18,
+            retreated: 0,
         });
         let told: Vec<_> = battle(&r, None)
             .into_iter()
@@ -915,6 +917,7 @@ mod tests {
             ships: 2,
             planets: 0,
             lost: 2,
+            retreated: 0,
         });
         let out = battle(&r, None);
         let told: Vec<_> = out

@@ -61,7 +61,7 @@ through the phases together.
   bought in the step after the orders (`0x4ac530`), before the battles are
   found (`0x4d0a50`), so a ship finished this turn fights this turn (plan
   8.1, 2026-12-27; the port built after the battles until network protocol
-  66).
+  68).
 * The empire update is split into **five ordered phases run across all
   empires**, not one empire at a time. That ordering is what keeps results
   independent of empire index, and is worth copying.
