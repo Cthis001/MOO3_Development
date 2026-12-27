@@ -3591,14 +3591,22 @@ impl Hud {
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
         if let Some(row) = phase.viewed(&self.schedule) {
             let state = self.before_battles.as_deref().unwrap_or(state);
-            // The planet the side goes for has the picked one's ring.
+            // The planet the side goes for has the picked one's ring, and the
+            // box with its forces.
             let star = row.battle.star.0 as usize;
             let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
             let target = row.battle.targets[row.side];
             let planet = target.zip(system).and_then(|(p, s)| s.planets.get(p));
             let shown = (star, planet.map(|p| p.orbit));
             let me = Some(row.me);
-            out.extend(self.system_at(sch::SYSTEM_AREA, shown, state, me, &[], painter));
+            let (at, size) = sch::SYSTEM_AREA;
+            let area = (at, size, false);
+            out.extend(self.system_at(area, shown, state, me, &[], painter));
+            use moo3_client::system_screen as sys;
+            let forces = planet.and_then(|p| sys::planet_forces(state, me, (star, p.orbit)));
+            if let Some((c, l)) = forces.zip(self.layout_named(sys::FORCES_PLANET)) {
+                out.extend(content_pictures(l, sch::SYSTEM_FORCES_AT, &c, painter));
+            }
             return out;
         }
         let rows = self.schedule.iter().enumerate();
@@ -3700,6 +3708,7 @@ impl Hud {
         // Whatever is pressed on a row picks it (`0x484940`).
         if let Click::Mode(i, _) | Click::Mission(i, _) | Click::Commit(i) | Click::Row(i) = click {
             self.phase.picked = i;
+            self.phase.pressed = true;
         }
         match click {
             Click::Mode(i, mode) => {
@@ -3747,7 +3756,8 @@ impl Hud {
             .schedule
             .len()
             .saturating_sub(moo3_client::scheduler::SHOWN);
-        let first = self.phase.first as i64 + by;
+        let by = scroll_bar::lines(by as isize, moo3_client::scheduler::SHOWN);
+        let first = self.phase.first as i64 + by as i64;
         self.phase.first = first.clamp(0, most as i64) as usize;
     }
 
@@ -6669,6 +6679,66 @@ impl Hud {
         ]
     }
 
+    /// The corners of the FLEETS tab's two lists, on the page.
+    fn fleet_boxes(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<[moo3_client::screen::Area; 2]> {
+        let (screen, origin, _) = self.open_content(state, player, &[])?;
+        let ((layout, at, c), _) = self.fleets_panels(screen, origin, state, player, &[])?;
+        let parts = moo3_client::screen::areas(layout, at, &c.view);
+        let list = |name: &str| parts.iter().find(|a| a.name == name).cloned();
+        Some([
+            list(main_screen::FLEET_LIST)?,
+            list(main_screen::FLEET_SHIPS)?,
+        ])
+    }
+
+    /// Up, Down or a page on the FLEETS list under the pointer, `p` in the
+    /// window: one is always picked, so Up and Down pick the next.
+    fn fleets_key(
+        &mut self,
+        p: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return false;
+        };
+        let boxes = self.fleet_boxes(state, player);
+        let Some(i) = boxes.and_then(|b| b.iter().position(|a| a.contains(q))) else {
+            return false;
+        };
+        if by.abs() == scroll_bar::PAGE {
+            self.fleets_wheel(q, by, state, player);
+            return true;
+        }
+        let mut picks = self.fleet_picks_now(state, player);
+        let (total, shown) = self.fleet_list_sizes(state, player, picks)[i];
+        let lines = main_screen::fleet_lines(state, me, picks, &self.names);
+        let was = match i {
+            0 => lines.iter().position(|l| Some(*l) == picks.line),
+            _ => Some(picks.ship),
+        };
+        let to = was.and_then(|n| n.checked_add_signed(by));
+        let Some(to) = to.filter(|n| *n < total) else {
+            return true;
+        };
+        if i == 0 {
+            (picks.line, picks.ship, picks.first[1]) = (Some(lines[to]), 0, 0);
+        } else {
+            picks.ship = to;
+        }
+        let first = picks.first[i];
+        picks.first[i] = first.min(to).max((to + 1).saturating_sub(shown));
+        self.fleet_picks = picks;
+        true
+    }
+
     /// Scroll the FLEETS list under `q` by `by` rows.
     fn fleets_wheel(
         &mut self,
@@ -6681,6 +6751,7 @@ impl Hud {
         let mut picks = self.fleet_picks_now(state, player);
         let (total, shown) = self.fleet_list_sizes(state, player, picks)[list];
         let last = total.saturating_sub(shown);
+        let by = scroll_bar::lines(by, shown);
         picks.first[list] = picks.first[list].saturating_add_signed(by).min(last);
         self.fleet_picks = picks;
     }
@@ -12406,6 +12477,51 @@ impl Hud {
         self.planet_bar = self.planet_bar.kept(picked, fit);
     }
 
+    /// Whether `p` in the window is on the open screen's list `name`.
+    fn over_list(
+        &self,
+        name: &str,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let Some((s, o, c)) = self.open_content(state, player, &[]) else {
+            return false;
+        };
+        let areas = moo3_client::screen::areas(s, o, &c.view);
+        areas.iter().any(|a| a.name == name && a.contains(q))
+    }
+
+    /// Up, Down or a page on the Planets list under the pointer, `p` in the
+    /// window: Up and Down pick the next planet once one is picked.
+    fn planets_key(
+        &mut self,
+        p: [f32; 2],
+        by: isize,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> bool {
+        let on = self.over_list(main_screen::PLANET_LIST, p, state, player);
+        if !on {
+            return false;
+        }
+        let spots = self.planet_spots(state, player).unwrap_or_default();
+        let picked = spots.iter().position(|s| Some(*s) == self.planet_pick);
+        match picked.filter(|_| by.abs() != scroll_bar::PAGE) {
+            Some(i) => {
+                let to = i.checked_add_signed(by).and_then(|i| spots.get(i));
+                if let Some(to) = to {
+                    self.planet_pick = Some(*to);
+                    self.planets_again(state, player);
+                }
+            }
+            None => self.planets_wheel(by, state, player),
+        }
+        true
+    }
+
     /// Turns the wheel `by` notches over the Planets screen: a line, however
     /// far it was turned.
     fn planets_wheel(&mut self, by: isize, state: &GameState, player: Option<EmpireId>) {
@@ -12418,7 +12534,7 @@ impl Hud {
         if let Some(list) = list {
             let lines = self.planet_spots(state, player).map_or(0, |s| s.len());
             let fit = main_screen::planet_fit(lines, list);
-            self.planet_bar = self.planet_bar.step(by.signum(), fit);
+            self.planet_bar = self.planet_bar.step(by, fit);
         }
     }
 
@@ -12658,15 +12774,16 @@ impl Hud {
         let (Some(v), None) = (&self.system_view, &self.open) else {
             return Vec::new();
         };
-        let (area, shown) = ((AREA_AT, AREA_SIZE), (v.star, v.planet));
+        let (area, shown) = ((AREA_AT, AREA_SIZE, true), (v.star, v.planet));
         self.system_at(area, shown, state, player, queued, painter)
     }
 
-    /// A star's system in a rect, by its corner and size: `shown` is the star
-    /// and the orbit of the planet with the ring.
+    /// A star's system in a rect, by its corner and size and whether the
+    /// orbits have their `lines`: `shown` is the star and the orbit of the
+    /// planet with the ring.
     fn system_at(
         &self,
-        (star_at, area): ([f32; 2], [f32; 2]),
+        (star_at, area, lines): ([f32; 2], [f32; 2], bool),
         (star_shown, picked): (usize, Option<u8>),
         state: &GameState,
         player: Option<EmpireId>,
@@ -12722,8 +12839,9 @@ impl Hud {
         let mut spots = sys::orbit_spots_in((star_at, area), state, star_shown, player);
         let colour = |s: &sys::OrbitSpot| sys::orbit_colour(state, s);
         // A ring for each planet, in its holder's colour (`0x492190`),
-        // cut off at the map's edges.
-        for s in &spots {
+        // cut off at the map's edges. The combat scheduler's view has none
+        // (its `+0x114`).
+        for s in spots.iter().filter(|_| lines) {
             if let Some(ring) = painter.picture(&sys::ring_picture(s.ring)) {
                 let w = (ring.width as f32).min(area[0]);
                 let h = (ring.height as f32).min(area[1]);
@@ -15119,6 +15237,221 @@ impl App {
         let more = self.hud.ground_orders.drain(..);
         for order in order.into_iter().chain(more) {
             self.session.queue(order);
+        }
+    }
+
+    /// The list on top goes `by` lines, or `far` presses of its bar's arrow
+    /// if it goes by pixels: the wheel, or a key ([`Self::list_key`]).
+    /// Whether anything took it.
+    fn turn_lists(&mut self, by: isize, far: isize) -> bool {
+        // An open list keeps the wheel from the screen under it.
+        if moo3_client::dropdown::wheel(far) {
+            return true;
+        }
+        if self.hud.saves.is_some() {
+            self.hud.saves_wheel(far);
+            return true;
+        }
+        if self.hud.notes_wheel(self.cursor, far) {
+            return true;
+        }
+        if let Some(Front::End(s)) = &mut self.hud.front {
+            if s.history {
+                let (scale, at) = self.hud.fit;
+                let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+                let (state, me) = (self.session.view(), self.session.player);
+                self.hud.history_wheel(q, far, state, me);
+            } else {
+                s.scroll(by);
+            }
+            return true;
+        }
+        if self.hud.front.is_some() {
+            self.hud.front_wheel(self.cursor, far);
+            return true;
+        }
+        if self.hud.setup.is_some() {
+            self.hud.setup_wheel(self.cursor, far);
+            return true;
+        }
+        if self.hud.encyclopedia.is_some() {
+            self.hud.encyclopedia_wheel(self.cursor, far);
+            return true;
+        }
+        if self.hud.scheduling {
+            self.hud.scroll_schedule(by as i64);
+            return true;
+        }
+        if self.hud.orbital.up {
+            self.hud.orbital.wheel(by, far);
+            return true;
+        }
+        if self.hud.invasion.up && self.hud.ground.is_none() {
+            self.hud.invasion.scroll(by as i64);
+            return true;
+        }
+        if let Some(window) = &mut self.hud.ground {
+            window.wheel(far);
+            return true;
+        }
+        if self.hud.task_force.is_some() {
+            let (scale, at) = self.hud.fit;
+            let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+            self.hud.task_force_wheel(q, far);
+            return true;
+        }
+        if self.hud.formation.is_some() {
+            let (scale, at) = self.hud.fit;
+            let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+            self.hud
+                .formation_wheel(q, far, self.session.view(), self.session.player);
+            return true;
+        }
+        // Nor is there anything to scroll in a frame on its way.
+        if self.hud.slides.as_ref().is_some_and(|s| s.moving()) {
+            return true;
+        }
+        if self.hud.open.as_deref() == Some(main_screen::SITREP) {
+            self.hud.sitrep_wheel(far);
+            return true;
+        }
+        // The HISTORY tab's graph and its list of empires, and the
+        // STATUS tab's list of expeditions.
+        if self.hud.open.as_deref() == Some(main_screen::VICTORY_FRAME) && self.hud.victory_tab != 0
+        {
+            let (scale, at) = self.hud.fit;
+            let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+            let (state, me) = (self.session.view(), self.session.player);
+            if self.hud.victory_tab == 1 {
+                self.hud.history_wheel(q, far, state, me);
+            } else {
+                self.hud.expedition_wheel(q, far, state, me);
+            }
+            return true;
+        }
+        if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
+            let (state, player) = (self.session.view(), self.session.player);
+            self.hud.planets_wheel(by, state, player);
+            return true;
+        }
+        if self.hud.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME) {
+            let (state, player) = (self.session.view(), self.session.player);
+            let (scale, at) = self.hud.fit;
+            let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+            if self.hud.ship_fleets {
+                self.hud.fleets_wheel(q, by, state, player);
+            } else {
+                let queued = self.session.queued();
+                self.hud.design_wheel(q, far, state, player, queued);
+            }
+            return true;
+        }
+        if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
+            let (state, player) = (self.session.view(), self.session.player);
+            let queued = self.session.queued();
+            self.hud
+                .planet_wheel(self.cursor, far, state, player, queued);
+            return true;
+        }
+        if self.hud.open.as_deref() == Some("MainUI_TechPanel_Frame") {
+            let (state, player) = (self.session.view(), self.session.player);
+            let queued = self.session.queued();
+            self.hud.tech_wheel(self.cursor, far, state, player, queued);
+            return true;
+        }
+        if self.hud.foreign_office_open() && !self.hud.fo_senate && !self.hud.fo_diplomacy {
+            let (state, player) = (self.session.view(), self.session.player);
+            let queued = self.session.queued();
+            if self
+                .hud
+                .matrix_wheel(self.cursor, far, state, player, queued)
+            {
+                return true;
+            }
+        }
+        {
+            let (state, player) = (self.session.view(), self.session.player);
+            let queued = self.session.queued();
+            if self
+                .hud
+                .personnel_wheel(self.cursor, far, state, player, queued)
+            {
+                return true;
+            }
+        }
+        if self.hud.foreign_office_open() && self.hud.fo_senate {
+            let (state, player) = (self.session.view(), self.session.player);
+            let queued = self.session.queued();
+            if self
+                .hud
+                .senate_wheel(self.cursor, far, state, player, queued)
+            {
+                return true;
+            }
+        }
+        if self.hud.foreign_office_open() && self.hud.fo_diplomacy {
+            let (state, player) = (self.session.view(), self.session.player);
+            let queued = self.session.queued();
+            if self
+                .hud
+                .diplomacy_wheel(self.cursor, far, state, player, queued)
+            {
+                return true;
+            }
+        }
+        if self.hud.open.is_none() {
+            let (scale, at) = self.hud.fit;
+            let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+            let (state, player) = (self.session.view(), self.session.player);
+            let queued = self.session.queued();
+            if self.hud.fleet_panel_wheel(q, far, state, queued)
+                || self.hud.forces_wheel(q, far, state, player)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Up, Down, Page Up and Page Down over a list: its picked line goes one
+    /// up or down (`0x705590`), and a list with none picked, or that picks
+    /// none, goes as by its bar's arrows and track (`0x7075a0`, `0x706c10`).
+    /// The key does what else it does too.
+    fn list_key(&mut self, event: &winit::event::KeyEvent) {
+        let by = match &event.logical_key {
+            Key::Named(NamedKey::ArrowUp) => -1,
+            Key::Named(NamedKey::ArrowDown) => 1,
+            Key::Named(NamedKey::PageUp) => -scroll_bar::PAGE,
+            Key::Named(NamedKey::PageDown) => scroll_bar::PAGE,
+            _ => return,
+        };
+        let naming = matches!(&self.hud.saves,
+            Some(p) if p.mode == moo3_client::saves::Mode::Save);
+        if self.movie.is_some() || naming {
+            return;
+        }
+        let covered = self.hud.saves.is_some()
+            || self.hud.front.is_some()
+            || self.hud.setup.is_some()
+            || self.hud.encyclopedia.is_some()
+            || self.hud.slides.as_ref().is_some_and(|s| s.moving());
+        let (state, player) = (self.session.view(), self.session.player);
+        let took = match self.hud.open.as_deref() {
+            Some(main_screen::PLANETS_FRAME) if !covered => {
+                self.hud.planets_key(self.cursor, by, state, player)
+            }
+            Some(main_screen::SHIPYARDS_FRAME) if !covered && self.hud.ship_fleets => {
+                self.hud.fleets_key(self.cursor, by, state, player)
+            }
+            Some(main_screen::SITREP)
+                if !covered && !self.hud.over_list("ReprtRct", self.cursor, state, player) =>
+            {
+                false
+            }
+            _ => self.turn_lists(by, by),
+        };
+        if took {
+            self.refresh_soon();
         }
     }
 
@@ -17572,6 +17905,15 @@ impl ApplicationHandler for App {
         if stops_auto_run(&event, self.hud.keys) && self.session.stop_auto_run() {
             return;
         }
+        let key = match &event {
+            WindowEvent::KeyboardInput { event, .. } => Some(event),
+            _ => None,
+        };
+        if let Some(key) = key.filter(|k| k.state == ElementState::Pressed) {
+            if self.hud.battle.is_none() {
+                self.list_key(key);
+            }
+        }
         if self.asks_picture(&event) {
             self.picture_due = true;
             self.redraw();
@@ -17946,201 +18288,9 @@ impl ApplicationHandler for App {
                 // A list that goes by pixels goes as after so many presses
                 // of its arrow; one of whole lines goes a line.
                 let far = scroll_bar::notch(by, self.hud.settings.wheel);
-                // An open list keeps the wheel from the screen under it.
-                if moo3_client::dropdown::wheel(far) {
+                if self.turn_lists(by, far) {
                     self.refresh_soon();
                     return;
-                }
-                if self.hud.saves.is_some() {
-                    self.hud.saves_wheel(far);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.notes_wheel(self.cursor, far) {
-                    self.refresh_soon();
-                    return;
-                }
-                if let Some(Front::End(s)) = &mut self.hud.front {
-                    if s.history {
-                        let (scale, at) = self.hud.fit;
-                        let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-                        let (state, me) = (self.session.view(), self.session.player);
-                        self.hud.history_wheel(q, far, state, me);
-                    } else {
-                        s.scroll(by);
-                    }
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.front.is_some() {
-                    if self.hud.front_wheel(self.cursor, far) {
-                        self.refresh_soon();
-                    }
-                    return;
-                }
-                if self.hud.setup.is_some() {
-                    self.hud.setup_wheel(self.cursor, far);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.encyclopedia.is_some() {
-                    self.hud.encyclopedia_wheel(self.cursor, far);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.scheduling {
-                    self.hud.scroll_schedule(by as i64);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.orbital.up {
-                    self.hud.orbital.wheel(by, far);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.invasion.up && self.hud.ground.is_none() {
-                    self.hud.invasion.scroll(by as i64);
-                    self.refresh_soon();
-                    return;
-                }
-                if let Some(window) = &mut self.hud.ground {
-                    window.wheel(far);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.task_force.is_some() {
-                    let (scale, at) = self.hud.fit;
-                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-                    self.hud.task_force_wheel(q, far);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.formation.is_some() {
-                    let (scale, at) = self.hud.fit;
-                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-                    self.hud
-                        .formation_wheel(q, far, self.session.view(), self.session.player);
-                    self.refresh_soon();
-                    return;
-                }
-                // Nor is there anything to scroll in a frame on its way.
-                if self.hud.slides.as_ref().is_some_and(|s| s.moving()) {
-                    return;
-                }
-                if self.hud.open.as_deref() == Some(main_screen::SITREP) {
-                    self.hud.sitrep_wheel(far);
-                    self.refresh_soon();
-                    return;
-                }
-                // The HISTORY tab's graph and its list of empires, and the
-                // STATUS tab's list of expeditions.
-                if self.hud.open.as_deref() == Some(main_screen::VICTORY_FRAME)
-                    && self.hud.victory_tab != 0
-                {
-                    let (scale, at) = self.hud.fit;
-                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-                    let (state, me) = (self.session.view(), self.session.player);
-                    if self.hud.victory_tab == 1 {
-                        self.hud.history_wheel(q, far, state, me);
-                    } else {
-                        self.hud.expedition_wheel(q, far, state, me);
-                    }
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    self.hud.planets_wheel(by, state, player);
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.open.as_deref() == Some(main_screen::SHIPYARDS_FRAME) {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let (scale, at) = self.hud.fit;
-                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-                    if self.hud.ship_fleets {
-                        self.hud.fleets_wheel(q, by, state, player);
-                    } else {
-                        let queued = self.session.queued();
-                        self.hud.design_wheel(q, far, state, player, queued);
-                    }
-                    self.refresh_soon();
-                    return;
-                }
-                if self.hud.open.as_deref() == Some(main_screen::PLANET_INFO) {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let queued = self.session.queued();
-                    if self
-                        .hud
-                        .planet_wheel(self.cursor, far, state, player, queued)
-                    {
-                        self.refresh_soon();
-                    }
-                    return;
-                }
-                if self.hud.open.as_deref() == Some("MainUI_TechPanel_Frame") {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let queued = self.session.queued();
-                    if self.hud.tech_wheel(self.cursor, far, state, player, queued) {
-                        self.refresh_soon();
-                    }
-                    return;
-                }
-                if self.hud.foreign_office_open() && !self.hud.fo_senate && !self.hud.fo_diplomacy {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let queued = self.session.queued();
-                    if self
-                        .hud
-                        .matrix_wheel(self.cursor, far, state, player, queued)
-                    {
-                        self.refresh_soon();
-                        return;
-                    }
-                }
-                {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let queued = self.session.queued();
-                    if self
-                        .hud
-                        .personnel_wheel(self.cursor, far, state, player, queued)
-                    {
-                        self.refresh_soon();
-                        return;
-                    }
-                }
-                if self.hud.foreign_office_open() && self.hud.fo_senate {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let queued = self.session.queued();
-                    if self
-                        .hud
-                        .senate_wheel(self.cursor, far, state, player, queued)
-                    {
-                        self.refresh_soon();
-                        return;
-                    }
-                }
-                if self.hud.foreign_office_open() && self.hud.fo_diplomacy {
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let queued = self.session.queued();
-                    if self
-                        .hud
-                        .diplomacy_wheel(self.cursor, far, state, player, queued)
-                    {
-                        self.refresh_soon();
-                        return;
-                    }
-                }
-                if self.hud.open.is_none() {
-                    let (scale, at) = self.hud.fit;
-                    let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
-                    let (state, player) = (self.session.view(), self.session.player);
-                    let queued = self.session.queued();
-                    if self.hud.fleet_panel_wheel(q, far, state, queued)
-                        || self.hud.forces_wheel(q, far, state, player)
-                    {
-                        self.refresh_soon();
-                        return;
-                    }
                 }
                 if steps != 0.0 {
                     self.camera.zoom_by(moo3_client::hotkeys::wheel_step(
@@ -21758,6 +21908,59 @@ mod tests {
         let less = scroll_bar::LineFit { total, ..fit };
         assert!(total > fit.shown && total < fit.total);
         assert_eq!(hud.planet_bar.first(less), total - fit.shown);
+    }
+
+    /// Up and Down go through the lines of a list once one is picked, and
+    /// scroll it before; a page scrolls either way (`0x705590`, `0x7075a0`).
+    #[test]
+    fn the_keys_go_through_the_list_under_the_pointer() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        hud.fit = (1.0, [0.0, 0.0]);
+        let spots = hud.planet_spots(&state, me).unwrap();
+        let fit = scroll_bar::LineFit {
+            room: 310.0,
+            total: spots.len(),
+            shown: main_screen::PLANET_LINES,
+        };
+        let (screen, origin, c) = hud.open_content(&state, me, &[]).unwrap();
+        let areas = moo3_client::screen::areas(screen, origin, &c.view);
+        let list = areas.iter().find(|a| a.name == main_screen::PLANET_LIST);
+        let on = list.map(|a| [a.at[0] + 20.0, a.at[1] + 20.0]).unwrap();
+        let page = scroll_bar::PAGE;
+        hud.planet_pick = None;
+        assert!(!hud.planets_key([1.0, 1.0], 1, &state, me));
+        let at = |hud: &mut Hud, by| {
+            assert!(hud.planets_key(on, by, &state, me));
+            let picked = spots.iter().position(|s| Some(*s) == hud.planet_pick);
+            (hud.planet_bar.first(fit), picked)
+        };
+        assert_eq!(at(&mut hud, 1), (1, None));
+        assert_eq!(at(&mut hud, page), (5, None));
+        hud.planet_pick = Some(spots[5]);
+        assert_eq!(at(&mut hud, -1), (4, Some(4)));
+        assert_eq!(at(&mut hud, page), (8, Some(4)));
+        assert_eq!(at(&mut hud, 1), (5, Some(5)));
+        hud.planet_pick = Some(spots[0]);
+        assert_eq!(at(&mut hud, -1).1, Some(0));
+
+        hud.open = Some(main_screen::SHIPYARDS_FRAME.to_owned());
+        hud.ship_fleets = true;
+        let [forces, ships] = hud.fleet_boxes(&state, me).unwrap();
+        let on = |a: &moo3_client::screen::Area| [a.at[0] + 5.0, a.at[1] + 5.0];
+        let empire = main_screen::shown_empire(&state, me).unwrap();
+        let picks = hud.fleet_picks_now(&state, me);
+        let lines = main_screen::fleet_lines(&state, empire, picks, &hud.names);
+        assert!(hud.fleets_key(on(&forces), 1, &state, me));
+        let to = lines.get(1).or(lines.first()).copied();
+        assert_eq!(hud.fleet_picks_now(&state, me).line, to);
+        let rows = {
+            let picks = hud.fleet_picks_now(&state, me);
+            hud.fleet_list_sizes(&state, me, picks)[1].0
+        };
+        assert!(hud.fleets_key(on(&ships), 1, &state, me));
+        assert_eq!(hud.fleet_picks_now(&state, me).ship, usize::from(rows > 1));
     }
 
     /// The planet screen's arrows go through the player's planets as the

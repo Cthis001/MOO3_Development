@@ -275,6 +275,7 @@ pub(crate) fn page_click(
 /// The first row a list of `rows` shows, `by` rows on from `first`.
 pub(crate) fn scrolled_to(first: usize, by: i64, rows: usize) -> usize {
     let most = rows.saturating_sub(sch::SHOWN) as i64;
+    let by = crate::scroll_bar::lines(by as isize, sch::SHOWN) as i64;
     (first as i64 + by).clamp(0, most) as usize
 }
 

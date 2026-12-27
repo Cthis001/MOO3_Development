@@ -24,6 +24,19 @@ pub fn notch(by: isize, sensitivity: u8) -> isize {
     by * isize::from(sensitivity)
 }
 
+/// Page Down where a list takes so many presses of its bar's arrow or
+/// lines; Page Up is minus this.
+pub const PAGE: isize = 1 << 20;
+
+/// `by` lines, or the `shown` ones for a page ([`PAGE`]).
+pub fn lines(by: isize, shown: usize) -> isize {
+    if by.abs() == PAGE {
+        by.signum() * shown as isize
+    } else {
+        by
+    }
+}
+
 /// How far down its track a bar's thumb is.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Bar(f32);
@@ -86,8 +99,12 @@ impl Bar {
         (part * (fit.tall - fit.room)).round()
     }
 
-    /// `n` presses of an arrow. The wheel goes as so many ([`notch`]).
+    /// `n` presses of an arrow, or a [`PAGE`]. The wheel goes as so many
+    /// ([`notch`]).
     pub fn step(self, n: isize, fit: Fit) -> Bar {
+        if n.abs() == PAGE {
+            return self.by(n.signum() as f32 * fit.page(), fit);
+        }
         self.by(n as f32 * STEP, fit)
     }
 
@@ -293,8 +310,9 @@ impl Lines {
     }
 
     /// `n` lines down: one for an arrow or a notch of the wheel
-    /// (`0x7074f0`, `0x7075a0`).
+    /// (`0x7074f0`, `0x7075a0`), or a [`PAGE`].
     pub fn step(self, n: isize, fit: LineFit) -> Lines {
+        let n = lines(n, fit.shown);
         let first = self.first(fit).saturating_add_signed(n).min(fit.last());
         Lines { first, left: None }
     }

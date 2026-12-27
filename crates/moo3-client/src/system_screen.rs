@@ -1547,11 +1547,21 @@ pub fn planet_forces_content(
     viewer: Option<EmpireId>,
     view: &SystemView,
 ) -> Option<ScreenContent> {
-    let (index, p) = planet_at(state, view.star, view.planet?)?;
+    planet_forces(state, viewer, (view.star, view.planet?))
+}
+
+/// The same for the planet at a star's orbit, for the combat scheduler's
+/// SYSTEM VIEW too.
+pub fn planet_forces(
+    state: &GameState,
+    viewer: Option<EmpireId>,
+    (star, orbit): (usize, u8),
+) -> Option<ScreenContent> {
+    let (index, p) = planet_at(state, star, orbit)?;
     let mut c = ScreenContent::default();
     c.view.top.push("PlntInfo".into());
     let t = &mut c.view.texts;
-    t.insert("PlntInfo".into(), planet_name(state, view.star, index));
+    t.insert("PlntInfo".into(), planet_name(state, star, index));
     let units: usize = p
         .troops
         .iter()
@@ -1564,7 +1574,7 @@ pub fn planet_forces_content(
         t.insert(format!("{rect}#2"), n.to_string());
     }
     // Orbitals: the holder's ships with orbital hulls at the planet.
-    let orbitals = orbitals_at(state, p.owner, (view.star, p.orbit)).len();
+    let orbitals = orbitals_at(state, p.owner, (star, p.orbit)).len();
     t.insert("OrbitalR#2".into(), orbitals.to_string());
     Some(c)
 }

@@ -233,7 +233,12 @@ pub fn wheel(by: isize) -> bool {
             return false;
         };
         if live.last() > 0 {
-            live.slide(live.thumb()[0] - live.at[1] + by as f32 * STEP);
+            let [top, long] = live.thumb();
+            let far = match by.abs() {
+                crate::scroll_bar::PAGE => by.signum() as f32 * long,
+                _ => by as f32 * STEP,
+            };
+            live.slide(top - live.at[1] + far);
         }
         true
     })
