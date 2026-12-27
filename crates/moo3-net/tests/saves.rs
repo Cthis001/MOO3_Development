@@ -326,8 +326,9 @@ fn a_game_begun_with_unstaffed_homeworlds_loads() {
         }
         Ok(state)
     };
-    let before = moo3_sim::PastRules::ALL[0];
-    assert!(before.starts_unstaffed && !before.starts_in_task_forces);
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.starts_unstaffed).unwrap();
+    assert!(!before.starts_in_task_forces);
     let mut state = start(before).unwrap();
     let mut save = SaveGame::new([1; 32], [2; 32], self::start());
     for _ in 0..3 {

@@ -106,7 +106,7 @@ Defense Ships" pseudo task force (`0x46bd90`, `0x525970`), and
   but `0x6645e0` finds the fields at their starting levels and no Antaran field, so
   only `BscSysMd` and `SWLEMMod` are built, beside the two seats. All ten of the
   original's first autosaves looked at agree. The port went by the technologies given
-  after, and built them all, until network protocol 56.
+  after, and built them all, until network protocol 57.
 * Multiplayer: lobby and soak seats map client `c` to empire `c + 1`.
 
 * Their fields' starting levels, rolled as above on the galaxy's

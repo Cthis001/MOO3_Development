@@ -16,5 +16,5 @@ original has 111%, so it makes less food, minerals and industry.
    budget has a few AU for the military, as in QA's. In the others it has none, and the
    list says 0, as `0x4ca950` does. Tax rate, research funding and research points are chance in
    both games. **Done**.
-5. Earlier saves load: `PastRules::starts_unstaffed`, network protocol 56, `rules-56.moo3save`.
+5. Earlier saves load: `PastRules::starts_unstaffed`, network protocol 57, `rules-57.moo3save`.
    **Done**.

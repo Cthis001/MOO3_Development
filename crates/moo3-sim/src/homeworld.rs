@@ -831,7 +831,7 @@ pub(crate) struct Seat<'a> {
 /// The New Orions' home gets its buildings by `own`, what they knew before
 /// `0x40a780` gave them their technologies, everyone else's by `first`,
 /// what they know after: `0x405260` calls it between the two. Without `own`
-/// every home goes by `first`, as before network protocol 56.
+/// every home goes by `first`, as before network protocol 57.
 pub(crate) fn place_homeworlds(
     rules: &RaceRules,
     sheet: &StarSheet,
@@ -936,7 +936,7 @@ pub const ORION: &str = "Orion";
 /// built; the original checks the first empire's research (record 0, the
 /// New Orions) for every homeworld, as it is when that home is made. No
 /// empire has the Antaran field, so a building that needs it is left out
-/// but with `antaran`, as before network protocol 56.
+/// but with `antaran`, as before network protocol 57.
 fn add_home_buildings(
     rules: &crate::research::ResearchRules,
     research: &crate::research::Research,
@@ -3929,7 +3929,7 @@ mod tests {
     /// A new game's homeworlds are staffed before their first turn, and the
     /// New Orions' home has the buildings they could build before they were
     /// given their technologies: the figures of the original's own first
-    /// autosaves. Until network protocol 55 nobody worked there yet, and
+    /// autosaves. Until network protocol 56 nobody worked there yet, and
     /// the home had every building.
     #[test]
     fn a_new_game_opens_with_its_homeworlds_staffed() {
@@ -3965,7 +3965,9 @@ mod tests {
             let all = p.body.regions.iter().flat_map(|r| &r.area_buildings);
             all.map(Vec::len).sum()
         };
-        let (now, before) = (PastRules::default(), PastRules::ALL[0]);
+        let now = PastRules::default();
+        let mut all = PastRules::ALL.into_iter();
+        let before = all.find(|p| p.starts_unstaffed).unwrap();
         let factor = |past, empire| home(past, empire).economy.factor.to_f64();
         assert_eq!(factor(now, 1), 1.1125335693359375);
         assert_eq!(factor(now, 0), 1.2459564208984375);
