@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Stealth designs keep their parts](docs/handoffs/stealth-keeps-parts/handoff.md),
+([what an ended war leaves](docs/handoffs/ended-war-marks/handoff.md),
+[AUTO-BUILD with Stealth ticked](docs/handoffs/auto-build-keeps-parts/handoff.md),
 [**launches at incoming fighters**](docs/handoffs/launches-at-incoming/handoff.md),
 [a new game's first turn](docs/handoffs/new-game-staffing/handoff.md),
 [the planet and moons of a space battle](docs/handoffs/battle-moons/handoff.md),

@@ -126,6 +126,32 @@ battles on 63, 64 and 65 (`Diplomacy::note_battles`,
 40 to 79, the count of a pair at war that fought is the next save's in 22 of 23
 cases, 3 of 23 before.
 
+### When a war is over (QA item 325, 2026-12-27)
+
+A war shows in two ways. `0x42f1d0` names what two empires have for the Foreign
+Matrix's lines and box and for the in-box's frame (`0x4355a0`): at war when the
+stance is 3 **or** a declaration of war is held (`0x5be140` lists the messages in
+force, kind 14 among them). The Victory screen's Current Relations State prints
+the stance alone. "I am at war with" and the matrix's box ask for the
+declaration alone.
+
+They agree in the original because a war that lapses loses both at once: stance
+2 at `0x5b264f`, the declaration deleted and `+0x1c` cleared at `0x5b2656`, in
+the relation's turn. All of it is done before the turn opens, so the marks are
+gone on the turn whose SitRep says the war has ended. In 71
+of its autosaves 8 wars had just lapsed (`+0x16` at 5) and none held a declaration,
+nor did any other of the 1,155 pairs not at war; 211 of 225 at war did.
+
+Until network protocol 59 the port kept the declaration. The line stayed red for
+good, and since `0x5b2b90` holds no treaty and no trade agreement while a war is
+declared, the two could sign neither again. A game that carries such a
+declaration drops it at the relation's next turn (the port's own step; the
+original has none to drop). `PastRules::ended_wars_stay_declared`.
+
+In QA's game the Tudu ended their war for turn 36 and declared a new one, read on
+turn 43 (message 14). Victory was right on every turn; the matrix was wrong on
+turns 36 to 42.
+
 ### Meeting other empires
 
 Each system's turn (`tSystemImp` slot 44, `0x6da280`) calls `0x6db9c0`:
