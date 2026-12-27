@@ -1,9 +1,11 @@
-# Handoff: visiting scouts get away (rows 9.68, 8.1), 2026-12-27
+# Handoff: SURVEY's second look in the window (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
+([long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+[visiting scouts get away](docs/handoffs/visiting-scouts/handoff.md),
+[unrest words, Escape on Ship Design and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
 [Alzirr's most people a turn after loading](docs/handoffs/remembered-limits/handoff.md),
 [shots behind nearer ships in a battle](docs/handoffs/shots-behind-ships/handoff.md),
 [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
@@ -82,19 +84,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/scouts-get-away.md), rules in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md) ("In a side", "Who hides, and
-who is seen"). Network protocol 67; earlier saves keep the old rule (`PastRules::system_ships_first`).
+[Plan and outcome](docs/plans/survey-second-look.md), its last part. No turn rule or network protocol
+changed.
 
-* QA's "0/1" for the scouts at Onnahee means "no longer there", not "destroyed": the original's row
-  leaves out ships that got away, and its next save has the scout alive. The port's row now does so too.
-* A planet's system ships line up last, after the task forces. The port had them first, opposite the
-  visitor. Scouts now get away in 351 of 400 dice (125 of 200 before); in the original in 21 of 22 games.
+* QA still saw 66020 on every look at Alahain-B I. The game knew of the second look, but only after
+  the click that opened the planet had laid the screen out, and nothing laid it out again.
+  `Hud::catch_up`, which runs before every layout, now notes the look first.
+* The older test called the step by hand between the click and the reading, so it could not see this.
+  The new one goes by `catch_up` alone, as the window does.
 
 ## Left
 
-* For QA, if wanted: the same two saves in a build with protocol 67 always show 0/1; the next autosave says whether the scout lives.
-* An original save's dice can be changed: three numbers in its `GAMMGRSV` record, 29 bytes after the
-  name's start. That gives many different runs of one turn.
-* The lists of [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
-  [undetected ships](docs/handoffs/undetected-ships/handoff.md) and the handoffs they name still stand.
+* A test of what a screen shows should lay it out once, as the window does within a click.
+* The lists of [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
+  [visiting scouts](docs/handoffs/visiting-scouts/handoff.md),
+  [unrest words and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md) and the handoffs
+  they name still stand.
