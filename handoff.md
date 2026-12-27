@@ -102,7 +102,7 @@ what they list under "Left", as do the older ones they name.
   and breaks up marked ground forces (`0x6c34a0`), before the battles. The port does
   that after them, so a marked task force still fights.
 * A planet's missile base destroys too much. Tania's planet finishes one on turn 202;
-  the enemy then loses about 40 of 180 ships in the port (18 to 57 over 12 dice) and
+  the enemy then loses about 37 of 180 ships in the port (0 to 58 over 12 dice) and
   12 to 18 in the original (six runs). QA's note of 180/180 did not come again.
   Scripts that load the save in a copy of the original, end the turn, read planets'
   buildings and cede the battle are in `MOO3_RE/tania` (`one.py`, `r7.py`; the copy
