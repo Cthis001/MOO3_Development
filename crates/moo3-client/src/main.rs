@@ -2379,7 +2379,8 @@ impl Hud {
     /// their route, and one that has an order from the computer, is in
     /// retreat or is to be disbanded keeps them all where they are. `None`
     /// when none is picked, or they have been sent: the click then works as
-    /// before.
+    /// before. Every click on the map then shuts the panel but one on a ship
+    /// picture (`0x44cfc0`, told of none), even if nothing was sent.
     fn fleet_panel_send(
         &self,
         state: &GameState,
@@ -2406,15 +2407,6 @@ impl Hud {
         Some(moo3_client::orders::send_picked(
             state, me, &chosen, to, way, queued,
         ))
-    }
-
-    /// The picked task forces have been sent: the map is after no star for
-    /// them until a line is picked again. Ones that are held never went.
-    fn fleet_panel_sent(&mut self, state: &GameState, queued: &[Command]) {
-        if let Some(panel) = self.fleet_panel.as_mut() {
-            let held = |id: &moo3_core::TaskForceId| fleet_box::held(state, *id, queued);
-            panel.aiming &= panel.picked.iter().any(held);
-        }
     }
 
     /// The ship picture at window point `p`, unless a star is nearer.
@@ -17384,8 +17376,7 @@ impl ApplicationHandler for App {
                     if pressed {
                         self.pressed_at = Some(self.cursor);
                     } else if let Some(orders) = sent {
-                        self.hud
-                            .fleet_panel_sent(self.session.view(), self.session.queued());
+                        self.hud.fleet_panel = None;
                         for order in orders {
                             self.session.queue(order);
                         }
@@ -18516,7 +18507,7 @@ fn run() -> ExitCode {
                 && !right
                 && hud.open_fleet_panel(session.view(), player, session.queued(), &camera, at);
             if let Some(orders) = sent {
-                hud.fleet_panel_sent(session.view(), session.queued());
+                hud.fleet_panel = None;
                 for order in orders {
                     session.queue(order);
                 }
@@ -22606,8 +22597,6 @@ mod tests {
             hud.fleet_panel_send(&state, Some(me), &[], to),
             Some(vec![])
         );
-        hud.fleet_panel_sent(&state, &[]);
-        assert!(hud.fleet_panel.as_ref().unwrap().aiming);
         // Picked alone and cleared, it goes; the button is spent.
         let click = |hud: &mut Hud, q: [f32; 2], queued: &[Command]| {
             hud.fleet_panel_click(q, &state, Some(me), queued);
@@ -22621,8 +22610,9 @@ mod tests {
         assert!(click(&mut hud, press, &queued).is_empty());
         let sent = hud.fleet_panel_send(&state, Some(me), &queued, to).unwrap();
         assert!(!sent.is_empty());
-        hud.fleet_panel_sent(&state, &queued);
         queued.extend(sent);
+        // The click shuts the panel, so the next one picks a star.
+        hud.fleet_panel = None;
         assert_eq!(hud.fleet_panel_send(&state, Some(me), &queued, to), None);
     }
 

@@ -29,6 +29,9 @@ const FLAG_THUMB: &str = "PFlagShk";
 /// The rule under the flags, cut at the box's edge as the original's list
 /// box cuts it.
 const FLAG_LINE: &str = "Line@0,48";
+/// The line under a species button, down to the race cards: one to each
+/// button, in their order.
+const SPECIES_LINE: &str = "ConLineR";
 /// The scroll arrows' size, at the box's bottom corners.
 const ARROW: f32 = 15.0;
 /// The colour button and the swatch on it.
@@ -259,6 +262,9 @@ pub struct Screen {
     /// Whether the player has typed a name: until then it follows the
     /// race.
     pub named: bool,
+    /// The species whose races the cards show. A species button changes it
+    /// alone: the race picked stays until a card is clicked (`0x424948`).
+    pub shown: u8,
     /// Whether the name box has the focus: from a click in it to one
     /// anywhere else, as the original's boxes (`0x70bdb0`).
     pub typing: bool,
@@ -291,6 +297,7 @@ impl Screen {
             choice,
             name: TextField::with(name, NAME_CHARS),
             named,
+            shown: choice % SPECIES_GROUPS,
             typing: false,
             multiplayer,
             note: None,
@@ -466,8 +473,9 @@ impl Screen {
             .and_then(|r| r.strip_suffix('R'))
             .and_then(|i| i.parse::<u8>().ok())
         {
-            // A species button: its first race.
-            self.pick(race_choice(i, 0));
+            if !self.races.group(i).is_empty() {
+                self.shown = i;
+            }
             return None;
         }
         if let Some(i) = name
@@ -475,7 +483,7 @@ impl Screen {
             .and_then(|r| r.strip_suffix('R'))
             .and_then(|i| i.parse::<u8>().ok())
         {
-            self.pick(race_choice(self.choice % SPECIES_GROUPS, i));
+            self.pick(race_choice(self.shown, i));
             return None;
         }
         match name {
@@ -527,10 +535,14 @@ impl Screen {
     /// What the screen shows.
     pub fn content(&self) -> View {
         let mut view = View::default();
-        let group = self.choice % SPECIES_GROUPS;
+        let group = self.shown;
         for i in 0..SPECIES_GROUPS {
             let frame = if i == group { FRAME_DOWN } else { FRAME_UP };
             view.buttons.insert(format!("Specie{i}R"), frame);
+            // The line down to the cards hangs from the button that is down.
+            if i != group {
+                view.hide.push(format!("{SPECIES_LINE}#{}", i + 1));
+            }
         }
         let members = self.races.group(group);
         for (i, at) in (0..CARDS).zip(CARD_AT) {
@@ -680,10 +692,25 @@ mod tests {
         assert_eq!(s.choice, 8);
         assert_eq!(s.name.text, "BETA ");
         assert_eq!(s.content().texts[DESCRIPTION], "Betas are made up.");
-        // Another species: its first race; a card it lacks does nothing.
+        // Another species: its cards, none of them down, and the race
+        // picked still shown below.
+        let lines = |v: &View| {
+            let line = |i: &u8| !v.hide.contains(&format!("{SPECIES_LINE}#{}", i + 1));
+            (0..SPECIES_GROUPS).filter(line).collect::<Vec<_>>()
+        };
+        assert_eq!(lines(&s.content()), [0]);
         s.click("Specie1R");
-        assert_eq!(s.choice, 1);
+        assert_eq!((s.choice, s.name.text.as_str()), (8, "BETA "));
+        let v = s.content();
+        assert_eq!(lines(&v), [1]);
+        assert_eq!(v.buttons["Specie1R"], FRAME_DOWN);
+        assert_eq!(v.buttons["RaceCh0R"], FRAME_UP);
+        assert_eq!(v.texts["RaceCh0R@6,6/RaceNmeR@0,0"], "GAMMA");
+        assert_eq!(v.texts[DESCRIPTION], "Betas are made up.");
+        // A card it lacks does nothing; one it has is picked.
         s.click("RaceCh2R");
+        assert_eq!(s.choice, 8);
+        s.click("RaceCh0R");
         assert_eq!(s.choice, 1);
         // The name box takes nothing, and shows no cursor, until clicked.
         s.key(Some(&Key::Text("x".into())));
@@ -698,6 +725,7 @@ mod tests {
         s.focus(None);
         assert_eq!(s.content().texts[NAME_BOX], "GAMMA Union");
         s.click("Specie0R");
+        s.click("RaceCh0R");
         assert_eq!(s.name.text, "GAMMA Union");
         assert_eq!(
             s.click(CONFIRM),

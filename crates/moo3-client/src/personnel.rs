@@ -190,7 +190,7 @@ pub struct Picks {
     pub spy_list: bool,
     /// AGENT INSERTION is open over the spy list.
     pub inserting: bool,
-    /// RECRUIT THIS SPY TYPE has been checked since the screen opened: by a
+    /// RECRUIT THIS SPY TYPE and DELETE SELECTED have been checked since the screen opened: by a
     /// press on it or on DELETE SELECTED, or by the tab opened from LEADERS
     /// (`0x4484b0`). A screen that opens on the tab checks it before it is
     /// up (`0x445140` finds no button), so it is lit on a full line too.
@@ -1140,7 +1140,10 @@ pub fn espionage_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
         Some(t) if t.cancelled => "LDRSEDCA",
         Some(_) => "LDRSEDES",
         None => {
-            v.buttons.insert(DELETE.into(), 3);
+            // Not checked as the screen opens either (`0x4451c0`).
+            if picks.checked {
+                v.buttons.insert(DELETE.into(), 3);
+            }
             "LDRSEDES"
         }
     };
@@ -1397,9 +1400,12 @@ pub(crate) mod tests {
         };
         let c = espionage_content(&o, &pressed);
         assert_eq!(c.view.buttons.get(RECRUIT), Some(&3));
-        // An empty line's button is greyed, and so is RECALL AGENTS.
-        let c = espionage_content(&office(&state, me, &[]), &picks);
+        // An empty line's button is greyed once something is pressed, and
+        // RECALL AGENTS from the start.
+        let c = espionage_content(&office(&state, me, &[]), &pressed);
         assert_eq!(c.view.buttons.get(DELETE), Some(&3));
+        let c = espionage_content(&office(&state, me, &[]), &picks);
+        assert_eq!(c.view.buttons.get(DELETE), None);
         assert_eq!(c.view.buttons.get(RECALL), Some(&3));
     }
 

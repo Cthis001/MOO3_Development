@@ -1367,7 +1367,11 @@ fn place(
             // Its guide column (97 wide for a 96-wide bar) marks only the
             // frames' tops, so it goes whatever `guide` finds.
             let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
-            let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
+            let frame = view.buttons.get(&name).map_or(0, |f| u32::from(*f).min(3));
+            if frame == 3 {
+                tab_words = Some(GREYED_WORDS);
+            }
+            let image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             out.extend(Placed::nine_slice(&image, at, size));
         } else if matches!(class, "TMADJBTN" | "VLSPNBTN") {
             // A scroll bar's arrow, or a number box's: its picture stacks four frames (up,
