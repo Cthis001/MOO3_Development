@@ -67,6 +67,9 @@ tactics to the original".
 * PR 671: SYSTEM VIEW picks the planet to assault. Protocol 55.
 * PR 674, with this file: a battle costs less to draw, no stars behind it, planets turn as the
   original's, a station has its race's icon ([plan](docs/plans/battle-drawing.md)).
+* The PR after it: SYSTEM VIEW no longer shows who wins before the battle is fought. While the
+  scheduler is up the port's game has the turn's outcome in it already: anything new shown
+  there must go by `Hud::before_battles`.
 
 Rows 9.14, 9.22, 9.26, 9.28, 9.29 and 9.43 are done. Nothing was missing for bombarding and
 invading: the original has them on ORBITAL ATTACK only.
@@ -83,6 +86,9 @@ invading: the original has them on ORBITAL ATTACK only.
 
 ## Good to know
 
+* TASK FORCES IN BATTLE lists only what is picked, so it is empty as a battle opens, in the
+  original too. QA took that for a fault in a two-player battle; tried with two windows, both
+  players pick their own task forces with a box or a click, and their orders count.
 * Measure before and after a change to drawing. The first try here changed nothing: each
   drawing of the window counted as an event that asked for the next one, and the command
   panel's words cost more than the field.

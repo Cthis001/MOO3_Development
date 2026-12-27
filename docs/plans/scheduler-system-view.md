@@ -11,3 +11,13 @@ a side assaults.
 3. The client: `Phase::system`, `scheduler::system_click`, the star system screen's
    drawing in a rect of its own, the two cursors.
 4. Tests, then a try in a running window on the staged KLACKON battle.
+
+## After the first build (2026-12-26)
+
+The view drew the game after the turn, so a planet picked for assault turned the winner's
+colour before the battle (seen at Pinell VI on `qaB_landing_orig_t202.gam`), and could not be
+picked again.
+
+1. Keep the game before the turn while its battles are to be fought, here and over a network.
+2. Draw the view and take its clicks and cursor from that. A star reached this turn is known.
+3. Test it; try the same save again.
