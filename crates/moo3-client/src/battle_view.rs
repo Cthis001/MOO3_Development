@@ -313,7 +313,7 @@ pub struct View {
     missiles: Vec<String>,
     /// What is heard now.
     pub crowd: Crowd,
-    /// Where each ship stands in its task force: ahead and to its left.
+    /// Where each ship stands from the middle of its task force.
     places: Vec<[f32; 2]>,
     /// When each actor is gone, and whether it got away.
     ends: Vec<Option<(f32, bool)>>,
@@ -339,38 +339,21 @@ pub struct View {
     pictures: BTreeMap<String, Option<Image>>,
 }
 
-/// The places of `count` ships in a ring of a task force that has `all`
-/// ships: wedges for the core and the escorts (`0x530670`), a circle for
-/// the pickets (`0x530450`), as the original's formation test lays them
-/// out. The room between ships in a wedge is the port's.
+/// Where the `count` ships in a ring of a task force that has `all` ships
+/// stand from its middle: evenly round a circle, the last one at +y,
+/// whichever way the task force faces (`0x530450`, from `0x46c410`, which
+/// gives all three rings a circle). A ship alone is a little off the
+/// middle.
 fn formation(count: usize, ring: usize, all: usize) -> Vec<[f32; 2]> {
-    let (n, k) = (count as f32, ring as f32);
+    let k = ring as f32;
     if all == 1 {
-        return vec![[0.0; 2]; count];
+        return vec![[0.0, -60.0 - 100.0 * k]; count];
     }
-    if ring == 2 {
-        let far = 650.0 * (k + 1.0);
-        return (0..count)
-            .map(|i| {
-                let (s, c) = (i as f32 / n * TAU).sin_cos();
-                [c * far, s * far]
-            })
-            .collect();
-    }
-    let long = 150.0 * n + 200.0 * (k + 1.0);
-    let step = long / n.max(1.0);
-    let tip = long / 8.0 + (long / 4.0 + 50.0) * k;
-    (0..count)
+    let far = 650.0 * (k + 1.0);
+    (1..=count)
         .map(|i| {
-            // The tip and then the two arms in turn; an even number has no
-            // ship at the tip.
-            let (row, left) = if count % 2 == 1 {
-                (i.div_ceil(2) as f32, i % 2 == 1)
-            } else {
-                ((i / 2) as f32 + 0.5, i % 2 == 0)
-            };
-            let aside = if left { row * step } else { -row * step };
-            [tip - row * step, aside]
+            let (s, c) = (i as f32 / count as f32 * TAU).sin_cos();
+            [s * far, c * far]
         })
         .collect()
 }
@@ -1412,9 +1395,7 @@ impl View {
             }
         }
         let (at, heading, _) = self.spot_at(a.piece, time);
-        let [ahead, left] = self.places[i];
-        let (s, c) = heading.sin_cos();
-        let off = [-s * ahead - c * left, c * ahead - s * left];
+        let off = self.places[i];
         ([at[0] + off[0], at[1] + off[1]], heading)
     }
 
@@ -2252,10 +2233,11 @@ pub(crate) mod tests {
     fn ships_move_between_frames_and_go_when_lost() {
         let mut v = battle();
         assert_eq!(v.sides(), [vec![EmpireId(1)], vec![EmpireId(2)]]);
-        assert_eq!(v.place(0).0, [0.0, -10_000.0]);
+        // A ship alone is 60 off the middle.
+        assert_eq!(v.place(0).0, [0.0, -10_060.0]);
         v.advance(0.1);
         // Halfway to the second frame.
-        assert!((v.place(0).0[1] + 9_950.0).abs() < 0.1);
+        assert!((v.place(0).0[1] + 10_010.0).abs() < 0.1);
         assert_eq!(v.left(&[EmpireId(2)]), 1);
         v.advance(8.0);
         assert_eq!(v.left(&[EmpireId(2)]), 0);
@@ -2521,8 +2503,8 @@ pub(crate) mod tests {
         assert_eq!((lost.who, lost.wreck.since), (1, 8.0));
         // 500 units a second, down the field.
         assert!((lost.speed - 500.0).abs() < 1.0);
-        assert_eq!(lost.at, [0.0, 6_000.0]);
-        assert!((lost.place(0.5)[1] - 5_750.0).abs() < 1.0);
+        assert_eq!(lost.at, [0.0, 5_940.0]);
+        assert!((lost.place(0.5)[1] - 5_690.0).abs() < 1.0);
         assert_eq!(lost.place(9.0), lost.place(lost.wreck.life));
         assert!((7..=11).contains(&lost.wreck.pieces.len()));
     }
@@ -2624,12 +2606,20 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn wedges_point_ahead_and_pickets_stand_around() {
-        assert_eq!(formation(1, 0, 1), [[0.0; 2]]);
-        let wedge = formation(5, 0, 5);
-        assert!(wedge[1..].iter().all(|p| p[0] < wedge[0][0]));
-        assert_eq!(wedge[1][1], -wedge[2][1]);
-        let ring = formation(4, 2, 9);
-        assert!(ring.iter().all(|p| (p[0].hypot(p[1]) - 1950.0).abs() < 1.0));
+    fn ships_stand_in_circles() {
+        assert_eq!(formation(1, 0, 1), [[0.0, -60.0]]);
+        for ring in 0..3 {
+            let far = 650.0 * (ring + 1) as f32;
+            for count in 1..9 {
+                let at = formation(count, ring, 20);
+                assert_eq!(at.len(), count);
+                assert!(at.iter().all(|p| (p[0].hypot(p[1]) - far).abs() < 1.0));
+                let last = at[count - 1];
+                assert!(last[0].abs() < 1.0 && last[1] > 0.0);
+            }
+        }
+        // Four of them are a quarter of the way round from each other.
+        let at = formation(4, 0, 9);
+        assert!((at[0][0] - 650.0).abs() < 1.0 && (at[1][1] + 650.0).abs() < 1.0);
     }
 }
