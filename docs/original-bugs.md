@@ -336,6 +336,11 @@ These original faults are corrected:
 * **Planets stand on their heads in a space battle** (`0x5ab040`, `0x750340`): the ball is drawn with
   the screen's up and down reversed, so its north is at the bottom and it is seen from below. The port
   does the same (same page, "Planets").
+* **TURNS REMAINING on the Research tab is wrong by up to 9 turns** (`0x560c50`): each project rolls 1 to
+  12 as it is made, and that less 3 is added to the turns it needs for as long as it lasts. A project done
+  next turn can say 10. The SitRep's lines on overruns and sabotage have the same figure. The research
+  itself is right. The port does the same ([research.md](reverse-engineering/research.md), "The turns it is
+  said to need").
 
 ## Dead code, not a fault
 

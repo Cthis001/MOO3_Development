@@ -2248,6 +2248,7 @@ pub fn research(
             turns: p.field_3c,
             discovered: p.field_40 != 0,
             late: false,
+            slack: p.field_48 >> 16,
         };
         if let Some(app) = r.apps.get_mut(i) {
             app.project = Some(project);

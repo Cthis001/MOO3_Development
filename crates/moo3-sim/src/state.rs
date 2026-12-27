@@ -2618,18 +2618,18 @@ impl GameState {
                     f.points = crate::research::level_cost(rule, level);
                     f.cost = crate::research::level_cost(rule, level + 1);
                 }
-                crate::projects::open(r, &mut e.tech, &mut rng, &mut Vec::new());
+                crate::projects::open(r, &mut e.tech, 0, &mut rng, &mut Vec::new());
                 for k in 0..crate::antarans::ARTIFACTS {
                     let id = crate::antarans::tech_id(k);
                     if let Some(i) = r.applications.iter().position(|a| a.id == id) {
-                        crate::projects::know(r, &mut e.tech, i, &mut rng);
+                        crate::projects::know(r, &mut e.tech, i, 0, &mut rng);
                     }
                 }
                 let made: Vec<usize> = (0..e.tech.apps.len())
                     .filter(|&i| e.tech.apps[i].project.is_some())
                     .collect();
                 for i in made {
-                    crate::projects::know(r, &mut e.tech, i, &mut rng);
+                    crate::projects::know(r, &mut e.tech, i, 0, &mut rng);
                 }
             }
         }
@@ -6952,6 +6952,7 @@ impl GameState {
                 over: tag("TechOver"),
                 disc: tag("TechDisc"),
                 pos: tag("TechPosO"),
+                leader: e.jobs.research_ability(),
                 killed_keeps: self.past.before_lost_seats,
             };
             // Each field that completes a level is told
@@ -9749,7 +9750,8 @@ impl crate::antarans::Host for ExpeditionHost<'_> {
             return;
         };
         if let Some(e) = self.state.empire_mut(empire) {
-            let told = crate::projects::make_available(research, &mut e.tech, app, rng);
+            let leader = e.jobs.research_ability();
+            let told = crate::projects::make_available(research, &mut e.tech, app, leader, rng);
             let report = told.and_then(|t| t.report(research, empire, app));
             self.state.reports.extend(report);
         }
@@ -9815,7 +9817,8 @@ impl EventHost<'_> {
         let e = self.state.empire_mut(empire)?;
         if e.tech.apps.get(app)?.project.is_none() {
             // Told once, as complete.
-            crate::projects::make_available(research, &mut e.tech, app, rng);
+            let leader = e.jobs.research_ability();
+            crate::projects::make_available(research, &mut e.tech, app, leader, rng);
         }
         let told = crate::projects::complete_now(research, &mut e.tech, app, &scores)?;
         if tell {
@@ -9843,6 +9846,7 @@ impl EventHost<'_> {
             over: tag("TechOver"),
             disc: tag("TechDisc"),
             pos: tag("TechPosO"),
+            leader: e.jobs.research_ability(),
             killed_keeps: self.state.past.before_lost_seats,
         }
     }
@@ -10081,10 +10085,11 @@ impl crate::events::Host for EventHost<'_> {
 
     fn sabotage(&mut self, empire: EmpireId, app: usize) {
         if let Some(e) = self.state.empire_mut(empire) {
-            crate::projects::sabotage(&mut e.tech, app);
-            // It is told with the turns it needed before.
+            // It is told with the turns it needed before (`+0x38`, which
+            // `0x55fd80` does not work out again).
             let id = self.rules.research.applications.get(app);
             let project = e.tech.apps.get(app).and_then(|a| a.project);
+            crate::projects::sabotage(&mut e.tech, app);
             if let (Some(id), Some(p)) = (id, project) {
                 use crate::reports::{kind, Report, Value};
                 let mut told = Report::new(empire, kind::TECH_OVERRUN_UNKNOWN)
@@ -10389,6 +10394,7 @@ mod spy_tests {
             research,
             &mut s.empire_mut(victim).unwrap().tech,
             gap,
+            0,
             &mut rng,
         );
         assert!(known(&s, victim, gap));
@@ -10468,6 +10474,7 @@ mod spy_tests {
             research,
             &mut s.empire_mut(defender).unwrap().tech,
             gap,
+            0,
             &mut rng,
         );
         let others = (0..n)

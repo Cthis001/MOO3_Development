@@ -2568,7 +2568,8 @@ field named after it, and Energy also has Antaran.
 
 The port draws the schools as a table in `SchoolsR` and the research items
 (projects in the available state) in `RItmsRct` with their funding and
-turns left at their rate (`(cost - points) / rate`, rounded up). A click
+the turns the original says they need, which are not the turns they take
+([research.md](research.md), "The turns it is said to need"). A click
 steps a project's funding up (none, 25%, 50%, 75%, 100%, crash; a right
 click down), as order 18; "cancel" is skipped. The MATRIX tab lists the
 chosen school's fields in `MatrxBkg` (funding, level, progress) with
