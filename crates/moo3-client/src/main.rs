@@ -3994,10 +3994,9 @@ impl Hud {
                 }
             }
             BattleNews::GroundOver(l) => {
-                if let Some(row) = self.invasion.row_at(l.star, l.orbit) {
-                    row.done = true;
-                }
+                self.invasion.over(l.star, l.orbit);
                 self.ground_fought(state);
+                self.ground_phase_goes_on();
             }
             BattleNews::PhaseOver => {}
         }
@@ -4424,19 +4423,30 @@ impl Hud {
         }
     }
 
-    /// The ground combat phase is over, with the waiting panel's words
-    /// `what`. The battles left were fought by the computer already.
-    fn end_ground_phase(&mut self, what: (&'static str, &'static str)) {
+    /// The ground combat phase ends by itself with its last battle
+    /// (`0x59c8d0`, asked every tick by `0x4b63c0`): once all are fought and
+    /// the report of the one the player led is closed. The other two wait for
+    /// NEXT PHASE. The turn goes on at once; in a network game the panel shows
+    /// until the others are done.
+    fn ground_phase_goes_on(&mut self) {
+        let fought = !self.invasion.rows.is_empty() && self.invasion.all_done();
+        if !self.invasion.up || self.ground.is_some() || !fought {
+            return;
+        }
         self.invasion = Default::default();
-        self.ground = None;
-        self.resolve(what);
+        if self.shared {
+            self.resolve(main_screen::RESOLVING_GROUND);
+        }
     }
 
     /// CEDE ALL in the ground combat phase (`0x488320`), or its time
     /// running out. The panel then speaks of bombardments, not ground
-    /// combats (original bug 134).
+    /// combats (original bug 134). The battles left were fought by the
+    /// computer already.
     fn cede_ground(&mut self) {
-        self.end_ground_phase(main_screen::RESOLVING_BOMBARDMENTS);
+        self.invasion = Default::default();
+        self.ground = None;
+        self.resolve(main_screen::RESOLVING_BOMBARDMENTS);
     }
 
     /// A click on the ground combat phase's page.
@@ -4456,7 +4466,7 @@ impl Hud {
             return;
         }
         match self.invasion.click(q) {
-            Some(Click::Control(i, control)) => self.invasion.rows[i].control = control,
+            Some(Click::Control(i, control)) => self.invasion.pick(i, control),
             Some(Click::Commit(i)) => {
                 // Only the first counts (`0x59c6c0`).
                 let row = self.invasion.rows.get(i);
@@ -4469,14 +4479,11 @@ impl Hud {
                 let battle = self.invasion.commit(i);
                 let open = moo3_client::ground_window::Window::open;
                 self.ground = battle.zip(player).map(|(b, me)| open(b, me));
+                self.ground_phase_goes_on();
             }
             Some(Click::Scroll(down)) => self.invasion.scroll(if down { 1 } else { -1 }),
-            Some(Click::NextPhase) if self.invasion.all_done() => {
-                self.end_ground_phase(main_screen::RESOLVING_GROUND);
-            }
+            // A battle is left, or the phase would be over.
             Some(Click::NextPhase) => self.invasion.asking = true,
-            // Greyed once every battle is over.
-            Some(Click::CedeAll) if self.invasion.all_done() => {}
             Some(Click::CedeAll) => self.cede_ground(),
             None => {}
         }
@@ -4575,6 +4582,8 @@ impl Hud {
             Some(Click::Scroll(down)) => self.orbital.scroll(if down { 1 } else { -1 }),
             Some(Click::NextPhase) if self.orbital.all_done() => self.end_bombardment(),
             Some(Click::NextPhase) => self.orbital.asking = true,
+            // Greyed once every planet is done.
+            Some(Click::CedeAll) if self.orbital.all_done() => {}
             Some(Click::CedeAll) => self.cede_planets(),
             None => {}
         }
@@ -4597,10 +4606,9 @@ impl Hud {
         let strings = &self.names.strings;
         let o = &self.orbital;
         let time = self.clock_shown();
-        // CEDE ALL stays lit.
         let content = orbital::page_content(
             orbital::BOMBARDMENT,
-            (o.rows.len(), o.first, false),
+            (o.rows.len(), o.first, o.all_done()),
             time,
             &self.schedule_words,
             strings,
@@ -10426,7 +10434,8 @@ impl Hud {
             self.all.get(&LAYOUT.to_ascii_lowercase()),
         ) else {
             self.ground = None;
-            return self.invasion.close();
+            self.invasion.close();
+            return self.ground_phase_goes_on();
         };
         let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
         // The lists: the picked unit's figures, the open tab's units, and
@@ -10450,7 +10459,8 @@ impl Hud {
         };
         if window.closes(&hit.name) {
             self.ground = None;
-            return self.invasion.close();
+            self.invasion.close();
+            return self.ground_phase_goes_on();
         }
         if hit.name == PLAN {
             if !right && window.plan_list(state, &self.names.strings).is_some() {
@@ -21357,8 +21367,9 @@ mod tests {
         // A task force of one ship there.
         let form = |state: &mut GameState| {
             let task_force = Some(force(state, me.0, star.0));
+            let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
             state.fleets.ships.push(moo3_sim::fleet::Ship {
-                id: moo3_core::ShipId(state.fleets.ships.len() as u32),
+                id,
                 owner: me,
                 design: 0,
                 star,
@@ -21926,7 +21937,8 @@ mod tests {
         };
         state.fog.explored[home] |= me.map_or(0, |m| 1 << m.0);
         let systems = &mut state.galaxy.systems;
-        systems.resize_with(systems.len().max(home + 1), || None);
+        let stars = systems.len().max(home + 1);
+        systems.resize_with(stars, || None);
         systems[home] = Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
             old_claims: Vec::new(),
@@ -24876,7 +24888,61 @@ mod tests {
         hud.invasion_click(commit, Some(me));
         assert!(hud.steps_out.is_empty() && !hud.invasion.all_done());
         hud.battle_news(&BattleNews::GroundOver(at), &state);
-        assert!(hud.invasion.all_done() && hud.at_phase(2));
+        // Its last battle ends the player's phase, and the panel waits.
+        assert!(!hud.at_phase(2) && hud.resolving.is_none());
+        assert_eq!(hud.resolving_what, main_screen::RESOLVING_GROUND);
+    }
+
+    /// The ground phase ends with its last battle, without NEXT PHASE: AI
+    /// Control's at COMMIT, a led one's when its window closes. The
+    /// bombardment phase stays, with CEDE ALL grey.
+    #[test]
+    fn the_ground_phase_ends_with_its_last_battle() {
+        use moo3_client::ground_window::Window;
+        use moo3_client::invasion::Invasion;
+        use moo3_client::orbital::Click;
+        let me = EmpireId(1);
+        let mut other = ground_battle();
+        other.star = moo3_core::StarId(4);
+        let all = [ground_battle(), other];
+        let mut hud = Hud::load(None, 1, None);
+        hud.invasion = Invasion::new(&all, me, &Default::default());
+        hud.ground_phase_up();
+        let find = |hud: &Hud, wanted: Click| {
+            let mut all = (0..150 * 200).map(|i| [(i % 200 * 4) as f32, (i / 200 * 4) as f32]);
+            all.find(|p| hud.invasion.click(*p) == Some(wanted))
+                .unwrap()
+        };
+        for i in [0, 1] {
+            let control = find(&hud, Click::Control(i, true));
+            hud.invasion_click(control, Some(me));
+        }
+        hud.invasion.commit(0).unwrap();
+        hud.ground = Some(Window::open(&all[0], me));
+        hud.ground = None;
+        hud.invasion.close();
+        hud.ground_phase_goes_on();
+        // One is left. It shows AI Control again, and is led all the same.
+        assert!(hud.invasion.up);
+        assert!(hud.invasion.rows[1].control && !hud.invasion.rows[1].shown);
+        // NEXT PHASE asks about it.
+        let next = find(&hud, Click::NextPhase);
+        hud.invasion_click(next, Some(me));
+        assert!(std::mem::take(&mut hud.invasion.asking));
+        let commit = find(&hud, Click::Commit(1));
+        hud.invasion_click(commit, Some(me));
+        assert!(hud.invasion.up && hud.ground.is_some());
+        // DONE.
+        hud.ground = None;
+        hud.invasion.close();
+        hud.ground_phase_goes_on();
+        assert!(!hud.in_phase() && hud.resolving.is_none());
+        // On AI Control, COMMIT ends it.
+        hud.invasion = Invasion::new(&all[..1], me, &Default::default());
+        hud.ground_phase_up();
+        let commit = find(&hud, Click::Commit(0));
+        hud.invasion_click(commit, Some(me));
+        assert!(!hud.in_phase() && hud.ground.is_none());
     }
 
     /// Whoever leads their side sees the battle's report once the host says

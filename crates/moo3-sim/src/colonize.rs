@@ -207,17 +207,23 @@ fn system_guards<'a>(
     empires: &'a [EmpireView<'_>],
     star: moo3_core::StarId,
 ) -> impl Iterator<Item = EmpireId> + 'a {
+    let here = system_ships(fleets, empires).filter(move |s| s.star == star);
+    here.map(|s| s.owner)
+}
+
+/// Every empire's system ships.
+fn system_ships<'a>(
+    fleets: &'a Fleets,
+    empires: &'a [EmpireView<'_>],
+) -> impl Iterator<Item = &'a crate::fleet::Ship> + 'a {
     let system = |s: &crate::fleet::Ship| {
         empires
             .get(s.owner.0 as usize)
             .and_then(|e| e.designs.get(usize::from(s.design)))
             .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
     };
-    fleets
-        .ships
-        .iter()
-        .filter(move |s| !s.gone && s.star == star && system(s))
-        .map(|s| s.owner)
+    let ships = fleets.ships.iter();
+    ships.filter(move |s| !s.gone && system(s))
 }
 
 /// The kind of treaty in force between two empires (`0x5b2f00`).
@@ -508,14 +514,29 @@ pub(crate) fn contested(
         .any(|o| o != empire && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE))
 }
 
+/// The empires with system ships at each star, by star, each once: what
+/// [`closed`] asks for one star after another.
+pub(crate) fn guards_by_star(fleets: &Fleets, empires: &[EmpireView<'_>]) -> Vec<Vec<EmpireId>> {
+    let mut out: Vec<Vec<EmpireId>> = Vec::new();
+    for s in system_ships(fleets, empires) {
+        let star = s.star.0 as usize;
+        if out.len() <= star {
+            out.resize_with(star + 1, Vec::new);
+        }
+        if !out[star].contains(&s.owner) {
+            out[star].push(s.owner);
+        }
+    }
+    out
+}
+
 /// The other empires that keep `empire`'s computer from choosing a planet
 /// of a system to settle (`0x6248f0`): those with a planet there (system
 /// slot 75) and system ships of their own there, unless they are full
-/// allies. Task forces do not count.
+/// allies. Task forces do not count. `guards` is [`guards_by_star`]'s.
 pub(crate) fn closed(
-    fleets: &Fleets,
+    guards: &[Vec<EmpireId>],
     system: &StarSystem,
-    empires: &[EmpireView<'_>],
     diplomacy: &Diplomacy,
     (star, empire): (moo3_core::StarId, EmpireId),
 ) -> bool {
@@ -525,7 +546,9 @@ pub(crate) fn closed(
             && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE)
     };
     system.planets.iter().any(|p| p.owner.is_some_and(foreign))
-        && system_guards(fleets, empires, star).any(foreign)
+        && guards
+            .get(star.0 as usize)
+            .is_some_and(|g| g.iter().any(|&o| foreign(o)))
 }
 
 /// Land every system ship sent to settle a planet of its own system
@@ -738,7 +761,7 @@ mod tests {
             orbit: None,
         };
         let mut fleets = Fleets {
-            ships: vec![ship(other)],
+            ships: vec![ship(other)].into(),
             ..Default::default()
         };
         let mut s = crate::GameState::new(1, &Default::default());
@@ -807,7 +830,12 @@ mod tests {
             assert_eq!(got, want, "{kind:?}");
             let shut = |systems: &[Option<StarSystem>]| {
                 let system = systems[star.0 as usize].as_ref().unwrap();
-                closed(&fleets, system, &empires, &s.diplomacy, (star, me))
+                closed(
+                    &guards_by_star(&fleets, &empires),
+                    system,
+                    &s.diplomacy,
+                    (star, me),
+                )
             };
             let theirs_shut = kind != Some(FULL_ALLIANCE);
             assert_eq!(
@@ -817,7 +845,7 @@ mod tests {
             );
         }
         // My own ships never keep me away.
-        fleets.ships = vec![ship(me)];
+        fleets.ships = vec![ship(me)].into();
         assert!(!contested(&fleets, &empires, &s.diplomacy, me, star));
     }
 }

@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
+([late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
+[the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
+[the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
 [how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
 [rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
 [a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),

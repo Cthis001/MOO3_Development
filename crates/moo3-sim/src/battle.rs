@@ -1681,9 +1681,11 @@ pub fn resolve_on(
             due_at[i] = due_of(&ships[i]);
         }
         flying.retain(|m| !m.defenses.destroyed);
-        let (now, later): (Vec<Missile>, Vec<Missile>) =
-            flying.into_iter().partition(|m| m.arrive_at == t);
-        flying = later;
+        // At most instants none arrives, and there may be hundreds.
+        let mut now = Vec::new();
+        if flying.iter().any(|m| m.arrive_at == t) {
+            (now, flying) = flying.into_iter().partition(|m| m.arrive_at == t);
+        }
         // The missiles that fly together pick what they hit before any goes
         // off, so some are spent on ships already lost.
         let at_once = ground.tactics().is_some_and(Tactics::picks_at_once);
@@ -4035,7 +4037,8 @@ mod tests {
                     mounts: vec![long_gun; guns],
                     defenses: ship(0, 0, hull).defenses,
                     ..Default::default()
-                },
+                }
+                .into(),
             }];
             s.empires.push(empire);
             if id > 0 {
@@ -4183,7 +4186,8 @@ mod tests {
                     mounts: vec![long_gun],
                     defenses: ship(0, 0, hull).defenses,
                     ..Default::default()
-                },
+                }
+                .into(),
             }];
             s.empires.push(empire);
             s.fleets.ships.push(Ship {
@@ -4332,8 +4336,9 @@ mod tests {
         }
         // Empire 1 has two ships there; empire 2 three and two orbitals.
         for (owner, design) in [(1, 0), (1, 0), (2, 0), (2, 0), (2, 0), (2, 1), (2, 1)] {
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
             s.fleets.ships.push(Ship {
-                id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+                id,
                 owner: EmpireId(owner),
                 design,
                 star: StarId(5),

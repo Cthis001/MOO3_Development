@@ -2357,7 +2357,7 @@ pub(crate) mod tests {
             progress: moo3_core::Fixed::from_int(2),
             total: moo3_core::Fixed::from_int(4),
         });
-        s.fleets.task_forces = vec![t];
+        s.fleets.task_forces = vec![t].into();
         s.galaxy.names = ["Drakka", "Keoan", "Pinell"].map(String::from).to_vec();
         let names = Names::default();
         let details = |s: &GameState, who, queued: &[Command]| {

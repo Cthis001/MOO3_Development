@@ -238,7 +238,7 @@ mod tests {
             },
             planets: vec![planet(vec![region([None; 3], 0)])],
         };
-        state.galaxy.systems = vec![None, Some(system)];
+        state.galaxy.systems = vec![None, Some(system)].into();
         let mut hold = |owner, holder| {
             let planet = &mut state.galaxy.systems[1].as_mut().unwrap().planets[0];
             planet.owner = owner;

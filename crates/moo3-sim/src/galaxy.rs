@@ -298,7 +298,7 @@ pub struct Galaxy {
     pub antaran_x: Vec<StarId>,
     /// Indexed by star id; `None` for black holes, neutron stars, and every
     /// star when the galaxy was made without the star sheet.
-    pub systems: Vec<Option<StarSystem>>,
+    pub systems: crate::shared::Shared<Vec<Option<StarSystem>>>,
     /// Star names, indexed by star id; empty when the galaxy was made
     /// without the star sheet. See [`name_stars`].
     pub names: Vec<String>,
@@ -680,7 +680,7 @@ impl Galaxy {
             nebulae,
             orion: None,
             antaran_x: Vec::new(),
-            systems,
+            systems: systems.into(),
             names,
             settings: config.settings(),
         }

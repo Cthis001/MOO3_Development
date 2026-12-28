@@ -251,6 +251,10 @@ struct Ctx<'a> {
     orbitals: crate::fleet::Stations,
     /// Its system ships at each star by mission (missions 0 to 9).
     system_ships: Vec<[i64; 10]>,
+    /// Its system colony ships at each star.
+    settlers: Vec<usize>,
+    /// The planets its task forces are on their way to settle.
+    targets: std::collections::BTreeSet<(StarId, u8)>,
 }
 
 impl Ctx<'_> {
@@ -333,11 +337,7 @@ impl Ctx<'_> {
                     && p.body.regions.iter().any(|r| {
                         r.holder.map_or(true, |h| h == self.me) && r.population <= Fixed::ZERO
                     });
-                let at = Some((StarId(star as u32), p.orbit));
-                let tf = &state.fleets.task_forces;
-                open || tf
-                    .iter()
-                    .any(|t| t.owner == self.me && t.active() && t.colonize == at)
+                open || self.targets.contains(&(StarId(star as u32), p.orbit))
             })
             .count()
     }
@@ -350,9 +350,7 @@ impl Ctx<'_> {
                 .get(usize::from(design))
                 .is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
         };
-        let built = state.fleets.ships.iter().filter(|s| {
-            s.owner == self.me && !s.gone && s.star.0 as usize == star && settler(s.design)
-        });
+        let built = self.settlers.get(star).copied().unwrap_or(0);
         let planets = state.galaxy.systems.get(star).into_iter().flatten();
         let queued = planets
             .flat_map(|s| &s.planets)
@@ -360,7 +358,7 @@ impl Ctx<'_> {
             .flat_map(|p| &p.ship_queue)
             .chain(ordered.at(star))
             .filter(|i| i.building.is_none() && !i.troop && settler(i.design));
-        built.count() + queued.count()
+        built + queued.count()
     }
 
     /// A system colony ship (`0x62b090`): mission 8, with at most two
@@ -600,6 +598,7 @@ pub fn local_defence(
     }
     let mut orbitals = crate::fleet::Stations::default();
     let mut system_ships = vec![[0i64; 10]; n];
+    let mut settlers = vec![0; n];
     for s in state
         .fleets
         .ships
@@ -618,10 +617,14 @@ pub fn local_defence(
                 if let Some(c) = system_ships[at].get_mut(d.mission as usize) {
                     *c += 1;
                 }
+                settlers[at] += usize::from(d.colony_pods > 0);
             }
             HullKind::Star => {}
         }
     }
+    let forces = state.fleets.task_forces.iter();
+    let forces = forces.filter(|t| t.owner == me && t.active());
+    let targets = forces.filter_map(|t| t.colonize).collect();
     let links = crate::settling::links(&state.galaxy, &state.travel_costs());
     let map = crate::settling::Map {
         systems: &state.galaxy.systems,
@@ -645,6 +648,8 @@ pub fn local_defence(
         systems,
         orbitals,
         system_ships,
+        settlers,
+        targets,
     };
     let total = colonies.len() as i64;
     let ld = b.local_defense;
