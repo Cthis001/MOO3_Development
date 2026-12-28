@@ -69,9 +69,10 @@ impl Weapon {
         }
     }
 
-    /// A weapon as a ship design carries it: its own (modified) stats,
-    /// with the shots and fire delay of its `WeaponsTable` row, which the
-    /// design does not store. `None` if the row is missing.
+    /// A weapon as a ship design carries it: all its stats as its mount and
+    /// modifications leave them, shots and fire delay too (`0x520260` reads
+    /// both from the design, at `+0xa8` and `+0xb0`), and the look of its
+    /// `WeaponsTable` row. `None` if the row is missing.
     pub fn from_design(w: &ships::Weapon, table: &[WeaponRow]) -> Option<Self> {
         let row = table.iter().find(|r| r.index == w.kind)?;
         let s = w.stats();
@@ -85,8 +86,8 @@ impl Weapon {
             damage_start: fx(s.damage_falloff_start),
             damage_end: fx(s.damage_falloff_end),
             damage_delta: Some(fx(s.damage_delta)),
-            shots: row.shots,
-            fire_delay: row.fire_delay,
+            shots: u32::from(w.mode),
+            fire_delay: fx(w.value2),
             shield_penetration: fx(s.shield_penetration),
             armor_piercing: fx(s.armor_piercing),
             visual: row.visual,
@@ -772,8 +773,8 @@ mod tests {
                 ships::Fixed::ONE,
                 half,
             ],
-            mode: 1,
-            value2: Default::default(),
+            mode: 2,
+            value2: ships::Fixed::from_int(3),
             mount: Default::default(),
             tag2: Default::default(),
             modifications: Vec::new(),
@@ -784,8 +785,8 @@ mod tests {
         assert_eq!((got.accuracy_start, got.accuracy_end), (f(100), f(300)));
         assert_eq!((got.near_damage, got.far_damage), (f(20), f(4)));
         assert_eq!((got.damage_start, got.damage_end), (f(150), f(350)));
-        assert_eq!(got.shots, 3);
-        assert_eq!(got.fire_delay, Fixed::from_ratio(5, 2).unwrap());
+        // Its own, not its row's 3 shots every 2.5 seconds.
+        assert_eq!((got.shots, got.fire_delay), (2, f(3)));
         let h = got.hit(f(10), 7);
         assert_eq!(h.shield_factor, Fixed::from_ratio(1, 2).unwrap());
         assert_eq!(h.armor_factor, Fixed::ONE);
