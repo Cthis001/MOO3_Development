@@ -98,6 +98,8 @@ const RESULT_POINTS: f32 = 72.0;
 const WON: [u8; 3] = [0, 123, 0];
 const BEATEN: [u8; 3] = [165, 0, 0];
 const DRAWN: [u8; 3] = [165, 165, 0];
+/// The size of the general retreat's words (`0x906088`).
+const RETREAT_POINTS: f32 = 50.0;
 
 /// The words at the end of a battle.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -384,6 +386,8 @@ pub struct View {
     pub hover: Option<usize>,
     /// The task force whose lines the panel's box shows.
     pub detail: Option<usize>,
+    /// When the general retreat was last called, in seconds.
+    called: Option<f32>,
     models: BTreeMap<Pose, Option<Solid>>,
     pictures: BTreeMap<String, Option<Image>>,
 }
@@ -775,6 +779,7 @@ impl View {
             clock: None,
             hover: None,
             detail: None,
+            called: None,
             models: BTreeMap::new(),
             pictures: BTreeMap::new(),
         };
@@ -981,6 +986,49 @@ impl View {
             loud,
             colour,
             size,
+        })
+    }
+
+    /// The general retreat (`0x4d7550`): `me`'s task forces that are there
+    /// and not on their way out yet, which are picked too. With any, its
+    /// words show. Nothing once the battle is decided.
+    pub fn call_off(&mut self, me: EmpireId) -> Vec<usize> {
+        if self.moment().is_none() {
+            return Vec::new();
+        }
+        let mut going = self.pieces_of(&[me]);
+        going.retain(|&p| matches!(self.party(p), Some(Party::TaskForce(_))) && !self.leaving(p));
+        for &p in &going {
+            if !self.selected.contains(&p) {
+                self.selected.push(p);
+            }
+        }
+        if !going.is_empty() {
+            self.called = Some(self.time);
+        }
+        going
+    }
+
+    /// Whether a piece has begun to get away: it is away that much later.
+    fn leaving(&self, piece: usize) -> bool {
+        let takes = moo3_sim::battle::RETREAT_DELAY as f32 / 100.0;
+        let actors = self.film.actors.iter().zip(&self.ends);
+        let mut ends = actors.filter(|(a, _)| a.piece == piece).map(|(_, e)| e);
+        ends.any(|e| e.is_some_and(|(t, away)| away && t - takes <= self.time))
+    }
+
+    /// The general retreat's words, which flash until the first task force
+    /// after it is away (`0x546290`) or the battle's end has its own.
+    pub fn retreat_words(&self) -> Option<Ended> {
+        let called = self.called?;
+        let gone = |&(t, away): &(f32, bool)| away && t > called && t <= self.time;
+        let over = self.moment().is_none() || self.ends.iter().flatten().any(gone);
+        (!over && self.time.fract() < 0.5).then_some(Ended {
+            key: "SPBGRETR",
+            english: "GENERAL RETREAT",
+            loud: true,
+            colour: BEATEN,
+            size: RETREAT_POINTS,
         })
     }
 
@@ -1195,6 +1243,7 @@ impl View {
         self.clock = from.clock;
         self.hover = from.hover;
         self.detail = from.detail;
+        self.called = from.called;
         self.selected.clone_from(&from.selected);
         self.aim = from.aim;
         self.controls = from.controls.clone();
@@ -2418,6 +2467,43 @@ pub(crate) mod tests {
             }
             None => unreachable!("the record has a film"),
         }
+    }
+
+    /// The general retreat picks the player's task forces that are not on
+    /// their way out, and its words flash until one is away.
+    #[test]
+    fn a_general_retreat_says_so_until_one_is_away() {
+        let words = |v: &View| v.retreat_words().map(|w| (w.key, w.colour, w.size));
+        let said = Some(("SPBGRETR", BEATEN, 50.0));
+        let mut v = battle();
+        v.film.decided = Some(3_000);
+        v.film.length = 4_000;
+        v.time = 1.25;
+        assert_eq!(words(&v), None);
+        // An empire that is not there has none to take out.
+        assert!(v.call_off(EmpireId(3)).is_empty());
+        assert_eq!((words(&v), v.selected.len()), (None, 0));
+        assert_eq!(v.call_off(EmpireId(1)), [0]);
+        assert_eq!((words(&v), &v.selected[..]), (said, &[0][..]));
+        // The turn played again with it: away fifteen seconds later.
+        let mut next = battle();
+        next.film.decided = Some(3_000);
+        next.film.length = 4_000;
+        next.ends[0] = Some((16.25, true));
+        next.carry(&v);
+        let mut at = |t: f32| {
+            next.time = t;
+            words(&next)
+        };
+        assert_eq!([at(2.25), at(2.75), at(16.1)], [said, None, said]);
+        assert_eq!(at(17.1), None);
+        // It is going already, so there is nobody to call.
+        next.time = 5.0;
+        assert!(next.call_off(EmpireId(1)).is_empty());
+        // Nothing once the battle is decided.
+        v.time = 30.0;
+        assert!(v.call_off(EmpireId(1)).is_empty());
+        assert_eq!(words(&v), None);
     }
 
     /// An enemy ship out of sight has no outline, bar or facts to click on,

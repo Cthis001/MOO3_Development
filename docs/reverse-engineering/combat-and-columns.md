@@ -1614,7 +1614,8 @@ The battle screen's command panel (layout `SpaceCombatScreen2`, the strip
 picked in its list (`TFrcList`) or on the field. Its buttons call
 `0x4d73d0` (move), `0x4d7450` (attack), `0x4d77c0` (patrol, `TFCFollR`),
 `0x4d74d0` (halt), `0x4d7510` (retreat) and `0x4d7550` (general retreat).
-None of them works once the battle is over (combat `+0x1a4`).
+None of them works once the battle is over (combat `+0x1a4`), and in one the
+player watches only the general retreat does; see "A battle someone watches".
 
 | Order | Code | What it does |
 | --- | --- | --- |
@@ -1649,8 +1650,35 @@ are one of two lists:
 The step that finds new targets and weighs a retreat every 5 seconds
 (`0x544340`) does nothing for a controlled side, so it never retreats
 unless told to. When an order is done the task force stays where it is
-(`0x545f60`); nothing gives it back to the computer. Orders of someone who
-only watches are refused.
+(`0x545f60`); nothing gives it back to the computer.
+
+### A battle someone watches (QA 8.1)
+
+The command panel is the same as for a player who controls: `0x4d7960` makes
+it and hooks up its buttons without asking, and nothing on it is greyed.
+How the player takes part is `+0x29 & 3` of the battle's record (0 control, 1
+watch, 2 cede):
+
+* Move, Attack, Patrol, Halt and Retreat return at once when it is 1, as when
+  the battle is over: no order, no waiting pointer, no word why. Their keys
+  (`0x4d9070`) work only when it is 0, and the clicks on the field that give
+  orders (`0x534a40`, `0x534b50`, `0x535820`, `0x5360f0`) look too.
+* **General Retreat (`0x4d7550`) looks only at whether the battle is over, so
+  it works.** It takes each task force (`+0x1a` 1) that is not going
+  (`+0x1f`), not gone (`+0x20`) and may leave (`+0x1d` 0, so no system ships),
+  picks it (`+0x25 |= 4`), which puts it in the panel's list, and gives those
+  of the player a GroupRetreat (`0x5364e0`, `0x5300a0`). They are away fifteen
+  seconds later. The computer's look every 5 seconds leaves a task force that
+  is going alone and leads whatever is left.
+* If there was one, "GENERAL RETREAT!" (`SPBGRETR`) flashes in the place of
+  the words at the end (`results`), red (20 of 31) and 50 points (`0x906088`).
+  The first GroupRetreat to finish takes it away (`0x546290`), or the words at
+  the end take its place. That is so in a battle the player controls too.
+
+In the port `Hud::battle_panel` shows the panel, `App::battle_lead` keeps the
+five orders to who controls, and `View::call_off` and `View::retreat_words`
+are the general retreat. The turn and the host already took a retreat for a
+side the computer leads, so neither changed.
 
 ### What the port does
 

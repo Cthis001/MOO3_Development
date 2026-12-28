@@ -62,6 +62,9 @@ pub enum TurnError {
     },
     /// The host said a machine desynced; a `Resync` follows (4.6).
     HostSaysDesync,
+    /// The host lost its last player before the turn's orders were in, and
+    /// wants to look for them first ([`BattleSide::alone`]).
+    Alone,
 }
 
 impl std::fmt::Display for TurnError {
@@ -77,6 +80,7 @@ impl std::fmt::Display for TurnError {
                 divergence.turn, divergence.parts
             ),
             TurnError::HostSaysDesync => write!(f, "the host found a desync"),
+            TurnError::Alone => write!(f, "the last other player is lost"),
         }
     }
 }
@@ -169,6 +173,11 @@ pub enum News {
     /// The host is gone and nobody else is left: this machine goes on by
     /// itself. `open` when players can join it again.
     Alone { open: bool },
+    /// This machine hosts alone and could not be joined; now it can.
+    Open,
+    /// This host stood still for a while. Its players are gone, but nobody
+    /// plays on without it.
+    Woke,
 }
 
 impl News {
@@ -377,6 +386,9 @@ fn gather_commits(
                 Err(e) if dropped(&e) => {
                     // The others hear of it while they wait.
                     let empire = seats.remove(i).empire;
+                    if seats.is_empty() && side.alone() {
+                        return Err(TurnError::Alone);
+                    }
                     for s in seats.iter_mut() {
                         let _ = s.conn.send(&Message::PlayerLeft { empire });
                     }
