@@ -25,6 +25,8 @@ pub const GAMES: &str = "GamesRct";
 /// The games box's rows: how tall each is, and the box's height and scroll
 /// bar thumb.
 pub const GAME_ROW: f32 = 20.0;
+/// Its scroll bar, on the right.
+pub const GAMES_BAR: f32 = 15.0;
 /// The box on a player's row with the saved empire they will play.
 pub const PLAYER_EMPIRE: &str = "PlyrEmpR";
 const GAMES_ROOM: f32 = 210.0;
@@ -1020,7 +1022,7 @@ impl Setup {
     /// a row is picked.
     pub fn games_click(&mut self, at: [f32; 2], size: [f32; 2]) -> Option<Action> {
         let fit = games_fit(self.rows().len());
-        if at[0] >= size[0] - 15.0 {
+        if at[0] >= size[0] - GAMES_BAR {
             self.games_bar = self.games_bar.press(at[1], fit);
             return None;
         }

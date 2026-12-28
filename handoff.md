@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
+([the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
+[Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
 [solid lines on the HISTORY graph](docs/handoffs/solid-graph-lines/handoff.md),
 [rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
 [a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),

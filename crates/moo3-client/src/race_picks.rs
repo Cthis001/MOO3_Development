@@ -324,6 +324,13 @@ impl Screen {
         out
     }
 
+    /// The box of the picks' list without its scroll bar: its rows are
+    /// picked as the button is let go (`tToggleRect`, `0x700430`).
+    pub fn pick_room(areas: &[Area]) -> Option<([f32; 2], [f32; 2])> {
+        let b = areas.iter().find(|a| a.name == PICK_BOX)?;
+        Some((b.at, [b.size[0] - ARROW, b.size[1]]))
+    }
+
     /// A click gave the name box the focus, `letters` into the name, or
     /// (`None`) was somewhere else. Over a game in play it takes none.
     pub fn focus(&mut self, letters: Option<usize>) {

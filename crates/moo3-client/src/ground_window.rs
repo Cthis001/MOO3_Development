@@ -796,6 +796,20 @@ impl Window {
         }
     }
 
+    /// The lines the DETAILS list shows, from the corner of its box: each
+    /// is picked, or folds, as the button is let go (`0x440ef0`). None with
+    /// the other tab open.
+    pub fn detail_lines(&self, size: [f32; 2]) -> Vec<[[f32; 2]; 2]> {
+        use crate::main_screen::{LINE, TOP};
+        if !self.details {
+            return Vec::new();
+        }
+        let rows = self.shown(self.rows(&moo3_data::Strings::default()));
+        let shown = rows.len().saturating_sub(self.first).min(ROWS);
+        let line = |k: usize| [[0.0, TOP + LINE * k as f32], [size[0] - BAR, LINE]];
+        (0..shown).map(line).collect()
+    }
+
     /// The rows of the whole tree that no fold hides, each with its place in
     /// it.
     fn shown(&self, rows: Vec<Row>) -> Vec<(usize, Row)> {
@@ -1538,6 +1552,10 @@ mod tests {
         assert_eq!(c.view.texts["TrpTypeR@6,3#2"], "");
         let size = [263.0, 129.0];
         let at = |d: &mut Window, list, p| d.list_click(list, p, size);
+        // Its six lines wait for the button to be let go, not the bar.
+        let lines = d.detail_lines(size);
+        assert_eq!((lines.len(), lines[5]), (6, [[0.0, 94.0], [248.0, 18.0]]));
+        assert!(w.detail_lines(size).is_empty(), "the other tab");
         // A force cannot be picked; a unit can.
         at(&mut d, UNIT_LIST, [50.0, 45.0]);
         assert_eq!((d.picked, d.folded.len()), (None, 1));

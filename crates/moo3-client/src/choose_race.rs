@@ -411,6 +411,30 @@ impl Screen {
         }
     }
 
+    /// The rows and swatches of [`extras`](Self::extras) that are picked as
+    /// the button is let go (`0x425360`, `CALBKI32`), for
+    /// [`crate::screen::shown`]. Under the colour menu the flags' box is a
+    /// still picture.
+    pub fn note(&self, extras: &[Extra]) {
+        for e in extras {
+            match e {
+                Extra::Flag { at, size, cut, .. } if self.menu.is_none() => {
+                    let line = crate::screen::row("Flag", *at, *size);
+                    let boxed = [cut[1] - cut[0], size[1]];
+                    crate::screen::shown_in([cut[0], at[1]], boxed, [line]);
+                }
+                Extra::Menu { at } => crate::screen::cover_rect(*at, COLOUR_MENU_SIZE),
+                Extra::Swatch {
+                    at,
+                    size,
+                    edged: true,
+                    ..
+                } => crate::screen::shown([crate::screen::row("Swatch", *at, *size)]),
+                _ => {}
+            }
+        }
+    }
+
     /// The flags, swatches and colour menu to draw over the layout laid
     /// out as `areas`.
     pub fn extras(&self, areas: &[Area]) -> Vec<Extra> {
@@ -865,6 +889,20 @@ mod tests {
         }
         s.click_at(&parts, [500.0 + 2.5 * 46.0, 420.0]);
         assert_eq!(s.flag, 4);
+        // The flags wait for the button to be let go, not under the menu.
+        let waits = |s: &Screen, p: [f32; 2]| {
+            crate::screen::begin_shown();
+            s.note(&s.extras(&parts));
+            crate::screen::transform(&mut [], 1.0, [0.0; 2]);
+            crate::screen::shown_under(p).is_some_and(|a| a.waits)
+        };
+        assert!(waits(&s, [501.0, 420.0]) && !waits(&s, [499.0, 420.0]));
+        assert!(!waits(&s, [510.0, 460.0]), "the arrow");
+        let mut open = s.clone();
+        open.click_at(&parts, [710.0, 455.0]);
+        assert!(!waits(&open, [501.0, 420.0]));
+        let c = open.menu.map(|at| at.map(|v| v + COLOUR_INSET + 1.0));
+        assert!(waits(&open, c.unwrap()));
         // The track moves it by its box's width.
         s.click_at(&parts, [660.0, 460.0]);
         assert_eq!(flags(&s), [6, 7, 8, 9, 10]);

@@ -3228,15 +3228,36 @@ pub fn lay_out(
     view: &View,
     paint: &mut dyn Painter,
 ) -> Vec<Placed> {
+    shown(areas(layout, origin, view));
+    lay_out_pictures(layout, origin, view, paint)
+}
+
+/// The same for a line of a list whose box goes from `top` to `foot`: the
+/// pointer finds only what of it shows there. The pictures are not cut.
+pub fn lay_out_line(
+    layout: &Layout,
+    origin: [f32; 2],
+    view: &View,
+    [top, foot]: [f32; 2],
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
+    let wide = 1.0e5;
+    let (at, size) = ([-wide, top], [2.0 * wide, foot - top]);
+    shown_in(at, size, areas(layout, origin, view));
+    lay_out_pictures(layout, origin, view, paint)
+}
+
+fn lay_out_pictures(
+    layout: &Layout,
+    origin: [f32; 2],
+    view: &View,
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
     let mut out = Vec::new();
     for root in layout.roots() {
         place(layout, (root, ""), origin, view, paint, &mut out);
         note_help(layout, root, origin, view);
     }
-    let clickable = areas(layout, origin, view)
-        .into_iter()
-        .filter(|a| a.clickable);
-    SHOWN.with(|s| s.borrow_mut().0.extend(clickable));
     out
 }
 
@@ -4146,6 +4167,19 @@ pub(crate) mod tests {
         // Cut at the list's foot, and gone under it.
         assert_eq!(at([5.0, 31.0]), None);
         assert_eq!(at([5.0, 45.0]), None);
+        // So is a line that is a layout of its own.
+        let mut line = rect(1, [0, 0, 0, 0, 10], [0.0, 20.0], [100.0, 20.0]);
+        line.name = tag("Line");
+        let l = Layout {
+            name: "T".into(),
+            flags: 0,
+            nodes: vec![line, hook(10, 1, 0, "CALBKATO", Value::U8(5))],
+        };
+        begin_shown();
+        lay_out_line(&l, [0.0; 2], &View::default(), [0.0, 30.0], &mut Button);
+        transform(&mut [], 1.0, [0.0, 0.0]);
+        assert_eq!(name([5.0, 25.0]).as_deref(), Some("Line"));
+        assert_eq!(name([5.0, 31.0]), None);
         begin_shown();
     }
 
