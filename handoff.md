@@ -1,9 +1,11 @@
-# Handoff: enemy fighters at the end of a lost battle (row 8.1), 2026-12-28
+# Handoff: LOAD GAME's list and the Planets pick over a turn (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([TURN over the Game Menu](docs/handoffs/turn-over-game-menu/handoff.md),
+([enemy fighters at the end of a lost battle](docs/handoffs/planets-face/handoff.md),
+[a player who drops is told once](docs/handoffs/left-told-once/handoff.md),
+[TURN over the Game Menu](docs/handoffs/turn-over-game-menu/handoff.md),
 [the panels of a watched battle](docs/handoffs/watched-battle-panels/handoff.md),
 [ships close up after losses](docs/handoffs/ships-close-up/handoff.md),
 [the Planets list's filters and SCRAP ITEM's details](docs/handoffs/planets-filter-scrap-details/handoff.md),
@@ -124,30 +126,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-fighters-over-a-planet.md). QA saw no enemy left on the screen at the end of a lost battle at
-Tania, where the original shows small groups. Network protocol 79; saves of earlier builds keep the old rule
-(`PastRules::planets_face_north`).
+[Plan](docs/plans/load-list-and-planet-pick.md). Three things QA saw on build a08ec654. Client only: no turn rule,
+order, protocol or save change.
 
-* **The groups are fighters**, not ships, and the port had them too: alive, seen and drawn, but outside the picture. In
-  QA's battle none was in it from 36 seconds on.
-* **A battle's planets face the way everyone starts out facing**, as read out of the running original. They faced +y,
-  and fighters that had finished our fleet waited on the far side of the planet, just past the picture's edge. They now
-  wait on the near side, as in the original.
-* **What is left of it is chance.** With nobody left to fight, fighters fly to places at random in both games, so a
-  battle can still end with an empty picture.
+* **LOAD GAME's arrows are right.** How far a press goes hangs on how many saves are listed, in both games: with 29
+  the original moves 29.59 pixels, with 61 it moves 62.65. QA's original listed 29 and its port 61. The figures are
+  in the test `lists_show_on_the_pixel_the_original_s_do`.
+* **LOAD GAME's panel** stood a pixel too low, all of it: it is on half a pixel, which the original cuts and the port
+  rounded (`cut_to_pixels`).
+* **GAME MENU's list** closes on the press since PR 747, which is newer than QA's build. Nothing to do.
+* **The Planets list's picked planet** is let go as a turn ends, and the ship buttons go grey with it. It still lasts
+  from one screen to another within a turn.
 
 ## Left
 
-* Not looked at in a running window: worked out from the places in the film and in recordings of the original.
-* QA copy B is recording more battles of the original from the south-west of the screen (the enemy in the east) to see
-  whether our fleet's life there, 5 seconds shorter in the port, is real.
-  The way planets face does not change it (33.0 seconds before, 32.9 now, 13 battles).
-* From the north the port's enemy fighters are still some 2.5 seconds late.
+* The question about deleting a save was not set beside the original's.
+* QA is still comparing SAVE GAME's list and race traits.
 
 ## Traps
 
-* QA's compass is the screen's: "from the south-west" is an enemy in the east (+x) of the map. The opening camera is
-  turned by 120 degrees.
-* `MOO3_RE/gone82` has the probe (`probe/tac_probe.rs`, put it in `crates/moo3-net/examples`; `LATE=1` prints where wings
-  are late in a battle) and `fly.py`, which says when one is in the opening picture, for the port and the recordings.
-* `MOO3_BATTLE_LAST=1` in `battle_compare` now means the rules until protocol 78.
+* Compare two games' lists only with as many rows in both.
+* `MOO3_RE/listsel`: `saves.py N` puts N saves in the original copy's folder (hard links; `saves.py 0` takes them
+  away), `o2.py` presses LOAD GAME's arrow with 29 and 61, `t1.py` and `t2.py` read the Planets pick over a turn.
+  Close the Master's note first, or the clicks go nowhere.
