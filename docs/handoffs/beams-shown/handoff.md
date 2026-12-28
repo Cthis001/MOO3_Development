@@ -34,3 +34,21 @@ shots are shown" in
 * Shots at missiles are not drawn as volleys; the original counts those too. Not
   looked at.
 * Ships do not close up after losses.
+
+## The recordings
+
+On the PC with the original, outside the repository in `MOO3_RE/beams81`:
+
+* `s3.jsonl` to `s8.jsonl`: six battles at Tania from the running original, one for
+  each seed. Each line is a volley (`v` its time, `a` and `b` who fires at whom,
+  `look`, `res` the result bits), the task forces' stacks, or a count of effects.
+  The enemy starts north in 4, south in 3 and 7, east in 5 and 6, at a corner in 8.
+  `MOO3_RE/arrive81` has the same seeds with the fighters' places.
+* `port0.txt` and `port1.txt`: the port's 12 battles before and after the change.
+* `once.py PORT.txt s*.jsonl` prints who shoots at whom and from when to when,
+  `cmp.py` the counts.
+* `runs.py SEEDS` records more. It needs a copy of the original's folder at
+  `beams81/orig`, which was deleted to save space; in its `Moo3Prefs.ini` turn the
+  movies off and keep the CRLF line ends, or the original starts on a black screen.
+* `tac_probe.rs` prints the port's side (`BEAMS=1 HELD=1`, as an example of
+  `moo3-headless`).
