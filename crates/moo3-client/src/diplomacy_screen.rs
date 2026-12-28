@@ -2105,7 +2105,7 @@ mod tests {
             for who in [ME, THEM] {
                 if i & 1 == who.0 as usize & 1 {
                     let e = state.empires.iter_mut().find(|e| e.id == who).unwrap();
-                    moo3_sim::projects::know(&rules.research, &mut e.tech, i, &mut rng);
+                    moo3_sim::projects::know(&rules.research, &mut e.tech, i, 0, &mut rng);
                 }
             }
         }
