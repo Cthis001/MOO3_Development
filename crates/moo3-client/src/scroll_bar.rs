@@ -596,7 +596,7 @@ mod tests {
             ("29 saves", saves(29.0), 2, 59.1837, 59.0),
             ("29 saves", saves(29.0), 3, 88.7755, 89.0),
             ("61 saves", saves(61.0), 1, 62.6515, 63.0),
-            ("61 saves", saves(61.0), 2, 125.3030, 125.0),
+            ("61 saves", saves(61.0), 2, 125.303, 125.0),
             ("61 saves", saves(61.0), 3, 187.9545, 188.0),
         ] {
             let bar = Bar::default().step(n, fit);
