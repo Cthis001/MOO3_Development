@@ -139,9 +139,7 @@ impl List {
             List::Agents | List::Insert => 44.0,
         };
         let frame = self.parts().frame;
-        let mut rects = layout.nodes.iter().filter(|n| n.name.text() == frame);
-        let tall = rects.find_map(|n| n.size()).map_or(0.0, |s| s[1]);
-        Fit::even(count, row, tall)
+        Fit::in_layout(layout, frame, count as f32 * row)
     }
 
     /// Where row `n` goes in the whole list, for rows of `size`. The

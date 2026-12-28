@@ -1315,10 +1315,7 @@ mod tests {
         let rows = stacked(vec![77.0, 112.0, 112.0, 112.0]);
         assert_eq!(rows, [82.0, 117.0, 117.0, 112.0]);
         assert!(stacked(Vec::new()).is_empty());
-        let fit = Fit {
-            room: 402.0,
-            tall: rows.iter().sum(),
-        };
+        let fit = Fit::new(402.0, rows.iter().sum());
         assert!(!fit.fits());
         let top = showing(&rows, Bar::default().above(fit), fit.room);
         assert_eq!(top, [(0, 0.0), (1, 82.0), (2, 199.0), (3, 316.0)]);

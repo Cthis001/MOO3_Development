@@ -2117,15 +2117,8 @@ fn hit_name(a: &moo3_client::screen::Area) -> String {
 /// The fleet panel's list of `n` lines in its box. It scrolls by pixels
 /// (`SCRRHOOK`), so a line half in the box shows cut.
 fn fleet_fit(layout: &moo3_data::layout::Layout, n: usize) -> scroll_bar::Fit {
-    let list = layout
-        .nodes
-        .iter()
-        .find(|n| n.name.text() == FLEET_LIST_BOX);
-    let tall = list.and_then(|n| n.size()).map_or(0.0, |s| s[1]);
-    scroll_bar::Fit {
-        room: tall,
-        tall: (n as f32 * FLEET_ROW - (FLEET_ROW - FLEET_LINE)).max(0.0),
-    }
+    let tall = (n as f32 * FLEET_ROW - (FLEET_ROW - FLEET_LINE)).max(0.0);
+    scroll_bar::Fit::in_layout(layout, FLEET_LIST_BOX, tall)
 }
 
 /// The smaller panels on their way: AGENT INSERTION behind its tab, and
@@ -11807,7 +11800,7 @@ impl Hud {
 
     /// How `total` research items fit their box, `tall` high.
     fn research_items_fit(total: usize, tall: f32) -> scroll_bar::Fit {
-        scroll_bar::Fit::even(total, main_screen::RESEARCH_ITEM_STEP, tall)
+        scroll_bar::Fit::even(total, main_screen::RESEARCH_ITEM_STEP, tall).on_track(tall - 29.0)
     }
 
     /// The RESEARCH tab's RESEARCH ITEMS, each laid out from its template.
@@ -22574,10 +22567,7 @@ mod tests {
         let on = [list[0] + 50.0, list[1] + 50.0];
         assert!(hud.tech_wheel(on, -4, &state, me, &[]));
         assert_eq!(hud.matrix_scroll, Some(before.step(-4, fit)));
-        let long = scroll_bar::Fit {
-            room: 100.0,
-            tall: 400.0,
-        };
+        let long = scroll_bar::Fit::new(100.0, 400.0);
         let four = Bar::default().step(4, long);
         let info = main_screen::MATRIX_INFO_LIST;
         moo3_client::screen::drew_list(info, long);
@@ -24225,10 +24215,7 @@ mod tests {
         use moo3_client::masters_box::{shape, BODY};
         let (mut hud, _) = bars_game();
         hud.fit = (1.0, [0.0, 0.0]);
-        let fit = scroll_bar::Fit {
-            room: 100.0,
-            tall: 400.0,
-        };
+        let fit = scroll_bar::Fit::new(100.0, 400.0);
         moo3_client::screen::drew_list(BODY, fit);
         hud.notes_shape.set(None);
         assert!(!hud.notes_wheel([400.0, 250.0], 4));

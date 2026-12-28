@@ -33,7 +33,7 @@ const GAMES_ROOM: f32 = 210.0;
 const GAMES_THUMB: &str = "SH000000";
 /// How `n` rows fit the games box.
 pub fn games_fit(n: usize) -> Fit {
-    Fit::even(n, GAME_ROW, GAMES_ROOM)
+    Fit::even(n, GAME_ROW, GAMES_ROOM).on_track(181.0)
 }
 
 /// Whether the screen offers room codes, which need a relay. On hold

@@ -364,10 +364,7 @@ impl<'a> Layer<'a> {
         };
         let wide = b.size[0] - screen::SCROLL_ARROW;
         let heights: Vec<f32> = rows.iter().map(|r| r.height).collect();
-        let fit = Fit {
-            room: b.size[1],
-            tall: heights.iter().sum(),
-        };
+        let fit = Fit::within(&b, heights.iter().sum());
         let (top, foot) = (b.at[1], b.at[1] + b.size[1]);
         let clip = Some((b.at, [b.at[0] + wide, foot]));
         let shown = scroll_bar::showing(&heights, bar.above(fit), fit.room);

@@ -1,9 +1,10 @@
-# Handoff: the last lists act when let go (row 7.14), 2026-12-28
+# Handoff: rows of scrolled lists on the original's pixel (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
+([the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
+[rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
 [a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),
 [as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
 [joining a game by address](docs/handoffs/typed-host-address/handoff.md),
@@ -106,31 +107,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/last-rows-let-go.md). Which rows wait and which do not: "Rows of lists" in
+[Plan](docs/plans/list-rows-pixel.md). How it goes, with the measured table: "Lists that scroll by pixels" in
 [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md). Client only: no turn rule, order, protocol or save
 change.
 
-* Race cards, flags, colours, race picks, the ship SPECIALS, SHIP INVENTORY, the rings (Core, Escort, Picket),
-  GROUND FORCES' units, the games of MULTI-PLAYER SETUP and a ground battle's units now act when the button is
-  let go. Dragged off first, nothing happens. The first of them were seen in the original (QA and here), the
-  others are read from its code.
-* A ship of the rings that is pressed and moved is dragged, not picked. Let go over nothing, the ship picked
-  before is no longer marked: QA saw that in the original, and its code does it (`0x4dfcb0`).
-* Dragging a ship between the rings was broken since the buttons wait (PR 721); it works again.
-* The arrows of the list of games in MULTI-PLAYER SETUP did nothing; they scroll now.
-* FLEETS' rows, both lists, act at the press as before, in the port before and after PR 725.
+* Every list that scrolls by pixels now shows its rows on the pixel the original does. Two things were off: the
+  original cuts a row's place on the screen to a whole pixel where the port rounded, and an arrow, the wheel and
+  the track go by the height of the bar's track, which the port took as 30 less than the box for every list. The
+  layouts give each its own (27, 28, 29 or 32 less).
+* `scroll_bar::Fit` holds the track and where the box starts; `Fit::within` takes both from the box's `Area`,
+  `Fit::in_layout` from the layout. The few figures written in the code are held against the layouts by a test.
+* Measured in the running original: a Master's note, Technology's information and MATRIX, HISTORY's empires,
+  the SitRep, the encyclopedia's topics, LOAD GAME and a planet's build items.
 
 ## Left
 
-* A race's card takes the picked card's colour while the button is down on it, in the original too, though QA
-  read it as no change. The port already did so.
-* With the colour list open, the original closes it as the button goes down elsewhere (`0x425550`), the port as
-  it is let go on what is there.
-* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
+* The parts list of SHIP DESIGN, SPECIALS, the leaders' and spies' lists, the Senate's, the race screens' and
+  the network games' follow the layouts and the same code, and were not seen scrolling in the original.
+* HISTORY's graph across cuts as the lists do; it was not measured.
 
 ## Traps
 
-* What a drag starts from must be told of the press itself (`Hud::ship_press`): a click comes only as the
-  button is let go.
-* Scripts are in `MOO3_RE/row_buttons`: `t3.py` the rings, `t5.py` SPECIALS and FLEETS, `t7.py` to `t10.py` the
-  screens before a game. `port_how.py start` with `HOW=--menu SAVE=-` opens the main menu.
+* LOAD GAME's box starts at 221.5, SAVE GAME's at 221: the same list shows a pixel apart.
+* Two rects of a layout can share a name (`MatrxRct`, `TFrcsRct`): `screen::room_and_track` takes the one with
+  the `SCRRHOOK`.
+* Scripts are in `MOO3_RE/rowpix`: `hooks.py` reads every live scroll box of the running original from its
+  memory, `o1.py`/`o2.py` press the arrows there and write `rec.json`, `p1.py` plays the same in the port.
