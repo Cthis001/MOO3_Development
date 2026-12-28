@@ -153,6 +153,17 @@ original's. In outline:
   operator byte, then 8 more bytes. Lists of them have a byte count.
 * **Species** (`0x6cbbf0`). A 2-byte id before each species, and -1
   after the last one.
+  * Each empire has a race record of its own (`0x6cb3a0`), whose first two
+    bytes are the empire's `+0x80`. It holds the final modifiers.
+  * Two lists of the same length note the picks it was made with
+    (`0x6cb5c0`): the pick (`+0x68`) and the option taken (`+0x74`). A pick
+    goes by its label for a person's race (`Bioharve`) and by its table for a
+    computer's (`RaceBioh`); the special attributes are noted one by one. The
+    New Orions' lists are empty.
+  * These words are the first eight letters, filled up with zeros after them
+    (tags have spaces before them).
+  * In 200 saves at hand every computer empire of a race has the same picks
+    and modifiers: only a person's race is ever changed.
 * **Power ratings** (`tPowerGraph`). One `tPowerGraphEntry` a turn,
   each holding six arrays by empire slot. Then a list of the empires:
   name, slot, race and four numbers.

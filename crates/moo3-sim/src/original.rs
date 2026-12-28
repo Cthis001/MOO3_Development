@@ -1210,9 +1210,13 @@ pub fn leaders(
 /// population of each region that is its (region `+0x08` the slot,
 /// `+0x10` the number). Natives keep their own regions, on its planets
 /// and on those nobody owns.
+///
+/// `records` are the save's race records: an empire whose record has other
+/// picks than its race's own gets them ([`saved_picks`]).
 pub fn empires(
     header: &Header,
     players: &[Player],
+    records: &[small::Species],
     g: &gam::Galaxy,
     races: &std::sync::Arc<RaceRules>,
     galaxy: &mut Galaxy,
@@ -1413,6 +1417,27 @@ pub fn empires(
     let started = out.empires.iter().filter(|e| e.kin == e.id);
     rules.peoples.starters = started.map(|e| (e.id, e.race)).collect();
     rules.peoples.follow(&out.empires);
+    // Races changed with CUSTOMIZE. Empires of one people share its record.
+    for e in out.empires.iter().filter(|e| e.kin == e.id) {
+        let number = own.get(e.id.0 as usize).copied().flatten();
+        let record = records
+            .iter()
+            .find(|r| Some([r.bytes[0], r.bytes[1]]) == number);
+        let Some(picks) = record.and_then(|r| saved_picks(&rules.picks, r)) else {
+            continue;
+        };
+        if rules.default_picks(e.race).as_ref() == Some(&picks) {
+            continue;
+        }
+        if let Ok(c) = rules.customised(e.race, &picks) {
+            rules.custom.push(crate::homeworld::CustomRace {
+                empire: e.id,
+                race: c.race,
+                series: c.series,
+                homeworld: c.homeworld,
+            });
+        }
+    }
     out.races = std::sync::Arc::new(rules);
     let races = &*out.races.clone();
     // Whom the New Orions mean to punish (their military's `+0x27c`).
@@ -2057,6 +2082,49 @@ fn targets(marks: &[moo3_data::gam::players::Mark]) -> Vec<Target> {
     out
 }
 
+/// Whether `v` holds the first eight letters of `name`. Names of picks are
+/// filled up with zeros after them, not with spaces before them as a [`Tag`].
+fn is_word(v: u64, name: &str) -> bool {
+    let b = v.to_le_bytes();
+    let used = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    let name = name.as_bytes();
+    !name.is_empty() && b[..used] == name[..name.len().min(b.len())]
+}
+
+/// The picks a race record was made with, as
+/// [`RaceRules::customised`] takes them. `0x6cb5c0` notes each one in two
+/// lists as it adds its modifiers: the pick (`+0x68`), by its label for a race
+/// a person chose and by its table for a computer's, and the option taken
+/// (`+0x74`). `None` when one of them is not in these rules, or a pick with one
+/// option has none.
+fn saved_picks(
+    picks: &moo3_data::rules::race::RacePicks,
+    record: &small::Species,
+) -> Option<Vec<u32>> {
+    if record.field_6c.is_empty() || record.field_6c.len() != record.field_78.len() {
+        return None;
+    }
+    let mut out: Vec<Option<u32>> = picks
+        .tables
+        .iter()
+        .map(|t| t.checkbox.then_some(0))
+        .collect();
+    for (&pick, &option) in record.field_6c.iter().zip(&record.field_78) {
+        // Two tables can share the first eight letters of their name
+        // (`RacePlanetMineral` and `RacePlanetBiodiversity`).
+        let (table, taken) = picks.tables.iter().enumerate().find_map(|(i, t)| {
+            let named = is_word(pick, &t.label) || is_word(pick, &t.table);
+            let taken = t.options.iter().position(|o| is_word(option, &o.name))?;
+            named.then_some((i, taken as u32))
+        })?;
+        out[table] = Some(match out[table] {
+            Some(bits) if picks.tables[table].checkbox => bits | 1 << taken,
+            _ => taken,
+        });
+    }
+    out.into_iter().collect()
+}
+
 /// Each empire's own people as a save numbers them (empire `+0x80`,
 /// species and race) and as the port does.
 fn peoples(
@@ -2480,5 +2548,54 @@ mod tests {
         // An effect not named after its row is a planet special's.
         assert_eq!(got[2].row, SPECIAL);
         assert_eq!(got[2].effect, Effect::Hire);
+    }
+
+    /// A race record that notes `picks`, pairs of a pick and its option.
+    fn record(picks: &[(&str, &str)]) -> small::Species {
+        // As a save holds a name: eight letters, filled up with zeros.
+        let word = |t: &str| {
+            let mut b = [0; 8];
+            let n = t.len().min(8);
+            b[..n].copy_from_slice(&t.as_bytes()[..n]);
+            u64::from_le_bytes(b)
+        };
+        small::Species {
+            id: 0,
+            bytes: [0, 5, 0, 0xff, 0xff, 0, 0xff, 0xff, 0, 0, 0],
+            fixed: [0; 3],
+            field_28: 0,
+            field_30: 0,
+            modifiers: Vec::new(),
+            field_48: 0,
+            name: String::new(),
+            field_6c: picks.iter().map(|p| word(p.0)).collect(),
+            field_78: picks.iter().map(|p| word(p.1)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_race_records_picks_are_read() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let set = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let rules = RaceRules::new(&set.game_rules().unwrap(), 2);
+        let read = |picks: &[(&str, &str)]| saved_picks(&rules.picks, &record(picks));
+        // By the picks' labels in any order, as for a person's race.
+        let own = [("Creativi", "Bold"), ("Governe", "Represen")];
+        assert_eq!(read(&own), Some(vec![1, 0, 0]));
+        assert_eq!(read(&own), rules.default_picks(0));
+        // By the tables' names, as for a computer's; the special attributes
+        // are noted one by one.
+        let changed = [
+            ("RaceGovernmentSeries", "Absoluti"),
+            ("RaceCreativity", "Plain"),
+            ("RaceSpecialAttributes", "RPLucky"),
+            ("RaceSpecialAttributes", "RPKeen"),
+        ];
+        assert_eq!(read(&changed), Some(vec![0, 1, 0b11]));
+        // Nothing noted (the New Orions), a pick left out, one unknown.
+        assert_eq!(read(&[]), None);
+        assert_eq!(read(&own[..1]), None);
+        assert_eq!(read(&[own[0], ("Governe", "Bold")]), None);
     }
 }
