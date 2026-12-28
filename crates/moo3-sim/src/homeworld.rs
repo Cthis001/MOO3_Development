@@ -217,6 +217,13 @@ impl RaceRules {
         self.info(&self.races[index], series)
     }
 
+    /// The species and race of the race table's row `name`, as a cause of
+    /// unrest is called after a region's people.
+    pub fn row_named(&self, name: &str) -> Option<(i64, i64)> {
+        let row = self.races.iter().find(|r| r.name == name)?;
+        Some((row.species, row.race))
+    }
+
     /// The rules of a people wherever it lives: its row of the race table,
     /// or for the people of an empire changed with CUSTOMIZE its picks
     /// ([`CustomRace::people`]). An empire's number ([`Peoples`]) stands for
@@ -1717,6 +1724,9 @@ pub(crate) struct EmpireEconomy<'a> {
     pub military_grants: i64,
     /// What its known technologies give it.
     pub effects: &'a [Entry],
+    /// Those of them its leaders and its events give, which are causes of
+    /// unrest by name ([`crate::government::Causes::source`]).
+    pub sources: [(&'static str, &'a [Entry]); 2],
     pub tech: &'a crate::research::Research,
     /// Its systems and planets in the order it gained them.
     pub holdings: &'a crate::sharing::Holdings,
@@ -1779,6 +1789,7 @@ fn economies<'a>(state: &'a crate::GameState, effects: &'a [Vec<Entry>]) -> Vec<
             oppression: e.oppression,
             slave_oppression: e.slave_oppression,
             effects: fx,
+            sources: e.unrest_sources(),
             tech: &e.tech,
             holdings: &e.holdings,
             kept_orders: &e.kept_orders,
@@ -1944,12 +1955,13 @@ pub(crate) fn price_clean_up(state: &mut crate::GameState) {
 /// asks each region as its screen opens (planet slot `0x2c0`, `0x6997f0`)
 /// and saves none of it; the port keeps what the turn found
 /// ([`produce`]), so a loaded game takes it from the state as it stands.
+/// Piracy is no cause then: the lists loading fills (`0x4ac140`) have none
+/// until the next turn weighs it (`0x6da8d0`).
 pub(crate) fn find_unrest_causes(state: &mut crate::GameState) {
     let Some(rules) = state.races.clone() else {
         return;
     };
     let gov = &rules.government;
-    let piracy = crate::piracy::piracy(state);
     let all = standing_modifiers(state, |_, _| true);
     let mut systems = std::mem::take(&mut state.galaxy.systems);
     for (star, s) in systems.iter_mut().enumerate() {
@@ -1965,15 +1977,15 @@ pub(crate) fn find_unrest_causes(state: &mut crate::GameState) {
             };
             let mut causes = crate::government::Causes::default();
             let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
-            if let Some((Combine::Add, v)) = tax_unrest(gov, e.government, rate) {
+            let taxed = tax_unrest(gov, e.government, rate);
+            if let Some((Combine::Add, v)) = taxed {
                 // The list has it twice, as in the turn.
                 causes.everywhere.push(("HighTax", v + v));
             }
-            let pirates = piracy.iter().find(|&&(o, s, _)| o == e.id && s == star);
-            let pirates = pirates.and_then(|p| crate::piracy::unrest(&gov.unrest_bad, p.2));
-            if let Some(v) = pirates {
-                causes.everywhere.push(("Piracy", v));
+            for (name, effects) in e.unrest_sources() {
+                causes.source(name, effects);
             }
+            causes.source("EvPltMod", &planet.event_effects);
             let locals = locals(&rules, &info, planet);
             let own = species_of(&info, &rules.population, planet);
             for (i, region) in planet.body.regions.iter().enumerate() {
@@ -1991,6 +2003,9 @@ pub(crate) fn find_unrest_causes(state: &mut crate::GameState) {
                 .unwrap_or_else(|| mods.clone());
                 if let Some(l) = local {
                     m = l.swap(&m);
+                }
+                for (op, v) in taxed.into_iter().chain(taxed) {
+                    m.push(unrest_tags::UNREST, op, v);
                 }
                 causes.region();
                 causes.of_region(
@@ -3601,16 +3616,18 @@ pub(crate) fn unrest_turn(
         let Some(region) = planet.body.regions.get_mut(i) else {
             break;
         };
+        let who = region
+            .others()
+            .and_then(|p| rules.people(p))
+            .unwrap_or(info);
         for &(_, v) in restless.harvesters.iter().filter(|(r, _)| *r == i) {
             m.push(unrest_tags::UNREST, Combine::Add, v);
-            causes.add("Harvester", v);
+            // Harvesters are angry with no one to eat, all others afraid.
+            let hungry = who.race.species == i64::from(crate::harvesters::HARVESTERS);
+            causes.add(if hungry { "NoHarvFd" } else { "HarvEat" }, v);
         }
         if region.population > Fixed::ZERO {
             causes.region();
-            let who = region
-                .others()
-                .and_then(|p| rules.people(p))
-                .unwrap_or(info);
             let food =
                 crate::economy::food_share(&planet.economy, people.bio_food, people.mineral_food);
             let oppressed = (people.family, restless.government, restless.oppression);
@@ -3791,6 +3808,10 @@ pub(crate) fn produce(
             planet_mods.push(unrest_tags::UNREST, Combine::Add, v);
             causes.everywhere.push(("Piracy", v));
         }
+        for (name, effects) in empire.sources {
+            causes.source(name, effects);
+        }
+        causes.source("EvPltMod", &planet.event_effects);
         // What the budget's unrest item bought (empire `+0x8dc`).
         for (_, _, v) in calmed
             .iter()

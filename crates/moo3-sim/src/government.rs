@@ -495,6 +495,9 @@ pub fn update_unrest(
 pub struct Causes {
     /// What every region with people feels.
     pub everywhere: Vec<(&'static str, Fixed)>,
+    /// The unrest modifiers that reach every region from a source with a
+    /// name of its own ([`Causes::source`]).
+    named: Vec<(&'static str, crate::modifiers::Entry)>,
     sums: Vec<(String, Fixed)>,
 }
 
@@ -508,6 +511,15 @@ impl Causes {
             Some((_, sum)) => *sum += points,
             None => self.sums.push((cause.to_owned(), points)),
         }
+    }
+
+    /// Names what raises unrest among `effects`: the empire's leaders
+    /// (`LEADER`) and the events it or the planet lives through (`EvEmpMod`,
+    /// `EvPltMod`). The original keeps such a name with every modifier
+    /// (`+0x20`) and shows its text.
+    pub fn source(&mut self, name: &'static str, effects: &[crate::modifiers::Entry]) {
+        let unrest = effects.iter().filter(|e| e.tag == tags::UNREST);
+        self.named.extend(unrest.map(|e| (name, *e)));
     }
 
     /// One more region with people.
@@ -544,6 +556,21 @@ impl Causes {
                 value,
             }]);
             self.add("OppBad", raises.raising(tags::UNREST));
+        }
+        // A multiplier counts for what it adds to all that raises unrest
+        // there (region slot 5, `0x6be540`).
+        self.name_sources(mods.raising(tags::UNREST));
+    }
+
+    /// Adds what each named source does in a region where `raised` is all
+    /// that raises unrest.
+    fn name_sources(&mut self, raised: Fixed) {
+        for (name, e) in self.named.clone() {
+            match e.op {
+                Combine::Add => self.add(name, e.value),
+                Combine::Mul => self.add(name, raised * e.value - raised),
+                _ => {}
+            }
         }
     }
 
@@ -714,6 +741,24 @@ mod tests {
         let want = [("Starve", 5), ("HighTax", 2)];
         let want = want.map(|(n, v)| (n.to_owned(), Fixed::from_int(v)));
         assert_eq!(c.sorted(), want);
+    }
+
+    /// A leader's `MdUnrest*=1.05` counts for a twentieth of what raises
+    /// unrest; one that calms is no cause.
+    #[test]
+    fn a_leaders_multiplier_is_a_cause() {
+        let times = |v| crate::modifiers::Entry {
+            tag: tags::UNREST,
+            op: Combine::Mul,
+            value: v,
+        };
+        let half = Fixed::ONE.div_int(2);
+        let mut c = Causes::default();
+        c.source("LEADER", &[times(Fixed::ONE + half)]);
+        c.source("EvPltMod", &[times(half)]);
+        c.name_sources(Fixed::from_int(16));
+        c.name_sources(Fixed::from_int(4));
+        assert_eq!(c.sorted(), [("LEADER".to_owned(), Fixed::from_int(10))]);
     }
 
     #[test]
