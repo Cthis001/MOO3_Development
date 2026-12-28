@@ -1347,6 +1347,9 @@ pub(super) fn act(
                     };
                     ships[i].racks[r].ammo -= 1;
                     ships[i].racks[r].ready_at = next_fire(t, &rm.rack.warhead).max(t + 1);
+                    if let Some(film) = film.as_deref_mut() {
+                        film.racks(t, [p], ships);
+                    }
                     // Every missile flies, and is shot down, by itself
                     // (`0x5404a0` case 8).
                     let mut one = rm.rack;

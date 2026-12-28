@@ -1283,6 +1283,11 @@ pub fn resolve_on(
     if let (Some(_), Ground::Map { map, .. }) = (&film, &mut ground) {
         map.played = true;
     }
+    if let Some(film) = film.as_deref_mut() {
+        let pieces: std::collections::BTreeSet<usize> =
+            film.actors.iter().map(|a| a.piece).collect();
+        film.racks(0, pieces, &ships);
+    }
     let full: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
     let mut gone = vec![false; ships.len()];
     let mut watch = Watch::new(&ships, rules);
@@ -1595,8 +1600,11 @@ pub fn resolve_on(
                     rng,
                 );
                 blind.clear();
-                if let (Some(film), Some((to, lands))) = (film.as_deref_mut(), sent) {
-                    film.note(t, Happening::Missiles { from: i, to, lands });
+                if let Some(film) = film.as_deref_mut() {
+                    film.racks(t, film.actors.get(i).map(|a| a.piece), &ships);
+                    if let Some((to, lands)) = sent {
+                        film.note(t, Happening::Missiles { from: i, to, lands });
+                    }
                 }
             }
         }
@@ -3141,6 +3149,17 @@ pub fn fight_scheduled_battles(
                     };
                     places.iter().enumerate().map(globe).collect()
                 }
+                None => Vec::new(),
+            },
+            bases: match state.races.as_deref() {
+                Some(races) => fighting
+                    .iter()
+                    .filter_map(|&(_, _, p)| {
+                        let system = state.galaxy.systems.get(c.star.0 as usize)?;
+                        let planet = system.as_ref()?.planets.get(p)?;
+                        Some((p, crate::planet_value::bases(&races.research, planet)))
+                    })
+                    .collect(),
                 None => Vec::new(),
             },
             ..Film::default()
@@ -4816,6 +4835,37 @@ mod tests {
         assert_eq!(r.ended_at, 1200);
         assert_eq!(r.volleys, 2);
         assert_eq!(r.ships[0].racks[0].ammo, 0);
+    }
+
+    /// The film has the volleys a piece has left, by its launches alone.
+    #[test]
+    fn a_films_volleys_go_down_with_the_launches() {
+        let ships = vec![launcher(0, 3, 1000), ship(1, 0, 60)];
+        let ground = lay_out(&ships, &[f(0), f(0)], &[], GameRng::new(5));
+        let mut film = Film {
+            actors: ground.actors(
+                &ships,
+                |i| Party::Planet(i as u8),
+                |index| ActorKind::Planet {
+                    owner: EmpireId(0),
+                    index,
+                },
+            ),
+            ..Film::default()
+        };
+        let r = resolve_on(
+            ships,
+            Ground::Flat(f(STRIKE_RANGE + 5_000)),
+            60_000,
+            ([None; 2], &Lead::default()),
+            [&mut GameRng::new(1), &mut GameRng::new(9)],
+            Some(&mut film),
+        );
+        assert_eq!(r.ships[0].racks[0].ammo, 0);
+        let of = |piece| film.volleys.iter().filter(move |v| v.1 == piece);
+        assert_eq!(of(0).map(|v| v.2).collect::<Vec<_>>(), [3, 2, 1, 0]);
+        assert_eq!(of(0).map(|v| v.0).collect::<Vec<_>>(), [0, 0, 1000, 2000]);
+        assert_eq!(of(1).collect::<Vec<_>>(), [&(0, 1, 0)]);
     }
 
     /// The film has where each missile went off and what it hit.

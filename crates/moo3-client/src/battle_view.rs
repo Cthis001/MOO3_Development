@@ -1015,31 +1015,21 @@ impl View {
         let mut f = Facts::default();
         let mut damage = Fixed::ZERO;
         let now = self.time * 100.0;
-        let past = |e: &&(i64, Happening)| e.0 as f32 <= now;
+        let mut volleys = self.film.volleys.iter().rev();
+        let last = volleys.find(|v| v.1 == piece && v.0 as f32 <= now);
+        f.volleys = last.map_or(0, |v| v.2);
         for (i, a) in self.film.actors.iter().enumerate() {
             if a.piece != piece || !self.here(i) {
                 continue;
             }
-            let sent = self.film.events.iter().take_while(past);
-            let sent =
-                sent.filter(|e| matches!(e.1, Happening::Missiles { from, .. } if from == i));
-            let sent = sent.count() as u32;
             let (owner, design) = match a.kind {
                 ActorKind::Ship { owner, design, .. } => (owner, design),
                 ActorKind::Fighter { .. } => {
                     f.fighters = 2;
                     continue;
                 }
-                // A planet's missile base has a hundred volleys.
                 ActorKind::Planet { index, .. } => {
-                    let star = state.galaxy.systems.get(self.star.0 as usize);
-                    let planet = star.and_then(|s| s.as_ref()?.planets.get(index));
-                    let [missiles, _, fighters] =
-                        planet.map_or([0; 3], crate::system_screen::base_counts);
-                    if missiles > 0 {
-                        f.volleys = 100u32.saturating_sub(sent);
-                    }
-                    f.fighters = f.fighters.max(u8::from(fighters > 0));
+                    f.fighters = f.fighters.max(u8::from(self.bases(index)[2] > 0));
                     continue;
                 }
             };
@@ -1055,9 +1045,6 @@ impl View {
             if !p.bays.is_empty() {
                 f.fighters = f.fighters.max(1);
             }
-            let sent = sent.div_ceil(p.racks.len().max(1) as u32);
-            let ammo = p.racks.iter().map(|r| r.ammo).max().unwrap_or(0);
-            f.volleys = f.volleys.max(ammo.saturating_sub(sent));
             let speed = p.speed.round();
             f.speed = if f.speed == 0 {
                 speed
@@ -1067,6 +1054,24 @@ impl View {
         }
         f.damage = damage.round();
         f
+    }
+
+    /// The missile, beam and fighter bases a planet came with, by its place
+    /// in the system's list. The game itself is past the battle already, and
+    /// a beaten planet has lost them there; the original's box keeps them.
+    pub fn bases(&self, planet: usize) -> [i64; 3] {
+        let of = self.film.bases.iter().find(|b| b.0 == planet);
+        of.map_or([0; 3], |b| b.1)
+    }
+
+    /// The piece whose figures the panel's box shows: the one whose picture
+    /// was clicked, or the only one picked (`0x4d725a`).
+    pub fn detailed_piece(&self) -> Option<usize> {
+        let picked = self.picked();
+        match picked[..] {
+            [one] => Some(one),
+            _ => self.detail.filter(|d| picked.contains(d)),
+        }
     }
 
     pub fn star(&self) -> StarId {
@@ -2308,6 +2313,8 @@ pub(crate) mod tests {
             unseen: Vec::new(),
             flights: Vec::new(),
             tracks: Vec::new(),
+            bases: vec![(0, [1, 1, 1])],
+            volleys: vec![(0, 0, 0), (0, 1, 5), (0, 2, 100), (300, 2, 99)],
             length: 1000,
         };
         battle_of(film)
@@ -2547,6 +2554,21 @@ pub(crate) mod tests {
         assert!((v.planets_turned(true) - 0.505).abs() < 1e-4);
         v.effects = 1;
         assert_eq!(v.planets_turned(true), 0.005);
+    }
+
+    /// A planet's figures are the ones it came with and its volleys go down
+    /// with its launches, though the game has it beaten and bare already.
+    #[test]
+    fn a_planets_box_has_the_bases_it_came_with() {
+        let mut v = battle();
+        let state = crate::system_screen::tests::three_planets(true);
+        assert_eq!((v.bases(0), v.bases(1)), ([1; 3], [0; 3]));
+        v.time = 1.0;
+        let f = v.facts(&state, 2);
+        assert_eq!((f.volleys, f.fighters), (100, 1));
+        v.time = 5.0;
+        assert_eq!(v.facts(&state, 2).volleys, 99);
+        assert_eq!(v.facts(&state, 1).volleys, 5);
     }
 
     /// The planet a battle is at and its moons are drawn with or without a

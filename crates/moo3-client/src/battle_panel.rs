@@ -59,6 +59,20 @@ const HELPS: [&str; BUTTONS.len()] = [
 ];
 const LIST: &str = "TFrcList";
 const INFO: &str = "InfoTxtR";
+/// The titles of the two boxes' lines, which the layouts have as other words
+/// ("Missile Status: ") beside these keys.
+const TITLES: [(&str, &str); 10] = [
+    ("TFrcNmeR", "SPBTFNME"),
+    ("TFrcMsnR", "SPBTFMSN"),
+    ("TFMxDmgR", "SPBTFDMG"),
+    ("TFMxRngR", "SPBTFRNG"),
+    ("TFMisslR", "SPBTFMSL"),
+    ("TFFghtrR", "SPBTFFGT"),
+    ("TFrcSpdR", "SPBTFSPD"),
+    ("MslBaseR", "PIFMBASE"),
+    ("BemBaseR", "PIFBBASE"),
+    ("FgtBaseR", "PIFFBASE"),
+];
 /// A picture's size in the list.
 const TILE_SIZE: [f32; 2] = [43.0, 50.0];
 /// How many go side by side there, and in all.
@@ -166,6 +180,11 @@ fn details(
     piece: usize,
 ) -> (&'static str, View) {
     let mut view = View::default();
+    for (rect, key) in TITLES {
+        if let Some(words) = strings.and_then(|s| s.get(key)) {
+            view.texts.insert(rect.into(), words.to_owned());
+        }
+    }
     let f = battle.facts(state, piece);
     let mut set = |rect: &str, words: String| {
         view.texts.insert(format!("{rect}#2"), words);
@@ -180,12 +199,7 @@ fn details(
     let word = strings.and_then(|s| s.get(key)).unwrap_or(or);
     set("TFFghtrR", word.to_owned());
     if let Some(Party::Planet(i)) = battle.party(piece) {
-        let bases = state
-            .galaxy
-            .systems
-            .get(battle.star().0 as usize)
-            .and_then(|s| s.as_ref()?.planets.get(usize::from(i)))
-            .map_or([0; 3], crate::system_screen::base_counts);
+        let bases = battle.bases(usize::from(i));
         for (rect, n) in ["MslBaseR", "BemBaseR", "FgtBaseR"].into_iter().zip(bases) {
             set(rect, n.to_string());
         }
@@ -265,15 +279,12 @@ pub struct ShelfLook {
     help: Option<&'static str>,
 }
 
-/// The piece whose figures the box on the right shows.
-fn detailed(battle: &Battle) -> Option<usize> {
-    battle.detail.filter(|d| battle.picked().contains(d))
-}
-
 impl ShelfLook {
     pub fn of(up: bool, scale: f32, battle: &Battle) -> ShelfLook {
         let pointer = screen::lit_and_held();
-        let lit = pointer[0].as_ref().filter(|_| detailed(battle).is_none());
+        let lit = pointer[0]
+            .as_ref()
+            .filter(|_| battle.detailed_piece().is_none());
         let lit = lit.and_then(|(name, _)| BUTTONS.iter().position(|b| b.0 == name));
         ShelfLook {
             up,
@@ -354,6 +365,7 @@ pub fn pictures(
     };
     let areas = screen::areas(layout, [0.0, 0.0], &View::default());
     let area = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
+    let detailed = battle.detailed_piece();
     if let (Some(list), Some(layout)) = (area(LIST), find(all, TILE)) {
         for (i, &piece) in battle.picked().iter().take(TILES).enumerate() {
             let at = tile_at(list, i);
@@ -361,7 +373,7 @@ pub fn pictures(
             let origin = at.map(|v| v - 10.0);
             let mut view = tile(battle, state, piece);
             // Only the one whose figures show has the template's light ground.
-            let light = f32::from(u8::from(battle.detail == Some(piece)));
+            let light = f32::from(u8::from(detailed == Some(piece)));
             view.fades.insert(TILE_RECT.into(), light);
             let mut parts = screen::lay_out(layout, origin, &view, painter);
             if matches!(battle.party(piece), Some(Party::Planet(_))) {
@@ -374,7 +386,7 @@ pub fn pictures(
             out.push(fill(bar, [30.0 * health, 3.0], [r, g, b, 255]));
         }
     }
-    if let (Some(at), Some(piece)) = (area(INFO), detailed(battle)) {
+    if let (Some(at), Some(piece)) = (area(INFO), detailed) {
         let (name, view) = details(battle, state, strings, piece);
         if let Some(layout) = find(all, name) {
             out.extend(screen::lay_out(layout, at, &view, painter));
