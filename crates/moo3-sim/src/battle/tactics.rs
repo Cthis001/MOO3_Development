@@ -16,6 +16,8 @@
 // - 0x54fa20: An orbital's way around its planet.
 // - 0x552740: Whether a side sees an enemy, looked at anew every ten seconds.
 // - 0x5523d0: The chance of seeing it.
+// - 0x545550: Who is after whom, listed anew every five seconds.
+// - 0x54dfd0: How many enemies are after whoever opens fire.
 
 use moo3_core::{Fixed, GameRng};
 
@@ -23,7 +25,7 @@ use super::{
     closing, pick, strike, CombatShip, Ground, Missile, Mount, Roll, Target, DEFENSE_RANGE,
     ESTIMATE_DISTANCE, LOOK_AGAIN,
 };
-use crate::battle_map::{circle, longest_range, Cover, Map, Point, CIRCLE};
+use crate::battle_map::{circle, longest_range, Cover, Map, Point, CIRCLE, PLANET_SIZE};
 use crate::battle_orders::{Party, Task};
 use crate::combat::{
     damage_rate, flight_time, next_fire, Shot, BAY_RELAUNCH, FIGHTER_SPEED, STRIKE_RANGE,
@@ -56,6 +58,8 @@ const THERE: i64 = 100;
 const PLACES: i64 = 25;
 /// Between a side's looks at whether it sees an enemy (`0x5522b0`, 10.0).
 const DETECT_EVERY: i64 = 1000;
+/// Between a side's lists of who is after whom (`0x545550`, 5.0).
+const LIST_EVERY: i64 = 500;
 /// How near fighters fly to what they are after (`0x90d8c0`'s goal, 300).
 const FIGHTER_HOLD: i64 = 300;
 /// The chance in a hundred of seeing it from [`DEFENSE_RANGE`], and what is
@@ -180,6 +184,36 @@ struct Sortie {
     foe: Option<Aim>,
 }
 
+/// The fighters that left a piece at one time, and what they are after.
+type FighterVolley = (usize, i64, Aim);
+
+/// Who a side's task forces, planets and fighters are after, as it last
+/// listed them.
+#[derive(Debug, Clone, Default)]
+struct After {
+    /// When it lists them next.
+    next: i64,
+    /// Who is after what: a piece, or the fighters that left one at a time.
+    list: Vec<(Aim, Aim)>,
+}
+
+impl After {
+    /// A side's list as a battle begins. Its first comes at once, or never:
+    /// the original draws the first wait's jitter from the wrong field
+    /// (`0x544a91` reads `+0x4c`, another timer's, for `+0x68`), and where
+    /// that one is a tenth or more below nothing the bound wraps round to
+    /// some four thousand million, so half the time it waits for years.
+    fn new(ai: &mut GameRng) -> Self {
+        let down = ai.range_i64(0, 2) == 0;
+        let wraps = ai.range_i64(0, 17) > 1 && down;
+        let later = ai.range_i64(0, 2) != 0;
+        Self {
+            next: if wraps && later { i64::MAX } else { 0 },
+            list: Vec::new(),
+        }
+    }
+}
+
 /// A battle fought as the original's computer does.
 #[derive(Debug, Clone)]
 pub struct Tactics {
@@ -191,6 +225,13 @@ pub struct Tactics {
     at_incoming: bool,
     /// As until network protocol 64 ([`Tactics::before_wings`]).
     before_wings: bool,
+    /// As until network protocol 69 ([`Tactics::before_volleys`]).
+    before_volleys: bool,
+    /// What the fighters that fire at this moment can hit: the piece they
+    /// are from, when they were launched and what they are after.
+    volley: (i64, Vec<(FighterVolley, Vec<Target>)>),
+    /// By side, once the battle has begun.
+    after: Option<[After; 2]>,
     /// As until network protocol 65 ([`Tactics::fires_at_first_look`]).
     at_first_look: bool,
     /// When the fighters that left a piece at a time next fire, those that
@@ -291,6 +332,9 @@ impl Tactics {
             posts,
             at_incoming: true,
             before_wings: false,
+            before_volleys: false,
+            volley: (0, Vec::new()),
+            after: None,
             at_first_look: false,
             ticks: Default::default(),
             sorties: Default::default(),
@@ -332,6 +376,142 @@ impl Tactics {
     /// ended with a side's last ship or planet.
     pub(super) fn before_wings(&mut self) {
         self.before_wings = true;
+    }
+
+    /// As until network protocol 69: every shot, missile and fighter picks
+    /// among what the ones before it in the same volley have left, and how
+    /// many are after whoever fires makes no difference.
+    pub(super) fn before_volleys(&mut self) {
+        self.before_volleys = true;
+    }
+
+    /// Whether a volley's targets are all picked before any of it lands
+    /// (`0x46f660`, then `0x470a30`).
+    pub(super) fn picks_at_once(&self) -> bool {
+        !self.before_volleys
+    }
+
+    /// Both sides list who is after whom, when it is time to (`0x545550`):
+    /// a task force is after the enemy it was sent at, or failing that the
+    /// one it picked.
+    fn list_after(
+        &mut self,
+        ships: &[CombatShip],
+        (map, of): (&Map, &[usize]),
+        t: i64,
+        ai: &mut GameRng,
+    ) {
+        if self.before_volleys {
+            return;
+        }
+        let mut after = match self.after.take() {
+            Some(x) => x,
+            None => [After::new(ai), After::new(ai)],
+        };
+        for (side, x) in after.iter_mut().enumerate() {
+            if x.next > t {
+                continue;
+            }
+            x.next = t + jittered(LIST_EVERY, ai);
+            let posts = self.posts.iter().enumerate();
+            let posts = posts.filter(|(p, _)| usize::from(map.pieces[*p].side) == side);
+            x.list = posts
+                .filter_map(|(p, post)| {
+                    Some((Aim::Piece(p), post.attack.aim.or(post.anything.aim)?))
+                })
+                .collect();
+            for (&k, s) in &self.sorties {
+                let who = Aim::Fighters(of[k], ships[k].launched_at);
+                let listed = x.list.iter().any(|l| l.0 == who);
+                if usize::from(ships[k].side) == side && ships[k].present() && !listed {
+                    x.list.push((who, s.foe.unwrap_or(Aim::Piece(s.to))));
+                }
+            }
+        }
+        self.after = Some(after);
+    }
+
+    /// How many enemies are after `who` of `side`, by their last list: those
+    /// in range of it, or with `launches` all of them (`0x54dfd0`). The
+    /// range is let off a planet's size when what `who` fires at is a planet,
+    /// not when `who` is one, as in the original.
+    fn pursuers(
+        &self,
+        (ships, map, of): (&[CombatShip], &Map, &[usize]),
+        (side, who): (u8, Aim),
+        (at_planet, launches): (bool, bool),
+        t: i64,
+    ) -> i64 {
+        let Some(after) = &self.after else {
+            // As if by one, which changes nothing.
+            return 1;
+        };
+        // The piece it is or is making for, how far off that it still is,
+        // and how far it fires.
+        let place = |a: Aim| match a {
+            Aim::Piece(p) => Some((p, Fixed::ZERO, Fixed::from_int(map.pieces[p].range))),
+            Aim::Fighters(from, at) => {
+                let mut all = self.sorties.iter();
+                let (&k, s) = all.find(|(&k, _)| of[k] == from && ships[k].launched_at == at)?;
+                let left = to_go(map, s, t, self.hold());
+                Some((s.to, left, self.fires_from(ships, k)))
+            }
+            Aim::Missiles(_) => None,
+        };
+        let let_off = Fixed::from_int(if at_planet { PLANET_SIZE } else { 0 });
+        let near = |foe: Aim| {
+            let (Some((p, a, _)), Some((q, b, range))) = (place(who), place(foe)) else {
+                return false;
+            };
+            // What flies at `who` is only as far off as it has left to go.
+            let far = match (foe, who) {
+                (Aim::Fighters(..), Aim::Piece(_)) => map.apart(p, q) + b,
+                (Aim::Piece(_), Aim::Fighters(..)) => map.apart(p, q) + a,
+                _ => map.apart(p, q) + a.max(b),
+            };
+            far <= range + let_off
+        };
+        let list = &after[usize::from(1 - side)].list;
+        let on_it = list.iter().filter(|x| x.1 == who);
+        on_it.filter(|x| launches || near(x.0)).count() as i64
+    }
+
+    /// How a fighter fires at something `at` off: as [`Tactics::pursuers`]
+    /// of those it was launched with have it.
+    pub(super) fn fighters_shot(
+        &self,
+        (ships, map, of): (&[CombatShip], &Map, &[usize]),
+        i: usize,
+        (at, to): (Fixed, Target),
+        t: i64,
+    ) -> Shot {
+        let who = Aim::Fighters(of[i], ships[i].launched_at);
+        let at_planet = matches!(to, Target::Ship(k) if ships[k].planet);
+        let after = self.pursuers(
+            (ships, map, of),
+            (ships[i].side, who),
+            (at_planet, false),
+            t,
+        );
+        Shot {
+            mode: Fixed::from_int(after),
+            ..Shot::at(at)
+        }
+    }
+
+    /// What `who` can fire at at `t`, as it was when the first of them fired.
+    fn volley(&mut self, who: FighterVolley, t: i64, now: Vec<Target>) -> Vec<Target> {
+        if self.before_volleys {
+            return now;
+        }
+        if self.volley.0 != t {
+            self.volley = (t, Vec::new());
+        }
+        if let Some((_, first)) = self.volley.1.iter().find(|v| v.0 == who) {
+            return first.clone();
+        }
+        self.volley.1.push((who, now.clone()));
+        now
     }
 
     /// As until network protocol 65, when everyone picked something to fire
@@ -836,6 +1016,7 @@ pub(super) fn act(
             post.anything.aim = aim;
         }
     }
+    tactics.list_after(ships, (map, of), t, ai);
     // All who fire now do, even those lost to another's fire meanwhile.
     let mut due: Vec<(usize, bool, Aim, Vec<usize>)> = Vec::new();
     for (p, post) in tactics.posts.iter().enumerate() {
@@ -885,6 +1066,22 @@ pub(super) fn act(
         if !tactics.sees(aim) {
             marks.clear();
         }
+        // What a task force picks for itself is fired at as if nobody were
+        // after it, however many are (`0x54e6e1`).
+        let own_pick = !attack && tactics.posts[p].kind == Kind::Force;
+        let at_planet = matches!(aim, Aim::Piece(q) if map.pieces[q].planet);
+        let who = (map.pieces[p].side, Aim::Piece(p));
+        let [on_guns, on_launches] = [false, true].map(|launches| {
+            if own_pick && !tactics.before_volleys {
+                return Fixed::ZERO;
+            }
+            let field = (&ships[..], &*map, &of[..]);
+            Fixed::from_int(tactics.pursuers(field, who, (at_planet, launches), t))
+        });
+        let shot = Shot {
+            mode: on_guns,
+            ..Shot::at(far)
+        };
         let mut fired = false;
         let mut tally = Tally::default();
         if open {
@@ -900,7 +1097,7 @@ pub(super) fn act(
                     }
                     let k = rng.range_i64(0, n) as usize;
                     let target = marks[k];
-                    let hit = strike(ships, flying, target, &weapon, far, t, rng);
+                    let hit = strike(ships, flying, target, &weapon, shot, t, rng);
                     ships[i].mounts[m].ready_at = next_fire(t, &weapon).max(t + 1);
                     fired = true;
                     volleys += 1;
@@ -908,7 +1105,7 @@ pub(super) fn act(
                         Target::Ship(k) => !ships[k].alive(),
                         Target::Missile(k) => flying[k].defenses.destroyed,
                     };
-                    if lost {
+                    if lost && tactics.before_volleys {
                         marks.remove(k);
                     }
                     if let Some(film) = film.as_deref_mut() {
@@ -975,6 +1172,7 @@ pub(super) fn act(
                     // (`0x5404a0` case 8).
                     let mut one = rm.rack;
                     let missiles = std::mem::replace(&mut one.warhead.shots, 1);
+                    one.warhead = one.warhead.launched(on_launches);
                     let mut lands = t;
                     for _ in 0..missiles {
                         lands = super::send(ships, flying, i, &one, far, (at, foe), t);
@@ -1082,7 +1280,6 @@ pub(super) fn quarry(
     };
     let aim = sortie.foe.unwrap_or(Aim::Piece(sortie.to));
     let here = tactics.marks(ships, flying, of, aim);
-    let there = !here.is_empty() && tactics.sees(aim);
     if !tactics.before_wings {
         let launched = ships[i].launched_at;
         let tick = tactics.ticks.entry((of[i], launched)).or_insert(launched);
@@ -1093,6 +1290,9 @@ pub(super) fn quarry(
             return Err(*tick - t);
         }
     }
+    let who = (of[i], ships[i].launched_at, aim);
+    let here = tactics.volley(who, t, here);
+    let there = !here.is_empty() && tactics.sees(aim);
     if there && (sortie.foe.is_none() || tactics.before_wings) {
         return Ok(here);
     }
@@ -1156,6 +1356,7 @@ mod tests {
     use super::super::{lay_out_with, resolve_on, Lead, RetreatRule, RETREAT_DELAY};
     use super::*;
     use crate::battle_map::Piece;
+    use crate::combat::Weapon;
 
     fn group(mut s: CombatShip, g: u32) -> CombatShip {
         s.group = Some(g);
@@ -1264,6 +1465,143 @@ mod tests {
         assert!(r.ended_at > 5000, "{}", r.ended_at);
     }
 
+    /// Ships lost to one volley of 30 deadly shots at a task force of 18:
+    /// guns, missiles or fighters.
+    fn lost_to_thirty(arm: u8, before_volleys: bool, seed: u64) -> usize {
+        let deadly = Weapon {
+            near_damage: f(1_000),
+            far_damage: f(1_000),
+            // Once.
+            fire_delay: f(9_000),
+            ..launcher(0, 1, 1).racks[0].rack.warhead
+        };
+        let mut from = group(launcher(0, 1, 1_000_000), 1);
+        from.racks[0].rack.warhead = Weapon {
+            shots: 30,
+            ..deadly
+        };
+        if arm != 0 {
+            from.racks.clear();
+        }
+        let mount = Mount {
+            weapon: deadly,
+            ready_at: 0,
+        };
+        let wing = crate::battle::BayMount {
+            bay: crate::combat::Bay {
+                weapon: deadly,
+                fighter: crate::combat::Defenses::of_craft(f(10), &[Fixed::ZERO; 5]),
+            },
+            ready_at: 0,
+        };
+        match arm {
+            0 => {}
+            1 => from.mounts = vec![mount; 30],
+            _ => from.bays = vec![wing; 30],
+        }
+        let foes = (0..18).map(|_| group(ship(1, 0, 100), 2));
+        let ships: Vec<CombatShip> = std::iter::once(from).chain(foes).collect();
+        let mut field = ground(&ships, 0, &[], Firing::Ticks, false);
+        if let Ground::Map { map, tactics, .. } = &mut field {
+            // Side by side.
+            let at = map.pieces[1].place();
+            map.pieces[0] = Piece::new(0, at, f(1000), map.pieces[0].range);
+            if let Some(x) = tactics.as_mut().filter(|_| before_volleys) {
+                x.before_volleys();
+            }
+        }
+        let rngs = [&mut GameRng::new(seed), &mut GameRng::new(seed + 100)];
+        let r = resolve_on(
+            ships,
+            field,
+            6_000,
+            ([None; 2], &Lead::default()),
+            rngs,
+            None,
+        );
+        r.ships.iter().filter(|s| s.side == 1 && !s.alive()).count()
+    }
+
+    /// A volley's targets are all picked before any of it lands, so some
+    /// of it is spent on ships already lost (`0x46f660`, `0x470a30`). Of 18
+    /// ships 30 shots find about 15.
+    #[test]
+    fn a_volley_picks_its_targets_before_it_lands() {
+        for arm in 0..3 {
+            let lost: usize = (0..40).map(|s| lost_to_thirty(arm, false, s)).sum();
+            assert!((13 * 40..=16 * 40).contains(&lost), "{arm}: {lost}");
+            // Until network protocol 69 each picked among those still there.
+            assert_eq!(lost_to_thirty(arm, true, 1), 18, "{arm}");
+        }
+    }
+
+    /// How many enemies are after someone goes by the lists the sides draw up
+    /// every five seconds (`0x545550`, `0x54dfd0`).
+    #[test]
+    fn those_two_enemies_are_after_are_counted() {
+        let mut planet = ship(1, 1, 1000);
+        planet.planet = true;
+        let mut ships: Vec<CombatShip> = (1..=3).map(|g| group(ship(0, 1, 100), g)).collect();
+        ships.push(planet);
+        let mut field = ground(&ships, 1, &[], Firing::Ticks, false);
+        let Ground::Map {
+            map,
+            of,
+            tactics: Some(x),
+            ..
+        } = &mut field
+        else {
+            panic!("no tactics");
+        };
+        let q = of[3];
+        let count = |x: &Tactics, map: &Map, who: usize, launches: bool| {
+            let side = map.pieces[who].side;
+            x.pursuers(
+                (&ships, map, of),
+                (side, Aim::Piece(who)),
+                (false, launches),
+                0,
+            )
+        };
+        assert_eq!(count(x, map, q, true), 1, "no lists yet");
+        x.after = Some(Default::default());
+        for p in [of[0], of[1]] {
+            x.posts[p].attack.aim = Some(Aim::Piece(q));
+        }
+        // What it was sent at counts, not what it picked.
+        x.posts[of[2]].attack.aim = Some(Aim::Piece(of[0]));
+        x.posts[of[2]].anything.aim = Some(Aim::Piece(q));
+        x.posts[q].anything.aim = Some(Aim::Piece(of[1]));
+        let ai = &mut GameRng::new(1);
+        x.list_after(&ships, (map, of), 0, ai);
+        assert_eq!(count(x, map, q, true), 2);
+        assert_eq!(count(x, map, of[1], true), 1);
+        assert_eq!(count(x, map, of[0], true), 0, "its own side's do not count");
+        // For its guns only those that reach it do.
+        for p in [of[0], of[1]] {
+            map.pieces[p].range = 0;
+        }
+        let at = map.pieces[q].place();
+        map.pieces[of[0]] = Piece::new(0, at, f(1000), 500);
+        assert_eq!(count(x, map, q, false), 1);
+        // The lists stand until they are drawn up again.
+        x.posts[of[0]].attack.aim = None;
+        x.list_after(&ships, (map, of), 100, ai);
+        assert_eq!(count(x, map, q, true), 2);
+        x.list_after(&ships, (map, of), 1000, ai);
+        assert_eq!(count(x, map, q, true), 1);
+    }
+
+    /// The original's slip: over a fifth of the time a side never lists
+    /// anybody (`0x544a91`).
+    #[test]
+    fn some_sides_never_list_who_is_after_whom() {
+        let ai = &mut GameRng::new(5);
+        let never = (0..10_000).filter(|_| After::new(ai).next == i64::MAX);
+        let never = never.count();
+        assert!((2000..2400).contains(&never), "{never}");
+    }
+
     #[test]
     fn every_missile_of_a_launch_flies_by_itself() {
         let mut from = group(launcher(0, 1, 1_000_000), 1);
@@ -1277,6 +1615,7 @@ mod tests {
     /// Carriers and missile ships that hold their place out of range of a
     /// planet still launch at the fighters it sends, and what they launched
     /// goes on to the planet once those are gone (`0x54e730`, `0x551a00`).
+    /// Missiles that reach the fighters are all spent on them together.
     #[test]
     fn launches_at_incoming_fighters_go_on_to_the_planet() {
         let bay = |hull| crate::battle::BayMount {
@@ -1292,9 +1631,9 @@ mod tests {
         missiles.mounts = carrier.mounts.clone();
         // One is enough for the fighter.
         missiles.racks[0].rack.warhead.shots = 5;
-        for mut from in [carrier, missiles] {
+        for (mut from, spent) in [(carrier, false), (missiles, true)] {
             from.cover = true;
-            let run = |spare: bool| {
+            let run = |spare: bool, before_volleys: bool| {
                 let mut planet = ship(1, 0, 60);
                 planet.planet = true;
                 planet.bays.push(bay(20));
@@ -1303,16 +1642,20 @@ mod tests {
                 if spare {
                     field.spare_incoming();
                 }
+                if before_volleys {
+                    field.before_volleys();
+                }
                 let held = Lead {
                     held: [Some(0), None],
                     ..Lead::default()
                 };
                 fight(ships, field, 30_000, [None; 2], &held)
             };
-            let r = run(false);
+            let r = run(false, spent);
             assert_eq!(r.winner, Some(0));
             assert!(r.ended_at < 9_000, "{}", r.ended_at);
-            assert_eq!(run(true).winner, None);
+            assert_eq!(run(false, false).winner, (!spent).then_some(0));
+            assert_eq!(run(true, false).winner, None);
         }
     }
 

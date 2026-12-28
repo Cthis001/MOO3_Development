@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
+([how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
+[the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
 [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
 [words at the original's height](docs/handoffs/word-heights/handoff.md),
 [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
@@ -128,6 +129,6 @@ Not faults, nothing changed:
   end, TECHNOLOGY's title.
 * Scripts: `MOO3_RE/small338` (`wordsx.py` compares words across and down, `ext2.py` fits text widths,
   `up.sh` and `orig.py` drive the original).
-* The lists of [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md), [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
+* The lists of [a planet's missile base](docs/handoffs/missile-base/handoff.md), [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md), [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
   [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for words across and the dark
   copy, done here) and the handoffs they name still stand.

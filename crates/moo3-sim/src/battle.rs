@@ -368,6 +368,26 @@ impl Ground {
         }
     }
 
+    /// How fighter `i` fires at something `at` off
+    /// ([`Tactics::fighters_shot`]).
+    fn fighters_shot(
+        &self,
+        ships: &[CombatShip],
+        i: usize,
+        (at, to): (Fixed, Target),
+        t: i64,
+    ) -> Shot {
+        match self {
+            Self::Map {
+                map,
+                of,
+                tactics: Some(x),
+                ..
+            } => x.fighters_shot((ships, map, of), i, (at, to), t),
+            _ => Shot::at(at),
+        }
+    }
+
     /// As until network protocol 64 ([`Tactics::before_wings`]).
     fn before_wings(&mut self) {
         if let Self::Map {
@@ -375,6 +395,16 @@ impl Ground {
         } = self
         {
             x.before_wings();
+        }
+    }
+
+    /// As until network protocol 69 ([`Tactics::before_volleys`]).
+    fn before_volleys(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.before_volleys();
         }
     }
 
@@ -1449,7 +1479,9 @@ pub fn resolve_on(
                                     (None, Target::Ship(k)) => near.min(ground.between(i, k)),
                                     (None, Target::Missile(_)) => near,
                                 };
-                                let hit = strike(&mut ships, &mut flying, to, &weapon, at, t, rng);
+                                let shot = ground.fighters_shot(&ships, i, (at, to), t);
+                                let hit =
+                                    strike(&mut ships, &mut flying, to, &weapon, shot, t, rng);
                                 volleys += 1;
                                 if let Some(film) = film.as_deref_mut() {
                                     note_shot(
@@ -1586,8 +1618,19 @@ pub fn resolve_on(
         let (now, later): (Vec<Missile>, Vec<Missile>) =
             flying.into_iter().partition(|m| m.arrive_at == t);
         flying = later;
+        // The missiles that fly together pick what they hit before any goes
+        // off, so some are spent on ships already lost.
+        let at_once = ground.tactics().is_some_and(Tactics::picks_at_once);
+        let mut picked: Vec<(MissileVolley, Marks)> = Vec::new();
         for m in now {
-            match explode(&mut ships, &mut flying, &roll, &m, &ground, t, rng) {
+            let who = m.volley(&ships);
+            let known = picked.iter().position(|p| at_once && p.0 == who);
+            let known = known.unwrap_or_else(|| {
+                picked.push((who, Marks::of(&ships, &flying, &roll, &m, &ground)));
+                picked.len() - 1
+            });
+            let marks = &picked[known].1;
+            match explode(&mut ships, &mut flying, (&roll, marks), &m, &ground, t, rng) {
                 Burst::Hit(k, struck, taken) => {
                     volleys += 1;
                     if let Some(film) = film.as_deref_mut() {
@@ -1845,18 +1888,18 @@ fn shoot(
             }
         }
     };
-    let hit = strike(ships, flying, aimed, weapon, at, t, rng);
+    let hit = strike(ships, flying, aimed, weapon, Shot::at(at), t, rng);
     Some((aimed, hit))
 }
 
-/// A volley of `weapon` at `target` from `at` off: its hits by their result bits
-/// and what they took.
+/// A volley of `weapon` at `target`, fired as `shot` says: its hits by their
+/// result bits and what they took.
 fn strike(
     ships: &mut [CombatShip],
     flying: &mut [Missile],
     target: Target,
     weapon: &Weapon,
-    at: Fixed,
+    shot: Shot,
     t: i64,
     rng: &mut GameRng,
 ) -> Struck {
@@ -1864,7 +1907,7 @@ fn strike(
         Target::Ship(k) => &mut ships[k].defenses,
         Target::Missile(k) => &mut flying[k].defenses,
     };
-    let volley = fire(weapon, &Shot::at(at), rng);
+    let volley = fire(weapon, &shot, rng);
     let by = u32::try_from(volley.damage.trunc() + 1).unwrap_or(0);
     let mut hit = Struck::new(by, volley.misses);
     for _ in 0..volley.hits {
@@ -1957,6 +2000,64 @@ enum Burst {
     Lost,
 }
 
+/// The missiles that fly together: their side, where they are from, when
+/// they left and what they are after (a task force, or one by itself).
+type MissileVolley = (
+    u8,
+    (Option<u32>, usize),
+    i64,
+    Result<u32, usize>,
+    Option<tactics::Aim>,
+);
+
+impl Missile {
+    fn volley(&self, ships: &[CombatShip]) -> MissileVolley {
+        let at = ships[self.aim].group.ok_or(self.aim);
+        (self.side, self.from, self.launched_at, at, self.foe)
+    }
+}
+
+/// What a missile that got through can hit.
+struct Marks {
+    /// What is left of the missiles or fighters it was sent at.
+    foes: Vec<Target>,
+    /// What is left of the task force it was sent at.
+    own: Vec<usize>,
+}
+
+impl Marks {
+    fn of(
+        ships: &[CombatShip],
+        flying: &[Missile],
+        roll: &Roll,
+        m: &Missile,
+        ground: &Ground,
+    ) -> Self {
+        let foes = match (m.foe, ground) {
+            (
+                Some(foe),
+                Ground::Map {
+                    of,
+                    tactics: Some(x),
+                    ..
+                },
+            ) => x.marks(ships, flying, of, foe),
+            _ => Vec::new(),
+        };
+        let sent_at = &ships[m.aim];
+        let own = prey(ships, roll, m.side).into_iter().filter(|&i| {
+            i == m.aim
+                || (sent_at.group.is_some()
+                    && ships[i].group == sent_at.group
+                    && ships[i].fighter == sent_at.fighter)
+        });
+        Self {
+            foes,
+            own: own.collect(),
+        }
+    }
+}
+
 /// A missile that got through goes off at a random ship of the task force
 /// it was sent at. When none of that is left, it turns on the nearest
 /// ship, orbital or planet from where its target was, or a fighter only
@@ -1965,34 +2066,19 @@ enum Burst {
 fn explode(
     ships: &mut [CombatShip],
     flying: &mut [Missile],
-    roll: &Roll,
+    (roll, marks): (&Roll, &Marks),
     m: &Missile,
     ground: &Ground,
     t: i64,
     rng: &mut GameRng,
 ) -> Burst {
-    if let (Some(foe), Ground::Map { of, tactics, .. }) = (m.foe, ground) {
-        let marks = tactics.as_ref();
-        let marks = marks.map_or_else(Vec::new, |x| x.marks(ships, flying, of, foe));
-        if let Some(target) = pick(&marks, rng) {
-            let at = m.reach.min(m.way);
-            strike(ships, flying, target, &m.warhead, at, t, rng);
-            return Burst::Met;
-        }
+    if let Some(target) = pick(&marks.foes, rng) {
+        let at = m.reach.min(m.way);
+        strike(ships, flying, target, &m.warhead, Shot::at(at), t, rng);
+        return Burst::Met;
     }
-    let targets = prey(ships, roll, m.side);
-    let sent_at = &ships[m.aim];
-    let own: Vec<usize> = targets
-        .iter()
-        .copied()
-        .filter(|&i| {
-            i == m.aim
-                || (sent_at.group.is_some()
-                    && ships[i].group == sent_at.group
-                    && ships[i].fighter == sent_at.fighter)
-        })
-        .collect();
-    if own.is_empty() {
+    if marks.own.is_empty() {
+        let targets = prey(ships, roll, m.side);
         let Some(&aim) = targets
             .iter()
             .min_by_key(|&&k| (ground.between(m.aim, k), k))
@@ -2016,7 +2102,7 @@ fn explode(
             ..*m
         }));
     }
-    let Some(k) = pick(&own, rng) else {
+    let Some(k) = pick(&marks.own, rng) else {
         return Burst::Lost;
     };
     let volley = fire(&m.warhead, &Shot::at(m.reach.min(m.way)), rng);
@@ -2892,6 +2978,9 @@ pub fn fight_scheduled_battles(
             if state.past.fires_at_first_look {
                 ground.fires_at_first_look();
             }
+            if state.past.before_volleys {
+                ground.before_volleys();
+            }
         }
         if state.past.scouts_attack {
             ground.face_star();
@@ -3394,13 +3483,11 @@ mod tests {
         assert_eq!(r.ships[1].defenses.hull, f(30));
     }
 
-    /// Ganging up does nothing (5.10): the Readme's accuracy and damage
-    /// bonus for a ship nobody shoots at, and penalty for one two groups
-    /// shoot at, are not in the original. Every shot's modifiers are 1
-    /// (`0x46f660`) and `SpaceCombat.txt`'s suppression tables are never
-    /// read. A lone ship under fire from two hits as hard as each of them.
+    /// How many are after a ship counts only where task forces choose their
+    /// targets ([`tactics`]). In a battle with no map a lone ship under fire
+    /// from two hits as hard as each of them.
     #[test]
-    fn ganging_up_changes_nothing() {
+    fn ganging_up_changes_nothing_off_the_map() {
         let ships = vec![ship(0, 1, 1000), ship(1, 1, 1000), ship(1, 1, 1000)];
         let r = resolve(ships, cfg(), &mut GameRng::new(1));
         let lost = |i: usize| f(1000) - r.ships[i].defenses.hull;
@@ -4837,10 +4924,11 @@ mod tests {
             defenses: ships[0].racks[0].rack.missile,
         };
         let roll = Roll::new(&ships);
+        let marks = Marks::of(&ships, &[], &roll, &m, &ground);
         let Burst::After(next) = explode(
             &mut ships,
             &mut [],
-            &roll,
+            (&roll, &marks),
             &m,
             &ground,
             400,
@@ -4859,7 +4947,7 @@ mod tests {
             explode(
                 &mut ships,
                 &mut [],
-                &roll,
+                (&roll, &marks),
                 &m,
                 &ground,
                 400,

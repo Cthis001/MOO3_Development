@@ -268,11 +268,11 @@ its near damage, far damage and accuracy.
 
 **Firing** is the weapon component's query handler (`0x53f890`), case
 4. The fire-weapons query carries the distance (a value times a scale),
-an accuracy modifier, near and far damage modifiers, and a setting at
-`+0xa0`:
+an accuracy modifier, near and far damage modifiers, and at `+0xa0` how many
+enemies are after whoever fires ("Ganging up and suppression"):
 
 1. The weapon's next fire time becomes now plus the fire delay times 100.
-2. If the setting is 0, both fall-off ends are doubled. If it is 2 or
+2. If that is 0, both fall-off ends are doubled. If it is 2 or
    more, accuracy is multiplied by 0.7 (a float constant).
 3. Accuracy is the weapon's maximum times the modifier. The chance to
    hit is that up to the accuracy fall-off start, nothing from the end,
@@ -301,9 +301,8 @@ applied at every distance), and case 7 adds the near damage to a total.
 `moo3_sim::combat` ports this: `hit_chance`, `damage`, `fire`,
 `next_fire` and `damage_rate`.
 
-Still open: what the
-setting at `+0xa0` stands for, and where the distance and modifiers
-come from (the coordinator, positions and maneuvering).
+The distance comes from the attack's opening and the four modifiers are always
+1 (`0x46f660`).
 
 ## What a hit does (pass 13)
 
@@ -2160,33 +2159,68 @@ radius 0, 0.05, 0.3 and 1.0, speed 0, 0.05, 0.2 and 0.5, for unengaged,
 lightly engaged, under fire and stunned), `Crew Quality Modifiers`
 (Recruit 2.0 down to Elite 0.5), and the maneuver and delay values.
 
-The game has none of it:
+The sheet is never read, but the game does the Readme's rule in code. (These
+notes said until 2026-12-27 that it did nothing; they had missed `0x54dfd0`.)
 
-* Nothing opens the sheet. Its file name (`0x914e78`) and its table, row
-  and column names (`0x914e88` to `0x9150cb`) sit between the fleet files'
-  names and `TaskForceRules`' strings. No instruction or data word points
-  at any of them. The `Fleet`/`.txt` names before them are used
-  (`0x5a029b`), and so are the `TaskForceRules` ones after
-  (`0x5a047e` to `0x5a0ca1`). This looks like a loader that was left out
-  of the build.
-* Every shot goes through a `tQuery_FireWeapons`, and only the attack
-  resolution builds one (`0x46f2b0`, then `0x46f660` or `0x46fe40`;
-  vtable `0x8fd5a4` is written nowhere else but its own copy and
-  destructor code). `0x46f660` gives each record:
-  * the attack's distance times the target's defensive range modifier
-    (`+0x90`);
-  * four modifiers, all set to 1: accuracy, near damage, far damage and
-    the fourth (`+0xa8` to `+0xc0`);
-  * the attack's own two values (`+0xc8`, `+0xd0` from attack `+0x48`,
-    `+0x4c`).
-* Nothing counts how many groups target a task force. The AI's shooting
-  (`tSCAI_Shooting` slot 1, `0x54e730`) only measures the distance and
-  the line of fire before it opens an attack (`0x54e550`).
+**The sheet.** Nothing opens it. Its file name (`0x914e78`) and its table, row
+and column names (`0x914e88` to `0x9150cb`) sit between the fleet files' names
+and `TaskForceRules`' strings, and no instruction or data word points at any
+of them. The names before and after are used (`0x5a029b`, `0x5a047e` to
+`0x5a0ca1`), so this looks like a loader left out of the build. Suppression by
+level, stunned ships and crew quality do not exist.
 
-So in the original two task forces on one enemy do twice the damage
-of one, and no more; the one under fire shoots as well as ever. The port
-keeps that (bug 86). `battle::tests::ganging_up_changes_nothing` checks
-it: a lone ship under fire from two hits as hard as each of them.
+**Who is after whom.** Each side keeps a list (its AI at `+0x8c` or `+0xf8` of
+the battle, the list at `+0x50`), drawn up anew every 5 seconds give or take
+the usual jitter (`0x545550`): for each task force, planet, orbital and group
+of fighters with a shooter that has a target, that target. One with two
+shooters is listed once, by the older: a task force by the enemy its group
+attack sent it at, not by what it picked itself.
+
+**How many are after the one who fires.** Opening an attack (`0x54e550`) counts
+them (`0x54dfd0`) into the attack's `+0x48`: the enemies on the other side's
+list whose target is the attacker, those in range of it, or all of them when
+the attack launches missiles or fighters. `0x46f660` passes it on as the fire
+query's `+0xa0`, and `0x5238c0` puts it into a missile's warhead at launch:
+
+| Enemies after it | What changes |
+|---|---|
+| none | both fall-off ends doubled |
+| one | nothing |
+| two or more | accuracy times 0.7 |
+
+A second count (`+0x4c`: the attacker's own side after its target) goes into
+the query's `+0xa8` and nothing uses it. The other four modifiers are always 1.
+
+* A task force firing at something it picked for itself (fire at anything in
+  range, order kind 3) is not counted at all: its attack keeps 0, so it fires
+  as if nobody were after it. Planets and orbitals only ever pick for
+  themselves, but are counted.
+* The range let off for a planet's size goes by what the attack is aimed at,
+  not by whether the attacker is a planet.
+* A missile that lands has -1 there, which changes nothing.
+* **The list may never be drawn up.** The first wait's jitter is drawn with a
+  bound taken from another timer's field (`0x544a91` reads `+0x4c` for
+  `+0x68`). Where that is a tenth of a second or more below nothing, the bound
+  wraps round to four thousand million: half the time the first list then comes
+  at once and half the time never, over a fifth of the time in all. Nobody the
+  other side fires with is then harassed.
+
+Seen in the running original at Tania (six battles, 2026-12-27): the
+defenders' first jitter was 14,004,676 seconds and their list stayed empty,
+the attackers' list had eight task forces after the defenders' fleet and two
+after the planet, the base's 30 missiles left with an accuracy of 0.665 and
+the fleet's with 0.95 and a fall-off end of 80,000 for 40,000.
+
+**A volley picks before it lands.** `0x46f660` makes a record for every weapon
+that is ready and picks a target for each among the ships there; only then does
+`0x470a30` apply them, one after another. A hit on a ship already lost is
+wasted. The same goes for missiles and fighters that fly together, each group
+being one task force with one attack. Thirty missiles at 18 ships, each deadly,
+find about 15 of them.
+
+**In the port** (`battle::tactics`: `list_after`, `pursuers`, `After`;
+`combat::Shot::mode`, `Weapon::launched`; the volley's marks in `act`, `quarry`
+and `Marks`): as above, since network protocol 70.
 
 ## When a battle ends, and missiles that lose their target (5.11)
 
