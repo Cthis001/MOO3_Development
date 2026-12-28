@@ -38,14 +38,22 @@ const ARROW: f32 = 15.0;
 pub const COLOUR_BUTTON: &str = "PlyrColR";
 pub const COLOUR_SWATCH: &str = "ColMenuR";
 /// The colour menu (`PlayerColor_Menu`): its size, where its swatches
-/// start in it, and their size and number to a row.
+/// start in it, their size, how far apart they stand and their number to a
+/// row.
 pub const COLOUR_MENU: &str = "PlayerColor_Menu";
 pub const COLOUR_MENU_SIZE: [f32; 2] = [218.0, 118.0];
 pub const COLOUR_INSET: f32 = 9.5;
 pub const COLOUR_CELL: f32 = 24.0;
+pub const COLOUR_STEP: f32 = 25.0;
 pub const COLOUR_COLUMNS: u8 = 8;
-/// The screens' size.
-const SCREEN: [f32; 2] = [800.0, 600.0];
+
+/// The colour whose swatch is at `p` in the menu.
+fn swatch_at(p: [f32; 2]) -> Option<u8> {
+    let [col, row] = p.map(|v| (v - COLOUR_INSET) / COLOUR_STEP);
+    let on = |v: f32| v >= 0.0 && v.fract() * COLOUR_STEP < COLOUR_CELL;
+    let c = row as u8 * COLOUR_COLUMNS + col as u8;
+    (on(col) && on(row) && col < f32::from(COLOUR_COLUMNS) && c < COLOURS).then_some(c)
+}
 
 /// Something the screen draws over its layout.
 #[derive(Debug, Clone, PartialEq)]
@@ -61,12 +69,12 @@ pub enum Extra {
     },
     /// The colour menu's back, at its corner.
     Menu { at: [f32; 2] },
-    /// A swatch of colour `colour`, outlined if picked.
+    /// A swatch of colour `colour`, with a black edge in the menu.
     Swatch {
         colour: u8,
         at: [f32; 2],
         size: [f32; 2],
-        picked: bool,
+        edged: bool,
     },
 }
 
@@ -333,22 +341,33 @@ impl Screen {
         self.name.put_cursor(letters.unwrap_or(self.name.cursor));
     }
 
+    /// Whether `p` is on the open colour menu.
+    pub fn on_menu(&self, p: [f32; 2]) -> bool {
+        self.menu
+            .is_some_and(|at| (0..2).all(|i| (at[i]..at[i] + COLOUR_MENU_SIZE[i]).contains(&p[i])))
+    }
+
     /// A click at `p` (the screen's own coordinates) with the screen laid
     /// out as `areas`: the flags, the colour button and menu, then the
     /// named rects ([`click`](Self::click)).
     pub fn click_at(&mut self, areas: &[Area], p: [f32; 2]) -> Option<Done> {
-        if let Some(at) = self.menu.take() {
-            // Any click closes the menu; one on a swatch picks it.
-            let x = p[0] - at[0] - COLOUR_INSET;
-            let y = p[1] - at[1] - COLOUR_INSET;
-            if x >= 0.0 && y >= 0.0 {
-                let (col, row) = ((x / COLOUR_CELL) as u8, (y / COLOUR_CELL) as u8);
-                let c = row.saturating_mul(COLOUR_COLUMNS).saturating_add(col);
-                if col < COLOUR_COLUMNS && c < COLOURS {
+        if let Some(at) = self.menu {
+            if self.on_menu(p) {
+                // One on a swatch picks it and closes the menu (`0x4255d0`);
+                // one between them does nothing.
+                if let Some(c) = swatch_at([p[0] - at[0], p[1] - at[1]]) {
                     self.colour = c;
+                    self.menu = None;
                 }
+                return None;
             }
-            return None;
+            // One off it closes it (`0x425520`) and still does what it does
+            // there, so the colour button opens it again. The flags' box
+            // alone is a still picture while the menu is up (`0x4256c0`).
+            self.menu = None;
+            if areas.iter().any(|a| a.name == FLAG_BOX && a.contains(p)) {
+                return None;
+            }
         }
         if let Some(b) = areas.iter().find(|a| a.name == FLAG_BOX && a.contains(p)) {
             let fit = Self::flag_fit(b.size[0]);
@@ -375,12 +394,9 @@ impl Screen {
             .iter()
             .find(|a| a.name == COLOUR_BUTTON && a.contains(p))
         {
-            let x = b.at[0].min(SCREEN[0] - COLOUR_MENU_SIZE[0]);
-            let mut y = b.at[1] + b.size[1];
-            if y + COLOUR_MENU_SIZE[1] > SCREEN[1] {
-                y = b.at[1] - COLOUR_MENU_SIZE[1];
-            }
-            self.menu = Some([x, y]);
+            // It hangs by its right corner from the button's (`AUTOPOS`).
+            let end = [0, 1].map(|i| b.at[i] + b.size[i]);
+            self.menu = Some([end[0] - COLOUR_MENU_SIZE[0], end[1]]);
             return None;
         }
         let name = crate::screen::hit(areas, p)?.name.clone();
@@ -420,7 +436,7 @@ impl Screen {
                 colour: self.colour,
                 at: s.at,
                 size: s.size,
-                picked: false,
+                edged: false,
             });
         }
         if let Some(at) = self.menu {
@@ -430,11 +446,11 @@ impl Screen {
                 out.push(Extra::Swatch {
                     colour: c,
                     at: [
-                        at[0] + COLOUR_INSET + f32::from(col) * COLOUR_CELL,
-                        at[1] + COLOUR_INSET + f32::from(row) * COLOUR_CELL,
+                        at[0] + COLOUR_INSET + f32::from(col) * COLOUR_STEP,
+                        at[1] + COLOUR_INSET + f32::from(row) * COLOUR_STEP,
                     ],
-                    size: [COLOUR_CELL - 2.0, COLOUR_CELL - 2.0],
-                    picked: c == self.colour,
+                    size: [COLOUR_CELL; 2],
+                    edged: true,
                 });
             }
         }
@@ -547,7 +563,10 @@ impl Screen {
         let members = self.races.group(group);
         for (i, at) in (0..CARDS).zip(CARD_AT) {
             let Some(card) = members.get(usize::from(i)) else {
-                view.hide.push(format!("RaceCh{i}R"));
+                // A card with no race stays, empty and switched off
+                // (`0x424948` hides its words and clears the button's bit).
+                view.buttons.insert(format!("RaceCh{i}R"), FRAME_UP);
+                view.idle.push(format!("RaceCh{i}R"));
                 continue;
             };
             let frame = if card.choice == self.choice {
@@ -685,7 +704,10 @@ mod tests {
             v.texts["RaceCh1R@266,6/RceStatR@15,30"],
             "Diplomacy: Superior/p/pMining: Poor"
         );
-        assert!(v.hide.contains(&"RaceCh2R".to_owned()));
+        // The third card is there, empty, and takes no press.
+        assert_eq!(v.buttons["RaceCh2R"], FRAME_UP);
+        assert_eq!((v.idle.len(), v.idle[0].as_str()), (1, "RaceCh2R"));
+        assert!(!v.texts.keys().any(|k| k.starts_with("RaceCh2R")));
         assert_eq!(v.pictures[PICTURE], "pic_alpha");
         // The second card: the name follows the race until typed.
         assert_eq!(s.click("RaceCh1R"), None);
@@ -845,11 +867,20 @@ mod tests {
         // The track moves it by its box's width.
         s.click_at(&parts, [660.0, 460.0]);
         assert_eq!(flags(&s), [6, 7, 8, 9, 10]);
-        // The colour button opens the menu, kept on the screen; a swatch
-        // (the second row's third) picks and closes it.
+        // The colour button opens the menu under its right end, and a
+        // second click leaves it open; a swatch (the second row's third)
+        // picks and closes it.
         s.click_at(&parts, [710.0, 455.0]);
         let at = s.menu.unwrap();
-        assert_eq!(at, [800.0 - COLOUR_MENU_SIZE[0], 467.0]);
+        assert_eq!(at, [765.0 - COLOUR_MENU_SIZE[0], 467.0]);
+        s.click_at(&parts, [710.0, 455.0]);
+        assert_eq!(s.menu, Some(at));
+        // Its edge, the lines between its swatches and what is past the
+        // last do nothing.
+        for p in [[3.0, 3.0], [9.5 + 24.5, 20.0], [212.0, 20.0], [20.0, 113.0]] {
+            s.click_at(&parts, [at[0] + p[0], at[1] + p[1]]);
+            assert_eq!((s.colour, s.menu), (0, Some(at)), "{p:?}");
+        }
         let swatches = s
             .extras(&parts)
             .iter()
@@ -857,15 +888,20 @@ mod tests {
             .count();
         assert_eq!(swatches, 1 + usize::from(COLOURS));
         let p = [
-            at[0] + COLOUR_INSET + 2.5 * COLOUR_CELL,
-            at[1] + COLOUR_INSET + 1.5 * COLOUR_CELL,
+            at[0] + COLOUR_INSET + 2.4 * COLOUR_STEP,
+            at[1] + COLOUR_INSET + 1.4 * COLOUR_STEP,
         ];
         s.click_at(&parts, p);
         assert_eq!((s.colour, s.menu), (10, None));
-        // A click off the menu only closes it.
-        s.click_at(&parts, [710.0, 455.0]);
-        s.click_at(&parts, [10.0, 10.0]);
-        assert_eq!((s.colour, s.menu), (10, None));
+        // A click off the menu closes it and does what it does there, but
+        // on the flags, which are a still picture under it.
+        let card = [parts.to_vec(), vec![area("RaceCh1R", [0.0; 2], [50.0; 2])]].concat();
+        s.click_at(&card, [710.0, 455.0]);
+        s.click_at(&card, [10.0, 10.0]);
+        assert_eq!((s.colour, s.menu, s.choice), (10, None, 8));
+        s.click_at(&card, [710.0, 455.0]);
+        s.click_at(&card, [660.0, 420.0]);
+        assert_eq!((s.flag, s.menu), (4, None));
         match s.key(Some(&Key::Enter)) {
             Some(Done::Choose { banner, .. }) => {
                 assert_eq!((banner.flag, banner.colour), (Some(4), Some(10)));

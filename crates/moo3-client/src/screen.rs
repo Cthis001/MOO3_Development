@@ -385,6 +385,9 @@ pub struct View {
     /// by the rect's name, `name@x,y` or `name#n` (the n-th rect of that
     /// name); that or a tile by `name/picture`.
     pub tints: std::collections::BTreeMap<String, [u8; 3]>,
+    /// Buttons (by name) the game switches off without greying them: they
+    /// look as they are, light under no pointer and take no press.
+    pub idle: Vec<String>,
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
     pub open: Option<String>,
@@ -2960,6 +2963,9 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         if matches!(class.as_str(), "CALBKATO" | "CALBKI32" | "SMRTAPTR") {
             area.lights = true;
         }
+    }
+    if view.idle.contains(&area.name) {
+        (area.clickable, area.lights, area.rollover) = (false, false, None);
     }
     out.push(area);
     for child in layout.children(rect) {

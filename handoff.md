@@ -1,9 +1,10 @@
-# Handoff: marked task forces leave before the battles (row 8.1), 2026-12-27
+# Handoff: the new game screens, and small leftovers (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
+([marked task forces leave before the battles](docs/handoffs/marked-forces-leave-first/handoff.md),
+[small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
 [how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
 [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
 [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
@@ -96,18 +97,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-marked-forces-leave-first.md). Network protocol 71; the old order stays for saved
-games (`PastRules::disbands_after_battles`).
+[Plan and outcome](docs/plans/new-game-screens.md); how the original does it is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md). No turn rule and no new protocol number.
 
-* A task force marked DISBAND or SCRAP is gone before the turn's battles, as in the original
-  (`0x6c34a0`): it neither fights nor counts in the Combat Scheduler's strength.
-* A ground force marked to break up goes then too, so it no longer defends its planet that turn. This is
-  from the original's code; nobody has compared it on screen.
-* On the FLEETS tab DISBAND and SCRAP are drawn over the location's name, which still shows.
+* **CHOOSE RACE.** The boxes of races a species does not have are drawn empty. The colour list hangs from
+  its button's right end, marks no colour, and a press off it closes it and still acts on what is under
+  it, so a second press on the button leaves it open, as in the original.
+* **START NEW GAME.** A list's lines are as high as the original's, 17 pixels. The rule (a row of the
+  box's own picture) goes for every drop-down.
+* **Encyclopedia** stands 2 pixels further right. **FLEETS** has no light dashes under its headings.
+* **TAX LEVELS.** Opening it gives both tax rates in whole thousandths, as the original does, so the top
+  bar's change can move (+228 to +208 in a HUMAN game at turn 100, in both games).
 
 ## Left
 
-* Ships do not close up after losses.
-* The lists of [small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
-  [how strong a missile base is](docs/handoffs/missile-base/handoff.md) (but for its first line, done here)
-  and the handoffs they name still stand.
+* The Trilarian game in which QA saw +1 go to +3 on opening TAX LEVELS was not tried.
+* Held buttons are still not drawn held. A few words are a pixel off across: `SELECTED OPTION
+  INFORMATION:`, `KLACKON ` with its blank at the end, TECHNOLOGY's title.
+* When SAVE GAME asks before overwriting: QA is still checking that.
+* Scripts: `MOO3_RE/ng_screens` (`menu.sh` pictures the menu's screens, `shots.sh` the others, `orig.py`
+  drives the original, `diffs.py` lists which screens changed).
+* The lists of [marked task forces](docs/handoffs/marked-forces-leave-first/handoff.md),
+  [small display differences from QA](docs/handoffs/small-display-differences/handoff.md) (but for the
+  encyclopedia and the dashes, done here) and the handoffs they name still stand.

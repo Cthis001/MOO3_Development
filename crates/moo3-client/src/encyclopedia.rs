@@ -22,7 +22,7 @@ use crate::setup::{Key, TextField};
 
 /// The window's layout and where it goes: under the top bar.
 pub const LAYOUT: &str = "EncyclopediaScreen";
-pub const AT: [f32; 2] = [0.0, 22.0];
+pub const AT: [f32; 2] = [2.0, 22.0];
 /// The top bar's button that opens it.
 pub const BUTTON: &str = "ency_rct";
 /// The list box (`ListRect`): its rows' room and height

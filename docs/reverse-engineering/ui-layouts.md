@@ -243,6 +243,9 @@ planets screen's four boxes; no layout field does, so no other box opens
 above by choice. A list with a scroll bar is ten lines and 2 pixels high.
 The list is made of the box's own picture and its words' own type:
 
+* A line is as high as a row of that picture, whatever the box's height:
+  17 for `pulldn_menu` (119 high, 7 rows), 20 for `pulldn_menu_1pb` (140).
+  START NEW GAME's boxes are 16 high and their lists' lines 17.
 * Row 5 (70,138,182 with a dark edge) is a line, row 4 (126,173,204) the
   line under the pointer (`0x6fdb30`), row 6 the scroll bar's cyan thumb.
   In these rows the art is only as wide as the row is high, after the
@@ -536,6 +539,12 @@ and the spending policy (slot 162, settings 0 and 1: `+0x14c`,
   the system rate as order 4 (`0x4225d0`, `+0xa8`) and the empire rate as
   order 5 (`0x422490`, `+0xa0`), each over 1000. (An earlier note here had
   them go out as the screen closes, and the two orders the other way round.)
+  Opening the panel fills the spinners by a press of nought each
+  (`0x421430`), from rates rounded to a thousandth (`0x421de0`), so just
+  opening it orders both. A rate set by the computer has more places than
+  that, so the taxes move: at turn 100 of a HUMAN game the top bar goes from
+  +228 to +208 as the panel opens. The port does the same
+  (`tax_levels_open`).
 
 The port has the orders: `SetWarFooting`, `SetSpendingPolicy` (the
 planets' spending target in `spending_ai`, see `planet-governor.md`),
@@ -3325,9 +3334,11 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   one). The line `ConLineR` hangs only from the button that is down.
 * Three race cards, `RaceCh0R` to `RaceCh2R` (`CALBKI32` values 0 to 2,
   pictures `but_racebox01` and `02`), one for each race of the species;
-  a card whose `RACE{species}_{race}` string is missing is hidden
-  (`0x424948`). Each card's name goes in its `RaceNmeR`, on a white bar,
-  and its traits in `RceStatR`.
+  a card whose `RACE{species}_{race}` string is missing has its texts
+  hidden and its button switched off (`0x424948`, bit 0 of `+0x20`): the
+  empty box still shows, does not light and takes no press (seen in the
+  running original; the port's `View::idle`). Each card's name goes in its
+  `RaceNmeR`, on a white bar, and its traits in `RceStatR`.
 * The traits (`0x423420`): `RacePicks` in `racemodifiers.txt` lists the
   attribute tables (`TableSelect`) with their labels (`kUnicode`, a
   display string key such as `Diplomac`). In each table, a race's row
@@ -3346,6 +3357,14 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
 * The empire name box (`PlyrNmeT` in code), the player flag list
   (`PFlagLst`, `pflag_%02d_cr`, as many as `[0x9d8d94]+0xdc`), and MAIN
   MENU, CUSTOMIZE (the race picks screen, `0x426da0`) and CHOOSE RACE.
+* The colour button opens `PlayerColor_Menu` (`0x4256c0`). `AUTOPOS` hangs
+  its top right corner from the button's bottom right; the swatches are
+  24 by 24, 25 apart, 9.5 in from the menu's edge, each with a black line a
+  pixel wide, and the current colour has no mark. A press off the menu
+  (either button) closes it (`0x425520`) and still does what it does on
+  what is under it, so a second press on the colour button closes the menu
+  and opens it again. The flags' box is a still picture while the menu is
+  up (`0x708ec0`, `0x709270`), so a press on a flag only closes the menu.
 
 CHOOSE RACE goes on to START NEW GAME (below) in a single-player game
 or for a network game's host (`0x4244c0`: the flag at `+0x12d0` clear,
@@ -4534,7 +4553,8 @@ the raw id.
 ## Galactic Encyclopedia (QA v4)
 
 The top bar's ENCYCLOPEDIA button (`ency_rct`) opens `EncyclopediaScreen`
-(800 by 529, under the top bar). All its words are display strings:
+(800 by 529, under the top bar, and 2 pixels to the right of the window's
+edge in the running original). All its words are display strings:
 
 * `wsEncyclopediaTitles.txt`: `EGH_nnnn` is the table of contents in
   number order. A line is "Chapter:KEY1,KEY2"; a line with no keys is a

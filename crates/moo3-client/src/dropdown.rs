@@ -56,7 +56,8 @@ impl From<String> for Item {
 }
 
 /// A list where it opens: its first line's corner and a line's size, the
-/// scroll bar included.
+/// scroll bar included. A line is as high as a row of the box's picture,
+/// whatever the box's own height (`0x6fedc0` reads the picture's `+0x2c`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dropdown {
     pub at: [f32; 2],
@@ -66,8 +67,9 @@ pub struct Dropdown {
     pub picked: usize,
     /// The first line shown, past 0 once a long list is scrolled.
     pub first: usize,
-    /// The corner of the box it hangs from.
+    /// The corner of the box it hangs from, and that box's size.
     pub of: [f32; 2],
+    pub boxed: [f32; 2],
 }
 
 /// How a box was drawn, for its list to look the same.
@@ -82,6 +84,7 @@ struct Look {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Live {
     of: [f32; 2],
+    boxed: [f32; 2],
     at: [f32; 2],
     size: [f32; 2],
     total: usize,
@@ -196,7 +199,7 @@ pub fn holds(p: [f32; 2]) -> bool {
         |at: [f32; 2], size: [f32; 2]| (0..2).all(|i| (at[i]..at[i] + size[i]).contains(&p[i]));
     LIVE.with(|l| {
         let live = l.borrow().filter(|_| up());
-        live.is_some_and(|l| within(l.of, l.size) || within(l.at, [l.size[0], l.tall()]))
+        live.is_some_and(|l| within(l.of, l.boxed) || within(l.at, [l.size[0], l.tall()]))
     })
 }
 
@@ -267,10 +270,12 @@ impl Dropdown {
         picked: usize,
         above: bool,
     ) -> Dropdown {
-        let tall = size[1] * items.len().min(SHOWN) as f32;
+        let below = at[1] + size[1];
+        let row = look(at).map_or(0, |l| l.strip.height / 7);
+        let line = [size[0], if row > 0 { row as f32 } else { size[1] }];
+        let tall = line[1] * items.len().min(SHOWN) as f32;
         // One with a scroll bar is two pixels higher (`0x6fedc0`).
         let frame = if items.len() > SHOWN { 2.0 } else { 0.0 };
-        let below = at[1] + size[1];
         let over = below + tall + frame >= SCREEN_HIGH;
         let fits = tall + frame < at[1];
         let up = if above { fits || over } else { fits && over };
@@ -281,11 +286,12 @@ impl Dropdown {
             .map_or(0, |l| l.first);
         Dropdown {
             at: [at[0], y],
-            size,
+            size: line,
             items,
             picked,
             first,
             of: at,
+            boxed: size,
         }
     }
 
@@ -347,6 +353,7 @@ impl Dropdown {
             let still = was.filter(|l| l.first == shown.start && l.total == self.items.len());
             *l.insert(Live {
                 of: self.of,
+                boxed: self.boxed,
                 at: self.at,
                 size: self.size,
                 total: self.items.len(),
@@ -613,6 +620,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_line_is_as_high_as_a_row_of_the_boxs_picture() {
+        begin();
+        // START NEW GAME's boxes are 16 high, their picture's rows 17.
+        drew_box([10.0, 100.0], &Image::new(35, 119), None);
+        let items = (0..7).map(|i| Item::from(i.to_string())).collect();
+        let list = Dropdown::open([10.0, 100.0], [140.0, 16.0], items, 0);
+        assert_eq!((list.at, list.size), ([10.0, 116.0], [140.0, 17.0]));
+        assert_eq!(list.line_at([15.0, 116.0 + 6.0 * 17.0]), Some(6));
+        list.pictures(&mut Fake);
+        assert!(holds([15.0, 115.0]) && holds([15.0, 234.0]));
+        assert!(!holds([15.0, 235.5]) && !holds([15.0, 99.0]));
+        begin();
+        begin();
+    }
+
+    #[test]
     fn an_open_list_and_its_box_hold_the_right_button() {
         begin();
         begin();
@@ -633,9 +656,9 @@ pub(crate) mod tests {
     fn lines_look_like_their_box_and_the_picked_one_is_not_lit() {
         begin();
         // A picture of seven rows, each its number, after a guide column.
-        let mut strip = Image::new(9, 28);
+        let mut strip = Image::new(9, 140);
         for (i, p) in strip.rgba.chunks_exact_mut(4).enumerate() {
-            let (x, row) = (i % 9, (i / 36) as u8);
+            let (x, row) = (i % 9, (i / 180) as u8);
             p.copy_from_slice(&if x == 0 {
                 [0, 0, 0, 255]
             } else {
