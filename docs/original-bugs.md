@@ -359,6 +359,9 @@ These original faults are corrected:
 * **An address cannot be typed in one go on MULTI-PLAYER SETUP** (`0x730570`): a point or a fourth digit is
   lost and the cursor stays, so each of the four boxes has to be emptied and typed by itself, with Tab
   between them. The port does the same (same section, "Typing the address").
+* **Some shadows fall in the wrong place when a fleet looks for cover** (`0x54d2d0`): a shadow whose lowest
+  corner is off the battle's map starts from there but is counted from the map's first row. The port does the
+  same ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "Shadows").
 
 ## Dead code, not a fault
 

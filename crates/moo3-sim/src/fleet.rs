@@ -193,6 +193,29 @@ impl CombatProfile {
 }
 
 impl Design {
+    /// As until network protocol 72: a ship's guns with the shots and fire
+    /// delay of their `WeaponsTable` rows, whatever their mounts and
+    /// modifications.
+    pub fn guns_by_the_table(&self, weapons: &[WeaponRow]) -> CombatProfile {
+        let mut profile = self.combat.clone();
+        let items = self.data.as_deref().map_or(&[][..], |d| &d.items);
+        let rows = items.iter().flat_map(|c| {
+            let (row, count) = match &c.item {
+                moo3_data::ships::Item::Weapon(w) => (
+                    weapons.iter().find(|r| r.index == w.kind),
+                    w.standard.count as usize,
+                ),
+                _ => (None, 0),
+            };
+            std::iter::repeat(row).take(count).flatten()
+        });
+        for (mount, row) in profile.mounts.iter_mut().zip(rows) {
+            mount.shots = row.shots;
+            mount.fire_delay = row.fire_delay;
+        }
+        profile
+    }
+
     /// How the fighters of each of its bays' shots look, in the order of
     /// [`CombatProfile::bays`].
     pub fn bay_looks(&self, rules: &crate::designer::DesignRules) -> Vec<u16> {
@@ -233,7 +256,7 @@ impl Design {
         self.data.as_deref().map_or(0, total)
     }
 
-    /// `weapons` is the `WeaponsTable`, for the shots and fire delay the
+    /// `weapons` is the `WeaponsTable`, for how the guns look, which the
     /// design does not store.
     pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
         Self {

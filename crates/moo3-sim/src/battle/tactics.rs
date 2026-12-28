@@ -230,6 +230,8 @@ pub struct Tactics {
     before_wings: bool,
     /// As until network protocol 69 ([`Tactics::before_volleys`]).
     before_volleys: bool,
+    /// As until network protocol 72 ([`Tactics::before_reaches`]).
+    before_reaches: bool,
     /// What the fighters that fire at this moment can hit: the piece they
     /// are from, when they were launched and what they are after.
     volley: (i64, Vec<(FighterVolley, Vec<Target>)>),
@@ -340,6 +342,7 @@ impl Tactics {
             at_incoming: true,
             before_wings: false,
             before_volleys: false,
+            before_reaches: false,
             volley: (0, Vec::new()),
             after: None,
             at_first_look: false,
@@ -352,10 +355,15 @@ impl Tactics {
     }
 
     /// Enemies are seen or not from now on, with dice from `ai`.
+    /// Each is looked at as soon as it is there: the first look is due ten
+    /// seconds into the game's own clock, long past when a battle starts.
     pub(super) fn detect(&mut self, ai: &mut GameRng) {
         self.detects = true;
         for post in self.posts.iter_mut().filter(|p| p.kind != Kind::Planet) {
-            post.sight.next = jittered(DETECT_EVERY, ai);
+            post.sight.next = match self.before_reaches {
+                true => jittered(DETECT_EVERY, ai),
+                false => 0,
+            };
         }
     }
 
@@ -536,6 +544,14 @@ impl Tactics {
     /// many are after whoever fires makes no difference.
     pub(super) fn before_volleys(&mut self) {
         self.before_volleys = true;
+    }
+
+    /// As until network protocol 72: every gun of a task force fired as soon as
+    /// its longest one reached, nobody turned to missiles or fighters further
+    /// off than [`DEFENSE_RANGE`], and enemies stayed in sight for the first
+    /// ten seconds or so.
+    pub(super) fn before_reaches(&mut self) {
+        self.before_reaches = true;
     }
 
     /// Whether a volley's targets are all picked before any of it lands
@@ -864,11 +880,15 @@ impl Field<'_> {
             })
     }
 
-    /// The nearest missiles or fighters that are too near for comfort,
-    /// those launched first before others.
+    /// The missiles or fighters that are too near for comfort, those launched
+    /// first before others. Who has missiles or fighters to send turns to them
+    /// however far off they are (`0x54b230`).
     fn incoming(&self, p: usize) -> Option<Aim> {
         let side = self.map.pieces[p].side;
-        let near = Fixed::from_int(DEFENSE_RANGE);
+        let near = match self.sends(p) && !self.tactics.before_reaches {
+            true => Fixed::from_int(i64::MAX >> 20),
+            false => Fixed::from_int(DEFENSE_RANGE),
+        };
         let missile = self.flying.iter().find(|m| {
             m.side != side
                 && !m.defenses.destroyed
@@ -932,11 +952,41 @@ impl Field<'_> {
         })
     }
 
+    /// Whether piece `p` sends them at anything, at any distance.
+    fn sends(&self, p: usize) -> bool {
+        self.tactics.posts[p].far && self.loaded(p)
+    }
+
+    /// Whether the guns of piece `p` still reach the missiles or fighters it
+    /// fired at last. It stays with them then (`0x54b7d0`).
+    fn holds_on(&self, p: usize, aim: Aim) -> bool {
+        let far = match aim {
+            Aim::Piece(_) => return false,
+            Aim::Missiles(key) => {
+                let mut all = self.flying.iter();
+                let m = all.find(|m| volley(m) == key && !m.defenses.destroyed);
+                m.map(|m| self.missile(p, m))
+            }
+            Aim::Fighters(from, at) => {
+                let mut all = self.tactics.sorties.keys().copied();
+                let k = all.find(|&k| self.is_of(k, from, at));
+                k.map(|k| self.fighter(p, k))
+            }
+        };
+        far.is_some_and(|far| far <= Fixed::from_int(self.map.pieces[p].range))
+    }
+
     /// What piece `p` fires at when anything will do.
     fn choose(&self, p: usize) -> Option<Aim> {
         let post = &self.tactics.posts[p];
-        if self.map.pieces[p].range > 0 {
+        let before = self.tactics.before_reaches;
+        if self.map.pieces[p].range > 0 || (!before && self.sends(p)) {
             if let Some(aim) = self.incoming(p) {
+                return Some(aim);
+            }
+        }
+        if let Some(aim) = post.anything.aim.filter(|_| !before) {
+            if self.holds_on(p, aim) {
                 return Some(aim);
             }
         }
@@ -948,7 +998,7 @@ impl Field<'_> {
                 return Some(Aim::Piece(q));
             }
         }
-        let far = post.far && self.loaded(p);
+        let far = self.sends(p);
         [Kind::Force, Kind::Orbital, Kind::Planet]
             .into_iter()
             .find_map(|kind| {
@@ -1029,9 +1079,7 @@ fn look_out(
     if !tactics.detects {
         return;
     }
-    // What has been launched since the last time, and what is gone. The
-    // first look goes by the battle's clock, so most of it is looked at at
-    // once.
+    // What has been launched since the last time, and what is gone.
     let mut about: Vec<Aim> = (flying.iter().filter(|m| !m.defenses.destroyed))
         .map(|m| Aim::Missiles(volley(m)))
         .collect();
@@ -1045,7 +1093,10 @@ fn look_out(
     for &aim in &about {
         tactics.launched.entry(aim).or_insert_with(|| Sight {
             seen: true,
-            next: jittered(DETECT_EVERY, ai).max(t),
+            next: match tactics.before_reaches {
+                true => jittered(DETECT_EVERY, ai).max(t),
+                false => t,
+            },
         });
     }
     let pieces = (0..alive.len()).map(Aim::Piece);
@@ -1267,7 +1318,11 @@ pub(super) fn act(
             'guns: for &i in &crew {
                 for m in 0..ships[i].mounts.len() {
                     let Mount { weapon, ready_at } = ships[i].mounts[m];
-                    if ready_at > t {
+                    // One that cannot hit so far off is not ready, whatever its
+                    // task force's longest reaches (`0x53f8c2`, which does not
+                    // double the range where a hit would).
+                    let reaches = Fixed::from_int(far.trunc()) <= weapon.accuracy_end;
+                    if ready_at > t || !(reaches || tactics.before_reaches) {
                         continue;
                     }
                     let n = marks.len() as i64;
@@ -2123,16 +2178,57 @@ mod tests {
         assert!(fight(ships, field, 3000, [None; 2], &lead).volleys > 5);
     }
 
-    /// Far off an enemy goes out of sight and comes back, and the film has
-    /// it; with nobody watching everything is always seen.
+    /// A task force with a long gun and a short one, and an enemy so far off:
+    /// how often each fires in ten seconds.
+    fn long_and_short(apart: i64, before: bool) -> [bool; 2] {
+        let mut from = ship(0, 1, 1_000_000);
+        let mut short = from.mounts[0];
+        from.mounts[0].weapon.accuracy_end = f(20_000);
+        short.weapon.accuracy_end = f(5_000);
+        short.weapon.visual = 7;
+        from.mounts[0].weapon.visual = 3;
+        from.mounts.push(short);
+        let ships = vec![group(from, 1), group(ship(1, 0, 1_000_000), 2)];
+        let mut field = ground(&ships, 0, &[], Firing::Ticks, false);
+        if let Ground::Map { map, .. } = &mut field {
+            map.pieces[0] = Piece::new(0, [0, 0], f(0), 20_000);
+            map.pieces[1] = Piece::new(1, [apart, 0], f(0), 1_000);
+        }
+        if before {
+            field.before_reaches();
+        }
+        let mut film = Film::default();
+        let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
+        let rules = ([None; 2], &Lead::default());
+        resolve_on(ships, field, 1_000, rules, rngs, Some(&mut film));
+        [3, 7].map(|look| {
+            film.events
+                .iter()
+                .any(|e| matches!(e.1, Happening::Shot { visual, .. } if i64::from(visual) == look))
+        })
+    }
+
+    #[test]
+    fn a_gun_waits_until_the_enemy_is_within_its_own_reach() {
+        assert_eq!(long_and_short(10_000, false), [true, false]);
+        assert_eq!(long_and_short(4_000, false), [true, true]);
+        assert_eq!(long_and_short(10_000, true), [true, true]);
+    }
+
+    /// Far off an enemy goes out of sight and comes back, from the first
+    /// moment on, and the film has it; with nobody watching everything is
+    /// always seen.
     #[test]
     fn a_far_enemy_goes_out_of_sight_and_comes_back() {
-        let run = |detects: bool| {
+        let run = |detects: bool, before: bool| {
             let ships = vec![
                 group(ship(0, 1, 1_000_000), 1),
                 group(ship(1, 1, 1_000_000), 2),
             ];
             let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+            if before {
+                field.before_reaches();
+            }
             if let Ground::Map { map, .. } = &mut field {
                 for (p, x) in [(0, -20_000), (1, 20_000)] {
                     map.pieces[p] = Piece::new(p as u8, [x, 0], f(0), 1000);
@@ -2153,11 +2249,14 @@ mod tests {
                 Some(&mut film),
             );
             let seen: Vec<bool> = film.frames.iter().map(|f| f[1].seen).collect();
-            assert!(seen[0]);
-            seen.windows(2).filter(|w| w[0] != w[1]).count()
+            let changes = seen.windows(2).filter(|w| w[0] != w[1]).count();
+            (changes, seen.iter().take(8).all(|s| *s))
         };
-        assert_eq!(run(false), 0);
-        assert!(run(true) > 5);
+        assert_eq!(run(false, false), (0, true));
+        let (changes, seen_at_first) = run(true, false);
+        assert!(changes > 5 && !seen_at_first, "{changes}");
+        let (changes, seen_at_first) = run(true, true);
+        assert!(changes > 5 && seen_at_first, "{changes}");
     }
 
     #[test]
