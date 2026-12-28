@@ -3480,8 +3480,28 @@ the port cut it a pixel too low until 2026-12-28). The list follows
 the thumb by its part of its way, so the longer the list the more an arrow
 moves it. On the screen a row's place is cut to a whole pixel: a list whose rows
 start on one shows 90.1 as 91, and the save list, whose row template starts at 39.5
-(`GListTmp`), 155.1 as 155. The port rounds, except on CURRENT DESIGNS, so
-its other lists can be a pixel off part way down. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
+(`GListTmp`), 155.1 as 155. The port does the same (`Bar::above`; until 2026-12-28 it rounded, except on
+CURRENT DESIGNS).
+
+How far the list goes for five pixels of the thumb depends on the bar's track, the rect round the thumb.
+The layouts give each its own height: 29 less than the box in most, 28 for HISTORY's graph (down), 27 in a
+planet's classifications, the formation window's waiting units and SHIP TASK FORCE, 32 in the encyclopedia and
+SHIP DESIGN's two lists and SPECIALS. (`AUTOSIZE` keeps the difference where the box grows, as a Master's
+note's does.) With H the box, T the track and L the list, the thumb is `max(T * H / L, 15)` long and the list
+is `thumb's place / (T - thumb) * (L - H)` up. Read from the running original's memory after presses of the
+down arrow, and equal to this to four places:
+
+| List | H | L | T | After 1 | After 3 |
+|---|---|---|---|---|---|
+| A Master's note | 168 | 364 | 138 | 13.1884 | 39.5652 |
+| Technology's information | 163 | 392 | 134 | 14.6269 | 43.8806 |
+| HISTORY's empires | 150 | 200 | 121 | 8.2645 | 24.7934 |
+| The SitRep | 401 | 2,525 | 372 | 33.9382 | 101.8145 |
+| The encyclopedia's topics | 395 | 3,801 | 363 | 52.3554 | 157.0661 |
+| LOAD GAME, 11 saves | 176 | 330 | 147 | 11.2245 | 33.6735 |
+
+In the port: `scroll_bar::Fit`, whose track comes from the layout (`Area::track`, `Fit::in_layout`) or from a
+figure that a test holds against the layouts. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
 pixels in a box of 276, whose thumb of 30 has 216 to go: an arrow moves the
 list by 46 pixels, a row and a half, and fourteen arrows end in Region 2. A
 notch moves it by 184, about six rows, and three by 552, about 18.
@@ -5870,9 +5890,8 @@ rows stand as far apart as the template is high:
   place. `0x706c10` pulls the thumb back when a longer one would pass the end of
   its track. While everything fits, the list shows from the top, the thumb's
   place is kept, and neither wheel nor arrows change it.
-- In the port: `moo3_client::design_lists`. The parts' region is 194 high by the
-  same reading; the port still scrolls them by 192, as no design with more than
-  twelve kinds of parts was looked at in the original.
+- In the port: `moo3_client::design_lists`. The parts scroll by 194 with a track of 162, by the
+  same reading; no design with more than twelve kinds of parts was looked at in the original.
 
 ## FLEETS: row spacing and the order of equal names (2026-12-24)
 

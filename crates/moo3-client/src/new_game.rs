@@ -530,6 +530,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         }
     }
@@ -552,10 +553,7 @@ mod tests {
     #[test]
     fn the_wheel_scrolls_the_blurb() {
         let mut s = Screen::new(Choices::default(), card(), "Testers", &words);
-        let fit = crate::scroll_bar::Fit {
-            room: 129.0,
-            tall: 400.0,
-        };
+        let fit = crate::scroll_bar::Fit::new(129.0, 400.0);
         crate::screen::drew_list(RACE_TEXT, fit);
         let parts = [area(RACE_BOX, [100.0, 100.0], [430.0, 200.0])];
         s.wheel(&parts, [150.0, 200.0], 4);

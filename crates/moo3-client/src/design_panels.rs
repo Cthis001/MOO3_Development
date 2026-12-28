@@ -1035,7 +1035,8 @@ impl Panel {
 
 /// How the SPECIALS list of `n` rows fits its box.
 fn special_fit(n: usize) -> Fit {
-    Fit::even(n, ROW[1], LIST_BAR_TALL)
+    // The rect round list and bar has an edge of a pixel.
+    Fit::even(n, ROW[1], LIST_BAR_TALL + 2.0).on_track(LIST_BAR_TALL - 30.0)
 }
 
 fn find<'a>(all: &'a Layouts, name: &str) -> Option<&'a Layout> {

@@ -338,6 +338,7 @@ impl Dropdown {
             local: at,
             lights: true,
             repeats: false,
+            track: None,
             waits: false,
         }
     }

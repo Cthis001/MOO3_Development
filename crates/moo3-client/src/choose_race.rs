@@ -856,6 +856,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         }
     }

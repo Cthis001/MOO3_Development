@@ -39,6 +39,8 @@ const LIST: &str = "shpAvail";
 /// how far across its scroll bar is.
 const LIST_AT: [f32; 2] = [2.0, 2.0];
 const LIST_HIGH: f32 = 276.0;
+/// How high its bar's track is.
+const LIST_TRACK: f32 = 249.0;
 const LIST_BAR: f32 = 203.0;
 /// A hull's heading and a ship's line: their layouts and heights.
 const HEADING: (&str, f32) = ("availEnt", 49.0);
@@ -873,8 +875,8 @@ impl Window {
     /// How high each line of the list is, and how the list fits its window.
     fn heights(&self) -> (Vec<f32>, Fit) {
         let each: Vec<f32> = self.drawn.list.iter().map(|l| l.layout().1).collect();
-        let (room, tall) = (LIST_HIGH, each.iter().sum());
-        (each, Fit { room, tall })
+        let fit = Fit::new(LIST_HIGH, each.iter().sum()).on_track(LIST_TRACK);
+        (each, fit)
     }
 
     /// The mouse wheel turned `by` presses of an arrow at `p`.
@@ -1434,6 +1436,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         };
         let mut all = vec![
