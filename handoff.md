@@ -1,9 +1,10 @@
-# Handoff: how many beams Tania shows (part of row 8.1), 2026-12-28
+# Handoff: how often planets get FLUs (part of row 7.4), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
+([how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
+[enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
 [a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
 [a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
 [the big words over a space battle](docs/handoffs/battle-words/handoff.md),
@@ -136,28 +137,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and measurements](docs/plans/beams-from-the-south-west.md). QA counted 603 to 640 beams in the port and 769 to 817 in
-the original when the enemy starts in the south-west. **Both games fire the same number**; the port did not draw them all.
-Drawing only: no rule, dice, save or protocol change, and 96 battles have the same shots and lengths as before.
+[Plan and numbers](docs/plans/flu-rates.md). Notes and a measuring tool only: no rule, protocol or save change.
 
-* **A lost ship or fighter stays in the picture until the shot that ended it is shown**, up to two seconds after the rules have it
-  lost, and is shot at until then (`volleys::shown_until`, `View::leaves`). The port took it away at once, and with it an
-  eighth of all shots: 1115 a battle were shown before, 1254 now, 1257 in the original's recordings.
-* **A shot's clock starts in the first picture it is in** (`0x52aec1`, `View::begin_shots`). On a slow computer a beam of a quarter
-  second was dim or gone before it was drawn.
-* Orders, bars and ship counts still go by the rules' moment (`View::ends`, `here`); the picture and the sound of a ship's end go
-  by `leaves`.
+* **QA saw FLUs in the original where the port had none** (turn 6: two areas; turn 38: 20 AU of Economic FLU Production). **It is
+  chance**: the port's rule is the one in the original's code, and its dice give the same in 1.4% and 2.1% of turns from those saves.
+* **The original's saves hold its own count** of the planets that gave labourers each turn. Over 1,275 empire turns 1,169 gave,
+  and the port's odds say 1,218: if anything the original gives slightly fewer, within chance.
+* Where the labourers go, and the empires' own lists, match over the long game too.
 
 ## Left
 
-* QA has to count anew. QA's five samples were one battle, and one with few beams: 714 are fired in it, 765 on average over 13
-  dice. How many pictures a second QA's computer draws is not known, so how much of QA's gap the second fault made is not known either.
-* The wreck's outline now stays up to 4.5 seconds after the last hit; the recordings say 2.1 to 4.1. Not looked at in a
-  running window: checked by tests and in pictures drawn without one.
+* Nothing here. QA's note that Tiam II's population cap is 76 against 80 after turn 6 was not looked into.
 
 ## Traps
 
-* QA's count is of the thin beams alone (looks 101, 102 and 106), found by a line finder: fireballs hide many of them.
-* `MOO3_RE/sw84`: `cnt.py` sets the shots shown beside the recordings by who fires at whom, `beams.py` counts beams,
-  `tac_probe.rs` and `tania_film.rs` are the probes (examples of `moo3-net` and `moo3-client`).
-* The sources here have Windows line ends: a script that edits them must keep those.
+* A save of the original holds its dice: the same save played again with the same orders is one sample, not another.
+* `Accounts::field_c8` and `field_00[20]` in a save are counts of the turn just played, so set them against the save before.
+* The tools are in `crates/moo3-sim/tests/flu_rates.rs`; QA's two saves are in `MOO3_RE/flu/qa`.

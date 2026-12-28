@@ -125,6 +125,14 @@ check (slot 5) and deletes those that fail (counted at `+0x624`).
    the port) and idle is planet `+0x48` (planet slot `0x80`), and the
    area takes it (area slot 8).
 
+**The save keeps the count (2026-12-28).** The step adds up, in the empire's
+accounts (`+0x5d8`, slot 266), the planets that gave labourers (`+0xd0`), the
+labourers they gave (`+0x50`) and the generators that gave (`+0xc8`), and an
+autosave still holds them (`Accounts::field_c8` and `field_00[20]`). Over
+1,275 empire turns 1,169 planets gave where the odds above give 1,218 (1.7
+sd), 0, 1 and 2 labourers equally often: the rule holds
+([plan](../plans/flu-rates.md)).
+
 ## Losing them
 
 Area slot 1 (`0x6699d0`) runs each labourer's survival check with the
