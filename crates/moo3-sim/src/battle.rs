@@ -619,6 +619,15 @@ impl Ground {
             });
             let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
             film.take(map, health, seen);
+            for (p, piece) in map.pieces.iter().enumerate() {
+                let last = film.estimate_of(p, at);
+                if piece.estimated_anew() && last.is_some_and(|e| e.at + ESTIMATE_AGAIN <= at) {
+                    let its = ships.iter().zip(of.iter()).filter(|(_, &q)| q == p);
+                    if its.clone().any(|(s, _)| s.present() && !s.fighter) {
+                        film.estimate(at, p, its.map(|(s, _)| s));
+                    }
+                }
+            }
             for ((piece, launched), at, heading, near) in tactics.iter().flat_map(|x| x.wings(map))
             {
                 film.fly((piece, launched), WingSpot { at, heading, near });
@@ -962,6 +971,10 @@ pub struct Odds {
 /// Distance the damage estimate is taken at (`0x6a4`), whatever the
 /// distance the battle is fought at.
 pub const ESTIMATE_DISTANCE: i64 = 1700;
+/// Hundredths of a second between two estimates of a task force that are
+/// only for its box on the screen (`0x5529a0`, 20.0; the original draws up to
+/// a part of that more or less).
+const ESTIMATE_AGAIN: i64 = 2000;
 /// Hundredths of a second between a side's decisions (the goal's period,
 /// 5.0), before the jitter.
 pub const RETREAT_CHECK: i64 = 500;
@@ -1304,6 +1317,11 @@ pub fn resolve_on(
     if let Some(film) = film.as_deref_mut() {
         let pieces: std::collections::BTreeSet<usize> =
             film.actors.iter().map(|a| a.piece).collect();
+        for &p in &pieces {
+            let its = film.actors.iter().zip(&ships).filter(|(a, _)| a.piece == p);
+            let its: Vec<_> = its.map(|(_, s)| s).collect();
+            film.estimate(0, p, its.into_iter());
+        }
         film.racks(0, pieces, &ships);
     }
     let full: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
@@ -4907,6 +4925,44 @@ mod tests {
         assert_eq!(of(0).map(|v| v.2).collect::<Vec<_>>(), [3, 2, 1, 0]);
         assert_eq!(of(0).map(|v| v.0).collect::<Vec<_>>(), [0, 0, 1000, 2000]);
         assert_eq!(of(1).collect::<Vec<_>>(), [&(0, 1, 0)]);
+    }
+
+    /// What a task force's box says of its guns: as the battle began, and
+    /// anew every twenty seconds for one the computer leads, without the
+    /// ships it lost. One a person only holds keeps the first figures.
+    #[test]
+    fn a_film_estimates_again_what_the_computer_leads() {
+        let of_side = |held: bool| {
+            let mut ships = vec![ship(0, 1, 60), ship(0, 1, 60), ship(1, 0, 60)];
+            for s in &mut ships[..2] {
+                s.group = Some(7);
+            }
+            let mut ground = lay_out(&ships, &[f(0); 3], &[], GameRng::new(5));
+            if held {
+                ground.hold(0);
+            }
+            let kind = |index| ActorKind::Planet {
+                owner: EmpireId(0),
+                index,
+            };
+            let mut film = Film {
+                actors: ground.actors(&ships, |i| Party::Planet(i as u8), kind),
+                ..Film::default()
+            };
+            film.estimate(0, 0, ships[..2].iter());
+            ships[0].defenses.destroyed = true;
+            let full = [f(60); 3];
+            ground.film((&ships, &[]), &full, 4_100, &mut film);
+            let its = film.estimates.iter().filter(|e| e.piece == 0);
+            its.map(|e| (e.at, e.damage)).collect::<Vec<_>>()
+        };
+        let one = damage_rate(&gun(), &Shot::at(f(ESTIMATE_DISTANCE))).round();
+        assert!(one > 0);
+        let both = of_side(true);
+        assert_eq!(both.len(), 1);
+        assert!(both[0].1 > one);
+        let led = of_side(false);
+        assert_eq!(led, [both[0], (2_000, one), (4_000, one)]);
     }
 
     /// The film has where each missile went off and what it hit.
