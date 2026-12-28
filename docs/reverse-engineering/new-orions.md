@@ -37,9 +37,17 @@ empires start at slot 1. What slot 0 gets:
   (slot `0x3c4`), the one with the lowest design number outside the
   range of designs the New Orions were set up with (`0x686af0`, set by
   the empire set-up `0x672d40`: the first design it added to the last).
-  If there is none, it stops. The port's New Orions only ever have
-  ships of their starting designs, so the cap never scraps anything and
-  is not ported (pass 89).
+  If there is none, it stops. Of one design it takes the last on the
+  empire's list. Each pays half its price as any scrapped ship does,
+  unless a new task force took it that same turn; then it stays. They
+  design and build ships of their own, so in a game at Easy or Medium
+  this pays them from about turn 90 on. Ported since protocol 75
+  (`military_ai::spare_reserves`). In the long game (Easy) they had 201
+  ready ships at turn 88 and scrapped 1; in the Klackon game 204, 206,
+  208 and 216 at turns 196, 200, 201 and 204, and marked 4, 6, 8 and 16.
+  The range of starting designs is not in a save, so after one is loaded
+  the original scraps those too, which the port does not
+  ([original-bugs.md](../original-bugs.md), 205).
 * The "smackdown" (`tClearOrionSmackdownEvent`): their military's
   punishment of empires, which caused the v1.2 multiplayer desync.
 
@@ -119,5 +127,4 @@ punishment strike on an empire (`military_ai::smackdown`,
 `military_ai::smackdown_arrival`, `GameState::smackdown_arrivals`); and
 the Guardian with the planet specials (`moo3_sim::guardian`,
 `moo3_sim::specials`, `tSpecAntaranX` in `antarans.rs`). The reserve cap
-stays unported on purpose (above: it never scraps anything in the
-port).
+is `military_ai::spare_reserves`.
