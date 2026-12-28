@@ -2466,6 +2466,11 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   (`0x6736f0`), nothing fills them again, and the screen only reads them. So
   a government area's labourer lost in the turn counts from the next one
   ([plan](../plans/planet-tax-income.md)). In the port: `Budget::collected_at`.
+  A system rate ordered this turn (order 4) counts at once, for INCOME and
+  ENDING BANK too: Celox V on turn 41 of a Trilarian game shows 1172 once
+  loaded, 1171 after TAX LEVELS has been opened (its opening rounds 5.919% to
+  5.9%) and 1384 at 10.9%. EXPENSES and the Planets list's AU, which is what
+  was collected, stay ([plan](../plans/ordered-system-tax.md)).
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
   (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149).
