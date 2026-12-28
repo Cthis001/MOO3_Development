@@ -3086,7 +3086,11 @@ up the game parameters panel. The top-right panel goes into `GamePrmR`:
 * `upperRT1`, SELECTED GAME INFO: Your Name, the game picked or the
   address typed, and CANCEL, REFRESH SERVERS and REQUEST JOIN (`joinR`).
 * `upperRT2`, GAME PARAMETERS: Player Name, Game Name, CANCEL (`closeR`),
-  CREATE (`createR`) and, once hosting, LAUNCH (`launchR`).
+  CREATE (`createR`) and LAUNCH (`launchR`). LAUNCH is greyed as the panel
+  opens (`0x4ef840`); pressing CREATE greys CREATE, CREATE GAME and RESUME
+  GAME and lights LAUNCH (`0x4f0420`). In the code CREATE is called `launch`
+  and LAUNCH `startGam`. A panel's heading is its own root's text, 14 across
+  and 20 above it.
 * `upperRT0`, MASTER SERVERS, was GameSpy's and is not used.
 
 **Room code (the port's own, plan 9.66).** The port writes "Room code" on
@@ -3397,7 +3401,8 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   its top right corner from the button's bottom right; the swatches are
   24 by 24, 25 apart, 9.5 in from the menu's edge, each with a black line a
   pixel wide, and the current colour has no mark. A press off the menu
-  (either button) closes it (`0x425520`) and still does what it does on
+  (either button) closes it as the button goes down (`0x425520`, `0x425550`),
+  not as it is let go, and still does what it does on
   what is under it, so a second press on the colour button closes the menu
   and opens it again. The flags' box is a still picture while the menu is
   up (`0x708ec0`, `0x709270`), so a press on a flag only closes the menu.
@@ -6289,6 +6294,13 @@ right one go on a control shows its help. It does more only here:
 
 The port keeps to this (`Hud::right_click`). A panel's heading does nothing on
 a right press: `SMPLDRAG` (`0x709ee0`) starts on the left button.
+
+## Where the main screen ends
+
+The bottom tabs run past the 800 by 600 screen: VICTORY's (`vict_btn`) is 100
+wide at 703, and it and TECHNOLOGY's have their foot at 602. The original's
+window cuts them, so the port cuts all of the main screen at 800 by 600 in a
+window of any size.
 
 ## Where the department screens sit (QA copy B)
 

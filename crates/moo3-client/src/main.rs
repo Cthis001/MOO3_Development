@@ -5271,32 +5271,6 @@ impl Hud {
         if let Some(((panel, _), (_, view))) = &panel {
             out.extend(lay_out(panel, panel_at, view, &mut painter));
         }
-        // The panel's title goes above it, level with CONNECTION.
-        let title = panel.as_ref().and_then(|((panel, _), _)| {
-            let r = panel.roots().next()?;
-            panel
-                .hooks(r)
-                .iter()
-                .find(|h| h.class.text() == "SRTEXT")
-                .and_then(|h| TextStyle::of(h))
-        });
-        if let Some(style) = title {
-            use moo3_client::screen::Painter;
-            let words = style
-                .key
-                .as_deref()
-                .and_then(|k| painter.words(k))
-                .unwrap_or_else(|| style.words.clone());
-            if let Some(image) = painter.text(&words, &style) {
-                let size = [image.width as f32 / scale, image.height as f32 / scale];
-                let high = painter.line_high(&style).unwrap_or(size[1]);
-                out.push(Placed {
-                    image,
-                    at: [panel_at[0] + 4.0, panel_at[1] - high - 4.0],
-                    size,
-                });
-            }
-        }
         if let Some(list) = self.list(state, player, queued) {
             out.extend(list.pictures(&mut painter));
         }
@@ -9650,6 +9624,17 @@ impl Hud {
         true
     }
 
+    /// A button goes down at `p` in the window: off CHOOSE RACE's open list
+    /// of colours it closes that at once (`0x425550`). Whether it did.
+    fn close_colours(&mut self, p: [f32; 2]) -> bool {
+        let q = [0, 1].map(|i| (p[i] - self.fit.1[i]) / self.fit.0);
+        let Some(Front::Race(s)) = &mut self.front else {
+            return false;
+        };
+        let on = s.on_menu(q);
+        s.menu.take_if(|_| !on).is_some()
+    }
+
     /// A right press at `p` in the window: whether it did anything, and its
     /// order. The original's buttons, sliders and lists read the left button
     /// alone (`0x7336d0`, `0x725d30`, `0x70fb60`); help apart, the right one
@@ -9675,11 +9660,7 @@ impl Hud {
             moo3_client::screen::set_pressed(moo3_client::dropdown::CLOSE);
         }
         let q = [0, 1].map(|i| (p[i] - self.fit.1[i]) / self.fit.0);
-        // CHOOSE RACE's colours close too (`0x425510`).
-        if let Some(Front::Race(s)) = &mut self.front {
-            let on = s.on_menu(q);
-            used |= s.menu.take_if(|_| !on).is_some();
-        }
+        used |= self.close_colours(p);
         if self.keys_wait()
             || self.encyclopedia.is_some()
             || self.hot_list
@@ -14639,6 +14620,12 @@ impl Hud {
                     out.extend(list.pictures(&mut painter));
                 }
             }
+            // The original's window ends here, and cuts VICTORY's tab.
+            let end = [main_screen::WIDTH, main_screen::HEIGHT];
+            out = out
+                .into_iter()
+                .filter_map(|p| moo3_client::image::clipped(p, [0.0; 2], end))
+                .collect();
             transform(&mut out, scale, at);
             // The system screen hides the map's stars and marker.
             if self.main && (self.system_view.is_none() || self.open.is_some()) {
@@ -18085,6 +18072,7 @@ impl App {
             audio.play(area.press);
         }
         self.hold_down(area, double);
+        self.hud.close_colours(self.cursor);
         self.hud.ship_press(self.cursor);
         self.refresh();
         true
@@ -22422,6 +22410,52 @@ mod tests {
         hud.settings.masters_notes = false;
         hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
         Some((hud, state, me))
+    }
+
+    /// VICTORY's tab is 100 wide at 703: the original's window cuts it, and
+    /// all else, at 800 by 600. A wider window shows nothing past that.
+    #[test]
+    fn nothing_is_drawn_past_the_main_screens_edge() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        for open in [None, Some(main_screen::PLANETS_FRAME)] {
+            hud.open = open.map(str::to_owned);
+            for window in [[1280.0, 800.0], [1920.0, 1080.0], [800.0, 900.0]] {
+                let (k, at) = main_screen::fit(window);
+                let end = [at[0] + 800.0 * k, at[1] + 600.0 * k];
+                let drawn = hud.pictures(&state, me, &[], &Camera::new(window));
+                let foot = |i: usize| {
+                    let ends = drawn.iter().map(|p| p.at[i] + p.size[i]);
+                    ends.fold(0.0, f32::max)
+                };
+                for i in 0..2 {
+                    assert!((foot(i) - end[i]).abs() < 0.1, "{window:?}: {}", foot(i));
+                    assert!(drawn.iter().all(|p| p.at[i] > at[i] - 0.1), "{window:?}");
+                }
+            }
+        }
+    }
+
+    /// CHOOSE RACE's list of colours goes as a button goes down off it
+    /// (`0x425550`), and stays for one on it.
+    #[test]
+    fn a_press_off_the_colours_closes_them() {
+        let (mut hud, _) = bars_game();
+        hud.fit = (2.0, [100.0, 0.0]);
+        assert!(!hud.close_colours([0.0; 2]), "no race screen");
+        hud.open_race_screen(0, "Me");
+        assert!(!hud.close_colours([0.0; 2]), "none open");
+        let open = |hud: &mut Hud, at| match &mut hud.front {
+            Some(Front::Race(s)) => std::mem::replace(&mut s.menu, at),
+            _ => None,
+        };
+        let at = Some([600.0, 450.0]);
+        open(&mut hud, at);
+        assert!(!hud.close_colours([1310.0, 910.0]), "on it");
+        assert_eq!(open(&mut hud, at), at);
+        assert!(hud.close_colours([1290.0, 910.0]), "off it");
+        assert_eq!(open(&mut hud, None), None);
     }
 
     /// Nothing on any screen but the few controls that take the right button

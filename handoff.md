@@ -1,9 +1,10 @@
-# Handoff: a force picked in a space battle (row 8.1), 2026-12-28
+# Handoff: the tab bar's end, LAUNCH and the colour list (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a new game's first turns](docs/handoffs/first-turns/handoff.md),
+([a force picked in a space battle](docs/handoffs/force-box/handoff.md),
+[a new game's first turns](docs/handoffs/first-turns/handoff.md),
 [late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
 [the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
 [the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
@@ -116,29 +117,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-force-box.md). Rules: "The panel" in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Client and the recording of a
-battle only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/tab-bar-launch-colours.md). Client only: no turn rule, order, protocol or save change.
 
-* **Ships in no task force** are "System Defense Ships" on "System Defense", an orbital is "Orbital" on
-  "Defend", and the New Orions' guard is "Guardian".
-* **A task force's mission** is worded as in CREATE TASK FORCE, "Long Range Attack", not "LongRange".
-* **Average Damage and Weapon Range** of a force a person holds stay as they were when the battle began.
-  Forces the computer leads, planets, orbitals and forces sent to attack are worked out again every
-  20 seconds from the ships they have left.
-* **Speed and fighters** are those of the ships a force came with.
-* **QA's 1955 against 1267** was most likely closed by PR 730 (guns fire as often as their mount says), later
-  than QA's build, which was not run again. One click opening the box was closed by PR 734.
+* **The bottom tab bar** ends where the frame does in a window of any size. The original's VICTORY tab runs
+  past 800 too and its window cuts it, so the port now cuts the whole main screen at 800 by 600.
+* **The form of CREATE GAME** shows LAUNCH greyed until CREATE is pressed; then CREATE, CREATE GAME and
+  RESUME GAME are greyed. Its heading, and that of SELECTED GAME INFO, stand where the original's do.
+* **The colour list** of CHOOSE RACE closes as the button goes down off it.
 
 ## Left
 
-* With a planet and task forces picked, the original lists the planet first; the port does not.
-* The original's 20 seconds have some chance in them; the port's are exact.
-* At Tania our fighters were out until 35 seconds in the original (one battle read) and gone by 12 in the
-  port, so "Fueling" turns to "In Bay" sooner. That is how the battle goes, not the box; not looked into.
+* GAME MENU's list closes in the original as a button goes down off it too (`0x44e820`); over a control that
+  waits for the release the port closes it as the button is let go. Read in the code only, not tried.
+* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
 
 ## Traps
 
-* The save before a battle lacks the ships that are built during the turn. At Tania it has nine system
-  ships and the battle ten, so figures taken from the save alone come out too low.
-* `MOO3_RE/force81/box.py` reads every force's box out of the running original.
+* In the original's code of MULTI-PLAYER SETUP the button CREATE is called `launch` and LAUNCH `startGam`.
+* The four pixels past the frame still take a click for VICTORY; nothing is drawn there.
