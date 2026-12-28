@@ -1361,7 +1361,8 @@ rules. The port took the outline away at once, and now keeps it as long
 
 **Countdown** (`0x4d9d80`, each second in the view's frame `0x4d8290`):
 layout `timer`, minutes and seconds left of the game's combat timer, in
-grey (15, 15, 15); from ten seconds red and flashing. No timer, no
+grey (15, 15, 15); from ten seconds red and pulsing (text flag `0x1000`, see
+"Pulsing words" below), and at 0 red and steady (`0x4d9f00`). No timer, no
 countdown. The timer is the game setting `0x97a030`, which a save holds
 (600, ten minutes, in QA's turn-200 KLACKON save).
 
@@ -1381,9 +1382,20 @@ every frame, so it is gone near the middle.
 `SPBTIMEO`, in layout `results`, growing to 72 points in a quarter of a second.
 VICTORY is dark green (0, 15, 0 of 31), DEFEAT dark red (20, 0, 0), both with a
 "!" after them; a draw is dark yellow (20, 20, 0). The layout's own colour is
-white, which the port showed until 2026-12-27. The word comes 5 seconds after
+white, which the port showed until 2026-12-27. These words are steady: `0x544d10`
+turns the pulse off (text slot `0x8c` with 0). The word comes 5 seconds after
 the battle is decided, the health bars go with it (`0x905d90`), and the battle closes 5 seconds
 later; see "The ten seconds after" under "When a battle ends".
+
+**Pulsing words.** Text slot `0x8c` (`0x72b960`) sets or clears flag `0x1000`
+("Pulsate text") and puts the opacity back to 1. While it is set, `0x72db40`
+moves the opacity every 0.05 seconds, by the machine's clock: down by a tenth,
+to a quarter once it would go below that, then up by a tenth to 1. That is 0.8
+seconds a pulse, never out. The dark red (165, 0, 0) then goes from 165 to 41 and
+back; QA's frames of 2026-12-28 have 66, 90, 123 and 140. "GENERAL RETREAT!", the
+countdown's last ten seconds and a treasury in debt pulse. The port's battle words went on and off
+every half second until 2026-12-28. The port has a pause, which the original has not: a paused battle's
+words stay as they are.
 
 **The panel** is `SpaceCombatScreen2`, or only its heading bar
 (`SpaceCombatScreen`) as the CONTROL SHELF option (`0x97a069`) or a click
@@ -1731,8 +1743,11 @@ watch, 2 cede):
   of the player a GroupRetreat (`0x5364e0`, `0x5300a0`). They are away fifteen
   seconds later. The computer's look every 5 seconds leaves a task force that
   is going alone and leads whatever is left.
-* If there was one, "GENERAL RETREAT!" (`SPBGRETR`) flashes in the place of
+* If there was one, "GENERAL RETREAT!" (`SPBGRETR`) pulses in the place of
   the words at the end (`results`), red (20 of 31) and 50 points (`0x906088`).
+  The layout has no word wrap (flag `0x200`), so it stays on one line, wider
+  than its rect: only `/p` breaks these words, as in DRAW `/p`TIME OUT. It
+  is there with the click; the port draws it before it plays the turn again.
   The first GroupRetreat to finish takes it away (`0x546290`), or the words at
   the end take its place. That is so in a battle the player controls too.
 

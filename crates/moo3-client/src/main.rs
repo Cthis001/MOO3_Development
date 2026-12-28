@@ -14833,6 +14833,24 @@ impl Grab {
     }
 }
 
+/// A general retreat called and not yet ordered. Its words are drawn first,
+/// as the original shows them at once: playing the turn again with the
+/// order can take a second.
+struct Called {
+    /// The pieces it takes out.
+    going: Vec<usize>,
+    since: std::time::Instant,
+    drawn: bool,
+}
+
+impl Called {
+    /// Whether the order goes out now: a window that is not drawn, as when
+    /// it is minimised, does not hold it up for long.
+    fn due(&self) -> bool {
+        self.drawn || self.since.elapsed() >= std::time::Duration::from_millis(250)
+    }
+}
+
 struct App {
     session: Session,
     /// The saves folder, where each turn is saved by itself
@@ -14911,6 +14929,7 @@ struct App {
     siege_step: Option<std::time::Instant>,
     /// What the mouse button held down in the battle does.
     battle_grab: Option<Grab>,
+    battle_called: Option<Called>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     /// A network turn's battles being fought (plan 4.8).
@@ -16098,6 +16117,12 @@ impl App {
     /// second.
     fn play_battle(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(40);
+        if self.hud.battle.is_none() {
+            self.battle_called = None;
+        }
+        if let Some(called) = self.battle_called.take_if(|c| c.due()) {
+            self.battle_order(&called.going, moo3_client::battle_view::Order::Retreat);
+        }
         let edge = self.at_edge();
         let Some(view) = &mut self.hud.battle else {
             self.battle_step = None;
@@ -16517,7 +16542,13 @@ impl App {
                 if let Some(me) = me.filter(|_| self.hud.battle_panel(me)) {
                     let view = self.hud.battle.as_mut();
                     let going = view.map(|v| v.call_off(me)).unwrap_or_default();
-                    self.battle_order(&going, Order::Retreat);
+                    if !going.is_empty() {
+                        self.battle_called = Some(Called {
+                            going,
+                            since: std::time::Instant::now(),
+                            drawn: false,
+                        });
+                    }
                 }
             }
             _ => {
@@ -18834,6 +18865,9 @@ impl ApplicationHandler for App {
                     }
                     r.set_motion(detail, seconds);
                     r.draw(&self.camera);
+                    if let Some(called) = &mut self.battle_called {
+                        called.drawn = true;
+                    }
                     if std::mem::take(&mut self.picture_due) {
                         if let Err(e) = save_picture(r, &self.camera) {
                             eprintln!("could not save the picture: {e}");
@@ -19957,6 +19991,7 @@ fn run() -> ExitCode {
         report_step: None,
         siege_step: None,
         battle_grab: None,
+        battle_called: None,
         net,
         fight: None,
         lobby: None,
