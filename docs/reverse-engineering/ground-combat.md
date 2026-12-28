@@ -1096,8 +1096,29 @@ number, with `t` the time played over the whole report's length, 0 to 1. The map
 moves the same way. Before the battle `t` is 0, after it 1. "Turns contested" has its own
 place (`TrnsCntT`, `0x599ef0`), and nothing is ever written after "Notes:" (`MessgesT`).
 
-NEXT PHASE ends the phase with `SCHWAIT2`, asking `CEDEALL` first when a battle
-is left. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
+### How the last two phases go on (2026-12-28)
+
+* **A finished row** has its radio buttons disabled (`ParModeB` slot `+0x50`) and COMMIT hidden, in both phases
+  (`0x485370`, `0x487020`). CEDE ALL is disabled (`+0x8c`) once every planet or battle is done (`0x486100` after a
+  COMMIT, `0x484dd0` and `0x486a30` as the page is built).
+* **The page built anew.** DONE on ORBITAL ATTACK (`0x43fa20`) opens the bombardment page again (`0x484dd0`), and
+  each ground battle fought does the ground page (`0x4b63c0` → `0x486a30`). Neither puts back what was picked, so
+  every row shows AI Control. COMMIT on a planet goes by the button (`0x486450`), on a ground battle by the choice kept
+  in its entry (`0x59b990`; original bug 206).
+* **What ends a phase (`0x4b63c0`, every tick).** Space and bombardment need all battles over and the waiting panel up
+  (`0x9ebc87`), so NEXT PHASE or CEDE ALL. The ground phase asks only `0x59c8d0`: every battle of the turn fought
+  (battle `+0x302`) and, where the player's window was open (`+0x300`), closed after its report (`+0x301`;
+  `0x5992a0`). So it ends by itself, at COMMIT on AI Control or at DONE, with no panel: NEXT PHASE there only
+  ever asks `CEDEALL`, and `SCHWAIT2` shows only to a player with no ground battle while others fight.
+* **The plan a battle opens on** is the draw of `0x595080` ("Setting a battle up"): even odds for 15 plans. Its stream comes
+  from the seed table at the planet's number, so a save gives the same one each time, and another than the port's.
+  QA's Limited Resistance on the surface and Trap underground are two draws: `A_TR` has `BG` 1, the attacker's own
+  battleground, `A_LR` 0.
+
+The port: `Hud::ground_phase_goes_on`. In a network game a player whose battles are all over is done with the phase and
+gets the panel; in the original the page stays while battles between others go on.
+
+NEXT PHASE asks `CEDEALL`. CEDE ALL ends it with the bombardment phase's `SCHWAIT1` (original
 bug 134), and is greyed once every battle is over.
 
 **With two people in it** a battle runs only when both have given their orders.

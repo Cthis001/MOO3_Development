@@ -1,9 +1,10 @@
-# Handoff: the computers' money late in a game (row 7.4), 2026-12-28
+# Handoff: the Combat Scheduler goes on by itself (rows 8.1, 8.2), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
+([the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
+[how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
 [rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
 [a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
 [the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
@@ -112,28 +113,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and numbers](docs/plans/late-game-treasuries.md). A turn rule changed: network protocol 75, with
-`PastRules::orions_keep_all` for older saves and the kept save `rules-75.moo3save`.
+[Plan](docs/plans/scheduler-goes-on.md). How the original does it: "How the last two phases go on" in
+[`ground-combat.md`](docs/reverse-engineering/ground-combat.md). Client only: no turn rule, order, protocol or
+save change.
 
-* The question was whether the computer empires pile up more money late in a game than the original's. They do
-  not: over turns 30 to 100 and 196 to 217 their treasuries are 11 to 15 percent of gross product in the port, 14 to 15
-  in the original, and the big totals of long games come from big output.
-* One difference was found: at Easy and Medium the original's New Orions scrap warships past 200 and 500 in
-  reserve, for half their price (`0x639640`). The port kept them all. It now scraps the same ships
-  (`military_ai::spare_reserves`; [`new-orions.md`](docs/reverse-engineering/new-orions.md)).
-* The original forgets which designs the New Orions began with once a save is loaded, and then scraps those
-  too. The port always spares them (original-bugs, 205).
+* A planet bombarded, or a ground battle fought, greys its AI Control and Control Combat buttons, and CEDE ALL once
+  every one is done.
+* When the last ground battle's report is closed with DONE, or COMMIT leaves it to the computer, the turn goes on
+  by itself. NEXT PHASE there only ever asks whether to cede what is left.
+* After DONE the other rows show AI Control again, whatever was picked. That is the original's own fault (bug 206).
+* QA's third difference, the battle plan a ground battle opens on, is chance: both games draw evenly from the same 15.
+  The original draws from a table by the planet's number, so one save always gives it the same plan.
 
 ## Left
 
-* The original's saves end at turn 217: the KLACKON game is lost at turn 220, when a rival becomes president of the
-  Orion Senate. From turn 300 on the big game's treasuries reach 17 to 20 percent of gross product, and nothing of
-  the original's can say whether its own would too.
+* In a network game a player whose ground battles are all over gets the "Resolving" panel. In the original the
+  page stays while battles between others go on.
 
 ## Traps
 
-* The KLACKON saves from turn 200 on come from a game that was loaded, so the New Orions' treasury there
-  (431,800 AU at turn 205) holds the price of starting ships the port keeps.
-* An empire's race number does not lead to the New Orions' race row: use `RaceRules::race_for`.
-* `crates/moo3-sim/tests/treasury_growth.rs` (ignored; `MOO3_FROM`, `MOO3_TURNS`, `MOO3_EVERY`, `MOO3_DICE`)
-  plays saves on and writes every empire's treasury, planets, gross product and spending.
+* The space and bombardment phases do wait for NEXT PHASE in the original; only the ground phase does not.

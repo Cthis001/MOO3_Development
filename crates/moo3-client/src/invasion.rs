@@ -31,6 +31,10 @@ pub struct Row {
     pub battle: GroundRecord,
     /// Control Combat is picked.
     pub control: bool,
+    /// Control Combat is what the row shows as picked: the page forgets it
+    /// when it is built anew after a battle (`0x486a30`), COMMIT does not
+    /// (`0x59b990`; original bug 206).
+    pub shown: bool,
     /// Who has committed to it, in a network game.
     pub committed: Vec<EmpireId>,
     /// Committed and fought.
@@ -63,6 +67,7 @@ impl Invasion {
             Row {
                 battle: b.clone(),
                 control: was.is_some_and(|r| r.control),
+                shown: was.is_some_and(|r| r.shown),
                 committed: was.map(|r| r.committed.clone()).unwrap_or_default(),
                 done: was.is_some_and(|r| r.done),
             }
@@ -87,6 +92,29 @@ impl Invasion {
         orbital::page_click(p, self.first, |i| self.rows.get(i).map(|r| r.done))
     }
 
+    /// AI Control, or Control Combat (`control`), picked in row `i`.
+    pub fn pick(&mut self, i: usize, control: bool) {
+        if let Some(r) = self.rows.get_mut(i) {
+            (r.control, r.shown) = (control, control);
+        }
+    }
+
+    /// Row `i`'s battle is over: the page is built anew.
+    fn finish(&mut self, i: usize) {
+        if let Some(r) = self.rows.get_mut(i) {
+            r.done = true;
+            self.rows.iter_mut().for_each(|r| r.shown = false);
+        }
+    }
+
+    /// The host says the battle at a planet is over.
+    pub fn over(&mut self, star: StarId, orbit: u8) {
+        let at = |r: &Row| (r.battle.star, r.battle.orbit) == (star, orbit);
+        if let Some(i) = self.rows.iter().position(at) {
+            self.finish(i);
+        }
+    }
+
     /// The list `by` rows on.
     pub fn scroll(&mut self, by: i64) {
         self.first = orbital::scrolled_to(self.first, by, self.rows.len());
@@ -97,13 +125,14 @@ impl Invasion {
     /// window opens. In a network game one on AI Control waits for the
     /// other player; [`Self::over`] ends it.
     pub fn commit(&mut self, i: usize) -> Option<&GroundRecord> {
-        let row = self.rows.get_mut(i)?;
-        if !row.control {
-            row.done |= !self.shared;
+        if !self.rows.get(i)?.control {
+            if !self.shared {
+                self.finish(i);
+            }
             return None;
         }
         self.open = Some(i);
-        Some(&row.battle)
+        Some(&self.rows[i].battle)
     }
 
     /// The battle whose window is open, as the turn now turns out.
@@ -127,8 +156,8 @@ impl Invasion {
     /// DONE on the battle's window: back to the page, the row finished
     /// unless it waits for another player.
     pub fn close(&mut self) {
-        if let Some(r) = self.open.take().and_then(|i| self.rows.get_mut(i)) {
-            r.done |= !self.shared;
+        if let Some(i) = self.open.take().filter(|_| !self.shared) {
+            self.finish(i);
         }
     }
 }
@@ -187,8 +216,9 @@ pub fn row_content(state: &GameState, row: &Row, me: EmpireId, strings: &Strings
             v.colours.insert(format!("{who}NmeR#2"), sch::COMPUTER);
         }
     }
-    v.radio.insert("ParModeR".into(), usize::from(row.control));
+    v.radio.insert("ParModeR".into(), usize::from(row.shown));
     if row.done {
+        v.buttons.insert("ParModeR".into(), 3);
         let result = if mine == 0 { b.result } else { -b.result };
         let ([key, plain], badge) = outcome(result);
         let word = strings.get(key).unwrap_or(plain).trim().to_owned();
@@ -196,7 +226,7 @@ pub fn row_content(state: &GameState, row: &Row, me: EmpireId, strings: &Strings
         v.pictures.insert("BitmapsR".into(), badge.into());
         v.hide.extend(["CommitR", "IconRect"].map(String::from));
     } else {
-        let icon = ["ico_BSCede", "ico_BSFight"][usize::from(row.control)];
+        let icon = ["ico_BSCede", "ico_BSFight"][usize::from(row.shown)];
         v.pictures.insert("IconRect".into(), icon.into());
         v.hide.push("BitmapsR".into());
     }
@@ -311,6 +341,7 @@ mod tests {
             let row = Row {
                 battle: battle(1, ids.map(|e| e.0), 1),
                 control: false,
+                shown: false,
                 committed: Vec::new(),
                 done,
             };
@@ -329,6 +360,7 @@ mod tests {
             let row = Row {
                 battle: b,
                 control: false,
+                shown: false,
                 committed: Vec::new(),
                 done,
             };
@@ -341,6 +373,8 @@ mod tests {
         let v = show(battle(1, [1, 2], 1), true);
         assert_eq!(v.texts["AllyNumR#2"], "5 / 12");
         assert_eq!(v.texts["BitmapsR/@2,27"], "GAINED GROUND");
+        // Finished, its choices are grey.
+        assert_eq!(v.buttons.get("ParModeR"), Some(&3));
         // Defending, the result turns round.
         let v = show(battle(1, [2, 1], CONQUERED), true);
         assert_eq!(v.texts["AllyStrR#2"], "30 / 80");
