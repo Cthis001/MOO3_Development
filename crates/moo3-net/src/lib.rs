@@ -33,12 +33,11 @@ pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame}
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored};
-pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
+pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{
-    client_heartbeat, client_listen, client_listen_news, client_say, client_turn,
-    client_turn_fought, client_turn_heard, client_turn_played, dropped, heartbeat_due,
-    host_heartbeat, host_listen, host_listen_news, host_say, host_turn, host_turn_fought,
-    host_turn_heard, host_turn_played, Heard, News, Played, TurnError,
+    client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
+    client_turn_heard, client_turn_played, dropped, host_listen, host_listen_news, host_say,
+    host_turn, host_turn_fought, host_turn_heard, host_turn_played, Heard, News, Played, TurnError,
 };
 
 /// Wire format version; both ends must match. It also goes up when the turn's

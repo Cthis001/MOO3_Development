@@ -8049,7 +8049,7 @@ fn real_computer_empires_order_buildings() {
     for e in &mut s.empires {
         for (i, a) in races.research.applications.iter().enumerate() {
             if a.class.trim() == "PlanPlan" {
-                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, 0, &mut rng);
             }
         }
     }
@@ -8402,7 +8402,7 @@ fn real_terraforming_moves_a_planets_climate() {
     for e in &mut s.empires {
         for (i, a) in races.research.applications.iter().enumerate() {
             if a.effects.iter().any(|m| m.tag == rings) {
-                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, 0, &mut rng);
             }
         }
     }
@@ -10009,7 +10009,7 @@ fn the_old_main_planet_gives_up_its_seat() {
     s.empires[1].taxes.system = Fixed::ZERO;
     let tech = &mut s.empires[1].tech;
     let mut dice = moo3_core::GameRng::new(1);
-    moo3_sim::projects::know(&rules.research, tech, place("SysKnown"), &mut dice);
+    moo3_sim::projects::know(&rules.research, tech, place("SysKnown"), 0, &mut dice);
     let (other, project) = (place("SysOther"), &mut tech.apps);
     project[other].project = None;
     let (star, orbit) = home_planet(&s, 1);

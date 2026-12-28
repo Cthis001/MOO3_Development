@@ -344,6 +344,11 @@ These original faults are corrected:
 * **The shots seen in a space battle are not those fired** (`0x53cd00`): a few stand for all of a ring's,
   up to two seconds late and between ships picked at random, so a ship can be seen to fire that did not
   or be hit when another was. The port does the same (same page, "Which shots are shown").
+* **TURNS REMAINING on the Research tab is wrong by up to 9 turns** (`0x560c50`): each project rolls 1 to
+  12 as it is made, and that less 3 is added to the turns it needs for as long as it lasts. A project done
+  next turn can say 10. The SitRep's lines on overruns and sabotage have the same figure. The research
+  itself is right. The port does the same ([research.md](reverse-engineering/research.md), "The turns it is
+  said to need").
 
 ## Dead code, not a fault
 

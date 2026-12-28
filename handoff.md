@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([our strength at Tania](docs/handoffs/strength-at-tania/handoff.md),
+([a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+[TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+[what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
@@ -115,7 +117,9 @@ protocol changed.
   `orig.py` with `mapload.py`, `endturn.py`, `tania.py` or `starttania.py` a copy of the original,
   `wing.py` and `wan.py` read its fighters' places. The copy was deleted; make a new one from the
   install, never play the install itself.
-* The lists of [our strength at Tania](docs/handoffs/strength-at-tania/handoff.md),
+* The lists of [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+  [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md),
+  [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
   [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
   [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand,
   but for what a wing does over its target.
