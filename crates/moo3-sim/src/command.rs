@@ -463,14 +463,15 @@ pub enum Command {
         sent: Vec<(u8, u32, u32)>,
     },
     /// Mark one of the issuer's forces on the planet at `orbit` of `star`
-    /// (by its place in the planet's list of forces) to break up at the
-    /// end of the turn, its units going back to the pool (order 78).
+    /// (by its place in the planet's list of forces) to break up as the
+    /// turn starts, before its battles, its units going back to the pool
+    /// (order 78).
     BreakUpForce { star: StarId, orbit: u8, force: u16 },
     /// Take order 78's mark off such a force (order 78 with 0,
     /// `0x59d870`: the planet screen's Cancel Disband).
     KeepForce { star: StarId, orbit: u8, force: u16 },
-    /// Mark one of the issuer's task forces to be disbanded at the end of
-    /// the turn, its ships going back to the empire (order 79).
+    /// Mark one of the issuer's task forces to be disbanded as the turn
+    /// starts, before its battles, its ships going back to the empire (order 79).
     DisbandTaskForce { task_force: TaskForceId },
     /// Take order 79's mark off one of the issuer's task forces (order 79
     /// with 0: the FLEETS tab's Cancel Disband Order, `0x49c250`).
@@ -485,8 +486,8 @@ pub enum Command {
     /// the original does as auto-run ends (`0x624460`, order 73 with mission
     /// -1 for each).
     EndDuties,
-    /// Mark one of the issuer's task forces to be scrapped at the end of
-    /// the turn, or take the mark off (order 77, `tFlotilla` `+0x0a`,
+    /// Mark one of the issuer's task forces to be scrapped as the turn
+    /// starts, before its battles, or take the mark off (order 77, `tFlotilla` `+0x0a`,
     /// `0x49c300` and `0x49c3b0`: the FLEETS tab's SCRAP TASK FORCE and
     /// Cancel Scrap Order). Marking it takes order 79's mark off, as the
     /// tab sends order 79 with 0 alongside (`0x5133b0`, `0x513650`).

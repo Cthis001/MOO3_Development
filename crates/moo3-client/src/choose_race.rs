@@ -343,9 +343,8 @@ impl Screen {
 
     /// Whether `p` is on the open colour menu.
     pub fn on_menu(&self, p: [f32; 2]) -> bool {
-        self.menu.is_some_and(|at| {
-            (0..2).all(|i| (at[i]..at[i] + COLOUR_MENU_SIZE[i]).contains(&p[i]))
-        })
+        self.menu
+            .is_some_and(|at| (0..2).all(|i| (at[i]..at[i] + COLOUR_MENU_SIZE[i]).contains(&p[i])))
     }
 
     /// A click at `p` (the screen's own coordinates) with the screen laid

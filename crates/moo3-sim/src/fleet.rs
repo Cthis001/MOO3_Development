@@ -681,10 +681,10 @@ pub struct TaskForce {
     pub colonize: Option<(StarId, u8)>,
     /// Its mission is over (`0x49a340`): its ships went back to the empire.
     pub disbanded: bool,
-    /// Order 79 marked it to be disbanded at the end of the turn
+    /// Order 79 marked it to be disbanded before the turn's battles
     /// (`tFlotilla` `+0x09`).
     pub disbanding: bool,
-    /// Order 77 marked it to be scrapped at the end of the turn
+    /// Order 77 marked it to be scrapped before the turn's battles
     /// (`tFlotilla` `+0x0a`, the FLEETS tab's SCRAP TASK FORCE).
     pub scrapping: bool,
     /// Ground forces aboard (`+0x94`).

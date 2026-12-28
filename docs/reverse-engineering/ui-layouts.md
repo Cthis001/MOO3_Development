@@ -4041,7 +4041,7 @@ gets:
 
 Every column carries its own small heading.
 
-For a task force, `sdfFISta` covers the location with `SDSRTFOS` or
+For a task force, `sdfFISta` is drawn over the location, which still shows, with `SDSRTFOS` or
 `SDSRTFOD` on a `c4x_1pb` tile when a flag at `+0x1b` or `+0x1a` is set;
 otherwise it is empty on `c4vi_bb_1pb`. The picked row gets
 `FleetList_FleetHL` (`c4white_semi`).
