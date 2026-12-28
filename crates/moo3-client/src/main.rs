@@ -23065,22 +23065,21 @@ mod tests {
         }
     }
 
-    /// LOAD GAME stands on half a pixel, which the original cuts: its frame
-    /// starts at 121 (seen there). SAVE GAME stands on a whole one.
+    /// LOAD GAME stands on half a pixel, which the original cuts: its
+    /// list, at 221.5, starts at 221 (seen there). SAVE GAME's stands on a
+    /// whole one.
     #[test]
     fn load_game_starts_on_the_pixel_the_originals_does() {
         let Some((hud, _, _)) = planets_screen() else {
             return;
         };
-        let at = |name: &str, scale: f32| {
+        let list = |name: &str| {
             let panel = hud.layout_named(name).expect(name);
-            let own = moo3_client::screen::areas(panel, [0.0; 2], &View::default())[0].at;
-            let cut = cut_to_pixels(panel, scale);
-            [0, 1].map(|i| ((own[i] + cut[i]) * scale).round())
+            let own = saves_list(panel).expect(name).at[1];
+            (own, (own + cut_to_pixels(panel, 1.0)[1]).round())
         };
-        assert_eq!(at(moo3_client::saves::LOAD_PANEL, 1.0)[1], 121.0);
-        let save = hud.layout_named(moo3_client::saves::SAVE_PANEL).unwrap();
-        assert_eq!(cut_to_pixels(save, 1.0)[1], 0.0);
+        assert_eq!(list(moo3_client::saves::LOAD_PANEL), (221.5, 221.0));
+        assert_eq!(list(moo3_client::saves::SAVE_PANEL), (221.0, 221.0));
     }
 
     /// The list starts at the top each time the screen opens and after END

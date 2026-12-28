@@ -3535,7 +3535,7 @@ down arrow, and equal to this to four places:
 | LOAD GAME, 61 saves | 176 | 1,830 | 147 | 62.6515 | 187.9545 |
 
 So an arrow of LOAD GAME moves about a row with 29 saves and two with 61: two games are compared fairly only with
-as many saves in both lists. The panel stands on half a pixel (y 121.5) and all of it is cut to the pixel
+as many saves in both lists. The panel stands on half a pixel (its list at y 221.5) and all of it is cut to the pixel
 above (`cut_to_pixels`); the port drew it a pixel low until 2026-12-28.
 
 In the port: `scroll_bar::Fit`, whose track comes from the layout (`Area::track`, `Fit::in_layout`) or from a
