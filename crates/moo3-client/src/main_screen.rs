@@ -1566,6 +1566,8 @@ pub const GIVEN_UP_LINES: [&str; 3] = [
     "To play with them again, join their game from MULTI-PLAYER.",
     ALONE_HERE,
 ];
+/// This computer hosts and was away, and nobody plays on without it.
+pub const WOKE: &str = "This computer did not answer for a while, and the other players are gone.";
 /// What the chat panel says when a player leaves, after their empire's
 /// name (`0x4c6ac0`).
 pub const PLAYER_LEFT: (&str, &str) = (

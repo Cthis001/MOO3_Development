@@ -179,6 +179,11 @@ impl RelayRoom {
         })
     }
 
+    /// The relay the room is on.
+    pub fn relay(&self) -> SocketAddr {
+        self.relay
+    }
+
     /// The code players type to join.
     pub fn code(&self) -> &str {
         &self.code

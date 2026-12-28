@@ -18255,6 +18255,15 @@ impl App {
                         &main_screen::ALONE_LINES[..1]
                     });
                 }
+                News::Open => {
+                    self.hud.chat.note(main_screen::ALONE_LINES[1]);
+                    self.hud.chat_line();
+                }
+                // The box is for a lost game; this one goes on.
+                News::Woke => {
+                    self.hud.chat.note(main_screen::WOKE);
+                    self.hud.chat_line();
+                }
                 News::Back { empire } => {
                     self.hud
                         .player_back(state, EmpireId(empire.into()), self.session.player);

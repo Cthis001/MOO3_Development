@@ -27,7 +27,7 @@ pub use battles::{
     BattleMove, BattleNews, BattleSide, BattleStep, Landing, Meeting, NoBattles, TakesPart, PHASES,
 };
 pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
-pub use conn::{Connection, Host, NetError, Versions};
+pub use conn::{Awake, Connection, Host, NetError, Versions};
 pub use discovery::{discover, parse_address, Beacon, Found, GameInfo, Listing, LISTED_AT};
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};

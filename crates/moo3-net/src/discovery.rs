@@ -195,14 +195,25 @@ impl Listing {
     /// List the game `info` to who asks at `at`, normally [`LISTED_AT`].
     /// Also why it cannot be yet, if so.
     pub fn open(at: SocketAddr, info: GameInfo) -> (Listing, Option<io::Error>) {
-        let mut l = Listing {
+        let mut l = Listing::shut(at, info);
+        let failed = l.bind().err();
+        (l, failed)
+    }
+
+    /// A game nobody can join yet: not listed before [`update`](Self::update).
+    pub fn shut(at: SocketAddr, info: GameInfo) -> Listing {
+        Listing {
             at,
             info: Arc::new(Mutex::new(info)),
             beacon: None,
             tried: Instant::now(),
-        };
-        let failed = l.bind().err();
-        (l, failed)
+        }
+    }
+
+    /// Off the list, until the next [`update`](Self::update).
+    pub fn close(&mut self) {
+        self.beacon = None;
+        self.tried = Instant::now();
     }
 
     fn bind(&mut self) -> io::Result<()> {
