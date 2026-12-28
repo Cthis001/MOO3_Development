@@ -4862,6 +4862,33 @@ mod tests {
         // Without orders the computer fights it.
         let (r, free) = fight(&[]);
         assert!(r.volleys > 0, "{r:?}");
+        // So does one only watched, where a task force told to go still
+        // goes (`0x4d7550`), and the computer keeps the rest.
+        let watched = |tasks: &[(i64, usize, Task)]| {
+            let ground = lay_out(&ships, &speeds, &[], GameRng::new(5));
+            let lead = Lead {
+                pieces: tasks.iter().map(|t| t.1).collect(),
+                tasks: tasks.to_vec(),
+                ..Lead::default()
+            };
+            let rngs = [&mut GameRng::new(3), &mut GameRng::new(9)];
+            resolve_on(
+                ships.clone(),
+                ground,
+                12_000,
+                ([None; 2], &lead),
+                rngs,
+                None,
+            )
+        };
+        let go = |p| (1_000, p, Task::Retreat);
+        let away = |r: &BattleReport| [0, 1, 2].map(|i| r.ships[i].retreated);
+        let one = watched(&[go(1)]);
+        assert_eq!(away(&one), [false, true, false]);
+        assert!(one.volleys > 0, "{one:?}");
+        let all = watched(&[go(0), go(1)]);
+        assert_eq!(away(&all), [true, true, false]);
+        assert_eq!(all.ended_at, 1_000 + RETREAT_DELAY);
         let ends = |film: &Film| {
             let (a, b) = (&film.frames[0], &film.frames[film.frames.len() - 1]);
             [0, 1, 2].map(|p| a[p].at != b[p].at)
