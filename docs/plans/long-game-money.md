@@ -59,9 +59,9 @@ is drawn right there, the four items nearly always come out exact.
   the taxes and all four items are each reached by some run and only the sum is
   not. One turn in ten an adviser puts half of what is left into spy money, which
   shrinks every other item; the saves do not say when.
-* **Not explained**: the New Orions in turns 90 to 99 of this game come out 177 to
+* **Explained 2026-12-28** ([plan](late-game-treasuries.md)): the New Orions in turns 90 to 99 of this game come out 177 to
   3,161 AU above the port's best run in most turns, with all their budget items
-  exact. The money comes from outside the ten items. Over the whole game they
-  are spread evenly among the port's runs.
+  exact. The money is half the price of the warships they scrap past the most
+  they keep in reserve (`0x639640`), which the port now does too.
 * **Not explained**: the whole of one empire's planet upkeep is about 4% off in two
   turns (Zpalapaakt 30, JR-483-KAIC 45).

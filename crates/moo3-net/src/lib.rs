@@ -136,8 +136,10 @@ pub use turn::{
 /// it can hit, and as often as its mount and modifications let it, those with missiles or
 /// fighters turn to far ones too, and enemies can be out of sight from the first moment;
 /// 74 migrants go through wormholes, and through systems where their empire has only
-/// people on a planet nobody owns or once had a planet.
-pub const PROTOCOL: u16 = 74;
+/// people on a planet nobody owns or once had a planet;
+/// 75 the New Orions scrap the ships they have in reserve past the most their
+/// difficulty allows, their oldest designs first.
+pub const PROTOCOL: u16 = 75;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

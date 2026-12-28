@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how many people leave a planet](docs/handoffs/emigration/handoff.md),
+([the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
+[how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
 [rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
 [a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
 [the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),

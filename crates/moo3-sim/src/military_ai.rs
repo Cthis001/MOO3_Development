@@ -2268,7 +2268,13 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
     if want - out <= 0 {
         return None;
     }
-    let ready = ready_warships(&fleets, me, designs).count() as i64;
+    // Those just marked to be scrapped no longer count.
+    let marked = |s: &Ship| {
+        let marks = |c: &Command| matches!(c, Command::ScrapShips { ships, on: true } if ships.contains(&s.id));
+        earlier.iter().any(marks)
+    };
+    let ready = ready_warships(&fleets, me, designs);
+    let ready = ready.filter(|s| !marked(s)).count() as i64;
     if ready == 0 {
         return None;
     }
@@ -2308,6 +2314,58 @@ fn ready_warships<'a>(
                 .get(usize::from(s.design))
                 .is_some_and(|d| d.kind == HullKind::Star && d.mission < WARSHIP_MISSIONS)
     })
+}
+
+/// The New Orions scrap what they have in reserve past the most their
+/// difficulty allows (`0x639640`, `MaxOrionReserves`): one ship for each
+/// ready warship too many, ships of their oldest designs first, and of one
+/// design the last on their list. The designs they began the game with are
+/// spared; the original forgets which those are once a save is loaded, which
+/// is not followed (`docs/original-bugs.md`). Ships its new task forces take
+/// this turn count, may be marked too, and then are kept.
+pub fn spare_reserves(state: &GameState, me: EmpireId) -> Option<Command> {
+    if me != crate::empire::NEW_ORIONS || state.past.orions_keep_all {
+        return None;
+    }
+    let races = state.races.as_deref()?;
+    let most = *races.military_build.orion_reserves.get(races.difficulty)?;
+    let e = state.empire(me)?;
+    let race = &races.race_for(e.id, e.race)?.race;
+    let rules = state.fleet_rules.as_deref()?;
+    let first = rules.start_rows(Some(race.species), Some(race.race));
+    let first: Vec<&str> = first
+        .iter()
+        .filter_map(|r| Some(r.design.as_ref()?.name.as_str()))
+        .collect();
+    let ships = past_reserves(&state.fleets, me, e.designs.as_slice(), &first, most);
+    (!ships.is_empty()).then_some(Command::ScrapShips { ships, on: true })
+}
+
+/// The ships of [`spare_reserves`]: `most` is how many ready warships are
+/// kept, 0 for all, and ships of the designs named in `first` are spared.
+fn past_reserves(
+    fleets: &Fleets,
+    me: EmpireId,
+    designs: &[Design],
+    first: &[&str],
+    most: i64,
+) -> Vec<ShipId> {
+    let ready = ready_warships(fleets, me, designs).count() as i64;
+    if most <= 0 || ready <= most {
+        return Vec::new();
+    }
+    let mut spare: Vec<&Ship> = fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == me && !s.gone && s.task_force.is_none())
+        .filter(|s| {
+            let d = designs.get(usize::from(s.design));
+            d.is_some_and(|d| d.kind == HullKind::Star && !first.contains(&d.name.as_str()))
+        })
+        .collect();
+    spare.sort_by_key(|s| (s.design, std::cmp::Reverse(s.id)));
+    let over = usize::try_from(ready - most).unwrap_or(0);
+    spare.iter().take(over).map(|s| s.id).collect()
 }
 
 /// `0x62d0a0`: one task force for an expedition, `size` or below.
@@ -2934,6 +2992,64 @@ pub fn smackdown(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_new_orions_scrap_their_oldest_designs_past_the_limit() {
+        use super::*;
+        let design = |name: &str, kind, mission| Design {
+            data: None,
+            name: name.into(),
+            kind,
+            mission,
+            warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 3,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let star = HullKind::Star;
+        let designs = [
+            design("First", star, 1),
+            design("Guard", HullKind::System, 1),
+            design("Old", star, 2),
+            design("New", star, 2),
+        ];
+        let me = crate::empire::NEW_ORIONS;
+        // Two of the first design, a system ship, three old (the last in a
+        // task force) and two new: six are ready.
+        let ships = [0, 3, 2, 1, 2, 0, 3, 2];
+        let ships = ships.iter().zip(0u32..).map(|(&design, id)| Ship {
+            id: ShipId(id),
+            owner: me,
+            design,
+            star: StarId(0),
+            task_force: (id == 7).then_some(TaskForceId(0)),
+            gone: false,
+            regroup: 0,
+            settle: None,
+            orbit: None,
+            people: None,
+        });
+        let fleets = Fleets {
+            ships: ships.collect(),
+            ..Fleets::default()
+        };
+        let gone = |first: &[&str], most| -> Vec<u32> {
+            let ships = past_reserves(&fleets, me, &designs, first, most);
+            ships.iter().map(|s| s.0).collect()
+        };
+        assert!(gone(&["First"], 6).is_empty());
+        assert!(gone(&["First"], 0).is_empty(), "no limit");
+        assert_eq!(gone(&["First"], 5), [4]);
+        assert_eq!(gone(&["First"], 3), [4, 2, 6]);
+        // The first designs stay however many are too many.
+        assert_eq!(gone(&["First"], 1), [4, 2, 6, 1]);
+    }
+
     #[test]
     fn regrouping_ships_carry_no_troops() {
         use super::*;
