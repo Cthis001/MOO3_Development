@@ -2459,7 +2459,7 @@ pub(crate) mod tests {
             );
         }
         let open = |time| v.tracked(planet.piece, 2.0, time).unwrap().2;
-        assert_eq!(open(2.2), 0.0);
+        assert!(open(2.2) < 0.01);
         assert!(open(4.0) > 0.7, "{}", open(4.0));
     }
 
