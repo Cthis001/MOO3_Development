@@ -247,6 +247,11 @@ fn under(p: [f32; 2]) -> Option<Spot> {
     })
 }
 
+/// Whether an arrow or a scroll bar's track is at `p` on the window.
+pub fn is_at(p: [f32; 2]) -> bool {
+    under(p).is_some()
+}
+
 /// What the pointer does on a held button.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Now {

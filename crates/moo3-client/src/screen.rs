@@ -840,7 +840,7 @@ fn underline(
                     local: at,
                     lights: true,
                     repeats: false,
-                    waits: false,
+                    waits: true,
                 };
                 LINKS.with(|l| l.borrow_mut().push(area.clone()));
                 shown([area]);
@@ -2579,6 +2579,11 @@ impl Area {
             && p[0] < self.at[0] + self.size[0]
             && p[1] < self.at[1] + self.size[1]
     }
+
+    /// A row of a list ([`row`]), not a button.
+    pub fn is_row(&self) -> bool {
+        self.waits && self.press.is_empty()
+    }
 }
 
 /// The sound a press makes on a control with the hook `class`: each
@@ -2820,16 +2825,80 @@ pub fn begin_shown() {
 
 /// The clickable rect on top at `p` (in the window) of those last drawn.
 /// A panel drawn over others ([`cover`]) hides what is under it.
+///
+/// A row of a list ([`row`]) gives way to a button at the same place, in
+/// whatever order they were drawn.
 pub fn shown_under(p: [f32; 2]) -> Option<Area> {
     SHOWN.with(|s| {
-        s.borrow()
-            .1
-            .iter()
-            .rev()
-            .find(|a| a.contains(p))
-            .filter(|a| a.clickable)
-            .cloned()
+        let s = s.borrow();
+        let mut row = None;
+        for a in s.1.iter().rev().filter(|a| a.contains(p)) {
+            match (a.clickable, a.is_row()) {
+                (false, _) => break,
+                (true, true) => row = row.or(Some(a)),
+                (true, false) => return Some(a.clone()),
+            }
+        }
+        row.cloned()
     })
+}
+
+/// A row of a list at `at`, for [`shown_in`]. The original's rows are picked
+/// as the button is let go on the one it went down on, and most look no
+/// different till then. The pick makes the sound, not the press.
+pub fn row(name: &str, at: [f32; 2], size: [f32; 2]) -> Area {
+    Area {
+        name: name.to_owned(),
+        at,
+        size,
+        opens: None,
+        clickable: true,
+        label: String::new(),
+        press: "",
+        rollover: None,
+        local: at,
+        lights: false,
+        repeats: false,
+        waits: true,
+    }
+}
+
+/// Notes the row `name` of the list in `area`, as [`shown_in`] does.
+pub fn row_shown(name: &str, at: [f32; 2], size: [f32; 2], area: &Area) {
+    shown_in(area.at, area.size, [row(name, at, size)]);
+}
+
+/// The light on the row `name` at `at` with the pointer on it.
+pub fn row_light(
+    name: &str,
+    at: [f32; 2],
+    size: [f32; 2],
+    paint: &mut dyn Painter,
+) -> Option<Placed> {
+    let image = paint.picture("c4white_semi").filter(|_| is_lit(name, at))?;
+    Some(Placed { image, at, size })
+}
+
+/// Something in a row that works at the press: a slider.
+pub fn at_once(name: &str, at: [f32; 2], size: [f32; 2]) -> Area {
+    Area {
+        press: "butmsedwn",
+        waits: false,
+        ..row(name, at, size)
+    }
+}
+
+/// Notes `areas`, a list's rows and what is in them, for the pointer to
+/// find as far as the list's box shows them, `size` large at `at`.
+pub fn shown_in(at: [f32; 2], size: [f32; 2], areas: impl IntoIterator<Item = Area>) {
+    shown(areas.into_iter().filter_map(|mut a| {
+        for i in 0..2 {
+            let end = (a.at[i] + a.size[i]).min(at[i] + size[i]);
+            a.at[i] = a.at[i].max(at[i]);
+            a.size[i] = end - a.at[i];
+        }
+        (a.size[0] > 0.0 && a.size[1] > 0.0).then_some(a)
+    }));
 }
 
 /// What was drawn shows no help boxes.
@@ -2907,7 +2976,7 @@ pub fn lit_name() -> Option<String> {
     LIT.with(|l| l.borrow().as_ref().map(|(n, _)| n.clone()))
 }
 
-pub(crate) fn is_lit(name: &str, at: [f32; 2]) -> bool {
+pub fn is_lit(name: &str, at: [f32; 2]) -> bool {
     LIT.with(|l| {
         l.borrow().as_ref().is_some_and(|(n, a)| {
             n == name && (a[0] - at[0]).abs() < 0.5 && (a[1] - at[1]).abs() < 0.5
@@ -4047,6 +4116,37 @@ pub(crate) mod tests {
         SHOWN.with(|s| s.borrow_mut().0.push(button.clone()));
         transform(&mut [], 1.0, [0.0, 0.0]);
         assert_eq!(shown_under([7.0, 7.0]).map(|a| a.name), Some("OkR".into()));
+    }
+
+    #[test]
+    fn a_row_waits_gives_way_to_its_buttons_and_ends_at_its_list() {
+        let list = Area {
+            clickable: false,
+            ..row("List", [0.0, 0.0], [100.0, 30.0])
+        };
+        let button = Area {
+            press: "butmsedwn",
+            ..row("Go", [80.0, 5.0], [10.0, 10.0])
+        };
+        let name = |p| shown_under(p).map(|a| a.name);
+        begin_shown();
+        // The button noted before its row, as a template's may be.
+        shown([button]);
+        shown([at_once("Slider", [40.0, 5.0], [20.0, 10.0])]);
+        row_shown("Row", [0.0, 0.0], [100.0, 20.0], &list);
+        row_shown("Row", [0.0, 20.0], [100.0, 20.0], &list);
+        row_shown("Row", [0.0, 40.0], [100.0, 20.0], &list);
+        transform(&mut [], 1.0, [0.0, 0.0]);
+        let at = |p| shown_under(p).map(|a| (a.is_row(), a.waits, a.local));
+        assert_eq!(at([5.0, 10.0]), Some((true, true, [0.0, 0.0])));
+        assert_eq!(at([5.0, 25.0]), Some((true, true, [0.0, 20.0])));
+        assert_eq!(name([85.0, 10.0]).as_deref(), Some("Go"));
+        assert_eq!(name([45.0, 10.0]).as_deref(), Some("Slider"));
+        assert!(shown_under([45.0, 10.0]).is_some_and(|a| !a.waits && !a.is_row()));
+        // Cut at the list's foot, and gone under it.
+        assert_eq!(at([5.0, 31.0]), None);
+        assert_eq!(at([5.0, 45.0]), None);
+        begin_shown();
     }
 
     #[test]

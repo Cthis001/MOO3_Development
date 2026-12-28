@@ -242,10 +242,9 @@ fn possibilities(
 pub const SCHOOL_LINE: &str = "SchlFndR";
 pub const SCHOOL_LINE_STEP: f32 = 28.0;
 /// Inside a school line: the funding slider's arrows (left and right
-/// edges of the `but_scroll_lt` / `_rt` boxes) and the end of the name.
+/// edges of the `but_scroll_lt` / `_rt` boxes).
 pub const SCHOOL_DOWN: [f32; 2] = [104.0, 119.0];
 pub const SCHOOL_UP: [f32; 2] = [192.0, 207.0];
-pub const SCHOOL_NAME_END: f32 = 99.0;
 /// Its lock (`but_lock`), and the frame of its slider, arrows and all. The
 /// track is a rect without a name in that, so far from its left edge.
 pub const SCHOOL_LOCK: &str = "FndLockR";

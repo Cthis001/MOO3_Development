@@ -19,6 +19,7 @@ use crate::screen::{self, Painter, View};
 const UP: &str = "SpaceCombatScreen2";
 const DOWN: &str = "SpaceCombatScreen";
 const TILE: &str = "SpaceCombat_TaskForce_Template";
+const TILE_RECT: &str = "TFrcRect";
 const FORCE_BOX: &str = "SpaceCombat_TaskForceInfo_Panel";
 const PLANET_BOX: &str = "SpaceCombat_PlanetInfo_Panel";
 /// The countdown and the words at the end.
@@ -51,6 +52,11 @@ pub const BUTTONS: [(&str, char); 6] = [
     ("TFCRetrR", 'r'),
     ("TFCGRetR", GENERAL_RETREAT),
 ];
+/// What each of [`BUTTONS`] does, in words (`wsSpaceCombat.txt`). The other
+/// help its rect names (`HTSCMOVE` and the like) was not seen in the original.
+const HELPS: [&str; BUTTONS.len()] = [
+    "SPBDMOVE", "SPBDATTK", "SPBDFOLL", "SPBDHALT", "SPBDRETR", "SPBDGRET",
+];
 const LIST: &str = "TFrcList";
 const INFO: &str = "InfoTxtR";
 /// A picture's size in the list.
@@ -58,6 +64,8 @@ const TILE_SIZE: [f32; 2] = [43.0, 50.0];
 /// How many go side by side there, and in all.
 const ACROSS: usize = 6;
 const TILES: usize = 12;
+/// How wide and high the icon in it is.
+const ICON: u32 = 32;
 
 /// Where the picture of the `i`th piece picked is, in a list at `at`.
 fn tile_at(at: [f32; 2], i: usize) -> [f32; 2] {
@@ -252,15 +260,27 @@ pub struct ShelfLook {
     scale: f32,
     frames: Vec<(&'static str, u8)>,
     pointer: [Option<(String, [f32; 2])>; 2],
+    /// The help of the button under the pointer, in the box on the right
+    /// while that shows no task force (seen in the original).
+    help: Option<&'static str>,
+}
+
+/// The piece whose figures the box on the right shows.
+fn detailed(battle: &Battle) -> Option<usize> {
+    battle.detail.filter(|d| battle.picked().contains(d))
 }
 
 impl ShelfLook {
     pub fn of(up: bool, scale: f32, battle: &Battle) -> ShelfLook {
+        let pointer = screen::lit_and_held();
+        let lit = pointer[0].as_ref().filter(|_| detailed(battle).is_none());
+        let lit = lit.and_then(|(name, _)| BUTTONS.iter().position(|b| b.0 == name));
         ShelfLook {
             up,
             scale,
             frames: frames(battle),
-            pointer: screen::lit_and_held(),
+            help: lit.map(|i| HELPS[i]),
+            pointer,
         }
     }
 
@@ -289,13 +309,34 @@ impl ShelfLook {
 pub fn shelf(
     all: &Layouts,
     look: ShelfLook,
+    strings: Option<&Strings>,
     painter: &mut dyn Painter,
 ) -> (ShelfLook, Vec<Placed>) {
-    let view = look.view();
+    let mut view = look.view();
+    if let Some(words) = look.help.and_then(|key| strings?.get(key)) {
+        view.texts.insert(INFO.into(), words.to_owned());
+    }
     let placed = look
         .layout(all)
         .map(|l| screen::lay_out(l, [0.0, 0.0], &view, painter));
     (look, placed.unwrap_or_default())
+}
+
+/// A planet's picture in its tile is the corner of its map that fits, under
+/// a black mask that leaves a quarter of a disc (`ico_planet-tf`, which the
+/// template keeps clear for the others).
+fn round_off(parts: &mut Vec<Placed>, painter: &mut dyn Painter) {
+    let large = |p: &Placed| p.image.width > ICON && p.image.height > ICON;
+    let Some(i) = parts.iter().position(large) else {
+        return;
+    };
+    let map = &mut parts[i];
+    map.image = map.image.crop(0, 0, ICON, ICON);
+    map.size = [ICON as f32; 2];
+    let at = map.at;
+    if let Some(mask) = painter.picture("ico_planet-tf") {
+        parts.insert(i + 1, Placed::at(mask, at));
+    }
 }
 
 /// What is picked, on the panel, in layout pixels.
@@ -318,19 +359,22 @@ pub fn pictures(
             let at = tile_at(list, i);
             // The template stands at (10, 10) in its file.
             let origin = at.map(|v| v - 10.0);
-            let view = tile(battle, state, piece);
-            out.extend(screen::lay_out(layout, origin, &view, painter));
+            let mut view = tile(battle, state, piece);
+            // Only the one whose figures show has the template's light ground.
+            let light = f32::from(u8::from(battle.detail == Some(piece)));
+            view.fades.insert(TILE_RECT.into(), light);
+            let mut parts = screen::lay_out(layout, origin, &view, painter);
+            if matches!(battle.party(piece), Some(Party::Planet(_))) {
+                round_off(&mut parts, painter);
+            }
+            out.extend(parts);
             let health = battle.strength(piece).1;
             let [r, g, b] = health_colour(health).map(|v| v as u8);
             let bar = [at[0] + 6.0, at[1] + 39.0];
             out.push(fill(bar, [30.0 * health, 3.0], [r, g, b, 255]));
-            if battle.detail == Some(piece) {
-                out.push(fill(at, TILE_SIZE, [255, 255, 255, 60]));
-            }
         }
     }
-    let detail = battle.detail.filter(|d| battle.picked().contains(d));
-    if let (Some(at), Some(piece)) = (area(INFO), detail) {
+    if let (Some(at), Some(piece)) = (area(INFO), detailed(battle)) {
         let (name, view) = details(battle, state, strings, piece);
         if let Some(layout) = find(all, name) {
             out.extend(screen::lay_out(layout, at, &view, painter));
@@ -373,6 +417,30 @@ pub fn clock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_planets_map_is_cut_to_its_tile_under_a_mask() {
+        struct Masks;
+        impl Painter for Masks {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                (name == "ico_planet-tf").then(|| Image::new(32, 32))
+            }
+            fn text(&mut self, _: &str, _: &screen::TextStyle) -> Option<Image> {
+                None
+            }
+        }
+        let part = |w, h| Placed::at(Image::new(w, h), [5.0, 3.0]);
+        let mut parts = vec![part(1, 1), part(360, 90), part(4, 4)];
+        round_off(&mut parts, &mut Masks);
+        let sizes: Vec<_> = parts.iter().map(|p| (p.size, p.at)).collect();
+        let cut = ([32.0, 32.0], [5.0, 3.0]);
+        assert_eq!(sizes.len(), 4);
+        assert_eq!(sizes[1..3], [cut, cut]);
+        // Nothing larger than the tile: nothing to cut.
+        let mut parts = vec![part(32, 32)];
+        round_off(&mut parts, &mut Masks);
+        assert_eq!(parts.len(), 1);
+    }
 
     #[test]
     fn the_bar_is_found_up_and_down() {

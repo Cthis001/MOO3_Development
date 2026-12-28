@@ -793,6 +793,10 @@ impl PlanetScreen {
             for p in &l.parts {
                 draw(p, paint, &mut out);
             }
+            // The regions and structures are picked as the button is let go.
+            let rows = l.spots.iter();
+            let rows = rows.filter(|s| matches!(s.0, Act::Structure(_)));
+            screen::shown(rows.map(|&(_, at, size)| screen::row("StructureR", at, size)));
         }
         if let Some(menu) = self.menu_box(g, &layers) {
             out.extend(menu.pictures(paint));
