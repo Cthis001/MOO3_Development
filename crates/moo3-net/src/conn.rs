@@ -368,13 +368,23 @@ mod tests {
         let (mut a, mut b) = pair();
         let long = Duration::from_secs(60);
         a.stay_heard_until(Duration::from_millis(5), Duration::from_millis(200));
-        assert!(b.ready(long).unwrap());
+        // A game that goes on is heard, however late a busy machine lets the
+        // thread speak.
+        let goes_on = |a: &Connection, b: &Connection| {
+            let begun = Instant::now();
+            while !b.ready(Duration::from_millis(20)).unwrap() {
+                assert!(begun.elapsed() < long, "nothing heard");
+                a.ready(Duration::ZERO).unwrap();
+            }
+        };
+        goes_on(&a, &b);
         // Nobody touches `a`: the words stop.
+        let begun = Instant::now();
         while b.ready(Duration::from_secs(1)).unwrap() {
             assert!(matches!(b.recv().unwrap(), Message::Heartbeat { .. }));
+            assert!(begun.elapsed() < long, "still heard");
         }
-        a.ready(Duration::ZERO).unwrap();
-        assert!(b.ready(long).unwrap());
+        goes_on(&a, &b);
     }
 
     /// The thread that speaks for the game never keeps the connection open.
