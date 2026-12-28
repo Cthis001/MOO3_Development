@@ -14847,7 +14847,7 @@ impl Called {
     /// Whether the order goes out now: a window that is not drawn, as when
     /// it is minimised, does not hold it up for long.
     fn due(&self) -> bool {
-        self.drawn || self.since.elapsed() >= std::time::Duration::from_millis(250)
+        self.drawn || self.since.elapsed() >= std::time::Duration::from_secs(1)
     }
 }
 
