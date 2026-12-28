@@ -197,10 +197,12 @@ impl SystemView {
     }
 
     /// Shows FORCES or SURVEY. FORCES is laid anew each time it opens
-    /// (`0x58b6e0`, `0x58b060`).
+    /// (`0x58b6e0`, `0x58b060`): on MY FORCES, from the top, with none
+    /// picked.
     pub fn show_forces(&mut self, on: bool) {
         if on && !self.forces {
             self.kept = None;
+            (self.others, self.picked, self.bar) = (false, None, Bar::default());
         }
         self.forces = on;
         if on {
@@ -1059,22 +1061,10 @@ pub fn forces(
 }
 
 /// Whether OTHER FORCES has anything to show (`0x58b6e0` greys it
-/// otherwise): another empire's ships or planets at the star.
+/// otherwise): another empire's task forces or ships at the star. Its
+/// planets do not count.
 pub fn others_here(state: &GameState, star: usize, viewer: Option<EmpireId>) -> bool {
-    let Some(v) = viewer else {
-        return false;
-    };
-    let planets = state
-        .galaxy
-        .systems
-        .get(star)
-        .and_then(Option::as_ref)
-        .is_some_and(|s| {
-            s.planets
-                .iter()
-                .any(|p| seen_owner(p, viewer).is_some_and(|o| o != v))
-        });
-    planets || !forces(state, star, viewer, true).is_empty()
+    viewer.is_some() && !forces(state, star, viewer, true).is_empty()
 }
 
 /// Whether GO TO TASK FORCE CREATION and CREATE GROUND TRANSPORT can be
@@ -1832,6 +1822,41 @@ pub(crate) mod tests {
         s.fleets.task_forces.push(foe);
         assert!(s.diplomacy.hostile(EmpireId(1), EmpireId(2)));
         assert_eq!(lit(&s, &v), [false, true, false]);
+    }
+
+    /// QA at Pinell: another empire's planet leaves OTHER FORCES grey, its
+    /// task force lights it (`0x58b6e0`).
+    #[test]
+    fn other_forces_needs_a_force_there() {
+        let me = Some(EmpireId(1));
+        let mut s = three_planets(true);
+        let v = SystemView::open(&s, 0, me);
+        let grey = |s: &GameState| {
+            let (panel, _) = forces_content(s, me, &Names::default(), &v, &[]);
+            panel.view.buttons.get(OTHER_TAB) == Some(&3)
+        };
+        assert!(grey(&s));
+        let theirs = crate::orders::tests::force(EmpireId(2), StarId(0));
+        s.fleets.task_forces.push(theirs);
+        assert!(!grey(&s));
+    }
+
+    /// FORCES opens on MY FORCES from the top with none picked, however it
+    /// was left (`0x58b6e0`).
+    #[test]
+    fn forces_opens_anew() {
+        let s = three_planets(true);
+        let mut v = SystemView::open(&s, 0, Some(EmpireId(1)));
+        v.show_forces(true);
+        let opened = v.clone();
+        let fit = crate::scroll_bar::Fit::new(100.0, 400.0);
+        v.bar = v.bar.step(3, fit);
+        v.picked = Some(Force::Ship(ShipId(0)));
+        v.others = true;
+        assert!(v.bar != opened.bar);
+        v.show_forces(false);
+        v.show_forces(true);
+        assert_eq!(v, opened);
     }
 
     /// A picked task force with colony pods goes itself, is called back by a

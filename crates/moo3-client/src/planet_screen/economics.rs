@@ -125,8 +125,9 @@ pub fn system_panel<'a>(g: &Game<'a>, name: &str, at: [f32; 2]) -> Option<System
         .position(|o| o.orbit == g.orbit)?;
     l.text("PlntNmeR", ms::planet_name(g.state, g.star, index));
     let r = ms::revenue(g.state, g.star, &p, g.queued);
-    l.text("StrBankR#2", ms::amount(g.names, r.start, TOTALS));
-    l.text("EndBankR#2", ms::amount(g.names, r.end(), TOTALS));
+    // Always short here (`0x576ac0` with 1), not from 10,000 on.
+    l.text("StrBankR#2", ms::amount(g.names, r.start, i64::MIN));
+    l.text("EndBankR#2", ms::amount(g.names, r.end(), i64::MIN));
     let funding = spending::funding(g.state, &p, &p.budget.shares);
     build_queues(g, &p, &funding, &mut l);
     l.view
