@@ -1,9 +1,10 @@
-# Handoff: TURNS REMAINING on the Research tab (row 7.14), 2026-12-27
+# Handoff: nobody still there is dropped from a network game (row 4.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
+([TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+[what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
@@ -88,23 +89,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/research-turns-remaining.md). Research itself, the turn rules and the
-network protocol are unchanged.
+[Plan and outcome](docs/plans/still-here-signals.md). No turn rule and no message changed, so the
+protocol number stays.
 
-* The original adds a roll of 1 to 12, less 3, to every project's turns, made once with the project
-  (`0x560c50`, `+0x48`). The port now shows the same figure, wrong as it is
-  ([research.md](docs/reverse-engineering/research.md), "The turns it is said to need"), on the
-  Research tab and in the SitRep's lines on overruns and sabotage. Nothing else shows it.
-* The roll comes from the original's saves. For a new project it is taken beside the game's dice
-  (`GameRng::aside`), so no other roll moves; it is not in the state hash, as no rule reads it.
-* The line on sabotage gave the turns after the cost went up; now those from before, as there.
+* **The fault was in the game.** The host drops a player it hears nothing from for 15 seconds, and a
+  machine said nothing while it loaded a game or worked out a turn. A player whose computer took 15
+  seconds longer than the host's was dropped.
+* `Connection::stay_heard` now says "still here" from a thread of its own, from the game's start until
+  the connection goes. A game that has not touched its connection for ten minutes counts as stuck
+  and goes quiet (`STUCK_AFTER`).
+* Silence counts only while the machine listened (`Quiet`), so a host whose computer slept does not
+  drop everyone as it wakes.
+* `real_ambassadors_talk` had nothing to do with its 30 seconds: a slow machine drops late
+  pictures, and it got fewer than the ten it wants. Its clock now waits for each picture.
 
 ## Left
 
-* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. Expect 8, 10 and 14 there.
-* Older saves load slowly once, as the state has a new field.
-* A second sabotage of one project in one turn would show the turns after the first; the original
-  still has those from the turn's start.
-* The lists of [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
-  [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
-  [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand.
+* Not tried: two computers with one put to sleep, and a long game's load between two computers.
+  The tests cover a slow load on one computer, and a sleep only by its clock.
+* Next, each its own thread: telling a guest when the host leaves, and Master's Notes coming back
+  after rejoining.
+* To load a test on purpose without slowing the other threads: pin it to one core at idle priority
+  beside one busy program on that core.
+* The lists of [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md)
+  and the handoffs it names still stand.
