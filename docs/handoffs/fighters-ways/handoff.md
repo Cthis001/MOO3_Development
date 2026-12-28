@@ -23,7 +23,8 @@ saved games (`PastRules::fighters_fly_straight`). How the original does it: "The
   traced.
 * In battles nobody watches the original's computer turns its fighters to the nearest enemy too, every 3
   seconds; the port's keep to one target there.
-* The original showed a few more beams at once; not looked at here, as it was not shown to have the same cause.
+* The original showed more beams at once: done since, see
+  [as many beams as the original's](../beams-shown/handoff.md).
 * Ships do not close up after losses.
 * What [players learn when they lose touch](../lost-touch/handoff.md) and the handoffs it names
   list under "Left" still stands.

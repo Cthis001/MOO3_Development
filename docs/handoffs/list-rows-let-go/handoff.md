@@ -25,7 +25,6 @@ change.
   screens, and the ground battle's. LEADERS, the agents in the field and Council rows had nobody in the save.
 * The rows of AGENTS IN THE FIELD and the leaders' lists wait in the port like the other Personnel lists;
   that is a guess.
-
 * With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
 
 ## Traps

@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([joining a game by address](docs/handoffs/typed-host-address/handoff.md),
+([as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
+[joining a game by address](docs/handoffs/typed-host-address/handoff.md),
 [when enemy fighters arrive](docs/handoffs/fighters-ways/handoff.md),
 [buttons that act when let go](docs/handoffs/held-buttons/handoff.md),
 [players learn when they lose touch](docs/handoffs/lost-touch/handoff.md),
@@ -124,7 +125,6 @@ change.
   screens, and the ground battle's. LEADERS, the agents in the field and Council rows had nobody in the save.
 * The rows of AGENTS IN THE FIELD and the leaders' lists wait in the port like the other Personnel lists;
   that is a guess.
-
 * With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
 
 ## Traps
