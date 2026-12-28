@@ -2138,7 +2138,8 @@ from its left and top edge up to, not including, its right and bottom edge,
 its corners cut to whole pixels and clipped to what it is inside. The first
 rect found takes the pointer (`0x9eb984`), so only one can have it; the order
 they are asked in is not traced. A button acts as the mouse is let go over it
-(`0x7336d0`), not as it is pressed; the port acts on the press.
+(`0x7336d0`), not as it is pressed; so does the port ("How a button looks while
+held", below).
 
 **Dragging a thumb** (`0x7061a0`). The thumb goes to where it was when it was
 taken plus how far the pointer has moved since, kept inside its track, so the
@@ -6284,6 +6285,47 @@ and the size box names that hull). The computers' designs pass 0.
 So after CONFIRM a box can show a tick that AUTO-BUILD does not heed (seen;
 `original-bugs.md`).
 
+### How a button looks while held
+
+One routine works every button (`0x7336d0`), by a state at `+0x20`:
+
+| State | What happens | Slot | Then |
+|---|---|---|---|
+| 0, up | the pointer comes on it | 17, `0x7344f0`: second frame, rollover sound | 1 |
+| 1, lit | the pointer leaves | 18, `0x734520`: first frame | 0 |
+| 1 | the left button goes down | 19, `0x734550`: third frame, what lies on it a pixel right and down (flag `0x10`), press sound | 2 |
+| 2, held | the pointer leaves | 21, `0x7345b0`, then 18: up again | 3 |
+| 2 | let go on it | 21, then 22: **its work** | 1 |
+| 3, held off it | the pointer comes back | 19 again, sound and all | 2 |
+| 3 | let go | 23, `0x734600`: nothing | 0 |
+
+So a button does its work as it is let go on it, and nothing if it was dragged
+off first. A frame set by the game (`+0x58`: greyed, chosen, its tab open)
+stays whatever the mouse does, and a greyed one takes no input at all.
+
+| Class | Lights, looks pressed | Its work |
+|---|---|---|
+| `CALBKATO`, `CALBKI32`, `LSACRBTN` | yes | let go |
+| `SMRTAPTR` | yes, while its panel is shut (`0x7371e0`, `0x737210`, `0x737240`) | let go |
+| `SPCBKI32`, `TMADJBTN` | yes | at the press, and on (below) |
+| `VLSPNBTN` | yes | its own counts (below) |
+| `DDMENUTX` | lights; its list opens before it could look pressed (seen) | at the press (`0x6feb60`) |
+| `SMVALBTN` (check boxes, radio buttons) | no such frames | let go (`0x700c80`) |
+
+Seen in the original (KLACKON, turn 200), each held, dragged off, back, and let
+go off it: CLOSE, TURN, AUTO-BUILD, GAME MENU, SITREP, the encyclopedia's
+button, the shut tab HISTORY, the bottom bar's tabs, the WEAPONS heading,
+scroll bars' arrows, the research and spending sliders' arrows, Scale Y-axis.
+The words keep their colour: HISTORY pressed is as blue as an open tab, with
+black words. PLANETS pressed is as red as lit. Open tabs, check boxes, the
+research locks and Finance's radio buttons do not change.
+
+The port: `screen::set_held` for the look, `Area::waits` for the classes that
+wait, `App::press_down` and `App::mouse_button` for the work. Still at the press:
+everything while a drop-down's list is open, the entries of a planet's build
+queue (a drag starts from them), and buttons in the rows of a list, which the
+pointer does not find in the port.
+
 ### Buttons held down
 
 A button's class says whether it goes on while held. Its vtable has a slot for
@@ -6335,7 +6377,7 @@ for 2.5 s took one away, as it was let go (seen).
 time. Held, they make up for steps a slow frame missed. Off the arrow the count
 stands still, and back on it the second starts again. Letting go on it makes
 one step (`0x6fff20`), off it none. Seen: 1 step for 0.6 s, 13 for 1.5 s, 25
-for 2.0 s. The port acts at the press, as all its buttons do, and not at the
+for 2.0 s. The port makes that step at the press and not at the
 release: the sum is the same when it is let go on the arrow.
 
 The port: `moo3_client::held`. The painter notes each such button as it draws

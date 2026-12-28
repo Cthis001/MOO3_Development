@@ -245,18 +245,42 @@ fn fill(at: [f32; 2], size: [f32; 2], colour: [u8; 4]) -> Placed {
 }
 
 /// What the panel's own pictures and words go by: whether it is up, how
-/// large it is drawn and each button's frame.
+/// large it is drawn, each button's frame and what the pointer does to them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ShelfLook {
     up: bool,
     scale: f32,
     frames: Vec<(&'static str, u8)>,
+    pointer: [Option<(String, [f32; 2])>; 2],
 }
 
 impl ShelfLook {
     pub fn of(up: bool, scale: f32, battle: &Battle) -> ShelfLook {
-        let frames = frames(battle);
-        ShelfLook { up, scale, frames }
+        ShelfLook {
+            up,
+            scale,
+            frames: frames(battle),
+            pointer: screen::lit_and_held(),
+        }
+    }
+
+    fn view(&self) -> View {
+        let mut view = View::default();
+        for &(name, frame) in &self.frames {
+            view.buttons.insert(name.to_owned(), frame);
+        }
+        view
+    }
+
+    fn layout<'a>(&self, all: &'a Layouts) -> Option<&'a Layout> {
+        find(all, if self.up { UP } else { DOWN })
+    }
+
+    /// Notes the panel's buttons for the pointer, drawn anew or kept.
+    pub fn note(&self, all: &Layouts) {
+        if let Some(l) = self.layout(all) {
+            screen::shown(screen::areas(l, [0.0; 2], &self.view()));
+        }
     }
 }
 
@@ -267,12 +291,10 @@ pub fn shelf(
     look: ShelfLook,
     painter: &mut dyn Painter,
 ) -> (ShelfLook, Vec<Placed>) {
-    let mut view = View::default();
-    for &(name, frame) in &look.frames {
-        view.buttons.insert(name.to_owned(), frame);
-    }
-    let layout = find(all, if look.up { UP } else { DOWN });
-    let placed = layout.map(|l| screen::lay_out(l, [0.0, 0.0], &view, painter));
+    let view = look.view();
+    let placed = look
+        .layout(all)
+        .map(|l| screen::lay_out(l, [0.0, 0.0], &view, painter));
     (look, placed.unwrap_or_default())
 }
 

@@ -1417,6 +1417,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            waits: false,
         };
         let mut all = vec![
             area("CreateTF", [22.0, 91.0], [225.0, 116.0], false),
