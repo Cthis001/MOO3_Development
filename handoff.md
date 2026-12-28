@@ -1,9 +1,10 @@
-# Handoff: the Planets list's filters and SCRAP ITEM's details (row 7.14), 2026-12-28
+# Handoff: the panels of a watched battle (row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet's own fighters in a space battle](docs/handoffs/planet-fighters/handoff.md),
+([the Planets list's filters and SCRAP ITEM's details](docs/handoffs/planets-filter-scrap-details/handoff.md),
+[a planet's own fighters in a space battle](docs/handoffs/planet-fighters/handoff.md),
 [the tab bar's end, LAUNCH and the colour list](docs/handoffs/tab-bar-launch-colours/handoff.md),
 [how a space battle ends](docs/handoffs/battle-end/handoff.md),
 [a force picked in a space battle](docs/handoffs/force-box/handoff.md),
@@ -120,26 +121,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/planets-filter-scrap-details.md). Client only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/watched-battle-panels.md). Client only: no turn rule, order, protocol or save change. What the
+original does is in "A battle someone watches" in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md).
 
-* **No Enemy Presence** drops every system where any other empire has a planet, an outpost, people or a waiting task
-  force (`settling::others_at`), at war or not. It dropped only stars with a task force of an empire at war.
-* **Within Borders** also keeps a star where the empire has only an outpost or people, or that its systems enclose
-  (`settling::within_borders`). QA had not seen this one: the count was 45, the original's 46.
-* **A picked planet that a filter hides is let go**, and its order buttons go grey. The list then keeps its place;
-  it goes to the top only for a picked planet that stands first in the new list, or past a short list.
-* **SELECTED ITEM DETAILS** stay after SCRAP ITEM, the button greyed with its words, until the next pick. The same
-  holds for a building once it is ordered and offered no more (read in the code only).
+* **A watched battle has the Task Force Commands panel**, nothing greyed, as in the original. Move, Attack,
+  Patrol, Halt and Retreat do nothing there, by button or key; General Retreat works until the battle is over.
+* **General Retreat** picks the task forces it takes out, and "GENERAL RETREAT!" flashes in red until the first
+  of them is away. System ships and those already going are left out. So too in a battle the player controls.
+* **The star map's task force box** closes as a turn ends, whether its task forces are still there or not.
 
 ## Left
 
-* The older build list outside the planet screen (`main_screen::build_queue_content`) was not touched.
-* What was left before stands: GAME MENU's list, and a planet with task forces picked in a battle
-  ([the last handoff](docs/handoffs/tab-bar-launch-colours/handoff.md)).
+* The panel of the star picked on the map is probably gone after a turn in the original too: `0x450220` makes
+  everything anew and does not call `0x56edc0`, which opens it. The port keeps it. Read in the code only.
+* In a network game the original shows no health bars to one who only watches (`0x4d85b0`); the port does.
+* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
+* GAME MENU's list closes in the original as a button goes down off it (`0x44e820`); over some controls the
+  port closes it as the button is let go.
 
 ## Traps
 
-* QA's "the original goes back to the top" was true for the planet picked there, not in general: seven picks were
-  measured in the running original, and the test `a_filter_lets_a_hidden_planet_go` holds their places.
-* `MOO3_RE/planetfilter` has the scripts that read the Planets list out of the original's memory: its planets, the
-  picked line, the first line and the filters (`lib.py`, `e1.py` to `e4.py`).
+* A computer-led side takes a person's retreat already, in the turn and at the host; do not add a rule for it.

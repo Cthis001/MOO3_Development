@@ -1741,6 +1741,11 @@ Over the star a task force is at the way holds that star alone and the turns are
 Ported (`orders::arrival`, `orders::Way`). Shift, which adds to the route
 already planned, is the port's own.
 
+**The panel does not outlast a turn.** `0x450220` makes the main screen and
+its map anew after each turn and load and puts back only the map's view and
+switches; nothing opens `MainUI_Fleets_Panel` again, whether its task forces
+are still there or not. In the port `Hud::turn_done` closes it.
+
 A click on a picture opens `MainUI_Fleets_Panel` (`0x44cfc0`). Traced in the
 program for QA's turn-200 pictures; ported in `fleet_box.rs` and `main.rs`:
 
