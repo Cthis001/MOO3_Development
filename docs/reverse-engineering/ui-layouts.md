@@ -1191,8 +1191,9 @@ turn 1; [plan](../plans/map-place-and-presses.md)).
 * **The right button** drags the map 0.03 x `MapScrollingSpeed` (50) x the fourth
   root of the zoom times as far as the pointer went, 2.35 times at the closest
   zoom. Each picture's part is cut to whole steps of `zoom / 3` pixels
-  (`0x90f288`), so a drag of under 2 pixels a picture there moves nothing. Ported
-  without that loss (`Camera::drag`); the port moved the map with the pointer.
+  (`0x90f288`), so a drag of 2 pixels a picture or less moves nothing there, and the
+  steps go in a signed byte, so more than 127 turn back. Ported (`Camera::drag`,
+  `App::drag_map`, 60 pictures a second); the port moved the map with the pointer.
 * **Where it stops** (`0x5678e0`). The box round the stars, 0 in it, is cut to
   whole parsecs (`+0x110` to `+0x116`) and held against the middle's place with
   its sign turned, as `+0x20` of the map's node has it: with stars from (-273,

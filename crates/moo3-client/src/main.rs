@@ -14671,6 +14671,8 @@ struct App {
     /// Whether the right button went down there and is held: it drags the
     /// map.
     panning: bool,
+    /// Where the pointer was when the map last went along, and when.
+    panned: ([f32; 2], std::time::Instant),
     /// The ship picture the left button went down on.
     fleet_held: Option<FleetSpot>,
     /// The star last pressed and when, to tell a double click.
@@ -15607,6 +15609,32 @@ impl App {
         };
         if took {
             self.refresh_soon();
+        }
+    }
+
+    /// Moves the map on while the right button drags it, by what the pointer
+    /// went since the last picture: a sixtieth of a second, as the wheel's.
+    fn drag_map(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_micros(16_667);
+        let (from, last) = self.panned;
+        if !self.panning || from == self.cursor {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if now.duration_since(last) < STEP {
+            wake_by(event_loop, last + STEP);
+            return;
+        }
+        self.panned = (self.cursor, now);
+        let [dx, dy] = [0, 1].map(|i| self.cursor[i] - from[i]);
+        let before = self.camera.center;
+        let speed = self.hud.settings.map_scroll_speed;
+        self.camera.drag(dx, dy, speed);
+        if let Some(bounds) = self.scene.bounds {
+            self.camera.keep_in(bounds);
+        }
+        if self.camera.center != before {
+            self.moved_map();
         }
     }
 
@@ -17971,6 +17999,7 @@ impl App {
         self.poll_turn(event_loop);
         self.tick_help(event_loop);
         self.scroll_at_edge(event_loop);
+        self.drag_map(event_loop);
         self.hold_keys(event_loop);
         if let Some(next) = self.hold(event_loop) {
             wake_by(event_loop, next);
@@ -18172,13 +18201,7 @@ impl ApplicationHandler for App {
                 } else if self.front_held && self.drag_text(q) {
                     // Its letters are marked as far as the pointer.
                 } else if self.panning {
-                    let [dx, dy] = [0, 1].map(|i| now[i] - self.cursor[i]);
-                    let speed = self.hud.settings.map_scroll_speed;
-                    self.camera.drag(dx, dy, speed);
-                    if let Some(bounds) = self.scene.bounds {
-                        self.camera.keep_in(bounds);
-                    }
-                    self.moved_map();
+                    // The map goes along a picture at a time (`drag_map`).
                 } else if self.front_held && moo3_client::thumb::held().is_some() {
                     self.drag_thumb(q);
                 } else if let Some(held) = &mut self.hud.panel_held {
@@ -18284,6 +18307,7 @@ impl ApplicationHandler for App {
                 // not. Nothing over the map keeps it from it.
                 if button == MouseButton::Right {
                     self.panning = pressed && self.on_map();
+                    self.panned = (self.cursor, std::time::Instant::now());
                 }
                 moo3_client::screen::take_pressed();
                 if pressed {
@@ -19439,6 +19463,7 @@ fn run() -> ExitCode {
         front_held: false,
         hovered: None,
         panning: false,
+        panned: ([0.0; 2], std::time::Instant::now()),
         fleet_held: None,
         last_star_press: None,
         last_press: None,
@@ -19991,6 +20016,8 @@ mod tests {
         let me = me.unwrap();
         s.fleets.task_forces.clear();
         let home = s.empire(me).unwrap().home.unwrap();
+        // Without the game's files the home star starts out unexplored.
+        s.fog.explore(&mut s.galaxy, me, home);
         let ship = force(&mut s, me.0, home.0);
         let mut hud = Hud::load(None, 1, None);
         hud.main = true;

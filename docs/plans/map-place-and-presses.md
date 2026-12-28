@@ -23,7 +23,8 @@ turn 200 and HUMAN turn 1).
    notches to get there, on this PC 23, the port 20: a notch hangs on the
    frame rate. No limit to change.
 4. **Right drag.** 0.03 x `MapScrollingSpeed` x the fourth root of the zoom as
-   far as the pointer: 2.35 times at the closest zoom.
+   far as the pointer: 2.35 times at the closest zoom. By whole steps a
+   picture; what is over is lost, so a slow drag does nothing.
 5. **Where the map stops.** The box round the stars, cut to whole parsecs, is
    held against the middle's place with its sign turned: the box is mirrored.
 

@@ -90,15 +90,19 @@ impl Camera {
         self.center[1] -= (dy * c - dx * s) / self.zoom;
     }
 
-    /// Moves the map by a drag of `dx, dy` pixels with the right button, as
-    /// far as the speed `setting` (`MapScrollingSpeed`) makes it: 2.35 times
-    /// as far as the pointer at 50 and the closest zoom. The original cuts
-    /// each picture's part of it to whole steps, so that a slow drag is lost
-    /// (`0x567c00`, `0x5676f0`); here none of it is.
+    /// Moves the map by what the right button dragged it, `dx, dy` pixels,
+    /// in one picture (`0x567c00`, `0x5676f0`): 2.35 times as far as the
+    /// pointer at the speed `setting` (`MapScrollingSpeed`) 50 and the
+    /// closest zoom. As in the original it goes by whole steps of a third of
+    /// a parsec on the screen, what is over is lost, and more than 127 steps
+    /// turn round (a signed byte).
     pub fn drag(&mut self, dx: f32, dy: f32, setting: u32) {
-        let zoom = self.zoom / self.scale();
-        let by = 0.03 * crate::cursors::scroll_speed(setting, zoom);
-        self.pan(dx * by, dy * by);
+        // The original's third, a little over one: whole steps fall short.
+        let step = f64::from(self.zoom) * f64::from(0.333_333_34_f32);
+        let by = 0.01 * crate::cursors::scroll_speed(setting, self.zoom / self.scale());
+        let [dx, dy] =
+            [dx, dy].map(|d| f32::from((f64::from(d) / step) as i32 as i8) * by * self.zoom);
+        self.pan(dx, dy);
     }
 
     /// Keeps the middle of the view near the stars, whose box is `lo` to
@@ -261,19 +265,28 @@ mod tests {
         assert_eq!(c.center, voross);
     }
 
-    /// The original's: 100 pixels in one picture moved the map 38.34
-    /// parsecs, one step of 50 lost.
+    /// Measured in the running original at the closest zoom: 100 pixels in
+    /// one picture moved the map 38.34 parsecs, ten times 10 pixels 31.30,
+    /// and fifty times 2 pixels not at all.
     #[test]
-    fn a_drag_goes_further_than_the_pointer() {
-        let mut c = Camera::new([800.0, 600.0]);
-        c.zoom = 6.0;
-        c.drag(-100.0, 0.0, 50);
-        assert!((c.center[0] - 38.34 * 50.0 / 49.0).abs() < 0.01, "{c:?}");
-        // As far in a window twice as big, with the pointer twice as far.
-        let mut big = Camera::new([1600.0, 1200.0]);
-        big.zoom = 12.0;
-        big.drag(-200.0, 0.0, 50);
-        assert!(close(big.center, c.center));
+    fn a_drag_goes_by_whole_steps_a_picture() {
+        for (scale, times, pixels, far) in [
+            (1.0, 1, 100.0, 38.3446),
+            (1.0, 10, 10.0, 31.3017),
+            (1.0, 50, 2.0, 0.0),
+            // The same in a window twice as big.
+            (2.0, 10, 20.0, 31.3017),
+            // Too far for one picture: 149 steps are 107 the other way.
+            (1.0, 1, 300.0, -83.732),
+        ] {
+            let mut c = Camera::new([800.0 * scale, 600.0 * scale]);
+            c.zoom = 6.0 * scale;
+            for _ in 0..times {
+                c.drag(-pixels, pixels, 50);
+            }
+            assert!((c.center[0] - far).abs() < 0.01, "{pixels} {c:?}");
+            assert!((c.center[1] + far).abs() < 0.01, "{pixels} {c:?}");
+        }
     }
 
     /// Where the original's map stopped on HUMAN turn 1.

@@ -99,8 +99,8 @@ it does". Only the client changed.
 * The left button acts on the map as it goes down (`Hud::press_map`); letting go only drops a ship
   picture that was dragged.
 * A right-button drag goes as far as the original's, 2.35 times the pointer's way at the closest zoom,
-  and the map stops where the original's does (bug 203, kept: the box is mirrored). A slow drag, which
-  the original loses, counts (bug 204, fixed).
+  and the map stops where the original's does (bug 203, kept: the box is mirrored). A slow drag does
+  nothing, as there (bug 204, kept); how slow hangs on the original's frame rate, the port takes 60.
 * The farthest zoom was right: 1 pixel a parsec in both games. QA's port needed more notches only
   because of the notch's size, which PR 710 changes.
 
