@@ -15,7 +15,7 @@ use moo3_data::rules::PlanetPictures;
 use moo3_sim::battle::BattleRecord;
 pub use moo3_sim::battle_orders::{Order, Party};
 use moo3_sim::combat::FIGHTER_SPEED;
-use moo3_sim::film::{struck, ActorKind, Film, Globe, Happening, Part, FRAME, WingSpot};
+use moo3_sim::film::{struck, ActorKind, Film, Globe, Happening, Part, WingSpot, FRAME};
 use moo3_sim::GameState;
 
 use crate::assets::Assets;
@@ -752,7 +752,11 @@ impl View {
             let mut open = 0.0f32;
             let keeps = (-FRAME as f32 / 100.0).exp();
             let spots = w.spots.iter().map(|&s| {
-                open = if s.near { 1.0 - (1.0 - open) * keeps } else { open * keeps };
+                open = if s.near {
+                    1.0 - (1.0 - open) * keeps
+                } else {
+                    open * keeps
+                };
                 (s, open)
             });
             ((w.piece, w.launched), (w.first, spots.collect()))
@@ -2292,6 +2296,7 @@ pub(crate) mod tests {
             ],
             unseen: Vec::new(),
             flights: Vec::new(),
+            tracks: Vec::new(),
             length: 1000,
         };
         battle_of(film)

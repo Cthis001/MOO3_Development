@@ -321,7 +321,11 @@ impl Wing {
             self.at = to;
             return;
         }
-        let speed = if end { far.min(FIGHTER_SPEED) } else { FIGHTER_SPEED };
+        let speed = if end {
+            far.min(FIGHTER_SPEED)
+        } else {
+            FIGHTER_SPEED
+        };
         let stride = (speed * Fixed::from_int(STEP)).div_int(100);
         if stride >= far {
             self.at = to;
@@ -432,7 +436,8 @@ mod tests {
         let from = [-31_875, 0];
         let way = field(&[]).way(from, [4_854, 241]);
         assert!(way.len() > 2, "{way:?}");
-        let more = long(from, &way) - 36_700.0;
+        // It may end a cell short, so against straight ahead to that.
+        let more = long(from, &way) - long(from, &way[way.len() - 1..]);
         assert!((300.0..4_000.0).contains(&more), "{more} {way:?}");
         for p in &way {
             assert!(p[0] * p[0] + p[1] * p[1] >= closes(6).pow(2), "{way:?}");

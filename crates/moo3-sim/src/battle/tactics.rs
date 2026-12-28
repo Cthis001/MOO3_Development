@@ -21,11 +21,11 @@
 
 use moo3_core::{Fixed, GameRng};
 
+use super::wings::{self, Mark, Wing, Wings};
 use super::{
     closing, pick, strike, CombatShip, Ground, Missile, Mount, Roll, Target, DEFENSE_RANGE,
     ESTIMATE_DISTANCE, LOOK_AGAIN,
 };
-use super::wings::{self, Mark, Wing, Wings};
 use crate::battle_map::{
     circle, length, longest_range, Cover, Map, Point, CIRCLE, PLANET_SIZE, STEP,
 };
@@ -431,9 +431,8 @@ impl Tactics {
         let home = &map.pieces[key.0];
         let after = Aim::Piece(now.to);
         let keeps = home.held && now.foe.is_none() && alive[now.to] && self.sees(after);
-        let pieces = (0..alive.len()).filter(|&q| {
-            alive[q] && map.pieces[q].side != home.side && self.sees_piece(q)
-        });
+        let pieces = (0..alive.len())
+            .filter(|&q| alive[q] && map.pieces[q].side != home.side && self.sees_piece(q));
         let nearest = pieces.min_by_key(|&q| (wings::off(map, wing.at, q), q));
         let (to, foe) = match nearest {
             _ if keeps => (now.to, None),
@@ -452,9 +451,10 @@ impl Tactics {
                     let far = left + wings::off(map, wing.at, to);
                     (far, Aim::Missiles(volley(m)), to)
                 });
-                let theirs = self.sorties.iter().filter(|&(&k, s)| {
-                    ships[k].present() && map.pieces[s.from].side != home.side
-                });
+                let theirs = self
+                    .sorties
+                    .iter()
+                    .filter(|&(&k, s)| ships[k].present() && map.pieces[s.from].side != home.side);
                 let theirs = theirs.filter_map(|(_, s)| {
                     let w = wings.all.get(&(s.from, s.since))?;
                     let far = length([w.at[0] - wing.at[0], w.at[1] - wing.at[1]]);
@@ -2000,10 +2000,11 @@ mod tests {
         x.sorties.insert(3, sortie);
         x.wings.as_mut().unwrap().launch(map, of[0], 0);
         x.fly((&ships, &[]), (map, of), 100);
-        // It is on its way, a second out.
+        // It is on its way, a second out, some of which it spent turning.
         let off = x.fighter_off(map, 3, 100).unwrap();
         let far = [0, 30_000, 8_000][x.sorties[&3].to];
-        assert!((off.trunc() - (far - 2_171)).abs() < 500, "{off:?}");
+        let gone = far - off.trunc();
+        assert!((1_400..=2_180).contains(&gone), "{gone}");
         x.sorties[&3].to
     }
 
@@ -2035,14 +2036,7 @@ mod tests {
             field.round(Vec::new(), GameRng::new(5));
             let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
             let lead = Lead::default();
-            let r = resolve_on(
-                ships.clone(),
-                field,
-                60_000,
-                ([None; 2], &lead),
-                rngs,
-                film,
-            );
+            let r = resolve_on(ships.clone(), field, 60_000, ([None; 2], &lead), rngs, film);
             (r.winner, r.ended_at, r.volleys)
         };
         let mut film = Film::default();
@@ -2052,7 +2046,8 @@ mod tests {
         // The film has the way they flew, up to the enemy.
         let track = &film.tracks[0];
         assert!(!track.spots[0].near && track.spots.iter().any(|s| s.near));
-        assert_eq!(track.first as i64, (track.launched + 19) / 20);
+        // From the first frame after they left.
+        assert_eq!(track.first as i64, track.launched / 20 + 1);
     }
 
     #[test]

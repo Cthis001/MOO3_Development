@@ -1,9 +1,10 @@
-# Handoff: players learn when they lose touch in a network game (row 4.15), 2026-12-27
+# Handoff: enemy fighters arrive when the original's do (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the new game screens](docs/handoffs/new-game-screens/handoff.md),
+([players learn when they lose touch](docs/handoffs/lost-touch/handoff.md),
+[the new game screens](docs/handoffs/new-game-screens/handoff.md),
 [marked task forces leave before the battles](docs/handoffs/marked-forces-leave-first/handoff.md),
 [small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
 [how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
@@ -98,27 +99,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/lost-touch.md). No message and no turn rule changed, so the protocol
-number stays.
+[Plan and measurements](docs/plans/8.1-fighters-ways.md). Network protocol 72; the old flight stays for
+saved games (`PastRules::fighters_fly_straight`). How the original does it: "The ways fighters fly" in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md).
 
-* **The host leaves and nobody else is left:** the last player gets the original's box, "Network
-  connection lost.", and the chat panel opens with what happens now. With others left, all get the
-  original's chat line for the old host at once.
-* **A computer that slept or froze and was dropped** knows it (`Connection::given_up`): if the old host
-  still answers, its network game ends with the box and how to join again. Before, it hosted a second
-  copy of the game, unawares.
-* A take-over that fails between turns is told at once, not at the next END TURN.
-* A player who had just rejoined when the host left could not go on as host; now they can, with
-  their empire.
-* **Master's Notes** read in a network game are kept as they are read (`Notes` in the saves folder),
-  and changed GAME OPTIONS no longer make a player's own saves count as another game's.
+* In a battle somebody watches or leads, fighters have a place of their own, go round planets, and a side
+  the computer leads turns them to the nearest enemy it sees every second or two. So the enemy's make for the
+  planet until they see the fleet, as in the original.
+* At Tania they come over the fleet up to 10 seconds later than they did, by the side the enemy starts on,
+  within about 1 to 2.5 seconds of 15 battles recorded from the original.
+* The enemy's losses at Tania stay the same (7.2 of 180 ships on average, 7.1 before). Ceded battles do not
+  change at all.
+* The battle screen draws fighters where they really are.
 
 ## Left
 
-* Coming back by itself after a sleep: the player has to join again from MULTI-PLAYER, and orders given
-  in the turn they were dropped in are only in their own copy.
-* Not tried: a real sleep of one of two computers (tests and two windows froze the process), and a
-  game through a relay whose guest was dropped.
-* Two windows on one PC, frozen and closed on purpose: `MOO3_RE/lost_touch/lt.py`.
-* The lists of [the new game screens](docs/handoffs/new-game-screens/handoff.md) and
-  the handoffs it names still stand.
+* From the north the port's come some 2.5 seconds later than the original's (three battles recorded); not
+  traced.
+* In battles nobody watches the original's computer turns its fighters to the nearest enemy too, every 3
+  seconds; the port's keep to one target there.
+* The original showed a few more beams at once; not looked at here, as it was not shown to have the same cause.
+* Ships do not close up after losses.
+* What [players learn when they lose touch](docs/handoffs/lost-touch/handoff.md) and the handoffs it names
+  list under "Left" still stands.

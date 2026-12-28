@@ -63,7 +63,9 @@ use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
-use crate::film::{struck, Actor, ActorKind, Film, Happening, Source, Struck, Taken, Tally, WingSpot};
+use crate::film::{
+    struck, Actor, ActorKind, Film, Happening, Source, Struck, Taken, Tally, WingSpot,
+};
 use crate::fleet::CombatProfile;
 use tactics::{Firing, Station, Tactics};
 
@@ -593,8 +595,7 @@ impl Ground {
             });
             let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
             film.take(map, health, seen);
-            for ((piece, launched), at, heading, near) in
-                tactics.iter().flat_map(|x| x.wings(map))
+            for ((piece, launched), at, heading, near) in tactics.iter().flat_map(|x| x.wings(map))
             {
                 film.fly((piece, launched), WingSpot { at, heading, near });
             }
@@ -609,12 +610,7 @@ impl Ground {
     }
 
     /// Bring everything to time `t`, after its enemies as they are.
-    fn advance(
-        &mut self,
-        (ships, flying): (&[CombatShip], &[Missile]),
-        roll: &Roll,
-        t: i64,
-    ) {
+    fn advance(&mut self, (ships, flying): (&[CombatShip], &[Missile]), roll: &Roll, t: i64) {
         let Self::Map {
             map,
             of,
