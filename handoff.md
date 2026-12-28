@@ -1,9 +1,10 @@
-# Handoff: a fleet without orders at Pinell (part of row 8.1), 2026-12-28
+# Handoff: enemy fighters in view after a lost battle (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
+([a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
+[a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
 [the big words over a space battle](docs/handoffs/battle-words/handoff.md),
 [a loaded save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
 [AUTO-BUILD starts from the size picked](docs/handoffs/auto-build-size/handoff.md),
@@ -134,24 +135,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and findings](docs/plans/held-fleet-at-pinell.md). Notes only: no code, rule, protocol or save change.
+[Plan and findings](docs/plans/8.1-fighters-after-a-lost-battle.md). Notes only: no code, rule, protocol or save change.
 
-* **QA saw our ships stand idle under Control Combat without orders** (build 1be81305). They fight as in the original:
-  they hold their place, fire at what comes near, and their fighters go on to the planet. The original does not send them
-  at the enemy either.
-* **The times are chance.** 96 battles over two builds are all won, decided after 31 to 56 seconds; the original's 41 fits
-  a start from a side. The port plays a save's battle the same way every time, and by 1be81305's rules QA's save gives the
-  slowest of 48 dice: VICTORY! comes at about 61 seconds, after QA's film ended.
+* **QA saw no enemy fighters at Tania 43 and 44 seconds in, where three films of the original show two or three groups**
+  (build 6c954e47, the enemy from the south-west of the screen). The port's three groups are alive and flying; two are past
+  the picture's edges and the third leaves it as the clock shows 44.
+* **It is chance.** With our fleet and planet gone, fighters fly to places at random in both games, by the same rule. From
+  the last loss on they leave the picture as fast in the port as in recordings of the original.
+* **QA's five samples are one battle**, the one this save always gives. Of 24 battles from that side 2 show no group at both
+  seconds and 6 show two or more at both.
 
 ## Left
 
-* On a computer that needs more than a quarter of a second for a picture a battle would run in slow motion:
-  `App::play_battle` counts at most 0.25 seconds a picture (read in the code, not tried). The original's battle clock takes
-  all the time gone by (`0x76c140`, called from `0x461d70`). QA's computer is fast enough, so this is not what QA saw.
+* Our fleet at Tania is gone 33.2 seconds in on average from that side, by the rules; the one recording of the original says
+  34.1 and QA sees a gap of 1 to 2 seconds. Known since PR 751, not looked into here.
 
 ## Traps
 
-* Read a battle's times off its countdown, not the film's clock: after COMMIT the picture stands at 10:00 while the turn is
-  played again, 1 second here and about 4 on QA's computer.
-* One save gives one battle per build. To compare with the original use many dice: `MOO3_RE/sw83/first90.py` sums up first
-  shots and ends from the probe's output, and `MOO3_RE/battlectl/live/film90.py` films a battle beside its countdown.
+* Another save of the same turn does not give another battle in the port. For other dice use the probe
+  (`MOO3_RE/end84/probe.exe`, source `tac_probe.rs` beside it).
+* QA's stills leave out the lowest quarter of the screen. `MOO3_RE/end84/after_qa.py` counts groups in that part only,
+  `both_qa.py` sets the port beside the recordings by seconds from the last loss.
+* Compare by seconds from the last loss, not by the countdown: the planet falls 36 to 45 seconds in.
