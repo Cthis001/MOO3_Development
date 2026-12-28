@@ -237,7 +237,8 @@ These original faults are corrected:
   section).
 * Losing the host ends the original's network game for everyone
   ([multiplayer-protocol.md](design/multiplayer-protocol.md)). The port picks the next host and
-  plays on (4.7). The compare thread found this missing from the list (2026-12-17).
+  plays on (4.7); the original's box "Network connection lost." tells a player left alone (4.15). The
+  compare thread found this missing from the list (2026-12-17).
 * A player who drops out of the original's network game cannot come back while it runs: a LAN search still
   finds the game, but whoever joins gets no seat and no word. The port lets them back in (4.7, 4.12).
 * Ground combat radio lines whose tags `RadioShowTags.txt` misnames (`RSEDWO01` to `03` for the files

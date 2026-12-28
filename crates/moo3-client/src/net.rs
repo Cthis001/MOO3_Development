@@ -38,6 +38,12 @@ impl Role {
         conn.stay_heard();
         Role::Guest(conn)
     }
+
+    /// Whether the host this guest lost may have given this machine up
+    /// ([`Connection::given_up`]).
+    fn given_up(&self) -> bool {
+        matches!(self, Role::Guest(conn) if conn.given_up())
+    }
 }
 
 /// A game set up over the network: the start message every machine
@@ -1059,6 +1065,12 @@ const TAKE_OVER: Duration = Duration::from_secs(15);
 /// come back to.
 const ALONE: Duration = Duration::from_secs(3);
 
+/// How long a player who was away knocks at the old host's door.
+const KNOCK: Duration = Duration::from_secs(3);
+
+/// What stopped the network game of a player the others gave up.
+pub const GIVEN_UP: &str = "the others went on without this computer";
+
 /// What a player needs to go on when the host is lost (plan 4.7): who
 /// is in the game and where, the game's port, and the versions to greet
 /// a new host with.
@@ -1088,11 +1100,28 @@ struct TakenOver {
     role: Role,
     /// The new host's empire.
     by: u8,
+    /// The lost host's.
+    was: u8,
     /// This machine hosts now: the way back in for players who drop.
     door: Option<Box<Door>>,
     /// The orders of a turn the others have played and this machine has
     /// not: the old host went while it sent them out.
     missed: Option<Vec<CommandBuffer>>,
+}
+
+impl TakenOver {
+    /// Tells the player: the old host has left, and who hosts now, or that
+    /// nobody else is there.
+    fn tell(&self, lines: &mut Vec<Heard>, told: &Sender<News>) {
+        let _ = told.send(News::Left { empire: self.was });
+        match &self.role {
+            Role::Host(seats) if seats.is_empty() => {
+                let open = self.door.is_some();
+                let _ = told.send(News::Alone { open });
+            }
+            _ => lines.push(new_host(self.by)),
+        }
+    }
 }
 
 /// The turn a game is at, and the orders that brought it there.
@@ -1173,7 +1202,19 @@ impl Successor {
     /// others; otherwise it joins the first it can reach. The two sides
     /// tell each other the last turn they played, so that one the old host
     /// left behind catches up.
-    fn take_over(&mut self, me: u8, state: &GameState) -> Result<TakenOver, String> {
+    ///
+    /// A machine that was away (`given_up`) and finds the old host still
+    /// there was dropped itself: it does not host a second game.
+    fn take_over(
+        &mut self,
+        me: u8,
+        state: &GameState,
+        given_up: bool,
+    ) -> Result<TakenOver, String> {
+        if given_up && self.host_is_there() {
+            return Err(GIVEN_UP.into());
+        }
+        let was = self.roster.host;
         self.gone.push(self.roster.host);
         for p in &mut self.roster.people {
             p.connected = !self.gone.contains(&p.empire)
@@ -1181,12 +1222,17 @@ impl Successor {
                     .empire(moo3_core::EmpireId(p.empire.into()))
                     .is_some_and(|e| e.controller == moo3_sim::Controller::Human);
         }
-        let next: Vec<(u8, String)> = self
+        let mut next: Vec<(u8, String)> = self
             .roster
             .successors()
             .iter()
             .map(|p| (p.empire, p.address.clone()))
             .collect();
+        // A player just back, whose empire is theirs from the next turn, is
+        // there too when nobody else is.
+        if next.is_empty() {
+            next.push((me, String::new()));
+        }
         let orders = self.record.turns.last().map(|t| t.orders.clone());
         let mine: LastTurn = (state.turn, orders.unwrap_or_default());
         for (i, (empire, address)) in next.iter().enumerate() {
@@ -1197,6 +1243,7 @@ impl Successor {
                 return Ok(TakenOver {
                     role: Role::Host(seats),
                     by: me,
+                    was,
                     door,
                     missed,
                 });
@@ -1206,12 +1253,31 @@ impl Successor {
                 return Ok(TakenOver {
                     role: Role::Guest(conn),
                     by: *empire,
+                    was,
                     door: None,
                     missed,
                 });
             }
         }
         Err("the host left and nobody could take over".into())
+    }
+
+    /// Whether the host this machine lost still takes players: its room is
+    /// open, or its port. Nothing is said there, so nobody is seated.
+    fn host_is_there(&self) -> bool {
+        use std::net::ToSocketAddrs;
+        if let Some(room) = &self.room {
+            return room.join().is_ok();
+        }
+        let host = self.roster.host;
+        let Some(p) = self.roster.people.iter().find(|p| p.empire == host) else {
+            return false;
+        };
+        (p.address.as_str(), self.port)
+            .to_socket_addrs()
+            .is_ok_and(|mut all| {
+                all.any(|a| std::net::TcpStream::connect_timeout(&a, KNOCK).is_ok())
+            })
     }
 
     /// Open the game's room again, or its port here. The old host's may
@@ -1483,6 +1549,8 @@ impl NetTurns {
                             back: Vec::new(),
                         };
                         let mut caught_up = false;
+                        // Why nobody could take over from a lost host.
+                        let mut stopped = None;
                         loop {
                             state = start.clone();
                             result = match &mut role {
@@ -1512,10 +1580,10 @@ impl NetTurns {
                                 s.gone.retain(|e| !back.contains(e));
                             }
                             match successor.as_mut().filter(|_| lost) {
-                                Some(s) => match s.take_over(empire, &last) {
+                                Some(s) => match s.take_over(empire, &last, role.given_up()) {
                                     Ok(t) => {
+                                        t.tell(&mut lines, &told);
                                         role = t.role;
-                                        lines.push(new_host(t.by));
                                         if let Role::Host(_) = role {
                                             door = t.door;
                                             known = others_playing(&last, empire, &s.gone);
@@ -1530,7 +1598,10 @@ impl NetTurns {
                                             break;
                                         }
                                     }
-                                    Err(_) => break,
+                                    Err(why) => {
+                                        stopped = Some(why);
+                                        break;
+                                    }
                                 },
                                 None => break,
                             }
@@ -1567,7 +1638,7 @@ impl NetTurns {
                             .send(
                                 result
                                     .map(|p| (state, p.report, p.orders))
-                                    .map_err(|e| e.to_string()),
+                                    .map_err(|e| stopped.unwrap_or_else(|| e.to_string())),
                             )
                             .is_err()
                             || failed
@@ -1605,11 +1676,13 @@ impl NetTurns {
                         match read {
                             Ok(read) => lines = read,
                             Err(e) if matches!(role, Role::Guest(_)) && moo3_net::dropped(&e) => {
-                                match successor.as_mut().map(|s| s.take_over(empire, &last)) {
+                                let away = role.given_up();
+                                let next = successor.as_mut();
+                                match next.map(|s| s.take_over(empire, &last, away)) {
                                     // Between turns nobody is behind.
                                     Some(Ok(t)) if t.missed.is_none() => {
+                                        t.tell(&mut lines, &told);
                                         role = t.role;
-                                        lines.push(new_host(t.by));
                                         host_quiet = Quiet::new(std::time::Instant::now());
                                         if let Role::Host(_) = role {
                                             door = t.door;
@@ -1620,6 +1693,12 @@ impl NetTurns {
                                                 gone.unwrap_or_default(),
                                             );
                                         }
+                                    }
+                                    // The game stops here, and the player
+                                    // is told now, not at their next turn.
+                                    Some(Err(why)) => {
+                                        let _ = outbox.send(Err(why));
+                                        break;
                                     }
                                     _ => listening = false,
                                 }
@@ -1715,16 +1794,15 @@ impl NetTurns {
         }
     }
 
-    /// The turn's result, once everyone has played it.
+    /// The turn's result, once everyone has played it; between turns, why
+    /// the network game stopped, if it did.
     pub fn poll(&mut self) -> Option<Turned> {
-        if !self.busy {
-            return None;
-        }
         match self.done.try_recv() {
             Ok(r) => {
                 self.busy = false;
                 Some(r)
             }
+            Err(TryRecvError::Disconnected) if !self.busy => None,
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => {
                 self.busy = false;
@@ -2110,6 +2188,115 @@ mod tests {
         assert_eq!(missed, Some(vec![CommandBuffer::new(Issuer::System, 4)]));
         let said = host.join().unwrap();
         assert!(matches!(said, Message::PlayerJoined { empire: 2 }));
+    }
+
+    /// A game of two at a port here: who hosts it (its connection to the
+    /// guest and its listener), and the guest's turns.
+    fn two(state: &GameState) -> (std::net::TcpListener, Connection, NetTurns) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
+        let host = Connection::from_stream(listener.accept().unwrap().0).unwrap();
+        let start = StartGame {
+            settings: settings_of(20),
+            seed: 1,
+            empires: Vec::new(),
+            people: vec![(0, 1, String::new()), (1, 2, String::new())],
+        };
+        let joined = Joined {
+            empire: 2,
+            start,
+            turns: Vec::new(),
+            original: None,
+            waiting: None,
+            notes: Vec::new(),
+            stored: None,
+            role: Role::guest(guest),
+            door: None,
+            room: None,
+        };
+        let mut next = Successor::new(&joined, versions());
+        next.listed_at = None;
+        let turns = NetTurns::spawn_with(joined.role, 2, state, None, Some(next));
+        (listener, host, turns)
+    }
+
+    fn two_people() -> GameState {
+        let setups = ["Ann", "Bo"].map(|name| moo3_sim::EmpireSetup {
+            name: name.into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        GameState::with_empires(1, &GalaxyConfig::default(), &setups)
+    }
+
+    /// The host closes its game: the last player hears that they are alone,
+    /// at once and not at their next turn, and plays on as the host.
+    #[test]
+    fn a_player_left_alone_is_told() {
+        left_alone(two_people());
+    }
+
+    /// So does one who has just come back, whose empire the computer plays
+    /// until the next turn: it is theirs from then on.
+    #[test]
+    fn a_player_just_back_and_left_alone_plays_on() {
+        let mut state = two_people();
+        state
+            .empires
+            .iter_mut()
+            .find(|e| e.id.0 == 2)
+            .unwrap()
+            .controller = Controller::Ai;
+        left_alone(state);
+    }
+
+    fn left_alone(state: GameState) {
+        let (listener, host, mut turns) = two(&state);
+        drop((listener, host));
+        let mut news = Vec::new();
+        let begun = std::time::Instant::now();
+        while news.len() < 2 {
+            assert!(begun.elapsed().as_secs() < 60, "not told: {news:?}");
+            news.extend(turns.news());
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(news, [News::Left { empire: 1 }, News::Alone { open: true }]);
+        assert!(turns.poll().is_none());
+        let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
+        turns.end_turn(state.clone(), mine);
+        let after = turns.wait().unwrap().unwrap().0;
+        let control = |e: u32| after.empire(EmpireId(e)).unwrap().controller;
+        assert_eq!([1, 2].map(control), [Controller::Ai, Controller::Human]);
+    }
+
+    /// The host gives up a player it has heard nothing from, and nothing of
+    /// it got through to them: they are told, between turns or in one, and do
+    /// not host a second game.
+    #[test]
+    fn a_player_the_host_gave_up_is_told() {
+        let state = two_people();
+        let mut games = [two(&state), two(&state)];
+        let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
+        games[1].2.end_turn(state.clone(), mine);
+        // As long as a host waits.
+        thread::sleep(moo3_net::DROP_AFTER);
+        for (listener, host, mut turns) in games {
+            drop(host);
+            let begun = std::time::Instant::now();
+            let why = loop {
+                if let Some(r) = turns.poll() {
+                    break r.err();
+                }
+                assert!(begun.elapsed().as_secs() < 60, "not told");
+                thread::sleep(Duration::from_millis(5));
+            };
+            assert_eq!(why.as_deref(), Some(GIVEN_UP));
+            assert!(turns.news().is_empty() && turns.heard().is_empty());
+            drop(listener);
+        }
     }
 
     /// The host's machine goes: the other two go on with the first of
