@@ -747,8 +747,10 @@ shows help ("What the right button does").
 BACK (`0x4c7c30`) picks the planet the information screen showed last, also
 when the arrows were used there, and brings its line into sight. The line also
 stays picked when the player leaves by the PLANETS tab or another screen and comes
-back (watched in the original, QA 347; `0x958ab0` is cleared only when a game ends or
-the planet is no longer listed). All four
+back (watched in the original, QA 347), but not through a turn: the game's state as it is entered
+(`0x4d0280`) makes the main screen anew and then clears the list and the pick (`0x4c7d10`, `0x958ab0`;
+read from the running original's memory over a turn with a battle, 2026-12-28). A pick that is no longer
+listed goes too. All four
 boxes, DETAILS too (`0x4c8480`), bring the picked line into sight.
 
 ### The four boxes (plan `plans/planets-dropdowns.md`)
@@ -3533,6 +3535,12 @@ down arrow, and equal to this to four places:
 | The SitRep | 401 | 2,525 | 372 | 33.9382 | 101.8145 |
 | The encyclopedia's topics | 395 | 3,801 | 363 | 52.3554 | 157.0661 |
 | LOAD GAME, 11 saves | 176 | 330 | 147 | 11.2245 | 33.6735 |
+| LOAD GAME, 29 saves | 176 | 870 | 147 | 29.5918 | 88.7755 |
+| LOAD GAME, 61 saves | 176 | 1,830 | 147 | 62.6515 | 187.9545 |
+
+So an arrow of LOAD GAME moves about a row with 29 saves and two with 61: two games are compared fairly only with
+as many saves in both lists. The panel stands on half a pixel (its list at y 221.5) and all of it is cut to the pixel
+above (`cut_to_pixels`); the port drew it a pixel low until 2026-12-28.
 
 In the port: `scroll_bar::Fit`, whose track comes from the layout (`Area::track`, `Fit::in_layout`) or from a
 figure that a test holds against the layouts. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
@@ -3581,8 +3589,8 @@ into view, whichever side it is on (`0x705260`). A picked planet that is not
 in the new list is let go (`0x4c881b`) and the list keeps its place, no
 further than its new end (measured in the running original, 2026-12-28).
 The Planets list does so (`scroll_bar::Lines`). The screen makes its list anew each
-time it opens and after END TURN (`0x4ccdd0`), so it starts at the top then, or
-as far down as shows the picked planet; the pick lasts (`0x958ab0`). The shipyards' FLEETS lists
+time it opens and after END TURN (`0x4ccdd0`), so it starts at the top then, or, opened again within a turn,
+as far down as shows the picked planet; a turn clears the pick ("Planets screen"). The shipyards' FLEETS lists
 still go by `screen::bar_step`, whole lines too, which rounds a dragged thumb
 to the nearest line.
 

@@ -13,6 +13,7 @@
 use moo3_core::trig::sin_cos;
 use moo3_core::{Fixed, GameRng};
 
+use crate::battle_ways::{turned, Around, Course, Mover, Other, Quarry};
 use crate::combat::{damage_rate, Shot, Weapon};
 
 /// How far the map runs from its middle.
@@ -237,7 +238,8 @@ pub struct Piece {
     pub planet: bool,
     /// Its place, in 1/65536.
     at: [Fixed; 2],
-    /// Where it faces: 0 is +y, turning toward -x.
+    /// Where it faces: 0 is +y, turning toward -x. Kept as the original
+    /// keeps it, which with [`Map::ways`] can be more than a circle.
     heading: i64,
     /// How far it moves in a second.
     pace: Fixed,
@@ -263,6 +265,8 @@ pub struct Piece {
     path_for: Option<[Fixed; 2]>,
     /// An orbital, which circles its planet ([`circle`]).
     pub circles: bool,
+    /// Its way after an enemy, with [`Map::ways`].
+    course: Option<Course>,
 }
 
 impl Piece {
@@ -326,6 +330,7 @@ impl Piece {
             path: Vec::new(),
             path_for: None,
             circles: false,
+            course: None,
         }
     }
 
@@ -342,6 +347,11 @@ impl Piece {
 
     /// In 8192nds of a circle: 0 is +y, turning toward -x.
     pub fn heading(&self) -> i64 {
+        self.heading.rem_euclid(CIRCLE)
+    }
+
+    /// The same as it is kept ([`Map::ways`]).
+    pub(crate) fn raw_heading(&self) -> i64 {
         self.heading
     }
 
@@ -352,7 +362,31 @@ impl Piece {
 
     /// How fast it is on its way to somewhere.
     pub(crate) fn speed(&self) -> Fixed {
-        self.goal.map_or(Fixed::ZERO, |_| self.pace)
+        if self.moves() {
+            self.pace
+        } else {
+            Fixed::ZERO
+        }
+    }
+
+    fn moves(&self) -> bool {
+        self.goal.is_some() || self.course.as_ref().is_some_and(|c| c.moves(self.at))
+    }
+
+    /// The enemy it was after is gone.
+    pub(crate) fn lost(&mut self) {
+        self.after = None;
+        if let Some(course) = &mut self.course {
+            course.lost();
+        }
+    }
+
+    fn mover(&self) -> Mover {
+        Mover {
+            at: self.at,
+            heading: self.heading,
+            speed: self.pace,
+        }
     }
 
     /// Drop everything it was doing.
@@ -362,6 +396,7 @@ impl Piece {
         self.patrol = None;
         self.path.clear();
         self.path_for = None;
+        self.course = None;
     }
 
     /// Go to a place, and back and forth between it and here when it is
@@ -374,7 +409,7 @@ impl Piece {
 
     /// Stop; one that is on its way runs on a little (`0x5360f0`).
     pub(crate) fn halt(&mut self) {
-        let moving = self.goal.is_some();
+        let moving = self.moves();
         self.stop();
         if moving {
             self.run_on(RUN_ON);
@@ -409,8 +444,9 @@ impl Piece {
     }
 
     /// Turn toward its goal and move (`0x532bc0`). It turns twice as many
-    /// steps of the circle in a second as it moves.
-    fn advance(&mut self) {
+    /// steps of the circle in a second as it moves. `today` it turns as with
+    /// [`Map::ways`].
+    fn advance(&mut self, today: bool) {
         let Some(goal) = self.goal else {
             return;
         };
@@ -431,7 +467,9 @@ impl Piece {
         }
         let turn = (bearing(off) - self.heading).rem_euclid(CIRCLE);
         let most = (stride * Fixed::from_int(2)).trunc().max(1);
-        self.heading = if turn.min(CIRCLE - turn) <= most.max(0x40) {
+        self.heading = if today {
+            turned(self.heading, bearing(off), most)
+        } else if turn.min(CIRCLE - turn) <= most.max(0x40) {
             bearing(off)
         } else if turn <= CIRCLE / 2 {
             (self.heading + most).rem_euclid(CIRCLE)
@@ -899,6 +937,33 @@ pub struct Map {
     /// What a task force on cover orders can hide behind besides its own
     /// side's ships. `None` as until network protocol 72.
     pub bodies: Option<Bodies>,
+    /// How task forces after an enemy find their ways. `None` as until network
+    /// protocol 79: they turn in an arc as the battle starts, make for one
+    /// place all the time and go round nothing but planets.
+    ways: Option<Ways>,
+}
+
+/// What [`Map::advance`] needs to send task forces after their enemies as the
+/// original does ([`Course`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Ways {
+    /// The planet and its moons, and how far round they close the way.
+    bodies: Vec<(Point, i64)>,
+    /// Somebody plays or watches the battle.
+    played: bool,
+    /// Dice of their own, for when each plans anew.
+    rng: GameRng,
+    /// The pieces still in the battle.
+    here: Vec<bool>,
+}
+
+/// A period, give or take up to a third of it in tenths of a second: a coin
+/// flip, then a roll below a third and one more.
+pub(crate) fn jittered(period: i64, ai: &mut GameRng) -> i64 {
+    let down = ai.range_i64(0, 2) == 0;
+    // To the nearest tenth, as the processor rounds it.
+    let tenths = ai.range_i64(0, (period * 10 / 3 + 150) / 100);
+    period + if down { -tenths } else { tenths } * 10
 }
 
 /// A planet blocks the way within this of its middle (`0x5af4d0`: 1000
@@ -962,7 +1027,83 @@ impl Map {
             now: 0,
             played: false,
             bodies: None,
+            ways: None,
         }
+    }
+
+    /// Task forces go after their enemies as the original's do from now on
+    /// ([`Course`]), around `bodies` and each other when somebody has `played`
+    /// or watches the battle.
+    pub(crate) fn finds_ways(&mut self, bodies: Vec<(Point, i64)>, played: bool, rng: GameRng) {
+        for p in &mut self.pieces {
+            if p.heading == START_HEADING {
+                p.heading = crate::battle_ways::START;
+            }
+        }
+        self.ways = Some(Ways {
+            bodies,
+            played,
+            rng,
+            here: vec![true; self.pieces.len()],
+        });
+    }
+
+    /// Whether they do.
+    pub(crate) fn has_ways(&self) -> bool {
+        self.ways.is_some()
+    }
+
+    /// Which pieces are still in the battle: the others are in nobody's way.
+    pub(crate) fn still_here(&mut self, here: &[bool]) {
+        if let Some(ways) = &mut self.ways {
+            ways.here.clear();
+            ways.here.extend_from_slice(here);
+        }
+    }
+
+    /// Whether no planet or moon but one that stands at piece `e` is between
+    /// that and a place `off` from it (`0x548e50`).
+    pub(crate) fn open_to(&self, e: usize, off: Point) -> bool {
+        let at = self.pieces[e].place();
+        let from = [at[0] + off[0], at[1] + off[1]];
+        let mut bodies = self.ways.iter().flat_map(|w| &w.bodies);
+        !bodies.any(|&(c, r)| c != at && crate::battle_ways::crosses(from, at, c, r))
+    }
+
+    /// Piece `i`, after an enemy or on its way since that was gone, goes on for
+    /// a step.
+    fn chase(&mut self, i: usize, ways: &mut Ways) {
+        let quarry = self.pieces[i].after.map(|(e, hold, angle)| {
+            let q = &self.pieces[e];
+            Quarry {
+                at: q.at,
+                heading: q.heading,
+                moves: q.moves(),
+                hold,
+                angle,
+            }
+        });
+        let others: Vec<Other> = (self.pieces.iter().enumerate())
+            .filter(|&(n, q)| n != i && !q.planet && ways.here.get(n) == Some(&true))
+            .map(|(_, q)| Other {
+                at: q.place(),
+                heading: q.heading,
+                speed: q.pace,
+                moves: q.moves(),
+            })
+            .collect();
+        let around = Around {
+            bodies: &ways.bodies,
+            others: &others,
+            played: ways.played,
+        };
+        let p = &mut self.pieces[i];
+        let me = p.mover();
+        // What a person had told it before is over.
+        (p.goal, p.patrol) = (None, None);
+        let course = p.course.get_or_insert_with(Course::default);
+        let (at, heading) = course.step(&me, quarry.as_ref(), &around, self.now, &mut ways.rng);
+        (p.at, p.heading) = (at, heading);
     }
 
     /// The planets face +y instead, as until network protocol 78.
@@ -1230,14 +1371,21 @@ impl Map {
     /// than it wants (`0x54fd40`).
     pub fn advance(&mut self, t: i64) {
         let planets = self.planets();
+        let mut ways = self.ways.take();
         while self.now + STEP <= t {
             self.now += STEP;
             for i in 0..self.pieces.len() {
+                let p = &self.pieces[i];
+                let flies = !p.planet && (p.after.is_some() || p.course.is_some());
+                if let Some(ways) = ways.as_mut().filter(|_| flies) {
+                    self.chase(i, ways);
+                    continue;
+                }
                 let Some((enemy, hold, angle)) = self.pieces[i].after else {
                     let p = &self.pieces[i];
                     if p.led || p.cover.is_some() || p.circles {
                         self.steer(i, &planets);
-                        self.pieces[i].advance();
+                        self.pieces[i].advance(ways.is_some());
                     }
                     continue;
                 };
@@ -1250,9 +1398,10 @@ impl Map {
                     self.pieces[i].goal = Some(on_map(goal));
                 }
                 self.steer(i, &planets);
-                self.pieces[i].advance();
+                self.pieces[i].advance(ways.is_some());
             }
         }
+        self.ways = ways;
     }
 }
 

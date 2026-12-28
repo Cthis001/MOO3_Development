@@ -8,18 +8,16 @@
 // - 0x551650: The place it makes for at its target.
 // - 0x54f0f0: When it plans its way anew.
 // - 0x54ef70: From one place of its way to the next.
-// - 0x5adf20: The search for a way round the planets.
-// - 0x5ae890: Only the places needed to see from one to the next.
 
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::BTreeMap;
 
 use moo3_core::{Fixed, GameRng};
 
-use super::tactics::jittered;
 use crate::battle_map::{
-    bearing, length, on_map, snap, toward, Map, Point, CELL, CIRCLE, EDGE, PATH_PAD, STEP,
+    bearing, jittered, length, on_map, toward, Map, Point, CIRCLE, EDGE, STEP,
 };
+use crate::battle_ways::turned;
+pub(super) use crate::battle_ways::{closes, Field};
 use crate::combat::FIGHTER_SPEED;
 
 /// Between a wing's looks (`0x551550`, 1.5) and its plans (`0x551890`, 1.0).
@@ -30,10 +28,6 @@ const AHEAD: i64 = 300;
 /// How near a place of its way counts as there: 100 squared, five times
 /// (`0x90d8b4`).
 const THERE: i64 = 224;
-/// How far from its middle a task force and a planet are in the way of a
-/// straight line (`0x5af5b0`, `0x5af4d0`), and how far less a planet closes.
-const FORCE_BLOCKS: i64 = 1_800;
-const RING: i64 = 1_000;
 /// With nobody in sight a wing goes to a place rolled as one roll below this
 /// less another, each way, and to the next from so near (`0x551a00`).
 const WANDER: i64 = 22_666;
@@ -41,145 +35,6 @@ const WANDERED: i64 = 1_700;
 
 /// The fighters that left a piece at one time.
 pub(super) type Key = (usize, i64);
-
-/// How far round its middle a body of `size` closes the way (`0x5af4d0`: 5
-/// for each point across, 17 a size).
-pub(super) fn closes(size: u8) -> i64 {
-    1_000 + 5 * 17 * i64::from(size)
-}
-
-/// What stands in the way: planets with how far round they close it, and
-/// task forces.
-pub(super) struct Field<'a> {
-    pub bodies: &'a [(Point, i64)],
-    pub forces: &'a [Point],
-}
-
-impl Field<'_> {
-    /// Whether anything stands between two places. What is nearest to one of
-    /// the ends does not count (`0x5aef10`).
-    fn blocks(&self, a: Point, b: Point) -> bool {
-        let d = [b[0] - a[0], b[1] - a[1]];
-        let long = i128::from(d[0] * d[0] + d[1] * d[1]);
-        if long == 0 {
-            return false;
-        }
-        let bodies = self.bodies.iter().map(|&(c, r)| (c, r + RING));
-        let forces = self.forces.iter().map(|&c| (c, FORCE_BLOCKS));
-        bodies.chain(forces).any(|(c, r)| {
-            let f = [c[0] - a[0], c[1] - a[1]];
-            let along = i128::from(f[0] * d[0] + f[1] * d[1]);
-            // The distance from the line, squared, times its length squared.
-            let off = i128::from(f[0] * d[1] - f[1] * d[0]);
-            (0..=long).contains(&along) && off * off <= i128::from(r * r) * long
-        })
-    }
-
-    /// The way from `from` to `to`: cells of 600, from the one nearest to
-    /// where it starts. Only planets close cells to fighters, and all the
-    /// others cost the same; a turn costs half a cell. The search runs from
-    /// the end to the start, and with every second cell kept from the start
-    /// it may end a cell short, as the original's does.
-    pub(super) fn way(&self, from: Point, to: Point) -> Vec<Point> {
-        let axis = |i: usize| {
-            let lo = from[i].min(to[i]) - PATH_PAD;
-            let hi = from[i].max(to[i]) + PATH_PAD;
-            (snap(lo), (hi - lo + CELL - 1) / CELL)
-        };
-        let ((x0, w), (y0, h)) = (axis(0), axis(1));
-        let at = |k: i64| [x0 + k % w * CELL, y0 + k / w * CELL];
-        let mut open = vec![true; (w * h) as usize];
-        for &(c, r) in self.bodies {
-            let span = |mid: i64, zero: i64, n: i64| {
-                let near = |v: i64| ((v - zero) / CELL).clamp(0, n - 1);
-                near(mid - r)..=near(mid + r)
-            };
-            for y in span(c[1], y0, h) {
-                for x in span(c[0], x0, w) {
-                    let p = at(y * w + x);
-                    let off = [p[0] - c[0], p[1] - c[1]];
-                    if off[0] * off[0] + off[1] * off[1] < r * r {
-                        open[(y * w + x) as usize] = false;
-                    }
-                }
-            }
-        }
-        let nearest = |p: Point| {
-            let off = |&k: &i64| {
-                let c = at(k);
-                (c[0] - p[0]).pow(2) + (c[1] - p[1]).pow(2)
-            };
-            (0..w * h).filter(|&k| open[k as usize]).min_by_key(off)
-        };
-        let (Some(start), Some(end)) = (nearest(from), nearest(to)) else {
-            return vec![to];
-        };
-        if !self.blocks(at(start), at(end)) {
-            return vec![at(end)];
-        }
-        // In halves of a cell.
-        let guess = |k: i64| 2 * ((k % w - start % w).abs() + (k / w - start / w).abs());
-        let mut best = vec![(i64::MAX, None::<(i64, usize)>); open.len()];
-        let mut done = vec![false; open.len()];
-        let mut queue = BinaryHeap::from([Reverse((guess(end), 0, end))]);
-        let mut order = 0;
-        best[end as usize].0 = 0;
-        const STEPS: [Point; 8] = [
-            [-1, -1],
-            [0, -1],
-            [1, -1],
-            [-1, 0],
-            [1, 0],
-            [-1, 1],
-            [0, 1],
-            [1, 1],
-        ];
-        while let Some(Reverse((_, _, k))) = queue.pop() {
-            if k == start {
-                break;
-            }
-            if std::mem::replace(&mut done[k as usize], true) {
-                continue;
-            }
-            let (so_far, came) = best[k as usize];
-            for (d, step) in STEPS.iter().enumerate() {
-                let (x, y) = (k % w + step[0], k / w + step[1]);
-                if !(0..w).contains(&x) || !(0..h).contains(&y) {
-                    continue;
-                }
-                let m = y * w + x;
-                if !open[m as usize] || done[m as usize] {
-                    continue;
-                }
-                let turns = came.is_some_and(|(_, was)| was != d);
-                let cost = so_far + if turns { 3 } else { 2 };
-                if cost <= best[m as usize].0 {
-                    best[m as usize] = (cost, Some((k, d)));
-                    order += 1;
-                    queue.push(Reverse((cost + guess(m), order, m)));
-                }
-            }
-        }
-        if best[start as usize].1.is_none() {
-            return vec![at(end)];
-        }
-        let cells = std::iter::successors(Some(start), |&k| Some(best[k as usize].1?.0));
-        let points: Vec<Point> = cells.step_by(2).map(at).collect();
-        // It starts with the second of them (`0x5ae890` reads `+0xc`), some
-        // 1200 ahead, so that planning anew never turns a wing back.
-        let ahead = points.get(1).or(points.first());
-        let mut last = ahead.copied().unwrap_or(to);
-        let mut kept = vec![last];
-        for pair in points.windows(2) {
-            if self.blocks(last, pair[1]) {
-                last = pair[0];
-                kept.push(last);
-            }
-        }
-        kept.extend(points.last());
-        kept
-    }
-}
 
 /// A wing's way to its goal.
 #[derive(Debug, Clone, Default)]
@@ -198,6 +53,9 @@ struct Way {
 pub(super) struct Wing {
     pub at: [Fixed; 2],
     pub heading: i64,
+    /// It turns as the original's do ([`turned`]). Until network protocol 79
+    /// it turned in an arc from the start.
+    today: bool,
     look_at: i64,
     goal: [Fixed; 2],
     /// Nobody is in sight, and it flies about.
@@ -217,10 +75,11 @@ pub(super) struct Mark {
 }
 
 impl Wing {
-    fn new(at: [Fixed; 2], heading: i64, t: i64) -> Self {
+    fn new(at: [Fixed; 2], heading: i64, today: bool, t: i64) -> Self {
         Self {
             at,
             heading,
+            today,
             look_at: t,
             goal: at,
             wanders: false,
@@ -333,7 +192,9 @@ impl Wing {
         }
         let turn = (bearing(off) - self.heading).rem_euclid(CIRCLE);
         let most = (stride * Fixed::from_int(2)).trunc().max(0x40);
-        self.heading = if turn.min(CIRCLE - turn) <= most {
+        self.heading = if self.today {
+            turned(self.heading, bearing(off), most)
+        } else if turn.min(CIRCLE - turn) <= most {
             bearing(off)
         } else if turn <= CIRCLE / 2 {
             (self.heading + most).rem_euclid(CIRCLE)
@@ -375,7 +236,7 @@ impl Wings {
         let p = &map.pieces[from];
         self.all
             .entry((from, t))
-            .or_insert_with(|| Wing::new(p.exactly(), p.heading(), t));
+            .or_insert_with(|| Wing::new(p.exactly(), p.raw_heading(), map.has_ways(), t));
     }
 }
 
@@ -455,7 +316,7 @@ mod tests {
     /// When a wing from `from` is within 2180 of a fleet at `to`.
     fn arrives(from: Point, to: Point, bodies: &[(Point, i64)]) -> i64 {
         let mut rng = GameRng::new(7);
-        let mut wing = Wing::new(from.map(Fixed::from_int), 0, 0);
+        let mut wing = Wing::new(from.map(Fixed::from_int), 0, true, 0);
         for t in (0..6_000).step_by(STEP as usize) {
             if wing.looks(t, &mut rng) {
                 wing.chase(mark_at(to, 0));
@@ -491,7 +352,7 @@ mod tests {
     #[test]
     fn it_slows_down_at_the_end_of_its_way() {
         let mut rng = GameRng::new(7);
-        let mut wing = Wing::new([Fixed::ZERO; 2], 0, 0);
+        let mut wing = Wing::new([Fixed::ZERO; 2], 0, true, 0);
         wing.chase(mark_at([0, 6_000], 0));
         let field = Field {
             bodies: &[],
