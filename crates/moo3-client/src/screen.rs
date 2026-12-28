@@ -1315,7 +1315,9 @@ fn place(
             // One line along a side of the rect (`tContentSRLine`, draw at
             // 0x715cc0): its bytes are the side (0 top, 1 bottom, 2 left,
             // 3 right, 4 down the middle, 5 across the middle) and the
-            // width; Race Picks' divider above the total is one.
+            // width; Race Picks' divider above the total is one. Between
+            // the two bytes stand how far right and down it is moved and
+            // its length, 0 for the whole side.
             let Some(Value::U16(c)) = hook.values.iter().find(|v| matches!(v, Value::U16(_)))
             else {
                 continue;
@@ -1333,7 +1335,17 @@ fn place(
             let [r, g, b] = colour_15(*c);
             let mut dot = Image::new(1, 1);
             dot.rgba.copy_from_slice(&[r, g, b, 255]);
-            let (p, sz) = match side {
+            let moved: Vec<f32> = hook
+                .values
+                .iter()
+                .skip_while(|v| !matches!(v, Value::U8(_)))
+                .filter_map(|v| match v {
+                    Value::U32(n) => Some(*n as i32 as f32),
+                    _ => None,
+                })
+                .collect();
+            let moved = |i: usize| moved.get(i).copied().unwrap_or(0.0);
+            let (mut p, mut sz) = match side {
                 1 => ([at[0], at[1] + size[1] - w], [size[0], w]),
                 2 => (at, [w, size[1]]),
                 3 => ([at[0] + size[0] - w, at[1]], [w, size[1]]),
@@ -1341,6 +1353,10 @@ fn place(
                 5 => ([at[0], at[1] + (size[1] / 2.0).floor()], [size[0], w]),
                 _ => (at, [size[0], w]),
             };
+            p = [p[0] + moved(0), p[1] + moved(1)];
+            if moved(2) > 0.0 {
+                sz[usize::from(matches!(side, 2..=4))] = moved(2);
+            }
             out.push(Placed {
                 image: dot,
                 at: p,
@@ -4147,6 +4163,27 @@ pub(crate) mod tests {
         assert_eq!(at(1), ([100.0, 50.0], [4.0, 4.0]));
         assert_eq!(at(3), ([198.0, 88.0], [4.0, 4.0]));
         assert_eq!(at(0), ([100.0, 50.0], [200.0, 80.0]));
+    }
+
+    /// A line hook is moved right and down by its own numbers and can have a
+    /// length: the white edge right of the HISTORY graph stands 16 in.
+    #[test]
+    fn a_line_hook_is_moved_and_has_a_length() {
+        let mut layout = panel("", 0xa4);
+        let mut at = |side: u8, moved: [i32; 3]| {
+            let mut hook = hook(10, 1, 0, "CNSRLINE", Value::U16(0x7fff));
+            hook.values.push(Value::U8(side));
+            hook.values
+                .extend(moved.map(|v| Value::U32(v.cast_unsigned())));
+            hook.values.extend([Value::U8(1), Value::U8(0)]);
+            layout.nodes[1] = hook;
+            let placed = lay_out(&layout, [0.0, 0.0], &View::default(), &mut Fake);
+            (placed[0].at, placed[0].size)
+        };
+        assert_eq!(at(1, [0, -16, 0]), ([100.0, 113.0], [200.0, 1.0]));
+        assert_eq!(at(3, [-16, 0, 0]), ([283.0, 50.0], [1.0, 80.0]));
+        assert_eq!(at(2, [110, 1, 78]), ([210.0, 51.0], [1.0, 78.0]));
+        assert_eq!(at(0, [1, 1, 199]), ([101.0, 51.0], [199.0, 1.0]));
     }
 
     #[test]

@@ -1903,19 +1903,13 @@ impl Exchange {
             if to[1] + SIZE[1] > list.at[1] + list.size[1] + 1.0 {
                 break;
             }
-            // The box and its frame in the relation's colour (`RelBordG`),
-            // the race picture under the frame (`DipRaceG`), which covers the
-            // white edge it is painted with, the picked
-            // box's light (`highlite`), the glow of messages not looked at
-            // (`PndGlowG`), then the count (`MsgsCntR`) and the mark
-            // (`StatIcnR`).
+            // The box, the race picture as large as it (`DipRaceG`), and over
+            // the white edge that is painted with the frame in the
+            // relation's colour (`RelBordG`), the picked box's light
+            // (`highlite`), the glow of messages not looked at (`PndGlowG`),
+            // then the count (`MsgsCntR`) and the mark (`StatIcnR`).
             let mut v = View::default();
-            if let Some(p) = &b.picture {
-                v.pictures.insert(BOX.into(), p.clone());
-            } else {
-                v.fades.insert(BOX.into(), 0.0);
-            }
-            v.tints.insert(format!("{BOX}/c4white2_1pb"), b.colour);
+            v.fades.insert(BOX.into(), 0.0);
             v.hide = ["MsgsCntR", "StatIcnR"].map(String::from).to_vec();
             out.extend(screen::lay_out_node_at(panel, node, to, &v, paint));
             let mut over = |name: &str, by: f32| {
@@ -1926,6 +1920,11 @@ impl Exchange {
                     size: [SIZE[0] + 2.0 * by, SIZE[1] + 2.0 * by],
                 })
             };
+            out.extend(b.picture.as_deref().and_then(|p| over(p, 0.0)));
+            if let Some(frame) = over("c4white2_1pb", 0.0) {
+                let frame = crate::system_screen::coloured(frame.image, b.colour);
+                out.extend(Placed::nine_slice(&frame, to, SIZE));
+            }
             if self.them == Some(b.empire) {
                 out.extend(over("c4white_semi", 0.0));
             }
@@ -2265,6 +2264,43 @@ mod tests {
         assert_eq!(box_at([10.0, 10.0], [100.0, 20.0]), Some(1));
         assert_eq!(box_at([10.0, 10.0], [97.0, 20.0]), None);
         assert_eq!(box_at([10.0, 10.0], [20.0, 90.0]), Some(8));
+    }
+
+    /// An empire's picture fills its box and the frame in the relation's
+    /// colour goes over it, hiding the white edge it is painted with.
+    #[test]
+    fn a_boxs_coloured_frame_is_over_the_picture() {
+        /// The race pictures come out a pixel wide, all others three.
+        struct Named;
+        impl Painter for Named {
+            fn picture(&mut self, name: &str) -> Option<crate::image::Image> {
+                let wide = if name.ends_with("_off") { 1 } else { 3 };
+                let mut p = crate::image::Image::new(wide, wide);
+                p.rgba.fill(255);
+                Some(p)
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<crate::image::Image> {
+                None
+            }
+        }
+        let Some((state, layouts)) = game() else {
+            return;
+        };
+        let desk = Desk::new(&state, &layouts);
+        let colour = desk.x.boxes(&desk.game())[0].colour;
+        let drawn = desk
+            .x
+            .inbox_pieces(&desk.game(), &layouts, [0.0; 2], &mut Named);
+        let race = drawn
+            .iter()
+            .position(|p| p.image.width == 1 && p.size == SIZE)
+            .expect("the race's picture");
+        let mut white = crate::image::Image::new(1, 1);
+        white.rgba.fill(255);
+        let frame = crate::system_screen::coloured(white, colour);
+        let corner = &drawn[race + 1];
+        assert_eq!(corner.at, drawn[race].at);
+        assert_eq!(corner.image.rgba[..3], frame.rgba[..3]);
     }
 
     #[test]

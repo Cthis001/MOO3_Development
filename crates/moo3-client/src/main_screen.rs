@@ -6746,6 +6746,26 @@ pub fn history_graph(
     g
 }
 
+/// The pixels of the graph's line from `a` to `b`, whole ones as the
+/// original draws them: for each column its x, and the first and last row.
+/// A column runs from the line's height at its left edge to that at its right
+/// one, so the steps hang together. The column of `b` is the next line's.
+pub fn graph_steps(a: [f32; 2], b: [f32; 2]) -> Vec<[f32; 3]> {
+    let [x, y] = a.map(|v| v as i64);
+    let (wide, down) = (b[0] as i64 - x, b[1] as i64 - y);
+    (0..wide)
+        .map(|i| {
+            let from = y + (down * i).div_euclid(wide);
+            let to = if down > 0 {
+                y + (down * (i + 1) - 1).div_euclid(wide)
+            } else {
+                y + (down * (i + 1)).div_euclid(wide)
+            };
+            [x + i, from.min(to), from.max(to)].map(|v| v as f32)
+        })
+        .collect()
+}
+
 /// The HISTORY tab's list of empires (`EmprsLst`, rows of `EmprsTmp`, 25
 /// high): each empire with its box to graph it (ticked) and its flag in
 /// its colour. The picked one is lit.
@@ -11955,6 +11975,27 @@ pub(crate) mod tests {
         assert!(g.columns.is_empty(), "{:?}", g.columns);
         // 39 up and 25 more are less than one step of 75.
         assert!(g.rows.is_empty(), "{:?}", g.rows);
+        // Steps as in the original's picture: 6 up over a turn, 3 down.
+        assert_eq!(
+            graph_steps([0.0, 273.0], [5.0, 267.0]),
+            [
+                [0.0, 271.0, 273.0],
+                [1.0, 270.0, 271.0],
+                [2.0, 269.0, 270.0],
+                [3.0, 268.0, 269.0],
+                [4.0, 267.0, 268.0]
+            ]
+        );
+        assert_eq!(
+            graph_steps([0.0, 291.0], [5.0, 294.0]),
+            [
+                [0.0, 291.0, 291.0],
+                [1.0, 291.0, 292.0],
+                [2.0, 292.0, 292.0],
+                [3.0, 292.0, 293.0],
+                [4.0, 293.0, 293.0]
+            ]
+        );
         // Taken off the graph, it has no line.
         let off = HistoryView {
             hidden: history_empires(&state, me),

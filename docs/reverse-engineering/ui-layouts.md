@@ -320,8 +320,11 @@ gone.
 first byte the line's width (the boxes' black frame). `CNSRLINE`
 (`tContentSRLine`, format `iiihbiiibb`, draw at `0x715cc0`) draws one
 line: `u16` colour, then a side byte (0 top, 1 bottom, 2 left, 3 right,
-4 down the middle, 5 across the middle) and the width; Race Picks'
-divider above the points total is `[0x7fff, 0, 1, 0]`.
+4 down the middle, 5 across the middle), how far right and down the line is
+moved, its length (0 for the whole side) and the width; Race Picks'
+divider above the points total is `[0x7fff, 0, 0, 0, 0, 1, 0]`. The port left
+the shifts and the length out until 2026-12-27, so doubled lines lay on each
+other and the white edges right of and under the HISTORY graph on its rim.
 
 Sibling rects are drawn in their file order, except where the original
 draws one over the rest: Start New Game's Chosen Race box (`ngoRRace`)
@@ -4219,12 +4222,16 @@ the first and last turn of contact (`+0x30`, `+0x34`).
   times 3, 9, 0.02 or 0.0005 pixels and the Y scale. The graph is five
   pixels a turn wide, and as high as its highest point plus 25, but no less
   than its rect. A hidden empire's points count for the height too
-  (`0x45f310` hides only its line). Heights are cut to whole pixels.
+  (`0x45f310` hides only its line). Heights are cut to whole pixels. Nothing is
+  smoothed: a column of a line runs from its height at the column's left edge to that
+  at its right one (`main_screen::graph_steps`, read off the original's picture).
 * **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
   25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
   words at the top and at the left (2, row - 14). Across there are only as many
   as there have been turns (5 x turn x 0.004, cut), so none on turn 41 however wide the
-  rect; upwards (highest + 25) / step, cut too. A line at each number is
+  rect; upwards (highest + 25) / step, cut too. The words are in the thin font, the
+  lines across a pixel over the number's height and the ones down darker (82 grey, not
+  99). A line at each number is
   grey (`0x769330(12,12,12)`) with Show Grid on, black with it off.
   `DspGridB` (`0x460c40`) is on at first.
 * **Scale Y-axis by** (`YAxsMulT`, `%2.2f`; `0x460af0`). An arrow adds 0.01,

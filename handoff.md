@@ -1,9 +1,10 @@
-# Handoff: the star map's place, and presses and drags on it (row 7.14), 2026-12-27
+# Handoff: small display differences from QA (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
+([the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
+[a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
 [words at the original's height](docs/handoffs/word-heights/handoff.md),
 [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
 [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
@@ -93,31 +94,40 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/map-place-and-presses.md); how the original does it is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Where the map is centred, and what a press on
-it does". Only the client changed.
+[Plan and outcome](docs/plans/small-display-differences.md); how the original does it is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md). Only drawing changed: no turn rule and no new
+protocol number.
 
-* Going to a star centres the map on its place cut to whole parsecs, as in the original (bug 202, kept).
-  Stars now lie within a pixel of the original's on KLACKON turn 200 (they were 4 left and 4 up) and
-  HUMAN turn 1, at 800x600 and 1280x800.
-* Star names with a tail (g, p, q) stood 2 pixels high: a name now stands on its base line. The names
-  were 2 up and 3 left; of the 20 that could be measured none is off in height now, and none by more than
-  a pixel across, at 800x600 and 1280x800.
-* The left button acts on the map as it goes down (`Hud::press_map`); letting go only drops a ship
-  picture that was dragged.
-* A right-button drag goes as far as the original's, 2.35 times the pointer's way at the closest zoom,
-  and the map stops where the original's does (bug 203, kept: the box is mirrored). A slow drag does
-  nothing, as there (bug 204, kept); how slow hangs on the original's frame rate, the port takes 60.
-* The farthest zoom was right: 1 pixel a parsec in both games. QA's port needed more notches only
-  because of the notch's size, which PR 710 changes.
+* **HISTORY graph (QA 338).** It stood a turn too late. Now each turn shows the same snapshot as the
+  original's, in whole unsmoothed pixels, so crossing lines hide each other instead of turning pink or
+  white. Its numbers are in the thin font and its grid and white edges are where the original's are.
+* **Frames (339).** Pictures the game sets at run time (portraits, emblems, SitRep icons) were stretched
+  over their rect. They keep their own size as their layout says. The DIPLOMACY in-box's coloured frames lie over the
+  portraits' own white edge.
+* **FOREIGN OFFICE (340)** has one blank. **Technology matrix (341):** within a level known ones come
+  first, then those being researched, then the ghosted. **PLANETARY INFRASTRUCTURE (342)** has no lines.
+* **Words** are cut to a whole pixel across, stand by the width the original takes them to have, and the
+  bottom tabs' and top bar's have their dark copy. On 18 screens at 800 by 600, 1154 words are exactly in
+  place (634 before), of about 1200 that could be told.
+* **Line hooks** (`CNSRLINE`) are moved and as long as the layout says, on every screen.
+
+Not faults, nothing changed:
+
+* **343:** the declaration of war has three wordings, drawn by chance (`DIPLO013` to `015`).
+* **347:** the original keeps the picked row in the Planets list too, whatever way the player leaves.
+* **SAVE GAME's name** has no spaces of its own at its end; a typed space is one space.
 
 ## Left
 
-* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. The same rule explains the 6
-  pixels at the start; the Home key tilts the map in both games, for as long as it is held, so what was
-  measured after it depends on the press. Use `h` to go home when comparing.
-* The original's map was read from its memory: `MOO3_RE/mapplace` (`orig.py`, `mem.py`, `t1.py` to
-  `t6.py`; the copy of the game was deleted, copy the install to `orig/` again).
-* The lists of [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md), [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for its first
-  line, the star names, done here), [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md)
-  and the handoffs they name still stand.
+* When SAVE GAME asks before overwriting was not looked at: QA is still checking that.
+* The encyclopedia's panel still stands 2 pixels left of the original's, words and all. Held buttons are
+  still not drawn held.
+* SHIPYARDS' FLEETS list: small light dashes stand at the foot of the black headings, between the columns.
+  The original has none (seen side by side here; they were there before).
+* A few words are a pixel off across: `SELECTED OPTION INFORMATION:`, `KLACKON ` with its blank at the
+  end, TECHNOLOGY's title.
+* Scripts: `MOO3_RE/small338` (`wordsx.py` compares words across and down, `ext2.py` fits text widths,
+  `up.sh` and `orig.py` drive the original).
+* The lists of [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md), [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
+  [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for words across and the dark
+  copy, done here) and the handoffs they name still stand.
