@@ -3578,6 +3578,7 @@ impl Hud {
             child_named(layout, "RPcksLst", ROW_TEMPLATE),
             child_named(layout, "PicksLst", ROW_TEMPLATE),
         ];
+        let room = moo3_client::race_picks::Screen::pick_room(&parts);
         for row in s.rows(&parts) {
             let Some(template) = templates[usize::from(row.current)] else {
                 continue;
@@ -3595,6 +3596,11 @@ impl Hud {
             let drawn = lay_out_node_at(layout, template, row.at, &v, painter);
             let cut = |p| moo3_client::image::clipped(p, lo, hi);
             out.extend(drawn.into_iter().filter_map(cut));
+            if let (false, Some((at, size))) = (row.current, room) {
+                let wide = [size[0], moo3_client::race_picks::ROW];
+                let line = moo3_client::screen::row(ROW_TEMPLATE, row.at, wide);
+                moo3_client::screen::shown_in(at, size, [line]);
+            }
         }
         if let Some((panel, v, at)) = self.race_picks_panel(s, &parts) {
             out.extend(lay_out(&panel, at, &v, painter));
@@ -4964,7 +4970,9 @@ impl Hud {
         if let Some(Front::Race(s)) = &self.front {
             let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
             let menu = self.all.get(&choose_race::COLOUR_MENU.to_ascii_lowercase());
-            screen.extend(race_extras(&mut painter, &s.extras(&areas), menu));
+            let extras = s.extras(&areas);
+            screen.extend(race_extras(&mut painter, &extras, menu));
+            s.note(&extras);
         }
         if let Some(Front::RacePicks(s)) = &self.front {
             screen.extend(self.race_picks_pieces(s, &layout, &view, &mut painter));
@@ -5244,6 +5252,13 @@ impl Hud {
                 };
                 let at = [list.at[0], list.at[1] + down];
                 let row = moo3_client::screen::lay_out_node_at(l, root, at, v, &mut painter);
+                // A game is picked as the button is let go; a player's line
+                // does nothing itself.
+                if !setup.hosting {
+                    let wide = [list.size[0] - setup::GAMES_BAR, setup::GAME_ROW];
+                    let line = moo3_client::screen::row(name, at, wide);
+                    moo3_client::screen::shown_in(list.at, [wide[0], list.size[1]], [line]);
+                }
                 out.extend(
                     row.into_iter()
                         .filter_map(|p| moo3_client::image::clipped(p, list.at, end)),
@@ -5339,23 +5354,19 @@ impl Hud {
                 moo3_client::setup::ROOM_BOX,
                 moo3_client::setup::RELAY_BOX,
             ];
-            if let Some(a) = hit(&parts, q) {
-                setup.click(&a.name, &a.label, None)
-            } else if let Some(a) = parts
+            // The list first: its bar's arrows are buttons of the layout.
+            if let Some(a) = parts
                 .iter()
-                .rev()
-                .find(|a| a.contains(q) && boxes.contains(&a.name.as_str()))
+                .find(|a| a.name == moo3_client::setup::GAMES && a.contains(q))
             {
-                setup.click(&a.name, "", None)
+                setup.games_click([q[0] - a.at[0], q[1] - a.at[1]], a.size)
+            } else if let Some(a) = hit(&parts, q) {
+                setup.click(&a.name, &a.label, None)
             } else {
-                let area = parts
-                    .iter()
-                    .find(|a| a.name == moo3_client::setup::GAMES && a.contains(q));
-                let mut picked = None;
-                if let Some(a) = area {
-                    picked = setup.games_click([q[0] - a.at[0], q[1] - a.at[1]], a.size);
-                }
-                picked
+                let mut parts = parts.iter().rev();
+                parts
+                    .find(|a| a.contains(q) && boxes.contains(&a.name.as_str()))
+                    .and_then(|a| setup.click(&a.name, "", None))
             }
         };
         // The relay's box shows only the end of its words.
@@ -10707,6 +10718,19 @@ impl Hud {
         }
     }
 
+    /// The left button goes down at `p` (in the window): on the SHIP TASK
+    /// FORCE screen a ship of the rings there may be dragged.
+    fn ship_press(&mut self, p: [f32; 2]) {
+        use moo3_client::task_force_window::{AT, LAYOUT};
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let layout = self.all.get(&LAYOUT.to_ascii_lowercase());
+        if let (Some(window), Some(l)) = (&mut self.task_force, layout) {
+            let parts = moo3_client::screen::areas(l, AT, &View::default());
+            window.press(&parts, q);
+        }
+    }
+
     /// The pointer at `p` (in the window) with the left button held: on the
     /// SHIP TASK FORCE screen it drags a ship of the rings.
     fn ship_drag(&mut self, p: [f32; 2]) -> bool {
@@ -10719,6 +10743,9 @@ impl Hud {
     /// The left button let go at `p`: a ship dragged there drops.
     fn ship_drop(&mut self, p: [f32; 2], state: &GameState, player: Option<EmpireId>) -> bool {
         if !self.ship_drag(p) {
+            if let Some(window) = &mut self.task_force {
+                window.let_go();
+            }
             return false;
         }
         let (scale, at) = self.fit;
@@ -10879,7 +10906,8 @@ impl Hud {
             let root = l.roots().next().and_then(|r| r.position());
             let root = root.unwrap_or_default();
             let at = [piece.at[0] - root[0], piece.at[1] - root[1]];
-            drawn.extend(lay_out(l, at, &piece.view, painter));
+            let line = moo3_client::screen::lay_out_line;
+            drawn.extend(line(l, at, &piece.view, [top, foot], painter));
             out.extend(drawn.into_iter().filter_map(cut));
         }
         out
@@ -11013,6 +11041,12 @@ impl Hud {
         if let Some(panel) = self.all.get(&window.panel().to_ascii_lowercase()) {
             out.extend(content_pictures(panel, gw::OVERVIEW_AT, &tab, painter));
             let areas = moo3_client::screen::areas(panel, gw::OVERVIEW_AT, &View::default());
+            if let Some(list) = areas.iter().find(|a| a.name == gw::UNIT_LIST) {
+                for [[x, y], size] in window.detail_lines(list.size) {
+                    let at = [list.at[0] + x, list.at[1] + y];
+                    moo3_client::screen::row_shown(gw::UNIT_LIST, at, size, list);
+                }
+            }
             let list = areas.iter().find(|a| a.name == gw::OVERVIEW_LIST);
             for (name, [x, y], words) in window.overview(strings) {
                 let layout = self.all.get(&name.to_ascii_lowercase());
@@ -17950,11 +17984,6 @@ impl App {
             let left = button == MouseButton::Left;
             let (state, queued) = (self.session.view(), self.session.queued());
             let player = self.session.player;
-            let dropped = left && self.hud.ship_drop(self.cursor, state, player);
-            if dropped {
-                self.refresh();
-                return;
-            }
             if left && self.hud.school_drop(self.cursor, state, player, queued) {
                 self.refresh();
                 return;
@@ -18052,6 +18081,7 @@ impl App {
             audio.play(area.press);
         }
         self.hold_down(area, double);
+        self.hud.ship_press(self.cursor);
         self.refresh();
         true
     }
@@ -18714,10 +18744,8 @@ impl ApplicationHandler for App {
                     self.refresh_soon();
                 } else if self.front_held && self.hud.front.is_some() {
                     // Nothing else there goes with the pointer.
-                } else if self.front_held
-                    && (self.hud.ship_drag(now)
-                        || self.hud.school_drag(now)
-                        || self.planet_drag(now))
+                } else if self.down.is_some() && self.hud.ship_drag(now)
+                    || self.front_held && (self.hud.school_drag(now) || self.planet_drag(now))
                 {
                     self.refresh();
                 } else {
@@ -18772,7 +18800,10 @@ impl ApplicationHandler for App {
                 match down {
                     // Let go off it, or with it gone, a button does nothing.
                     Some(down) if down.area.waits => {
-                        if self.stays_on(&down) {
+                        let (p, player) = (self.cursor, self.session.player);
+                        if self.hud.ship_drop(p, self.session.view(), player) {
+                            // A ship of the rings was dragged: no click.
+                        } else if self.stays_on(&down) {
                             self.mouse_button(true, button, Some(&down), event_loop);
                             self.mouse_button(false, button, Some(&down), event_loop);
                         }
@@ -19520,6 +19551,7 @@ fn run() -> ExitCode {
                         session.queue(order);
                     }
                 } else if !hud.school_drop(*to, session.view(), player, session.queued()) {
+                    hud.ship_press(at);
                     hud.ship_drop(*to, session.view(), player);
                     let (state, queued) = (session.view(), session.queued());
                     let (_, order) = hud.planet_drop(*to, state, player, queued);
