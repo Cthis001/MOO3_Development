@@ -36,6 +36,7 @@ pub mod fleet_box;
 pub mod foreign_matrix;
 pub mod formation_window;
 pub mod frame;
+pub mod full_screen;
 pub mod ground_window;
 pub mod held;
 pub mod help_text;

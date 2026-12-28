@@ -24,6 +24,8 @@ On the map: drag to pan, scroll to zoom, ? for the list of keys, Shift+Enter
 or the TURN button to end the turn. GAME MENU has Options, Save Game, Load
 Game and Quit Game.
 
+Alt+Enter, on any screen, switches to full screen and back.
+
 Playing with others
 -------------------
 
