@@ -840,6 +840,7 @@ fn underline(
                     local: at,
                     lights: true,
                     repeats: false,
+                    waits: false,
                 };
                 LINKS.with(|l| l.borrow_mut().push(area.clone()));
                 shown([area]);
@@ -1172,8 +1173,10 @@ fn place(
             {
                 frame = 2;
             }
-            if frame == 0 && is_lit(&name, at) {
-                frame = 1;
+            // One that is chosen or open does not change while held.
+            let held = frame == 0 && is_held(&name, at);
+            if frame == 0 {
+                frame = look(&name, at);
             }
             let Some(wanted) = picture_name(hook) else {
                 continue;
@@ -1204,14 +1207,15 @@ fn place(
             }
             // A pressed or chosen button has white words, whatever its
             // layout's colour (the chosen species on CHOOSE PLAYER RACE).
-            if frame == 2 {
+            // One held down keeps its words' own.
+            if frame == 2 && !held {
                 tab_words = Some([255, 255, 255]);
             }
             // A screen's tab (`but_lefttab`, `but_toptab3_i`...) has white
             // words when open and black ones when not, whatever its
             // layout copy says (the original's MATRIX and LEDGER tabs).
             if class == "SMRTAPTR" && file.contains("tab") {
-                tab_words = Some(if frame == 2 {
+                tab_words = Some(if frame == 2 && !held {
                     [255, 255, 255]
                 } else {
                     [0, 0, 0]
@@ -1222,9 +1226,9 @@ fn place(
             // too: one routine greys them all (`0x734790`).
             if frame == 3 {
                 tab_words = Some(GREYED_WORDS);
-                if sinks(hook) {
-                    sunk = 1.0;
-                }
+            }
+            if (frame == 3 || held) && sinks(hook) {
+                sunk = 1.0;
             }
             // One the size of its rect is left whole: cut up, its parts can
             // part by a pixel when the window is scaled.
@@ -1400,7 +1404,11 @@ fn place(
                 .buttons
                 .get(&format!("{name}@{},{}", pos[0], pos[1]))
                 .or_else(|| view.buttons.get(&name));
-            let frame = u32::from(frame.copied().unwrap_or(0).min(3));
+            // It opens its list at the press, so it is never seen pressed.
+            let frame = match u32::from(frame.copied().unwrap_or(0).min(3)) {
+                0 => u32::from(is_lit(&name, at)),
+                set => set,
+            };
             if frame == 3 {
                 tab_words = Some(GREYED_WORDS);
             }
@@ -1441,9 +1449,15 @@ fn place(
             // Its guide column (97 wide for a 96-wide bar) marks only the
             // frames' tops, so it goes whatever `guide` finds.
             let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
-            let frame = view.buttons.get(&name).map_or(0, |f| u32::from(*f).min(3));
+            let frame = match view.buttons.get(&name) {
+                Some(f) if *f > 0 => u32::from(*f).min(3),
+                _ => look(&name, at),
+            };
             if frame == 3 {
                 tab_words = Some(GREYED_WORDS);
+            }
+            if frame == 2 && is_held(&name, at) && sinks(hook) {
+                sunk = 1.0;
             }
             let image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             out.extend(Placed::nine_slice(&image, at, size));
@@ -1459,19 +1473,19 @@ fn place(
             if let Some(waits) = crate::held::Waits::of(hook).filter(|_| !still) {
                 crate::held::note(waits, at, size);
             }
-            let frame = if still { 3 } else { 0 };
+            let frame = if still { 3 } else { look(&name, at) };
             let image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             out.push(Placed { image, at, size });
         } else if class == "SPCBKI32" {
             // A spinner's step button: four frames (normal, lit, pressed,
-            // greyed) stacked; it shows the first.
+            // greyed) stacked.
             if let Some(waits) = crate::held::Waits::of(hook) {
                 crate::held::note(waits, at, size);
             }
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
             };
-            out.push(Placed::at(frame(&strip, 0), at));
+            out.push(Placed::at(frame(&strip, look(&name, at)), at));
         } else if (class == "SMSTTILE" || class == "TRISTILE")
             && (((view.unlit.contains(&name)
                 || view.unlit.contains(&format!("{name}/{}", hook.name.text())))
@@ -2544,11 +2558,14 @@ pub struct Area {
     /// Where it was laid out, before [`transform`] moved it onto the
     /// window: with its name, how [`set_lit`] picks it.
     pub local: [f32; 2],
-    /// Whether it is a button whose picture lights under the pointer
-    /// (`CALBKATO`, `CALBKI32`).
+    /// Whether it is a button whose picture lights under the pointer, and
+    /// looks pressed while held ([`LIGHTS`]).
     pub lights: bool,
     /// Whether it goes on while held down ([`crate::held`]).
     pub repeats: bool,
+    /// Whether it does its work when it is let go, not when it is pressed
+    /// ([`WAITS`]).
+    pub waits: bool,
 }
 
 impl Area {
@@ -2811,6 +2828,11 @@ pub fn shown_under(p: [f32; 2]) -> Option<Area> {
     })
 }
 
+/// What was drawn shows no help boxes.
+pub fn forget_help() {
+    HELPS.with(|h| *h.borrow_mut() = Default::default());
+}
+
 /// Rects drawn by hand, not by [`lay_out`]: the pointer finds the
 /// clickable ones among them.
 pub fn shown(areas: impl IntoIterator<Item = Area>) {
@@ -2842,6 +2864,7 @@ pub fn cover_rect(at: [f32; 2], size: [f32; 2]) {
         local: at,
         lights: false,
         repeats: false,
+        waits: false,
     };
     crate::held::cover_rect(at, size);
     HELPS.with(|s| {
@@ -2888,6 +2911,53 @@ pub(crate) fn is_lit(name: &str, at: [f32; 2]) -> bool {
     })
 }
 
+thread_local! {
+    /// The button held down with the pointer on it, as [`LIT`].
+    static HELD: std::cell::RefCell<Option<(String, [f32; 2])>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
+/// The left button is down on `area` (or on none): it looks pressed when
+/// screens are next drawn. Whether that changes how any looks.
+pub fn set_held(area: Option<&Area>) -> bool {
+    let held = area.filter(|a| a.lights).map(|a| (a.name.clone(), a.local));
+    HELD.with(|h| {
+        let mut h = h.borrow_mut();
+        let changed = *h != held;
+        *h = held;
+        changed
+    })
+}
+
+/// A button by its name and where it was laid out.
+type Spot = (String, [f32; 2]);
+
+/// The buttons that are lit and held down, for pictures that are kept.
+pub fn lit_and_held() -> [Option<Spot>; 2] {
+    [
+        LIT.with(|l| l.borrow().clone()),
+        HELD.with(|h| h.borrow().clone()),
+    ]
+}
+
+fn is_held(name: &str, at: [f32; 2]) -> bool {
+    HELD.with(|h| {
+        h.borrow().as_ref().is_some_and(|(n, a)| {
+            n == name && (a[0] - at[0]).abs() < 0.5 && (a[1] - at[1]).abs() < 0.5
+        })
+    })
+}
+
+/// The frame a button at rest shows: up, lit under the pointer, or pressed
+/// while it is held down (`0x7344f0`, `0x734550`).
+fn look(name: &str, at: [f32; 2]) -> u32 {
+    match (is_held(name, at), is_lit(name, at)) {
+        (true, _) => 2,
+        (_, lit) => u32::from(lit),
+    }
+}
+
 /// The sounds a panel tab makes as its panel opens and closes (events 6
 /// and 7: `APRTOPEN`, `APRTCLSE`).
 pub const PANEL_OPENS: &str = "aperopen";
@@ -2924,6 +2994,18 @@ const CLICKABLE: &[&str] = &[
     "LSACRBTN",
 ];
 
+/// Those whose picture lights under the pointer and looks pressed while the
+/// button is down on them. Check boxes and radio buttons (`SMVALBTN`) have
+/// no such frames.
+const LIGHTS: &[&str] = &[
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "TMADJBTN", "VLSPNBTN", "SPCBKI32", "DDMENUTX", "LSACRBTN",
+];
+
+/// Those that do their work when the button is let go on them (slot 22,
+/// from `0x7336d0`; the check boxes' `0x700c80`). The arrows and the
+/// drop-downs do it at the press.
+const WAITS: &[&str] = &["SMRTAPTR", "CALBKATO", "CALBKI32", "LSACRBTN", "SMVALBTN"];
+
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {
     let name = rect.name.text();
     if hidden(layout, rect, &name, view) {
@@ -2942,6 +3024,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         local: at,
         lights: false,
         repeats: false,
+        waits: false,
     };
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
@@ -2960,13 +3043,19 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
             area.repeats = crate::held::Waits::of(hook).is_some();
         }
         // A tab lights too while its panel is shut (`0x7371e0`).
-        if matches!(class.as_str(), "CALBKATO" | "CALBKI32" | "SMRTAPTR") {
-            area.lights = true;
-        }
+        area.lights |= LIGHTS.contains(&class.as_str());
+        area.waits |= WAITS.contains(&class.as_str());
     }
     if view.idle.contains(&area.name) {
         (area.clickable, area.lights, area.rollover) = (false, false, None);
     }
+    // A greyed button takes no press at all, so none waits.
+    let pos = rect.position().unwrap_or_default();
+    let set = view
+        .buttons
+        .get(&format!("{}@{},{}", area.name, pos[0], pos[1]))
+        .or_else(|| view.buttons.get(&area.name));
+    area.waits &= area.clickable && set != Some(&3);
     out.push(area);
     for child in layout.children(rect) {
         collect(layout, child, at, view, out);
@@ -3107,6 +3196,9 @@ pub fn lay_out_rect(
     let d = view.shift.get(name).copied().unwrap_or_default();
     let parent = [at[0] - pos[0] - d[0], at[1] - pos[1] - d[1]];
     place(layout, (rect, ""), parent, view, paint, &mut out);
+    let mut parts = Vec::new();
+    collect(layout, rect, parent, view, &mut parts);
+    shown(parts);
     out
 }
 
@@ -3172,6 +3264,7 @@ pub(crate) mod tests {
             local: [0.0, 0.0],
             lights: false,
             repeats: false,
+            waits: false,
         };
         take_pressed();
         assert!(hit(std::slice::from_ref(&tab), [20.0, 20.0]).is_none());
@@ -3906,6 +3999,7 @@ pub(crate) mod tests {
             local: at,
             lights,
             repeats: false,
+            waits: false,
         };
         let button = area("OkR", [5.0, 5.0], true, true);
         assert!(set_lit(Some(&button)));
@@ -4518,6 +4612,108 @@ pub(crate) mod tests {
                 assert_eq!(placed.len(), 1, "{class} {kind}");
             }
         }
+    }
+
+    /// A button held down shows its third frame and moves what lies on it
+    /// as a greyed one does, but its words keep their colour (CLOSE in the
+    /// original, and the shut tab HISTORY, blue with black words). One that
+    /// is chosen, greyed or open stays as it is.
+    #[test]
+    fn a_held_button_looks_pressed_and_keeps_its_words_colour() {
+        struct Words(Vec<Option<[u8; 3]>>);
+        impl Painter for Words {
+            fn picture(&mut self, _: &str) -> Option<Image> {
+                let mut strip = Image::new(6, 12);
+                for (i, p) in strip.rgba.chunks_exact_mut(4).enumerate() {
+                    p.copy_from_slice(&[100 + (i / 18) as u8, 0, 0, 255]);
+                }
+                Some(strip)
+            }
+            fn text(&mut self, _: &str, style: &TextStyle) -> Option<Image> {
+                self.0.push(style.colour);
+                Some(Image::new(5, 5))
+            }
+        }
+        let make = |class: &str, flags: u8| {
+            let mut h = hook(10, 1, 20, class, Value::U8(flags));
+            h.values.push(Value::Strs(vec!["but_action".into()]));
+            let mut button = rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [50.0, 20.0]);
+            button.name = tag("Btn");
+            Layout {
+                name: "T".into(),
+                flags: 0,
+                nodes: vec![button, h, text_hook(20, 1, "OWN", 0xa4, 0)],
+            }
+        };
+        let draw = |l: &Layout, set: Option<u8>| {
+            let mut view = View::default();
+            view.buttons.extend(set.map(|f| ("Btn".to_owned(), f)));
+            let mut paint = Words(Vec::new());
+            let placed = lay_out(l, [0.0; 2], &view, &mut paint);
+            let words = placed.last().unwrap().at;
+            (placed[0].image.rgba[0] - 100, words, paint.0.pop().unwrap())
+        };
+        for (class, flags, by) in [("CALBKATO", 21, 1.0), ("CALBKI32", 5, 0.0)] {
+            let l = make(class, flags);
+            let area = areas(&l, [0.0; 2], &View::default()).remove(0);
+            assert!(area.lights && area.waits, "{class}");
+            let (frame, up, colour) = draw(&l, None);
+            assert_eq!(frame, 0);
+            assert!(set_lit(Some(&area)));
+            assert_eq!(draw(&l, None), (1, up, colour));
+            assert!(set_held(Some(&area)));
+            assert!(!set_held(Some(&area)));
+            assert_eq!(draw(&l, None), (2, up.map(|v| v + by), colour));
+            for set in [2, 3] {
+                let held = draw(&l, Some(set));
+                set_held(None);
+                assert_eq!(held, draw(&l, Some(set)), "{class} {set}");
+                set_held(Some(&area));
+            }
+            // Dragged off, it is up again.
+            assert!(set_held(None) && set_lit(None));
+            assert_eq!(draw(&l, None), (0, up, colour));
+        }
+    }
+
+    /// Which controls do their work when let go (`0x7336d0`), and which at
+    /// the press; a greyed or idle one waits for nothing.
+    #[test]
+    fn buttons_wait_to_be_let_go_and_arrows_do_not() {
+        let area = |class: &str, view: &View| {
+            let mut button = rect(1, [0, 0, 0, 0, 10], [10.0, 10.0], [50.0, 20.0]);
+            button.name = tag("Btn");
+            let l = Layout {
+                name: "T".into(),
+                flags: 0,
+                nodes: vec![button, hook(10, 1, 0, class, Value::U8(5))],
+            };
+            areas(&l, [0.0; 2], view).remove(0)
+        };
+        let plain = View::default();
+        for (class, lights, waits) in [
+            ("CALBKATO", true, true),
+            ("CALBKI32", true, true),
+            ("SMRTAPTR", true, true),
+            ("LSACRBTN", true, true),
+            ("SMVALBTN", false, true),
+            ("SPCBKI32", true, false),
+            ("TMADJBTN", true, false),
+            ("VLSPNBTN", true, false),
+            ("DDMENUTX", true, false),
+            ("BINFODSP", false, false),
+        ] {
+            let a = area(class, &plain);
+            assert_eq!((a.lights, a.waits), (lights, waits), "{class}");
+        }
+        for key in ["Btn", "Btn@10,10"] {
+            let mut grey = View::default();
+            grey.buttons.insert(key.into(), 3);
+            assert!(!area("CALBKATO", &grey).waits);
+        }
+        let mut idle = View::default();
+        idle.idle.push("Btn".into());
+        assert!(!area("CALBKATO", &idle).waits);
     }
 
     /// What lies on a greyed button goes a pixel right and down where the

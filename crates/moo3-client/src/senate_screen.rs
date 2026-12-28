@@ -748,6 +748,7 @@ impl Tab {
         if let (Some(area), Some(node)) = (named(&areas, PANELS), layout.nodes.iter().find(panels))
         {
             held = screen::lay_out_node_at(layout, node, area.at, &view, paint);
+            screen::shown(screen::node_areas(layout, node, area.at, &view));
         }
         view.hide.push(PANELS.into());
         out.extend(screen::lay_out(layout, at, &view, paint));

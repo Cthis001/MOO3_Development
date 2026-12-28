@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -21,7 +21,8 @@
 //! and the right button drags the map. On any control a right click shows
 //! its help. `--click`
 //! clicks at a window point before `--screenshot` (`,double` clicks twice), and `--hover X,Y`
-//! rests the pointer there for it (lighting the button under it);
+//! rests the pointer there for it (lighting the button under it), `--hold X,Y`
+//! with the left button down;
 //! `--turn TURN,TILT` turns and tilts the map for it, in degrees;
 //! `--screenshot` draws the galaxy map to a BMP file and exits
 //! without opening a window. With neither `--install` nor
@@ -80,7 +81,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -99,6 +100,8 @@ struct Args {
     drags: Vec<(usize, [f32; 2])>,
     /// Where the pointer rests for `--screenshot`.
     hover: Option<[f32; 2]>,
+    /// The left button is down there, for `--screenshot`.
+    hold: Option<[f32; 2]>,
     /// Show the empires' borders in the screenshot (the map's `b` key).
     borders: bool,
     /// How far the map is turned and tilted in it, in degrees.
@@ -152,6 +155,7 @@ fn parse_args() -> Result<Args, String> {
         clicks: Vec::new(),
         drags: Vec::new(),
         hover: None,
+        hold: None,
         turn: [0.0; 2],
         borders: false,
         size: [1280.0, 800.0],
@@ -283,6 +287,14 @@ fn parse_args() -> Result<Args, String> {
                 match at[..] {
                     [x, y] => args.hover = Some([x, y]),
                     _ => return Err(format!("--hover takes X,Y, not {v}")),
+                }
+            }
+            "--hold" => {
+                let v = value("--hold")?;
+                let at: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                match at[..] {
+                    [x, y] => args.hold = Some([x, y]),
+                    _ => return Err(format!("--hold takes X,Y, not {v}")),
                 }
             }
             "--turn" => {
@@ -1032,6 +1044,26 @@ struct ButtonOn {
     note: Option<u32>,
     turn: u32,
     playing: bool,
+}
+
+/// The button the left mouse button is down on. The original's do their work
+/// when it is let go on them (`0x7336d0`).
+#[derive(Debug)]
+struct Down {
+    area: moo3_client::screen::Area,
+    /// The pointer is on it, and it looks pressed.
+    over: bool,
+    /// Whether the press was the second of a pair.
+    double: bool,
+    on: ButtonOn,
+}
+
+impl Down {
+    /// Whether `other` is this button, as the screen was drawn since.
+    fn is(&self, other: &moo3_client::screen::Area) -> bool {
+        let near = (0..2).all(|i| (self.area.local[i] - other.local[i]).abs() < 0.5);
+        near && self.area.name == other.name
+    }
 }
 
 /// What a click or key on the front screens asked the app for.
@@ -3627,15 +3659,15 @@ impl Hud {
             let kept = self.battle_shelf.take().filter(|s| s.0 == look);
             let kept = kept.unwrap_or_else(|| battle_panel::shelf(&self.all, look, &mut painter));
             placed.extend(kept.1.iter().cloned());
+            kept.0.note(&self.all);
             self.battle_shelf = Some(kept);
             let shelf = battle_panel::pictures(&self.all, up, view, state, strings, &mut painter);
             placed.extend(shelf);
         }
-        for mut p in placed {
-            p.at = [p.at[0] * scale + at[0], p.at[1] * scale + at[1]];
-            p.size = p.size.map(|v| v * scale);
-            out.push(p);
-        }
+        moo3_client::screen::transform(&mut placed, scale, at);
+        // The port has no help boxes in a battle.
+        moo3_client::screen::forget_help();
+        out.extend(placed);
         out
     }
 
@@ -10698,6 +10730,21 @@ impl Hud {
         used
     }
 
+    /// Whether a press at `p` (in the window) is on something of the planet
+    /// screen's that is dragged.
+    fn planet_drags(
+        &self,
+        p: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        let game = self.planet_game(state, player, queued);
+        game.is_some_and(|g| self.planet.drags(&g, q))
+    }
+
     /// The left button let go at `p` (in the window): whether the planet
     /// screen had something dragged, and the order that gives.
     fn planet_drop(
@@ -11639,6 +11686,8 @@ impl Hud {
             out.extend(moo3_client::screen::lay_out_node_at(
                 screen, template, at, &v, painter,
             ));
+            // Its arrows and its lock, for the pointer to find.
+            moo3_client::screen::shown(moo3_client::screen::node_areas(screen, template, at, &v));
         }
         out
     }
@@ -14647,6 +14696,8 @@ struct App {
     /// The button it is held down on, if it goes on, and where that is.
     held_button: Option<moo3_client::held::Button>,
     held_on: Option<ButtonOn>,
+    /// The button the left mouse button went down on.
+    down: Option<Down>,
     /// When the last mouse button went down.
     pressed_when: Option<std::time::Instant>,
     /// When the 3D models on the screen last turned a step.
@@ -16004,7 +16055,7 @@ impl App {
 
     /// The mouse and the keys while a battle is watched: true when they
     /// are its.
-    fn battle_input(&mut self, event: &WindowEvent) -> bool {
+    fn battle_input(&mut self, event: &WindowEvent, down: Option<&Down>) -> bool {
         if self.hud.battle.is_none() {
             return false;
         }
@@ -16023,11 +16074,15 @@ impl App {
             WindowEvent::CursorMoved { position, .. } => {
                 let now = [position.x as f32, position.y as f32];
                 self.battle_pointer(now);
+                // Not while the field has the pointer.
+                if matches!(self.battle_grab, None | Some(Grab::Panel(_))) {
+                    self.roll_over(now);
+                }
                 self.cursor = now;
             }
             WindowEvent::MouseInput { state, button, .. } => match state {
                 ElementState::Pressed => self.battle_press(*button),
-                ElementState::Released => self.battle_release(*button),
+                ElementState::Released => self.battle_release(*button, down),
             },
             WindowEvent::MouseWheel { delta, .. } => {
                 let steps = match delta {
@@ -16083,7 +16138,16 @@ impl App {
         let at = self.cursor;
         let aim = self.hud.battle.as_ref().and_then(|v| v.aim);
         self.battle_grab = Some(match button {
-            MouseButton::Left if self.on_battle_panel(at) => Grab::Panel(at),
+            MouseButton::Left if self.on_battle_panel(at) => {
+                if let Some(area) = moo3_client::screen::shown_under(at).filter(|a| a.waits) {
+                    if let Some(audio) = &self.audio {
+                        audio.play(area.press);
+                    }
+                    self.hold_down(area, false);
+                    self.refresh();
+                }
+                Grab::Panel(at)
+            }
             MouseButton::Left => match aim {
                 Some(Aim::Move | Aim::Patrol) => {
                     self.battle_aimed(at, None);
@@ -16105,7 +16169,7 @@ impl App {
     }
 
     /// The mouse button held in the battle is let go.
-    fn battle_release(&mut self, button: MouseButton) {
+    fn battle_release(&mut self, button: MouseButton, down: Option<&Down>) {
         use moo3_client::battle_view::Aim;
         let mine = match self.battle_grab {
             Some(Grab::Panel(_) | Grab::Box(_)) => button == MouseButton::Left,
@@ -16120,7 +16184,13 @@ impl App {
         let at = self.cursor;
         let window = self.battle_window();
         match self.battle_grab.take() {
-            Some(Grab::Panel(from)) if !Grab::dragged(from, at) => self.battle_click(at),
+            // A button does its work if it is let go on it, however far the
+            // pointer went meanwhile.
+            Some(Grab::Panel(from)) => {
+                if down.map_or(!Grab::dragged(from, at), |d| self.stays_on(d)) {
+                    self.battle_click(at);
+                }
+            }
             Some(Grab::Box(from)) => {
                 let corners = Grab::dragged(from, at).then_some([from, at]);
                 let shift = self.hud.keys.shift_key();
@@ -17672,12 +17742,253 @@ impl App {
         self.hovered = key;
         // The button under the pointer lights up, on whichever screen or
         // panel is on top.
-        if moo3_client::screen::set_lit(under.as_ref()) {
+        let mut changed = moo3_client::screen::set_lit(under.as_ref());
+        // The one held down goes up as the pointer leaves it and is pressed
+        // again, sound and all, as it comes back (`0x7345b0`, `0x734550`).
+        let mut back = None;
+        if let Some(down) = &mut self.down {
+            let over = under.as_ref().is_some_and(|a| down.is(a));
+            back = (over && !down.over && down.area.waits).then_some(down.area.press);
+            down.over = over;
+            changed |= moo3_client::screen::set_held(over.then_some(&down.area));
+        }
+        if changed {
+            self.battle_drawn = None;
             self.refresh();
+        }
+        if let Some(sound) = back {
+            if let Some(audio) = &self.audio {
+                audio.play(sound);
+            }
+            return;
         }
         if let (Some(sound), Some(audio)) = (under.and_then(|a| a.rollover), &self.audio) {
             audio.play(sound);
         }
+    }
+
+    /// A mouse button went down or up at the pointer. `again`: the button it
+    /// was down on till now, which does its work as if pressed here at once.
+    fn mouse_button(
+        &mut self,
+        pressed: bool,
+        button: MouseButton,
+        again: Option<&Down>,
+        event_loop: &ActiveEventLoop,
+    ) {
+        // Nothing else takes the mouse while a panel is held.
+        if self.hud.panel_held.is_some() {
+            if button == MouseButton::Left {
+                self.front_held = false;
+                self.drop_panel();
+                self.refresh();
+            }
+            return;
+        }
+        if !pressed {
+            moo3_client::thumb::release();
+            moo3_client::dropdown::release();
+        }
+        if !pressed && button == MouseButton::Left {
+            self.drop_text();
+        }
+        if !pressed && button == MouseButton::Right && self.hud.help.ask() {
+            self.refresh();
+        }
+        if !pressed {
+            // What it was due since the last pass.
+            if self.holds().is_some_and(|(on, _)| on != Holds::Slider) {
+                self.hold(event_loop);
+            }
+            design_panels::let_go(&mut self.hud.new_design);
+        }
+        self.held_button = None;
+        self.held_clock.stop();
+        self.front_held = pressed && button == MouseButton::Left;
+        if pressed {
+            self.hud.tech_held = None;
+        }
+        let let_go = self.hud.budget_sliders.release();
+        if !pressed && let_go {
+            self.refresh();
+            return;
+        }
+        // The right button drags the map (`0x567c00`), the left does
+        // not. Nothing over the map keeps it from it.
+        if button == MouseButton::Right {
+            self.panning = pressed && self.on_map();
+            self.panned = (self.cursor, std::time::Instant::now());
+        }
+        moo3_client::screen::take_pressed();
+        if pressed {
+            let now = std::time::Instant::now();
+            self.pressed_when = Some(now);
+            let now = moo3_client::double_click::Press::now();
+            let left = button == MouseButton::Left;
+            self.hud.double = match again {
+                Some(down) => down.double,
+                None => self.pairs(left, now),
+            };
+        }
+        let (used, order) = if pressed {
+            let right = button == MouseButton::Right;
+            let (hud, session, p) = (&mut self.hud, &self.session, self.cursor);
+            let mut click =
+                || hud.click(p, right, session.view(), session.player, session.queued());
+            if right {
+                click()
+            } else {
+                let press = || moo3_client::thumb::press(p, click);
+                let (done, button) = moo3_client::held::press(p, press);
+                self.held_button = button.filter(|_| done.0);
+                done
+            }
+        } else {
+            let left = button == MouseButton::Left;
+            let (state, queued) = (self.session.view(), self.session.queued());
+            let player = self.session.player;
+            let dropped = left && self.hud.ship_drop(self.cursor, state, player);
+            if dropped {
+                self.refresh();
+                return;
+            }
+            if left && self.hud.school_drop(self.cursor, state, player, queued) {
+                self.refresh();
+                return;
+            }
+            if left {
+                let p = self.cursor;
+                let (used, order) = self.hud.planet_drop(p, state, player, queued);
+                if used {
+                    self.planet_orders(order);
+                    self.refresh();
+                    return;
+                }
+            }
+            (false, None)
+        };
+        if self.front_held && self.hud.focused_field().is_some() {
+            let (scale, at) = self.hud.fit;
+            self.text_due = Some([0, 1].map(|i| (self.cursor[i] - at[i]) / scale));
+            self.refresh_soon();
+        }
+        // The press sound of the control that took the click (a
+        // button's, a panel tab's, ...), and what else it set off.
+        let press = moo3_client::screen::take_pressed();
+        let more = std::mem::take(&mut self.hud.sounds);
+        if let (true, Some(a)) = (used, &self.audio) {
+            // A held button made its own as it went down.
+            let made = again.map(|d| d.area.press);
+            if made.is_none() || press.is_some() && press != made {
+                a.play(press.unwrap_or(audio::CLICK));
+            }
+            for s in more {
+                a.play(s);
+            }
+        }
+        self.held_on = self.held_button.map(|_| self.button_on());
+        if self.clicked(order, event_loop) {
+            return;
+        }
+        if self.hud.front.is_some() {
+            if used {
+                self.refresh();
+            }
+            return;
+        }
+        let left = button == MouseButton::Left;
+        if std::mem::take(&mut self.hud.end_turn) {
+            self.end_turn();
+        }
+        if self.hud.quit {
+            event_loop.exit();
+            return;
+        }
+        if used {
+            self.refresh();
+        } else if left {
+            self.map_button(pressed);
+        }
+    }
+
+    /// Whether a press of the left button (or not) at the pointer is the
+    /// second of a pair. A third starts another.
+    fn pairs(&mut self, left: bool, now: moo3_client::double_click::Press) -> bool {
+        let near = |p: [f32; 2]| (0..2).all(|i| (p[i] - self.cursor[i]).abs() < 4.0);
+        let double = left
+            && self
+                .last_press
+                .is_some_and(|(p, t)| near(p) && self.rounds.pairs(t, now));
+        self.last_press = (left && !double).then_some((self.cursor, now));
+        double
+    }
+
+    /// The left button goes down at the pointer: one that does its work when
+    /// let go is held down, and nothing else happens yet. An arrow or a
+    /// drop-down's box looks pressed too, but works at once: false.
+    fn press_down(&mut self) -> bool {
+        if self.hud.panel_held.is_some() {
+            return false;
+        }
+        let Some(area) = self.waits_at(self.cursor) else {
+            let under = moo3_client::screen::shown_under(self.cursor);
+            if let Some(area) = under.filter(|a| a.lights && !a.waits) {
+                if !moo3_client::dropdown::up() {
+                    self.hold_down(area, false);
+                    self.refresh_soon();
+                }
+            }
+            return false;
+        };
+        moo3_client::thumb::release();
+        self.held_button = None;
+        self.held_clock.stop();
+        self.front_held = false;
+        let double = self.pairs(true, moo3_client::double_click::Press::now());
+        if let Some(audio) = &self.audio {
+            audio.play(area.press);
+        }
+        self.hold_down(area, double);
+        self.refresh();
+        true
+    }
+
+    /// The left button went down on `area`, which looks pressed from now on.
+    fn hold_down(&mut self, area: moo3_client::screen::Area, double: bool) {
+        moo3_client::screen::set_held(Some(&area));
+        self.battle_drawn = None;
+        self.down = Some(Down {
+            area,
+            over: true,
+            double,
+            on: self.button_on(),
+        });
+    }
+
+    /// What the left button was down on is let go: it looks pressed no more.
+    fn let_up(&mut self) -> Option<Down> {
+        let down = self.down.take()?;
+        if moo3_client::screen::set_held(None) {
+            self.battle_drawn = None;
+            self.refresh_soon();
+        }
+        Some(down)
+    }
+
+    /// The button at `p` that a press there only holds down, to do its work
+    /// once it is let go. An open list takes every press at once, and so
+    /// does what a drag starts from.
+    fn waits_at(&self, p: [f32; 2]) -> Option<moo3_client::screen::Area> {
+        let area = moo3_client::screen::shown_under(p).filter(|a| a.waits)?;
+        let (state, queued) = (self.session.view(), self.session.queued());
+        let drags = self.hud.planet_drags(p, state, self.session.player, queued);
+        (!moo3_client::dropdown::up() && !drags).then_some(area)
+    }
+
+    /// Whether the button `down` is still what the pointer is on.
+    fn stays_on(&self, down: &Down) -> bool {
+        let under = moo3_client::screen::shown_under(self.cursor);
+        under.is_some_and(|a| down.is(&a)) && down.on == self.button_on()
     }
 
     /// The pointer at `q`, in the layout's pixels, with a scroll bar's thumb
@@ -18146,6 +18457,16 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // Whatever takes the event, the button is up.
+        let down = match event {
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            }
+            | WindowEvent::Focused(false) => self.let_up(),
+            _ => None,
+        };
         // Only a movie takes clicks and keys while a game is opened.
         if self.loading.is_some() && self.movie.is_none() {
             match event {
@@ -18215,7 +18536,7 @@ impl ApplicationHandler for App {
         {
             self.refresh();
         }
-        if self.movie.is_none() && self.battle_input(&event) {
+        if self.movie.is_none() && self.battle_input(&event, down.as_ref()) {
             return;
         }
         match event {
@@ -18338,137 +18659,18 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
-                // Nothing else takes the mouse while a panel is held.
-                if self.hud.panel_held.is_some() {
-                    if button == MouseButton::Left {
-                        self.front_held = false;
-                        self.drop_panel();
-                        self.refresh();
-                    }
-                    return;
-                }
-                if !pressed {
-                    moo3_client::thumb::release();
-                    moo3_client::dropdown::release();
-                }
-                if !pressed && button == MouseButton::Left {
-                    self.drop_text();
-                }
-                if !pressed && button == MouseButton::Right && self.hud.help.ask() {
-                    self.refresh();
-                }
-                if !pressed {
-                    // What it was due since the last pass.
-                    if self.holds().is_some_and(|(on, _)| on != Holds::Slider) {
-                        self.hold(event_loop);
-                    }
-                    design_panels::let_go(&mut self.hud.new_design);
-                }
-                self.held_button = None;
-                self.held_clock.stop();
-                self.front_held = pressed && button == MouseButton::Left;
-                if pressed {
-                    self.hud.tech_held = None;
-                }
-                let let_go = self.hud.budget_sliders.release();
-                if !pressed && let_go {
-                    self.refresh();
-                    return;
-                }
-                // The right button drags the map (`0x567c00`), the left does
-                // not. Nothing over the map keeps it from it.
-                if button == MouseButton::Right {
-                    self.panning = pressed && self.on_map();
-                    self.panned = (self.cursor, std::time::Instant::now());
-                }
-                moo3_client::screen::take_pressed();
-                if pressed {
-                    let now = std::time::Instant::now();
-                    self.pressed_when = Some(now);
-                    let now = moo3_client::double_click::Press::now();
-                    let left = button == MouseButton::Left;
-                    let near = |p: [f32; 2]| (0..2).all(|i| (p[i] - self.cursor[i]).abs() < 4.0);
-                    self.hud.double = left
-                        && self
-                            .last_press
-                            .is_some_and(|(p, t)| near(p) && self.rounds.pairs(t, now));
-                    // A third press starts another pair.
-                    self.last_press = (left && !self.hud.double).then_some((self.cursor, now));
-                }
-                let (used, order) = if pressed {
-                    let right = button == MouseButton::Right;
-                    let (hud, session, p) = (&mut self.hud, &self.session, self.cursor);
-                    let mut click =
-                        || hud.click(p, right, session.view(), session.player, session.queued());
-                    if right {
-                        click()
-                    } else {
-                        let press = || moo3_client::thumb::press(p, click);
-                        let (done, button) = moo3_client::held::press(p, press);
-                        self.held_button = button.filter(|_| done.0);
-                        done
-                    }
-                } else {
-                    let left = button == MouseButton::Left;
-                    let (state, queued) = (self.session.view(), self.session.queued());
-                    let player = self.session.player;
-                    let dropped = left && self.hud.ship_drop(self.cursor, state, player);
-                    if dropped {
-                        self.refresh();
-                        return;
-                    }
-                    if left && self.hud.school_drop(self.cursor, state, player, queued) {
-                        self.refresh();
-                        return;
-                    }
-                    if left {
-                        let p = self.cursor;
-                        let (used, order) = self.hud.planet_drop(p, state, player, queued);
-                        if used {
-                            self.planet_orders(order);
-                            self.refresh();
-                            return;
-                        }
-                    }
-                    (false, None)
-                };
-                if self.front_held && self.hud.focused_field().is_some() {
-                    let (scale, at) = self.hud.fit;
-                    self.text_due = Some([0, 1].map(|i| (self.cursor[i] - at[i]) / scale));
-                    self.refresh_soon();
-                }
-                // The press sound of the control that took the click (a
-                // button's, a panel tab's, ...), and what else it set off.
-                let press = moo3_client::screen::take_pressed();
-                let more = std::mem::take(&mut self.hud.sounds);
-                if let (true, Some(a)) = (used, &self.audio) {
-                    a.play(press.unwrap_or(audio::CLICK));
-                    for s in more {
-                        a.play(s);
-                    }
-                }
-                self.held_on = self.held_button.map(|_| self.button_on());
-                if self.clicked(order, event_loop) {
-                    return;
-                }
-                if self.hud.front.is_some() {
-                    if used {
-                        self.refresh();
-                    }
-                    return;
-                }
                 let left = button == MouseButton::Left;
-                if std::mem::take(&mut self.hud.end_turn) {
-                    self.end_turn();
-                }
-                if self.hud.quit {
-                    event_loop.exit();
-                    return;
-                }
-                if used {
-                    self.refresh();
-                } else if left {
-                    self.map_button(pressed);
+                match down {
+                    // Let go off it, or with it gone, a button does nothing.
+                    Some(down) if down.area.waits => {
+                        if self.stays_on(&down) {
+                            self.mouse_button(true, button, Some(&down), event_loop);
+                            self.mouse_button(false, button, Some(&down), event_loop);
+                        }
+                        self.refresh();
+                    }
+                    _ if pressed && left && self.press_down() => {}
+                    _ => self.mouse_button(pressed, button, None, event_loop),
                 }
             }
             // Shift and the middle button end the turn, as the original's.
@@ -19405,6 +19607,12 @@ fn run() -> ExitCode {
             hud.point_map(session.view(), player, session.queued(), &camera, at, free);
             scene.routes = hud.routes(session.view(), player, session.queued(), &camera);
         }
+        if let Some(at) = args.hold {
+            hud.pictures(session.view(), player, session.queued(), &camera);
+            let under = moo3_client::screen::shown_under(at);
+            moo3_client::screen::set_lit(under.as_ref());
+            moo3_client::screen::set_held(under.as_ref());
+        }
         if let Some(view) = &mut hud.battle {
             view.time = args.battle_time;
         }
@@ -19532,6 +19740,7 @@ fn run() -> ExitCode {
         held_clock: moo3_client::held::Clock::default(),
         held_button: None,
         held_on: None,
+        down: None,
         pressed_when: None,
         cursor: [0.0; 2],
         front_held: false,
