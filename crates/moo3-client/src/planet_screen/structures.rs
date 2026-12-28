@@ -362,6 +362,11 @@ impl PlanetScreen {
             let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
             g.word(key, key)
         };
+        // One that has lost its name, as an event's does when it is found,
+        // has no line (`0x5815e0`).
+        let named = |(_, s): &(usize, &moo3_sim::specials::Special)| {
+            s.name != moo3_sim::specials::name_tag("")
+        };
         let mut blocks: Vec<(Option<u8>, Vec<Row<'a>>)> = Vec::new();
         // PLANETARY: its specials, its buildings, and the improvements
         // under way.
@@ -370,7 +375,7 @@ impl PlanetScreen {
         r.text("RegInfoR", g.word("PSTRPLNT", "PLANETARY:"));
         r.view.hide = ["TrrnTypR", "FertLvlR"].map(String::from).into();
         rows.push(r);
-        for (k, s) in p.specials.iter().enumerate() {
+        for (k, s) in p.specials.iter().enumerate().filter(named) {
             let line = Line::Special(None, k as u8);
             rows.push(large(special(s), "Icon_PlanSpec", Some(line)));
         }
@@ -413,7 +418,7 @@ impl PlanetScreen {
             r.text("FertLvlR", fertility.unwrap_or_default());
             r.act = Some(Act::Structure(Line::Region(n)));
             rows.push(r);
-            for (k, s) in region.specials.iter().enumerate() {
+            for (k, s) in region.specials.iter().enumerate().filter(named) {
                 let line = Line::Special(Some(n), k as u8);
                 rows.push(large(special(s), "Icon_PlanSpec", Some(line)));
             }

@@ -5578,6 +5578,22 @@ impl Hud {
         self.open_election(state, player);
     }
 
+    /// The turn ends: the original makes its main screen anew for the next
+    /// one (`0x44f920`), so the map shows, with no screen, star or task
+    /// force open over it.
+    fn back_to_map(&mut self) {
+        moo3_client::thumb::release();
+        self.menu = false;
+        self.open = None;
+        self.encyclopedia = None;
+        self.list_open = None;
+        self.system_view = None;
+        self.fleet_panel = None;
+        self.panel_held = None;
+        self.selected = None;
+        *self.panel_civs.get_mut() = None;
+    }
+
     /// Another game begins, a new one or a saved one: the map shows, with
     /// nothing of the last game's open or picked over it. Only the planet
     /// screen's way to show FUNDING LEVELS stays.
@@ -8447,11 +8463,20 @@ impl Hud {
             self.ground_click(q, right, state);
             return (true, None);
         }
-        // The GAME MENU's list, while it is down: a click anywhere closes
-        // it, and Quit Game asks whether to leave.
+        // The GAME MENU's list, while it is down: a click on it closes it,
+        // and Quit Game asks whether to leave. Off it the list closes too,
+        // and the click goes on to what is there. Its own button is off
+        // while it is down (`0x44e8d0`).
+        self.close_menu(p);
         if self.menu {
-            self.menu = false;
             let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &View::default());
+            let list = |a: &moo3_client::screen::Area| {
+                a.name == main_screen::GAME_MENU_LIST && a.contains(q)
+            };
+            if !parts.iter().any(list) {
+                return (true, None);
+            }
+            self.menu = false;
             let items = [
                 main_screen::NEW_GAME,
                 main_screen::RACE_PICKS,
@@ -9638,6 +9663,24 @@ impl Hud {
         s.menu.take_if(|_| !on).is_some()
     }
 
+    /// A button goes down at `p` in the window: off GAME MENU and its open
+    /// list it closes the list at once, and does what it does there as well
+    /// (`0x44e820`). Whether it closed it.
+    fn close_menu(&mut self, p: [f32; 2]) -> bool {
+        if !self.menu {
+            return false;
+        }
+        let q = [0, 1].map(|i| (p[i] - self.fit.1[i]) / self.fit.0);
+        let layout = self.layout.as_ref();
+        let parts = layout.map(|l| moo3_client::screen::areas(l, [0.0; 2], &View::default()));
+        let on = parts.iter().flatten().any(|a| {
+            [main_screen::GAME_MENU, main_screen::GAME_MENU_LIST].contains(&a.name.as_str())
+                && a.contains(q)
+        });
+        self.menu = on;
+        !on
+    }
+
     /// A right press at `p` in the window: whether it did anything, and its
     /// order. The original's buttons, sliders and lists read the left button
     /// alone (`0x7336d0`, `0x725d30`, `0x70fb60`); help apart, the right one
@@ -9673,16 +9716,9 @@ impl Hud {
             return (used, None);
         }
         if self.menu {
-            let layout = self.layout.as_ref();
-            let parts = layout.map(|l| moo3_client::screen::areas(l, [0.0; 2], &View::default()));
-            let on = |a: &moo3_client::screen::Area| {
-                [main_screen::GAME_MENU, main_screen::GAME_MENU_LIST].contains(&a.name.as_str())
-                    && a.contains(q)
-            };
-            if parts.iter().flatten().any(on) {
+            if !self.close_menu(p) {
                 return (used, None);
             }
-            self.menu = false;
             used = true;
         }
         let parts = |key: &str, at| {
@@ -17547,6 +17583,10 @@ impl App {
         }
         self.budget_orders(true);
         self.queue_turn_time();
+        // Auto-run, which is the port's to watch, leaves them up.
+        if !self.session.auto_running() {
+            self.hud.back_to_map();
+        }
         match &mut self.net {
             Some(net) => {
                 let state = self.session.state.clone();
@@ -18066,6 +18106,9 @@ impl App {
     fn press_down(&mut self) -> bool {
         if self.hud.panel_held.is_some() {
             return false;
+        }
+        if self.hud.close_menu(self.cursor) {
+            self.refresh();
         }
         let Some(area) = self.waits_at(self.cursor) else {
             let under = moo3_client::screen::shown_under(self.cursor);
@@ -21085,6 +21128,49 @@ mod tests {
         }
     }
 
+    /// A button goes down off GAME MENU's open list: the list closes at
+    /// once and the button works too (`0x44e820`; seen in the original with
+    /// ENCYCLOPEDIA, TECHNOLOGY, TURN and the SitRep's filters). Its own
+    /// button is off, and the strip under its items closes it.
+    #[test]
+    fn a_press_off_the_game_menu_closes_it_and_still_works() {
+        let (mut hud, state) = bars_game();
+        let me = Some(EmpireId(1));
+        let used = (true, None);
+        let press = |hud: &mut Hud, q| {
+            hud.menu = true;
+            hud.click(q, false, &state, me, &[])
+        };
+        assert_eq!(press(&mut hud, [750.0, 9.0]), used);
+        assert!(!hud.menu && std::mem::take(&mut hud.end_turn));
+        assert_eq!(press(&mut hud, [170.0, 9.0]), used);
+        assert!(!hud.menu && hud.open.as_deref() == Some(main_screen::SITREP));
+        assert_eq!(press(&mut hud, [250.0, 580.0]), used);
+        assert!(!hud.menu && hud.open.as_deref() == Some(EMPIRE));
+        assert_eq!(press(&mut hud, [20.0, 9.0]), used);
+        assert!(hud.menu, "on its own button");
+        assert_eq!(press(&mut hud, [20.0, 130.0]), used);
+        assert!(!hud.menu && hud.open.as_deref() == Some(EMPIRE));
+        // Already as the button goes down.
+        hud.menu = true;
+        assert!(!hud.close_menu([20.0, 30.0]) && hud.menu);
+        assert!(hud.close_menu([750.0, 9.0]) && !hud.menu);
+    }
+
+    /// The turn takes every screen down: the next one opens on the map
+    /// (`0x44f920`; seen in the original from PERSONNEL and with a star
+    /// picked, and by QA from a system view).
+    #[test]
+    fn the_turn_goes_back_to_the_map() {
+        let (mut hud, state) = bars_game();
+        let me = Some(EmpireId(1));
+        hud.open_system(&state, moo3_core::StarId(0), me);
+        hud.open = Some(EMPIRE.to_owned());
+        hud.back_to_map();
+        assert!(hud.system_view.is_none() && hud.open.is_none());
+        assert_eq!(hud.selected, None);
+    }
+
     /// GAME MENU's list and what its items open lie over the two screens,
     /// which stay as they were (`0x44e630`); Escape closes the top one
     /// first (`0x452160`).
@@ -21729,12 +21815,18 @@ mod tests {
         click(&mut hud, [640.0, 9.0]);
         assert!(hud.open.is_none() && hud.encyclopedia.is_none());
 
-        // The list lies over it, and a click off the list closes that alone.
+        // The list lies over it, and a click off the list closes that and
+        // works on what is there: no button here, SITREP's after it.
         read(&mut hud);
         for down in [true, false] {
-            click(&mut hud, if down { [60.0, 9.0] } else { [400.0, 300.0] });
+            click(&mut hud, if down { [60.0, 9.0] } else { [650.0, 580.0] });
             assert_eq!((hud.menu, hud.encyclopedia.is_some()), (down, true));
         }
+        click(&mut hud, [60.0, 9.0]);
+        click(&mut hud, [170.0, 9.0]);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
+        assert!(!hud.menu && hud.encyclopedia.is_none());
+        read(&mut hud);
         // The bars where no button is: nothing.
         click(&mut hud, [650.0, 580.0]);
         assert!(hud.encyclopedia.is_some() && hud.open.is_none());
