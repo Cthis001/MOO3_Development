@@ -1816,6 +1816,13 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
   the port loses 10 with 1 away and the enemy loses none, played,
   watched or ceded. "0/1" does not mean the ship was destroyed. The save's own timer (ten minutes) does not change
   that: the battle is over after 59 seconds.
+* The count is taken after the turn's building. On QA's KLACKON turn-202
+  save Tania shows 11 against 180: nine system ships in the save, a tenth
+  (`SysDesPtD438`) that Tania finishes as the turn is played, and 1 for the
+  planet assaulted. Read from the running original's memory on 2026-12-27:
+  the tenth ship is not there after loading and is there when the scheduler
+  opens. The port showed 10 until network protocol 68, as its planets built
+  after the battles (see [`economy-turn.md`](economy-turn.md), "When").
 
 The port plays the turn first, so a row keeps what came of its battle to
 itself until it is committed (`Row::done`). Ceded, it is finished at once.

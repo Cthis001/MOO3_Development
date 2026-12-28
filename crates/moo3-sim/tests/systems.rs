@@ -14105,6 +14105,51 @@ fn one_planet_collects_its_systems_tax() {
     assert!(p.budget.income > own);
 }
 
+/// Tax Income goes by the collection rate the turn collected at until the
+/// next turn: the original fills the government areas' lists before the
+/// turn's forced labour and only reads them for the screen (`0x69d930`).
+#[test]
+fn tax_income_keeps_the_rate_the_turn_collected_at() {
+    use moo3_sim::economy::AreaKind;
+    let half = Fixed::from_ratio(1, 2).unwrap();
+    let mut s = calm_world(|r| r.dea.gov_tax_money = [[half; 5]; 4]);
+    let (star, orbit) = home_planet(&s, 1);
+    let other = s.empires[2].id;
+    let p = planet_at(&mut s, star, orbit);
+    p.body.regions[0].areas.0[0] = Some(AreaKind::Government);
+    // It would set the next turn's rate, which the screen goes by.
+    p.viceroy_off = true;
+    let tax = |s: &mut moo3_sim::GameState| {
+        let p = planet_at(s, star, orbit).clone();
+        let shown = moo3_sim::homeworld::tax_income(s, star.0 as usize, &p);
+        (shown, p.budget.income)
+    };
+    s.advance(&[]);
+    let (shown, took) = tax(&mut s);
+    assert!(took > 0);
+    assert_eq!(shown, took);
+    // What the area gives by now does not count until the next turn.
+    planet_at(&mut s, star, orbit).body.regions[0].areas.0[0] = None;
+    assert_eq!(tax(&mut s).0, took);
+    let mut anew = s.clone();
+    planet_at(&mut anew, star, orbit).budget.collected_at = None;
+    assert!(tax(&mut anew).0 < took, "as things stand it is less");
+    // The planet's rate counts at once, and a new owner's rate is its own.
+    let mut free = s.clone();
+    free.empires[1].taxes.system = Fixed::ZERO;
+    planet_at(&mut free, star, orbit).tax_rate = Fixed::ZERO;
+    assert_eq!(tax(&mut free).0, 0);
+    let mut lost = s.clone();
+    planet_at(&mut lost, star, orbit).owner = Some(other);
+    let mut fresh = lost.clone();
+    planet_at(&mut fresh, star, orbit).budget = Default::default();
+    assert_eq!(tax(&mut lost).0, tax(&mut fresh).0);
+    // It is in a stored state, so a loaded game shows the same.
+    let again = s.to_snapshot().unwrap();
+    let mut again = moo3_sim::GameState::from_snapshot(&again, &s).unwrap();
+    assert_eq!(tax(&mut again).0, took);
+}
+
 /// A queued item can be taken out of any of the three queues, by the
 /// planet's owner only.
 #[test]
@@ -14657,6 +14702,57 @@ fn staging_game() -> moo3_sim::GameState {
         }
     }
     s
+}
+
+/// A ship a planet finishes this turn is in this turn's battle there, and
+/// counts in the strength the scheduler shows. Until network protocol 68
+/// planets built after the battles.
+#[test]
+fn a_ship_finished_this_turn_is_in_this_turns_battle() {
+    use moo3_sim::staging::{stage_battle, Staging};
+    let played = |queued: bool, spends_after_battles: bool| {
+        let mut s = staging_game();
+        let (star, orbit) = home_planet(&s, 2);
+        // One of the owner's designs guards the system it is built in.
+        let mut guard = s.empires[2].designs[0].clone();
+        guard.kind = moo3_sim::fleet::HullKind::System;
+        let design = u16::try_from(s.empires[2].designs.len()).unwrap();
+        s.empires[2].designs.push(guard);
+        let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+        let home = system.planets.iter_mut().find(|p| p.orbit == orbit);
+        let home = home.unwrap();
+        home.ship_queue.clear();
+        if queued {
+            home.ship_queue.push(moo3_sim::shipyard::BuildItem {
+                design,
+                count: 1,
+                cost: 1,
+                min_turns: 0,
+                turns: 1,
+                progress: 0,
+                building: None,
+                troop: false,
+                governor: false,
+                region: None,
+                scrap: false,
+            });
+        }
+        let me = s.empires[1].id;
+        stage_battle(&mut s, me, Some(star), Staging::Space).unwrap();
+        let past = moo3_sim::PastRules {
+            spends_after_battles,
+            ..Default::default()
+        };
+        let report = s.advance_by(&[], past);
+        let fight = report.schedule.iter().find(|c| c.star == star).unwrap();
+        let own = s.fleets.ships.iter().filter(|x| x.design == design).count();
+        (fight.strength_of(0) + fight.strength_of(1), own)
+    };
+    let (without, none) = played(false, false);
+    assert_eq!(none, 0);
+    assert_eq!(played(true, false).0, without + 1);
+    // It is built either way.
+    assert_eq!(played(true, true), (without, 1));
 }
 
 /// `--battle space`: staging moves the attacker's task forces to the
