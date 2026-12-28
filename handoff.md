@@ -1,9 +1,10 @@
-# Handoff: how many people leave a planet (rows 7.4, 7.14), 2026-12-28
+# Handoff: the Combat Scheduler goes on by itself (rows 8.1, 8.2), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
+([how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
+[rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
 [a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
 [the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
 [Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
@@ -111,24 +112,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/emigration-spread.md). The figures: "How many leave a planet" in
-[`migration.md`](docs/reverse-engineering/migration.md). A turn rule changed: network protocol 74, with
-`PastRules::migrants_stop_at_old_systems` for older saves and the kept save `rules-74.moo3save`.
+[Plan](docs/plans/scheduler-goes-on.md). How the original does it: "How the last two phases go on" in
+[`ground-combat.md`](docs/reverse-engineering/ground-combat.md). Client only: no turn rule, order, protocol or
+save change.
 
-* QA saw more people leave Achird I in the port on three turns. That is chance: over 17 turns 5.05 people left in
-  the original and 6.06 in the port's mean (z -1.5), and all KLACKON planets together are level (36.90 and 36.85).
-* Over every empire the port sent about 2.4 percent too few. Its walk between stars left out wormholes and the
-  systems an empire holds without a planet. Both are in now, and the long game's sum is within chance.
+* A planet bombarded, or a ground battle fought, greys its AI Control and Control Combat buttons, and CEDE ALL once
+  every one is done.
+* When the last ground battle's report is closed with DONE, or COMMIT leaves it to the computer, the turn goes on
+  by itself. NEXT PHASE there only ever asks whether to cede what is left.
+* After DONE the other rows show AI Control again, whatever was picked. That is the original's own fault (bug 206).
+* QA's third difference, the battle plan a ground battle opens on, is chance: both games draw evenly from the same 15.
+  The original draws from a table by the planet's number, so one save always gives it the same plan.
 
 ## Left
 
-* Quinnipiac 2 in the KLACKON saves sends more in the original on every turn (0.18 to 0.25 against 0.14 to 0.17),
-  with the same growth. The cause was not found. That game's sum over every empire is still 1.2 percent under the
-  original's (z +2.9).
+* In a network game a player whose ground battles are all over gets the "Resolving" panel. In the original the
+  page stays while battles between others go on.
 
 ## Traps
 
-* Planets of one turn share their dice's course: sum a whole turn for each dice run before working out a spread.
-* The saves after the gift hold orders the player gave, which a run of the port does not.
-* `crates/moo3-sim/tests/emigration_spread.rs` (ignored; `EMIGRATION_DIRS`, `SEEDS`, `OUT`) writes every
-  planet's figures; copies of the saves and the scripts that read the table are in `MOO3_RE/emigration`.
+* The space and bombardment phases do wait for NEXT PHASE in the original; only the ground phase does not.

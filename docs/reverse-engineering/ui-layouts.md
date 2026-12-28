@@ -4819,7 +4819,7 @@ What takes it down: the turn's tick (`0x4b6430`). While the panel is up
 (`0x9ebc87`) and every battle of the turn is resolved, the phase moves on
 to bombardment (`+0x1c` = 2) and `0x4884d0` closes the panel; the
 bombardment phase then shows `SCHWAIT1` (`0x4882ec`) the same way, and
-ground combat `SCHWAIT2`. Until then a battle newly resolved reopens the
+ground combat `SCHWAIT2` where the player has no battle left. Until then a battle newly resolved reopens the
 scheduler to redraw it. So the panel stays as long as the other empires'
 battles take, a moment on one machine; it has no timer of its own.
 
@@ -4842,8 +4842,9 @@ of its own is hidden, radio and words both.
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
 `SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
 battle of the player's, and when the space phase ends (NEXT PHASE with every
-battle done, or CEDE ALL). The bombardment and ground combat phases end with their
-own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
+battle done, or CEDE ALL). The bombardment phase and a ceded ground combat phase end with
+`SCHWAIT1`; ground combat fought to its last battle ends by itself, with no panel
+([ground-combat.md](ground-combat.md), "How the last two phases go on"). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
 text's opacity is read for every text (`screen::text_opacity`). The hover
 help is noted as every layout's is, and the cursor is `cursors::pick`'s. In a network game the panel stays, with the

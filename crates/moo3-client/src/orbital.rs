@@ -62,6 +62,8 @@ pub struct Row {
     pub attack: Attack,
     /// Control Combat is picked.
     pub control: bool,
+    /// The player has led the attack on ORBITAL ATTACK.
+    pub led: bool,
     /// Committed and done with.
     pub done: bool,
 }
@@ -162,6 +164,7 @@ impl Orbital {
             Row {
                 attack: a.clone(),
                 control: was.is_some_and(|r| r.control),
+                led: was.is_some_and(|r| r.led),
                 done: was.is_some_and(|r| r.done),
             }
         };
@@ -207,16 +210,20 @@ impl Orbital {
             row.done = true;
             return None;
         }
+        row.led = true;
         self.open = Some(i);
         self.report = Bar::END;
         self.count = Count::new(&row.attack);
         Some(order(&row.attack, Act::Control))
     }
 
-    /// DONE on ORBITAL ATTACK: back to the page, the row finished.
+    /// DONE on ORBITAL ATTACK (`0x43fa20`): back to the page, the row
+    /// finished. The page is built anew, which forgets what was picked:
+    /// every row is on AI Control again (original bug 206).
     pub fn close(&mut self) {
         if let Some(r) = self.open.take().and_then(|i| self.rows.get_mut(i)) {
             r.done = true;
+            self.rows.iter_mut().for_each(|r| r.control = false);
         }
     }
 
@@ -228,7 +235,7 @@ impl Orbital {
         done.flat_map(|r| {
             // One on AI Control has no order yet: its first is the attack
             // that was made without one.
-            let times = if r.control { 1 } else { 2 };
+            let times = if r.led { 1 } else { 2 };
             std::iter::repeat_with(|| order(&r.attack, Act::Auto)).take(times)
         })
         .collect()
@@ -387,6 +394,9 @@ pub fn row_content(state: &GameState, row: &Row, strings: &Strings) -> (ScreenCo
     v.nudge.insert("StatusR".into(), [0.0, 35.0]);
     v.hide.push(if row.done { "CommitR" } else { CHECK }.into());
     v.radio.insert("ParModeR".into(), usize::from(row.control));
+    if row.done {
+        v.buttons.insert("ParModeR".into(), 3);
+    }
     let icon = ["ico_BSCede", "ico_BSFight"][usize::from(row.control)];
     v.pictures.insert("AllysBkg/IconRect".into(), icon.into());
     v.still.push("AllysShk".into());
@@ -694,6 +704,15 @@ mod tests {
         assert_eq!((o.up, o.open), (true, Some(1)));
         o.close();
         assert!(o.rows[1].done && !o.all_done());
+        // The page has forgotten what was picked.
+        assert!(!o.rows[1].control);
+        // A finished row's choices are grey, another's are not.
+        let state = GameState::new(5, &Default::default());
+        let grey = [1, 2].map(|i| {
+            let (c, _) = row_content(&state, &o.rows[i], &Strings::default());
+            c.view.buttons.get("ParModeR").copied()
+        });
+        assert_eq!(grey, [Some(3), None]);
         let again = [(1, Act::Auto), (1, Act::Auto), (2, Act::Auto)];
         assert_eq!(acts(&o.cede_all()), again);
         // Nobody else's planets are on the page.
