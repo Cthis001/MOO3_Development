@@ -542,6 +542,9 @@ fn combat_rules_load() {
     assert!(c.weapons.len() >= 20);
     assert!(c.warheads.len() >= 10);
     assert!(c.fighter_weapons.len() >= 10);
+    // The laser's red beam and the fusion beam's blue one.
+    let looks = c.fighter_weapons.iter().map(|f| f.visual);
+    assert_eq!(looks.take(3).collect::<Vec<_>>(), [101, 102, 5]);
     assert!(c.constants.snapshot_length > 0.0);
     assert_eq!(c.constants.crew_quality.len(), 6);
     assert_eq!(c.constants.suppression.len(), 3);

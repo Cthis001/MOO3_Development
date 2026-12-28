@@ -1097,7 +1097,7 @@ pub(super) fn act(
                     }
                     let k = rng.range_i64(0, n) as usize;
                     let target = marks[k];
-                    let (struck, taken) = strike(ships, flying, target, &weapon, shot, t, rng);
+                    let hit = strike(ships, flying, target, &weapon, shot, t, rng);
                     ships[i].mounts[m].ready_at = next_fire(t, &weapon).max(t + 1);
                     fired = true;
                     volleys += 1;
@@ -1109,8 +1109,8 @@ pub(super) fn act(
                         marks.remove(k);
                     }
                     if let Some(film) = film.as_deref_mut() {
-                        let shot = (Source::Guns, (struck, taken));
-                        super::note_shot(film, &mut tally, t, i, &weapon, target, shot);
+                        let by = (i, Source::Guns);
+                        super::note_shot(film, &mut tally, t, by, (ships, target), &weapon, &hit);
                     }
                 }
             }

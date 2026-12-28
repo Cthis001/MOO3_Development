@@ -24,6 +24,39 @@ pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(2);
 /// A machine not heard from for this long has dropped.
 pub const DROP_AFTER: Duration = Duration::from_secs(15);
 
+/// The most that one look for messages adds to a silence ([`Quiet`]).
+const LOOK_COUNTS: Duration = Duration::from_secs(1);
+
+/// How long another machine has said nothing while this one listened. The
+/// time this one was asleep or held up is not the other's silence: what was
+/// said meanwhile may still be on its way.
+#[derive(Debug, Clone, Copy)]
+pub struct Quiet {
+    looked: Instant,
+    quiet: Duration,
+}
+
+impl Quiet {
+    pub fn new(now: Instant) -> Quiet {
+        Quiet {
+            looked: now,
+            quiet: Duration::ZERO,
+        }
+    }
+
+    /// Something came.
+    pub fn heard(&mut self, now: Instant) {
+        *self = Quiet::new(now);
+    }
+
+    /// Nothing was there at `now`: how long that has been so.
+    pub fn nothing(&mut self, now: Instant) -> Duration {
+        self.quiet += now.saturating_duration_since(self.looked).min(LOOK_COUNTS);
+        self.looked = now;
+        self.quiet
+    }
+}
+
 /// When each connection was last heard from. The caller passes the time,
 /// so tests need no clock.
 #[derive(Debug, Clone, Default)]
@@ -161,6 +194,23 @@ pub fn controller(empire: u8, to: Controller, turn: u32) -> CommandBuffer {
 mod tests {
     use super::*;
     use crate::lobby::Settings;
+
+    #[test]
+    fn silence_counts_only_while_listening() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut q = Quiet::new(t0);
+        assert_eq!(q.nothing(at(400)), Duration::from_millis(400));
+        assert_eq!(q.nothing(at(900)), Duration::from_millis(900));
+        // This machine slept for an hour.
+        assert_eq!(q.nothing(at(3_600_900)), Duration::from_millis(1900));
+        q.heard(at(3_601_000));
+        assert_eq!(q.nothing(at(3_601_500)), Duration::from_millis(500));
+        // Someone who is gone is found all the same.
+        let gone = (0..).map(|k| q.nothing(at(3_601_500 + 50 * k)));
+        let looks = gone.take_while(|&d| d <= DROP_AFTER).count();
+        assert_eq!(looks, 291);
+    }
 
     fn start() -> StartGame {
         StartGame {

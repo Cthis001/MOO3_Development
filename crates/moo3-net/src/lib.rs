@@ -33,12 +33,11 @@ pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame}
 pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LastTurn, LoadError, SaveGame, SavedTurn, Stored};
-pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
+pub use session::{Liveness, Person, Quiet, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{
-    client_heartbeat, client_listen, client_listen_news, client_say, client_turn,
-    client_turn_fought, client_turn_heard, client_turn_played, dropped, heartbeat_due,
-    host_heartbeat, host_listen, host_listen_news, host_say, host_turn, host_turn_fought,
-    host_turn_heard, host_turn_played, Heard, News, Played, TurnError,
+    client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
+    client_turn_heard, client_turn_played, dropped, host_listen, host_listen_news, host_say,
+    host_turn, host_turn_fought, host_turn_heard, host_turn_played, Heard, News, Played, TurnError,
 };
 
 /// Wire format version; both ends must match. It also goes up when the turn's
@@ -127,8 +126,10 @@ pub use turn::{
 /// nothing to fire at on their first look, nor on the first after an order, so
 /// fighters leave a little into it;
 /// 69 planets spend their budgets and finish what they build before the turn's battles,
-/// not after, so a ship finished this turn is in them.
-pub const PROTOCOL: u16 = 69;
+/// not after, so a ship finished this turn is in them; 70 a volley in a space battle
+/// picks all its targets before any of it lands, and a ship two or more enemies are
+/// after hits less often, one that nobody is after from further away.
+pub const PROTOCOL: u16 = 70;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

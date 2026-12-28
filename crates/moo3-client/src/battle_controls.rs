@@ -29,9 +29,11 @@ const PAN: f32 = 1200.0 * 0.95;
 const SWING: f32 = PI;
 const CLOSER: f32 = 6.0;
 const GATHER: f32 = 4.0;
-/// A frame is a sixtieth of a second here, as for the map's wheel. The
-/// zoom moves by whole ones, however seldom the battle is drawn.
-const FRAME: f32 = 1.0 / 60.0;
+/// The original's wheel turns the zoom for a number of its frames,
+/// however long they last, so the slower it draws a battle the farther a
+/// notch goes: 0.87 times out at 80 frames a second, 0.65 at 40. The zoom
+/// moves here by whole frames, however fast or seldom the battle is drawn.
+const FRAME: f32 = crate::hotkeys::DRAWN_FRAME;
 /// A notch of the wheel holds the zoom key this many frames for each step
 /// of `MouseWheelSensitivity` (`0x531670`).
 const NOTCH: f32 = 1.5;
@@ -647,7 +649,7 @@ mod tests {
             v.steer(Drive::default(), 0.02);
         }
         let once = v.zoom;
-        assert!(once > 0.025 * 1.2 && once < 0.025 * 1.35, "{once}");
+        assert!(once > 0.025 * 1.6 && once < 0.025 * 1.9, "{once}");
         v.steer(Drive::default(), 0.02);
         assert_eq!(v.zoom, once);
     }
@@ -667,7 +669,7 @@ mod tests {
             v.zoom / 0.12
         };
         let smooth = zoomed(FRAME, 1);
-        assert!((0.75..0.82).contains(&smooth), "{smooth}");
+        assert!((0.55..0.65).contains(&smooth), "{smooth}");
         for step in [0.04, 0.1, 0.25] {
             let slow = zoomed(step, 1);
             assert!((slow - smooth).abs() < 0.03, "{step}: {slow} {smooth}");

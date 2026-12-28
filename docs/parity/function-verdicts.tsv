@@ -1528,7 +1528,7 @@ addr	row	verdict	port	note
 0x542a40	9.94	Covered	moo3-sim/src/battle/tactics.rs	The side's AI goal, slot 8: can anyone still do harm? When neither side can (no estimated damage, no indirect fire, nothing in flight) the battle ends at once. `tactics::harmless`.
 0x5438c0	9.94	Covered	moo3-sim/src/battle.rs	The goals of a side nobody controls: group attack, or indirect fire and carriers, and the retreat rule.
 0x5445d0	9.94	Covered	moo3-sim/src/battle.rs	The side's AI goal, each frame: counts ships at first, then acts every 5 seconds with jitter.
-0x545710	9.94	Covered	moo3-sim/src/battle.rs	A side's think: the end check first, then its goals.
+0x545710	9.94	Covered	moo3-sim/src/battle.rs	A side's think: the end check first, then its goals; then the list of who is after whom (`0x545550`, `Tactics::list_after`; row 8.1).
 0x545f60	9.94	Covered	moo3-sim/src/battle_orders.rs	When an order is done the task force stays where it is.
 0x546290	9.94	Covered	moo3-sim/src/battle.rs	Group retreat: waits 15 seconds, then each task force is away.
 0x546680	9.94	Covered	moo3-sim/src/battle_map.rs	Group attack: the task forces that are not on indirect fire or carrier duty attack together.
@@ -1541,7 +1541,7 @@ addr	row	verdict	port	note
 0x54d910	9.94	Covered	moo3-sim/src/battle_map.rs	Cover: lays a shadow strip out in rows of cells. The port tests each cell's corner against the strip's four sides instead.
 0x54de80	9.94	Covered	moo3-sim/src/battle.rs	Makes a shooting order for one target.
 0x54e3e0	9.94	Covered	moo3-sim/src/battle_map.rs	Whether anything lies on the line of fire between two task forces; a shot waits when something does. `Map::clear` in `battle::tactics`, for planets and moons (row 8.1).
-0x54e550	9.94	Covered	moo3-sim/src/battle.rs	Opens an attack once distance and line of fire allow.
+0x54e550	9.94	Covered	moo3-sim/src/battle/tactics.rs	Opens an attack once distance and line of fire allow, and counts how many enemies are after the attacker (`0x54dfd0`; row 8.1).
 0x54e730	9.94	Covered	moo3-sim/src/battle/tactics.rs	The shooting AI: fires what is ready on ticks 1.5 seconds apart with jitter, whether or not anybody plays. `battle::tactics` (row 8.1); firing at recharge is kept as a switch, off.
 0x54ece0	9.94	Covered	moo3-sim/src/battle_map.rs	Cover: the movement order kept for the hiding place.
 0x54ee30	9.94	Covered	moo3-sim/src/battle_map.rs	Finds a way round the planets in a battle someone plays.
