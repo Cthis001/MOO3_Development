@@ -110,6 +110,15 @@ pub struct Ended {
     pub loud: bool,
     pub colour: [u8; 3],
     pub size: f32,
+    /// How opaque they are now, 0 to 1.
+    pub lit: f32,
+}
+
+/// How opaque words that pulse are, `age` seconds after they began
+/// (`0x72db40`): the first step comes with the first drawing.
+fn pulsing(age: f32) -> f32 {
+    let steps = age.max(0.0) * 1000.0 / crate::main_screen::PULSE_STEP_MS as f32;
+    crate::main_screen::pulse(steps as u128 + 1)
 }
 
 /// The most of a jump in time that is heard, in seconds.
@@ -999,9 +1008,21 @@ impl View {
         self.clock.map(|c| c.saturating_sub(gone))
     }
 
+    /// How opaque the countdown is: it pulses from `hurry` seconds left on,
+    /// and is steady again at 0 (`0x4d9f00`).
+    pub fn countdown_lit(&self, hurry: u32) -> f32 {
+        match (self.clock, self.time_left()) {
+            (Some(clock), Some(left)) if left > 0 && left <= hurry => {
+                pulsing(self.time - clock.saturating_sub(hurry) as f32)
+            }
+            _ => 1.0,
+        }
+    }
+
     /// How the battle ended for the player, once it is over: the words'
     /// tag and English, whether they end in a "!", their colour, and their
     /// size in points, which grows in a quarter of a second (`0x4d8af0`).
+    /// They are steady: `0x544d10` turns the pulse off.
     pub fn result(&self) -> Option<Ended> {
         let age = self.time - self.word_at()?;
         if age <= 0.0 {
@@ -1021,6 +1042,7 @@ impl View {
             loud,
             colour,
             size,
+            lit: 1.0,
         })
     }
 
@@ -1052,18 +1074,19 @@ impl View {
         ends.any(|e| e.is_some_and(|(t, away)| away && t - takes <= self.time))
     }
 
-    /// The general retreat's words, which flash until the first task force
+    /// The general retreat's words, which pulse until the first task force
     /// after it is away (`0x546290`) or the battle's end has its own.
     pub fn retreat_words(&self) -> Option<Ended> {
         let called = self.called?;
         let gone = |&(t, away): &(f32, bool)| away && t > called && t <= self.time;
         let over = self.moment().is_none() || self.ends.iter().flatten().any(gone);
-        (!over && self.time.fract() < 0.5).then_some(Ended {
+        (!over).then(|| Ended {
             key: "SPBGRETR",
             english: "GENERAL RETREAT",
             loud: true,
             colour: BEATEN,
             size: RETREAT_POINTS,
+            lit: pulsing(self.time - called),
         })
     }
 
@@ -2506,7 +2529,7 @@ pub(crate) mod tests {
     }
 
     /// The general retreat picks the player's task forces that are not on
-    /// their way out, and its words flash until one is away.
+    /// their way out, and its words pulse until one is away.
     #[test]
     fn a_general_retreat_says_so_until_one_is_away() {
         let words = |v: &View| v.retreat_words().map(|w| (w.key, w.colour, w.size));
@@ -2531,8 +2554,15 @@ pub(crate) mod tests {
             next.time = t;
             words(&next)
         };
-        assert_eq!([at(2.25), at(2.75), at(16.1)], [said, None, said]);
+        assert_eq!([at(2.25), at(2.75), at(16.1)], [said; 3]);
         assert_eq!(at(17.1), None);
+        // Down a tenth every 0.05 seconds to a quarter, and up again.
+        let mut lit = |age: f32| {
+            next.time = 1.25 + age;
+            next.retreat_words().map(|w| (w.lit * 100.0).round())
+        };
+        let steps = [0.02, 0.32, 0.37, 0.42, 0.72, 0.77, 0.82].map(&mut lit);
+        assert_eq!(steps, [90., 30., 25., 35., 95., 100., 90.].map(Some));
         // It is going already, so there is nobody to call.
         next.time = 5.0;
         assert!(next.call_off(EmpireId(1)).is_empty());
@@ -3104,6 +3134,22 @@ pub(crate) mod tests {
         assert!(at(&mut v, 9.0).is_empty());
     }
 
+    /// Its last ten seconds pulse, and it is steady again at 0.
+    #[test]
+    fn the_countdown_pulses_at_its_end() {
+        let mut v = battle().seen_by(Some(EmpireId(1)), Some(1));
+        v.film.decided = None;
+        v.film.length = 7_000;
+        let mut lit = |t: f32| {
+            v.time = t;
+            (v.time_left(), (v.countdown_lit(10) * 100.0).round())
+        };
+        assert_eq!(lit(49.9), (Some(11), 100.0));
+        assert_eq!(lit(50.02), (Some(10), 90.0));
+        assert_eq!(lit(50.37), (Some(10), 25.0));
+        assert_eq!(lit(60.37), (Some(0), 100.0));
+    }
+
     #[test]
     fn the_clock_counts_down_and_the_end_says_who_won() {
         let mut v = battle().seen_by(Some(EmpireId(1)), Some(10));
@@ -3111,6 +3157,7 @@ pub(crate) mod tests {
         assert_eq!(v.result(), None);
         v.time = 5.5;
         assert_eq!(v.time_left(), Some(595));
+        assert_eq!(v.countdown_lit(10), 1.0);
         // Decided at 10, the word comes at 15 and it closes at 20.
         v.time = 14.9;
         assert_eq!((v.result(), v.moment()), (None, None));
