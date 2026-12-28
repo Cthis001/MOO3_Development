@@ -2620,28 +2620,60 @@ impl Hud {
         true
     }
 
-    /// The ship picture `spot` was dragged from its place with the left
-    /// button and let go on the star `to`: its panel opens, as the press
-    /// opened it in the original, and its task forces are sent there,
-    /// straight and off the lanes (`0x5686fe`, `0x49de40`).
+    /// The ship picture `spot`, which the left button went down on, is let
+    /// go on the star `to`: its task forces are sent there, straight and off
+    /// the lanes (`0x5686fe`, `0x49de40`). The panel the press opened stays.
     fn drop_fleet(
-        &mut self,
-        spot: FleetSpot,
+        &self,
+        spot: &FleetSpot,
         to: Option<moo3_core::StarId>,
         state: &GameState,
         player: Option<EmpireId>,
         queued: &[Command],
     ) -> Vec<Command> {
         use moo3_client::orders::{send_picked, Way};
-        let orders = match (player, to) {
+        match (player, to) {
             (Some(me), Some(to)) if spot.owner == me => {
                 send_picked(state, me, &spot.forces, to, Way::Straight, queued)
             }
             _ => Vec::new(),
-        };
-        self.pick_star(state, None);
-        self.show_fleet(spot, player);
-        orders
+        }
+    }
+
+    /// The left button goes down on the map at window point `p`, which does
+    /// it all: letting go again, wherever that is, only drops a ship picture
+    /// (`0x567c00`). With task forces picked in the fleet panel a star sends
+    /// them there, a ship picture opens the panel, a star its own, and
+    /// anything else, a name or a lane too, closes both. `again` is the star
+    /// this would be the second press on: its system screen opens
+    /// (`0x4897b0`, case 2). Gives the orders and the ship picture held.
+    fn press_map(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        camera: &Camera,
+        p: [f32; 2],
+        again: Option<moo3_core::StarId>,
+    ) -> (Vec<Command>, Option<FleetSpot>) {
+        let star = self.star_under(state, player, queued, camera, p);
+        let sent = star.and_then(|to| self.fleet_panel_send(state, player, queued, to));
+        if let Some(orders) = sent {
+            self.fleet_panel = None;
+            return (orders, None);
+        }
+        let held = self.fleet_at(state, player, queued, camera, p);
+        if self.open_fleet_panel(state, player, queued, camera, p) {
+            return (Vec::new(), held);
+        }
+        self.fleet_panel = None;
+        self.pick_star(state, star);
+        if let Some(star) = star.filter(|&s| again == Some(s)) {
+            if moo3_client::system_screen::enters(state, star, player) {
+                self.open_system(state, star, player);
+            }
+        }
+        (Vec::new(), None)
     }
 
     /// Opens the fleet panel for the ship picture `spot`, which the keys
@@ -2785,7 +2817,7 @@ fn opens_on_home(new: bool, seen: bool) -> bool {
 }
 
 /// The map's view when a game opens: the original centres it on the
-/// player's home star at [`moo3_client::camera::OPENING_ZOOM`] pixels a
+/// player's home star, by whole parsecs, at [`moo3_client::camera::OPENING_ZOOM`] pixels a
 /// parsec of its 800 by 600 screen, which the window shows at
 /// [`main_screen::fit`]'s scale. With no player or home star, the whole
 /// galaxy.
@@ -9778,30 +9810,24 @@ impl Hud {
             }
         }
         for key in std::mem::take(&mut self.unseen) {
-            let point = match key {
-                HotKey::Level => {
-                    camera.level();
-                    None
-                }
+            match key {
+                HotKey::Level => camera.level(),
                 HotKey::Fleet { back } => {
-                    self.next_fleet(state, me, queued, camera, back).map(|s| {
+                    let spot = self.next_fleet(state, me, queued, camera, back);
+                    spot.into_iter().for_each(|s| {
                         self.hot_fleet = s.forces.first().copied();
                         self.pick_star(state, None);
-                        [s.point[0], s.point[1]]
-                    })
+                        camera.look_at([s.point[0], s.point[1]]);
+                    });
                 }
                 _ => {
                     let star = self.key_star(key, state, me);
                     let star = star.filter(|&s| self.selected != Some(s));
-                    star.and_then(|s| Some((s, star_point(state, s)?)))
-                        .map(|(s, at)| {
-                            self.pick_star(state, Some(s));
-                            [at[0], at[1]]
-                        })
+                    if let Some((s, at)) = star.and_then(|s| Some((s, star_point(state, s)?))) {
+                        self.pick_star(state, Some(s));
+                        camera.look_at_star([at[0], at[1]]);
+                    }
                 }
-            };
-            if let Some(at) = point {
-                camera.look_at(at);
             }
         }
     }
@@ -9940,7 +9966,7 @@ impl Hud {
         if let Some(at) = at.filter(|_| self.selected != Some(star)) {
             self.fleet_panel = None;
             self.pick_star(state, Some(star));
-            camera.look_at([at[0], at[1]]);
+            camera.look_at_star([at[0], at[1]]);
         }
     }
 
@@ -14642,17 +14668,13 @@ struct App {
     /// The control under the pointer (its name and place), for the sound
     /// moving onto another makes.
     hovered: Option<(String, [i32; 2])>,
-    /// Whether the left button went down on the galaxy map and is held.
-    dragging: bool,
     /// Whether the right button went down there and is held: it drags the
     /// map.
     panning: bool,
-    /// Where the left button went down, to tell a click from a drag.
-    pressed_at: Option<[f32; 2]>,
     /// The ship picture the left button went down on.
     fleet_held: Option<FleetSpot>,
-    /// The star last clicked and when, to tell a double click.
-    last_star_click: Option<(moo3_core::StarId, moo3_client::double_click::Press)>,
+    /// The star last pressed and when, to tell a double click.
+    last_star_press: Option<(moo3_core::StarId, moo3_client::double_click::Press)>,
     /// Where and when the last left press was, for double clicks.
     last_press: Option<([f32; 2], moo3_client::double_click::Press)>,
     /// The left button went down here, and the screen has not been laid out
@@ -17782,6 +17804,38 @@ impl App {
             && (self.hud.depth() > 0 || matches!(key, Some(HotKey::Save | HotKey::Load)))
     }
 
+    /// The left button goes down on the galaxy map, or up again.
+    fn map_button(&mut self, pressed: bool) {
+        let held = self.fleet_held.take();
+        let (state, queued) = (self.session.view(), self.session.queued());
+        let (player, at) = (self.session.player, self.cursor);
+        let orders = if pressed {
+            let now = moo3_client::double_click::Press::now();
+            // The second press on the star that is picked.
+            let again = self
+                .last_star_press
+                .filter(|&(s, t)| self.hud.selected == Some(s) && self.rounds.pairs(t, now))
+                .map(|(s, _)| s);
+            let (orders, held) = self
+                .hud
+                .press_map(state, player, queued, &self.camera, at, again);
+            self.fleet_held = held;
+            let entered = self.hud.system_view.is_some();
+            let picked = self.hud.selected.filter(|_| !entered);
+            self.last_star_press = picked.map(|s| (s, now));
+            orders
+        } else if let Some(spot) = held {
+            let star = self.hud.star_under(state, player, queued, &self.camera, at);
+            self.hud.drop_fleet(&spot, star, state, player, queued)
+        } else {
+            return;
+        };
+        for order in orders {
+            self.session.queue(order);
+        }
+        self.refresh();
+    }
+
     /// The view a game opens on ([`open_view`]).
     fn open_view(&mut self) {
         open_view(
@@ -18118,8 +18172,9 @@ impl ApplicationHandler for App {
                 } else if self.front_held && self.drag_text(q) {
                     // Its letters are marked as far as the pointer.
                 } else if self.panning {
-                    self.camera
-                        .pan(now[0] - self.cursor[0], now[1] - self.cursor[1]);
+                    let [dx, dy] = [0, 1].map(|i| now[i] - self.cursor[i]);
+                    let speed = self.hud.settings.map_scroll_speed;
+                    self.camera.drag(dx, dy, speed);
                     if let Some(bounds) = self.scene.bounds {
                         self.camera.keep_in(bounds);
                     }
@@ -18317,91 +18372,7 @@ impl ApplicationHandler for App {
                 if used {
                     self.refresh();
                 } else if left {
-                    // A click that did not drag picks a star.
-                    let click = self
-                        .pressed_at
-                        .take()
-                        .filter(|p| (p[0] - self.cursor[0]).hypot(p[1] - self.cursor[1]) < 4.0);
-                    let at = self.hud.star_under(
-                        self.session.view(),
-                        self.session.player,
-                        self.session.queued(),
-                        &self.camera,
-                        self.cursor,
-                    );
-                    // With task forces picked in the fleet panel, a click
-                    // on a star sends them there.
-                    let sent = at
-                        .filter(|_| !pressed && click.is_some() && self.dragging)
-                        .and_then(|to| {
-                            self.hud.fleet_panel_send(
-                                self.session.view(),
-                                self.session.player,
-                                self.session.queued(),
-                                to,
-                            )
-                        });
-                    let held = self.fleet_held.take();
-                    if pressed {
-                        self.pressed_at = Some(self.cursor);
-                        self.fleet_held = self.hud.fleet_at(
-                            self.session.view(),
-                            self.session.player,
-                            self.session.queued(),
-                            &self.camera,
-                            self.cursor,
-                        );
-                    } else if let Some(spot) = held.filter(|_| click.is_none() && self.dragging) {
-                        let orders = self.hud.drop_fleet(
-                            spot,
-                            at,
-                            self.session.view(),
-                            self.session.player,
-                            self.session.queued(),
-                        );
-                        for order in orders {
-                            self.session.queue(order);
-                        }
-                        self.refresh();
-                    } else if let Some(orders) = sent {
-                        self.hud.fleet_panel = None;
-                        for order in orders {
-                            self.session.queue(order);
-                        }
-                        self.refresh();
-                    } else if click.is_some()
-                        && self.dragging
-                        && self.hud.open_fleet_panel(
-                            self.session.view(),
-                            self.session.player,
-                            self.session.queued(),
-                            &self.camera,
-                            self.cursor,
-                        )
-                    {
-                        // A ship picture opens the fleet panel.
-                        self.refresh();
-                    } else if click.is_some() && self.dragging {
-                        self.hud.fleet_panel = None;
-                        self.hud.pick_star(self.session.view(), at);
-                        // A second click on the same star soon after
-                        // the first opens its system screen
-                        // (`0x4897b0`, case 2).
-                        let now = moo3_client::double_click::Press::now();
-                        let double = self
-                            .last_star_click
-                            .is_some_and(|(s, t)| Some(s) == at && self.rounds.pairs(t, now));
-                        self.last_star_click = at.map(|s| (s, now));
-                        if let (true, Some(star)) = (double, at) {
-                            self.last_star_click = None;
-                            let (state, player) = (self.session.view(), self.session.player);
-                            if moo3_client::system_screen::enters(state, star, player) {
-                                self.hud.open_system(state, star, player);
-                            }
-                        }
-                        self.refresh();
-                    }
-                    self.dragging = pressed;
+                    self.map_button(pressed);
                 }
             }
             // Shift and the middle button end the turn, as the original's.
@@ -19296,27 +19267,13 @@ fn run() -> ExitCode {
                 hud.end_turn(&mut session);
                 autosave(auto_dir, &session, &hud.notes);
             }
-            let star = hud.star_under(session.view(), player, session.queued(), &camera, at);
-            let sent = star
-                .filter(|_| !used && !right)
-                .and_then(|to| hud.fleet_panel_send(session.view(), player, session.queued(), to));
-            let fleet = sent.is_none()
-                && !used
-                && !right
-                && hud.open_fleet_panel(session.view(), player, session.queued(), &camera, at);
-            if let Some(orders) = sent {
-                hud.fleet_panel = None;
+            if !used && !right {
+                let (state, queued) = (session.view(), session.queued());
+                let star = hud.star_under(state, player, queued, &camera, at);
+                let again = star.filter(|_| double);
+                let (orders, _) = hud.press_map(state, player, queued, &camera, at, again);
                 for order in orders {
                     session.queue(order);
-                }
-            } else if !used && !right && !fleet {
-                hud.fleet_panel = None;
-                hud.pick_star(session.view(), star);
-                let enters = |s: &moo3_core::StarId| {
-                    moo3_client::system_screen::enters(session.view(), *s, player)
-                };
-                if let (true, Some(star)) = (double, star.filter(enters)) {
-                    hud.open_system(session.view(), star, player);
                 }
             }
         }
@@ -19481,11 +19438,9 @@ fn run() -> ExitCode {
         cursor: [0.0; 2],
         front_held: false,
         hovered: None,
-        dragging: false,
         panning: false,
-        pressed_at: None,
         fleet_held: None,
-        last_star_click: None,
+        last_star_press: None,
         last_press: None,
         text_due: None,
         text_held: None,
@@ -20026,6 +19981,57 @@ mod tests {
         let crowd = fleet_spots(&s, None, &[], usize::MAX, &camera, all);
         assert_eq!(crowd.len(), 5);
         assert_eq!(crowd.iter().filter(|f| f.more).count(), 1);
+    }
+
+    /// What the left button does on the map, it does going down (seen in
+    /// the running original's memory, KLACKON turn 200).
+    #[test]
+    fn a_press_on_the_map_does_it_all() {
+        let (mut s, me, _) = a_game(7);
+        let me = me.unwrap();
+        s.fleets.task_forces.clear();
+        let home = s.empire(me).unwrap().home.unwrap();
+        let ship = force(&mut s, me.0, home.0);
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        hud.list_fleets(&s);
+        let mut camera = Camera::new([800.0, 600.0]);
+        let at = moo3_client::scene::star_point(&s, home).unwrap();
+        camera.open_on([at[0], at[1]]);
+        let all = ([0.0; 2], [800.0, 600.0]);
+        let spots = fleet_spots(&s, Some(me), &[], hud.map_lists, &camera, all);
+        let (star, fleet) = (camera.to_screen(at), spots[0].centre);
+        let free = |p: &[f32; 2]| {
+            moo3_client::scene::star_at(&s, &camera, *p, 17.0).is_none()
+                && spots
+                    .iter()
+                    .all(|f| (f.centre[0] - p[0]).hypot(f.centre[1] - p[1]) > 17.0)
+        };
+        let empty = (0..40)
+            .flat_map(|i| (0..25).map(move |j| [20.0 * i as f32, 60.0 + 20.0 * j as f32]))
+            .find(free)
+            .expect("an empty place");
+        let press = |hud: &mut Hud, p, again| hud.press_map(&s, Some(me), &[], &camera, p, again);
+        // A star, then empty space: the panel is up, then gone.
+        press(&mut hud, star, None);
+        assert_eq!(hud.selected, Some(home));
+        press(&mut hud, empty, None);
+        assert_eq!(hud.selected, None);
+        // A ship picture opens its panel and is held; the star is let go.
+        press(&mut hud, star, None);
+        let (orders, held) = press(&mut hud, fleet, None);
+        assert!(orders.is_empty() && hud.selected.is_none());
+        assert_eq!(held.unwrap().forces, [ship]);
+        assert!(hud.fleet_panel.is_some());
+        // Empty space closes it, with nothing sent.
+        let (orders, held) = press(&mut hud, empty, None);
+        assert!(orders.is_empty() && held.is_none());
+        assert!(hud.fleet_panel.is_none());
+        // The second press on a star opens its system.
+        press(&mut hud, star, None);
+        assert!(hud.system_view.is_none());
+        press(&mut hud, star, Some(home));
+        assert!(hud.system_view.is_some());
     }
 
     /// The original's map lists the task forces when it is made and on `b`
@@ -21226,7 +21232,7 @@ mod tests {
         let mut camera = Camera::new([800.0, 600.0]);
         hud.open = None;
         hud.press_key(HotKey::Home, &state, me, &[], &mut camera);
-        assert_eq!(camera.center, [at[0], at[1]]);
+        assert_eq!(camera.center, [at[0].trunc(), at[1].trunc()]);
         assert_eq!(hud.selected, Some(home));
         camera.look_at([1.0, 2.0]);
         hud.press_key(HotKey::Home, &state, me, &[], &mut camera);
@@ -23838,8 +23844,7 @@ mod tests {
         let to = state.galaxy.stars.iter().find(|s| s.id != star).unwrap().id;
         let spot = hud.fleet_at(&state, Some(me), &[], &camera, spot.centre);
         let spot = spot.unwrap();
-        hud.fleet_panel = None;
-        let sent = hud.drop_fleet(spot.clone(), Some(to), &state, Some(me), &[]);
+        let sent = hud.drop_fleet(&spot, Some(to), &state, Some(me), &[]);
         let route = |id| {
             [None, Some(to)].map(|star| Command::AddWaypoint {
                 task_force: id,
@@ -23851,10 +23856,10 @@ mod tests {
             ids.iter().copied().flat_map(route).collect::<Vec<_>>()
         );
         assert_eq!(hud.fleet_panel.as_ref().unwrap().picked, ids);
-        let sent = hud.drop_fleet(spot.clone(), None, &state, Some(me), &[]);
+        let sent = hud.drop_fleet(&spot, None, &state, Some(me), &[]);
         assert!(sent.is_empty());
         let theirs = Some(EmpireId(me.0 + 1));
-        let sent = hud.drop_fleet(spot.clone(), Some(to), &state, theirs, &[]);
+        let sent = hud.drop_fleet(&spot, Some(to), &state, theirs, &[]);
         assert!(sent.is_empty());
         hud.show_fleet(spot, Some(me));
 
