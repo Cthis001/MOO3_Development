@@ -21812,12 +21812,18 @@ mod tests {
         click(&mut hud, [640.0, 9.0]);
         assert!(hud.open.is_none() && hud.encyclopedia.is_none());
 
-        // The list lies over it, and a click off the list closes that alone.
+        // The list lies over it, and a click off the list closes that and
+        // works on what is there: no button here, SITREP's after it.
         read(&mut hud);
         for down in [true, false] {
-            click(&mut hud, if down { [60.0, 9.0] } else { [400.0, 300.0] });
+            click(&mut hud, if down { [60.0, 9.0] } else { [650.0, 580.0] });
             assert_eq!((hud.menu, hud.encyclopedia.is_some()), (down, true));
         }
+        click(&mut hud, [60.0, 9.0]);
+        click(&mut hud, [170.0, 9.0]);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
+        assert!(!hud.menu && hud.encyclopedia.is_none());
+        read(&mut hud);
         // The bars where no button is: nothing.
         click(&mut hud, [650.0, 580.0]);
         assert!(hud.encyclopedia.is_some() && hud.open.is_none());

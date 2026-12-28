@@ -2133,8 +2133,10 @@ want to exit the game?", `EXITPROG`) or `MainUI_QuitCurrentGame_Panel`
 ("Do you want to end the current game?", `QUITCURG`), each a 400x200
 `pic_errorwindow` with CANCEL (`CncelBtR`) and CONFIRM (`CnfrmBtR`).
 
-The port draws the list over everything on a dark backing. A click
-anywhere closes it, and Quit Game asks with the exit panel. Escape with
+The port draws the list over everything on a dark backing. A button going
+down off the list closes it (`0x44e820`), and what is under the press works as
+well: TURN, a tab, a filter of the SitRep. GAME MENU itself is off while the
+list is down (`0x44e8d0`). Quit Game asks with the exit panel. Escape with
 nothing open asks the other question, whether to end the current game
 (`0x452160` calls `0x44e400`, as New Game does), and a second Escape
 cancels; Enter is its CONFIRM (`0x44e390`). The
@@ -2459,7 +2461,8 @@ where the small panel's was.
   degrees a second (`0x57affa`), whatever the layout says ([3d-models.md](3d-models.md)).
 - **PLANETARY INFRASTRUCTURE** (`0x583430`, `0x5815e0`, `0x5802b0`,
   `0x57f570`): a block for the planet and one for each region, with its
-  terrain, fertility leaf, specials, people, buildings and areas. An area's
+  terrain, fertility leaf, specials (none for one that has lost its name),
+  people, buildings and areas. An area's
   picture goes by its kind (`0x90fb7c`). The picked line's name, count and
   words are at the right; the button reads ADD TO REGION or CHANGE TYPE.
 
@@ -2918,7 +2921,7 @@ puts itself in `0x95844c` and presses CANCEL instead; the closer (`0x44da90`,
 | Pressed | What happens | The ASSEMBLY screen |
 | --- | --- | --- |
 | a tab (`0x44fd00`), SITREP (`0x44dd80`), ENCYCLOPEDIA (`0x44e180`) | CANCEL, then the other screen opens | gone, with its picks |
-| TURN (`0x44f920`) | clears the pointer and every screen, and ends the turn; no order comes from the screen | gone |
+| TURN (`0x44f920`) | clears the pointer and every screen, the system view and the picked star's panel too, and ends the turn; no order comes from the screen | gone |
 | GAME MENU (`0x44e8d0`) and its six items (`0x44e630`) | the list or panel lies over it; none touches the pointer | stays, with its picks |
 | the time box (`TimeButn`) | the next way of telling the time | stays |
 | the money box (`AUDisply`), the figures | no handler: not buttons | stays |
@@ -5056,7 +5059,8 @@ The player's own planet also has `SystemSurvey_PlanetEcon_Panel` (root
 `SysEconR` at 486,18, 313 by 313; `0x58bee0`). Its tab reads
 `SYSECONS` "ECONOMICS OF: " and the planet's name (`PlntNmeR`).
 `StrBankR` and `EndBankR` (`0x576ac0`) are the bank at the turn's start
-(`+0x47c`) and the start plus tax income and grants less expenses. Each
+(`+0x47c`) and the start plus tax income and grants less expenses, both
+always short here (9.1k AU), not from 10,000 AU on. Each
 build queue (`MiltBldQ`, `PlntBldQ`) shows three `BldItem` boxes, its
 turns (`MltTurnR`, `PltTurnR`: `BLDQTURN`, `0x577250`), a slider and
 `ToMiltQR`/`ToPlntQR` to the queue. `FndLvlsR` has the funding sliders
@@ -5073,7 +5077,8 @@ shows its technology's small picture (`0x574110`). Drawn and clicked by
 `SystemForces_TaskForces_Panel` (root `SysTFrcR` at 579,1, 211 by 454)
 with title `SYSTFRCS` "TASK FORCES - %systemName%" (`TFSystmR`). Its box
 `TFComndP` (2,39, 207 by 341) holds the tabs `2MyFrcsR` and `2EnFrcsR`
-(OTHER FORCES, disabled with no other empire's forces there) and the
+(OTHER FORCES, disabled with no other empire's task forces or ships there;
+its planets do not count) and the
 shown list panel, MY FORCES first. `ToTFCrte` has `GoGTrnsR` CREATE
 GROUND TRANSPORT (`0x44db40` to `0x4b5e90`) and `GoTFCreR` GO TO TASK
 FORCE CREATION (`0x44d9b0` to the task force creation screen
