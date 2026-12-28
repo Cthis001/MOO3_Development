@@ -1,5 +1,8 @@
 # Handoff: a fleet without orders at Pinell (part of row 8.1), 2026-12-28
 
+Status lives in [`docs/project-plan.md`](../../project-plan.md). What the root
+[`handoff.md`](../../../handoff.md) and the handoffs it names list under "Left" still stands.
+
 ## What this thread did
 
 [Plan and findings](../../plans/held-fleet-at-pinell.md). Notes only: no code, rule, protocol or save change.

@@ -1188,6 +1188,9 @@ recording), so wings after the planet at Tania make for [179, 241] and wait at [
 to it. A task force sent at a planet goes by the way it faces as well (`0x54fe50`). Until network protocol 78 the
 port's planets faced +y (`PastRules::planets_face_north`), and wings waited on the other side, out of the opening
 camera's picture. With the planet gone too they are off to places at random, in both games.
+From then on they leave the picture equally fast in both: three seconds after the last loss, when that was the planet, 47
+of 100 groups are still in it in the port and 4 of 7 in recordings of the original
+([measured](../plans/8.1-fighters-after-a-lost-battle.md)).
 
 **Its way** (`0x54f0f0`) is planned every second, up to a third more or less, as
 a task force's is (above), with these differences:

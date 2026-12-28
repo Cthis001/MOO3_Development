@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a fleet without orders at Pinell](docs/handoffs/held-fleet/handoff.md),
+([enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
+[a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
 [a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
 [the big words over a space battle](docs/handoffs/battle-words/handoff.md),
 [a loaded save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
