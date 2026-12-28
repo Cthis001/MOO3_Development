@@ -21907,6 +21907,7 @@ mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner: me.filter(|_| orbit == 3),
             economy: Default::default(),
             tax_rate: Fixed::ZERO,

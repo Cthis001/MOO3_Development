@@ -1,9 +1,10 @@
-# Handoff: the tab bar's end, LAUNCH and the colour list (row 7.14), 2026-12-28
+# Handoff: a planet's own fighters in a space battle (row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how a space battle ends](docs/handoffs/battle-end/handoff.md),
+([the tab bar's end, LAUNCH and the colour list](docs/handoffs/tab-bar-launch-colours/handoff.md),
+[how a space battle ends](docs/handoffs/battle-end/handoff.md),
 [a force picked in a space battle](docs/handoffs/force-box/handoff.md),
 [a new game's first turns](docs/handoffs/first-turns/handoff.md),
 [late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
@@ -118,21 +119,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/tab-bar-launch-colours.md). Client only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/8.1-planet-fighters.md). Rules: "Detection" and "Battle setup" in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Network protocol 78; saves of earlier
+builds keep the old rules (`PastRules::moons_keep_no_lookout`).
 
-* **The bottom tab bar** ends where the frame does in a window of any size. The original's VICTORY tab runs
-  past 800 too and its window cuts it, so the port now cuts the whole main screen at 800 by 600.
-* **The form of CREATE GAME** shows LAUNCH greyed until CREATE is pressed; then CREATE, CREATE GAME and
-  RESUME GAME are greyed. Its heading, and that of SELECTED GAME INFO, stand where the original's do.
-* **The colour list** of CHOOSE RACE closes as the button goes down off it.
+* **How long a planet's fighters last was no fault.** Once launched they last as long as the original's from each
+  side the enemy can come from: 13 to 16 seconds from the east, west, north and south, 20 to 24 from a corner. The
+  "12 against 35 seconds" set an eastern start beside a corner start whose fighters had left late.
+* **When they leave was.** With the enemy in a far corner the port's base often saw nobody at first and waited for
+  its next look 10 seconds later. In the original the planet's moons keep a lookout too. Now they do.
+* **Moons stand by their own slot.** The second and later moons stood too near: Tania's second at 9360, not 14040.
+* **Missiles and fighters look for each other** as well as for ships.
 
 ## Left
 
-* GAME MENU's list closes in the original as a button goes down off it too (`0x44e820`); over a control that
-  waits for the release the port closes it as the button is let go. Read in the code only, not tried.
-* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
+* From the north the port's enemy fighters are still some 2.5 seconds late (not looked at here).
+* Few recordings of the original start in a corner (12 battles), so how often its base launches late there is known
+  roughly: 2 of 12, against 19 of 49 dice in the port.
+* A missile in flight still has no place of its own in the port. How far it is from another launch is taken as what is
+  left of its way and on from its target.
+* Not looked at in a running window: checked by tests and against recordings of the original.
 
 ## Traps
 
-* In the original's code of MULTI-PLAYER SETUP the button CREATE is called `launch` and LAUNCH `startGam`.
-* The four pixels past the frame still take a click for VICTORY; nothing is drawn there.
+* Compare fighters by the side the enemy starts from. A mean over all of them says nothing.
+* A lost wing stays in the original's scene list for about 2.7 seconds, so an end read there is that much late.
+* `MOO3_BATTLE_LAST=1` in `battle_compare` now means the rules until protocol 77.
+* `Planet::moon_slots` changed the saved state, so an older late save loads once by playing its turns again.
