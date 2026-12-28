@@ -366,6 +366,12 @@ impl Window {
             .insert("RadIndex".into(), chosen.unwrap_or(usize::MAX));
         v.checks.insert(CONTENTS_BUTTON.into(), contents);
         v.checks.insert(INDEX_BUTTON.into(), index);
+        // The pressed one's words go 2 right and down (`0x4b7a50`).
+        for (button, on) in [(CONTENTS_BUTTON, contents), (INDEX_BUTTON, index)] {
+            if on {
+                v.nudge.insert(button.into(), [2.0, 2.0]);
+            }
+        }
         v.texts
             .insert(FIND_WORDS.into(), self.keyword.shown(self.typing));
         // The list's rows are drawn by [`Window::rows_drawn`].
@@ -435,7 +441,7 @@ impl Window {
                 breaks: true,
                 one_line: true,
                 inset: 0.0,
-                drop: 0.0,
+                drop: -1.0,
                 colour: Some([0, 0, 0]),
             };
             let mut words = Vec::new();
@@ -668,6 +674,11 @@ mod tests {
         assert_eq!((rows[0].topic, rows[0].indent), (Some(1), EDGE));
         let v = w.view(&b);
         assert!(!v.checks[CONTENTS_BUTTON] && !v.checks[INDEX_BUTTON]);
+        assert!(v.nudge.is_empty());
+        // The pressed button's words are lower.
+        let v = Window::open(None).view(&b);
+        assert_eq!(v.nudge[CONTENTS_BUTTON], [2.0, 2.0]);
+        assert!(!v.nudge.contains_key(INDEX_BUTTON));
         // Only a whole keyword counts.
         assert_eq!(b.find("home world"), [1]);
         assert!(b.find("home").is_empty());

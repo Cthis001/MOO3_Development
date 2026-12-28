@@ -1,9 +1,10 @@
-# Handoff: a space battle seen up close (row 8.1), 2026-12-27
+# Handoff: words at the original's height (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+([a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
+[a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
 [TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
 [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
@@ -90,36 +91,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-battle-close-up.md), notes in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Which shots are shown",
-"Fighters over their target", "The end" and "In the port". Drawing only: no turn rule, save or network
-protocol changed.
+[Plan and outcome](docs/plans/word-heights.md). Drawing only: no turn rule or network protocol changed.
 
-* **Explosions and beams.** The original does not draw every shot, as was read before. A few stand for all
-  a ring's, one by one over two seconds, between ships picked at random (`volleys.rs`).
-* **The white and pink spokes** were the port's own line for shots without a look. Fighters' shots have
-  one, in their own weapon table: the red and blue beams.
-* **Fighters over a fleet** open out from 200 to 2,000 units round their middle and criss-cross it, so
-  their beams come from every side (`swarm.rs`).
-* **The wheel**, in a battle and on the galaxy map: a notch lasts a number of the original's drawn frames,
-  so it depends on the computer. PR 694 took 60 a second. The original draws about 40, under Wine and in
-  a copy on Windows; the port now goes by that (`hotkeys::DRAWN_FRAME`).
-* **DEFEAT!** is dark red, VICTORY! dark green, a draw dark yellow.
+* QA 336: some words stood a pixel high after PR 693 and some still a pixel low. PR 693's letter
+  heights were right. The port cut them to whole pixels of the window, and QA plays it at 1280 by
+  800; the original cuts them to whole pixels of its 800 by 600 screen. `Image::from_spaced_text`
+  now does that in any window.
+* The room over a word in the middle of its rect is cut to a whole pixel (`0x72d807`). Ghidra
+  prints that as `ROUND`; the code sets the processor to cut first (`or ..., 0xc` before `fistp`).
+* What lies on a greyed button goes 1 right and down where its flags have `0x10`; the encyclopedia's
+  pressed button moves its words by 2; its list's rows have a y offset of -1; the FLEETS ship and
+  task force buttons sit at 0, 0 of their spot.
+* 18 screens beside the running original at 800 by 600 and 1280 by 800: about 1,100 words right at
+  each size and none off, but for star names on the map.
 
 ## Left
 
-* At Tania the original still shows somewhat more beams at one time (5 to 10, here 2 to 6). Not explained.
-* There the original's enemy fighters open out over the fleet 18.6 to 22 seconds into the battle by its
-  clock, the port's at about 14. Where fleets start was not compared.
-* A missile launch is drawn as one missile; the original draws each.
-* How long fighters take to open out and close up (a second) is the port's own.
-* Scripts in `MOO3_RE/closeup81`: `live.py` with `ptania.py` or `pend.py` films the port at Tania,
-  `orig.py` with `mapload.py`, `endturn.py`, `tania.py` or `starttania.py` a copy of the original,
-  `wing.py` and `wan.py` read its fighters' places. The copy was deleted; make a new one from the
-  install, never play the install itself.
-* The lists of [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
-  [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md),
-  [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
-  [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
-  [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand,
-  but for what a wing does over its target.
+* Star names on the galaxy map were 2 or 3 pixels up and left of the original's, both ways alike, so
+  it is where the map stands and not the height of the words.
+* The original cuts a word's x to a whole pixel too (`0x75e0a0`): of 223 words that fall on a half,
+  210 are a pixel further left there. The encyclopedia's panel is also 2 pixels left of the
+  original's in the port.
+* The original draws a dark copy of the bottom tabs' and top bar's words 1 right and down behind
+  them (text flag `0x800`); the port draws none.
+* A button held down moves its words as a greyed one does; the port draws no held button.
+* The scripts that measure words are in `MOO3_RE/heights336` (`orig.py`, `cache.py`, `shots.sh`,
+  `words.py`).
+* The lists of [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md) and the
+  handoffs it names still stand.
