@@ -427,6 +427,16 @@ impl Ground {
         }
     }
 
+    /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
+    fn stops_when_decided(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.stops_when_decided();
+        }
+    }
+
     /// Fighters fly round these planets and moons ([`Tactics::round`]).
     fn round(&mut self, bodies: Vec<(Point, i64)>, rng: GameRng) {
         if let Self::Map {
@@ -1362,6 +1372,11 @@ pub fn resolve_on(
     // A side whose last ship or planet is gone has lost once somebody
     // looks, not at once.
     let by_looks = ground.tactics().is_some_and(Tactics::ends_by_looks);
+    // Once decided, or out of time, it goes on for a while.
+    let goes_on = ground.tactics().is_some_and(Tactics::goes_on);
+    let mut over: Option<i64> = None;
+    let mut timed_out = false;
+    let mut harmless = false;
     loop {
         roll.refresh(&ships);
         if !by_looks && sides_left(&ships, &roll).0 < 2 {
@@ -1393,8 +1408,22 @@ pub fn resolve_on(
             .chain(held.into_iter().flatten())
             .chain(end_at)
             .chain([look_at])
+            .chain(over.map(|at| at + CLOSING))
             .fold(fire_at, i64::min);
-        if t > time_limit || t > quiet_from + QUIET_END {
+        // Time that runs out takes the win from a battle still closing too
+        // (`0x46caa0`).
+        if goes_on && !timed_out && t > time_limit {
+            timed_out = true;
+            decided = None;
+            over.get_or_insert(time_limit);
+            end_at = [i64::MAX; 2];
+            continue;
+        }
+        if over.is_some_and(|at| t >= at + CLOSING) {
+            ended_at = t;
+            break;
+        }
+        if (t > time_limit && !timed_out) || t > quiet_from + QUIET_END {
             break;
         }
         if let Some(film) = film.as_deref_mut() {
@@ -1434,7 +1463,9 @@ pub fn resolve_on(
         // The computer sees that nobody can harm anybody (`0x542a40`).
         let looks = (0..2).any(|s| end_at[s] == t || watch.check_at[s] == Some(t));
         let computer = lead.held.iter().any(Option::is_none);
-        if shooters && looks && computer && tactics::harmless(&ships, &flying) {
+        let on = over.is_none();
+        if on && shooters && looks && computer && tactics::harmless(&ships, &flying) {
+            harmless = true;
             ended_at = t;
             break;
         }
@@ -1454,9 +1485,13 @@ pub fn resolve_on(
                 decided = Some(1 - side);
             }
         }
-        if decided.is_some() {
-            ended_at = t;
-            break;
+        if decided.is_some() && over.is_none() {
+            if !goes_on {
+                ended_at = t;
+                break;
+            }
+            over = Some(t);
+            end_at = [i64::MAX; 2];
         }
         ground.advance((&ships, &flying), &roll, t);
         for side in 0..2u8 {
@@ -1763,11 +1798,12 @@ pub fn resolve_on(
     }
     if let Some(film) = film {
         ground.film((&ships, &flying), &full, ended_at, film);
+        film.decided = (!harmless).then_some(over.unwrap_or(ended_at));
         film.length = ended_at;
     }
     let left = sides_left(&ships, &roll);
     BattleReport {
-        winner: decided.or(left.1.filter(|_| left.0 == 1)),
+        winner: decided.or(left.1.filter(|_| left.0 == 1 && !goes_on)),
         ships,
         ended_at,
         volleys,
@@ -1810,6 +1846,10 @@ fn note_shot(
 /// Hundredths of a second between a side's looks at who is left (the
 /// goal's `+0x3c`, 5.0), before the jitter.
 pub const END_CHECK: i64 = 500;
+
+/// How long a battle goes on once it is decided or its time is up (the goal's
+/// `+0x40`, 10.0, in `0x544d10`): whoever is left flies and fires on.
+pub const CLOSING: i64 = 1000;
 
 /// When a side looks next at who is left: [`END_CHECK`] on, give or take
 /// a third of it in tenths of a second (a coin flip, then a roll below
@@ -3077,6 +3117,9 @@ pub fn fight_scheduled_battles(
             }
             if state.past.before_reaches {
                 ground.before_reaches();
+            }
+            if state.past.battles_stop_when_decided {
+                ground.stops_when_decided();
             }
             if (led || played) && !state.past.fighters_fly_straight {
                 let sizes = sizes_of(state, c.star, plan.at);

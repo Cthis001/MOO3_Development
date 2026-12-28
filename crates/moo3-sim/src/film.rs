@@ -362,6 +362,9 @@ pub struct Film {
     /// What each piece was thought to do (`+0xc8`, `+0xd0`), as it began
     /// (`0x46c410`) and each time that was worked out anew (`0x552b00`).
     pub estimates: Vec<Estimate>,
+    /// When a side was seen to be gone, or the time was up (`+0x1a4`). It goes
+    /// on until [`Film::length`]. None if it stopped as nobody could do harm.
+    pub decided: Option<i64>,
     /// When it was over.
     pub length: i64,
 }

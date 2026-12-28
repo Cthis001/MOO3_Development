@@ -232,6 +232,8 @@ pub struct Tactics {
     before_volleys: bool,
     /// As until network protocol 72 ([`Tactics::before_reaches`]).
     before_reaches: bool,
+    /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
+    stops_when_decided: bool,
     /// What the fighters that fire at this moment can hit: the piece they
     /// are from, when they were launched and what they are after.
     volley: (i64, Vec<(FighterVolley, Vec<Target>)>),
@@ -343,6 +345,7 @@ impl Tactics {
             before_wings: false,
             before_volleys: false,
             before_reaches: false,
+            stops_when_decided: false,
             volley: (0, Vec::new()),
             after: None,
             at_first_look: false,
@@ -552,6 +555,17 @@ impl Tactics {
     /// ten seconds or so.
     pub(super) fn before_reaches(&mut self) {
         self.before_reaches = true;
+    }
+
+    /// As until network protocol 76: a battle was over the moment it was
+    /// decided or its time was up.
+    pub(super) fn stops_when_decided(&mut self) {
+        self.stops_when_decided = true;
+    }
+
+    /// Whether a battle goes on for [`super::CLOSING`] once it is decided.
+    pub(super) fn goes_on(&self) -> bool {
+        self.ends_by_looks() && !self.stops_when_decided
     }
 
     /// Whether a volley's targets are all picked before any of it lands
@@ -1718,6 +1732,67 @@ mod tests {
         let r = fight(ships, field, 6000, [None; 2], &Lead::default());
         assert_eq!(r.winner, None);
         assert!(r.ended_at > 5000, "{}", r.ended_at);
+    }
+
+    /// Once a battle is decided or its time is up it goes on for ten
+    /// seconds; one that closes when its time runs out is nobody's win.
+    #[test]
+    fn a_battle_goes_on_for_ten_seconds_once_it_is_decided() {
+        let ships = vec![group(ship(0, 1, 1_000_000), 1), group(ship(1, 0, 1), 2)];
+        let run = |limit, past: bool| {
+            let mut field = ground(&ships, 0, &[], Firing::Ticks, false);
+            if past {
+                field.stops_when_decided();
+            }
+            let mut film = Film::default();
+            let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
+            let lead = Lead::default();
+            let rules = [None; 2];
+            let r = resolve_on(
+                ships.clone(),
+                field,
+                limit,
+                (rules, &lead),
+                rngs,
+                Some(&mut film),
+            );
+            (r.winner, r.ended_at, film.decided, film.length)
+        };
+        let (winner, decided, at, length) = run(60_000, true);
+        assert_eq!((winner, at, length), (Some(0), Some(decided), decided));
+        let closed = decided + super::super::CLOSING;
+        let now = run(60_000, false);
+        assert_eq!(now, (Some(0), closed, Some(decided), closed));
+        // The time runs out while it closes: a draw, and it closes as it would.
+        let now = run(decided + 300, false);
+        assert_eq!(now, (None, closed, Some(decided), closed));
+        // It runs out before anybody looks.
+        let limit = decided - 100;
+        let late = limit + super::super::CLOSING;
+        assert_eq!(run(limit, false), (None, late, Some(limit), late));
+    }
+
+    /// Ships still fire in the ten seconds after the time is up.
+    #[test]
+    fn shooting_goes_on_after_the_time_is_up() {
+        let hits = |past: bool| {
+            let ships = vec![
+                group(ship(0, 1, 1_000_000), 1),
+                group(ship(1, 1, 1_000_000), 2),
+            ];
+            let mut field = ground(&ships, 0, &[], Firing::Ticks, false);
+            if past {
+                field.stops_when_decided();
+            }
+            // Side by side.
+            if let Ground::Map { map, .. } = &mut field {
+                let at = map.pieces[1].place();
+                map.pieces[0] = Piece::new(0, at, f(1000), map.pieces[0].range);
+            }
+            fight(ships, field, 6000, [None; 2], &Lead::default()).volleys
+        };
+        let (now, before) = (hits(false), hits(true));
+        assert!(now > before + 6, "{now} against {before}");
     }
 
     /// Ships lost to one volley of 30 deadly shots at a task force of 18:
