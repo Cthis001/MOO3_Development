@@ -1318,13 +1318,28 @@ estimated damage (`+0xc8`), the longest range (`+0xd0`), the slowest ship's
 speed (`+0x30`), the most missile volleys any ship has left (`+0xdc`) and
 the fighters (`SPBFGT00`, `03` or `01`).
 
+* The list is made again every frame from what is picked (`0x4d6d50`). The box
+  is that of the picture clicked last, or of the only one picked
+  (`0x4d725a`), so one click on a planet or task force in the field opens it.
+  It is emptied when its piece is no longer in the list (`0x4d7370`).
+* `+0xdc` is set as the battle starts (`0x520000`, `0x520e80`) and again only
+  after a launch (`0x46fe40`). A planet's missile base starts with 100.
+* The fighters: None without any (`+0xd9`), Fueling from a launch on, and In
+  Bay again (`+0xd8`) once none is out (`0x544290`).
+* A planet's three lines are how many missile, beam and fighter bases it has
+  (`MisBase`, `FireBase`, `FightBas`), read from the planet itself.
+* The lines' titles are the string table's (`SPBTFMSL`, "Missile Volleys
+  Remaining: "), not the words in the layout ("Missile Status: ").
+
 ### What the port shows
 
 `moo3_sim::film::Film` records a battle that a person's empire is in: every
 task force's and planet's place, heading and health five times a second,
 and each shot, missile, loss and escape. It changes nothing in the battle
 and is not part of the state. `moo3_client::battle_view::View` plays it
-from the battle results.
+from the battle results. The turn is over by then and a beaten planet has lost
+its bases, so the film also keeps each planet's bases as the battle began and
+the volleys left after each launch.
 
 These are the port's own, not traced:
 
@@ -1339,9 +1354,6 @@ These are the port's own, not traced:
 * every enemy's health bar shows, as the port's battles have no detection;
 * a planet's outline is a quarter wider than the port's own planet, and its
   health bar is just under it;
-* one task force is picked at a time, so the list has one picture, and
-  picking another empire's shows nothing;
-* the fighters read "Fueling" once any of them is out;
 * the camera has no follow keys (plan 9.29), so it never follows;
 * a battle can be paused (SPACE), which shows PAUSED at the top;
 * a damage number fades by the clock, as it does at 30 frames a second;

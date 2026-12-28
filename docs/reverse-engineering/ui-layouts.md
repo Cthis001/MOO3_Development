@@ -2466,6 +2466,11 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   (`0x6736f0`), nothing fills them again, and the screen only reads them. So
   a government area's labourer lost in the turn counts from the next one
   ([plan](../plans/planet-tax-income.md)). In the port: `Budget::collected_at`.
+  A system rate ordered this turn (order 4) counts at once, for INCOME and
+  ENDING BANK too: Celox V on turn 41 of a Trilarian game shows 1172 once
+  loaded, 1171 after TAX LEVELS has been opened (its opening rounds 5.919% to
+  5.9%) and 1384 at 10.9%. EXPENSES and the Planets list's AU, which is what
+  was collected, stay ([plan](../plans/ordered-system-tax.md)).
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
   (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149).
@@ -6377,21 +6382,27 @@ go in the original (KLACKON, turn 200).
 | A portrait of the in-box; an offer, and a branch's fold | DIPLOMACY |
 | Laws, bills and what can be proposed | ORION SENATE |
 | A race's row and its check box | HISTORY |
-| Parts of a ship; CURRENT DESIGNS | SHIP DESIGN |
+| Parts of a ship; CURRENT DESIGNS; the list of SPECIALS (`0x51c480`) | SHIP DESIGN |
 | `>>` in the details of a planet | PLANETS |
 | REGIONS AND STRUCTURES | the planet screen |
 | Planets and FORCES entries; the fleet box's task forces | a star's screen; the star map |
 | A saved game; the GAME MENU's items | their panels |
+| A race's card, a flag (`0x425360`), a colour | CHOOSE RACE |
+| A pick (`tToggleRect`, `0x700430`) | RACE PICKS |
+| A ship of SHIP INVENTORY; a ship in the rings (`0x4df490`) | SHIP TASK FORCE |
+| A unit of either list (from its hooks) | GROUND FORCES |
+| A game found, a saved game (from its hooks) | MULTI-PLAYER SETUP |
+| A line of the DETAILS tab, a fold too (`0x440ef0`) | the ground battle |
 | A link in a text | SitRep |
 
 | Works at the press | Where |
 |---|---|
 | A planet's row | PLANETS |
-| A task force's row | FLEETS |
+| A task force's row; a line of its ships | FLEETS |
 | An entry | the encyclopedia |
 | A school's slider | RESEARCH |
 
-Few of the first kind look any different while held. AGENT INSERTION is a tab:
+AGENT INSERTION is a tab:
 its bar stays in the open tab's dark blue-grey while its box is open.
 
 In a space battle the panel's buttons light, look pressed and work when let go
@@ -6405,7 +6416,25 @@ picture is the corner of its small map, 32 by 32, under the mask
 `ico_planet-tf`; a planet stands before the task forces picked with it, which
 in the port follow the order of the battle.
 
-The port notes a row with `screen::row` or `row_shown` (cut to its list's box).
+The callback of a hook tells which it is. `tMouseButtonHandler` (`MOUSEHDL`),
+run by the button routine `0x7336d0`, calls its own with an event: 0 the pointer
+is on it, 1 off it, 2 the press, 3 each frame held, 4 no longer held, 5 let go on
+it, 6 let go off it. The flags and the SPECIALS act on 5 alone. The rows with
+`LISTSLCT` beside a `CALBKATO` or `CALBKI32` wait as those buttons do; FLEETS'
+have `LISTSLCT` alone and act at the press (seen).
+
+Few of the first kind change while held; a race's card does. It lights under the
+pointer and has the picked card's colour while the button is down, though the
+picked race stays picked until it is let go (seen, 800x600).
+
+**A ship in the rings** is dragged once it has moved more than 2 pixels, and is
+then not picked. Let go over nothing, over the list or over a ring, the list and
+the rings are drawn anew, so the ship picked before is no longer marked
+(`0x4dfcb0`, which clears `0x958c78`); its figures stay, and Remove Selected Unit
+still takes it out (`0x958c70`, `0x4e0100`).
+
+The port notes a row with `screen::row` or `row_shown` (cut to its list's box),
+or lays out a line that is a layout of its own with `lay_out_line`.
 A row gives way to any button on it, and to its list's scroll bar.
 
 ### Buttons held down

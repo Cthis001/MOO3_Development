@@ -214,6 +214,8 @@ impl View {
         let Some(kind) = new.first().map(|&p| self.whose(p)) else {
             return;
         };
+        // The box keeps the one it shows while that stays picked.
+        self.detail = self.detailed_piece();
         if !shift {
             self.selected = new;
         } else {
@@ -519,6 +521,31 @@ mod tests {
         assert_eq!(v.selected, [1, 2]);
         click(&mut v, 1, SHIFT);
         assert_eq!(v.selected, [2]);
+    }
+
+    /// One click opens the box on what is under it, a planet too; picking
+    /// more leaves it there while that one stays picked (`0x4d6d50`).
+    #[test]
+    fn the_only_one_picked_has_its_figures_shown() {
+        let mut v = seen();
+        assert_eq!(v.detailed_piece(), None);
+        click(&mut v, 2, With::default());
+        assert_eq!(v.detailed_piece(), Some(2));
+        click(&mut v, 1, SHIFT);
+        assert_eq!(
+            (v.selected.as_slice(), v.detailed_piece()),
+            (&[2, 1][..], Some(2))
+        );
+        click(&mut v, 2, SHIFT);
+        assert_eq!(v.detailed_piece(), Some(1));
+        // Several at once: none until its picture is clicked.
+        v.selected.clear();
+        let all = [pixel(&v, 1), pixel(&v, 2)];
+        let round = [all[0].map(|x| x + 9.0), all[1].map(|x| x - 9.0)];
+        v.pick_box(round, WINDOW, false);
+        assert_eq!((v.selected.len(), v.detailed_piece()), (2, None));
+        v.detail = Some(2);
+        assert_eq!(v.detailed_piece(), Some(2));
     }
 
     #[test]

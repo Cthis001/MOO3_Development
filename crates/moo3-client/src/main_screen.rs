@@ -3071,12 +3071,29 @@ impl Revenue {
 }
 
 /// What a planet's REVENUE box shows. Its tax is what the planet would
-/// collect as things stand, not what it did last turn (`0x69d930`).
-pub fn revenue(state: &GameState, star: usize, p: &moo3_sim::system::Planet) -> Revenue {
+/// collect as things stand, not what it did last turn (`0x69d930`). The
+/// system rate counts as soon as it is ordered (order 4), as the planet's
+/// own does in [`ordered_planet`].
+pub fn revenue(
+    state: &GameState,
+    star: usize,
+    p: &moo3_sim::system::Planet,
+    queued: &[Command],
+) -> Revenue {
     let (expenses, _) = moo3_sim::spending::planet_spending(state, p);
+    let ordered = queued.iter().rev().find_map(|c| match c {
+        Command::SetSystemTax { rate } => {
+            Some(moo3_core::Fixed::from_int(i64::from(*rate)).div_int(1000))
+        }
+        _ => None,
+    });
+    let tax = match ordered {
+        Some(rate) => moo3_sim::homeworld::tax_income_at(state, star, p, rate),
+        None => moo3_sim::homeworld::tax_income(state, star, p),
+    };
     Revenue {
         gdp: p.economy.gross_product,
-        tax: moo3_sim::homeworld::tax_income(state, star, p),
+        tax,
         trade: p.economy.trade,
         grants: p.budget.granted,
         expenses,
@@ -3256,7 +3273,7 @@ fn planet_economics(
     let t = &mut c.view.texts;
     let money = |n: i64| amount(names, n, PARTS_FROM);
     let sum = |n: i64| amount(names, n, SUMS_FROM);
-    let r = revenue(state, star, p);
+    let r = revenue(state, star, p, queued);
     t.insert("RevnuRct/@101,22".into(), money(r.gdp));
     let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
@@ -10753,6 +10770,49 @@ pub(crate) mod tests {
         assert!(state.empires[1].designs.len() > before);
     }
 
+    /// Tax Income counts an ordered system rate at once. The figures are the
+    /// original's own of Celox V on turn 41 of a Trilarian game: 1172 AU
+    /// once loaded, 1171 when TAX LEVELS has been opened, which rounds the
+    /// rate to 5.9%, and 1384 with five presses more on System.
+    #[test]
+    fn tax_income_goes_by_the_ordered_system_rate() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let star = state.empires[1].home.unwrap().0 as usize;
+        state.empires[1].taxes.system = moo3_core::Fixed::from_raw(3879);
+        let planets = &mut state.galaxy.systems[star].as_mut().unwrap().planets;
+        let p = planets.iter_mut().find(|p| p.owner == Some(me)).unwrap();
+        let orbit = p.orbit;
+        (p.economy.gross_product, p.economy.trade) = (4136, 0);
+        p.tax_rate = moo3_core::Fixed::from_raw(14155);
+        let three_percent = moo3_core::Fixed::from_raw(67502);
+        p.budget.collected_at = Some(moo3_sim::spending::CollectedAt {
+            owner: me,
+            rates: moo3_sim::government::Collection {
+                planet: three_percent,
+                system: three_percent,
+            },
+        });
+        let shown = |queued: &[Command]| {
+            let p = ordered_planet(&state, me, (star, orbit), queued).unwrap();
+            let r = revenue(&state, star, &p, queued);
+            assert_eq!(r.end(), r.start + r.tax + r.grants - r.expenses.total());
+            let c = planet_info_content(&state, Some(me), &Names::default(), star, orbit, queued);
+            let tax = amount(&Names::default(), r.tax, PARTS_FROM);
+            assert_eq!(c.unwrap().view.texts["RevnuRct/@101,53"], tax);
+            r.tax
+        };
+        assert_eq!(shown(&[]), 1172);
+        let mut queued = tax_levels_open(&state, Some(me), &[]);
+        assert!(queued.contains(&Command::SetSystemTax { rate: 59 }));
+        assert_eq!(shown(&queued), 1171);
+        queued.push(Command::SetSystemTax { rate: 109 });
+        assert_eq!(shown(&queued), 1384);
+    }
+
     /// CLEAR QUEUED empties the queues a screen shows at once: ships queued
     /// before it this turn go, begun ones stay (marked with Shift), and one
     /// queued again after it stays.
@@ -11192,7 +11252,7 @@ pub(crate) mod tests {
         assert_eq!(counted, areas);
         // The bank now, and after the turn: tax and grants in, the
         // expenses out (`0x576ac0`).
-        let r = revenue(&state, at.0, planet);
+        let r = revenue(&state, at.0, planet, &[]);
         assert_eq!(
             t["RevnuRct/@125,140"],
             amount(&names, planet.budget.balance, SUMS_FROM)

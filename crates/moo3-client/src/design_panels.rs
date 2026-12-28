@@ -1017,6 +1017,10 @@ impl Panel {
                     view.tiles.insert(String::new(), PICKED.into());
                 }
                 rows.extend(screen::lay_out_node_at(l, row, spot, &view, paint));
+                // Picked as the button is let go (`0x51c480`).
+                let boxed = [at[0] + LIST_AT[0], top];
+                let line = screen::row("SpecialBoxEntry", spot, ROW);
+                screen::shown_in(boxed, [ROW[0], LIST_BAR_TALL], [line]);
             }
             let (lo, hi) = ([f32::MIN, top], [f32::MAX, top + LIST_BAR_TALL]);
             let cut = |p| crate::image::clipped(p, lo, hi);
