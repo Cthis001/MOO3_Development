@@ -1,9 +1,10 @@
-# Handoff: Alt+Enter for full screen (row 7.15), 2026-12-28
+# Handoff: AUTO-BUILD starts from the size picked (part of row 8.7), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how task forces find their places](docs/handoffs/forces-find-places/handoff.md),
+([Alt+Enter for full screen](docs/handoffs/full-screen-key/handoff.md),
+[how task forces find their places](docs/handoffs/forces-find-places/handoff.md),
 [LOAD GAME's list and the Planets pick over a turn](docs/handoffs/load-list-and-planet-pick/handoff.md),
 [the speed of AUTO-BUILD's colony ships](docs/handoffs/auto-build-speed/handoff.md),
 [a player who leaves is told once](docs/handoffs/left-told-once/handoff.md),
@@ -129,21 +130,16 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/full-screen-key.md). cthis asked for a key; the original has none, so this is an addition. Client only.
+[Plan](docs/plans/auto-build-size-picked.md). Client only: no turn rule, order, protocol or save change.
 
-* **Alt+Enter switches to full screen and back**, on every screen. `App::window_event` asks `full_screen.rs` before anything
-  else, so no Enter is seen beside it, also while the key is held after Alt is let go.
-* The client had no full screen before, only a window made as large as the screen. It is now a window without a frame
-  over the monitor it is on (`Fullscreen::Borderless`), and the window comes back in its old place.
+* **AUTO-BUILD starts from the size last picked by hand.** Before, once it had moved a colony ship up to a hull that
+  fits (bug 185, cthis's choice), the size box stayed there and the next mission came out on the larger hull too.
+  `NewDesign::moved` remembers the size it moved up from, also through CONFIRM DESIGN.
+* A size picked in the box, the same one too, is kept.
+* The thread's first part is in [the speed of AUTO-BUILD's colony ships](docs/handoffs/auto-build-speed/handoff.md).
 
 ## Left
 
-* Full screen is not remembered: `Settings.ini` has no entry for it and the game starts in a window.
-* Pressed in a running window on the main menu, the map, SAVE GAME with a name typed, and in a paused battle; not in a
-  movie, while a game loads or while a turn is played, and not under Wine.
-
-## Traps
-
-* `MOO3_RE/fullkey`: `live.py` with `common.py` presses Alt+Enter for one client window only, without the PC's keyboard. Run
-  one window at a time: two take the focus from each other and a press gets lost.
-* A Master's note takes the first click on a loaded game; turn the notes off in the settings file of a script.
+* Not looked at in a running window: tested through the panel's own clicks on a real new game.
+* Opening the tab anew starts from the last design's size, as the original does. After a colony ship that was moved up,
+  that is the larger hull.

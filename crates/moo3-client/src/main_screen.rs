@@ -3905,6 +3905,10 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NewDesign {
     pub hull: usize,
+    /// The size AUTO-BUILD moved the design up from, and the one it went to
+    /// (`original-bugs.md`, 185). The next AUTO-BUILD starts from the first,
+    /// until a size is picked by hand.
+    pub moved: Option<(usize, usize)>,
     pub style: usize,
     pub mission: u32,
     pub draft: Option<moo3_sim::designer::Draft>,
@@ -4055,7 +4059,10 @@ pub fn start_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDes
         return;
     }
     let ticked = nd.stealth_box;
+    let moved = nd.moved;
     seed_new_design(state, player, nd);
+    // Still the size AUTO-BUILD went to: that of the design just confirmed.
+    nd.moved = moved.filter(|&(_, to)| to == nd.hull);
     // The box is not drawn again (`0x517320`), though its setting goes.
     nd.stealth_box = ticked;
     if nd.draft.is_some() {
@@ -4113,6 +4120,7 @@ pub fn set_design_box(
     let done = match target {
         0 if d.set_hull(&catalog, line) => {
             nd.hull = line;
+            nd.moved = None;
             true
         }
         1 if d.set_style(&catalog, line) => {
@@ -5114,7 +5122,12 @@ pub fn new_design_click(
             let row = missions.get(nd.mission as usize)?;
             let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
             let n = moo3_sim::designer::design_count(e.designs.iter().map(|d| d.name.as_str()));
-            let (hull, style) = (nd.hull, nd.style);
+            // The size picked, not one a design before was moved up to.
+            let hull = match nd.moved {
+                Some((from, to)) if to == nd.hull => from,
+                _ => nd.hull,
+            };
+            let style = nd.style;
             // Never the parts that were there before; one over its hull's
             // capacity goes on the smallest hull that holds it.
             let mut d = moo3_sim::designer::person_design(
@@ -5132,6 +5145,7 @@ pub fn new_design_click(
             moo3_sim::designer::recompute(&mut d.design);
             // The size box names the hull the design is on.
             nd.hull = d.hull.unwrap_or(hull);
+            nd.moved = (nd.hull != hull).then_some((hull, nd.hull));
             nd.name = NameBox::of(&d.design.name);
             nd.draft = Some(d);
             nd.show_whole();
@@ -10601,6 +10615,61 @@ pub(crate) mod tests {
         }
         assert!(moved > 0);
         assert!(plain.is_empty(), "{plain:?}");
+    }
+
+    /// AUTO-BUILD starts from the size last picked by hand, not from one it
+    /// moved up to itself, also after CONFIRM DESIGN.
+    #[test]
+    fn auto_build_goes_back_to_the_size_picked() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let (catalog, missions) =
+            design_catalog(&state, state.empire(EmpireId(1)).unwrap()).unwrap();
+        let mission = |want: &str| missions.iter().position(|m| m.mandatory == want).unwrap();
+        let (colony, beams) = (mission("Colony"), mission("InfoWeap"));
+        let star = catalog.styles.len() - 1;
+        let start = || {
+            let mut nd = NewDesign::default();
+            for (which, line) in [(0, 0), (1, star), (2, colony)] {
+                set_design_box(which, line, &state, me, &mut nd);
+            }
+            new_design_click(3, &state, me, &mut nd);
+            nd
+        };
+        let mut nd = start();
+        let up = nd.hull;
+        assert!(up > 0, "a colony ship does not fit the smallest hull");
+        // The same again, and then a warship: that fits the size picked.
+        new_design_click(3, &state, me, &mut nd);
+        assert_eq!(nd.hull, up);
+        set_design_box(2, beams, &state, me, &mut nd);
+        assert_eq!(nd.hull, up, "the box names the design's hull until then");
+        new_design_click(3, &state, me, &mut nd);
+        assert_eq!((nd.hull, nd.draft.as_ref().unwrap().hull), (0, Some(0)));
+
+        // The larger size picked by hand is kept.
+        let mut nd = start();
+        set_design_box(0, up, &state, me, &mut nd);
+        set_design_box(2, beams, &state, me, &mut nd);
+        new_design_click(3, &state, me, &mut nd);
+        assert_eq!(nd.hull, up);
+
+        // After CONFIRM DESIGN the next one starts from that design's size.
+        let mut nd = start();
+        let Some(Command::AddDesign { data }) = new_design_click(4, &state, me, &mut nd) else {
+            panic!("the colony ship is confirmed");
+        };
+        let mut b = moo3_sim::CommandBuffer::new(moo3_sim::Issuer::Empire(EmpireId(1)), 0);
+        b.push(Command::AddDesign { data });
+        let mut next = state.clone();
+        assert!(next.advance(&[b]).rejected.is_empty());
+        set_design_box(2, beams, &next, me, &mut nd);
+        assert_eq!(nd.hull, up);
+        new_design_click(3, &next, me, &mut nd);
+        assert_eq!(nd.hull, 0);
     }
 
     /// The Stealth box, AUTO-BUILD with it, and the Stealth filter, as the
