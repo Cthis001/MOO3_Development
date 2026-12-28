@@ -62,6 +62,7 @@ pub mod planet_ball;
 pub mod planet_screen;
 pub mod question;
 pub mod race_picks;
+pub mod ranks;
 pub mod saves;
 pub mod scene;
 pub mod scheduler;
