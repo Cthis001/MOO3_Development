@@ -19,6 +19,7 @@ use crate::screen::{self, Painter, View};
 const UP: &str = "SpaceCombatScreen2";
 const DOWN: &str = "SpaceCombatScreen";
 const TILE: &str = "SpaceCombat_TaskForce_Template";
+const TILE_RECT: &str = "TFrcRect";
 const FORCE_BOX: &str = "SpaceCombat_TaskForceInfo_Panel";
 const PLANET_BOX: &str = "SpaceCombat_PlanetInfo_Panel";
 /// The countdown and the words at the end.
@@ -358,7 +359,10 @@ pub fn pictures(
             let at = tile_at(list, i);
             // The template stands at (10, 10) in its file.
             let origin = at.map(|v| v - 10.0);
-            let view = tile(battle, state, piece);
+            let mut view = tile(battle, state, piece);
+            // Only the one whose figures show has the template's light ground.
+            let light = f32::from(u8::from(battle.detail == Some(piece)));
+            view.fades.insert(TILE_RECT.into(), light);
             let mut parts = screen::lay_out(layout, origin, &view, painter);
             if matches!(battle.party(piece), Some(Party::Planet(_))) {
                 round_off(&mut parts, painter);
@@ -368,9 +372,6 @@ pub fn pictures(
             let [r, g, b] = health_colour(health).map(|v| v as u8);
             let bar = [at[0] + 6.0, at[1] + 39.0];
             out.push(fill(bar, [30.0 * health, 3.0], [r, g, b, 255]));
-            if battle.detail == Some(piece) {
-                out.push(fill(at, TILE_SIZE, [255, 255, 255, 60]));
-            }
         }
     }
     if let (Some(at), Some(piece)) = (area(INFO), detailed(battle)) {
