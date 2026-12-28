@@ -1324,9 +1324,19 @@ it is fired, from its own ship to the ship it hit; that is wrong, and gave a
 burst of lines every 2.5 seconds with nothing between.
 
 * An attack counts the hits and misses of one ring of a task force on another,
-  by what they look like (`Visual`), the most a hit could take and the result
-  bits. A miss is bit 1, but bit 2 at a planet, so it shows on the shield. A
-  hit that ended the last ship of a design in its ring has bit `0x20` too.
+  by the stack that fired and the stack it hit, what they look like (`Visual`),
+  the most a hit could take and the result bits (keys compared at `0x53c1a0`,
+  `0x53c1d0`; `0x53c5f0`). A miss is bit 1, but bit 2 at a planet, so it shows
+  on the shield. A hit on something already destroyed has no bits.
+* A stack is told by its first eight bytes, its owner and its design. So each
+  design that fires and each that is hit has volleys of its own, though the
+  shots go between any ships of the two rings. A wing of fighters has two for
+  each kind in a bay: its first fighter carries the kind's number and the others
+  none (`0x5238c0`). (Read in the running game 2026-12-27. Until then the port
+  counted by the rings alone, and showed about a third of the shots at Tania.)
+* A hit that ends a stack has bit `0x20` too. In a battle every ship and fighter
+  is a stack of one, so that is each one destroyed, but never a planet. What
+  the same weapon had left to hit it with is not counted.
 * Of `N` that are the same, `N / 10 + 1` are shown up to 50, `(N - 50) / 40 + 6`
   up to 200, and `10 + ln(N - 200)` above; all of them with bit `0x20`.
 * Those go off one by one over 2 seconds (`0x90d100`), evenly, and all late by a

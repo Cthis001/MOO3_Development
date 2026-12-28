@@ -1375,6 +1375,7 @@ pub(super) fn act(
                         None => (to_piece, foe, far),
                     };
                     let (side, group) = (ships[i].side, ships[i].group);
+                    let first = ships[i].launches_first(b);
                     ships.push(CombatShip::launched(side, group, &bm.bay, t, 0));
                     let new = ships.len() - 1;
                     let way = far - tactics.fires_from(ships, new);
@@ -1409,7 +1410,11 @@ pub(super) fn act(
                             side,
                             piece: film.actors.get(i).map_or(0, |a| a.piece),
                             party: film.actors.get(i).map_or(Party::Planet(0), |a| a.party),
-                            kind: ActorKind::Fighter { from: i, at: t },
+                            kind: ActorKind::Fighter {
+                                from: i,
+                                at: t,
+                                first,
+                            },
                         });
                     }
                 }

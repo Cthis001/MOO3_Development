@@ -1,8 +1,9 @@
 //! Which shots of a space battle are shown (`0x470a30`, `0x53cd00`). The
-//! original does not draw every gun's. All the shots one ring of a task
-//! force's ships fires at another at one moment that look and do the same
-//! are counted, a few stand for them all, and those go off one by one over
-//! two seconds, each between ships of the two rings picked at random. The
+//! original does not draw every gun's. All the shots that the ships of one
+//! design in a ring of a task force fire at those of one design in another at
+//! one moment, and that look and do the same, are counted. A few stand for
+//! them all, and those go off one by one over two seconds, each between ships
+//! of the two rings, of any design, picked at random. The
 //! notes are in `docs/reverse-engineering/combat-and-columns.md` ("The
 //! shots").
 
@@ -44,7 +45,7 @@ fn group(film: &Film, i: usize) -> Option<Group> {
     let a = film.actors.get(i)?;
     Some(match a.kind {
         ActorKind::Ship { ring, .. } => Group::Ring(a.side, a.piece, ring),
-        ActorKind::Fighter { from, at } => {
+        ActorKind::Fighter { from, at, .. } => {
             let home = film.actors.get(from).map_or(a.piece, |f| f.piece);
             Group::Wing(a.side, home, at)
         }
@@ -52,8 +53,19 @@ fn group(film: &Film, i: usize) -> Option<Group> {
     })
 }
 
-/// How many are shown for `count` shots: all when they ended the last ship
-/// of a design.
+/// What sets a ship or fighter apart in its [`Group`] when shots are
+/// counted, as the first eight bytes of the original's stack do: its design,
+/// or for a fighter whether it is the first of its bay's.
+fn stack(film: &Film, i: usize) -> Option<(u32, u16)> {
+    Some(match film.actors.get(i)?.kind {
+        ActorKind::Ship { owner, design, .. } => (owner.0, design),
+        ActorKind::Fighter { first, .. } => (0, u16::from(first)),
+        ActorKind::Planet { .. } => (0, 0),
+    })
+}
+
+/// How many are shown for `count` shots: all when they ended a ship or
+/// fighter.
 fn shown(count: u32, last: bool) -> f32 {
     match count {
         0 => 1.0,
@@ -112,13 +124,15 @@ pub fn fired(film: &Film, ends: &[Option<(f32, bool)>]) -> Vec<Fired> {
             };
             // What misses a planet hits its shield.
             let struck = match b {
-                Group::Planet(_) if struck == 0 => struck::SHIELD,
+                Group::Planet(_) if struck == struck::MISS => struck::SHIELD,
                 _ => struck,
             };
-            *volleys.entry((a, b, visual, by, struck)).or_default() += count;
+            let stacks = (stack(film, from), stack(film, to));
+            let what = (visual, by, struck);
+            *volleys.entry((a, b, stacks, what)).or_default() += count;
         }
         let t = moment[0].0;
-        for (n, ((a, b, visual, _, struck), count)) in volleys.into_iter().enumerate() {
+        for (n, ((a, b, _, (visual, _, struck)), count)) in volleys.into_iter().enumerate() {
             // Its own dice, so a battle looks the same each time it is shown.
             let mut rng = GameRng::new(((t as u64) << 16 | n as u64) ^ 0x53cd_0000);
             let shots = shown(count, struck & struck::LAST != 0);
@@ -191,7 +205,7 @@ mod tests {
             events: vec![
                 (500, shot(0, 3, struck::HULL, 20)),
                 (500, shot(1, 4, struck::HULL, 15)),
-                (500, shot(2, 4, 0, 3)),
+                (500, shot(2, 4, struck::MISS, 3)),
             ],
             ..Film::default()
         }
@@ -201,7 +215,7 @@ mod tests {
     fn a_volley_goes_off_over_two_seconds_from_ship_to_ship() {
         let film = film();
         let shots = fired(&film, &[None; 6]);
-        let hits: Vec<&Fired> = shots.iter().filter(|s| s.struck != 0).collect();
+        let hits: Vec<&Fired> = shots.iter().filter(|s| s.struck != struck::MISS).collect();
         // 35 hits are shown as four, half a second apart, and the misses as
         // one.
         assert_eq!((hits.len(), shots.len()), (4, 5));
@@ -211,6 +225,50 @@ mod tests {
             .all(|w| (w[1].at - w[0].at - 0.5).abs() < 0.001));
         assert!(shots.iter().all(|s| s.from < 3 && (3..5).contains(&s.to)));
         assert_eq!(shots, fired(&film, &[None; 6]));
+    }
+
+    #[test]
+    fn each_design_hit_or_firing_shows_its_own() {
+        let mut film = film();
+        // The same 35 hits, but the two ships hit are of two designs: 20
+        // are shown as three and 15 as two, still from any ship to any.
+        if let ActorKind::Ship { design, .. } = &mut film.actors[4].kind {
+            *design = 1;
+        }
+        let hits = |film: &Film| {
+            let shots = fired(film, &[None; 6]);
+            shots.iter().filter(|s| s.struck == struck::HULL).count()
+        };
+        assert_eq!(hits(&film), 5);
+        // And so do two that fire.
+        film.actors[4].kind = film.actors[3].kind;
+        if let ActorKind::Ship { design, .. } = &mut film.actors[1].kind {
+            *design = 1;
+        }
+        assert_eq!(hits(&film), 5);
+    }
+
+    #[test]
+    fn the_first_fighter_of_a_bay_shows_its_own() {
+        let mut film = film();
+        let hits = |film: &Film| {
+            let shots = fired(film, &[None; 6]);
+            shots.iter().filter(|s| s.struck == struck::HULL).count()
+        };
+        for (i, first) in [(3, false), (4, false)] {
+            film.actors[i].kind = ActorKind::Fighter {
+                from: 5,
+                at: 100,
+                first,
+            };
+        }
+        assert_eq!(hits(&film), 4);
+        film.actors[3].kind = ActorKind::Fighter {
+            from: 5,
+            at: 100,
+            first: true,
+        };
+        assert_eq!(hits(&film), 5);
     }
 
     #[test]
@@ -236,7 +294,7 @@ mod tests {
             index: 0,
         };
         let shots = fired(&film, &[None; 6]);
-        assert!(shots.iter().all(|s| s.struck != 0));
+        assert!(shots.iter().all(|s| s.struck != struck::MISS));
         assert!(shots.iter().any(|s| s.struck == struck::SHIELD));
     }
 }
