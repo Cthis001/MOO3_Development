@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a force picked in a space battle](docs/handoffs/force-box/handoff.md),
+([how a space battle ends](docs/handoffs/battle-end/handoff.md),
+[a force picked in a space battle](docs/handoffs/force-box/handoff.md),
 [a new game's first turns](docs/handoffs/first-turns/handoff.md),
 [late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
 [the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
