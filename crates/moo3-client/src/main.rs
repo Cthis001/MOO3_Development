@@ -14052,17 +14052,17 @@ impl Hud {
                 }
             }
             if let Some(img) = labels.get(&key) {
-                // The lowest row with ink is the letters' foot.
-                let ink = img
-                    .rgba
-                    .chunks_exact(img.width as usize * 4)
-                    .rposition(|row| row.chunks_exact(4).any(|p| p[3] > 127))
-                    .map_or(img.height, |row| row as u32 + 1);
+                // The letters stand on the base line, whose row their edges
+                // reach into; a tail ("g") hangs under the name's foot.
+                let mut st = style.clone();
+                st.size = high;
+                let foot_row =
+                    (high - moo3_client::screen::Painter::sink(painter, &st)) * scale + 1.0;
                 out.push(Placed::at(
                     img.clone(),
                     [
                         (px[0] - img.width as f32 / 2.0).round(),
-                        (px[1] + foot * scale - ink as f32).round(),
+                        (px[1] + foot * scale - foot_row).round(),
                     ],
                 ));
             }
@@ -20742,6 +20742,44 @@ mod tests {
         let labels = hud.star_labels.borrow();
         assert!(labels.values().any(|l| has(&over, l) > 0));
         assert!(labels.values().all(|l| has(&hud.stars, l) == 0));
+    }
+
+    /// A name with a tail stands as high as one without: the original's
+    /// "Tegmine" and "Hapi" were 2 pixels lower than the port's.
+    #[test]
+    fn a_stars_name_stands_on_its_base_line() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        for k in [1.0, 4.0 / 3.0] {
+            let mut camera = Camera::new([800.0 * k, 600.0 * k]);
+            camera.zoom = 6.0 * k;
+            hud.star_labels.borrow_mut().clear();
+            for (name, tail) in [("Tegmine", 2), ("Hapi", 2), ("Amoont", 0), ("Achird", 0)] {
+                let star = star_named(&state, name);
+                let point = moo3_client::scene::star_point(&state, star).unwrap();
+                camera.center = camera.flat(point);
+                let over = hud.pictures(&state, me, &[], &camera);
+                let labels = hud.star_labels.borrow();
+                let (_, img) = labels.iter().find(|(key, _)| key.0 == name).unwrap();
+                let at = over.iter().find(|p| p.image == *img).unwrap().at[1];
+                let ink = |img: &Image| {
+                    let wide = img.width as usize * 4;
+                    let mut rows = img.rgba.chunks_exact(wide);
+                    rows.rposition(|r| r.chunks_exact(4).any(|p| p[3] > 127))
+                };
+                let foot = at + ink(img).unwrap() as f32 + 1.0;
+                let (px, depth) = camera.project(point);
+                let share = map_star_scale(depth, camera.zoom, k);
+                let system = state.galaxy.systems[star.0 as usize].as_ref().unwrap();
+                let kind = state.galaxy.stars[star.0 as usize].kind;
+                let pic = moo3_client::scene::star_picture(kind, system.star.spectral.as_str());
+                let tall = hud.star_pictures[pic].height as f32;
+                let own = px[1] + star_name_foot(tall, share) * k;
+                let low = foot - own - tail as f32 * k;
+                assert!(low.abs() <= 1.0, "{name} at {k}: {low}");
+            }
+        }
     }
 
     /// `0x5688c0` on a picture 64 high in the map's plane, 25/31 of its size:

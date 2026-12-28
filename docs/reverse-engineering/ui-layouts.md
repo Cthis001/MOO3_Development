@@ -1768,7 +1768,8 @@ and one 19 parsecs up at the opening zoom is at 30/31. Below 2 pixels a
 parsec the share is also multiplied by half the zoom. Sizes fitted to 14
 stars on the capture of the first turn agree to a pixel or two. The name is
 12 high, centred, its foot `picture height x (share - 0.4) / 2 + 15` below
-the star. (QA v15's 0.55 came from the flares' bright part and is gone.)
+the star. The foot is the row the letters stand on: a tail ("Tegmine", "Hapi")
+hangs under it. (QA v15's 0.55 came from the flares' bright part and is gone.)
 The star under the pointer (the map's `+0xc0`) is drawn 0.4 of its own size
 larger at every zoom, with a name 10 high whose foot is 15 below the larger
 picture's; its halo grows with it, and there is no other glow. `0x567c00` finds

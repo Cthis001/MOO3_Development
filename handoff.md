@@ -99,6 +99,8 @@ it does". Only the client changed.
 * Going to a star centres the map on its place cut to whole parsecs, as in the original (bug 202, kept).
   Stars now lie within a pixel of the original's on KLACKON turn 200 (they were 4 left and 4 up) and
   HUMAN turn 1, at 800x600 and 1280x800.
+* Star names with a tail (g, p, q) stood 2 pixels high: a name now stands on its base line. The names
+  that were 2 up and 3 left are within a pixel or so, the rounding of the star's own place.
 * The left button acts on the map as it goes down (`Hud::press_map`); letting go only drops a ship
   picture that was dragged.
 * A right-button drag goes as far as the original's, 2.35 times the pointer's way at the closest zoom,
