@@ -854,6 +854,9 @@ middle, straight for the task force at 2171 a second. The camera starts at the
 player's fleet with the planet out of the picture, so the group shows only when
 it flies in, 8 to 10 seconds into the battle.
 
+That is so when the way is clear and the task force is in sight; see "The ways
+fighters fly" for the rest.
+
 **Fighters over their target** (`0x5297a0`, `0x532a90`, `0x532a10`; read and
 measured in a running copy 2026-12-27). Each fighter has a spot of its own from
 the group's middle. Every 0.2 seconds (`0x90c6c8`) it jumps by up to `N` along each
@@ -1074,6 +1077,56 @@ planet size (1000), searched to the end in one go (it has no frames to
 spread it over), costs in halves so they stay whole. A task force looks
 for a new way when its goal has moved more than a cell from the one the
 way was found for, and drops it when the line is clear again.
+
+## The ways fighters fly (row 8.1, 2026-12-27)
+
+Read in `tSCAI_FighterIntercept` and out of a running copy at Tania, where each
+wing's target, goal and way were kept 12 times a second (`MOO3_RE/arrive81`).
+
+**What a wing is after** (`0x552040`). It looks every 1.5 seconds, up to a third
+more or less (`0x551550`; 3 with nobody at the battle). On a side the computer
+leads it turns to the nearest enemy *in sight* at every look (`0x551a00`): a task
+force, orbital or planet, and a missile or fighter only when it sees none of
+those. A person's wing turns only when its target is gone or out of sight. With
+nobody in sight it goes to a place at random, up to 22666 each way, and on to
+another once within 1700 of it. So at Tania the enemy's wings make for the planet,
+which is always in sight, until the player's fleet beside it is seen, and wait
+over it if they get there first.
+
+**The place it makes for** (`0x551650`) is 300 ahead of its target the way that
+faces, and as much further as a moving target goes until the wing gets there
+(worked out three times over, `0x550420`).
+
+**Its way** (`0x54f0f0`) is planned every second, up to a third more or less, as
+a task force's is (above), with these differences:
+
+* only planets close cells (`0x5b0680` sets `+0x12` for what neither faces
+  anywhere nor moves), and every other cell costs 1, near a planet too;
+* the straight line, from the cell nearest the wing to the one nearest its goal,
+  is blocked by a planet's *outer* circle and by any task force within 1800
+  (`0x5af5b0`), when what is nearest on the line is not one of its ends
+  (`0x5aef10`);
+* the search runs from the goal back to the wing. Every second cell is kept from
+  the wing's end, so the way may end a cell short, and `0x5ae890` starts with the
+  *second* of those kept, some 1200 ahead of the wing;
+* a place counts as reached within 224 (100 squared, times 5);
+* only every second plan starts the wing on its new way. The others change the
+  list and leave it making for where it was.
+
+It slows down only at the end of its way, over the last second (`0x532bc0`).
+
+How much later than straight ahead the enemy's wings came within 3400 of the fleet
+at Tania, by the side the enemy started on, is in the table under
+[the plan](../plans/8.1-fighters-ways.md).
+
+**In the port** (`battle::wings`, network protocol 72, only in battles somebody
+watches or leads; `PastRules::fighters_fly_straight` for older turns): as above,
+in steps of a tenth of a second, searched to the end in one go. Of 219 ways read
+out of the original it finds 146 to the cell; the rest differ by one cell's start.
+Missiles have no place of their own, so a wing after them makes for what they are
+sent at. In battles nobody watches fighters still fly straight, as the original's
+do, but keep to one target: there the original's computer turns to the nearest
+too, every 3 seconds.
 
 ## How a battle is drawn (pass 203)
 

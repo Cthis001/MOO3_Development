@@ -99,6 +99,27 @@ pub struct Flight {
     pub to: usize,
 }
 
+/// Where the fighters that left a piece at one time are in one frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WingSpot {
+    pub at: Point,
+    /// As a [`Spot`]'s.
+    pub heading: i64,
+    /// Whether they are about a second from what they are after, where they
+    /// open out.
+    pub near: bool,
+}
+
+/// The way the fighters that left a piece at one time flew.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Track {
+    pub piece: usize,
+    pub launched: i64,
+    /// The first frame they are in.
+    pub first: usize,
+    pub spots: Vec<WingSpot>,
+}
+
 /// The part of a ship a number is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -315,6 +336,8 @@ pub struct Film {
     pub unseen: Vec<Unseen>,
     /// Where fighters went, each one's in order.
     pub flights: Vec<Flight>,
+    /// The ways they flew there, in battles that keep them.
+    pub tracks: Vec<Track>,
     /// When it was over.
     pub length: i64,
 }
@@ -348,6 +371,20 @@ impl Film {
         };
         let pieces = map.pieces.iter().zip(health).enumerate();
         self.frames.push(pieces.map(spot).collect());
+    }
+
+    /// Where a wing is in the frame just taken.
+    pub(crate) fn fly(&mut self, (piece, launched): (usize, i64), spot: WingSpot) {
+        let its = |w: &&mut Track| (w.piece, w.launched) == (piece, launched);
+        match self.tracks.iter_mut().find(its) {
+            Some(track) => track.spots.push(spot),
+            None => self.tracks.push(Track {
+                piece,
+                launched,
+                first: self.frames.len().saturating_sub(1),
+                spots: vec![spot],
+            }),
+        }
     }
 
     /// Missiles or fighters launched from a piece are lost to the enemy's

@@ -403,12 +403,59 @@ pub struct PastRules {
     /// to break up, end after the turn's battles, so they fight once more. As
     /// until network protocol 70.
     pub disbands_after_battles: bool,
+    /// The fighters of a battle somebody watches or leads fly straight at one
+    /// enemy, through planets. As until network protocol 71.
+    pub fighters_fly_straight: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 41] = [
+    pub const ALL: [PastRules; 42] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -451,6 +498,7 @@ impl PastRules {
             spends_after_battles: false,
             before_volleys: false,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -494,6 +542,7 @@ impl PastRules {
             spends_after_battles: false,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -537,6 +586,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -580,6 +630,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -623,6 +674,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -666,6 +718,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -709,6 +762,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -752,6 +806,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -795,6 +850,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -838,6 +894,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -881,6 +938,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -924,6 +982,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -967,6 +1026,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1010,6 +1070,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1053,6 +1114,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1096,6 +1158,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1139,6 +1202,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1182,6 +1246,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1225,6 +1290,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1268,6 +1334,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1311,6 +1378,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1354,6 +1422,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1397,6 +1466,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1440,6 +1510,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1483,6 +1554,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1526,6 +1598,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1569,6 +1642,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1612,6 +1686,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1655,6 +1730,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1698,6 +1774,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1741,6 +1818,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1784,6 +1862,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1827,6 +1906,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1870,6 +1950,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1913,6 +1994,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1956,6 +2038,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1999,6 +2082,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2042,6 +2126,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2085,6 +2170,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2128,6 +2214,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2171,6 +2258,7 @@ impl PastRules {
             spends_after_battles: true,
             before_volleys: true,
             disbands_after_battles: true,
+            fighters_fly_straight: true,
         },
     ];
 

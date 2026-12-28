@@ -1243,9 +1243,9 @@ addr	row	verdict	port	note
 0x550850	9.94	Covered	moo3-sim/src/battle.rs	Missiles: works out the point to fly at, led ahead of the target and kept inside the battle map.
 0x551040	9.94	Covered	moo3-sim/src/battle.rs	Missiles: the hit on the target, at most once in a set time, with the places, facings and distance of both.
 0x551380	9.94	Covered	moo3-sim/src/battle.rs	Missiles, each think: picks a new target when the old one is gone, flies at it, and hits when close enough.
-0x551650	9.94	Covered	moo3-sim/src/battle.rs	Fighters: works out the point to fly at, a little to one side of the target and led ahead of it, kept inside the battle map.
+0x551650	9.94	Covered	moo3-sim/src/battle/wings.rs	Fighters: works out the point to fly at, a little to one side of the target and led ahead of it, kept inside the battle map.
 0x551890	9.94	Covered	moo3-sim/src/battle.rs	Fighters: sets up the flight to the target, the attack on it, and the return to the carrier.
-0x552040	9.94	Covered	moo3-sim/src/battle.rs	Fighters, each think: picks a new target when the old one is gone or out of the fight, flies and fires, and goes home when the carrier or the targets are gone.
+0x552040	9.94	Covered	moo3-sim/src/battle/wings.rs	Fighters, each think: picks a new target when the old one is gone or out of the fight, flies and fires, and goes home when the carrier or the targets are gone.
 0x55d730	9.94	N/A		Lists a technology's modifiers, with a weapon or ground unit row spelt out as its figures. Its users are a planet sensor nothing calls and a clean-up of a military AI list that nothing fills, so it changes nothing in a game.
 0x563d50	9.94	N/A		Start-up code that fills a table of constants before the game runs; no rule.
 0x57ecb0	9.94	N/A		Screen code: fills the planet class drop-down list on the planet screen.
