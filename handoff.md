@@ -1,9 +1,10 @@
-# Handoff: enemy fighters in view after a lost battle (part of row 8.1), 2026-12-28
+# Handoff: how many beams Tania shows (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
+([enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
+[a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
 [a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
 [the big words over a space battle](docs/handoffs/battle-words/handoff.md),
 [a loaded save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
@@ -135,25 +136,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and findings](docs/plans/8.1-fighters-after-a-lost-battle.md). Notes only: no code, rule, protocol or save change.
+[Plan and measurements](docs/plans/beams-from-the-south-west.md). QA counted 603 to 640 beams in the port and 769 to 817 in
+the original when the enemy starts in the south-west. **Both games fire the same number**; the port did not draw them all.
+Drawing only: no rule, dice, save or protocol change, and 96 battles have the same shots and lengths as before.
 
-* **QA saw no enemy fighters at Tania 43 and 44 seconds in, where three films of the original show two or three groups**
-  (build 6c954e47, the enemy from the south-west of the screen). The port's three groups are alive and flying; two are past
-  the picture's edges and the third leaves it as the clock shows 44.
-* **It is chance.** With our fleet and planet gone, fighters fly to places at random in both games, by the same rule. From
-  the last loss on they leave the picture as fast in the port as in recordings of the original.
-* **QA's five samples are one battle**, the one this save always gives. Of 24 battles from that side 2 show no group at both
-  seconds and 6 show two or more at both.
+* **A lost ship or fighter stays in the picture until the shot that ended it is shown**, up to two seconds after the rules have it
+  lost, and is shot at until then (`volleys::shown_until`, `View::leaves`). The port took it away at once, and with it an
+  eighth of all shots: 1115 a battle were shown before, 1254 now, 1257 in the original's recordings.
+* **A shot's clock starts in the first picture it is in** (`0x52aec1`, `View::begin_shots`). On a slow computer a beam of a quarter
+  second was dim or gone before it was drawn.
+* Orders, bars and ship counts still go by the rules' moment (`View::ends`, `here`); the picture and the sound of a ship's end go
+  by `leaves`.
 
 ## Left
 
-* Our fleet at Tania is gone 33.2 seconds in on average from that side, by the rules; the one recording of the original says
-  34.1 and QA sees a gap of 1 to 2 seconds. Known since PR 751, not looked into here.
+* QA has to count anew. QA's five samples were one battle, and one with few beams: 714 are fired in it, 765 on average over 13
+  dice. How many pictures a second QA's computer draws is not known, so how much of QA's gap the second fault made is not known either.
+* The wreck's outline now stays up to 4.5 seconds after the last hit; the recordings say 2.1 to 4.1. Not looked at in a
+  running window: checked by tests and in pictures drawn without one.
 
 ## Traps
 
-* Another save of the same turn does not give another battle in the port. For other dice use the probe
-  (`MOO3_RE/end84/probe.exe`, source `tac_probe.rs` beside it).
-* QA's stills leave out the lowest quarter of the screen. `MOO3_RE/end84/after_qa.py` counts groups in that part only,
-  `both_qa.py` sets the port beside the recordings by seconds from the last loss.
-* Compare by seconds from the last loss, not by the countdown: the planet falls 36 to 45 seconds in.
+* QA's count is of the thin beams alone (looks 101, 102 and 106), found by a line finder: fireballs hide many of them.
+* `MOO3_RE/sw84`: `cnt.py` sets the shots shown beside the recordings by who fires at whom, `beams.py` counts beams,
+  `tac_probe.rs` and `tania_film.rs` are the probes (examples of `moo3-net` and `moo3-client`).
+* The sources here have Windows line ends: a script that edits them must keep those.

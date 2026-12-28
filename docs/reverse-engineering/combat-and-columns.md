@@ -1287,7 +1287,7 @@ QA's picture of an original battle at 10:00 shows it: twelve ships at 650, four 
 
 **Closing up.** A ship leaves its ring when its wreck is gone and the last
 explosion on it is over (`0x533050`: its `+0x39` is set and nothing of `+0x3c`
-is left), 1.75 to 2.5 seconds after it was lost. Then the ring, and only that
+is left), 1.75 to 2.5 seconds after the shot that ended it is shown. Then the ring, and only that
 ring, is laid out anew for those not lost by then (`0x530e10`, spacing 0): the
 same circle with the ships evenly round it. With one ship left in the whole
 force, wrecks still there counted, it takes the lone ship's place. Old and new
@@ -1513,6 +1513,12 @@ burst of lines every 2.5 seconds with nothing between.
 * Each goes from a ship of the one ring to a ship of the other, both drawn at
   random as it goes off (`0x5314a0`), sooner one that is not already lost. With
   nobody left in either ring nothing more is shown.
+* Lost here means that the shot that ended it has been shown (`0x538ea0` marks one
+  at `+0x3a` for each such shot, and `0x539570` starts its end), up to two seconds
+  after the battle has it lost. Until then it is drawn, fires and is fired at.
+* A shot's own clock starts in the first picture it is drawn in (`0x52aec1`, a bolt
+  `0x52a1b1`; flag `+0xc`), so each has one at its brightest however slow the
+  computer is.
 * A missile (look 1000) has one each, over 1 second.
 * A look with no row in `SCD_Effects` is looked up as 999, which has none either:
   nothing is drawn or heard.
