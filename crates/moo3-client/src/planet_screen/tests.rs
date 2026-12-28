@@ -492,6 +492,45 @@ fn the_infrastructure_panel_zones_changes_and_removes_areas() {
     }
 }
 
+/// QA at Tarsin III: a special that has lost its name, as an event's does
+/// when it is found, has no line, and the next keeps its own words.
+#[test]
+fn a_special_without_a_name_has_no_line() {
+    use moo3_sim::specials::{name_tag, Class, Extra, Special};
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let special = |class, name| Special {
+        class,
+        name: name_tag(name),
+        description: name_tag(""),
+        guard: 0,
+        durable: 50,
+        outreach: 0,
+        effect: Vec::new(),
+        discover: Vec::new(),
+        flags: [1, 0],
+        extra: Extra::None,
+    };
+    let (lost, named) = (special(Class::Event, ""), special(Class::Generic, "spVolc"));
+    let p = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let p = p.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.specials = vec![lost.clone(), named.clone()];
+    p.body.regions[0].specials = vec![lost, named];
+    p.body.regions[1].specials.clear();
+    let mut d = Desk::new(&state, at, &layouts);
+    d.press("PStrBtnR");
+    let layers = d.screen.layers(&d.game());
+    let spots = layers.iter().flat_map(|l| &l.spots);
+    let found: Vec<_> = spots
+        .filter_map(|(act, ..)| match act {
+            Act::Structure(structures::Line::Special(r, k)) => Some((*r, *k)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(found, [(None, 1), (Some(0), 1)]);
+}
+
 /// What the words and the button under REGIONS AND STRUCTURES say and
 /// whether the two buttons work, for each kind of line (`0x57f570`,
 /// `0x5802b0`). A structure, a special or a queued item leaves the words as
@@ -1101,6 +1140,17 @@ fn the_system_screens_economics_panel_says_and_does_what_the_planets_does() {
     let panel = system_panel(&g, crate::system_screen::ECONOMICS, [0.0; 2]).unwrap();
     let words = panel.words();
     assert!(words["StrBankR#2"].ends_with(" AU"), "{words:?}");
+    // QA's "9.1k AU" for 9075: short from a thousand on, where the planet's
+    // own panel waits for ten thousand.
+    let mut rich = state.clone();
+    for (bank, says) in [(9075, "9.1k AU"), (-9075, "-9.1k AU"), (907, "907 AU")] {
+        let planets = &mut rich.galaxy.systems[at.0].as_mut().unwrap().planets;
+        let own = planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+        own.budget.balance = bank;
+        let d = Desk::new(&rich, at, &layouts);
+        let panel = system_panel(&d.game(), crate::system_screen::ECONOMICS, [0.0; 2]).unwrap();
+        assert_eq!(panel.words()["StrBankR#2"], says);
+    }
     let percent = |r: &str| words[r].trim_end_matches('%').parse::<i64>().unwrap();
     let all = [
         "MiltFndR", "PlntFndR", "EconFndR", "EnvrFndR", "RschFndR", "DebtFndR",
