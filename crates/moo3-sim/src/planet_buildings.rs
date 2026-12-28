@@ -632,14 +632,17 @@ pub fn region_modifiers(
     if region.buildings.is_empty() && state.is_none() && specials.is_empty() {
         return None;
     }
-    let mut m = base.clone();
-    m.0.extend(specials);
-    for &b in &region.buildings {
-        m.0.extend_from_slice(values(research, b));
-    }
-    if let Some(s) = state {
-        m.0.extend_from_slice(&s.0);
-    }
+    // Room for all of it at once: this list is made many thousands of
+    // times a turn.
+    let buildings = region.buildings.iter().map(|&b| values(research, b));
+    let own: usize = buildings.clone().map(<[Entry]>::len).sum();
+    let state = state.map_or(&[][..], |s| s.0.as_slice());
+    let mut m = Vec::with_capacity(base.0.len() + specials.len() + own + state.len());
+    m.extend_from_slice(&base.0);
+    m.extend(specials);
+    buildings.for_each(|b| m.extend_from_slice(b));
+    m.extend_from_slice(state);
+    let m = Modifiers(m);
     Some(m)
 }
 
@@ -1067,6 +1070,7 @@ pub(crate) mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner: None,
             economy: Default::default(),
             tax_rate: Fixed::ZERO,

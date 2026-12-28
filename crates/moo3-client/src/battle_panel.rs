@@ -15,6 +15,7 @@ use moo3_sim::GameState;
 use crate::battle_view::{health_colour, Aim, Party, View as Battle};
 use crate::image::{Image, Placed};
 use crate::screen::{self, Painter, View};
+use crate::task_force_window::MISSIONS;
 
 const UP: &str = "SpaceCombatScreen2";
 const DOWN: &str = "SpaceCombatScreen";
@@ -59,6 +60,20 @@ const HELPS: [&str; BUTTONS.len()] = [
 ];
 const LIST: &str = "TFrcList";
 const INFO: &str = "InfoTxtR";
+/// The titles of the two boxes' lines, which the layouts have as other words
+/// ("Missile Status: ") beside these keys.
+const TITLES: [(&str, &str); 10] = [
+    ("TFrcNmeR", "SPBTFNME"),
+    ("TFrcMsnR", "SPBTFMSN"),
+    ("TFMxDmgR", "SPBTFDMG"),
+    ("TFMxRngR", "SPBTFRNG"),
+    ("TFMisslR", "SPBTFMSL"),
+    ("TFFghtrR", "SPBTFFGT"),
+    ("TFrcSpdR", "SPBTFSPD"),
+    ("MslBaseR", "PIFMBASE"),
+    ("BemBaseR", "PIFBBASE"),
+    ("FgtBaseR", "PIFFBASE"),
+];
 /// A picture's size in the list.
 const TILE_SIZE: [f32; 2] = [43.0, 50.0];
 /// How many go side by side there, and in all.
@@ -127,7 +142,28 @@ fn frames(battle: &Battle) -> Vec<(&'static str, u8)> {
         .collect()
 }
 
-/// A task force's name, a ship's design or a planet's name.
+/// A planet's mission (`0x46b480`), which its box has no line for.
+const PLANET: &str = "Planet";
+
+/// The name and mission of ships in no task force. An empire's system ships
+/// are one together (`0x525970`), and each orbital is one (`0x523300`). The
+/// original has these words in the program and not in its string table.
+fn unassigned(state: &GameState, ship: Option<&moo3_sim::fleet::Ship>) -> [&'static str; 2] {
+    match ship {
+        Some(s) if is_orbital(state, s) => ["Orbital", "Defend"],
+        Some(s) if s.owner == moo3_sim::guardian::GUARDIAN => ["Guardian", "System Defense"],
+        _ => ["System Defense Ships", "System Defense"],
+    }
+}
+
+/// Whether a ship without a task force is an orbital.
+fn is_orbital(state: &GameState, ship: &moo3_sim::fleet::Ship) -> bool {
+    state
+        .design(ship.owner, ship.design)
+        .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital)
+}
+
+/// What the box calls a piece (`+0x84`).
 fn name(state: &GameState, battle: &Battle, piece: usize) -> String {
     match battle.party(piece) {
         Some(Party::TaskForce(t)) => state
@@ -135,12 +171,9 @@ fn name(state: &GameState, battle: &Battle, piece: usize) -> String {
             .task_forces
             .get(t.0 as usize)
             .map_or_else(|| format!("Task Force {}", t.0), |t| t.name.clone()),
-        Some(Party::Ship(s)) => state
-            .fleets
-            .ships
-            .get(s.0 as usize)
-            .and_then(|s| state.design(s.owner, s.design))
-            .map_or_else(|| "Ship".to_owned(), |d| d.name.clone()),
+        Some(Party::Ship(s)) => {
+            unassigned(state, state.fleets.ships.get(s.0 as usize))[0].to_owned()
+        }
         Some(Party::Planet(i)) => {
             crate::main_screen::planet_name(state, battle.star().0 as usize, usize::from(i))
         }
@@ -148,13 +181,32 @@ fn name(state: &GameState, battle: &Battle, piece: usize) -> String {
     }
 }
 
-/// The mission of a task force.
-pub fn mission(state: &GameState, battle: &Battle, piece: usize) -> Option<u8> {
-    let Some(Party::TaskForce(t)) = battle.party(piece) else {
-        return None;
+/// Task force mission `mission` as its window words it (`0x5256d0`).
+fn mission_words(mission: u8, strings: Option<&Strings>) -> &str {
+    let row = MISSIONS.get(usize::from(mission));
+    row.map_or("Unknown mission", |[key, plain, ..]| {
+        strings.and_then(|s| s.get(key)).unwrap_or(plain)
+    })
+}
+
+/// The name of a piece's mission (`+0x9c`), which also tells what a double
+/// click picks together. A task force's is worded as in its window, "Long Range
+/// Attack", in English without `strings`.
+pub fn mission(
+    state: &GameState,
+    battle: &Battle,
+    strings: Option<&Strings>,
+    piece: usize,
+) -> Option<String> {
+    let name = match battle.party(piece)? {
+        Party::TaskForce(t) => {
+            let force = state.fleets.task_forces.get(t.0 as usize)?;
+            mission_words(force.mission, strings)
+        }
+        Party::Ship(s) => unassigned(state, state.fleets.ships.get(s.0 as usize))[1],
+        Party::Planet(_) => PLANET,
     };
-    let force = state.fleets.task_forces.get(t.0 as usize);
-    force.map(|t| t.mission)
+    Some(name.to_owned())
 }
 
 /// The box about a task force or planet (`0x4d6650`): its layout and the
@@ -166,6 +218,11 @@ fn details(
     piece: usize,
 ) -> (&'static str, View) {
     let mut view = View::default();
+    for (rect, key) in TITLES {
+        if let Some(words) = strings.and_then(|s| s.get(key)) {
+            view.texts.insert(rect.into(), words.to_owned());
+        }
+    }
     let f = battle.facts(state, piece);
     let mut set = |rect: &str, words: String| {
         view.texts.insert(format!("{rect}#2"), words);
@@ -180,21 +237,13 @@ fn details(
     let word = strings.and_then(|s| s.get(key)).unwrap_or(or);
     set("TFFghtrR", word.to_owned());
     if let Some(Party::Planet(i)) = battle.party(piece) {
-        let bases = state
-            .galaxy
-            .systems
-            .get(battle.star().0 as usize)
-            .and_then(|s| s.as_ref()?.planets.get(usize::from(i)))
-            .map_or([0; 3], crate::system_screen::base_counts);
+        let bases = battle.bases(usize::from(i));
         for (rect, n) in ["MslBaseR", "BemBaseR", "FgtBaseR"].into_iter().zip(bases) {
             set(rect, n.to_string());
         }
         return (PLANET_BOX, view);
     }
-    let mission = mission(state, battle, piece).and_then(|m| {
-        let rules = &state.fleet_rules.as_ref()?.task_forces;
-        rules.missions.get(usize::from(m)).map(|m| m.name.clone())
-    });
+    let mission = mission(state, battle, strings, piece);
     set("TFrcMsnR", mission.unwrap_or_default());
     set("TFMxDmgR", f.damage.to_string());
     set("TFMxRngR", f.range.to_string());
@@ -234,9 +283,7 @@ fn tile(battle: &Battle, state: &GameState, piece: usize) -> View {
             .unwrap_or_default(),
         Some(Party::Ship(s)) => {
             let ship = state.fleets.ships.get(s.0 as usize);
-            let orbital = ship
-                .and_then(|s| state.design(s.owner, s.design))
-                .is_some_and(|d| d.kind == moo3_sim::fleet::HullKind::Orbital);
+            let orbital = ship.is_some_and(|s| is_orbital(state, s));
             let species = ship.map_or(0, |s| crate::battle_view::family(state, s.owner));
             ship_icon(orbital, species)
         }
@@ -265,15 +312,12 @@ pub struct ShelfLook {
     help: Option<&'static str>,
 }
 
-/// The piece whose figures the box on the right shows.
-fn detailed(battle: &Battle) -> Option<usize> {
-    battle.detail.filter(|d| battle.picked().contains(d))
-}
-
 impl ShelfLook {
     pub fn of(up: bool, scale: f32, battle: &Battle) -> ShelfLook {
         let pointer = screen::lit_and_held();
-        let lit = pointer[0].as_ref().filter(|_| detailed(battle).is_none());
+        let lit = pointer[0]
+            .as_ref()
+            .filter(|_| battle.detailed_piece().is_none());
         let lit = lit.and_then(|(name, _)| BUTTONS.iter().position(|b| b.0 == name));
         ShelfLook {
             up,
@@ -354,6 +398,7 @@ pub fn pictures(
     };
     let areas = screen::areas(layout, [0.0, 0.0], &View::default());
     let area = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
+    let detailed = battle.detailed_piece();
     if let (Some(list), Some(layout)) = (area(LIST), find(all, TILE)) {
         for (i, &piece) in battle.picked().iter().take(TILES).enumerate() {
             let at = tile_at(list, i);
@@ -361,7 +406,7 @@ pub fn pictures(
             let origin = at.map(|v| v - 10.0);
             let mut view = tile(battle, state, piece);
             // Only the one whose figures show has the template's light ground.
-            let light = f32::from(u8::from(battle.detail == Some(piece)));
+            let light = f32::from(u8::from(detailed == Some(piece)));
             view.fades.insert(TILE_RECT.into(), light);
             let mut parts = screen::lay_out(layout, origin, &view, painter);
             if matches!(battle.party(piece), Some(Party::Planet(_))) {
@@ -374,7 +419,7 @@ pub fn pictures(
             out.push(fill(bar, [30.0 * health, 3.0], [r, g, b, 255]));
         }
     }
-    if let (Some(at), Some(piece)) = (area(INFO), detailed(battle)) {
+    if let (Some(at), Some(piece)) = (area(INFO), detailed) {
         let (name, view) = details(battle, state, strings, piece);
         if let Some(layout) = find(all, name) {
             out.extend(screen::lay_out(layout, at, &view, painter));
@@ -458,6 +503,56 @@ mod tests {
         assert_eq!(hit(&all, false, [400.0, 450.0]), None);
         assert_eq!(hit(&all, true, [50.0, 500.0]), Some(Hit::Nothing));
         assert_eq!(hit(&all, true, [50.0, 300.0]), None);
+    }
+
+    #[test]
+    fn ships_in_no_task_force_are_called_as_the_originals() {
+        use moo3_core::EmpireId;
+        use moo3_sim::fleet::{HullKind, Ship};
+        let mut s = crate::orders::tests::game();
+        let design = |kind| moo3_sim::fleet::Design {
+            data: None,
+            name: "SysCruIF280".into(),
+            kind,
+            mission: 0,
+            warp_speed: moo3_core::Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: moo3_core::Fixed::ZERO,
+            cost: moo3_core::Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let ship = |owner, design| Ship {
+            id: moo3_core::ShipId(0),
+            owner,
+            design,
+            star: moo3_core::StarId(0),
+            task_force: None,
+            gone: false,
+            regroup: 0,
+            settle: None,
+            people: None,
+            orbit: None,
+        };
+        let me = EmpireId(1);
+        let mine = s.empires.iter_mut().find(|e| e.id == me).unwrap();
+        mine.designs = vec![design(HullKind::System), design(HullKind::Orbital)];
+        let of = |owner, design| unassigned(&s, Some(&ship(owner, design)));
+        assert_eq!(of(me, 0), ["System Defense Ships", "System Defense"]);
+        assert_eq!(of(me, 1), ["Orbital", "Defend"]);
+        let guardian = moo3_sim::guardian::GUARDIAN;
+        assert_eq!(of(guardian, 0), ["Guardian", "System Defense"]);
+    }
+
+    #[test]
+    fn a_mission_is_worded_as_in_its_window() {
+        assert_eq!(mission_words(0, None), "Long Range Attack");
+        assert_eq!(mission_words(3, None), "Carrier");
+        assert_eq!(mission_words(8, None), "Unknown mission");
     }
 
     #[test]

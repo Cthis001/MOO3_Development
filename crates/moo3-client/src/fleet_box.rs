@@ -126,7 +126,12 @@ fn word(names: &Names, key: &str, or: &str) -> String {
 
 /// A star's name, which one not explored does not give (a neutron star or
 /// a black hole always does).
-fn star_name(state: &GameState, viewer: Option<EmpireId>, names: &Names, star: StarId) -> String {
+pub fn star_name(
+    state: &GameState,
+    viewer: Option<EmpireId>,
+    names: &Names,
+    star: StarId,
+) -> String {
     let normal = |s: &moo3_sim::galaxy::Star| s.kind == moo3_sim::galaxy::StarKind::Normal;
     let stars = &state.galaxy.stars;
     let known = viewer.is_none_or(|v| state.fog.is_explored(v, star))

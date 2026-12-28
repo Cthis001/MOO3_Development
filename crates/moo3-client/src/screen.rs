@@ -3,7 +3,7 @@
 use moo3_data::layout::{Layout, Node, Value};
 
 use crate::image::{Image, Placed};
-use crate::scroll_bar::{Bar, Fit};
+use crate::scroll_bar::{self, Bar, Fit};
 use crate::setup::{CARET, MARK_FROM, MARK_TO};
 
 /// Hooks that draw a picture: stretched over the rect.
@@ -840,6 +840,7 @@ fn underline(
                     local: at,
                     lights: true,
                     repeats: false,
+                    track: None,
                     waits: true,
                 };
                 LINKS.with(|l| l.borrow_mut().push(area.clone()));
@@ -1876,6 +1877,34 @@ fn thumb_in(layout: &Layout, rect: &Node) -> Option<String> {
         .find_map(|c| hook_tag(layout, c, "SCRLTHMB").or_else(|| thumb_in(layout, c)))
 }
 
+/// How high the track of the bar inside `rect` is: its thumb's parent.
+fn track_in(layout: &Layout, rect: &Node) -> Option<f32> {
+    let inside = layout.children(rect);
+    if inside
+        .iter()
+        .any(|c| hook_tag(layout, c, "SCRLTHMB").is_some())
+    {
+        return rect.size().map(|s| s[1]);
+    }
+    inside.into_iter().find_map(|c| track_in(layout, c))
+}
+
+/// How high the box `name` of `layout` is, and its bar's track. Another rect
+/// can have the name too; the box is the one with the list (`SCRRHOOK`).
+pub fn room_and_track(layout: &Layout, name: &str) -> (f32, Option<f32>) {
+    let named: Vec<&Node> = layout
+        .nodes
+        .iter()
+        .filter(|n| n.kind == moo3_data::layout::Kind::Rect && n.name.text() == name)
+        .collect();
+    let boxed = named
+        .iter()
+        .find(|n| hook_tag(layout, n, "SCRRHOOK").is_some());
+    let rect = boxed.or(named.first()).copied();
+    let room = rect.and_then(|n| n.size()).map_or(0.0, |s| s[1]);
+    (room, rect.and_then(|n| track_in(layout, n)))
+}
+
 /// The first `SDYNTHMB` name inside `rect`: the thumb of a list that moves
 /// by whole lines.
 fn line_thumb_in(layout: &Layout, rect: &Node) -> Option<String> {
@@ -2260,6 +2289,18 @@ fn scroll_box(
     let (list, lpos) = find_inside(layout, rect, &name)?;
     let lat = [at[0] + lpos[0], at[1] + lpos[1]];
     let room = size[1];
+    // A box made higher has a track as much higher (`AUTOSIZE`).
+    let grown = room - rect.size().map_or(room, |s| s[1]);
+    let track = track_in(layout, rect).map(|t| t + grown);
+    let fits = |tall| {
+        let fit = Fit::new(room, tall);
+        Fit {
+            track: track.unwrap_or(fit.track).max(scroll_bar::WIDE),
+            start: at[1],
+            ..fit
+        }
+    };
+    let from = out.len();
     let mut v = view.clone();
     v.hide.push(name.clone());
     let stacked = layout
@@ -2272,7 +2313,7 @@ fn scroll_box(
             layout,
             (list, &list_path),
             lat,
-            (room, bar),
+            (room, bar, &fits),
             view,
             paint,
             out,
@@ -2288,13 +2329,16 @@ fn scroll_box(
             list,
             &name,
             (lat, lsize),
-            (room, bar),
+            (room, bar, &fits),
             view,
             paint,
             out,
         )
     };
-    let fit = Fit { room, tall };
+    // Cut at the box's own edges, wherever in it the list starts.
+    let drawn = out.split_off(from);
+    out.extend(cut_to(drawn, at[1], room));
+    let fit = fits(tall);
     if let Some(thumb) = thumb_in(layout, rect) {
         if fit.fits() && view.greyed.contains(&name) {
             v.still.push(thumb.clone());
@@ -2335,7 +2379,7 @@ fn text_rows(
     list: &Node,
     name: &str,
     (at, size): ([f32; 2], [f32; 2]),
-    (room, bar): (f32, Bar),
+    (room, bar, fits): (f32, Bar, &dyn Fn(f32) -> Fit),
     view: &View,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
@@ -2355,7 +2399,7 @@ fn text_rows(
     style.valign = Align::Left;
     let lines = text_lines(size, words, &style, paint);
     let tall = asked(lines.len(), &style);
-    let up = bar.above(Fit { room, tall });
+    let up = bar.above(fits(tall));
     let mut drawn = Vec::new();
     let from = [at[0], at[1] - up];
     let lines = lines.into_iter().map(|i| (i, None)).collect();
@@ -2430,7 +2474,7 @@ fn stack_rows(
     layout: &Layout,
     (list, path): (&Node, &str),
     at: [f32; 2],
-    (room, bar): (f32, Bar),
+    (room, bar, fits): (f32, Bar, &dyn Fn(f32) -> Fit),
     view: &View,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
@@ -2503,7 +2547,7 @@ fn stack_rows(
         grown.push(sizes);
     }
     let tall = heights.iter().sum();
-    let mut y = -bar.above(Fit { room, tall });
+    let mut y = -bar.above(fits(tall));
     let mut drawn = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         if y < room && y + heights[i] > 0.0 {
@@ -2563,6 +2607,9 @@ pub struct Area {
     pub lights: bool,
     /// Whether it goes on while held down ([`crate::held`]).
     pub repeats: bool,
+    /// How high the track of its scroll bar is, for the box round a list
+    /// and its bar (`SCRRHOOK`).
+    pub track: Option<f32>,
     /// Whether it does its work when it is let go, not when it is pressed
     /// ([`WAITS`]).
     pub waits: bool,
@@ -2855,6 +2902,7 @@ pub fn row(name: &str, at: [f32; 2], size: [f32; 2]) -> Area {
         local: at,
         lights: false,
         repeats: false,
+        track: None,
         waits: true,
     }
 }
@@ -2933,6 +2981,7 @@ pub fn cover_rect(at: [f32; 2], size: [f32; 2]) {
         local: at,
         lights: false,
         repeats: false,
+        track: None,
         waits: false,
     };
     crate::held::cover_rect(at, size);
@@ -3093,6 +3142,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         local: at,
         lights: false,
         repeats: false,
+        track: None,
         waits: false,
     };
     for hook in layout.hooks(rect) {
@@ -3114,6 +3164,9 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         // A tab lights too while its panel is shut (`0x7371e0`).
         area.lights |= LIGHTS.contains(&class.as_str());
         area.waits |= WAITS.contains(&class.as_str());
+        if class == "SCRRHOOK" {
+            area.track = track_in(layout, rect);
+        }
     }
     if view.idle.contains(&area.name) {
         (area.clickable, area.lights, area.rollover) = (false, false, None);
@@ -3224,15 +3277,36 @@ pub fn lay_out(
     view: &View,
     paint: &mut dyn Painter,
 ) -> Vec<Placed> {
+    shown(areas(layout, origin, view));
+    lay_out_pictures(layout, origin, view, paint)
+}
+
+/// The same for a line of a list whose box goes from `top` to `foot`: the
+/// pointer finds only what of it shows there. The pictures are not cut.
+pub fn lay_out_line(
+    layout: &Layout,
+    origin: [f32; 2],
+    view: &View,
+    [top, foot]: [f32; 2],
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
+    let wide = 1.0e5;
+    let (at, size) = ([-wide, top], [2.0 * wide, foot - top]);
+    shown_in(at, size, areas(layout, origin, view));
+    lay_out_pictures(layout, origin, view, paint)
+}
+
+fn lay_out_pictures(
+    layout: &Layout,
+    origin: [f32; 2],
+    view: &View,
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
     let mut out = Vec::new();
     for root in layout.roots() {
         place(layout, (root, ""), origin, view, paint, &mut out);
         note_help(layout, root, origin, view);
     }
-    let clickable = areas(layout, origin, view)
-        .into_iter()
-        .filter(|a| a.clickable);
-    SHOWN.with(|s| s.borrow_mut().0.extend(clickable));
     out
 }
 
@@ -3333,6 +3407,7 @@ pub(crate) mod tests {
             local: [0.0, 0.0],
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         };
         take_pressed();
@@ -3688,10 +3763,7 @@ pub(crate) mod tests {
         let foot = placed.iter().rfind(|p| p.size[0] > 10.0).unwrap();
         assert_eq!(foot.size[1], 12.0, "the last is cut at the box's foot");
         assert_eq!(thumb(&placed), ([90.0, 0.0], [10.0, 18.75]));
-        let fit = Fit {
-            room: 60.0,
-            tall: 96.0,
-        };
+        let fit = Fit::new(60.0, 96.0);
         assert_eq!(scrolled("List"), Some(fit));
         // One arrow; then past the end, with the blank line it asks for.
         let one = scroll_step("List", Bar::default(), 1);
@@ -3702,6 +3774,25 @@ pub(crate) mod tests {
         let placed = draw(scroll_step("List", one, 9));
         assert_eq!(lines(&placed), [0.0, 12.0, 28.0]);
         assert_eq!(thumb(&placed), ([90.0, 11.25], [10.0, 18.75]));
+    }
+
+    /// A list a little way into its box is cut at the box's foot, not as far
+    /// below it: a leader's description showed the tops of a sixth line under
+    /// its box.
+    #[test]
+    fn a_list_set_into_its_box_is_cut_at_the_boxs_foot() {
+        let mut l = scroll_box_layout("");
+        let list = l.nodes.iter_mut().find(|n| n.name == tag("List")).unwrap();
+        *list = rect(2, [0, 1, 3, 0, 20], [0.0, 13.0], [90.0, 10.0]);
+        list.name = tag("List");
+        let mut view = View::default();
+        view.texts.insert("List".into(), ["wwwwwww"; 10].join(" "));
+        view.scroll.insert("List".into(), Bar::default());
+        let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+        let lines: Vec<_> = placed.iter().filter(|p| p.size[0] > 10.0).collect();
+        assert_eq!(lines[0].at[1], 13.0);
+        let foot = lines.last().unwrap();
+        assert_eq!([foot.at[1], foot.size[1]], [45.0, 15.0]);
     }
 
     /// A bar 130 tall has a track of 100, so 20 rows showing 5 have a thumb
@@ -3758,9 +3849,10 @@ pub(crate) mod tests {
                 n.values.insert(3, Value::U8(66));
             }
         }
-        l.nodes.retain(|n| ![1, 2, 20].contains(&n.id));
+        l.nodes.retain(|n| ![1, 2, 3, 20].contains(&n.id));
         l.nodes.extend([
             rect(1, [3, 0, 0, 0, 10], [0.0, 0.0], [100.0, 90.0]),
+            rect(3, [5, 1, 0, 2, 0], [90.0, 0.0], [10.0, 60.0]),
             named(rect(2, [100, 1, 3, 0, 20], [0.0; 2], [90.0, 70.0]), "List"),
             hook(20, 2, 0, "AUTOSTCK", Value::U8(1)),
         ]);
@@ -3803,9 +3895,9 @@ pub(crate) mod tests {
         assert!(bar);
         assert_eq!(scrolled("List").map(|f| f.tall), Some(100.0));
         // Its thumb, 54 of a track of 60, has 6 to go: an arrow's five are
-        // 8 of the ten pixels.
+        // 8.3 of the ten pixels, which show as nine.
         let (_, moved) = draw(&long, scroll_step("List", Bar::default(), 1));
-        assert_eq!(still[1] - moved[1], 8.0);
+        assert_eq!(still[1] - moved[1], 9.0);
     }
 
     /// A technology's description (`0x458680`): the row is as tall as its own
@@ -4068,6 +4160,7 @@ pub(crate) mod tests {
             local: at,
             lights,
             repeats: false,
+            track: None,
             waits: false,
         };
         let button = area("OkR", [5.0, 5.0], true, true);
@@ -4123,6 +4216,19 @@ pub(crate) mod tests {
         // Cut at the list's foot, and gone under it.
         assert_eq!(at([5.0, 31.0]), None);
         assert_eq!(at([5.0, 45.0]), None);
+        // So is a line that is a layout of its own.
+        let mut line = rect(1, [0, 0, 0, 0, 10], [0.0, 20.0], [100.0, 20.0]);
+        line.name = tag("Line");
+        let l = Layout {
+            name: "T".into(),
+            flags: 0,
+            nodes: vec![line, hook(10, 1, 0, "CALBKATO", Value::U8(5))],
+        };
+        begin_shown();
+        lay_out_line(&l, [0.0; 2], &View::default(), [0.0, 30.0], &mut Button);
+        transform(&mut [], 1.0, [0.0, 0.0]);
+        assert_eq!(name([5.0, 25.0]).as_deref(), Some("Line"));
+        assert_eq!(name([5.0, 31.0]), None);
         begin_shown();
     }
 

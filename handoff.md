@@ -1,9 +1,25 @@
-# Handoff: rows of lists act when let go (row 7.14), 2026-12-27
+# Handoff: the Planets list's filters and SCRAP ITEM's details (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
+([a planet's own fighters in a space battle](docs/handoffs/planet-fighters/handoff.md),
+[the tab bar's end, LAUNCH and the colour list](docs/handoffs/tab-bar-launch-colours/handoff.md),
+[how a space battle ends](docs/handoffs/battle-end/handoff.md),
+[a force picked in a space battle](docs/handoffs/force-box/handoff.md),
+[a new game's first turns](docs/handoffs/first-turns/handoff.md),
+[late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
+[the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
+[the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
+[how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
+[rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
+[a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
+[the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
+[Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
+[solid lines on the HISTORY graph](docs/handoffs/solid-graph-lines/handoff.md),
+[rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
+[a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),
+[as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
 [joining a game by address](docs/handoffs/typed-host-address/handoff.md),
 [when enemy fighters arrive](docs/handoffs/fighters-ways/handoff.md),
 [buttons that act when let go](docs/handoffs/held-buttons/handoff.md),
@@ -104,30 +120,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/list-rows-let-go.md). Which rows wait and which do not: "Rows of lists" in
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md). Client only: no turn rule, order, protocol or save
-change.
+[Plan](docs/plans/planets-filter-scrap-details.md). Client only: no turn rule, order, protocol or save change.
 
-* Each kind of row was held in the running original first. Most work when the button is let go, and nothing
-  happens when it is dragged off; the port's now do the same. Planets, FLEETS, the encyclopedia's entries and
-  the schools' sliders work at the press in the original, and still do here.
-* AGENT INSERTION's bar is dark blue-grey while its box is open.
-* A click anywhere on a school's row but its slider picks the school, not only on its name.
-* A battle's panel beside the original's: the buttons matched. A drag from the panel to the field now draws a
-  selection box, and the box on the right explains the button under the pointer when it has no task force's
-  figures to show. A picked planet's picture no longer spills over the panel.
-* The GAME MENU's items work as the original's.
+* **No Enemy Presence** drops every system where any other empire has a planet, an outpost, people or a waiting task
+  force (`settling::others_at`), at war or not. It dropped only stars with a task force of an empire at war.
+* **Within Borders** also keeps a star where the empire has only an outpost or people, or that its systems enclose
+  (`settling::within_borders`). QA had not seen this one: the count was 45, the original's 46.
+* **A picked planet that a filter hides is let go**, and its order buttons go grey. The list then keeps its place;
+  it goes to the top only for a picked planet that stands first in the new list, or past a short list.
+* **SELECTED ITEM DETAILS** stay after SCRAP ITEM, the button greyed with its words, until the next pick. The same
+  holds for a building once it is ordered and offered no more (read in the code only).
 
 ## Left
 
-* Still at the press in the port, and not held in the original: the lists of the item panels and of
-  task force and formation assembly, the ship rows of FLEETS, the rows of the multiplayer and race
-  screens, and the ground battle's. LEADERS, the agents in the field and Council rows had nobody in the save.
-* The rows of AGENTS IN THE FIELD and the leaders' lists wait in the port like the other Personnel lists;
-  that is a guess.
-* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
+* The older build list outside the planet screen (`main_screen::build_queue_content`) was not touched.
+* What was left before stands: GAME MENU's list, and a planet with task forces picked in a battle
+  ([the last handoff](docs/handoffs/tab-bar-launch-colours/handoff.md)).
 
 ## Traps
 
-* The original can lose its picture when another DirectX program starts: run one game at a time, and try again.
-* Scripts are in `MOO3_RE/row_buttons`: `probe.py` holds a spot through every stage and prints what changed.
+* QA's "the original goes back to the top" was true for the planet picked there, not in general: seven picks were
+  measured in the running original, and the test `a_filter_lets_a_hidden_planet_go` holds their places.
+* `MOO3_RE/planetfilter` has the scripts that read the Planets list out of the original's memory: its planets, the
+  picked line, the first line and the filters (`lib.py`, `e1.py` to `e4.py`).

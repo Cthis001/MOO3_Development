@@ -756,10 +756,7 @@ pub fn matrix_name_rect(k: usize) -> String {
 
 /// The matrix's list in its box, which scrolls by pixels (`SCRRHOOK`).
 pub fn matrix_fit(rows: usize) -> Fit {
-    Fit {
-        room: 220.0,
-        tall: rows as f32 * MATRIX_ROW_STEP,
-    }
+    Fit::even(rows, MATRIX_ROW_STEP, 220.0).on_track(191.0)
 }
 
 /// The row the matrix first shows at the top (`0x45a4c0`): the last row
@@ -3073,12 +3070,29 @@ impl Revenue {
 }
 
 /// What a planet's REVENUE box shows. Its tax is what the planet would
-/// collect as things stand, not what it did last turn (`0x69d930`).
-pub fn revenue(state: &GameState, star: usize, p: &moo3_sim::system::Planet) -> Revenue {
+/// collect as things stand, not what it did last turn (`0x69d930`). The
+/// system rate counts as soon as it is ordered (order 4), as the planet's
+/// own does in [`ordered_planet`].
+pub fn revenue(
+    state: &GameState,
+    star: usize,
+    p: &moo3_sim::system::Planet,
+    queued: &[Command],
+) -> Revenue {
     let (expenses, _) = moo3_sim::spending::planet_spending(state, p);
+    let ordered = queued.iter().rev().find_map(|c| match c {
+        Command::SetSystemTax { rate } => {
+            Some(moo3_core::Fixed::from_int(i64::from(*rate)).div_int(1000))
+        }
+        _ => None,
+    });
+    let tax = match ordered {
+        Some(rate) => moo3_sim::homeworld::tax_income_at(state, star, p, rate),
+        None => moo3_sim::homeworld::tax_income(state, star, p),
+    };
     Revenue {
         gdp: p.economy.gross_product,
-        tax: moo3_sim::homeworld::tax_income(state, star, p),
+        tax,
         trade: p.economy.trade,
         grants: p.budget.granted,
         expenses,
@@ -3258,7 +3272,7 @@ fn planet_economics(
     let t = &mut c.view.texts;
     let money = |n: i64| amount(names, n, PARTS_FROM);
     let sum = |n: i64| amount(names, n, SUMS_FROM);
-    let r = revenue(state, star, p);
+    let r = revenue(state, star, p, queued);
     t.insert("RevnuRct/@101,22".into(), money(r.gdp));
     let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
@@ -6339,13 +6353,8 @@ const EXPEDITION_PHASES: [&str; 4] = ["OutbondR", "DstinatR", "ArcheolR", "Inbon
 
 /// How the expeditions' table that [`victory_status`] gives fits its box.
 pub fn expedition_fit(layout: &moo3_data::layout::Layout, view: &View) -> Fit {
-    let mut rects = layout.nodes.iter();
-    let list = rects.find(|n| n.name.text() == EXPEDITION_LIST);
     let rows = EXPEDITION_PHASES.iter().filter_map(|r| view.sizes.get(*r));
-    Fit {
-        room: list.and_then(|n| n.size()).map_or(0.0, |s| s[1]),
-        tall: rows.map(|s| s[1]).sum(),
-    }
+    Fit::in_layout(layout, EXPEDITION_LIST, rows.map(|s| s[1]).sum())
 }
 
 /// Scrolls the expeditions' table to where its bar is.
@@ -6565,10 +6574,8 @@ impl HistoryView {
 
 /// How the graph fits its rect across and down.
 pub fn graph_fits(size: [f32; 2], rect: [f32; 2]) -> [Fit; 2] {
-    [0, 1].map(|i| Fit {
-        room: rect[i],
-        tall: size[i],
-    })
+    let [across, down] = [0, 1].map(|i| Fit::new(rect[i], size[i]));
+    [across, down.on_track(rect[1] - 28.0)]
 }
 
 /// An empire's figure in a snapshot of the power graph, as `by` reads it
@@ -6777,6 +6784,34 @@ pub fn graph_steps(a: [f32; 2], b: [f32; 2]) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// Draws an empire's line of the graph, scrolled by `off`, in a window `k`
+/// times the original's size: whole pixels, not smoothed, so that a later
+/// empire's line hides an earlier's rather than mixing with it. A column goes
+/// from its own edge to the next one's, each rounded, so that none is left
+/// out where the scale is no whole number; the line is as thick all along.
+pub fn draw_graph_line(
+    canvas: &mut crate::battle_canvas::Canvas,
+    line: &[[f32; 2]],
+    off: [f32; 2],
+    k: f32,
+    colour: [f32; 3],
+) {
+    let across = |x: f32| ((x - off[0]) * k).round();
+    let down = |y: f32| ((y - off[1]) * k).round();
+    let thick = k.round().max(1.0);
+    for w in line.windows(2) {
+        for [x, top, bottom] in graph_steps(w[0], w[1]) {
+            let at = [across(x), down(top)];
+            let wide = (across(x + 1.0) - at[0]).max(1.0);
+            // A fall ends a row over where the next stretch starts, and
+            // reaches down to it, so that their corners touch.
+            let foot = (down(bottom) + thick).max(down(w[1][1].min(bottom + 1.0)));
+            let high = foot - at[1];
+            canvas.fill(at, [wide, high], colour);
+        }
+    }
+}
+
 /// The HISTORY tab's list of empires (`EmprsLst`, rows of `EmprsTmp`, 25
 /// high): each empire with its box to graph it (ticked) and its flag in
 /// its colour. The picked one is lit.
@@ -6788,7 +6823,7 @@ const HISTORY_ROOM: f32 = 150.0;
 
 /// How the list of `rows` empires fits its box.
 pub fn history_fit(rows: usize) -> Fit {
-    Fit::even(rows, HISTORY_ROW_STEP, HISTORY_ROOM)
+    Fit::even(rows, HISTORY_ROW_STEP, HISTORY_ROOM).on_track(121.0)
 }
 
 /// The HISTORY tab's empires (`0x45f4c0`): the power graph's own list, in
@@ -7489,31 +7524,22 @@ pub const PLANET_FILTER_NAMES: [&str; 8] = [
 ];
 
 /// Whether a planet's line passes the ticked filters. "Within Borders"
-/// is a system where the empire holds a planet; an enemy is an empire at
-/// war with it with a task force at the star. "Similar Environment" keeps
+/// is a system where the empire is or one its systems enclose
+/// ([`moo3_sim::settling::within_borders`]); "No Enemy Presence" one
+/// where no other empire is, at war or not
+/// ([`moo3_sim::settling::others_at`]). "Similar Environment" keeps
 /// planets of climate class 0 to 3 (`0x4ce2c0`) for the species VIEW BY
 /// names, or the empire's own. Revolt and Unrest are one test, as in the
 /// original (`0x4ce5e2`): a worst region's state of 1 to 4, anyone's planet.
 fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, view: usize) -> bool {
     let on = |k: u8| filters & (1 << k) != 0;
-    let enemy_here = || {
-        state.fleets.task_forces.iter().any(|tf| {
-            tf.star.0 as usize == r.star
-                && tf.travel.is_none()
-                && tf.owner != me
-                && state
-                    .diplomacy
-                    .relation(me, tf.owner)
-                    .is_some_and(|rel| rel.stance == moo3_sim::diplomacy::Stance::War)
-        })
+    let others_here = || {
+        u32::try_from(r.star)
+            .is_ok_and(|s| moo3_sim::settling::others_at(state, me, moo3_core::StarId(s)))
     };
-    let mine_in_system = || {
-        state
-            .galaxy
-            .systems
-            .get(r.star)
-            .and_then(Option::as_ref)
-            .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(me)))
+    let within = || {
+        u32::try_from(r.star)
+            .is_ok_and(|s| moo3_sim::settling::within_borders(state, me, moo3_core::StarId(s)))
     };
     let similar = || {
         judged_species(state, me, view)
@@ -7533,8 +7559,8 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
     (!(on(0) || on(1)) || unrest())
         && (!on(2) || holder.is_none())
         && (!on(3) || holder == Some(me))
-        && (!on(4) || !enemy_here())
-        && (!on(5) || mine_in_system())
+        && (!on(4) || !others_here())
+        && (!on(5) || within())
         && (!on(6) || similar())
         && (!on(7)
             || r.owner == Some(me)
@@ -8635,6 +8661,7 @@ pub(crate) mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner,
             economy,
             tax_rate: Fixed::ZERO,
@@ -8685,7 +8712,8 @@ pub(crate) mod tests {
             old_claims: Vec::new(),
             star,
             planets: planets.collect(),
-        })];
+        })]
+        .into();
         state.fog.explored = vec![1 << me.0];
         (state, me)
     }
@@ -9165,7 +9193,8 @@ pub(crate) mod tests {
                 star,
                 planets: vec![p],
             }),
-        ];
+        ]
+        .into();
         state
     }
 
@@ -9268,7 +9297,8 @@ pub(crate) mod tests {
                 star,
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
-        ];
+        ]
+        .into();
         let listing = |state: &GameState, sort, filters| {
             let picks = PlanetPicks {
                 sort,
@@ -9785,7 +9815,8 @@ pub(crate) mod tests {
                 age: 1000,
             },
             planets: vec![planet(2, None), planet(4, Some(EmpireId(1)))],
-        })];
+        })]
+        .into();
         for i in 0..2 {
             let computer = moo3_sim::empire::Controller::Ai;
             let e = moo3_sim::empire::Empire::new(EmpireId(i), String::new(), computer, 0, None);
@@ -10727,6 +10758,49 @@ pub(crate) mod tests {
         assert!(state.empires[1].designs.len() > before);
     }
 
+    /// Tax Income counts an ordered system rate at once. The figures are the
+    /// original's own of Celox V on turn 41 of a Trilarian game: 1172 AU
+    /// once loaded, 1171 when TAX LEVELS has been opened, which rounds the
+    /// rate to 5.9%, and 1384 with five presses more on System.
+    #[test]
+    fn tax_income_goes_by_the_ordered_system_rate() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let star = state.empires[1].home.unwrap().0 as usize;
+        state.empires[1].taxes.system = moo3_core::Fixed::from_raw(3879);
+        let planets = &mut state.galaxy.systems[star].as_mut().unwrap().planets;
+        let p = planets.iter_mut().find(|p| p.owner == Some(me)).unwrap();
+        let orbit = p.orbit;
+        (p.economy.gross_product, p.economy.trade) = (4136, 0);
+        p.tax_rate = moo3_core::Fixed::from_raw(14155);
+        let three_percent = moo3_core::Fixed::from_raw(67502);
+        p.budget.collected_at = Some(moo3_sim::spending::CollectedAt {
+            owner: me,
+            rates: moo3_sim::government::Collection {
+                planet: three_percent,
+                system: three_percent,
+            },
+        });
+        let shown = |queued: &[Command]| {
+            let p = ordered_planet(&state, me, (star, orbit), queued).unwrap();
+            let r = revenue(&state, star, &p, queued);
+            assert_eq!(r.end(), r.start + r.tax + r.grants - r.expenses.total());
+            let c = planet_info_content(&state, Some(me), &Names::default(), star, orbit, queued);
+            let tax = amount(&Names::default(), r.tax, PARTS_FROM);
+            assert_eq!(c.unwrap().view.texts["RevnuRct/@101,53"], tax);
+            r.tax
+        };
+        assert_eq!(shown(&[]), 1172);
+        let mut queued = tax_levels_open(&state, Some(me), &[]);
+        assert!(queued.contains(&Command::SetSystemTax { rate: 59 }));
+        assert_eq!(shown(&queued), 1171);
+        queued.push(Command::SetSystemTax { rate: 109 });
+        assert_eq!(shown(&queued), 1384);
+    }
+
     /// CLEAR QUEUED empties the queues a screen shows at once: ships queued
     /// before it this turn go, begun ones stay (marked with Shift), and one
     /// queued again after it stays.
@@ -11166,7 +11240,7 @@ pub(crate) mod tests {
         assert_eq!(counted, areas);
         // The bank now, and after the turn: tax and grants in, the
         // expenses out (`0x576ac0`).
-        let r = revenue(&state, at.0, planet);
+        let r = revenue(&state, at.0, planet, &[]);
         assert_eq!(
             t["RevnuRct/@125,140"],
             amount(&names, planet.budget.balance, SUMS_FROM)
@@ -11734,8 +11808,9 @@ pub(crate) mod tests {
             s.empires.push(e);
         }
         for (design, star) in [(0, 5), (0, 5), (1, 5), (1, 6)] {
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
             s.fleets.ships.push(Ship {
-                id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+                id,
                 owner: me,
                 design,
                 star: moo3_core::StarId(star),
@@ -11891,6 +11966,54 @@ pub(crate) mod tests {
         nd.part_pick = 9;
         nd.light();
         assert_eq!(told(&nd), (1, 0));
+    }
+
+    /// The graph's lines have no gaps in a window of any size, and are as
+    /// thick all along: at 1280 by 800, a third larger than the original's
+    /// screen, every third column was left out.
+    #[test]
+    fn the_graphs_lines_are_solid_in_a_window_of_any_size() {
+        let line = [
+            [0.0, 60.0],
+            [40.0, 60.0],
+            [45.0, 54.0],
+            [50.0, 54.0],
+            [55.0, 57.0],
+            [100.0, 57.0],
+        ];
+        // The windows' heights over the original's 600, from 480 to 2160.
+        for high in [
+            480, 600, 720, 768, 800, 900, 1024, 1050, 1080, 1200, 1440, 2160,
+        ] {
+            let k = high as f32 / 600.0;
+            for off in [[0.0, 0.0], [7.0, 3.0]] {
+                let size = [93.0, 80.0].map(|v: f32| (v * k).round() as u32);
+                let mut canvas = crate::battle_canvas::Canvas::new(size);
+                draw_graph_line(&mut canvas, &line, off, k, [0.0, 255.0, 255.0]);
+                let [wide, tall] = size.map(|v| v as usize);
+                let lit = |x: usize, y: usize| canvas.image.rgba[(y * wide + x) * 4 + 1] == 255;
+                let columns: Vec<Vec<usize>> = (0..wide)
+                    .map(|x| (0..tall).filter(|y| lit(x, *y)).collect())
+                    .collect();
+                let thick = (k.round() as usize).max(1);
+                for (x, rows) in columns.iter().enumerate() {
+                    assert!(rows.len() >= thick, "{high}: a gap at {x}");
+                    let run = rows[rows.len() - 1] - rows[0] + 1;
+                    assert_eq!(run, rows.len(), "{high}: a hole at {x}");
+                }
+                // Side by side or corner to corner, as the original's do.
+                for (x, two) in columns.windows(2).enumerate() {
+                    let near = |a: &usize, b: &usize| a.abs_diff(*b) <= 1;
+                    let meet = two[0].iter().any(|a| two[1].iter().any(|b| near(a, b)));
+                    assert!(meet, "{high}: broken after {x}");
+                }
+                // Level at both ends, and no thicker there than elsewhere.
+                let level = |rows: &Vec<usize>| rows.len() == thick;
+                let last = (40.0 - off[0]) * k - 2.0;
+                assert!(columns[..last as usize].iter().all(level), "{high}");
+                assert!(columns[(56.0 * k) as usize..].iter().all(level), "{high}");
+            }
+        }
     }
 
     #[test]
@@ -12062,9 +12185,9 @@ pub(crate) mod tests {
         assert!(at(Shown::Empire(slot), 3).starts_with("7 "));
         let mut h = HistoryView::default();
         // Eight rows of 25 in 150: a notch is 5 of the 30 the thumb goes,
-        // 8 of the 50 pixels under the box.
+        // 8.3 of the 50 pixels under the box, which show as nine.
         h.scroll(8, 1);
-        assert_eq!(h.list.above(history_fit(8)), 8.0);
+        assert_eq!(h.list.above(history_fit(8)), 9.0);
         h.scroll(8, 9);
         assert_eq!(h.list.above(history_fit(8)), 50.0);
         h.scroll(8, -9);
@@ -12194,7 +12317,7 @@ pub(crate) mod tests {
             of(4, None),
         ];
         beta.planets = vec![of(1, Some(me))];
-        state.galaxy.systems = vec![Some(beta), Some(alpha)];
+        state.galaxy.systems = vec![Some(beta), Some(alpha)].into();
         state.galaxy.names = vec!["Beta".into(), "Alpha".into()];
         state.fog.explored = vec![1 << 1, 1 << 1];
         Some(state)

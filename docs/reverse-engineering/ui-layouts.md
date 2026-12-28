@@ -852,6 +852,18 @@ planet itself, not that view.
   4 passing and state 5 (Subjugated) failing are only traced.
 * `+0x14c` is set by the turn (`0x699630`) for planets with a colony, so
   nobody's planet stays at 0.
+* No Enemy Presence (`1`, `0x4c7e00`, `0x4c7d30`) asks the planet's star, not
+  the planet: it drops all of a system where any other empire has a system
+  object (star slots 27 and 28: planets, outposts, people or lost claims
+  there), or where a task force of another's waits (slot 57). It asks nothing
+  about war, treaties or scans, so an ally's outpost counts. The port:
+  `settling::others_at`. On the turn-200 save it keeps 51 of 356 planets, the
+  same ones in both; the other filters' counts agree too (`Revolt` and
+  `Unrest` 7, `Uncontrolled` 52, `Owned Planets` 43, `Within Borders` 46,
+  `Similar Environment` 97, `Blockaded` 0).
+* Within Borders (`0x100`, `0x4ce398`) keeps a star where the viewer has a
+  system object (slot 29), so its outposts' too, or whose every lane is known
+  and enclosed (slot 37, `0x6d5740`): `settling::within_borders`.
 * Uncontrolled (`0x800`, `0x4ce599`) and Owned Planets (`0x80`, `0x4ce5b3`)
   read the planet's holder, `+0x14`, as it is now.
 
@@ -2361,7 +2373,7 @@ its region without the region's handler touching the words (`0x57f617`).
 
 | Picked | Words and button | ADD or CHANGE works | REMOVE works |
 |---|---|---|---|
-| nothing | Add, ADD TO REGION | no | no |
+| nothing (the picture is `pic_techwidget`, black with a white edge) | Add, ADD TO REGION | no | no |
 | a region, its people | Add, ADD TO REGION | with room for one more area (`0x7c`), and not for Bioharvesting where the owner's farms cannot work (`0x6c04e0`) | no |
 | an area, a spaceport too | Replace, CHANGE TYPE; the box shows the new kind of one marked to be replaced | yes | yes |
 | a zoned place | Change, CHANGE TYPE | but for that Bioharvesting | yes |
@@ -2466,6 +2478,11 @@ Set beside the original's with KLACKON's turn-200 save, Achird I
   (`0x6736f0`), nothing fills them again, and the screen only reads them. So
   a government area's labourer lost in the turn counts from the next one
   ([plan](../plans/planet-tax-income.md)). In the port: `Budget::collected_at`.
+  A system rate ordered this turn (order 4) counts at once, for INCOME and
+  ENDING BANK too: Celox V on turn 41 of a Trilarian game shows 1172 once
+  loaded, 1171 after TAX LEVELS has been opened (its opening rounds 5.919% to
+  5.9%) and 1384 at 10.9%. EXPENSES and the Planets list's AU, which is what
+  was collected, stay ([plan](../plans/ordered-system-tax.md)).
 - **EXPENSES**: production is the building points' price and the research
   money; maintenance the upkeep and the clean-up it starts with
   (`0x69a0f0`, `0x6a0c80`); pollution `0x6a0570` (row 149).
@@ -2703,7 +2720,9 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
   (`BQSCRAP`, `BQUNSCRP`) for an entry, by the entry's scrap mark.
 - The button (`0x5750e0`) builds the picked available item (ships with
   `0x6669f0`, ground units `0x666b00`, others `0x6667e0`, all order 61)
-  while fewer than three are queued. On an entry with points in it
+  while fewer than three are queued. Neither it nor SCRAP ITEM writes in
+  SELECTED ITEM DETAILS or changes the button's words, so what was picked last
+  stays there, the button greyed, until the next pick. On an entry with points in it
   (item `+0x14`) it turns the item's scrap mark (`+0x28`) over: the name
   goes red, the button's word changes, and `pic_builditem_scrapped` lies
   over the entry's picture in ECONOMICS (`ItmScrpG`, `0x574a20`). Other
@@ -3081,7 +3100,11 @@ up the game parameters panel. The top-right panel goes into `GamePrmR`:
 * `upperRT1`, SELECTED GAME INFO: Your Name, the game picked or the
   address typed, and CANCEL, REFRESH SERVERS and REQUEST JOIN (`joinR`).
 * `upperRT2`, GAME PARAMETERS: Player Name, Game Name, CANCEL (`closeR`),
-  CREATE (`createR`) and, once hosting, LAUNCH (`launchR`).
+  CREATE (`createR`) and LAUNCH (`launchR`). LAUNCH is greyed as the panel
+  opens (`0x4ef840`); pressing CREATE greys CREATE, CREATE GAME and RESUME
+  GAME and lights LAUNCH (`0x4f0420`). In the code CREATE is called `launch`
+  and LAUNCH `startGam`. A panel's heading is its own root's text, 14 across
+  and 20 above it.
 * `upperRT0`, MASTER SERVERS, was GameSpy's and is not used.
 
 **Room code (the port's own, plan 9.66).** The port writes "Room code" on
@@ -3395,7 +3418,8 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   its top right corner from the button's bottom right; the swatches are
   24 by 24, 25 apart, 9.5 in from the menu's edge, each with a black line a
   pixel wide, and the current colour has no mark. A press off the menu
-  (either button) closes it (`0x425520`) and still does what it does on
+  (either button) closes it as the button goes down (`0x425520`, `0x425550`),
+  not as it is let go, and still does what it does on
   what is under it, so a second press on the colour button closes the menu
   and opens it again. The flags' box is a still picture while the menu is
   up (`0x708ec0`, `0x709270`), so a press on a flag only closes the menu.
@@ -3471,12 +3495,35 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow moves the thumb five pixels, a notch of the wheel 20, the track moves the
-list by its box's height, and rows are cut at the box's edges. The list follows
+list by its box's height, and rows are cut at the box's edges, also where the
+list starts a little way into its box: a leader's description starts a pixel
+down, and nothing of its sixth line shows below the foot (seen in the original;
+the port cut it a pixel too low until 2026-12-28). The list follows
 the thumb by its part of its way, so the longer the list the more an arrow
 moves it. On the screen a row's place is cut to a whole pixel: a list whose rows
 start on one shows 90.1 as 91, and the save list, whose row template starts at 39.5
-(`GListTmp`), 155.1 as 155. The port rounds, except on CURRENT DESIGNS, so
-its other lists can be a pixel off part way down. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
+(`GListTmp`), 155.1 as 155. The port does the same (`Bar::above`; until 2026-12-28 it rounded, except on
+CURRENT DESIGNS).
+
+How far the list goes for five pixels of the thumb depends on the bar's track, the rect round the thumb.
+The layouts give each its own height: 29 less than the box in most, 28 for HISTORY's graph (down), 27 in a
+planet's classifications, the formation window's waiting units and SHIP TASK FORCE, 32 in the encyclopedia and
+SHIP DESIGN's two lists and SPECIALS. (`AUTOSIZE` keeps the difference where the box grows, as a Master's
+note's does.) With H the box, T the track and L the list, the thumb is `max(T * H / L, 15)` long and the list
+is `thumb's place / (T - thumb) * (L - H)` up. Read from the running original's memory after presses of the
+down arrow, and equal to this to four places:
+
+| List | H | L | T | After 1 | After 3 |
+|---|---|---|---|---|---|
+| A Master's note | 168 | 364 | 138 | 13.1884 | 39.5652 |
+| Technology's information | 163 | 392 | 134 | 14.6269 | 43.8806 |
+| HISTORY's empires | 150 | 200 | 121 | 8.2645 | 24.7934 |
+| The SitRep | 401 | 2,525 | 372 | 33.9382 | 101.8145 |
+| The encyclopedia's topics | 395 | 3,801 | 363 | 52.3554 | 157.0661 |
+| LOAD GAME, 11 saves | 176 | 330 | 147 | 11.2245 | 33.6735 |
+
+In the port: `scroll_bar::Fit`, whose track comes from the layout (`Area::track`, `Fit::in_layout`) or from a
+figure that a test holds against the layouts. Voross III's REGIONS AND STRUCTURES (KLACKON, turn 200) is 2,263
 pixels in a box of 276, whose thumb of 30 has 216 to go: an arrow moves the
 list by 46 pixels, a row and a half, and fourteen arrows end in Region 2. A
 notch moves it by 184, about six rows, and three by 552, about 18.
@@ -3518,7 +3565,9 @@ its place rounds down to and stays where it is (`0x707380`). A new order, view
 or filter (`0x4c8760`) keeps the list's place: slot 24 (`0x704fb0`) sets the
 first line to 0, but then the thumb (`0x7072d0`) hands its own line back
 (`0x704de0`), no further than the new end. The picked line is then brought just
-into view, whichever side it is on (`0x705260`).
+into view, whichever side it is on (`0x705260`). A picked planet that is not
+in the new list is let go (`0x4c881b`) and the list keeps its place, no
+further than its new end (measured in the running original, 2026-12-28).
 The Planets list does so (`scroll_bar::Lines`). The screen makes its list anew each
 time it opens and after END TURN (`0x4ccdd0`), so it starts at the top then, or
 as far down as shows the picked planet; the pick lasts (`0x958ab0`). The shipyards' FLEETS lists
@@ -4277,7 +4326,10 @@ the first and last turn of contact (`+0x30`, `+0x34`).
   than its rect. A hidden empire's points count for the height too
   (`0x45f310` hides only its line). Heights are cut to whole pixels. Nothing is
   smoothed: a column of a line runs from its height at the column's left edge to that
-  at its right one (`main_screen::graph_steps`, read off the original's picture).
+  at its right one (`main_screen::graph_steps`, read off the original's picture). In a
+  window larger than the original's the port draws a column from its own rounded edge to
+  the next one's (`main_screen::draw_graph_line`); until 2026-12-28 it rounded the width
+  by itself, which left every fourth pixel empty at 1280 by 800.
 * **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
   25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
   words at the top and at the left (2, row - 14). Across there are only as many
@@ -4791,7 +4843,7 @@ What takes it down: the turn's tick (`0x4b6430`). While the panel is up
 (`0x9ebc87`) and every battle of the turn is resolved, the phase moves on
 to bombardment (`+0x1c` = 2) and `0x4884d0` closes the panel; the
 bombardment phase then shows `SCHWAIT1` (`0x4882ec`) the same way, and
-ground combat `SCHWAIT2`. Until then a battle newly resolved reopens the
+ground combat `SCHWAIT2` where the player has no battle left. Until then a battle newly resolved reopens the
 scheduler to redraw it. So the panel stays as long as the other empires'
 battles take, a moment on one machine; it has no timer of its own.
 
@@ -4814,8 +4866,9 @@ of its own is hidden, radio and words both.
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
 `SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
 battle of the player's, and when the space phase ends (NEXT PHASE with every
-battle done, or CEDE ALL). The bombardment and ground combat phases end with their
-own words (`SCHWAIT1`, `SCHWAIT2`). COMMIT and the `CEDEALL` question are in
+battle done, or CEDE ALL). The bombardment phase and a ceded ground combat phase end with
+`SCHWAIT1`; ground combat fought to its last battle ends by itself, with no panel
+([ground-combat.md](ground-combat.md), "How the last two phases go on"). COMMIT and the `CEDEALL` question are in
 [combat-and-columns.md](combat-and-columns.md), "The combat scheduler". The
 text's opacity is read for every text (`screen::text_opacity`). The hover
 help is noted as every layout's is, and the cursor is `cursors::pick`'s. In a network game the panel stays, with the
@@ -5065,7 +5118,13 @@ details (`0x589460`) are
 `SYSTFDET` "Name: %name% /pMission: %mission% /pCore: %numCore%,
 Escort: %numEscort%, Picket: %numPicket% /pBelongs to: %empireName%
 /pDestination: %dest%" (missions from `TFRCM`) or `SYSSSDET` for a ship
-(`MISNL`).
+(`MISNL`). The destination of the player's own task force is the planet it is
+sent to settle (its order's kind `+0x20` is 1: the planet at `+0x24`, by its
+name), else the end of its route or of its lane (`0x49de00`), "Unexplored"
+(`PLYUNSTR`) for a normal star not explored yet, and `CMNNONE2` ("None") when that
+is the star on show; a system ship names the planet it is to settle, or
+"None". Another empire's is `CMNUNKNW`. The COLONY and OUTPOST buttons pick the
+entry again (`0x58a7f0`), so the line follows them at once.
 
 `SystemForces_PlanetInfo_Panel` (`PlntInfo` at 7,361, 207 by 154,
 `pic_systembox02`, `0x48f800`), "PLANET FORCES": the player's ground
@@ -5862,9 +5921,8 @@ rows stand as far apart as the template is high:
   place. `0x706c10` pulls the thumb back when a longer one would pass the end of
   its track. While everything fits, the list shows from the top, the thumb's
   place is kept, and neither wheel nor arrows change it.
-- In the port: `moo3_client::design_lists`. The parts' region is 194 high by the
-  same reading; the port still scrolls them by 192, as no design with more than
-  twelve kinds of parts was looked at in the original.
+- In the port: `moo3_client::design_lists`. The parts scroll by 194 with a track of 162, by the
+  same reading; no design with more than twelve kinds of parts was looked at in the original.
 
 ## FLEETS: row spacing and the order of equal names (2026-12-24)
 
@@ -6256,6 +6314,13 @@ right one go on a control shows its help. It does more only here:
 The port keeps to this (`Hud::right_click`). A panel's heading does nothing on
 a right press: `SMPLDRAG` (`0x709ee0`) starts on the left button.
 
+## Where the main screen ends
+
+The bottom tabs run past the 800 by 600 screen: VICTORY's (`vict_btn`) is 100
+wide at 703, and it and TECHNOLOGY's have their foot at 602. The original's
+window cuts them, so the port cuts all of the main screen at 800 by 600 in a
+window of any size.
+
 ## Where the department screens sit (QA copy B)
 
 The frame round a department's screen goes to `MnusDstR` of `MainUI_Screen`,
@@ -6374,21 +6439,27 @@ go in the original (KLACKON, turn 200).
 | A portrait of the in-box; an offer, and a branch's fold | DIPLOMACY |
 | Laws, bills and what can be proposed | ORION SENATE |
 | A race's row and its check box | HISTORY |
-| Parts of a ship; CURRENT DESIGNS | SHIP DESIGN |
+| Parts of a ship; CURRENT DESIGNS; the list of SPECIALS (`0x51c480`) | SHIP DESIGN |
 | `>>` in the details of a planet | PLANETS |
 | REGIONS AND STRUCTURES | the planet screen |
 | Planets and FORCES entries; the fleet box's task forces | a star's screen; the star map |
 | A saved game; the GAME MENU's items | their panels |
+| A race's card, a flag (`0x425360`), a colour | CHOOSE RACE |
+| A pick (`tToggleRect`, `0x700430`) | RACE PICKS |
+| A ship of SHIP INVENTORY; a ship in the rings (`0x4df490`) | SHIP TASK FORCE |
+| A unit of either list (from its hooks) | GROUND FORCES |
+| A game found, a saved game (from its hooks) | MULTI-PLAYER SETUP |
+| A line of the DETAILS tab, a fold too (`0x440ef0`) | the ground battle |
 | A link in a text | SitRep |
 
 | Works at the press | Where |
 |---|---|
 | A planet's row | PLANETS |
-| A task force's row | FLEETS |
+| A task force's row; a line of its ships | FLEETS |
 | An entry | the encyclopedia |
 | A school's slider | RESEARCH |
 
-Few of the first kind look any different while held. AGENT INSERTION is a tab:
+AGENT INSERTION is a tab:
 its bar stays in the open tab's dark blue-grey while its box is open.
 
 In a space battle the panel's buttons light, look pressed and work when let go
@@ -6402,7 +6473,25 @@ picture is the corner of its small map, 32 by 32, under the mask
 `ico_planet-tf`; a planet stands before the task forces picked with it, which
 in the port follow the order of the battle.
 
-The port notes a row with `screen::row` or `row_shown` (cut to its list's box).
+The callback of a hook tells which it is. `tMouseButtonHandler` (`MOUSEHDL`),
+run by the button routine `0x7336d0`, calls its own with an event: 0 the pointer
+is on it, 1 off it, 2 the press, 3 each frame held, 4 no longer held, 5 let go on
+it, 6 let go off it. The flags and the SPECIALS act on 5 alone. The rows with
+`LISTSLCT` beside a `CALBKATO` or `CALBKI32` wait as those buttons do; FLEETS'
+have `LISTSLCT` alone and act at the press (seen).
+
+Few of the first kind change while held; a race's card does. It lights under the
+pointer and has the picked card's colour while the button is down, though the
+picked race stays picked until it is let go (seen, 800x600).
+
+**A ship in the rings** is dragged once it has moved more than 2 pixels, and is
+then not picked. Let go over nothing, over the list or over a ring, the list and
+the rings are drawn anew, so the ship picked before is no longer marked
+(`0x4dfcb0`, which clears `0x958c78`); its figures stay, and Remove Selected Unit
+still takes it out (`0x958c70`, `0x4e0100`).
+
+The port notes a row with `screen::row` or `row_shown` (cut to its list's box),
+or lays out a line that is a layout of its own with `lay_out_line`.
 A row gives way to any button on it, and to its list's scroll bar.
 
 ### Buttons held down

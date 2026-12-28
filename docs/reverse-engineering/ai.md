@@ -221,7 +221,8 @@ forces on the player's own list), `0x626fa0` (outposts, same),
 `0x6272e0` (colony ships in a system), `0x6274c0` (new colony task
 forces) and `0x627e30` (new outpost task forces). Slot 10 sends ship
 requests (`0x6296c0`, empty in the shipped game), deploys ships
-(`0x62d5d0`), finds blocked colony ships (`0x639640`), ground troops,
+(`0x62d5d0`), scraps the New Orions' spare warships (`0x639640`,
+[new-orions.md](new-orions.md)), ground troops,
 then the sector admirals.
 
 **Three lists.** The player's colony targets (military `+0x1dc`, orders

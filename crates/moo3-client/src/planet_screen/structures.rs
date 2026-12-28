@@ -588,13 +588,12 @@ impl PlanetScreen {
             .scroll
             .insert(TEXT_LIST.into(), self.bar_of(TEXT_LIST));
         l.view.bare.push(TEXT_LIST.into());
-        if picture.is_empty() {
-            if let Some(a) = l.area("ItmBmpR") {
-                l.part(Extra::Fill([0, 0, 0, 255], a.at, a.size));
-            }
-        } else {
-            l.view.pictures.insert("ItmBmpR".into(), picture);
-        }
+        // None: the layout's own, black with a white edge.
+        let picture = match picture.is_empty() {
+            true => "pic_techwidget".into(),
+            false => picture,
+        };
+        l.view.pictures.insert("ItmBmpR".into(), picture);
     }
 
     pub(super) fn structures_button(&mut self, g: &Game, name: &str, right: bool) -> Option<Done> {

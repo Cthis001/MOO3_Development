@@ -312,6 +312,9 @@ turn. Otherwise every ship in the three rings, in order:
   a second pod or growth, and further pods land beside the first. Before
   row 9.72 the port gave the planet at once, so such colonies were founded
   and lost again within a few turns.
+  From a new game's first turn a colony ship sent to a planet of its own system
+  so founds the colony on turn 2 at climate classes 0 to 3 (1.1 a pod), and about turns
+  6 to 9 at class 4 (0.8), in both games ([plan](../plans/first-turns.md)).
 - with outpost pods (`0x462bc0`): fails if the planet is owned or has
   its outpost already (planet `+0x1a8`); otherwise marks that region as
   the outpost and settles it with `StartingPopulation[class][OutpostShip]`

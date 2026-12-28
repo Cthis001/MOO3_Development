@@ -894,6 +894,7 @@ mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner,
             economy: Default::default(),
             tax_rate: Fixed::ZERO,
@@ -939,7 +940,8 @@ mod tests {
                 age: 1000,
             },
             planets: vec![planet(None), planet(Some(me))],
-        })];
+        })]
+        .into();
         before.galaxy.names = vec!["Alpha".into()];
         let mut after = before.clone();
         let report = after.advance(&[]);
@@ -1019,7 +1021,8 @@ mod tests {
                 p.orbit = 4;
                 p
             }],
-        })];
+        })]
+        .into();
         state.galaxy.names = vec!["Alpha".into()];
         let mut names = Names::default();
         names.reports.insert(
@@ -1315,10 +1318,7 @@ mod tests {
         let rows = stacked(vec![77.0, 112.0, 112.0, 112.0]);
         assert_eq!(rows, [82.0, 117.0, 117.0, 112.0]);
         assert!(stacked(Vec::new()).is_empty());
-        let fit = Fit {
-            room: 402.0,
-            tall: rows.iter().sum(),
-        };
+        let fit = Fit::new(402.0, rows.iter().sum());
         assert!(!fit.fits());
         let top = showing(&rows, Bar::default().above(fit), fit.room);
         assert_eq!(top, [(0, 0.0), (1, 82.0), (2, 199.0), (3, 316.0)]);

@@ -655,15 +655,14 @@ impl RaceInfo<'_> {
     /// manufacturing, research and the rest, which `0x6c9410` applies to
     /// a premade race) and `effects` (its empire's technologies).
     pub fn modifiers(&self, effects: &[Entry]) -> Modifiers {
-        Modifiers(
-            self.race
-                .modifiers
-                .iter()
-                .chain(&self.race.picks)
-                .filter_map(Entry::from_data)
-                .chain(effects.iter().copied())
-                .collect(),
-        )
+        let race = self.race.modifiers.iter().chain(&self.race.picks);
+        // Room for all of it at once, and for what a planet's own
+        // buildings add: this list is made many thousands of times a turn.
+        let room = self.race.modifiers.len() + self.race.picks.len() + effects.len() + 32;
+        let mut m = Vec::with_capacity(room);
+        m.extend(race.filter_map(Entry::from_data));
+        m.extend_from_slice(effects);
+        Modifiers(m)
     }
 }
 
@@ -1547,18 +1546,20 @@ pub(crate) fn area_sites(
                     species: species_of(&people, tables, planet),
                     ..here
                 };
-                let mut farm = m.clone();
-                if there.is_some() {
-                    farm.0.extend(people_row(&people));
-                }
-                let farm = Context {
-                    mods: &farm,
-                    ..here
+                let food = if there.is_some() {
+                    let row = people_row(&people);
+                    let mut farm = Vec::with_capacity(m.0.len() + row.len());
+                    farm.extend_from_slice(&m.0);
+                    farm.extend(row);
+                    let farm = Context {
+                        mods: &Modifiers(farm),
+                        ..here
+                    };
+                    crate::economy::farm_potential(&farm, planet, r)
+                } else {
+                    crate::economy::farm_potential(&here, planet, r)
                 };
-                (
-                    crate::economy::potentials(&farm, planet, r).0,
-                    crate::economy::potentials(&here, planet, r).1,
-                )
+                (food, crate::economy::mine_potential(&here, planet, r))
             };
             crate::improvements::RegionFacts {
                 taken: !r.held_by(planet.owner),
@@ -1877,6 +1878,19 @@ fn standing_modifiers(
 /// fills them again (`0x4ac6c0`), and a planet with a new owner has none
 /// yet: then they are worked out as things stand.
 pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64 {
+    let empire = planet.owner.and_then(|o| state.empire(o));
+    let rate = empire.map_or(Fixed::ZERO, |e| e.taxes.system);
+    tax_income_at(state, star, planet, rate)
+}
+
+/// [`tax_income`] with `system_rate` as the owner's system rate, which the
+/// player may have ordered this turn.
+pub fn tax_income_at(
+    state: &crate::GameState,
+    star: usize,
+    planet: &Planet,
+    system_rate: Fixed,
+) -> i64 {
     let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
     let place = |s: &StarSystem| s.planets.iter().position(|p| p.orbit == planet.orbit);
     let Some((system, index)) = system.and_then(|s| Some((s, place(s)?))) else {
@@ -1914,7 +1928,7 @@ pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64
         .fold((0, 0), |(g, t), p| {
             (g + p.economy.gross_product, t + p.economy.trade)
         });
-    own + system_taxes(product, trade, empire.taxes.system, rates)
+    own + system_taxes(product, trade, system_rate, rates)
 }
 
 /// The AU that would finish terraforming the planet, rounded up (planet
@@ -4388,6 +4402,7 @@ mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner: None,
             economy: Default::default(),
             tax_rate: Fixed::ZERO,

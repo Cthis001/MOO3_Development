@@ -67,6 +67,6 @@ Not proven, or left:
 * Gap 1 on the player's own planets was not looked into: their regions keep
   their own people's limit in the port, just loaded or not.
 * Gap 5a: a sorted list whose picked planet a filter hides keeps the pick in
-  the port; the original drops it (`0x4c881b`).
+  the port; the original drops it (`0x4c881b`). Done 2026-12-28 (`planets-filter-scrap-details.md`).
 * Gap 7: with the star system screen open alone, the original's `.` and `,`
   pick the next planet there. The port's do nothing.

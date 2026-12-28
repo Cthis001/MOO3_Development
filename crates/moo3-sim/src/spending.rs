@@ -979,6 +979,24 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     }
 }
 
+/// How many points [`share_points`] gives each queue that can take more
+/// before one is full or fewer are left than queues. Where the gaps between
+/// their exact shares and what they have are less than a point apart, each
+/// is given one before any is given two, so those rounds can be given at once:
+/// a planet with thousands of points left would else be long about it.
+fn whole_rounds(exact: &[Fixed; 3], got: &[i64; 3], caps: &[i64; 3], left: i64) -> i64 {
+    let open = || (0..3).filter(|&i| got[i] < caps[i]);
+    let gaps = || open().map(|i| exact[i] - Fixed::from_int(got[i]));
+    let (Some(low), Some(high)) = (gaps().min(), gaps().max()) else {
+        return 0;
+    };
+    if high - low >= Fixed::ONE {
+        return 0;
+    }
+    let room = open().map(|i| caps[i] - got[i]).min().unwrap_or(0);
+    room.min(left / open().count().max(1) as i64)
+}
+
 /// No cap for [`share_points`].
 const NO_LIMIT: [i64; 3] = [u32::MAX as i64; 3];
 
@@ -1053,6 +1071,14 @@ pub fn share_points(points: Fixed, money: [i64; 3], caps: [i64; 3]) -> [i64; 3] 
         }
     }
     while left > 0 {
+        let rounds = whole_rounds(&exact, &got, &caps, left);
+        if rounds > 0 {
+            for i in (0..3).filter(|&i| got[i] < caps[i]).collect::<Vec<_>>() {
+                got[i] += rounds;
+                left -= rounds;
+            }
+            continue;
+        }
         let mut best = None;
         let mut gap = Fixed::from_int(i64::from(i32::MIN));
         for i in (0..3).filter(|&i| got[i] < caps[i]) {
@@ -1072,6 +1098,60 @@ pub fn share_points(points: Fixed, money: [i64; 3], caps: [i64; 3]) -> [i64; 3] 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rest of [`share_points`] a point at a time, as the original.
+    fn one_by_one(exact: [Fixed; 3], mut got: [i64; 3], caps: [i64; 3], mut left: i64) -> [i64; 3] {
+        while left > 0 {
+            let mut best = None;
+            let mut gap = Fixed::from_int(i64::from(i32::MIN));
+            for i in (0..3).filter(|&i| got[i] < caps[i]) {
+                let g = exact[i] - Fixed::from_int(got[i]);
+                if g > gap {
+                    gap = g;
+                    best = Some(i);
+                }
+            }
+            let Some(i) = best else { break };
+            got[i] += 1;
+            left -= 1;
+        }
+        got
+    }
+
+    #[test]
+    fn whole_rounds_give_what_single_points_do() {
+        let mut rng = moo3_core::GameRng::stream(5, &[1]);
+        let mut many = 0;
+        for _ in 0..20_000 {
+            let exact = [(); 3].map(|()| Fixed::from_raw(rng.range_i64(0, 40 << 16)));
+            let mut got = exact.map(|e| e.trunc());
+            got[rng.range_i64(0, 3) as usize] += rng.range_i64(0, 2);
+            let caps = got.map(|g| g + rng.range_i64(0, 60) * rng.range_i64(0, 2));
+            let mut left = rng.range_i64(1, 150);
+            let want = one_by_one(exact, got, caps, left);
+            // As [`share_points`] goes about it.
+            while left > 0 {
+                let rounds = whole_rounds(&exact, &got, &caps, left);
+                let open = (0..3).filter(|&i| got[i] < caps[i]).count() as i64;
+                if rounds > 0 {
+                    many += 1;
+                    let caps = &caps;
+                    let before = got;
+                    for i in (0..3).filter(|&i| before[i] < caps[i]) {
+                        got[i] += rounds;
+                    }
+                    left -= rounds * open;
+                } else if open == 0 {
+                    break;
+                } else {
+                    got = one_by_one(exact, got, caps, 1);
+                    left -= 1;
+                }
+            }
+            assert_eq!(got, want, "{exact:?} {caps:?}");
+        }
+        assert!(many > 10_000);
+    }
 
     #[test]
     fn a_planet_keeps_five_turns_of_build_yields() {

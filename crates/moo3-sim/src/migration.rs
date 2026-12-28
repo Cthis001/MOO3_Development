@@ -18,6 +18,7 @@ use moo3_data::rules::MigrationTables;
 
 use crate::fleet::Fleets;
 use crate::fog::Fog;
+use crate::galaxy::Wormhole;
 use crate::homeworld::{GrowthTerms, PlanetLists, RaceInfo, RaceRules};
 use crate::lanes::Lane;
 use crate::modifiers::{Entry, Tag};
@@ -168,6 +169,9 @@ struct Site<'a> {
     /// regions counted ([`PlanetLists::empty_limits`]).
     empty: [Option<Vec<Fixed>>; 2],
     pulls: Option<(Fixed, Fixed)>,
+    /// Each region's jobs ([`crate::economy::region_jobs`]), once asked
+    /// for: nothing is built or lost while people move.
+    jobs: Vec<Option<Fixed>>,
 }
 
 impl<'a> Site<'a> {
@@ -197,7 +201,21 @@ impl<'a> Site<'a> {
             terms: Vec::new(),
             empty: [None, None],
             pulls: None,
+            jobs: Vec::new(),
         }
+    }
+
+    /// The jobs in region `j` of the planet.
+    fn jobs(&mut self, cx: &Cx<'a>, planet: &Planet, j: usize) -> Fixed {
+        let Some(region) = planet.body.regions.get(j) else {
+            return Fixed::ZERO;
+        };
+        if self.jobs.len() <= j {
+            self.jobs.resize(planet.body.regions.len(), None);
+        }
+        *self.jobs[j].get_or_insert_with(|| {
+            crate::economy::region_jobs(&cx.rules.dea, &cx.rules.research, region)
+        })
     }
 
     /// `planet` as `holder` reads it for a region it holds there: its own
@@ -410,7 +428,7 @@ fn spill_weight<'a>(
                 }
             }
         }
-        let jobs = crate::economy::region_jobs(&cx.rules.dea, &cx.rules.research, region);
+        let jobs = site.jobs(cx, planet, j);
         let fertility =
             crate::economy::fertility_level(&cx.rules.population, region.ecosystem, class);
         let (jobs_mult, fertility_mult) = site.owner_pulls();
@@ -703,7 +721,7 @@ fn region_pull<'a>(
             score += rp[9] * times(population - crowded, 10).trunc();
         }
     }
-    let jobs = crate::economy::region_jobs(&cx.rules.dea, &cx.rules.research, region);
+    let jobs = site.jobs(cx, planet, j);
     if jobs > population {
         score += times(jobs - population, rp[5]).round();
     }
@@ -890,22 +908,49 @@ pub fn targeted(planet: &Planet, empire: EmpireId) -> bool {
     empire.0 < 32 && planet.migration_targets & (1 << empire.0) != 0
 }
 
-/// `0x6b85b0`: how many lanes each star is from `from` for `empire`'s
+/// What [`jumps`] reads of the map.
+pub struct Ways<'a> {
+    pub lanes: &'a [Lane],
+    /// Wormholes are links like lanes; none until network protocol 73
+    /// ([`crate::state::PastRules::migrants_stop_at_old_systems`]).
+    pub wormholes: &'a [Wormhole],
+    pub fog: &'a Fog,
+    pub fleets: &'a Fleets,
+    /// By star, a bit for each empire that has or had planets there
+    /// ([`crate::Empire::systems`], [`old_systems`]). `None` until network
+    /// protocol 73: only an empire with a planet of its own is there.
+    pub had: Option<&'a [u32]>,
+}
+
+/// [`Ways::had`] of the empires still alive.
+pub fn old_systems(empires: &[crate::Empire], stars: usize) -> Vec<u32> {
+    let mut out = vec![0; stars];
+    for e in empires.iter().filter(|e| e.alive && e.id.0 < 32) {
+        for star in &e.systems {
+            if let Some(mask) = out.get_mut(star.0 as usize) {
+                *mask |= 1 << e.id.0;
+            }
+        }
+    }
+    out
+}
+
+/// `0x6b85b0`: how many links each star is from `from` for `empire`'s
 /// migrants, `None` for a star they cannot reach.
 ///
-/// The way goes along star lanes the empire knows (never off-road), to
-/// stars it has explored, through systems where it has a planet and
-/// through systems where nobody has one and no other empire's task
-/// force is. Three things are the original's own: the empire in slot 0
+/// The way goes along star lanes and through wormholes the empire knows
+/// (never off-road), to stars it has explored, through systems of its own
+/// and through systems that are nobody's and where no other empire's task
+/// force is. A system is an empire's (star slot 29) not only by a planet:
+/// people of its on a planet nobody owns, or a planet it had there once,
+/// are enough. Three things are the original's own: the empire in slot 0
 /// reaches no star but its own, star 0 is never reached, and only the
 /// first 256 stars count
 /// (`docs/original-bugs.md`). The empire's own
 /// blockaded system starts no walk and lets none through
 /// ([`crate::blockade`]).
 pub fn jumps(
-    lanes: &[Lane],
-    fog: &Fog,
-    fleets: &Fleets,
+    ways: &Ways<'_>,
     systems: &[Option<StarSystem>],
     from: StarId,
     empire: EmpireId,
@@ -919,16 +964,42 @@ pub fn jumps(
     if empire.0 == 0 || crate::blockade::blockaded(systems, from.0 as usize, empire) {
         return out;
     }
+    let (fog, fleets) = (ways.fog, ways.fleets);
+    // Whether the empire has a system there that is open, and whether
+    // anyone has one.
     let holders = |s: usize| {
-        let planets = systems.get(s).and_then(Option::as_ref).map(|s| &s.planets);
-        let mut owners = planets.into_iter().flatten().filter_map(|p| p.owner);
         let (mut mine, mut any) = (false, false);
-        for o in &mut owners {
+        let mut there = |e: EmpireId| {
             any = true;
-            mine |= o == empire;
+            mine |= e == empire;
+        };
+        if let Some(system) = systems.get(s).and_then(Option::as_ref) {
+            let planets = &system.planets;
+            planets.iter().filter_map(|p| p.owner).for_each(&mut there);
+            if ways.had.is_some() {
+                let loose = planets.iter().filter(|p| p.owner.is_none());
+                let regions = loose.flat_map(|p| &p.body.regions);
+                regions.filter_map(|r| r.holder).for_each(&mut there);
+                let old = system.old_claims.iter().map(|c| c.empire);
+                old.for_each(&mut there);
+            }
         }
+        let had = ways.had.and_then(|h| h.get(s)).copied().unwrap_or(0);
+        any |= had != 0;
+        mine |= empire.0 < 32 && had & (1 << empire.0) != 0;
         (mine && !crate::blockade::blockaded(systems, s, empire), any)
     };
+    let lanes = ways.lanes.iter().enumerate();
+    let lanes = lanes.map(|(i, l)| (l.from, l.to, fog.knows_lane(empire, i)));
+    let holes = ways.wormholes.iter().map(|w| {
+        let known = fog.is_explored(empire, w.a) || fog.is_explored(empire, w.b);
+        (w.a, w.b, known)
+    });
+    let links: Vec<(StarId, StarId)> = lanes
+        .chain(holes)
+        .filter(|l| l.2)
+        .map(|l| (l.0, l.1))
+        .collect();
     let mut queue = vec![from.0 as usize];
     let mut next = 0;
     while let Some(&s) = queue.get(next) {
@@ -936,19 +1007,16 @@ pub fn jumps(
         let Some(here) = out.get(s).copied().flatten() else {
             continue;
         };
-        for (i, lane) in lanes.iter().enumerate() {
-            let other = if lane.from.0 as usize == s {
-                lane.to
-            } else if lane.to.0 as usize == s {
-                lane.from
+        for &(a, b) in &links {
+            let other = if a.0 as usize == s {
+                b
+            } else if b.0 as usize == s {
+                a
             } else {
                 continue;
             };
             let o = other.0 as usize;
-            if o == 0 || o >= stars || out[o].is_some() {
-                continue;
-            }
-            if !fog.knows_lane(empire, i) || !fog.is_explored(empire, other) {
+            if o == 0 || o >= stars || out[o].is_some() || !fog.is_explored(empire, other) {
                 continue;
             }
             let (mine, any) = holders(o);
@@ -1259,12 +1327,9 @@ fn place<'a>(
             }
             let mut found = None;
             while found.is_none() && !list.is_empty() {
-                let draws: Vec<(usize, i64)> =
-                    list.iter().enumerate().map(|(k, e)| (k, e.1)).collect();
-                let Some(k) = crate::ground::top_pick(&draws, share(), rng) else {
+                let Some((s, p)) = crate::ground::top_pick(&list, share(), rng) else {
                     break;
                 };
-                let (s, p) = list[k].0;
                 let planet = systems
                     .get_mut(s)
                     .and_then(Option::as_mut)
@@ -1279,9 +1344,8 @@ fn place<'a>(
                 });
                 match region {
                     Some(r) => found = Some((s, p, r)),
-                    None => {
-                        list.remove(k);
-                    }
+                    // Each planet is on the list once.
+                    None => list.retain(|e| e.0 != (s, p)),
                 }
             }
             found
@@ -1351,9 +1415,7 @@ fn place<'a>(
 
 /// What [`migrate`] needs of the map besides the systems.
 pub(crate) struct Map<'a> {
-    pub lanes: &'a [Lane],
-    pub fog: &'a Fog,
-    pub fleets: &'a Fleets,
+    pub ways: Ways<'a>,
     /// Each empire's systems and its planets there, by slot, in the order
     /// it gained them ([`walk_order`]).
     pub orders: &'a [Vec<(StarId, Vec<u8>)>],
@@ -1461,7 +1523,7 @@ pub(crate) fn migrate(
                 continue;
             }
             let star = StarId(s as u32);
-            let reach = jumps(map.lanes, map.fog, map.fleets, systems, star, owner);
+            let reach = jumps(&map.ways, systems, star, owner);
             for p in held {
                 let Some(planet) = systems[s].as_ref().and_then(|sys| sys.planets.get(p)) else {
                     continue;

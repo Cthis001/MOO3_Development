@@ -249,7 +249,7 @@ impl PlanetScreen {
         };
         l.view = content.view;
         if let Some(p) = self.rate.and_then(|_| self.standing(g)) {
-            let r = ms::revenue(g.state, g.star, &p);
+            let r = ms::revenue(g.state, g.star, &p, g.queued);
             ms::income_texts(g.names, &r, &mut l.view.texts);
         }
         // They wait while the larger ECONOMICS is open.

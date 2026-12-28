@@ -39,6 +39,8 @@ const LIST: &str = "shpAvail";
 /// how far across its scroll bar is.
 const LIST_AT: [f32; 2] = [2.0, 2.0];
 const LIST_HIGH: f32 = 276.0;
+/// How high its bar's track is.
+const LIST_TRACK: f32 = 249.0;
 const LIST_BAR: f32 = 203.0;
 /// A hull's heading and a ship's line: their layouts and heights.
 const HEADING: (&str, f32) = ("availEnt", 49.0);
@@ -83,7 +85,7 @@ const SIZES: [[&str; 4]; 6] = [
     ["TSKSIZE5", "Armada", "TSKARMAD", "Armad"],
 ];
 /// The missions, the same way.
-const MISSIONS: [[&str; 4]; 8] = [
+pub(crate) const MISSIONS: [[&str; 4]; 8] = [
     ["TASKLRSS", "Long Range Attack", "TSKNLONG", "Long"],
     ["TASKSRSS", "Short Range Attack", "TSKSHORT", "Short"],
     ["TASKIFSS", "Indirect Fire", "TASKNAIF", "I.F."],
@@ -604,6 +606,25 @@ impl Window {
         self.slots[to][into].push(id);
     }
 
+    /// The left button goes down at `p`: a ship of the rings there may be
+    /// dragged from now on. It is picked only as the button is let go
+    /// ([`click`](Window::click)).
+    pub fn press(&mut self, areas: &[Area], p: [f32; 2]) {
+        self.drag = None;
+        if self.error.is_none() && self.menu.is_none() {
+            self.drag = self.ring_ship(areas, p).map(|ship| Drag {
+                ship,
+                from: p,
+                at: None,
+            });
+        }
+    }
+
+    /// The button is let go with no ship dragged.
+    pub fn let_go(&mut self) {
+        self.drag = None;
+    }
+
     /// The pointer at `p` with the button held: it drags the ship pressed
     /// in the rings, once it has gone far enough. Whether one is dragged.
     pub fn drag_to(&mut self, p: [f32; 2]) -> bool {
@@ -619,7 +640,8 @@ impl Window {
 
     /// The button let go at `p` (`0x4dfcb0`): a ship dragged onto the list
     /// leaves the rings, one dragged onto a ring's slot goes to that ring,
-    /// and anywhere else it stays. Whether one was dragged.
+    /// and anywhere else it stays. No ship is picked any more then, though
+    /// the figures and buttons stay. Whether one was dragged.
     pub fn drop_at(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2]) -> bool {
         let Some(Drag {
             ship, at: Some(_), ..
@@ -853,8 +875,8 @@ impl Window {
     /// How high each line of the list is, and how the list fits its window.
     fn heights(&self) -> (Vec<f32>, Fit) {
         let each: Vec<f32> = self.drawn.list.iter().map(|l| l.layout().1).collect();
-        let (room, tall) = (LIST_HIGH, each.iter().sum());
-        (each, Fit { room, tall })
+        let fit = Fit::new(LIST_HIGH, each.iter().sum()).on_track(LIST_TRACK);
+        (each, fit)
     }
 
     /// The mouse wheel turned `by` presses of an arrow at `p`.
@@ -878,11 +900,17 @@ impl Window {
         })
     }
 
+    /// The ship of the rings whose picture is under `p`: the last one drawn
+    /// in its slot, which is on top.
+    fn ring_ship(&self, areas: &[Area], p: [f32; 2]) -> Option<ShipId> {
+        let (ring, slot) = Window::slot_at(areas, p)?;
+        self.drawn.rings[ring][slot].last().copied()
+    }
+
     /// Whether a right press at `p` does anything: on a ship in a ring
     /// (`0x4de1c0`), or to close an open menu.
     pub fn takes_right(&self, areas: &[Area], p: [f32; 2]) -> bool {
-        let ship = |(ring, slot): (usize, usize)| !self.drawn.rings[ring][slot].is_empty();
-        self.error.is_none() && (self.menu.is_some() || Window::slot_at(areas, p).is_some_and(ship))
+        self.error.is_none() && (self.menu.is_some() || self.ring_ship(areas, p).is_some())
     }
 
     /// A click on a ship in the list or the rings: it lights up and its
@@ -972,22 +1000,13 @@ impl Window {
             }
             return Answer::Stay;
         }
-        if let Some((ring, slot)) = Window::slot_at(areas, p) {
-            // The last ship drawn in a slot is the one on top.
-            if let Some(&id) = self.drawn.rings[ring][slot].last() {
-                self.lit.clear();
-                self.from = None;
-                self.lit_slot = Some(id);
-                self.pick(id, true);
-                if double || right {
-                    self.press_remove(game);
-                } else {
-                    self.drag = Some(Drag {
-                        ship: id,
-                        from: p,
-                        at: None,
-                    });
-                }
+        if let Some(id) = self.ring_ship(areas, p) {
+            self.lit.clear();
+            self.from = None;
+            self.lit_slot = Some(id);
+            self.pick(id, true);
+            if double || right {
+                self.press_remove(game);
             }
             return Answer::Stay;
         }
@@ -1417,6 +1436,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         };
         let mut all = vec![
@@ -1792,10 +1812,12 @@ mod tests {
             [x + 9.0, y + 9.0]
         };
         let drag = |w: &mut Window, a: [f32; 2], b: [f32; 2]| {
-            w.click(game, &all, a, false, false, Held::default());
+            w.press(&all, a);
+            assert_eq!(w.lit_slot, None, "held, it is not picked");
             assert!(!w.drag_to([a[0] + 1.0, a[1] + 1.0]));
             assert!(w.drag_to(b));
             assert!(w.drop_at(game, &all, b));
+            assert_eq!(w.lit_slot, None, "nor after a drag");
         };
         w.add(game, ships[0]);
         w.draw_rings();
@@ -1817,9 +1839,17 @@ mod tests {
         // Out onto the list.
         drag(&mut w, slot(to, 0), [560.0, 300.0]);
         assert!(w.slots[to][0].is_empty() && w.pool.contains(&ships[0]));
-        // A click alone drags nothing.
-        w.click(game, &all, slot(to, into), false, false, Held::default());
-        assert!(!w.drop_at(game, &all, slot(to, into)));
+        // A click alone drags nothing, and picks it.
+        let p = slot(to, into);
+        w.press(&all, p);
+        assert!(!w.drag_to(p) && !w.drop_at(game, &all, p));
+        w.click(game, &all, p, false, false, Held::default());
+        assert_eq!(w.lit_slot, Some(ships[1]));
+        // Dropped on nothing, no ship is picked, but REMOVE works still.
+        w.press(&all, p);
+        assert!(w.drag_to([400.0, 40.0]) && w.drop_at(game, &all, [400.0, 40.0]));
+        assert_eq!((w.lit_slot, w.remove_on), (None, true));
+        assert_eq!(w.slots[to][into], [ships[1]]);
     }
 
     #[test]

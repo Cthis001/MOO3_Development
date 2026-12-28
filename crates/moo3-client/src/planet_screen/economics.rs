@@ -124,7 +124,7 @@ pub fn system_panel<'a>(g: &Game<'a>, name: &str, at: [f32; 2]) -> Option<System
         .iter()
         .position(|o| o.orbit == g.orbit)?;
     l.text("PlntNmeR", ms::planet_name(g.state, g.star, index));
-    let r = ms::revenue(g.state, g.star, &p);
+    let r = ms::revenue(g.state, g.star, &p, g.queued);
     l.text("StrBankR#2", ms::amount(g.names, r.start, TOTALS));
     l.text("EndBankR#2", ms::amount(g.names, r.end(), TOTALS));
     let funding = spending::funding(g.state, &p, &p.budget.shares);
@@ -481,7 +481,7 @@ impl PlanetScreen {
     }
 
     fn revenue(&self, g: &Game, p: &Planet, l: &mut Layer) {
-        let r = ms::revenue(g.state, g.star, p);
+        let r = ms::revenue(g.state, g.star, p, g.queued);
         let x = r.expenses;
         for (at, n) in [
             ("17,25", r.gdp),
@@ -639,7 +639,10 @@ impl PlanetScreen {
         }
         l.rows(ms::BUILD_ITEMS, self.bar_of(ms::BUILD_ITEMS), rows);
         let entry = self.entry.and_then(|k| queue.get(usize::from(k)));
-        let shown = match (entry, build) {
+        // What was picked last still shows once it is out of the queue, or
+        // offered no more: only a pick writes there (`0x5754b0`).
+        let last = entry.or(self.scrapped.as_ref());
+        let shown = match (last, self.build) {
             (Some(i), _) => Some((choice_of(i), i.clone())),
             (None, Some((c, n))) => item(g, c, n.max(1)).map(|i| (c, i)),
             _ => None,
@@ -661,7 +664,7 @@ impl PlanetScreen {
             .scroll
             .insert(TEXT_LIST.into(), self.bar_of(TEXT_LIST));
         l.view.bare.push(TEXT_LIST.into());
-        let (key, or) = match entry {
+        let (key, or) = match last {
             Some(i) if i.scrap => ("BQUNSCRP", "UNSCRAP ITEM"),
             Some(_) => ("BQSCRAP", "SCRAP ITEM"),
             None => ("BQBUILD", "BUILD ITEM"),
@@ -676,6 +679,7 @@ impl PlanetScreen {
     pub(super) fn pick_build(&mut self, c: Choice, count: u8) {
         self.build = Some((c, count));
         self.entry = None;
+        self.scrapped = None;
         self.scroll.remove(TEXT_LIST);
     }
 
@@ -697,6 +701,7 @@ impl PlanetScreen {
             return Done::Stay;
         }
         self.build = None;
+        self.scrapped = None;
         self.scroll.remove(TEXT_LIST);
         self.entry = Some(k);
         if right || last == Some(Act::Entry(k)) {
@@ -709,9 +714,11 @@ impl PlanetScreen {
     /// Scraps an entry by its picture; what is picked in the open build
     /// list stays so.
     pub(super) fn scrap_pictured(&mut self, g: &Game, queue: u8, k: u8) -> Done {
+        let shown = self.scrapped.clone();
         let held = (self.queue.replace(queue), self.entry.replace(k));
         let done = self.build_or_scrap(g);
         (self.queue, self.entry) = held;
+        self.scrapped = shown;
         done
     }
 
@@ -719,6 +726,7 @@ impl PlanetScreen {
         self.queue = which;
         self.build = None;
         self.entry = None;
+        self.scrapped = None;
         self.opened.clear();
         self.scroll.clear();
     }
@@ -774,6 +782,8 @@ impl PlanetScreen {
             }
             // The list of what can be built is made anew (`0x57545a`), its
             // branches folded; an entry only marked leaves it (`0x57538e`).
+            // The particulars and the button's words stay as they were.
+            self.scrapped = Some(item.clone());
             self.entry = None;
             self.opened.clear();
             return Done::Order(Command::RemoveBuild {

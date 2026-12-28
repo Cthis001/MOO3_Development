@@ -325,6 +325,17 @@ pub struct Globe {
     pub moon: Option<usize>,
 }
 
+/// What the guns of a piece's ships were thought to do from a time on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Estimate {
+    pub at: i64,
+    pub piece: usize,
+    /// A second, at [`crate::battle::ESTIMATE_DISTANCE`].
+    pub damage: i64,
+    /// The furthest any does damage.
+    pub range: i64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Film {
     pub actors: Vec<Actor>,
@@ -341,6 +352,19 @@ pub struct Film {
     pub flights: Vec<Flight>,
     /// The ways they flew there, in battles that keep them.
     pub tracks: Vec<Track>,
+    /// The missile, beam and fighter bases each planet had as it began, by
+    /// its place in the system's list: a beaten one has none afterwards.
+    pub bases: Vec<(usize, [i64; 3])>,
+    /// The most missile volleys any ship of a piece had left, as it began
+    /// and after each of the piece's launches (`+0xdc`, `0x46fe40`): when,
+    /// the piece and how many.
+    pub volleys: Vec<(i64, usize, u32)>,
+    /// What each piece was thought to do (`+0xc8`, `+0xd0`), as it began
+    /// (`0x46c410`) and each time that was worked out anew (`0x552b00`).
+    pub estimates: Vec<Estimate>,
+    /// When a side was seen to be gone, or the time was up (`+0x1a4`). It goes
+    /// on until [`Film::length`]. None if it stopped as nobody could do harm.
+    pub decided: Option<i64>,
     /// When it was over.
     pub length: i64,
 }
@@ -356,6 +380,56 @@ impl Film {
         if self.events.last() != Some(&(t, what)) {
             self.events.push((t, what));
         }
+    }
+
+    /// How many volleys the ships and planets of these pieces have left at
+    /// `t`. Actors after `ships` are what was launched since.
+    pub(crate) fn racks(
+        &mut self,
+        t: i64,
+        pieces: impl IntoIterator<Item = usize>,
+        ships: &[crate::battle::CombatShip],
+    ) {
+        for piece in pieces {
+            let its = self.actors.iter().zip(ships);
+            let its = its.filter(|(a, s)| a.piece == piece && s.alive());
+            let left = its.flat_map(|(_, s)| s.racks.iter().map(|r| r.ammo)).max();
+            self.volleys.push((t, piece, left.unwrap_or(0)));
+        }
+    }
+
+    /// Work out at `t` what a piece's `ships` would do. A piece that would do
+    /// nothing keeps the damage it had (bug 33).
+    pub(crate) fn estimate<'a>(
+        &mut self,
+        t: i64,
+        piece: usize,
+        ships: impl Iterator<Item = &'a crate::battle::CombatShip>,
+    ) {
+        use crate::combat::{damage_rate, Shot};
+        let near = Shot::at(Fixed::from_int(crate::battle::ESTIMATE_DISTANCE));
+        let ships = ships.filter(|s| s.present() && !s.fighter);
+        let guns: Vec<_> = ships.flat_map(|s| s.mounts.iter()).collect();
+        let mut sum = Fixed::ZERO;
+        for gun in &guns {
+            sum += damage_rate(&gun.weapon, &near);
+        }
+        let damage = match self.estimate_of(piece, t) {
+            Some(last) if sum <= Fixed::ZERO => last.damage,
+            _ => sum.round(),
+        };
+        self.estimates.push(Estimate {
+            at: t,
+            piece,
+            damage,
+            range: crate::battle_map::longest_range(guns.iter().map(|g| &g.weapon)),
+        });
+    }
+
+    /// The last estimate of a piece by `t`.
+    pub fn estimate_of(&self, piece: usize, t: i64) -> Option<Estimate> {
+        let mut last = self.estimates.iter().rev();
+        last.find(|e| e.piece == piece && e.at <= t).copied()
     }
 
     /// Is it time for another frame by `t`? Then when.

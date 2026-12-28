@@ -131,8 +131,18 @@ pub use turn::{
 /// after hits less often, one that nobody is after from further away; 71 forces marked
 /// to disband, be scrapped or break up go before the turn's battles, not after; 72 the
 /// fighters of a battle somebody watches or leads go round planets, and the computer's
-/// turn to the nearest enemy in sight.
-pub const PROTOCOL: u16 = 72;
+/// turn to the nearest enemy in sight; 73 carriers and others that hide in a space battle
+/// no longer do so behind an enemy's planet, a gun fires only as far as
+/// it can hit, and as often as its mount and modifications let it, those with missiles or
+/// fighters turn to far ones too, and enemies can be out of sight from the first moment;
+/// 74 migrants go through wormholes, and through systems where their empire has only
+/// people on a planet nobody owns or once had a planet;
+/// 75 the New Orions scrap the ships they have in reserve past the most their
+/// difficulty allows, their oldest designs first;
+/// 77 a space battle goes on for ten seconds once it is decided or its time is up;
+/// 78 a planet's moons keep a lookout in a space battle and stand as far out as their
+/// own slots say, and what is launched looks for the enemy's launches too.
+pub const PROTOCOL: u16 = 78;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

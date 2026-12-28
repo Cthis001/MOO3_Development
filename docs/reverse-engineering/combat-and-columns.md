@@ -293,8 +293,15 @@ enemies are after whoever fires ("Ganging up and suppression"):
    `DmgDelta`; missiles and fighters keep the item's (`0x520e80`). The AI's
    estimate does not know of it.
 
-Case 3 is the ready-to-fire check (the clock has passed the next fire
-time), case 5 the AI's damage estimate over a run of distances (chance
+The shots and the fire delay are the design's (`+0xa8` and `+0xb0`, read by
+`0x520260`), as the mount and modifications leave them, not the
+`WeaponsTable` row's. At Tania a spinal mount fires every 5.5 seconds, a heavy one
+every 3.0, a light one every 2.0 and point defense every 1.88, where the row says 2.5.
+
+Case 3 is the ready-to-fire check (`0x53f8c2`): the clock has passed the next fire
+time, and the weapon's accuracy fall-off end is at least the distance, cut to a whole
+number. A gun out of its reach is left ready while longer ones of the same task force fire.
+The port's guns did neither until network protocol 73 (`PastRules::before_reaches`). Case 5 the AI's damage estimate over a run of distances (chance
 times shots over fire delay times damage, with the damage modifiers
 applied at every distance), and case 7 adds the near damage to a total.
 
@@ -370,9 +377,12 @@ block share, strength and recharge. The shield's last hit time starts at
 ## Battle setup and auto-resolve (pass 16)
 
 `0x46b480` sets a battle up. It picks the attacking and defending side
-from the sides' missions (pass 209, "Battle missions"), then places the system's
-planets on rings around the star: the first at 7500, each further one
-at (its orbit + 1) x 4680, at angles from a seeded random walk. Each
+from the sides' missions (pass 209, "Battle missions"), then puts the planet
+in the middle and its moons on rings around it: the first at 7500, each further one
+at (its slot + 1) x 4680, at angles from a seeded random walk. The slot is the moon's
+own (`tMoon` slot 13, `0x405eb0`, its `+0x0d`), 1 to 5 with gaps, so Tania's second, in
+slot 2, is at 14040 in all 15 recordings. Until network protocol 78 the port took the
+moon's place in the list, one too near even without a gap. Each
 planet that belongs to a side gets a combat object, and its defenses
 are built with `0x520e80`. Ship placement, movement and the AI's
 targeting (`tSCAI_*`: shooting, intercepts, group attack, retreat) are
@@ -485,7 +495,10 @@ planet gets (`0x54b230`) first takes the first enemy missile group (kind
 4) in the list within 8500 (the square is compared with 72,250,001) and
 with nothing in the way, then the first fighter group (kind 3), and only
 then its own target or the nearest ship (`0x54aa60`). All its ready
-weapons fire at the group chosen.
+weapons fire at the group chosen. The 8500 is for those with guns only: who has
+missiles or fighters to send (`+0x5a`, and the stack's `+0xd8` or `+0xdc`) takes the first group
+at any distance, and with none that near the one fired at last is kept while the guns
+reach it (`0x54b7d0`).
 
 **In the port** (`battle::{aim, shoot, launch, explode}`): the same order
 and speeds, at the one engagement distance of 4500. From there a missile
@@ -950,9 +963,18 @@ It returns at once with `disableFogOfWar` (`0x97a11c`) set, or in a battle
 nobody plays or watches (combat `+0x2b`).
 
 * Everything starts out seen (`+0x21` = 1). Every 10 seconds (`+0x30`), with
-  the jitter the shooters have, it is looked at again. The first look goes by
-  the battle's clock and not from when it was launched.
-* Every object of the looking side has a try, even one that is gone. The
+  the jitter the shooters have, it is looked at again. The first look is due 10
+  seconds or so after 0 by a clock that is long past that when a battle starts, so it
+  comes at once. Read out of the running game at Tania: the task forces within the first
+  0.1 seconds, each launch within 0.02 of its start. From a far corner
+  most of the enemy is out of sight from the start, fighters too, and a missile base then
+  fires at the ships it does see. Until network protocol 73 the port's first look came 7 to
+  13 seconds in (`PastRules::before_reaches`).
+* Every object on the looking side's list has a try, even one that is gone, and
+  so has what it launched. `0x46b480` puts the planet and each of its moons on the
+  list of whoever has the planet, so **moons keep a lookout**, whether or not the
+  planet itself is armed or still there. Nobody's planet and moons are on side 1's
+  list with the owner 0xAA, and those are passed over. The
   chance is 75% plus, within 8500, `table[min(15, (8500 - d) x 0.002)]` percent
   (`0x90d8cc`: 1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35, 40, 45, 50), and
   past it 1% less for every 500. One success is enough.
@@ -972,9 +994,17 @@ nobody plays or watches (combat `+0x2b`).
 `Spot::seen`, `View::sees`): as above, for network protocol 63 on
 (`PastRules::scouts_attack` keeps the rules before). The port's own: how far a
 missile or fighter is from an onlooker is taken as elsewhere in the port, at
-most what is left of its way and then on from its target; and missiles and
-fighters look only for task forces and orbitals, not for each other. Someone
-who watches without a side in the battle sees everything.
+most what is left of its way and then on from its target. Someone
+who watches without a side in the battle sees everything. Since network protocol
+78 the moons look out as well, and missiles and fighters look for each other
+(`PastRules::moons_keep_no_lookout` keeps the rules before).
+
+**What the moons do at Tania** (2026-12-28). A planet's base launches at its first
+looks if it sees anybody, and else about 10 seconds later. With the enemy in a far corner the
+planet, the fleet and two moons see it by the first look far more often than the first two alone. The
+original's base launched within 4 seconds in 10 of 12 such battles; the port's in 19 of 49 dice before
+and 30 of 49 now. From the four straight sides both always did. Once out, the
+fighters last as long in both: plan `../plans/8.1-planet-fighters.md` has the table.
 
 **Against the original's saves** (`battle_compare`), at network protocol 63. The two scouts of
 `recur81` got away in 26 of 48 dice (0 before), and of that folder's 24 battle
@@ -1006,7 +1036,7 @@ shooting's is (a coin flip, then 0 to 17 tenths of a second). Each time:
 
 **The cover map** (`0x54c5f0`). Everything in the battle but itself
 counts. Its side's other task forces (not of kinds 3 and 4 of field
-`+0x1a`) and every planet, of either side, are what it can hide behind;
+`+0x1a`), and the planet with its moons unless an enemy has them, are what it can hide behind;
 the enemy's task forces that would do damage at 1700 (`0x5a7e30` with
 1700, `0x6a4`), and the enemy's planets, are what it hides from. With
 nothing to hide behind it wanders. Otherwise the box around everything,
@@ -1020,7 +1050,8 @@ wide as it (1200 for a task force, `0x4b0`; for a planet 1000 plus 5 for
 each point of its size) starting `width + 600` behind it, from its two
 corners out along the lines from the threat as far as the diagonal, the
 corners on the cells and kept within 60000. Every cell in the strip
-(`0x54d910` lays it out in rows) gains 1, or 10 behind a planet. A cell is
+(`0x54d910` lays it out in rows) gains 1, or 10 behind a planet or moon nobody in the battle
+owns (owner `0xaa`); behind one its own side has, 1. A cell is
 a byte, so it wraps. The first cell to come out above all others is where
 the task force goes (`0x54c030`, kept on a movement order `0x54ece0` and
 pointed again by `0x54c1f0`).
@@ -1033,12 +1064,19 @@ wander are as above, in whole numbers. Missiles launch at the aim first,
 as they do at a led task force's target, and its guns prefer it when it
 is in range. The port's own:
 
-* the threats are the enemy's pieces with any range at all, and a
-  planet's shadow is as wide as the port's planet size (1000);
-* whether a cell is in a strip is tested at its corner, against the four
-  sides, rather than by the original's rows (`0x54d910` is not read);
+* the threats are the enemy's pieces with any range at all;
 * the jitter's rolls use the battle's own generator, as the port's other
   battle rolls do.
+
+Until network protocol 73 (`PastRules::hides_behind_any_planet`) every armed planet was worth
+10, the enemy's too, a planet's shadow was 1000 wide, and a cell counted when its
+corner was inside the strip's four sides. At Tania the enemy's carriers then came in behind our
+planet. Now they stay 27,000 to 45,000 off, as in the original
+([plan](../plans/8.1-fleet-lasts.md)).
+
+The strip's rows (`0x54d2d0`) have a fault of their own: when a shadow's lowest corner is off the
+map, its edges start there but its rows are counted from the map's first, so the shadow
+falls in the wrong place. The port does the same.
 
 ## Ways around the planets (pass 215)
 
@@ -1264,7 +1302,9 @@ every frame, so it is gone near the middle.
 `SPBTIMEO`, in layout `results`, growing to 72 points in a quarter of a second.
 VICTORY is dark green (0, 15, 0 of 31), DEFEAT dark red (20, 0, 0), both with a
 "!" after them; a draw is dark yellow (20, 20, 0). The layout's own colour is
-white, which the port showed until 2026-12-27.
+white, which the port showed until 2026-12-27. The word comes 5 seconds after
+the battle is decided, the health bars go with it (`0x905d90`), and the battle closes 5 seconds
+later; see "The ten seconds after" under "When a battle ends".
 
 **The panel** is `SpaceCombatScreen2`, or only its heading bar
 (`SpaceCombatScreen`) as the CONTROL SHELF option (`0x97a069`) or a click
@@ -1277,13 +1317,50 @@ estimated damage (`+0xc8`), the longest range (`+0xd0`), the slowest ship's
 speed (`+0x30`), the most missile volleys any ship has left (`+0xdc`) and
 the fighters (`SPBFGT00`, `03` or `01`).
 
+* The list is made again every frame from what is picked (`0x4d6d50`). The box
+  is that of the picture clicked last, or of the only one picked
+  (`0x4d725a`), so one click on a planet or task force in the field opens it.
+  It is emptied when its piece is no longer in the list (`0x4d7370`).
+* `+0xdc` is set as the battle starts (`0x520000`, `0x520e80`) and again only
+  after a launch (`0x46fe40`). A planet's missile base starts with 100.
+* The fighters: None without any (`+0xd9`), In Bay (`+0xd8`) as the battle
+  starts, Fueling from a launch on (`0x46fe40`). `0x544290` sets In Bay again
+  for every task force and planet still there, at the goal's first look after each 90
+  seconds of the battle's clock (`+0x2c`), whoever is out or lost. (Until
+  2026-12-28 these notes said "once none is out".) The port does it at 92.5
+  seconds, as the wait for the look is rolled in the original.
+* A planet's three lines are how many missile, beam and fighter bases it has
+  (`MisBase`, `FireBase`, `FightBas`), read from the planet itself.
+* The lines' titles are the string table's (`SPBTFMSL`, "Missile Volleys
+  Remaining: "), not the words in the layout ("Missile Status: ").
+* The name is `+0x84` and the mission `+0x9c`. A task force has its own
+  (`0x5256d0`), worded as in CREATE TASK FORCE ("Long Range Attack",
+  `TASKLRSS`), or "Unknown mission". An empire's ships that are in none are one force of at most 18
+  ships, "System Defense Ships" on "System Defense" ("Guardian" for owner
+  `0x20`; `0x46bd90`, `0x525970`). An orbital is a piece of its own, "Orbital"
+  on "Defend", no faster than 150 (`0x523300`). These words are in the program,
+  not in the string table. A planet's box has no line for a mission.
+* The same box serves an enemy that is in sight, with its name and mission. One
+  out of sight (`+0x21`) gets no box. There is none for a single ship.
+* The damage and range are worked out for every force as the battle starts
+  (`0x46c410`), and again about every 20 seconds (`0x552b00`, ordered by
+  `0x5529a0`) only for planets, orbitals, forces the computer leads and a
+  person's force that was sent to attack (`0x549420`). A person's force that
+  holds keeps its opening figures however many ships it loses: read from the
+  running game at Tania, our ten system ships say 1267.2 until the last is
+  lost.
+* The speed and whether there are fighters come from the ships the force
+  started with (`0x520000`, `0x51fef0`), and losses do not change them.
+
 ### What the port shows
 
 `moo3_sim::film::Film` records a battle that a person's empire is in: every
 task force's and planet's place, heading and health five times a second,
 and each shot, missile, loss and escape. It changes nothing in the battle
 and is not part of the state. `moo3_client::battle_view::View` plays it
-from the battle results.
+from the battle results. The turn is over by then and a beaten planet has lost
+its bases, so the film also keeps each planet's bases as the battle began and
+the volleys left after each launch.
 
 These are the port's own, not traced:
 
@@ -1298,9 +1375,6 @@ These are the port's own, not traced:
 * every enemy's health bar shows, as the port's battles have no detection;
 * a planet's outline is a quarter wider than the port's own planet, and its
   health bar is just under it;
-* one task force is picked at a time, so the list has one picture, and
-  picking another empire's shows nothing;
-* the fighters read "Fueling" once any of them is out;
 * the camera has no follow keys (plan 9.29), so it never follows;
 * a battle can be paused (SPACE), which shows PAUSED at the top;
 * a damage number fades by the clock, as it does at 30 frames a second;
@@ -2151,7 +2225,8 @@ retreating and given a `tSCAI_GroupRetreat` order (`0x546080`).
 **The estimate** (`tQuery_EstimatedDamage`, `0x5a7970`, `0x5a7e30`).
 Each task force's detection AI (`0x552b00`) asks it at distance 1700
 with every modifier at 1 and stores the answer at `+0xc8`, only when it
-is above nothing (bug 33). The query goes to every component of every
+is above nothing (bug 33); "The panel" above says for which forces and
+how often. The query goes to every component of every
 stack that has ships. Only the weapon answers (`0x53f890`, case 5):
 its accuracy at that distance (nothing past the fall-off's end, full
 before its start, a straight line between) times its shots, over its
@@ -2318,6 +2393,27 @@ its first ring lost something). The port fought on until the planets
 were gone. Now `battle::resolve_on` draws each side's looks with the
 same rolls (`next_look`, `END_CHECK`) and ends the battle on the first
 that finds one side with nothing but planets; the winner is that look's.
+
+**The ten seconds after** (`0x544d10`, read 2026-12-28). The look that sets
+`+0x1a4` ends nothing yet. From the next frame on the same function counts: at half
+of `+0x40` (10.0) it puts up the word (`SCHVICTR`, `SCHDFEAT`, `SCHDRAW` or, with
+`+0x1b5`, `SPBTIMEO`), and at all of it moves the combat to stage 5, which closes it.
+Meanwhile the sides go on thinking, flying and firing (`0x46caa0`); only the
+player's mouse and keys do nothing (`0x533380`).
+
+* It is the same when the time runs out (`0x46caa0` sets `+0x1a4` and
+  `+0x1b5`), so a battle on the clock is fought for ten seconds more.
+* The clock is still looked at in those ten seconds. If it runs out then, the winner
+  (`+0x30`) is taken away from a battle already won.
+* When nobody can do harm (`0x542a40`) the combat goes to stage 5 at once,
+  without a word.
+* Five recordings at Tania agree: the planet lost at 41.1 seconds and closed at 52.6, our
+  fleet, the last there, lost at 47.4 at the latest and closed at 57.1. A lost fleet's outline
+  stays 2 to 4 seconds more, so by eye the word seems to come sooner after it.
+
+In the port: `battle::CLOSING`, `Film::decided`, since network protocol 77
+(`PastRules::battles_stop_when_decided`). Before, a battle stopped at the look, the
+word came at once, and a side that was alone when the time ran out had won.
 
 **Missiles whose target is gone.** A missile goes off at a ship of the
 task force it was sent at. When that is gone the port picked any enemy,

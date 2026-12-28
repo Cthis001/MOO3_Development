@@ -406,12 +406,289 @@ pub struct PastRules {
     /// The fighters of a battle somebody watches or leads fly straight at one
     /// enemy, through planets. As until network protocol 71.
     pub fighters_fly_straight: bool,
+    /// Task forces that hide in a battle do so behind the enemy's armed planet
+    /// too, and above all. As until network protocol 72.
+    pub hides_behind_any_planet: bool,
+    /// A ship's guns fire as often as their `WeaponsTable` rows say, whatever
+    /// their mounts and modifications, and all of a task force's as soon as
+    /// the longest one reaches the target; nobody turns to far missiles or
+    /// fighters; and enemies stay in sight for the first ten seconds or so. As
+    /// until network protocol 72.
+    pub before_reaches: bool,
+    /// Migrants do not go through wormholes, nor through a system where their
+    /// empire has only people on a planet nobody owns or had a planet once,
+    /// and such a system is nobody's to others. As until network protocol 73.
+    pub migrants_stop_at_old_systems: bool,
+    /// The New Orions keep every ship they have in reserve, however many
+    /// ([`crate::military_ai::spare_reserves`]). As until network protocol
+    /// 74.
+    pub orions_keep_all: bool,
+    /// A battle stops the moment it is decided or its time is up, not ten
+    /// seconds later ([`crate::battle::CLOSING`]), and time that runs out leaves
+    /// the win to a side that is alone. As until network protocol 76.
+    pub battles_stop_when_decided: bool,
+    /// The moons of a battle's planet keep no lookout for the side that has
+    /// it, what a side has launched looks only for ships and orbitals, and the
+    /// moons after the first stand by their place in the planet's list, one
+    /// too near, not by their own slot
+    /// ([`crate::system::Planet::moon_slots`]). As until network protocol 77.
+    pub moons_keep_no_lookout: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 42] = [
+    pub const ALL: [PastRules; 47] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -455,6 +732,12 @@ impl PastRules {
             before_volleys: false,
             disbands_after_battles: false,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -499,6 +782,12 @@ impl PastRules {
             before_volleys: false,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -543,6 +832,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -587,6 +882,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -631,6 +932,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -675,6 +982,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -719,6 +1032,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -763,6 +1082,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -807,6 +1132,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -851,6 +1182,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -895,6 +1232,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -939,6 +1282,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -983,6 +1332,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1027,6 +1382,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1071,6 +1432,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1115,6 +1482,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1159,6 +1532,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1203,6 +1582,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1247,6 +1632,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1291,6 +1682,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1335,6 +1732,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1379,6 +1782,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1423,6 +1832,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1467,6 +1882,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1511,6 +1932,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1555,6 +1982,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1599,6 +2032,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1643,6 +2082,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1687,6 +2132,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1731,6 +2182,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1775,6 +2232,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1819,6 +2282,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1863,6 +2332,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1907,6 +2382,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1951,6 +2432,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1995,6 +2482,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2039,6 +2532,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2083,6 +2582,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2127,6 +2632,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2171,6 +2682,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2215,6 +2732,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2259,6 +2782,12 @@ impl PastRules {
             before_volleys: true,
             disbands_after_battles: true,
             fighters_fly_straight: true,
+            hides_behind_any_planet: true,
+            before_reaches: true,
+            migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
+            battles_stop_when_decided: true,
+            moons_keep_no_lookout: true,
         },
     ];
 
@@ -4988,11 +5517,17 @@ impl GameState {
             .filter(|_| !self.past.migration_by_star)
             .map(|e| crate::migration::walk_order(&e.systems, self.planet_order(e.id)))
             .collect();
+        let had = crate::migration::old_systems(&self.empires, self.galaxy.stars.len());
+        let today = !self.past.migrants_stop_at_old_systems;
         let map = crate::migration::Map {
             orders: &orders,
-            lanes: &self.galaxy.lanes,
-            fog: &self.fog,
-            fleets: &self.fleets,
+            ways: crate::migration::Ways {
+                lanes: &self.galaxy.lanes,
+                wormholes: if today { &self.galaxy.wormholes } else { &[] },
+                fog: &self.fog,
+                fleets: &self.fleets,
+                had: today.then_some(had.as_slice()),
+            },
         };
         let arrived =
             crate::migration::migrate(&cx, &map, &mut self.galaxy.systems, growth, &mut rng);
@@ -6376,8 +6911,22 @@ impl GameState {
         orbit: u8,
         tech: crate::modifiers::Tag,
     ) -> Result<(crate::shipyard::BuildItem, crate::planet_buildings::Queue), Rejection> {
-        let races = self.races.clone();
-        let rules = races
+        self.building_item_at(id, star, orbit, tech, &Default::default())
+    }
+
+    /// [`GameState::building_item`] for one building of many on a planet:
+    /// `sites` keeps what they all read of it, between calls with nothing
+    /// changed.
+    fn building_item_at(
+        &self,
+        id: EmpireId,
+        star: moo3_core::StarId,
+        orbit: u8,
+        tech: crate::modifiers::Tag,
+        sites: &std::cell::OnceCell<BuildingSites>,
+    ) -> Result<(crate::shipyard::BuildItem, crate::planet_buildings::Queue), Rejection> {
+        let rules = self
+            .races
             .as_deref()
             .ok_or_else(|| Rejection::Invalid("no rules loaded".into()))?;
         let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
@@ -6399,7 +6948,6 @@ impl GameState {
         let info = rules
             .race_for(empire.id, empire.race)
             .ok_or_else(|| Rejection::Invalid("no race".into()))?;
-        let mut mods = info.modifiers(&empire.effects());
         let planet = self
             .galaxy
             .systems
@@ -6423,12 +6971,16 @@ impl GameState {
                 "the capital governs its own system".into(),
             ));
         }
-        for &b in &planet.buildings {
-            mods.0
-                .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
-        }
-        let sites =
-            crate::homeworld::area_sites(rules, &info, &mods, planet, self.past.owners_judge_sites);
+        let (mods, sites) = sites.get_or_init(|| {
+            let mut mods = info.modifiers(&empire.effects());
+            for &b in &planet.buildings {
+                mods.0
+                    .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
+            }
+            let past = self.past.owners_judge_sites;
+            let sites = crate::homeworld::area_sites(rules, &info, &mods, planet, past);
+            (mods, sites)
+        });
         let code =
             crate::planet_buildings::place_code(app, planet, &rules.placement, &sites.regions);
         if code == 0 {
@@ -6496,9 +7048,10 @@ impl GameState {
     ) -> Vec<&'a crate::projects::AppRule> {
         let rank = crate::planet_buildings::Rank::of(self, id, star, p.orbit);
         let at = moo3_core::StarId(star as u32);
+        let sites = Default::default();
         let placed = |a: &crate::projects::AppRule| {
             let tag = crate::modifiers::Tag::new(&a.id);
-            self.building_item(id, at, p.orbit, tag).is_ok()
+            self.building_item_at(id, at, p.orbit, tag, &sites).is_ok()
         };
         let apps = research.applications.iter();
         apps.filter(|a| known.contains(a.id.as_str()))
@@ -6708,6 +7261,24 @@ impl GameState {
     /// those nothing was put into yet. With `started` the others of those
     /// three are marked to be scrapped.
     fn drop_builds(&mut self, id: EmpireId, which: impl Fn(u16) -> bool, started: bool) {
+        // The systems may be shared with other copies of the game, which
+        // changing them ends.
+        let has = |p: &crate::system::Planet| {
+            p.owner == Some(id)
+                && p.ship_queue
+                    .iter()
+                    .take(3)
+                    .any(|i| !i.troop && which(i.design))
+        };
+        if !self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .any(|s| s.planets.iter().any(has))
+        {
+            return;
+        }
         let planets = self.galaxy.systems.iter_mut().flatten();
         let planets = planets.flat_map(|s| &mut s.planets);
         for p in planets.filter(|p| p.owner == Some(id)) {
@@ -10276,6 +10847,11 @@ impl RegroupTable {
         crate::fleet::regroup_turns(speeds.copied().unwrap_or(Fixed::ZERO), systems)
     }
 }
+
+/// What every building asks of the planet it may go on
+/// ([`GameState::building_item_at`]): its modifiers, the owner's among them,
+/// and its regions.
+type BuildingSites = (crate::modifiers::Modifiers, crate::homeworld::AreaSites);
 
 struct EventHost<'a> {
     state: &'a mut GameState,

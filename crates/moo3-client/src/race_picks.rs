@@ -290,7 +290,7 @@ impl Screen {
 
     /// How a list's `n` rows fit its box.
     fn fit(n: usize, boxed: &Area) -> Fit {
-        Fit::even(n, ROW, boxed.size[1])
+        Fit::within(boxed, n as f32 * ROW)
     }
 
     /// The rows of both lists that show, whole or cut, where they go.
@@ -322,6 +322,13 @@ impl Screen {
             }
         }
         out
+    }
+
+    /// The box of the picks' list without its scroll bar: its rows are
+    /// picked as the button is let go (`tToggleRect`, `0x700430`).
+    pub fn pick_room(areas: &[Area]) -> Option<([f32; 2], [f32; 2])> {
+        let b = areas.iter().find(|a| a.name == PICK_BOX)?;
+        Some((b.at, [b.size[0] - ARROW, b.size[1]]))
     }
 
     /// A click gave the name box the focus, `letters` into the name, or
@@ -611,6 +618,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         }
     }

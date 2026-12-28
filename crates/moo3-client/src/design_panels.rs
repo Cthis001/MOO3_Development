@@ -1017,6 +1017,10 @@ impl Panel {
                     view.tiles.insert(String::new(), PICKED.into());
                 }
                 rows.extend(screen::lay_out_node_at(l, row, spot, &view, paint));
+                // Picked as the button is let go (`0x51c480`).
+                let boxed = [at[0] + LIST_AT[0], top];
+                let line = screen::row("SpecialBoxEntry", spot, ROW);
+                screen::shown_in(boxed, [ROW[0], LIST_BAR_TALL], [line]);
             }
             let (lo, hi) = ([f32::MIN, top], [f32::MAX, top + LIST_BAR_TALL]);
             let cut = |p| crate::image::clipped(p, lo, hi);
@@ -1031,7 +1035,8 @@ impl Panel {
 
 /// How the SPECIALS list of `n` rows fits its box.
 fn special_fit(n: usize) -> Fit {
-    Fit::even(n, ROW[1], LIST_BAR_TALL)
+    // The rect round list and bar has an edge of a pixel.
+    Fit::even(n, ROW[1], LIST_BAR_TALL + 2.0).on_track(LIST_BAR_TALL - 30.0)
 }
 
 fn find<'a>(all: &'a Layouts, name: &str) -> Option<&'a Layout> {

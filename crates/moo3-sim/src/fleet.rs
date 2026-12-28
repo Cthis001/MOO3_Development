@@ -95,7 +95,7 @@ pub struct Design {
     pub obsolete: bool,
     /// What its ships fight with. Derived from the design data, so not
     /// part of the state hash.
-    pub combat: CombatProfile,
+    pub combat: crate::shared::Shared<CombatProfile>,
     /// The design as made (its armour, hull and parts), for the
     /// shipyards' CURRENT DESIGNS view; `None` for designs made up in
     /// tests. Derived from the design data, so not part of the state
@@ -193,6 +193,29 @@ impl CombatProfile {
 }
 
 impl Design {
+    /// As until network protocol 72: a ship's guns with the shots and fire
+    /// delay of their `WeaponsTable` rows, whatever their mounts and
+    /// modifications.
+    pub fn guns_by_the_table(&self, weapons: &[WeaponRow]) -> CombatProfile {
+        let mut profile = CombatProfile::clone(&self.combat);
+        let items = self.data.as_deref().map_or(&[][..], |d| &d.items);
+        let rows = items.iter().flat_map(|c| {
+            let (row, count) = match &c.item {
+                moo3_data::ships::Item::Weapon(w) => (
+                    weapons.iter().find(|r| r.index == w.kind),
+                    w.standard.count as usize,
+                ),
+                _ => (None, 0),
+            };
+            std::iter::repeat(row).take(count).flatten()
+        });
+        for (mount, row) in profile.mounts.iter_mut().zip(rows) {
+            mount.shots = row.shots;
+            mount.fire_delay = row.fire_delay;
+        }
+        profile
+    }
+
     /// How the fighters of each of its bays' shots look, in the order of
     /// [`CombatProfile::bays`].
     pub fn bay_looks(&self, rules: &crate::designer::DesignRules) -> Vec<u16> {
@@ -233,7 +256,7 @@ impl Design {
         self.data.as_deref().map_or(0, total)
     }
 
-    /// `weapons` is the `WeaponsTable`, for the shots and fire delay the
+    /// `weapons` is the `WeaponsTable`, for how the guns look, which the
     /// design does not store.
     pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
         Self {
@@ -249,7 +272,7 @@ impl Design {
             cost: Fixed::from_raw(d.totals[8].0),
             deleted: false,
             obsolete: false,
-            combat: CombatProfile::from_data(d, weapons),
+            combat: CombatProfile::from_data(d, weapons).into(),
             data: Some(std::sync::Arc::new(d.clone())),
         }
     }
@@ -839,9 +862,9 @@ impl StableHash for TaskForce {
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fleets {
     /// A ship's id is its index.
-    pub ships: Vec<Ship>,
+    pub ships: crate::shared::Shared<Vec<Ship>>,
     /// A task force's id is its index.
-    pub task_forces: Vec<TaskForce>,
+    pub task_forces: crate::shared::Shared<Vec<TaskForce>>,
     /// The game's space combat timer in minutes, `None` for no limit
     /// ([`crate::GalaxyConfig::combat_timer`]).
     pub combat_timer: Option<u32>,
@@ -1469,8 +1492,9 @@ pub fn give_starting_ships(
         };
         empire.designs.push(design.clone());
         for _ in 0..row.count.max(0) {
+            let id = ShipId(fleets.ships.len() as u32);
             fleets.ships.push(Ship {
-                id: ShipId(fleets.ships.len() as u32),
+                id,
                 owner: empire.id,
                 design: index,
                 star: home,
@@ -1498,8 +1522,9 @@ pub fn launch(
     people: Option<crate::system::People>,
 ) {
     for _ in 0..item.count.max(1) {
+        let id = ShipId(fleets.ships.len() as u32);
         fleets.ships.push(Ship {
-            id: ShipId(fleets.ships.len() as u32),
+            id,
             owner,
             design: item.design,
             star,
@@ -1556,18 +1581,36 @@ pub fn free_ships(fleets: &Fleets, owner: EmpireId, designs: &[Design]) -> Vec<S
         .collect()
 }
 
-/// The system ships of `owner` at `star` that can settle a planet there
-/// and are not sent to one yet, by id.
-pub fn free_system_settlers(
+/// The system ships of `owner` that can settle a planet of their star and
+/// are not sent to one yet, by id, of every star that has any, by star.
+/// Found in one look at the ships, which are over 100,000 late in a big
+/// game.
+pub(crate) fn system_settlers_by_star(
     fleets: &Fleets,
     owner: EmpireId,
     designs: &[Design],
-    star: StarId,
-) -> Vec<ShipId> {
-    free_system_ships(fleets, owner, designs, star, List::Colony)
+) -> Vec<(StarId, Vec<ShipId>)> {
+    let mut out = std::collections::BTreeMap::<u32, Vec<ShipId>>::new();
+    for s in &fleets.ships {
+        if s.owner == owner && free_to_settle(s, designs, List::Colony) {
+            out.entry(s.star.0).or_default().push(s.id);
+        }
+    }
+    out.into_iter().map(|(s, v)| (StarId(s), v)).collect()
 }
 
-/// The same for the pods `list` wants.
+/// Whether a ship is a system ship with the pods `list` wants, not sent to
+/// a planet yet.
+fn free_to_settle(s: &Ship, designs: &[Design], list: List) -> bool {
+    !s.gone
+        && s.settle.is_none()
+        && designs
+            .get(usize::from(s.design))
+            .is_some_and(|d| d.kind == HullKind::System && list.pods(d) > 0)
+}
+
+/// The system ships of `owner` at `star` with the pods `list` wants that
+/// are not sent to a planet yet, by id.
 pub(crate) fn free_system_ships(
     fleets: &Fleets,
     owner: EmpireId,
@@ -1575,15 +1618,10 @@ pub(crate) fn free_system_ships(
     star: StarId,
     list: List,
 ) -> Vec<ShipId> {
-    fleets
-        .ships
-        .iter()
-        .filter(|s| s.owner == owner && s.star == star && !s.gone && s.settle.is_none())
-        .filter(|s| {
-            designs
-                .get(usize::from(s.design))
-                .is_some_and(|d| d.kind == HullKind::System && list.pods(d) > 0)
-        })
+    let here = |s: &&Ship| s.owner == owner && s.star == star;
+    let ships = fleets.ships.iter().filter(here);
+    ships
+        .filter(|s| free_to_settle(s, designs, list))
         .map(|s| s.id)
         .collect()
 }
@@ -1889,6 +1927,57 @@ pub(crate) fn push_task_force(
 mod tests {
     use super::*;
 
+    /// One look at the ships finds at every star what a look for that star
+    /// alone finds.
+    #[test]
+    fn settlers_by_star_are_what_each_star_has() {
+        let me = EmpireId(1);
+        let design = |kind, colony_pods| Design {
+            data: None,
+            name: String::new(),
+            kind,
+            mission: 0,
+            warp_speed: Fixed::ZERO,
+            colony_pods,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let designs = [
+            design(HullKind::System, 1),
+            design(HullKind::System, 0),
+            design(HullKind::Star, 1),
+        ];
+        let mut fleets = Fleets::default();
+        for n in 0..240u32 {
+            fleets.ships.push(Ship {
+                id: ShipId(n),
+                owner: EmpireId(1 + u32::from(n % 5 == 0)),
+                design: (n % 3) as u16,
+                star: StarId((n * 7) % 11),
+                task_force: None,
+                gone: n % 4 == 0,
+                regroup: 0,
+                settle: (n % 13 == 0).then_some(1),
+                orbit: None,
+                people: None,
+            });
+        }
+        let by_star = system_settlers_by_star(&fleets, me, &designs);
+        let each: Vec<_> = (0..11)
+            .map(StarId)
+            .map(|s| (s, free_system_ships(&fleets, me, &designs, s, List::Colony)))
+            .filter(|(_, ships)| !ships.is_empty())
+            .collect();
+        assert!(each.len() > 5);
+        assert_eq!(by_star, each);
+    }
+
     /// A new task force takes an empty place in its empire's list, which
     /// grows only without one and never shrinks.
     #[test]
@@ -1973,7 +2062,7 @@ mod tests {
             troops: Vec::new(),
         };
         let mut fleets = Fleets {
-            task_forces: vec![tf(0, false), tf(1, true), tf(2, false)],
+            task_forces: vec![tf(0, false), tf(1, true), tf(2, false)].into(),
             ..Default::default()
         };
         let listed =
@@ -2114,7 +2203,7 @@ mod tests {
         ships[4].owner = EmpireId(1);
         ships[5].gone = true;
         let fleets = Fleets {
-            ships,
+            ships: ships.into(),
             ..Fleets::default()
         };
         let mut rates = [Fixed::ZERO; 10];
@@ -2127,12 +2216,13 @@ mod tests {
         away.task_forces = vec![TaskForce {
             expedition: true,
             ..task_force(Vec::new(), Vec::new())
-        }];
+        }]
+        .into();
         assert!(away.away(&away.ships[1]) && !away.away(&away.ships[0]));
         assert_eq!(maintenance(&rates, &designs, &away, EmpireId(0)), 0);
         // Ten idle fighters: 9.9, the rate as 65/65536.
         let fleets = Fleets {
-            ships: super::tests::ships(&[0; 10]),
+            ships: super::tests::ships(&[0; 10]).into(),
             ..Fleets::default()
         };
         assert_eq!(maintenance(&rates, &designs, &fleets, EmpireId(0)), 9);
@@ -2219,7 +2309,7 @@ mod tests {
         let mut fleets = Fleets {
             // Fighters 0 to 2, a lookout, a settler, a system guard, then
             // a waiting fighter, another empire's, and one in a force.
-            ships: ships(&[0, 0, 0, 1, 2, 3, 0, 0, 0]),
+            ships: ships(&[0, 0, 0, 1, 2, 3, 0, 0, 0]).into(),
             ..Fleets::default()
         };
         fleets.ships[6].regroup = 2;
@@ -2287,7 +2377,7 @@ mod tests {
         d[0].mission = TRANSPORT_SHIP;
         d[0].troop_capacity = 4;
         let mut fleets = Fleets {
-            ships: ships(&[0]),
+            ships: ships(&[0]).into(),
             ..Fleets::default()
         };
         let one = rings(&[0], &[], &[]);
@@ -2352,8 +2442,8 @@ mod tests {
             s.task_force = Some(TaskForceId(0));
         }
         let mut fleets = Fleets {
-            ships,
-            task_forces: vec![task_force(ids(3), vec![ShipId(3)])],
+            ships: ships.into(),
+            task_forces: vec![task_force(ids(3), vec![ShipId(3)])].into(),
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
@@ -2378,8 +2468,8 @@ mod tests {
             s.task_force = Some(TaskForceId(0));
         }
         let mut fleets = Fleets {
-            ships: ships.clone(),
-            task_forces: vec![task_force(vec![ShipId(0)], vec![ShipId(1)])],
+            ships: ships.clone().into(),
+            task_forces: vec![task_force(vec![ShipId(0)], vec![ShipId(1)])].into(),
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
@@ -2414,7 +2504,7 @@ mod tests {
         d[1].troop_capacity = 4;
         d[2].troop_capacity = 1;
         let mut fleets = Fleets {
-            ships: ships(&[1, 2, 0, 1]),
+            ships: ships(&[1, 2, 0, 1]).into(),
             task_forces: vec![TaskForce {
                 id: TaskForceId(0),
                 owner: EmpireId(0),
@@ -2461,7 +2551,8 @@ mod tests {
                         name: String::new(),
                     },
                 ],
-            }],
+            }]
+            .into(),
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),

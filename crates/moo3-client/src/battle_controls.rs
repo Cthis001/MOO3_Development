@@ -214,6 +214,8 @@ impl View {
         let Some(kind) = new.first().map(|&p| self.whose(p)) else {
             return;
         };
+        // The box keeps the one it shows while that stays picked.
+        self.detail = self.detailed_piece();
         if !shift {
             self.selected = new;
         } else {
@@ -245,7 +247,7 @@ impl View {
         window: Window,
         with: With,
         now: Instant,
-        mission: impl Fn(&View, usize) -> Option<u8>,
+        mission: impl Fn(&View, usize) -> Option<String>,
     ) {
         let near = TWICE_REACH * self.zoom * window.scale;
         let last = self.controls.last.take();
@@ -521,6 +523,31 @@ mod tests {
         assert_eq!(v.selected, [2]);
     }
 
+    /// One click opens the box on what is under it, a planet too; picking
+    /// more leaves it there while that one stays picked (`0x4d6d50`).
+    #[test]
+    fn the_only_one_picked_has_its_figures_shown() {
+        let mut v = seen();
+        assert_eq!(v.detailed_piece(), None);
+        click(&mut v, 2, With::default());
+        assert_eq!(v.detailed_piece(), Some(2));
+        click(&mut v, 1, SHIFT);
+        assert_eq!(
+            (v.selected.as_slice(), v.detailed_piece()),
+            (&[2, 1][..], Some(2))
+        );
+        click(&mut v, 2, SHIFT);
+        assert_eq!(v.detailed_piece(), Some(1));
+        // Several at once: none until its picture is clicked.
+        v.selected.clear();
+        let all = [pixel(&v, 1), pixel(&v, 2)];
+        let round = [all[0].map(|x| x + 9.0), all[1].map(|x| x - 9.0)];
+        v.pick_box(round, WINDOW, false);
+        assert_eq!((v.selected.len(), v.detailed_piece()), (2, None));
+        v.detail = Some(2);
+        assert_eq!(v.detailed_piece(), Some(2));
+    }
+
     #[test]
     fn a_box_picks_the_players_own_first() {
         let mut v = seen();
@@ -543,10 +570,14 @@ mod tests {
         let at = pixel(&v, 0);
         let now = Instant::now();
         v.selected = vec![1];
-        v.click(at, WINDOW, With::default(), now, |_, _| Some(3));
+        v.click(at, WINDOW, With::default(), now, |_, _| {
+            Some("Carrier".into())
+        });
         let soon = now + Duration::from_millis(200);
         assert!(v.controls.last.is_some());
-        v.click(at, WINDOW, With::default(), soon, |_, _| Some(3));
+        v.click(at, WINDOW, With::default(), soon, |_, _| {
+            Some("Carrier".into())
+        });
         assert_eq!(v.selected, [0]);
         // The pair is over: a third click is a first one.
         assert!(v.controls.last.is_none());
