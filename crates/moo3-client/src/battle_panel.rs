@@ -26,7 +26,7 @@ const PLANET_BOX: &str = "SpaceCombat_PlanetInfo_Panel";
 /// The countdown and the words at the end.
 const TIMER: &str = "timer";
 const RESULTS: &str = "results";
-/// The countdown is red and flashes for its last seconds.
+/// The countdown is red and pulses for its last seconds.
 const HURRY: u32 = 10;
 /// Its colours (`0x4d9d80`).
 const TICKING: [u8; 3] = [123; 3];
@@ -443,21 +443,33 @@ pub fn clock(
         view.texts.insert("timerR".into(), words);
         let colour = if left <= HURRY { HURRIED } else { TICKING };
         view.colours.insert("timerR".into(), colour);
-        if left > HURRY || left == 0 || battle.time.fract() < 0.5 {
-            out.extend(screen::lay_out(layout, [0.0; 2], &view, painter));
-        }
+        let drawn = screen::lay_out(layout, [0.0; 2], &view, painter);
+        out.extend(faded(drawn, battle.countdown_lit(HURRY)));
     }
     let said = battle.result().or_else(|| battle.retreat_words());
     if let (Some(layout), Some(end)) = (find(all, RESULTS), said) {
-        let mut view = View::default();
+        // They stay on their line, however wide: only "/p" breaks them.
+        let mut view = View {
+            unwrapped: true,
+            ..View::default()
+        };
         let words = strings.and_then(|s| s.get(end.key)).unwrap_or(end.english);
         let mark = if end.loud { "!" } else { "" };
         view.texts.insert(String::new(), format!("{words}{mark}"));
         view.points.insert(String::new(), end.size);
         view.colours.insert(String::new(), end.colour);
-        out.extend(screen::lay_out(layout, [0.0; 2], &view, painter));
+        let drawn = screen::lay_out(layout, [0.0; 2], &view, painter);
+        out.extend(faded(drawn, end.lit));
     }
     out
+}
+
+/// Words drawn as opaque as `lit` says, 0 to 1.
+fn faded(mut drawn: Vec<Placed>, lit: f32) -> Vec<Placed> {
+    if lit < 1.0 {
+        drawn.iter_mut().for_each(|p| p.fade(lit));
+    }
+    drawn
 }
 
 #[cfg(test)]

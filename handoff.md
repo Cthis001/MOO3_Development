@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a loaded original save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
+([the big words over a space battle](docs/handoffs/battle-words/handoff.md),
+[a loaded save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
 [AUTO-BUILD starts from the size picked](docs/handoffs/auto-build-size/handoff.md),
 [Alt+Enter for full screen](docs/handoffs/full-screen-key/handoff.md),
 [how task forces find their places](docs/handoffs/forces-find-places/handoff.md),
@@ -144,5 +145,5 @@ what they list under "Left", as do the older ones they name.
 ## Left
 
 * Nothing on unrest levels. QA can compare the unrest figure between the games; the level only over several dice.
-* What [the race picks](docs/handoffs/imported-race-picks/handoff.md) and the handoffs it names list under "Left" still
+* What [the big words over a space battle](docs/handoffs/battle-words/handoff.md) and the handoffs it names list under "Left" still
   stands.
