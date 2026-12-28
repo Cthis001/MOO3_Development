@@ -274,6 +274,13 @@ pub trait BattleSide {
     /// Something learned of the other players while the turn waits.
     fn news(&mut self, _: crate::turn::News) {}
 
+    /// The host has lost its last player while the turn's orders come in.
+    /// Whether to stop the turn ([`TurnError::Alone`]), to look if they went
+    /// on without this machine.
+    fn alone(&mut self) -> bool {
+        false
+    }
+
     /// What the person has said while the turn waits for the others, to
     /// send now.
     fn said(&mut self) -> Vec<(crate::message::Recipients, String)> {

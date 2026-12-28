@@ -150,15 +150,75 @@ impl Away {
         self.round = Some((now, clock));
     }
 
-    fn given_up(mut self, now: Instant, clock: SystemTime) -> bool {
+    /// When the last long stop was over, if there was one.
+    fn back(mut self, now: Instant, clock: SystemTime) -> Option<Instant> {
         if self.round.is_some() {
             // The thread may not have woken yet.
             self.round(now, clock);
         }
+        self.back
+    }
+
+    fn given_up(self, now: Instant, clock: SystemTime) -> bool {
         now.saturating_duration_since(self.heard) >= GIVEN_UP
             || self
-                .back
+                .back(now, clock)
                 .is_some_and(|b| now.saturating_duration_since(b) < FOUND_OUT)
+    }
+}
+
+/// Watches whether this machine stands still (asleep, or its game stopped)
+/// for as long as others wait for a silent one, on a thread of its own until
+/// it is dropped. A host asks it, whose connections go with its players.
+#[derive(Debug)]
+pub struct Awake {
+    away: Arc<Mutex<Away>>,
+    /// Ends the thread when it goes.
+    _stop: Sender<()>,
+}
+
+impl Awake {
+    pub fn watch() -> Awake {
+        let mut away = Away::new(Instant::now());
+        away.round(Instant::now(), SystemTime::now());
+        let away = Arc::new(Mutex::new(away));
+        let (stop, stopped) = channel::<()>();
+        let watched = away.clone();
+        let run = move || {
+            while stopped.recv_timeout(HEARTBEAT_EVERY) == Err(RecvTimeoutError::Timeout) {
+                hold(&watched).round(Instant::now(), SystemTime::now());
+            }
+        };
+        let thread = std::thread::Builder::new().name("awake".into());
+        if let Err(e) = thread.spawn(run) {
+            eprintln!("network: cannot watch for a sleep: {e}");
+            // Without the thread every look would seem a long stop.
+            hold(&away).round = None;
+        }
+        Awake { away, _stop: stop }
+    }
+
+    /// A machine that has just gone on again, for tests.
+    pub fn after_a_stop() -> Awake {
+        let awake = Awake::watch();
+        hold(&awake.away).back = Some(Instant::now());
+        awake
+    }
+
+    /// Whether this machine stood still and has gone on again only lately:
+    /// a player lost now may have given it up.
+    pub fn just_back(&self) -> bool {
+        self.back()
+            .is_some_and(|b| Instant::now().saturating_duration_since(b) < FOUND_OUT)
+    }
+
+    /// Whether a long stop ended after `then`.
+    pub fn stood_still_since(&self, then: Instant) -> bool {
+        self.back().is_some_and(|b| b >= then)
+    }
+
+    fn back(&self) -> Option<Instant> {
+        hold(&self.away).back(Instant::now(), SystemTime::now())
     }
 }
 
@@ -483,6 +543,8 @@ mod tests {
         let mut slept = away;
         slept.round(at(5).0, at(30).1);
         assert!(slept.given_up(at(5).0, at(30).1));
+        assert_eq!(slept.back(at(6).0, at(31).1), Some(at(5).0));
+        assert_eq!(away.back(at(6).0, at(6).1), None);
         // Nothing came through, though this machine went on.
         for s in (6..=20).step_by(2) {
             away.round(at(s).0, at(s).1);
