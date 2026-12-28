@@ -1,7 +1,6 @@
 # Handoff: the speed of AUTO-BUILD's colony ships (part of row 8.7), 2026-12-28
 
-Status lives in [`docs/project-plan.md`](../../project-plan.md). What the root
-[`handoff.md`](../../../handoff.md) and the handoffs it names list under "Left" still stands.
+Status lives in [`docs/project-plan.md`](../../project-plan.md).
 
 ## What this thread did
 

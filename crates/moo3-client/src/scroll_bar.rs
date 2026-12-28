@@ -561,6 +561,10 @@ mod tests {
             start: 221.5,
             ..fit(176.0, 330.0, 147.0)
         };
+        let saves = |n: f32| Fit {
+            tall: n * 30.0,
+            ..half
+        };
         for (what, fit, n, far, shows) in [
             (
                 "a Master's note",
@@ -587,6 +591,13 @@ mod tests {
             ("LOAD GAME", half, 1, 11.2245, 11.0),
             ("LOAD GAME", half, 2, 22.4490, 22.0),
             ("LOAD GAME", half, 3, 33.6735, 34.0),
+            // How far a press goes hangs on how many saves there are.
+            ("29 saves", saves(29.0), 1, 29.5918, 30.0),
+            ("29 saves", saves(29.0), 2, 59.1837, 59.0),
+            ("29 saves", saves(29.0), 3, 88.7755, 89.0),
+            ("61 saves", saves(61.0), 1, 62.6515, 63.0),
+            ("61 saves", saves(61.0), 2, 125.303, 125.0),
+            ("61 saves", saves(61.0), 3, 187.9545, 188.0),
         ] {
             let bar = Bar::default().step(n, fit);
             let off = (bar.exactly_above(fit) - far).abs();

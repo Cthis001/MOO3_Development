@@ -2009,6 +2009,22 @@ fn saves_list(panel: &moo3_data::layout::Layout) -> Option<moo3_client::screen::
         .find(|a| a.name == moo3_client::saves::LIST)
 }
 
+/// Where to lay out `panel`, drawn `scale` times its size: a little up and
+/// left when it stands on part of a pixel, as LOAD GAME's does on half a one.
+/// The original cuts such places to a whole pixel, which drawing here rounds.
+fn cut_to_pixels(panel: &moo3_data::layout::Layout, scale: f32) -> [f32; 2] {
+    let parts = moo3_client::screen::areas(panel, [0.0; 2], &View::default());
+    let at = parts.first().map_or([0.0; 2], |a| a.at);
+    at.map(|v| {
+        let whole = (v - v.round()).abs() < 0.01;
+        if whole {
+            0.0
+        } else {
+            -0.5 / scale.max(0.01)
+        }
+    })
+}
+
 /// What a click on the Personnel screen hit ([`Hud::personnel_hit`]).
 struct PersonnelHit {
     panel: String,
@@ -5494,6 +5510,9 @@ impl Hud {
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
         self.planets_up = false;
+        // The game's screens as a turn opens them have no planet picked
+        // (`0x4d0425`); going from one to another keeps it.
+        self.planet_pick = None;
         self.sitrep = match session.player {
             Some(me) => moo3_client::sitrep::changes(session.view(), report, me, &self.names),
             None => Vec::new(),
@@ -11342,12 +11361,14 @@ impl Hud {
             if let Some(panel) = self.all.get(&saves.layout().to_ascii_lowercase()) {
                 let room = saves_list(panel).map_or(0.0, |a| a.size[1]);
                 let view = saves.content(room);
+                let cut = cut_to_pixels(panel, painter.scale);
                 out.push(shaded());
                 moo3_client::screen::cover();
-                out.extend(lay_out(panel, [0.0, 0.0], &view, painter));
+                out.extend(lay_out(panel, cut, &view, painter));
                 let entry = self.all.get(&saves.entry().to_ascii_lowercase());
                 if let (Some(entry), Some(a)) = (entry, saves_list(panel)) {
-                    out.extend(saves.rows_drawn(entry, (a.at, a.size), &race, painter));
+                    let at = [a.at[0] + cut[0], a.at[1] + cut[1]];
+                    out.extend(saves.rows_drawn(entry, (at, a.size), &race, painter));
                 }
             }
             let ask = saves
@@ -23044,6 +23065,23 @@ mod tests {
         }
     }
 
+    /// LOAD GAME stands on half a pixel, which the original cuts: its
+    /// list, at 221.5, starts at 221 (seen there). SAVE GAME's stands on a
+    /// whole one.
+    #[test]
+    fn load_game_starts_on_the_pixel_the_originals_does() {
+        let Some((hud, _, _)) = planets_screen() else {
+            return;
+        };
+        let list = |name: &str| {
+            let panel = hud.layout_named(name).expect(name);
+            let own = saves_list(panel).expect(name).at[1];
+            (own, (own + cut_to_pixels(panel, 1.0)[1]).round())
+        };
+        assert_eq!(list(moo3_client::saves::LOAD_PANEL), (221.5, 221.0));
+        assert_eq!(list(moo3_client::saves::SAVE_PANEL), (221.0, 221.0));
+    }
+
     /// The list starts at the top each time the screen opens and after END
     /// TURN (`0x4ccdd0`), but shows the picked planet, and keeps its place
     /// from one picture to the next.
@@ -23064,7 +23102,10 @@ mod tests {
         hud.planet_bar = hud.planet_bar.step(10, fit);
         hud.pictures(&state, me, &[], &camera);
         assert_eq!(hud.planet_bar.first(fit), 10);
+        hud.planet_pick = Some(spots[12]);
         hud.end_turn(&mut session);
+        // The picked planet is let go too (`0x4d0425`).
+        assert_eq!(hud.planet_pick, None);
         hud.open = Some(main_screen::PLANETS_FRAME.to_owned());
         hud.pictures(&session.state, me, &[], &camera);
         assert_eq!(hud.planet_bar.first(fit), 0, "after END TURN");
