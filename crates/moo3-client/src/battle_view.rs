@@ -23,6 +23,7 @@ use crate::battle_canvas::Canvas;
 use crate::battle_controls::Controls;
 use crate::image::Image;
 use crate::model::Solid;
+use crate::volleys::{fired, Fired};
 use crate::wrecks::{self, Wreck};
 
 /// The camera's limits (`0x52f470`) and where a battle starts it
@@ -92,17 +93,33 @@ pub const NUMBER_POINTS: f32 = 10.0;
 /// The words at the end (`0x4d8af0`): their size in points when grown,
 /// and how long that takes.
 const RESULT_POINTS: f32 = 72.0;
+/// Their colours: 15 and 20 of 31.
+const WON: [u8; 3] = [0, 123, 0];
+const BEATEN: [u8; 3] = [165, 0, 0];
+const DRAWN: [u8; 3] = [165, 165, 0];
 
-/// Seconds a shot with no row of its own shows, the battle goes on after
-/// its end and a ship that gets away takes to fade. The port's own.
-const BEAM: f32 = 0.3;
+/// The words at the end of a battle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ended {
+    pub key: &'static str,
+    pub english: &'static str,
+    /// Whether a "!" follows.
+    pub loud: bool,
+    pub colour: [u8; 3],
+    pub size: f32,
+}
+
 /// The most of a jump in time that is heard, in seconds.
 const SOUNDS_BACK: f32 = 0.5;
+/// Seconds the battle goes on after its end, and a ship that gets away takes
+/// to fade. The port's own.
 const AFTER: f32 = 4.0;
 const FADE: f32 = 1.0;
 /// How far to each side of its middle a wing of fighters reaches, as read in
 /// the running original.
 const WING: f32 = 200.0;
+/// Seconds before it gets to its enemy that it opens out.
+const OPENS: f32 = 1.0;
 
 /// A bolt is drawn as if the camera were no farther than this
 /// (`0x90c74c`), and a beam than this (`0x90c6d0`).
@@ -327,6 +344,8 @@ pub struct View {
     places: Vec<[f32; 2]>,
     /// When each actor is gone, and whether it got away.
     ends: Vec<Option<(f32, bool)>>,
+    /// The shots that are shown, by when they go off.
+    shots: Vec<Fired>,
     /// Since when each fighter makes for which piece, in order.
     flights: BTreeMap<usize, Vec<(f32, usize)>>,
     /// Seconds into the battle.
@@ -720,6 +739,7 @@ impl View {
                 e.get_or_insert((t, away));
             }
         }
+        let shots = fired(&film, &ends);
         let mut flights: BTreeMap<usize, Vec<(f32, usize)>> = BTreeMap::new();
         for f in &film.flights {
             let leg = (f.since as f32 / 100.0, f.to);
@@ -742,6 +762,7 @@ impl View {
             crowd: Crowd::default(),
             places,
             ends,
+            shots,
             flights,
             time: 0.0,
             paused: false,
@@ -892,22 +913,28 @@ impl View {
     }
 
     /// How the battle ended for the player, once it is over: the words'
-    /// tag and English, and their size in points, which grows in a quarter
-    /// of a second (`0x4d8af0`).
-    pub fn result(&self) -> Option<(&'static str, &'static str, f32)> {
+    /// tag and English, whether they end in a "!", their colour, and their
+    /// size in points, which grows in a quarter of a second (`0x4d8af0`).
+    pub fn result(&self) -> Option<Ended> {
         let age = self.time - self.length();
         if age <= 0.0 {
             return None;
         }
-        let words = match self.outcome(self.me) {
-            Some(true) => ("SCHVICTR", "VICTORY"),
-            Some(false) => ("SCHDFEAT", "DEFEAT"),
-            None if self.time_left() == Some(0) => ("SPBTIMEO", "DRAW /pTIME OUT"),
-            None => ("SCHDRAW", "DRAW"),
+        let (key, english, loud, colour) = match self.outcome(self.me) {
+            Some(true) => ("SCHVICTR", "VICTORY", true, WON),
+            Some(false) => ("SCHDFEAT", "DEFEAT", true, BEATEN),
+            None if self.time_left() == Some(0) => ("SPBTIMEO", "DRAW /pTIME OUT", false, DRAWN),
+            None => ("SCHDRAW", "DRAW", false, DRAWN),
         };
         let left = (1.0 - age * 2.0).max(0.01);
         let size = (RESULT_POINTS / left - RESULT_POINTS).clamp(1.0, RESULT_POINTS);
-        Some((words.0, words.1, size))
+        Some(Ended {
+            key,
+            english,
+            loud,
+            colour,
+            size,
+        })
     }
 
     /// Whether `me`'s side won; none for a draw.
@@ -1189,39 +1216,32 @@ impl View {
             volume: self.volume(self.place(who).0),
             fade: Some(fade),
         };
+        for s in self.shots(from, to) {
+            let Some(e) = effects.iter().find(|e| e.id == i64::from(s.visual)) else {
+                continue;
+            };
+            if due(s.at) {
+                let fade = if e.beam { e.duration as f32 } else { 1.0 };
+                out.push(noise(&e.attack_sound, Kind::Shot(s.visual), s.from, fade));
+            }
+            if !due(s.at + self.reaches(e, s.from, s.to, s.at)) {
+                continue;
+            }
+            if s.struck & struck::ARMOR != 0 {
+                out.push(noise(&e.hit_sound, Kind::Armor, s.to, 1.0));
+            } else if s.struck & struck::SHIELD != 0 {
+                out.push(noise(&shield_sound(s.at, s.from), Kind::Shield, s.to, 1.0));
+            }
+            if s.struck & struck::HULL != 0 {
+                out.push(noise("HullHit", Kind::Hull, s.to, 1.0));
+            }
+        }
         for &(t, what) in &self.film.events {
             let t = t as f32 / 100.0;
             if t > to {
                 break;
             }
             match what {
-                Happening::Shot {
-                    from: by,
-                    to: at,
-                    visual,
-                    struck,
-                } => {
-                    if t + FLIGHT < from {
-                        continue;
-                    }
-                    let effect = effects.iter().find(|e| e.id == i64::from(visual));
-                    if let (true, Some(e)) = (due(t), effect) {
-                        let fade = if e.beam { e.duration as f32 } else { 1.0 };
-                        out.push(noise(&e.attack_sound, Kind::Shot(visual), by, fade));
-                    }
-                    let lands = t + effect.map_or(BEAM, |e| self.reaches(e, by, at, t));
-                    if !due(lands) {
-                        continue;
-                    }
-                    if struck & struck::ARMOR != 0 {
-                        out.extend(effect.map(|e| noise(&e.hit_sound, Kind::Armor, at, 1.0)));
-                    } else if struck & struck::SHIELD != 0 {
-                        out.push(noise(&shield_sound(t, by), Kind::Shield, at, 1.0));
-                    }
-                    if struck & struck::HULL != 0 {
-                        out.push(noise("HullHit", Kind::Hull, at, 1.0));
-                    }
-                }
                 // A missile sounds for each part it hit (`0x52c5d0`).
                 Happening::Burst {
                     from: by,
@@ -1434,12 +1454,13 @@ impl View {
     }
 
     /// A wing of fighters flies straight from the middle of the task force or
-    /// planet that launched it for one enemy after another, all together, and
-    /// circles the one it has got to.
+    /// planet that launched it for one enemy after another, all together. A
+    /// second from its enemy it opens out and flies about over it.
     fn flight(&self, i: usize, from: usize, launched: f32, time: f32) -> ([f32; 2], f32) {
         let home = self.film.actors.get(from).map_or(0, |a| a.piece);
         let (mut at, mut heading, _) = self.spot_at(home, launched);
-        let mut there_for = 0.0;
+        // How far it has opened out, from 0 to 1.
+        let mut open = 0.0f32;
         let legs = self.flights.get(&i).map_or(&[][..], Vec::as_slice);
         for (n, &(since, piece)) in legs.iter().enumerate() {
             if since > time {
@@ -1455,28 +1476,32 @@ impl View {
             if far > 1.0 {
                 heading = (-way[0]).atan2(way[1]);
             }
-            there_for = (flown - far).max(0.0) / speed;
+            let gone = until - since;
+            let there_for = (gone - far / speed + OPENS).clamp(0.0, gone.max(0.0));
+            open *= (there_for - gone).exp();
+            open = 1.0 - (1.0 - open) * (-there_for).exp();
             at = match flown < far {
                 true => between(at, there, flown / far),
                 false => there,
             };
         }
-        // Strewn over a square, which turns once it has got there.
-        let off = [12.9898, 78.233].map(|k| {
+        // Strewn over a small square on the way.
+        let strewn = [12.9898, 78.233].map(|k| {
             let at_random = ((i as f32 * k).sin() * 437.585).rem_euclid(1.0);
             WING * (2.0 * at_random - 1.0)
         });
-        let turned = there_for * 1.5;
-        let (s, c) = turned.sin_cos();
-        let at = [
-            at[0] + off[0] * c - off[1] * s,
-            at[1] + off[0] * s + off[1] * c,
-        ];
-        let heading = match there_for > 0.0 {
-            true => off[1].atan2(off[0]) + turned,
-            false => heading,
-        };
+        let (about, turned) = crate::swarm::about(i, time);
+        let off = between(strewn, about, open);
+        let at = [at[0] + off[0], at[1] + off[1]];
+        let heading = if open > 0.5 { turned } else { heading };
         (at, heading)
+    }
+
+    /// The shots fired by `to` that may still fly at `from`.
+    fn shots(&self, from: f32, to: f32) -> &[Fired] {
+        let first = self.shots.partition_point(|s| s.at + FLIGHT < from);
+        let end = self.shots.partition_point(|s| s.at <= to);
+        &self.shots[first.min(end)..end]
     }
 
     /// How long a shot fired at `t` takes to reach what it was fired at: a
@@ -1884,31 +1909,25 @@ impl View {
     fn glares(&self, effects: &[WeaponEffect], lens: &Lens) -> Vec<Glare> {
         let now = self.time;
         let mut out = Vec::new();
+        for s in self.shots(now, now).iter().filter(|s| s.struck != 0) {
+            let Some(e) = effects.iter().find(|e| e.id == i64::from(s.visual)) else {
+                continue;
+            };
+            let landed = s.at + self.reaches(e, s.from, s.to, s.at);
+            if now >= landed {
+                let armor = (e.hit_texture.as_str(), e.hit_frames, e.hit_fps);
+                self.hit(lens, (s.from, s.to), s.struck, armor, landed, &mut out);
+            }
+        }
         for &(launched, what) in &self.film.events {
             let t = launched as f32 / 100.0;
             if t > now {
                 break;
             }
-            match what {
-                Happening::Shot {
-                    from,
-                    to,
-                    visual,
-                    struck,
-                } if struck != 0 && now - t <= FLIGHT => {
-                    let Some(e) = effects.iter().find(|e| e.id == i64::from(visual)) else {
-                        continue;
-                    };
-                    let landed = t + self.reaches(e, from, to, t);
-                    if now >= landed {
-                        let armor = (e.hit_texture.as_str(), e.hit_frames, e.hit_fps);
-                        self.hit(lens, (from, to), struck, armor, landed, &mut out);
-                    }
-                }
-                Happening::Burst { from, to, struck } if now - t < AFTER => {
+            if let Happening::Burst { from, to, struck } = what {
+                if now - t < AFTER {
                     self.hit(lens, (from, to), struck, MISSILE_ARMOR_HIT, t, &mut out);
                 }
-                _ => {}
             }
         }
         // The explosions on the ships that go.
@@ -2013,45 +2032,18 @@ impl View {
         scale: f32,
     ) {
         let now = self.time;
-        let events = std::mem::take(&mut self.film.events);
-        for &(launched, what) in &events {
-            let t = launched as f32 / 100.0;
-            if t > now {
-                break;
-            }
-            let age = now - t;
-            match what {
-                Happening::Shot {
-                    from,
-                    to,
-                    visual,
-                    struck,
-                } if effects.iter().any(|e| e.id == i64::from(visual)) => {
-                    let Some(e) = effects.iter().find(|e| e.id == i64::from(visual)) else {
-                        continue;
-                    };
-                    if age > FLIGHT {
-                        continue;
-                    }
-                    if e.beam {
-                        self.beam(assets, canvas, lens, scale, e, (from, to), struck, age);
-                    } else {
-                        self.bolt(assets, canvas, lens, scale, e, (from, to), struck, t);
-                    }
-                }
-                Happening::Shot { from, to, .. } if age < BEAM => {
-                    let ends = [from, to].map(|i| self.place(i).0);
-                    let depths = ends.map(|at| lens.depth(at));
-                    let ends = ends.map(|at| lens.spot(at));
-                    let left = 1.0 - age / BEAM;
-                    let glow = self.colors[from].map(|c| (c * 0.8 + 40.0) * left);
-                    canvas.line_at(ends, glow, 3.0 * scale, depths, false);
-                    canvas.line_at(ends, [255.0 * left; 3], scale, depths, false);
-                }
-                _ => {}
+        for s in self.shots(now, now).to_vec() {
+            // One whose look has no row is not seen.
+            let Some(e) = effects.iter().find(|e| e.id == i64::from(s.visual)) else {
+                continue;
+            };
+            let ends = (s.from, s.to);
+            if e.beam {
+                self.beam(assets, canvas, lens, scale, e, ends, s.struck, now - s.at);
+            } else {
+                self.bolt(assets, canvas, lens, scale, e, ends, s.struck, s.at);
             }
         }
-        self.film.events = events;
     }
 
     /// The missiles on their way that are to be seen now.
@@ -2237,6 +2229,8 @@ pub(crate) mod tests {
                         to: 0,
                         visual: 7,
                         struck: struck::SHIELD | struck::HULL,
+                        by: 60,
+                        count: 1,
                     },
                 ),
                 (
@@ -2282,7 +2276,11 @@ pub(crate) mod tests {
             film: Some(film),
         };
         match View::new(&state, &record, None) {
-            Some(v) => v,
+            Some(mut v) => {
+                // Shown as it is fired, not a little late by dice.
+                v.shots[0].at = 2.0;
+                v
+            }
             None => unreachable!("the record has a film"),
         }
     }
@@ -2347,19 +2345,22 @@ pub(crate) mod tests {
             let all: Vec<[f32; 2]> = (3..73).map(|i| v.place_at(i, time).0).collect();
             let mean = [0, 1].map(|k| all.iter().map(|p| p[k]).sum::<f32>() / 70.0);
             let far = |p: &[f32; 2]| (p[0] - mean[0]).hypot(p[1] - mean[1]);
-            assert!(all.iter().all(|p| far(p) < WING * 1.6), "{time}: {all:?}");
-            mean
+            let near = all.iter().filter(|p| far(p) < WING * 1.6).count();
+            (mean, near)
         };
         // From the planet at 12,000 down to the ship, 2,171 a second.
         for (time, y) in [(2.0, 12_000.0), (4.0, 7_658.0), (5.0, 5_487.0)] {
-            let at = middle(time);
+            let (at, near) = middle(time);
+            assert_eq!(near, 70, "{time}");
             assert!(
                 at[0].abs() < 60.0 && (at[1] - y).abs() < 60.0,
                 "{time}: {at:?}"
             );
         }
-        let (at, ship) = (middle(10.0), v.spot_at(0, 10.0).0);
-        assert!((at[1] - ship[1]).abs() < 60.0, "{at:?} {ship:?}");
+        // There they fly about all round it.
+        let ((at, near), ship) = (middle(16.0), v.spot_at(0, 16.0).0);
+        assert!((at[1] - ship[1]).abs() < 400.0, "{at:?} {ship:?}");
+        assert!(near < 20, "{near}");
     }
 
     #[test]
@@ -2750,12 +2751,13 @@ pub(crate) mod tests {
         v.time = 5.5;
         assert_eq!(v.time_left(), Some(595));
         v.time = 11.0;
-        assert_eq!(v.result(), Some(("SCHVICTR", "VICTORY", 72.0)));
+        let said = |v: &View| v.result().map(|r| (r.key, r.loud, r.colour, r.size));
+        assert_eq!(said(&v), Some(("SCHVICTR", true, [0, 123, 0], 72.0)));
         let mut v = v.seen_by(Some(EmpireId(2)), None);
-        assert_eq!(v.result(), Some(("SCHDFEAT", "DEFEAT", 72.0)));
+        assert_eq!(said(&v), Some(("SCHDFEAT", true, [165, 0, 0], 72.0)));
         assert_eq!(v.time_left(), None);
         v.winner = None;
-        assert_eq!(v.result().map(|r| r.0), Some("SCHDRAW"));
+        assert_eq!(said(&v), Some(("SCHDRAW", false, [165, 165, 0], 72.0)));
     }
 
     #[test]

@@ -47,7 +47,7 @@
 
 use crate::conn::Connection;
 use crate::message::Message;
-use crate::session::HEARTBEAT_EVERY;
+use crate::session::Quiet;
 use crate::turn::{dropped, listen_seat, unexpected, Heard, Seat, TurnError};
 use crate::wire::{Reader, WireError, Writer};
 use moo3_core::{EmpireId, StarId};
@@ -575,7 +575,6 @@ pub(crate) fn host_round(
     side.begin();
     side.shown(&round.before, &round.state, &round.report);
     let mut table = Table::default();
-    let mut beat = Instant::now();
     // A player who is gone is found and dropped when next read.
     let tell = |seats: &mut Vec<Seat>, side: &mut dyn BattleSide, news: BattleNews| {
         let tick = Message::BattleTick {
@@ -603,11 +602,6 @@ pub(crate) fn host_round(
         side.shown(&round.before, &round.state, &round.report);
     };
     while table.phase < PHASES {
-        // The clients hear from the host while people watch.
-        if beat.elapsed() >= HEARTBEAT_EVERY {
-            beat = Instant::now();
-            crate::turn::host_heartbeat(seats, 0);
-        }
         for (to, text) in side.said() {
             if let Some(me) = me {
                 crate::turn::host_say(seats, &round.state, me, to, &text)?;
@@ -728,8 +722,7 @@ pub(crate) fn client_round(
     heard: &mut Vec<Heard>,
 ) -> Result<(), TurnError> {
     let turn = round.before.turn;
-    let mut beat = Instant::now();
-    let mut last = Instant::now();
+    let mut quiet = Quiet::new(Instant::now());
     side.begin();
     side.shown(&round.before, &round.state, &round.report);
     let (mut phase, mut done) = (0, false);
@@ -754,18 +747,8 @@ pub(crate) fn client_round(
         for (to, text) in side.said() {
             crate::turn::client_say(conn, to, &text)?;
         }
-        // The host hears from this machine while its person watches.
-        if beat.elapsed() >= HEARTBEAT_EVERY {
-            beat = Instant::now();
-            conn.send(&Message::Heartbeat { seq: 0 })?;
-        }
-        if last.elapsed() > crate::turn::HOST_SILENCE {
-            return Err(TurnError::Net(crate::conn::NetError::Io(
-                std::io::ErrorKind::TimedOut.into(),
-            )));
-        }
         while phase < PHASES && conn.ready(Duration::from_millis(1))? {
-            last = Instant::now();
+            quiet.heard(Instant::now());
             match conn.recv()? {
                 Message::Chat { to, text } => {
                     if let crate::message::Recipients::One(from) = to {
@@ -793,6 +776,9 @@ pub(crate) fn client_round(
                 }
                 other => return Err(unexpected(other)),
             }
+        }
+        if quiet.nothing(Instant::now()) > crate::turn::HOST_SILENCE {
+            return Err(crate::turn::too_quiet().into());
         }
     }
     Ok(())

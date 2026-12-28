@@ -97,7 +97,9 @@ with none the top. For the middle and the bottom a line counts as high as its
 point size, whatever the font (`0x72d700` adds up `+0x3e`; `0x72d807`,
 `0x72d837`): "- Immigration" on the population changes panel, and the second
 lines of the GROUND list. The client counted the font's height and drew them
-4 high. The client used to put a rect's only text in the
+4 high. The room over the line is then cut to a whole pixel, towards none (the
+code sets the x87 to cut before `fistp`, which Ghidra prints as `ROUND`): 18 of
+FINANCE's 18.5, 19 of TECHNOLOGY's 19.5, 5 of BILLS' 5.5. The client used to put a rect's only text in the
 middle whatever its flags; it now follows them and adds the y offset.
 For about 3,280 of the 3,580 top texts that lands within 3 pixels of the
 middle anyway (the offset was set by eye to centre them); where it does
@@ -164,6 +166,10 @@ the same (`Image::from_spaced_text`, `image::as_drawn`):
   and colour in one number). Light words on dark are therefore drawn twice and dark
   words on light once.
 * The base line is a point size under the line's top (`0x72d240`), in every font.
+* All whole pixels here are those of the 800 by 600 screen. In a larger window the port
+  cuts in those too (`Image::lift` keeps what is over): cut in the window's own, words stood
+  up to a pixel high or low at 1280 by 800 (QA 336).
+* The text's own x and y are cut to whole pixels as well. The port does not do so for x.
 
 Without the second drawing the port's light texts had 10 to 18% less ink than the
 original's. In a window larger than 800 by 600 the edges' pixels are smaller, so twice would add
@@ -194,6 +200,13 @@ bare words. Every button strip in the install, and the radio and check
 box strips, start with a one-pixel guide column (solid orange where each
 frame starts, near-black between) that the original does not show; the
 client drops it.
+
+A button that is greyed or held down moves its words, and every rect on it,
+right and down by its `+0x38`, always 1, if its flags (the first `U8`) have
+`0x10` (`0x734790` and `0x734560` send 7 to `0x734620`, coming back 8). Most
+`CALBKATO` and `CALBKI32` buttons have it (20, 21), most tabs not. The
+encyclopedia's two buttons move their words by 2 when pressed, by code of
+their own (`0x4b7a50`), as ABSTAIN does.
 
 A tab draws its pressed frame (the third) when its panel is open: the
 bottom bar's tab turns its screen's colour (TECHNOLOGY cream, FINANCE dark
@@ -1415,8 +1428,10 @@ pictures go through it; the pictures and names stay upright. A game opens at
   `0x5677c0`, `0x5678e0`). Up and down swap for a map seen from behind.
 * `=` and `-` change the zoom by twice itself a second, about the middle of
   the screen. The wheel does so for one frame, times `MouseWheelSensitivity`
-  (4) and 2/3, so its step hangs on the frame rate; the port takes 60 a
-  second.
+  (4) and 2/3, so its step hangs on the frame rate. A notch out leaves 0.85
+  of the picture's size for QA under Wine and 0.88 in a copy on Windows,
+  about 35 and 44 frames a second; the port takes 40, which gives 0.87
+  (it took 60 until 2026-12-27, 0.91).
 * `h`, `s` and `f` go to a star at zoom 6 and leave the angles.
 
 The map and the star's panel are inside `StarDspR` ((2, 22), 796 by 533),

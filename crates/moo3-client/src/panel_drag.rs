@@ -164,6 +164,7 @@ mod tests {
     fn plain(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
         let image = Image {
             words: 0,
+            lift: 0,
             width: 1,
             height: 1,
             rgba: rgba.to_vec(),

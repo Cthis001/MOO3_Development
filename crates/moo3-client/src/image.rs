@@ -15,6 +15,10 @@ pub struct Image {
     /// the original's screen, by which [`as_drawn`] makes them as heavy as
     /// the original's; 0 for any other picture.
     pub words: u16,
+    /// For words in a larger window, how far below its place the picture
+    /// goes, in 256ths of a window pixel (up is negative): what is left
+    /// once the row its letters start in is a whole one.
+    pub lift: i16,
 }
 
 impl Image {
@@ -24,6 +28,7 @@ impl Image {
             height,
             rgba: vec![0; width as usize * height as usize * 4],
             words: 0,
+            lift: 0,
         }
     }
 
@@ -66,6 +71,7 @@ impl Image {
         }
         Ok(Image {
             words: 0,
+            lift: 0,
             width: w,
             height: h,
             rgba,
@@ -93,6 +99,7 @@ impl Image {
         let h = h.min(self.height.saturating_sub(y));
         let mut out = Image::new(w, h);
         out.words = self.words;
+        out.lift = self.lift;
         for row in 0..h {
             let from = (((y + row) * self.width + x) * 4) as usize;
             let to = (row * w * 4) as usize;
@@ -228,9 +235,22 @@ impl Image {
         }
         let width = x.ceil().max(1.0) as u32;
         let [left, top] = edge.unwrap_or_default();
+        let scale = spacing.map_or(1.0, |s| px / s.height(font));
         // The row the ink starts in: a part of a pixel over the base line
-        // is dropped, not rounded (`0x75e0a0`).
-        let from = base_row(font, px) + top / N;
+        // is dropped, not rounded (`0x75e0a0`). A pixel of the original's
+        // screen, whatever the window's: in a larger one the words stand
+        // where the original's do, not where that window's pixels put them.
+        let own = if (scale - 1.0).abs() < 0.001 {
+            top
+        } else {
+            let tops = text.chars().filter_map(|ch| {
+                let letter = font.letter(scaled.glyph_id(ch), px / scale * DRAWN);
+                (letter.width > 0 || ch == ' ').then_some(letter.top)
+            });
+            tops.min().unwrap_or(0)
+        };
+        let over = (own / N) as f32 * scale;
+        let from = base_row(font, px) + over.round() as i32;
         // As high as a line, and a row more where a tail goes under it.
         let feet = letters.iter().filter_map(|(_, l)| {
             let foot = l.on.iter().rposition(|on| *on)? / l.width;
@@ -238,7 +258,7 @@ impl Image {
         });
         let height = line_rows(font, px).max(feet.max().unwrap_or(0) as u32);
         let mut img = Image::new(width, height);
-        let scale = spacing.map_or(1.0, |s| px / s.height(font));
+        img.lift = ((over - over.round()) * 256.0) as i16;
         img.words = (scale * 100.0).round().clamp(1.0, 10_000.0) as u16;
         let mut on = vec![0u8; width as usize * height as usize];
         for (pen, letter) in letters {
@@ -593,7 +613,8 @@ impl Placed {
     pub fn on_pixels(&self) -> ([f32; 2], [f32; 2]) {
         let own = [self.image.width as f32, self.image.height as f32];
         if (0..2).all(|i| (self.size[i] - own[i]).abs() < 0.75) {
-            (self.at.map(f32::round), own)
+            let lift = f32::from(self.image.lift) / 256.0;
+            ([self.at[0].round(), (self.at[1] + lift).round()], own)
         } else {
             (self.at, self.size)
         }
@@ -743,6 +764,7 @@ mod tests {
     fn a_picture_survives_its_png() {
         let i = Image {
             words: 0,
+            lift: 0,
             width: 2,
             height: 1,
             rgba: vec![1, 2, 3, 255, 4, 5, 6, 255],
@@ -754,6 +776,7 @@ mod tests {
     fn flipped_turns_rows_over() {
         let i = Image {
             words: 0,
+            lift: 0,
             width: 1,
             height: 2,
             rgba: vec![1, 1, 1, 1, 2, 2, 2, 2],
@@ -798,6 +821,7 @@ mod tests {
                 height: 1,
                 rgba: rgba.to_vec(),
                 words,
+                lift: 0,
             },
             at: [3.0, 4.0],
             size: [1.0, 1.0],

@@ -161,12 +161,18 @@ pub fn zoom_step(out: bool, seconds: f32) -> f32 {
     }
 }
 
+/// How long one of the original's drawn frames is taken to last, in seconds.
+/// Its wheel zooms by frames, so a notch goes farther the slower it draws.
+/// It draws the galaxy map and a battle under way about 40 times a second,
+/// on Windows as under Wine (measured 2026-12-27).
+pub const DRAWN_FRAME: f32 = 1.0 / 40.0;
+
 /// How much one notch of the wheel changes the zoom. The original takes
 /// the frame it falls in as a held key's time, times the setting
 /// `MouseWheelSensitivity` and two thirds, whatever the notches; this
-/// is a sixtieth of a second's.
+/// is a [`DRAWN_FRAME`]'s.
 pub fn wheel_step(out: bool, sensitivity: u8) -> f32 {
-    zoom_step(out, f32::from(sensitivity) * 2.0 / 3.0 / 60.0)
+    zoom_step(out, f32::from(sensitivity) * 2.0 / 3.0 * DRAWN_FRAME)
 }
 
 /// A key that is not a character.
@@ -293,6 +299,14 @@ pub fn step(now: Option<usize>, len: usize, back: bool) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// QA's original takes 0.85 of the galaxy map's size a notch out, a copy
+    /// on Windows 0.88.
+    #[test]
+    fn a_notch_zooms_the_map_as_far_as_the_originals() {
+        assert!((0.85..0.88).contains(&wheel_step(true, 4)));
+        assert!((1.12..1.15).contains(&wheel_step(false, 4)));
+    }
 
     const ALONE: With = With {
         shift: false,

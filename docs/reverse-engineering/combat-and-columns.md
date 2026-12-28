@@ -286,7 +286,7 @@ an accuracy modifier, near and far damage modifiers, and a setting at
 5. One roll from 0 to 999 per shot (`Multfire`): under the chance is a
    hit. The handler then sends the target a hit record: the damage, three
    more stats of the weapon (`DmgDelta`, `ArmrPier`, `ShldPen`), a value from
-   stat 14, and the hits and misses.
+   stat 14 (`Visual`), and the hits and misses.
 6. Each hit then does a whole number of damage at random (`0x470a30`): from
    the damage less `DmgDelta`, both cut to whole numbers and never below 0, up
    to the damage. A planet's beam base multiplies the delta by its own
@@ -504,8 +504,8 @@ launched record becomes a combat ship of task force type 3 (`Fighter`,
 weapon's first value (bay item `+0xb0`), and the first warhead value is
 the hull for missiles too (rack item `+0x90`, the chassis's first value).
 The launch count is the bay's `+0x9c`: for a ship the number of the item it
-carries, for a space base its ` NumLnch`. What `+0xb0` is for (stat 14 of the
-weapon table for the fighter's weapon) is not decoded.
+carries, for a space base its ` NumLnch`. Its `+0xb0` is stat 14 of the
+fighter weapons' table, `Visual`: how its shots look.
 
 The battle launches a bay's fighters at once and every 90 seconds. Each
 flies in at the original's speed, fires from as far as its gun reaches
@@ -855,6 +855,16 @@ middle, straight for the task force at 2171 a second. The camera starts at the
 player's fleet with the planet out of the picture, so the group shows only when
 it flies in, 8 to 10 seconds into the battle.
 
+**Fighters over their target** (`0x5297a0`, `0x532a90`, `0x532a10`; read and
+measured in a running copy 2026-12-27). Each fighter has a spot of its own from
+the group's middle. Every 0.2 seconds (`0x90c6c8`) it jumps by up to `N` along each
+axis at random, and is kept within a square reaching `R` each way. On the way `N` is
+20 and `R` 200; within about a second's flight of the target (2180 units at Tania)
+they are 2000 and 2000. The fighter turns to its spot by up to 6400 of 8192 a
+second and flies at it by its distance from it a second. So a wing opens out all
+round the fleet and criss-crosses it, and its beams come from every side. In the
+port: `moo3_client::swarm`, with ways worked out once and shared.
+
 **A retreat** (`0x5423f0`, `0x546290`) ends the task force's other orders
 (`0x544c90`), its shooting among them, and sends it straight ahead for
 its fifteen seconds.
@@ -1200,6 +1210,9 @@ every frame, so it is gone near the middle.
 
 **The end** (`0x4d8af0`). VICTORY, DEFEAT, DRAW or, when time ran out,
 `SPBTIMEO`, in layout `results`, growing to 72 points in a quarter of a second.
+VICTORY is dark green (0, 15, 0 of 31), DEFEAT dark red (20, 0, 0), both with a
+"!" after them; a draw is dark yellow (20, 20, 0). The layout's own colour is
+white, which the port showed until 2026-12-27.
 
 **The panel** is `SpaceCombatScreen2`, or only its heading bar
 (`SpaceCombatScreen`) as the CONTROL SHELF option (`0x97a069`) or a click
@@ -1223,9 +1236,10 @@ from the battle results.
 These are the port's own, not traced:
 
 * planets' sizes: `250 + 50 * size` units across half of one;
-* what fighters do once they are there: the group turns on the spot over what
-  it was sent at (shots are drawn from the weapons' own rows, see
-  "Weapons' pictures" below, and a shot with none as a 0.3-second line);
+* how long fighters take to open out over their target and to close up again
+  when they leave it, about a second (shots are drawn from the weapons' own
+  rows, see "Weapons' pictures" below, and a shot with none is not seen, as in
+  the original);
 * every missile is drawn as `mis01`, one for a launch;
 * a planet without a picture of its own gets the row of `TerrainFiles` its
   number picks ("When a planet's pictures change" in `ui-layouts.md`);
@@ -1251,6 +1265,39 @@ whatever its folder (`Comet` is `Projectiles/Comet/Comet_01.png` to
 and so on, played at `A_FPS`. The hit's pictures (`HitTextureFileBase`,
 `ExploC` for every bolt and `ExploB` for every beam, 15 at 15 a second)
 are under `Space Combat/Explosions/`.
+
+**Which shots are shown** (`0x470a30`, `0x53c200`, `0x53cd00`, `0x538ea0`; read
+2026-12-27). Not every gun's. The first reading was that each shot is drawn as
+it is fired, from its own ship to the ship it hit; that is wrong, and gave a
+burst of lines every 2.5 seconds with nothing between.
+
+* An attack counts the hits and misses of one ring of a task force on another,
+  by what they look like (`Visual`), the most a hit could take and the result
+  bits. A miss is bit 1, but bit 2 at a planet, so it shows on the shield. A
+  hit that ended the last ship of a design in its ring has bit `0x20` too.
+* Of `N` that are the same, `N / 10 + 1` are shown up to 50, `(N - 50) / 40 + 6`
+  up to 200, and `10 + ln(N - 200)` above; all of them with bit `0x20`.
+* Those go off one by one over 2 seconds (`0x90d100`), evenly, and all late by a
+  random part of the time between two. Guns fire about every 2.5 seconds, so a
+  battle has beams and explosions nearly all the time.
+* Each goes from a ship of the one ring to a ship of the other, both drawn at
+  random as it goes off (`0x5314a0`), sooner one that is not already lost. With
+  nobody left in either ring nothing more is shown.
+* A missile (look 1000) has one each, over 1 second.
+* A look with no row in `SCD_Effects` is looked up as 999, which has none either:
+  nothing is drawn or heard.
+
+**A fighter's shots** look as its row of `fighterweapons` says: the bay keeps
+stat 14 (`Visual`) of the table at `0x9bff88` by its weapon's number (`0x520260`,
+`0x520e80` for a space base); ships' weapons are in the one at `0x97ed70`. The
+thin red and blue beams round a fleet are mostly fighters' lasers and fusion
+beams. The port had none for them and drew thick white lines of its own, the
+spokes QA saw in the opening exchange.
+
+In the port the film keeps how many shots did the same (`Happening::Shot`'s `by`
+and `count`), and `moo3_client::volleys` works out which are shown, with dice of
+its own from the moment, so a battle looks the same each time it is watched. A
+missile launch is still one missile.
 
 **The shots** (read again for QA 8.1; `zoom` is the camera's pixels a unit,
 `+0x14`, 0.12 as a battle starts):
@@ -1552,13 +1599,16 @@ their own; move and patrol while those wait; the arrows at the edges.
 * Kept from before, where the original has nothing: the middle button
   drags the ground, a drag with the right button turns the camera, Space
   stops the battle and Escape leaves it before its end too.
-* The wheel's frames are sixtieths of a second, as for the map, and the zoom
-  moves by whole ones however seldom the battle is drawn. One long step for
-  each drawing zoomed too far on a slow computer. A notch sets the frames
-  left (`0x531670`), it does not add to them: six at the usual sensitivity,
-  which with the speed gathered and lost (`0x52f1c0`) make the zoom 0.78 of
-  what it was. Three notches out go from 0.12 to 0.058; QA's picture of the
-  original shows about 0.061.
+* The wheel's frames are fortieths of a second, and the zoom moves by whole ones
+  however fast or seldom the battle is drawn. A notch sets the frames left
+  (`0x531670`), it does not add to them: six at the usual sensitivity, however
+  long they last. So in the original a notch goes farther the slower the
+  battle is drawn: to 0.87 at 80 frames a second (measured in a copy's memory,
+  `+0x70` of the scene), and to about 0.65 for QA under Wine. A copy on Windows
+  draws the empty opening at Tania 80 to 95 times a second and the fight 33 to
+  60. PR 694 took sixtieths, which gave 0.78; a fortieth
+  (`hotkeys::DRAWN_FRAME`, for the galaxy map too) gives 0.6 out and 1.7 in,
+  near what QA sees.
 * A key let go before the camera's next step still counts for that one, on the
   galaxy map too (`HeldKeys`): the port moves the camera 25 times a second, and
   short taps were lost.
@@ -1962,8 +2012,9 @@ plays the race's Conflict theme (see `music.md`). The volume is the
 options' space combat effects (`SpaceCombatSoundEffectsVolume`).
 
 The port's film keeps each shot's `Visual` and its result bits
-(`Happening::Shot { visual, struck }`, `film::struck`). The battle view
-(`View::sounds`) plays them as time passes. A bolt lands when it has flown
+(`Happening::Shot { visual, struck, .. }`, `film::struck`). The battle view
+(`View::sounds`) plays those that are shown ("Which shots are shown" above) as
+time passes. A bolt lands when it has flown
 the distance at its row's `A_Speed`; a beam lands at once. A missile that
 lands sounds for each part it hit. A lost ship sounds `StackExplode`
 whatever destroyed it. The shield sound is picked from

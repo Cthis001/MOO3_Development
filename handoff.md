@@ -3,7 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+([words at the original's height](docs/handoffs/word-heights/handoff.md),
+[a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
+[a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+[TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
 [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
@@ -105,5 +108,5 @@ save. The turn rules, the dice and the network protocol are unchanged.
 * The factors after a played turn were not set beside the original's; it does show piracy then.
 * QA item 347, the Planets list's selection after coming back from a planet, was not looked at.
 * For QA: compare a loaded colony's production and queues only where both games queued the same area.
-* The lists of [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md) and the handoffs
-  it names still stand.
+* The lists of [words at the original's height](docs/handoffs/word-heights/handoff.md) and the
+  handoffs it names still stand.
