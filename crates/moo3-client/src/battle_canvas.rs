@@ -560,6 +560,7 @@ mod tests {
         }
         Image {
             words: 0,
+            lift: 0,
             width: 8,
             height: 4,
             rgba,

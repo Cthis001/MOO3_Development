@@ -73,9 +73,9 @@ with the fields' names, then zlib), 1 to 3 MB late in a game.
   at once and a thread puts it in after (`saves::store_later`), if the file is still that
   save. A client that dies in between leaves a whole save that loads slowly.
 * **Network games**: `Resync` sends the stored state along, and a host makes one for
-  a player who comes back (`Door`). Such a player says nothing while they
-  play turns again, and a silent player is dropped after 15 seconds
-  (`DROP_AFTER`), so they could not come back into a long game before.
+  a player who comes back (`Door`), so that they need not play a long game again
+  while the others play on. One who has to is waited for: their machine says it is
+  there meanwhile (plan 4.14).
 * **While a long load runs** the window shows the turn it is at. It is
   open for that with `--load` too.
 

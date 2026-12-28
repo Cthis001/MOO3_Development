@@ -1888,10 +1888,10 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
     fn line_high(&mut self, style: &TextStyle) -> Option<f32> {
         let file = font_file(&self.assets.font_table, style.font);
         let spacing = spacing(&file, style.size);
-        let scale = self.scale;
         let font = self.font(&file)?;
-        let px = spacing.height(font) * scale;
-        Some(moo3_client::image::line_rows(font, px) as f32 / scale)
+        // In the original's pixels, so that lines stay as far apart in a
+        // larger window.
+        Some(moo3_client::image::line_rows(font, spacing.height(font)) as f32)
     }
 
     fn line_step(&mut self, style: &TextStyle) -> Option<f32> {
@@ -6987,6 +6987,16 @@ impl Hud {
             }
             _ => None,
         };
+        // The panel goes to its spot's very corner, not to its layout's own
+        // place in it (1, 1): `0x515a70` sets that to 0.
+        let buttons = buttons.map(|(p, s, c)| {
+            let own = p
+                .roots()
+                .next()
+                .and_then(|r| r.position())
+                .unwrap_or_default();
+            (p, [s[0] - own[0], s[1] - own[1]], c)
+        });
         Some(((layout, at, content), buttons))
     }
 
@@ -12951,6 +12961,7 @@ impl Hud {
                 height: 1,
                 rgba: vec![0, 0, 0, 255],
                 words: 0,
+                lift: 0,
             },
             at: star_at,
             size: area,
@@ -20141,6 +20152,63 @@ mod tests {
             let last = (0..i.width).rev().find(inked).unwrap();
             let width = (last + 1 - first) as f32 / 4.0;
             assert!((width - seen).abs() <= 1.75, "{words}: {width}, not {seen}");
+        }
+    }
+
+    /// Words reach as many rows over their line as the original's do, in a
+    /// window of any size. The heights are read from the running original
+    /// (its texts' boxes, `0x75d610`), in quarters of a pixel of its
+    /// 800 by 600 screen; what is over a whole pixel is dropped.
+    #[test]
+    fn words_stand_as_high_as_the_originals() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut assets = Assets::open(&install).unwrap();
+        let (cn, bold, wide) = (
+            "EurostileLTStd-Cn.otf",
+            "EUBC____.ttf",
+            "EurostileLTStd-BoldEx2.otf",
+        );
+        for (file, size, words, high) in [
+            (wide, 8.0, "EMPIRE", 24),
+            (wide, 8.0, "GAME MENU", 24),
+            (wide, 9.0, "TOP LEVEL DETAILS:", 27),
+            (wide, 9.0, "19.6k", 27),
+            (wide, 10.0, "Titanium Light Armor", 29),
+            (wide, 10.0, "DIPLOMACY", 30),
+            (wide, 10.0, "NEW DESIGN", 30),
+            (wide, 11.0, "MATRIX", 32),
+            (wide, 11.0, "HISTORY", 33),
+            (wide, 12.0, "Tania", 35),
+            (wide, 12.0, "SHIP DESIGN", 36),
+            (wide, 16.0, "EMPIRE", 47),
+            (bold, 12.0, "Time Remaining", 35),
+            (bold, 12.0, "TOTAL SPENT: 41,392 AU", 36),
+            (bold, 14.0, "Labor", 41),
+            (bold, 14.0, "Oppressometer", 42),
+            (cn, 12.0, "Holy War", 35),
+            (cn, 12.0, "Orions", 36),
+            (cn, 14.0, "Total War", 41),
+        ] {
+            let font = assets.font(file).unwrap();
+            let spacing = spacing(file, size);
+            for scale in [1.0, 4.0 / 3.0, 1.8, 2.0] {
+                let px = spacing.height(&font) * scale;
+                let i = Image::from_spaced_text(&font, px, Some(&spacing), words, [255; 3]);
+                let row = 4 * i.width as usize;
+                let inked = |r: &[u8]| r.chunks_exact(4).any(|p| p[3] > 0);
+                let first = i.rgba.chunks_exact(row).position(inked).unwrap();
+                let first = first as f32 + f32::from(i.lift) / 256.0;
+                let base = moo3_client::image::base_row(&font, px) as f32;
+                let over = base - first;
+                let own = (high / 4) as f32 * scale;
+                assert!(
+                    (over - own).abs() < 0.01,
+                    "{words} at {size}, {scale}: {over}, not {own}"
+                );
+            }
         }
     }
 

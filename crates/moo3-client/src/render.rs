@@ -1331,6 +1331,7 @@ fn read_back(
         height,
         rgba,
         words: 0,
+        lift: 0,
     })
 }
 

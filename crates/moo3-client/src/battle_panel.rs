@@ -336,11 +336,13 @@ pub fn clock(
             out.extend(screen::lay_out(layout, [0.0; 2], &view, painter));
         }
     }
-    if let (Some(layout), Some((key, or, size))) = (find(all, RESULTS), battle.result()) {
+    if let (Some(layout), Some(end)) = (find(all, RESULTS), battle.result()) {
         let mut view = View::default();
-        let words = strings.and_then(|s| s.get(key)).unwrap_or(or);
-        view.texts.insert(String::new(), words.to_owned());
-        view.points.insert(String::new(), size);
+        let words = strings.and_then(|s| s.get(end.key)).unwrap_or(end.english);
+        let mark = if end.loud { "!" } else { "" };
+        view.texts.insert(String::new(), format!("{words}{mark}"));
+        view.points.insert(String::new(), end.size);
+        view.colours.insert(String::new(), end.colour);
         out.extend(screen::lay_out(layout, [0.0; 2], &view, painter));
     }
     out

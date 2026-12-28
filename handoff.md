@@ -3,7 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+([words at the original's height](docs/handoffs/word-heights/handoff.md),
+[a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
+[a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+[TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
 [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
@@ -111,6 +114,6 @@ it does". Only the client changed.
   measured after it depends on the press. Use `h` to go home when comparing.
 * The original's map was read from its memory: `MOO3_RE/mapplace` (`orig.py`, `mem.py`, `t1.py` to
   `t6.py`; the copy of the game was deleted, copy the install to `orig/` again).
-* The lists of [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md),
-  [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md) and the handoffs
-  they name still stand.
+* The lists of [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for its first
+  line, the star names, done here), [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md)
+  and the handoffs they name still stand.
