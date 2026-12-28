@@ -134,8 +134,10 @@ pub use turn::{
 /// turn to the nearest enemy in sight; 73 carriers and others that hide in a space battle
 /// no longer do so behind an enemy's planet, a gun fires only as far as
 /// it can hit, and as often as its mount and modifications let it, those with missiles or
-/// fighters turn to far ones too, and enemies can be out of sight from the first moment.
-pub const PROTOCOL: u16 = 73;
+/// fighters turn to far ones too, and enemies can be out of sight from the first moment;
+/// 74 migrants go through wormholes, and through systems where their empire has only
+/// people on a planet nobody owns or once had a planet.
+pub const PROTOCOL: u16 = 74;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
