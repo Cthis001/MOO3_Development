@@ -737,7 +737,7 @@ what sets it is not traced.
 target at its turn rate (`+0x3c`, in 8192nds of a circle) and moves along
 its heading at its speed (`+0x40`), both per second. The ships keep their
 places in the formation around it (`tSCD_FormationManuvering`). The
-path finder (`0x5afe00`, not read) knows each planet as a circle of
+path finder (`0x5afe00`, see "The ways task forces fly") knows each planet as a circle of
 1000 plus 5 for each point of its size value (`0x5af4d0`).
 
 Both come from the task force's slowest ship (`0x520000`, the design's
@@ -766,17 +766,64 @@ attacker (`+0x7c`, `+0x82`).
 It then goes to the place that far from the target, at an angle to the
 target's heading that is rolled between 3072 and 5120 of 8192 (2754 to
 5462 for every second attacker on the same target); up to four times the
-roll moves on by a quarter circle when a planet is in the way
-(`0x548d00`, `0x548e50`). `tSCAI_Intercept` (`0x54fd40`) keeps it there:
-it plans again once it is further from the target than that distance.
+range rolled in moves on by a quarter circle when a planet is in the way of
+either end of it (`0x548d00`, `0x548e50`), and while both ends are clear it
+rolls until the place itself is.
 
-**In the port** (`moo3_sim::battle_map`, `battle::Ground`): placement,
-speeds, turning, targets, best range and angles are as above, in fixed
-point, with a step of a tenth of a second. What is simpler or a guess:
+**The places around a target** (read 2026-12-28: `0x54a400`, `0x546cb0`,
+`0x547fb0`, `0x5492c0`, `0x5490e0`). A group takes a step every 2.5 seconds in a
+battle somebody plays or watches and every 5 in any other, a third of that more
+or less, the first one at once. Every second step all places are rolled anew, so an
+attacker's angle changes about every 5 seconds. When a target is gone, that step
+shares out only those that were after it, and their places come after those already at
+the new target. At each step the attackers, in order, then choose a place at their
+target. A place is not kept for the one it was rolled for: the choice goes by
+how far the sum of all places up to each is from the target's own place on the map, which
+means nothing. So one may get the distance that is best for another, and in the
+recordings two swap 1700 and 13600.
 
-* ships do not slow down before their goal (`0x532bc0` eases the last
-  second in 25 steps); in a battle someone watches they find their way
-  around planets (see "Ways around the planets");
+**Where it makes for** (`tSCAI_Intercept`, `0x5505d0`, `0x54fd40`). It looks
+as often as the group steps. It keeps its goal only while the target moves, it is
+within its distance of the target and at least 1700 from the goal. Otherwise the goal
+is the place given to it (`0x54fe50`) if that is on its own side of the target
+and it is no nearer than its distance. If not, it is the place that far from the target
+to one side, seen from where it is (`0x5500c0`), or the given one,
+whichever is nearer to it. The code means to try the other side too, but takes
+a number less than nothing for a very great one there.
+
+**The ways task forces fly** (`0x54f0f0`, `0x54ef70`, `0x5afe00`, `0x5b0150`,
+`0x5b0680`, `0x5adf20`; read 2026-12-28, checked against twelve recordings). In a battle
+nobody plays or watches they fly straight at the goal. In any other they
+plan a way over cells of 600, as fighters do, every 2.5 seconds, a third more or less:
+
+* planets and moons close the cells within their circle and make those up to 1000 further
+  out cost 100 more; every other task force, of either side, closes those within 1200
+  and makes those within 1800 cost 90 more;
+* a task force is nothing to go round if it moves, as fast as this one, facing within
+  991 of 8192 of the same way;
+* the straight line is looked at first, and there every task force counts, at 1800;
+* every second plan uses the cells of the one before it, and what was closed then
+  stays closed. That plan does not start its way anew either: the force flies on to where it
+  was going and counts its places from there. This is why the ways recorded jump;
+* a place is reached within 100, and only at the last of them does it slow down. When the
+  target is lost it flies on to the place it was going to.
+
+**Turning at the start** (`0x532a90`). A battle starts everyone with a heading
+of 31937, which is not brought back into the circle of 8192. The sum for how far
+there is to turn then comes to less than nothing, and the new heading is taken as
+it is: whoever moves first faces its goal at once. After that headings run
+from -2048 to 6143, or past it as they turn, and all is as it should be.
+
+**In the port** (`moo3_sim::{battle_map, battle_ways}`, `battle::{Ground,
+attack}`): as above, in fixed point, with a step of a tenth of a second. Until
+network protocol 79 (`PastRules::forces_keep_places`) an attacker kept the first
+place it was given, everyone turned in an arc as the battle began, and task forces
+went round planets alone. At Tania with the enemy in the east our fleet then lasted
+32.9 seconds (96 dice, 13 of them from there), and now 33.8; in the
+one recording of its last hit from there it lasts 34.1. What is simpler or a guess:
+
+* what a person orders, cover and orbitals still use the older way finding
+  (see "Ways around the planets");
 * all ships of a task force are at its one place, and fighters fly from
   where their carrier is.
 
@@ -1107,10 +1154,11 @@ that is played it finds a way (`0x54ee30`):
    the way ends at the goal.
 
 Other task forces are obstacles too (`0x5b0680`'s second list), unless
-they move the same way at the same speed; the port leaves them out.
+they move the same way at the same speed: see "The ways task forces fly".
 
 **In the port** (`battle_map::Map::{way, steer}`, `Map::played`, set when
-the battle is filmed): steps 1 to 4 for planets, with the port's one
+the battle is filmed; since network protocol 80 only for what a person
+orders, cover and orbitals): steps 1 to 4 for planets, with the port's one
 planet size (1000), searched to the end in one go (it has no frames to
 spread it over), costs in halves so they stay whole. A task force looks
 for a new way when its goal has moved more than a cell from the one the
@@ -1303,6 +1351,13 @@ pentagon (`0x536760`). The line is drawn once in the first colour and again
 | selected | 20, 20, 10 | 7, 7, 2 |
 
 Under the mouse the first is 10 brighter. Missiles and fighters have none.
+The outline goes through everything still in the display's list (`+0x174`), and a
+task force leaves that only when its last wreck and the last explosion or shot at
+it are gone (`0x533050`); its health bar goes with the last ship (`0x4d85b0` asks
+for `+0x1e`). In five recordings of our fleet's end the list lost it 2.1 to 4.1
+seconds after the last hit. By eye a fleet is therefore gone some three seconds later than by the
+rules. The port took the outline away at once, and now keeps it as long
+(`View::burning`).
 
 **Countdown** (`0x4d9d80`, each second in the view's frame `0x4d8290`):
 layout `timer`, minutes and seconds left of the game's combat timer, in

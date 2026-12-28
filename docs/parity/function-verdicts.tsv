@@ -1237,7 +1237,7 @@ addr	row	verdict	port	note
 0x545cf0	9.94	Covered	moo3-sim/src/battle.rs	Retreat: the box around a task force's ships, for moving the formation as one.
 0x545e90	9.94	Covered	moo3-sim/src/battle.rs	Group movement: gives one ship of the task force its move to its place in the formation.
 0x5461c0	9.94	Covered	moo3-sim/src/battle.rs	Retreat: gives one ship of the task force its move to its place at the retreat point.
-0x54a400	9.94	Covered	moo3-sim/src/battle.rs	Battle AI, group attack: drops targets that are dead, picks targets again after a delay with a random part, and ends when none is left.
+0x54a400	9.94	Covered	moo3-sim/src/battle/attack.rs	Battle AI, group attack: drops targets that are dead, picks targets again after a delay with a random part, and ends when none is left.
 0x54b9a0	9.94	Covered	moo3-sim/src/battle.rs	Battle AI, fire at anything in range: ends when its ships are gone or its target dies, else looks for targets again after a delay with a random part.
 0x54fa20	9.94	Covered	moo3-sim/src/battle.rs	Orbital movement: keeps an orbital circling its planet, a step at a time after a delay with a random part.
 0x5505d0	9.94	Covered	moo3-sim/src/battle.rs	Intercept, each think: after a delay with a random part, leads the target and flies at it; ends when either is gone.
@@ -1533,7 +1533,7 @@ addr	row	verdict	port	note
 0x545f60	9.94	Covered	moo3-sim/src/battle_orders.rs	When an order is done the task force stays where it is.
 0x546290	9.94	Covered	moo3-sim/src/battle.rs	Group retreat: waits 15 seconds, then each task force is away.
 0x546680	9.94	Covered	moo3-sim/src/battle_map.rs	Group attack: the task forces that are not on indirect fire or carrier duty attack together.
-0x548d00	9.94	Covered	moo3-sim/src/battle_map.rs	Where an attacker stands off from its target: the rolled angle, moved on a quarter circle when a planet is in the way.
+0x548d00	9.94	Covered	moo3-sim/src/battle/attack.rs	Where an attacker stands off from its target: the rolled angle, moved on a quarter circle when a planet is in the way.
 0x548e50	9.94	Covered	moo3-sim/src/battle_map.rs	The same for every second attacker on a target.
 0x548f80	9.94	Covered	moo3-sim/src/battle_map.rs	A group attack gives each target a shooting order.
 0x54a5d0	9.94	Covered	moo3-sim/src/battle_orders.rs	The fire-at-anything-in-range order.
@@ -1558,8 +1558,8 @@ addr	row	verdict	port	note
 0x5ab4c0	9.94	N/A		Draws warp-out pictures from a list nothing fills, so the original never shows them.
 0x5ae730	9.94	Covered	moo3-sim/src/battle_map.rs	Path finder: keeps every second cell of the way.
 0x5aef10	9.94	Gap		Tests a line against the battle's obstacles, for the line of fire and the path finder's other task forces. The port uses it for planets only (rows 9.12, 9.13). Battle work (8.1).
-0x5b0680	9.94	Gap		Path finder: marks every obstacle on the cells. Planets are ported; other task forces, the second list, are left out (row 9.13). Battle work (8.1).
-0x5b1100	9.94	Covered	moo3-sim/src/battle_map.rs	Path finder: whether anything stands on the straight line.
+0x5b0680	9.94	Covered	moo3-sim/src/battle_ways.rs	Path finder: marks every obstacle on the cells, planets and other task forces.
+0x5b1100	9.94	Covered	moo3-sim/src/battle_ways.rs	Path finder: whether anything stands on the straight line.
 0x5fb750	9.94	N/A		Reads a missile chassis modification from a design file. File reading.
 0x5fbd80	9.94	N/A		Reads a fighter chassis modification from a design file. File reading.
 0x6f6610	9.94	Covered	moo3-core/src/rng.rs	The generator's next float (Wichmann-Hill).

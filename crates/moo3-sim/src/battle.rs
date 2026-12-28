@@ -49,6 +49,7 @@
 // - 0x5517d0: Missiles and fighters: launch, new target, lead on the target.
 // - 0x551830: Missiles and fighters: launch, new target, lead on the target.
 
+mod attack;
 pub mod tactics;
 mod wings;
 
@@ -501,6 +502,20 @@ impl Ground {
         }
     }
 
+    /// Task forces attack together, and find their ways around `bodies` and
+    /// each other ([`Map::finds_ways`], [`attack::Groups`]).
+    fn attack_together(&mut self, bodies: Vec<(Point, i64)>, played: bool, rng: GameRng) {
+        if let Self::Map {
+            map,
+            tactics: Some(x),
+            ..
+        } = self
+        {
+            map.finds_ways(bodies, played, rng);
+            x.groups = Some(attack::Groups::new(played));
+        }
+    }
+
     fn tactics(&self) -> Option<&Tactics> {
         match self {
             Self::Flat(_) => None,
@@ -692,9 +707,20 @@ impl Ground {
         }
         // Those a person leads stay where they are when their target is
         // gone.
+        let mut groups = tactics.as_mut().and_then(|x| x.groups.take());
         for p in 0..map.pieces.len() {
             let piece = &map.pieces[p];
-            if piece.led && piece.after.is_some_and(|(e, _, _)| !alive[e]) {
+            let Some((e, _, _)) = piece.after.filter(|&(e, _, _)| !alive[e]) else {
+                continue;
+            };
+            if let Some(groups) = &mut groups {
+                groups.gone(e);
+                if !piece.led {
+                    map.pieces[p].lost();
+                    continue;
+                }
+            }
+            if piece.led {
                 map.pieces[p].stop();
                 if let Some(x) = tactics {
                     x.told(p, None, t);
@@ -703,18 +729,34 @@ impl Ground {
         }
         let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
         cover(map, &alive, seen, rng, t);
-        for side in 0..2u8 {
-            // Those without guns hang back.
-            let idle: Vec<usize> = (0..alive.len())
+        // Those without guns hang back.
+        let sent = |map: &Map, tactics: &Option<Box<Tactics>>, side: u8| -> Vec<usize> {
+            (0..alive.len())
                 .filter(|&p| {
                     let piece = &map.pieces[p];
-                    let busy = piece.after.is_some_and(|(e, _, _)| alive[e]);
                     let ours = piece.side == side && alive[p] && !piece.led;
                     let free =
                         piece.cover.is_none() && tactics.as_ref().map_or(true, |x| x.is_force(p));
-                    ours && free && !piece.planet && piece.range > 0 && !busy
+                    ours && free && !piece.planet && piece.range > 0
                 })
-                .collect();
+                .collect()
+        };
+        if let (Some(mut groups), Some(x)) = (groups, tactics.as_ref()) {
+            groups.follow((ships, of, holds), map, t, rng);
+            for side in 0..2u8 {
+                let who = sent(map, tactics, side);
+                let targets = |map: &Map| x.targets(map, &alive, side);
+                groups.attack((side, &who), targets, (ships, of, holds), map, t, rng);
+            }
+            if let Some(x) = tactics {
+                x.groups = Some(groups);
+            }
+            return;
+        }
+        for side in 0..2u8 {
+            let busy = |&p: &usize| map.pieces[p].after.is_some_and(|(e, _, _)| alive[e]);
+            let mut idle = sent(map, tactics, side);
+            idle.retain(|p| !busy(p));
             if idle.is_empty() {
                 continue;
             }
@@ -778,7 +820,10 @@ impl Ground {
                 } else {
                     // The best range against this enemy, not the last.
                     holds[p] = None;
-                    chase(ships, (map, of), holds, rng, [p, e], tactics.is_some());
+                    match tactics.as_mut().and_then(|x| x.groups.as_mut()) {
+                        Some(x) => x.send([p, e], (ships, of, holds), map, t, rng),
+                        None => chase(ships, (map, of), holds, rng, [p, e], tactics.is_some()),
+                    }
                 }
             }
             _ if piece.planet => {}
@@ -850,17 +895,8 @@ fn cover(map: &mut Map, alive: &[bool], seen: impl Fn(usize) -> bool, rng: &mut 
     }
 }
 
-/// Send piece `p` after piece `e`, to the range that is best for it and
-/// from an angle by chance: with `clear`, one from where no planet stands
-/// between them, if a few tries find it (`0x548d00`, `0x548e50`).
-fn chase(
-    ships: &[CombatShip],
-    (map, of): (&mut Map, &[usize]),
-    holds: &mut [Option<i64>],
-    rng: &mut GameRng,
-    [p, e]: [usize; 2],
-    clear: bool,
-) {
+/// The distance at which piece `p` does best against piece `e`.
+fn best_hold(ships: &[CombatShip], of: &[usize], [p, e]: [usize; 2]) -> i64 {
     let rate = |piece: usize| {
         let guns: Vec<Weapon> = ships
             .iter()
@@ -873,7 +909,21 @@ fn chase(
                 .fold(Fixed::ZERO, |sum, w| sum + damage_rate(w, &Shot::at(at)))
         }
     };
-    let hold = *holds[p].get_or_insert_with(|| best_range(rate(p), rate(e)));
+    best_range(rate(p), rate(e))
+}
+
+/// Send piece `p` after piece `e`, to the range that is best for it and
+/// from an angle by chance: with `clear`, one from where no planet stands
+/// between them, if a few tries find it (`0x548d00`, `0x548e50`).
+fn chase(
+    ships: &[CombatShip],
+    (map, of): (&mut Map, &[usize]),
+    holds: &mut [Option<i64>],
+    rng: &mut GameRng,
+    [p, e]: [usize; 2],
+    clear: bool,
+) {
+    let hold = *holds[p].get_or_insert_with(|| best_hold(ships, of, [p, e]));
     let others = map
         .pieces
         .iter()
@@ -3155,6 +3205,12 @@ pub fn fight_scheduled_battles(
                 let sizes = sizes_of(state, c.star, plan.at);
                 let sizes = sizes.into_iter().map(wings::closes);
                 ground.round(places.iter().copied().zip(sizes).collect(), ai.branch());
+            }
+            if !state.past.forces_keep_places {
+                let sizes = sizes_of(state, c.star, plan.at);
+                let sizes = sizes.into_iter().map(wings::closes);
+                let bodies = places.iter().copied().zip(sizes).collect();
+                ground.attack_together(bodies, led || played, ai.branch().branch());
             }
         }
         let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;
