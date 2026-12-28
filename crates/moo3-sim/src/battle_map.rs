@@ -76,9 +76,10 @@ pub fn start_distance(range: i64) -> i64 {
     (range * 5 / 4).clamp(NEAREST, FARTHEST)
 }
 
-/// Where a system's planets stand in a battle (`0x46b480`): the first at
-/// 7500 from the star and each other at 4680 for its `orbit` and one
-/// more, every one some way further round than the one before.
+/// Where the moons of a battle's planet stand around it (`0x46b480`): the
+/// first at 7500 and each other at 4680 for its `orbit` and one more, every
+/// one some way further round than the one before. The rules before protocol
+/// 57 placed a system's planets around its star so.
 pub fn orbits(orbit: &[u8], rng: &mut GameRng) -> Vec<Point> {
     let mut angle = rng.range_i64(0, CIRCLE);
     let mut out = Vec::with_capacity(orbit.len());

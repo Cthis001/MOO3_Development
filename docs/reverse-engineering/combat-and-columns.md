@@ -377,9 +377,12 @@ block share, strength and recharge. The shield's last hit time starts at
 ## Battle setup and auto-resolve (pass 16)
 
 `0x46b480` sets a battle up. It picks the attacking and defending side
-from the sides' missions (pass 209, "Battle missions"), then places the system's
-planets on rings around the star: the first at 7500, each further one
-at (its orbit + 1) x 4680, at angles from a seeded random walk. Each
+from the sides' missions (pass 209, "Battle missions"), then puts the planet
+in the middle and its moons on rings around it: the first at 7500, each further one
+at (its slot + 1) x 4680, at angles from a seeded random walk. The slot is the moon's
+own (`tMoon` slot 13, `0x405eb0`, its `+0x0d`), 1 to 5 with gaps, so Tania's second, in
+slot 2, is at 14040 in all 15 recordings. Until network protocol 78 the port took the
+moon's place in the list, one too near even without a gap. Each
 planet that belongs to a side gets a combat object, and its defenses
 are built with `0x520e80`. Ship placement, movement and the AI's
 targeting (`tSCAI_*`: shooting, intercepts, group attack, retreat) are
@@ -967,7 +970,11 @@ nobody plays or watches (combat `+0x2b`).
   most of the enemy is out of sight from the start, fighters too, and a missile base then
   fires at the ships it does see. Until network protocol 73 the port's first look came 7 to
   13 seconds in (`PastRules::before_reaches`).
-* Every object of the looking side has a try, even one that is gone. The
+* Every object on the looking side's list has a try, even one that is gone, and
+  so has what it launched. `0x46b480` puts the planet and each of its moons on the
+  list of whoever has the planet, so **moons keep a lookout**, whether or not the
+  planet itself is armed or still there. Nobody's planet and moons are on side 1's
+  list with the owner 0xAA, and those are passed over. The
   chance is 75% plus, within 8500, `table[min(15, (8500 - d) x 0.002)]` percent
   (`0x90d8cc`: 1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35, 40, 45, 50), and
   past it 1% less for every 500. One success is enough.
@@ -987,9 +994,17 @@ nobody plays or watches (combat `+0x2b`).
 `Spot::seen`, `View::sees`): as above, for network protocol 63 on
 (`PastRules::scouts_attack` keeps the rules before). The port's own: how far a
 missile or fighter is from an onlooker is taken as elsewhere in the port, at
-most what is left of its way and then on from its target; and missiles and
-fighters look only for task forces and orbitals, not for each other. Someone
-who watches without a side in the battle sees everything.
+most what is left of its way and then on from its target. Someone
+who watches without a side in the battle sees everything. Since network protocol
+78 the moons look out as well, and missiles and fighters look for each other
+(`PastRules::moons_keep_no_lookout` keeps the rules before).
+
+**What the moons do at Tania** (2026-12-28). A planet's base launches at its first
+looks if it sees anybody, and else about 10 seconds later. With the enemy in a far corner the
+planet, the fleet and two moons see it by the first look far more often than the first two alone. The
+original's base launched within 4 seconds in 10 of 12 such battles; the port's in 19 of 49 dice before
+and 30 of 49 now. From the four straight sides both always did. Once out, the
+fighters last as long in both: plan `../plans/8.1-planet-fighters.md` has the table.
 
 **Against the original's saves** (`battle_compare`), at network protocol 63. The two scouts of
 `recur81` got away in 26 of 48 dice (0 before), and of that folder's 24 battle

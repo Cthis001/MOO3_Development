@@ -234,6 +234,8 @@ pub struct Tactics {
     before_reaches: bool,
     /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
     stops_when_decided: bool,
+    /// The side whose moons keep a lookout too ([`Tactics::moons_look`]).
+    moons: Option<u8>,
     /// What the fighters that fire at this moment can hit: the piece they
     /// are from, when they were launched and what they are after.
     volley: (i64, Vec<(FighterVolley, Vec<Target>)>),
@@ -346,6 +348,7 @@ impl Tactics {
             before_volleys: false,
             before_reaches: false,
             stops_when_decided: false,
+            moons: None,
             volley: (0, Vec::new()),
             after: None,
             at_first_look: false,
@@ -368,6 +371,14 @@ impl Tactics {
                 false => 0,
             };
         }
+    }
+
+    /// The moons look out for `side`, which has their planet, and what a side
+    /// has launched looks for the enemy's missiles and fighters too
+    /// (`0x5523d0` asks everything on the side's list, on which `0x46b480`
+    /// puts the moons).
+    pub(super) fn moons_look(&mut self, side: u8) {
+        self.moons = Some(side);
     }
 
     /// Fighters fly round these planets and moons from now on, and the
@@ -1030,8 +1041,8 @@ impl Field<'_> {
     }
 
     /// Whether the enemy of `aim` sees it now (`0x5523d0`): each of the
-    /// enemy's pieces has a try, gone or not, and so has each of its
-    /// missiles and fighters under way at a piece.
+    /// enemy's pieces has a try, gone or not, its planet's moons too, and so
+    /// has each of its missiles and fighters under way.
     fn detected(&self, aim: Aim, ai: &mut GameRng) -> bool {
         let far = |p: usize| match aim {
             Aim::Piece(q) => Some(self.map.apart(p, q)),
@@ -1052,7 +1063,10 @@ impl Field<'_> {
             Aim::Fighters(from, _) => self.map.pieces[from].side,
         };
         let posts = self.tactics.posts.iter().enumerate();
-        let pieces = posts.filter(|(p, x)| x.owned && self.map.pieces[*p].side != side);
+        let pieces = posts.filter(|(p, x)| match x.owned {
+            true => self.map.pieces[*p].side != side,
+            false => self.tactics.moons.is_some_and(|its| its != side),
+        });
         let mut offs: Vec<Fixed> = pieces.filter_map(|(p, _)| far(p)).collect();
         if let Aim::Piece(q) = aim {
             let missiles = self.flying.iter().filter(|m| m.side != side);
@@ -1062,9 +1076,49 @@ impl Field<'_> {
             let fighters =
                 fighters.filter(|&k| self.ships[k].side != side && self.ships[k].present());
             offs.extend(fighters.map(|k| self.fighter(q, k)));
+        } else if self.tactics.moons.is_some() {
+            offs.extend(self.launched_off(aim, side));
         }
         offs.into_iter()
             .any(|d| ai.range_i64(0, 10_000) <= detection(d) * 100)
+    }
+
+    /// How far the missiles and fighters `aim` stands for, launched by `side`,
+    /// are from each group of the enemy's. A missile has no place of its own,
+    /// so it is as far off as what is left of its way and on from there.
+    fn launched_off(&self, aim: Aim, side: u8) -> Vec<Fixed> {
+        // Where it is, and how far off that it still may be.
+        type Spot = ([Fixed; 2], Fixed);
+        let missile = |m: &Missile| -> Spot {
+            let to = self.of[m.aim];
+            (self.map.pieces[to].exactly(), self.missile(to, m))
+        };
+        let wing = |k: usize| -> Option<Spot> {
+            let s = self.tactics.sorties.get(&k)?;
+            Some(match self.tactics.place(s) {
+                Some(at) => (at, Fixed::ZERO),
+                None => (self.map.pieces[s.to].exactly(), self.fighter(s.to, k)),
+            })
+        };
+        let mut groups: std::collections::BTreeMap<Aim, (u8, Spot)> = Default::default();
+        for m in self.flying.iter().filter(|m| !m.defenses.destroyed) {
+            let key = Aim::Missiles(volley(m));
+            groups.entry(key).or_insert_with(|| (m.side, missile(m)));
+        }
+        for &k in self.tactics.sorties.keys() {
+            let s = &self.ships[k];
+            if let Some(spot) = wing(k).filter(|_| s.present()) {
+                let key = Aim::Fighters(self.of[k], s.launched_at);
+                groups.entry(key).or_insert((s.side, spot));
+            }
+        }
+        let Some(&(_, (at, left))) = groups.get(&aim) else {
+            return Vec::new();
+        };
+        let others = groups.values().filter(|x| x.0 != side).map(|x| x.1);
+        others
+            .map(|(p, more)| length([p[0] - at[0], p[1] - at[1]]) + left + more)
+            .collect()
     }
 
     /// Whether ship `k` is a fighter still about that left piece `from` at
@@ -2335,6 +2389,102 @@ mod tests {
         assert!(changes > 5 && !seen_at_first, "{changes}");
         let (changes, seen_at_first) = run(true, true);
         assert!(changes > 5 && seen_at_first, "{changes}");
+    }
+
+    /// A planet's moons keep a lookout for whoever has it, and for nobody
+    /// else.
+    #[test]
+    fn moons_keep_a_lookout_for_the_side_that_has_their_planet() {
+        let unseen = |holder: Option<u8>| {
+            let ships = vec![
+                group(ship(0, 1, 1_000_000), 1),
+                group(ship(1, 1, 1_000_000), 2),
+            ];
+            let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+            if let Ground::Map { map, tactics, .. } = &mut field {
+                for (p, x) in [(0, -20_000), (1, 20_000)] {
+                    map.pieces[p] = Piece::new(p as u8, [x, 0], f(0), 1000);
+                }
+                // Three moons, none far from either.
+                let x = tactics.as_mut().unwrap();
+                for _ in 0..3 {
+                    map.pieces.push(Piece::planet(0, [0, 7_500], 0));
+                    let post = Post {
+                        owned: false,
+                        ..x.posts[0].clone()
+                    };
+                    x.posts.push(post);
+                }
+            }
+            field.detect(&mut GameRng::new(5));
+            if let Some(side) = holder {
+                field.moons_look(side);
+            }
+            let mut film = Film::default();
+            let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
+            let rules = ([None; 2], &Lead::default());
+            resolve_on(ships, field, 400_000, rules, rngs, Some(&mut film));
+            // How often of a hundred each is out of the other's sight.
+            [0, 1].map(|p| {
+                let out = film.frames.iter().filter(|f| !f[p].seen).count();
+                out * 100 / film.frames.len()
+            })
+        };
+        let [a, b] = unseen(None);
+        assert!(a > 60 && b > 60, "{a} {b}");
+        let [a, b] = unseen(Some(0));
+        assert!(a > 60 && b < 20, "{a} {b}");
+        let [a, b] = unseen(Some(1));
+        assert!(a < 20 && b > 60, "{a} {b}");
+    }
+
+    /// Fighters look out for the enemy's fighters, from where they are.
+    #[test]
+    fn what_is_launched_looks_for_the_enemys_launches() {
+        let ships = vec![
+            group(ship(0, 1, 1_000_000), 1),
+            group(ship(1, 1, 1_000_000), 2),
+            group(ship(0, 1, 100), 1),
+            group(ship(0, 1, 100), 1),
+            group(ship(1, 1, 100), 2),
+        ];
+        let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+        field.round(Vec::new(), GameRng::new(5));
+        let Ground::Map {
+            map, of, tactics, ..
+        } = &mut field
+        else {
+            unreachable!()
+        };
+        let x = tactics.as_mut().unwrap();
+        for (p, at) in [(0, -8_000), (1, 12_000)] {
+            map.pieces[p] = Piece::new(p as u8, [at, 0], f(0), 1000);
+        }
+        for (k, from) in [(2, 0), (3, 0), (4, 1)] {
+            let sortie = Sortie {
+                from,
+                to: 1 - from,
+                since: 0,
+                foe: None,
+            };
+            x.sorties.insert(k, sortie);
+            x.wings.as_mut().unwrap().launch(map, from, 0);
+        }
+        let field = Field {
+            ships: &ships,
+            flying: &[],
+            map,
+            of,
+            alive: &[true; 2],
+            tactics: x,
+            t: 0,
+        };
+        // One group of the enemy's for each side, however many are in it.
+        for (from, side) in [(0, 0), (1, 1)] {
+            let off = field.launched_off(Aim::Fighters(from, 0), side);
+            assert_eq!(off.len(), 1, "{off:?}");
+            assert!((f(16_000)..=f(20_000)).contains(&off[0]), "{off:?}");
+        }
     }
 
     #[test]
