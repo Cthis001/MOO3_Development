@@ -188,8 +188,8 @@ A project (`tApplicationResearchProgress`, made by `0x55e400`) holds, for
 one empire and one technology: `+04` empire, `+08` cost, `+0c` share a turn
 in percent, `+10` points a turn at full funding, `+14` funding level,
 `+18` points a turn, `+1c` points so far, `+20` overrun total, `+24`
-overrun count, `+28` overrun roll, `+30` the same as fixed point, `+3c`
-turns, `+50` technology id, `+58` state.
+overrun count, `+28` overrun roll, `+30` the same as fixed point, `+38` the turns it is said to need, `+3c`
+turns, `+48` a roll for them, `+50` technology id, `+58` state.
 
 ### Where a technology stands (`0x55b800`, allowance 5)
 
@@ -226,8 +226,9 @@ funding. The AI and the player can change the funding level later.
 
 Rolls come from the game's main generator, in this order:
 
-1. A value from 1 to 12 less half an empire value, used only for the
-   turns-left estimate on screen (`0x560c50`). Not ported.
+1. A value from 1 to 12 less half the ability of the empire's research
+   leader (its job of kind `0x21`, slot `0x2b4(1)`; 0 with nobody there), used
+   only for the turns it is said to need (below).
 2. **Cost** (`0x560e30` then `0x55b2b0`): for each requirement in the
    empire's list, the field's level cost `cost(level)` (as for field
    levels, but for that level, not the next) times `Primary Field Cost`
@@ -249,6 +250,37 @@ and a new overrun roll, in that order, and the overruns forgotten:
 Level 1 (cancel) stops it. Any other level, from 0, recomputes `+10`, and
 sets `+18 = cost x share x funding% / 10000` (unsigned 32-bit), with the
 funding table 0, 0, 25, 50, 75, 100, 125.
+
+### The turns it is said to need (`0x560c50`)
+
+    max(1, ceil((roll - 3) + 10000 x (cost - points) / (cost x share x funding%)))
+
+and 1,000 at funding level 0 or 1. The second term is right to within a turn; the
+roll is the project's own (`+48`), made with it and kept for life. So the figure
+is up to 9 turns too many or 2 too few, always by as much, and falls by one a turn
+like a true one ([original-bugs.md](../original-bugs.md)). QA's Trilarian turn 41
+save shows 8, 10 and 14 for 1, 1 and 5 turns; the KLACKON turn 200 save's only
+project has a 3, and its 8 is right.
+
+It is worked out when a project is made, funded and after each turn, and kept at
+`+38`. Who shows it:
+
+* RESEARCH ITEMS on the Technology screen (`0x459776`), worked out anew.
+* The SitRep's `TechOverrun` line, from `+38` (`0x55e852`), 0 for one that finished.
+* The SitRep's line for sabotage (`0x55fda1`), from `+38`: sabotage adds half the
+  cost and does not work it out again, so the line has the turns from before.
+* An older funding dialog (`0x4e3b70`, `0x4e4090`, `0x4e4180`), not looked into.
+
+UPCOMING POSSIBILITIES and the encyclopedia show no turns: nothing there calls it
+or reads `+38`.
+
+**Checked** against the `+38` in the original's own saves
+(`saved_projects_need_the_turns_the_original_says`).
+
+**In the port** it is `Project::turns_left`, with `Project::slack` the roll: read
+from the original's saves, and for a new project taken beside the game's dice
+(`GameRng::aside`), so that no other roll moves. No rule reads it, so it is not in
+the state hash.
 
 ### Each turn (`0x55e740`)
 

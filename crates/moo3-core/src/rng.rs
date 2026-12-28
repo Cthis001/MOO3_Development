@@ -70,6 +70,18 @@ impl GameRng {
         }
     }
 
+    /// An integer in `lo..hi` that leaves this generator where it is and is
+    /// not counted by [`draws`], for a figure that is only shown. Unrelated
+    /// to what the generator draws next. Returns `lo` when the range is empty.
+    pub fn aside(&self, lo: i64, hi: i64) -> i64 {
+        if hi <= lo {
+            return lo;
+        }
+        let span = hi.wrapping_sub(lo) as u64;
+        let v = mix(self.branch().state.wrapping_add(GAMMA));
+        lo.wrapping_add((v % span) as i64)
+    }
+
     pub fn next_u64(&mut self) -> u64 {
         DRAWS.with(|d| d.set(d.get().wrapping_add(1)));
         self.state = self.state.wrapping_add(GAMMA);
@@ -161,6 +173,20 @@ mod tests {
         for _ in 0..1000 {
             assert_eq!(a.next_u64(), b.next_u64());
         }
+    }
+
+    #[test]
+    fn a_roll_aside_changes_nothing() {
+        let mut r = GameRng::new(5);
+        let mut seen = [0; 12];
+        for _ in 0..1200 {
+            let (before, drawn) = (r.clone(), draws());
+            seen[r.aside(1, 13) as usize - 1] += 1;
+            assert_eq!((&r, draws()), (&before, drawn));
+            r.next_u64();
+        }
+        assert!(seen.iter().all(|&n| (60..=140).contains(&n)), "{seen:?}");
+        assert_eq!(r.aside(4, 4), 4);
     }
 
     #[test]

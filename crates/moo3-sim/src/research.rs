@@ -656,7 +656,7 @@ impl Research {
     pub fn with_tree(rules: &ResearchRules, apps: Vec<App>, rng: &mut GameRng) -> Self {
         let mut r = Self::new(rules);
         r.apps = apps;
-        crate::projects::open(rules, &mut r, rng, &mut Vec::new());
+        crate::projects::open(rules, &mut r, 0, rng, &mut Vec::new());
         r
     }
 

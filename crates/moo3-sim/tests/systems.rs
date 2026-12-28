@@ -8026,7 +8026,7 @@ fn real_computer_empires_order_buildings() {
     for e in &mut s.empires {
         for (i, a) in races.research.applications.iter().enumerate() {
             if a.class.trim() == "PlanPlan" {
-                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, 0, &mut rng);
             }
         }
     }
@@ -8379,7 +8379,7 @@ fn real_terraforming_moves_a_planets_climate() {
     for e in &mut s.empires {
         for (i, a) in races.research.applications.iter().enumerate() {
             if a.effects.iter().any(|m| m.tag == rings) {
-                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, 0, &mut rng);
             }
         }
     }
@@ -9986,7 +9986,7 @@ fn the_old_main_planet_gives_up_its_seat() {
     s.empires[1].taxes.system = Fixed::ZERO;
     let tech = &mut s.empires[1].tech;
     let mut dice = moo3_core::GameRng::new(1);
-    moo3_sim::projects::know(&rules.research, tech, place("SysKnown"), &mut dice);
+    moo3_sim::projects::know(&rules.research, tech, place("SysKnown"), 0, &mut dice);
     let (other, project) = (place("SysOther"), &mut tech.apps);
     project[other].project = None;
     let (star, orbit) = home_planet(&s, 1);
@@ -14702,6 +14702,57 @@ fn staging_game() -> moo3_sim::GameState {
         }
     }
     s
+}
+
+/// A ship a planet finishes this turn is in this turn's battle there, and
+/// counts in the strength the scheduler shows. Until network protocol 68
+/// planets built after the battles.
+#[test]
+fn a_ship_finished_this_turn_is_in_this_turns_battle() {
+    use moo3_sim::staging::{stage_battle, Staging};
+    let played = |queued: bool, spends_after_battles: bool| {
+        let mut s = staging_game();
+        let (star, orbit) = home_planet(&s, 2);
+        // One of the owner's designs guards the system it is built in.
+        let mut guard = s.empires[2].designs[0].clone();
+        guard.kind = moo3_sim::fleet::HullKind::System;
+        let design = u16::try_from(s.empires[2].designs.len()).unwrap();
+        s.empires[2].designs.push(guard);
+        let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+        let home = system.planets.iter_mut().find(|p| p.orbit == orbit);
+        let home = home.unwrap();
+        home.ship_queue.clear();
+        if queued {
+            home.ship_queue.push(moo3_sim::shipyard::BuildItem {
+                design,
+                count: 1,
+                cost: 1,
+                min_turns: 0,
+                turns: 1,
+                progress: 0,
+                building: None,
+                troop: false,
+                governor: false,
+                region: None,
+                scrap: false,
+            });
+        }
+        let me = s.empires[1].id;
+        stage_battle(&mut s, me, Some(star), Staging::Space).unwrap();
+        let past = moo3_sim::PastRules {
+            spends_after_battles,
+            ..Default::default()
+        };
+        let report = s.advance_by(&[], past);
+        let fight = report.schedule.iter().find(|c| c.star == star).unwrap();
+        let own = s.fleets.ships.iter().filter(|x| x.design == design).count();
+        (fight.strength_of(0) + fight.strength_of(1), own)
+    };
+    let (without, none) = played(false, false);
+    assert_eq!(none, 0);
+    assert_eq!(played(true, false).0, without + 1);
+    // It is built either way.
+    assert_eq!(played(true, true), (without, 1));
 }
 
 /// `--battle space`: staging moves the attacker's task forces to the

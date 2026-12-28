@@ -539,6 +539,11 @@ impl Jobs {
     pub fn government_offices(&self) -> Option<&PlainLeader> {
         self.ministries[0].as_ref()
     }
+
+    /// The ability of the research leader (home job 1, `0x21`), 0 with none.
+    pub fn research_ability(&self) -> u8 {
+        self.ministries[1].map_or(0, |l| l.ability)
+    }
 }
 
 impl StableHash for Jobs {
