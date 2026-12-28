@@ -6615,8 +6615,22 @@ impl GameState {
         orbit: u8,
         tech: crate::modifiers::Tag,
     ) -> Result<(crate::shipyard::BuildItem, crate::planet_buildings::Queue), Rejection> {
-        let races = self.races.clone();
-        let rules = races
+        self.building_item_at(id, star, orbit, tech, &Default::default())
+    }
+
+    /// [`GameState::building_item`] for one building of many on a planet:
+    /// `sites` keeps what they all read of it, between calls with nothing
+    /// changed.
+    fn building_item_at(
+        &self,
+        id: EmpireId,
+        star: moo3_core::StarId,
+        orbit: u8,
+        tech: crate::modifiers::Tag,
+        sites: &std::cell::OnceCell<BuildingSites>,
+    ) -> Result<(crate::shipyard::BuildItem, crate::planet_buildings::Queue), Rejection> {
+        let rules = self
+            .races
             .as_deref()
             .ok_or_else(|| Rejection::Invalid("no rules loaded".into()))?;
         let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
@@ -6638,7 +6652,6 @@ impl GameState {
         let info = rules
             .race_for(empire.id, empire.race)
             .ok_or_else(|| Rejection::Invalid("no race".into()))?;
-        let mut mods = info.modifiers(&empire.effects());
         let planet = self
             .galaxy
             .systems
@@ -6662,12 +6675,16 @@ impl GameState {
                 "the capital governs its own system".into(),
             ));
         }
-        for &b in &planet.buildings {
-            mods.0
-                .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
-        }
-        let sites =
-            crate::homeworld::area_sites(rules, &info, &mods, planet, self.past.owners_judge_sites);
+        let (mods, sites) = sites.get_or_init(|| {
+            let mut mods = info.modifiers(&empire.effects());
+            for &b in &planet.buildings {
+                mods.0
+                    .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
+            }
+            let past = self.past.owners_judge_sites;
+            let sites = crate::homeworld::area_sites(rules, &info, &mods, planet, past);
+            (mods, sites)
+        });
         let code =
             crate::planet_buildings::place_code(app, planet, &rules.placement, &sites.regions);
         if code == 0 {
@@ -6735,9 +6752,10 @@ impl GameState {
     ) -> Vec<&'a crate::projects::AppRule> {
         let rank = crate::planet_buildings::Rank::of(self, id, star, p.orbit);
         let at = moo3_core::StarId(star as u32);
+        let sites = Default::default();
         let placed = |a: &crate::projects::AppRule| {
             let tag = crate::modifiers::Tag::new(&a.id);
-            self.building_item(id, at, p.orbit, tag).is_ok()
+            self.building_item_at(id, at, p.orbit, tag, &sites).is_ok()
         };
         let apps = research.applications.iter();
         apps.filter(|a| known.contains(a.id.as_str()))
@@ -6947,6 +6965,24 @@ impl GameState {
     /// those nothing was put into yet. With `started` the others of those
     /// three are marked to be scrapped.
     fn drop_builds(&mut self, id: EmpireId, which: impl Fn(u16) -> bool, started: bool) {
+        // The systems may be shared with other copies of the game, which
+        // changing them ends.
+        let has = |p: &crate::system::Planet| {
+            p.owner == Some(id)
+                && p.ship_queue
+                    .iter()
+                    .take(3)
+                    .any(|i| !i.troop && which(i.design))
+        };
+        if !self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .any(|s| s.planets.iter().any(has))
+        {
+            return;
+        }
         let planets = self.galaxy.systems.iter_mut().flatten();
         let planets = planets.flat_map(|s| &mut s.planets);
         for p in planets.filter(|p| p.owner == Some(id)) {
@@ -10515,6 +10551,11 @@ impl RegroupTable {
         crate::fleet::regroup_turns(speeds.copied().unwrap_or(Fixed::ZERO), systems)
     }
 }
+
+/// What every building asks of the planet it may go on
+/// ([`GameState::building_item_at`]): its modifiers, the owner's among them,
+/// and its regions.
+type BuildingSites = (crate::modifiers::Modifiers, crate::homeworld::AreaSites);
 
 struct EventHost<'a> {
     state: &'a mut GameState,

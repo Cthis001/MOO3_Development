@@ -21357,8 +21357,9 @@ mod tests {
         // A task force of one ship there.
         let form = |state: &mut GameState| {
             let task_force = Some(force(state, me.0, star.0));
+            let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
             state.fleets.ships.push(moo3_sim::fleet::Ship {
-                id: moo3_core::ShipId(state.fleets.ships.len() as u32),
+                id,
                 owner: me,
                 design: 0,
                 star,
@@ -21926,7 +21927,8 @@ mod tests {
         };
         state.fog.explored[home] |= me.map_or(0, |m| 1 << m.0);
         let systems = &mut state.galaxy.systems;
-        systems.resize_with(systems.len().max(home + 1), || None);
+        let stars = systems.len().max(home + 1);
+        systems.resize_with(stars, || None);
         systems[home] = Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
             old_claims: Vec::new(),

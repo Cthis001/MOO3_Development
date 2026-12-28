@@ -900,9 +900,19 @@ fn mine_efficiency(cx: &Context<'_>, planet: &Planet, region: &Region) -> Fixed 
 /// whether farms reach the region's climate.
 pub fn potentials(cx: &Context<'_>, planet: &Planet, region: &Region) -> (Fixed, Fixed) {
     (
-        capacity(cx, AreaKind::Farm, Fixed::ONE) * farm_efficiency(cx, planet, region),
-        capacity(cx, AreaKind::Mine, Fixed::ONE) * mine_efficiency(cx, planet, region),
+        farm_potential(cx, planet, region),
+        mine_potential(cx, planet, region),
     )
+}
+
+/// The farm's half of [`potentials`].
+pub(crate) fn farm_potential(cx: &Context<'_>, planet: &Planet, region: &Region) -> Fixed {
+    capacity(cx, AreaKind::Farm, Fixed::ONE) * farm_efficiency(cx, planet, region)
+}
+
+/// The mine's half of [`potentials`].
+pub(crate) fn mine_potential(cx: &Context<'_>, planet: &Planet, region: &Region) -> Fixed {
+    capacity(cx, AreaKind::Mine, Fixed::ONE) * mine_efficiency(cx, planet, region)
 }
 
 /// The forced labourers working in a region's area.

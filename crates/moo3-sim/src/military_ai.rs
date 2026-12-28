@@ -2250,7 +2250,6 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
     let rules = state.fleet_rules.as_deref()?;
     let e = state.empire(me)?;
     let designs = e.designs.as_slice();
-    let fleets = fleets_after(state, me, rules, designs, earlier);
     let left = state.antarans.claimed.iter().filter(|c| !**c).count() as i64;
     let held = state
         .antarans
@@ -2268,6 +2267,7 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
     if want - out <= 0 {
         return None;
     }
+    let fleets = fleets_after(state, me, rules, designs, earlier);
     let ready = ready_warships(&fleets, me, designs).count() as i64;
     if ready == 0 {
         return None;

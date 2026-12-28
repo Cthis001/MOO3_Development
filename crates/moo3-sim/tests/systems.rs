@@ -2123,8 +2123,9 @@ fn a_planet_once_settled_from_its_system_is_not_tried_again() {
     local.kind = HullKind::System;
     let design = designs.len() as u16;
     designs.push(local);
+    let id = ShipId(s.fleets.ships.len() as u32);
     s.fleets.ships.push(Ship {
-        id: ShipId(s.fleets.ships.len() as u32),
+        id,
         owner: me,
         design,
         star: home,
@@ -2558,8 +2559,9 @@ fn only_ships_without_a_treaty_stop_a_task_force() {
         .designs
         .iter()
         .position(|d| d.kind == HullKind::System);
+    let id = ShipId(s.fleets.ships.len() as u32);
     s.fleets.ships.push(Ship {
-        id: ShipId(s.fleets.ships.len() as u32),
+        id,
         owner: other,
         design: local.unwrap() as u16,
         star: mid,
@@ -5057,7 +5059,8 @@ fn ships_that_meet_fight() {
                 destroyed: false,
             },
             weapons: Vec::new(),
-        },
+        }
+        .into(),
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
     s.empires[1].designs.push(design(1, 30));
@@ -5216,7 +5219,8 @@ fn real_battles_file_research_requests() {
                 destroyed: false,
             },
             weapons: Vec::new(),
-        },
+        }
+        .into(),
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
     s.empires[1].designs.push(design(1, 30));
@@ -9632,8 +9636,9 @@ fn put_in_orbit(
         (owner, None),
         (other, Some(orbit)),
     ] {
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
         s.fleets.ships.push(moo3_sim::fleet::Ship {
-            id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+            id,
             owner,
             design: 0,
             star,
@@ -13067,7 +13072,8 @@ fn a_task_force_that_gets_away_turns_back() {
                 destroyed: false,
             },
             weapons: Vec::new(),
-        },
+        }
+        .into(),
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
     s.empires[1].designs.push(design(0, 1_000_000));

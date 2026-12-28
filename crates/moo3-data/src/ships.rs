@@ -248,11 +248,13 @@ pub struct FighterChassis {
     pub tags: Vec<Tag>,
 }
 
-/// One item of a design, by class.
+/// One item of a design, by class. The large ones are boxed: a long game keeps
+/// tens of thousands of designs, and every item would be as large as the
+/// largest.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Item {
     /// `ShWepSys`.
-    Weapon(Weapon),
+    Weapon(Box<Weapon>),
     /// `tShipEmt` (empty space) and `ShpMItem` (special systems such as
     /// sensors and ECCM): a standard item with nothing added.
     Empty(Standard),
@@ -300,10 +302,10 @@ pub enum Item {
         base: ItemBase,
         value: Fixed,
         number: u32,
-        values: [Fixed; 13],
+        values: Box<[Fixed; 13]>,
     },
     /// `Warheads` and `FtrWeapn`.
-    Warhead(Warhead),
+    Warhead(Box<Warhead>),
     /// `MslChOpt` and `FtrChOpt`.
     ChassisOption {
         base: ItemBase,
@@ -311,15 +313,15 @@ pub enum Item {
         modifiers: Vec<TagModifier>,
     },
     /// `MslChass`.
-    MissileChassis(MissileChassis),
+    MissileChassis(Box<MissileChassis>),
     /// `TAMISRAK`: a rack with the missile it fires.
     MissileRack {
         standard: Standard,
         number: u32,
-        chassis: MissileChassis,
+        chassis: Box<MissileChassis>,
     },
     /// `FtrChass`: a fighter bay with the fighter it launches.
-    FighterChassis(FighterChassis),
+    FighterChassis(Box<FighterChassis>),
 }
 
 /// An item with the class tag it was stored under.
@@ -582,7 +584,7 @@ impl Writer {
                 self.base(base);
                 self.fixed(*value);
                 self.u32(*number);
-                self.fixeds(values);
+                self.fixeds(values.as_slice());
             }
             Item::Warhead(h) => self.warhead(h),
             Item::ChassisOption {
@@ -869,7 +871,7 @@ impl Reader<'_> {
         let item = match class.as_str() {
             "ShWepSys" => {
                 self.marker()?;
-                Item::Weapon(Weapon {
+                Item::Weapon(Box::new(Weapon {
                     standard: self.standard()?,
                     kind: self.u32()?,
                     values: self.fixeds()?,
@@ -878,7 +880,7 @@ impl Reader<'_> {
                     mount: self.tag()?,
                     tag2: self.tag()?,
                     modifications: self.tag_list()?,
-                })
+                }))
             }
             "tShipEmt" | "ShpMItem" => {
                 self.marker()?;
@@ -962,10 +964,10 @@ impl Reader<'_> {
                     base: self.base()?,
                     value: self.fixed()?,
                     number: self.u32()?,
-                    values: self.fixeds()?,
+                    values: Box::new(self.fixeds()?),
                 }
             }
-            "Warheads" | "FtrWeapn" => Item::Warhead(self.warhead()?),
+            "Warheads" | "FtrWeapn" => Item::Warhead(Box::new(self.warhead()?)),
             "MslChOpt" | "FtrChOpt" => {
                 self.marker()?;
                 Item::ChassisOption {
@@ -974,25 +976,25 @@ impl Reader<'_> {
                     modifiers: self.modifiers()?,
                 }
             }
-            "MslChass" => Item::MissileChassis(self.missile_chassis()?),
+            "MslChass" => Item::MissileChassis(Box::new(self.missile_chassis()?)),
             "TAMISRAK" => {
                 self.marker()?;
                 Item::MissileRack {
                     standard: self.standard()?,
                     number: self.u32()?,
-                    chassis: self.missile_chassis()?,
+                    chassis: Box::new(self.missile_chassis()?),
                 }
             }
             "FtrChass" => {
                 self.marker()?;
-                Item::FighterChassis(FighterChassis {
+                Item::FighterChassis(Box::new(FighterChassis {
                     standard: self.standard()?,
                     values: self.fixeds()?,
                     number: self.u32()?,
                     weapon: self.warhead()?,
                     more_values: self.fixeds()?,
                     tags: self.tag_list()?,
-                })
+                }))
             }
             other => {
                 self.p -= 8;

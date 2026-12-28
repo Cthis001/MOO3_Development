@@ -107,19 +107,19 @@ impl Arsenal {
             _ => None,
         };
         let warhead = match best(&catalog.warheads) {
-            Some(Item::Warhead(h)) => Some(h.clone()),
+            Some(Item::Warhead(h)) => Some((**h).clone()),
             _ => None,
         };
         let chassis = match best(&catalog.chassis) {
-            Some(Item::MissileChassis(c)) => Some(c.clone()),
+            Some(Item::MissileChassis(c)) => Some((**c).clone()),
             _ => None,
         };
         let fighter_weapon = match best(&catalog.fighter_weapons) {
-            Some(Item::Warhead(h)) => Some(h.clone()),
+            Some(Item::Warhead(h)) => Some((**h).clone()),
             _ => None,
         };
         let fighter_chassis = match best(&catalog.fighter_chassis) {
-            Some(Item::FighterChassis(c)) => Some(c.clone()),
+            Some(Item::FighterChassis(c)) => Some((**c).clone()),
             _ => None,
         };
         let armor = match best(&catalog.armors) {

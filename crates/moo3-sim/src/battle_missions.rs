@@ -426,6 +426,7 @@ fn target(
             .filter(|p| them.planets.contains(p))
             .collect()
     };
+    let values = crate::planet_value::Valuer::new(state);
     for &owner in &them.empires {
         for p in of(owner) {
             let Some(planet) = system.planets.get(p) else {
@@ -435,9 +436,7 @@ fn target(
                 continue;
             }
             let regions = i64::try_from(planet.body.regions.len()).unwrap_or(0);
-            let value = i64::from(
-                crate::planet_value::planet_value(state, star.0 as usize, planet).total(),
-            );
+            let value = i64::from(values.value(star.0 as usize, planet).total());
             let v = (value * regions).max(100);
             let factor = match research {
                 Some(rules) if !me.empires.is_empty() => {

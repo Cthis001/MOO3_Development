@@ -1510,14 +1510,10 @@ fn settle(
         _ => free_settlers(state, empire, crate::targets::List::Colony),
     };
     // Its system colony ships not sent anywhere yet, by star (`0x6272e0`).
-    let local: Vec<_> = (0..state.galaxy.systems.len())
-        .map(|s| StarId(s as u32))
-        .map(|s| {
-            let ships = crate::fleet::free_system_settlers(&state.fleets, empire, &e.designs, s);
-            (s, ships)
-        })
-        .filter(|(_, ships)| !ships.is_empty() && part != Settle::New)
-        .collect();
+    let local = match part {
+        Settle::New => Vec::new(),
+        _ => crate::fleet::system_settlers_by_star(&state.fleets, empire, &e.designs),
+    };
     let person = e.controller == crate::Controller::Human;
     // The sector admirals' part (`0x65b200`). One that has failed twice is
     // disbanded, and so is one with no colony ship left, unless it is a
@@ -1549,10 +1545,11 @@ fn settle(
     // another empire's colony and system ships has none, unless they are
     // full allies.
     let mut candidates = Vec::new();
+    let guards = crate::colonize::guards_by_star(&state.fleets, &views);
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else { continue };
         let at = (StarId(star as u32), empire);
-        if crate::colonize::closed(&state.fleets, system, &views, &state.diplomacy, at) {
+        if crate::colonize::closed(&guards, system, &state.diplomacy, at) {
             continue;
         }
         for p in &system.planets {
