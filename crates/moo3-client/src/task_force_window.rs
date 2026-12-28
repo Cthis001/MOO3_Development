@@ -1134,7 +1134,6 @@ impl Window {
         v.pictures
             .insert(FORMATION.into(), format!("pic_{family}{shape}"));
         // At its own size in the middle of its box.
-        v.placed.push(FORMATION.into());
         if let (Some(army), true) = (&self.army, self.army_shown) {
             let picture = army_picture(game, army).unwrap_or_default();
             v.pictures.insert("armyHold/army".into(), picture);

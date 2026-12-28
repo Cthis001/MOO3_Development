@@ -567,16 +567,8 @@ pub fn measured(font: &Face, spacing: &Spacing, text: &str) -> f32 {
 fn ink_width(font: &Face, spacing: &Spacing, text: &str) -> i32 {
     use ab_glyph::Font;
     const N: i32 = DRAWN as i32;
-    // In large pixels, as the letters' own measures are cut.
-    let edge = |units: f32| {
-        let large = spacing.pixels(font, units) * DRAWN;
-        let whole = if spacing.rounds {
-            large.round()
-        } else {
-            large.floor()
-        };
-        whole as i32
-    };
+    // A letter takes every large pixel its outline touches (`0x75d470`).
+    let large = |units: f32| spacing.pixels(font, units) * DRAWN;
     let mut pen = 0.0f32;
     let mut last = None;
     let mut ink: Option<[i32; 2]> = None;
@@ -587,7 +579,10 @@ fn ink_width(font: &Face, spacing: &Spacing, text: &str) -> i32 {
         }
         let at = (pen * DRAWN).round() as i32;
         let [l, r] = match font.outline(id).filter(|_| ch != ' ') {
-            Some(o) => [edge(o.bounds.min.x), edge(o.bounds.max.x)].map(|x| at + x),
+            Some(o) => [
+                at + large(o.bounds.min.x).floor() as i32,
+                at + large(o.bounds.max.x).ceil() as i32,
+            ],
             None => [at, at],
         };
         ink = Some(ink.map_or([l, r], |i| [i[0].min(l), i[1].max(r)]));

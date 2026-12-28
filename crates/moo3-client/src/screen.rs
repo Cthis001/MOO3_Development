@@ -80,7 +80,7 @@ pub struct TextStyle {
     /// Flag `0x200`, the original's own: break whatever the rect's height,
     /// and draw every line, past the bottom if need be.
     pub breaks: bool,
-    /// Flag `0x400`: one line, "/p" read as a space (the original's
+    /// Flag `0x400`: one line, its "/p" dropped (the original's
     /// FOREIGN OFFICE title, whose words carry a "/p", shows on one line).
     pub one_line: bool,
     /// Field 10, a signed byte the original (`0x72d240`) adds to the
@@ -206,6 +206,25 @@ pub fn text_opacity(hook: &Node) -> f32 {
         .unwrap_or(1.0)
 }
 
+/// Whether the original draws a text's words twice, first a dark copy behind
+/// them (flag `0x800`, `0x72dc40`): the bottom tabs, the top bar and the main
+/// menu.
+fn has_shadow(hook: &Node) -> bool {
+    matches!(hook.values.get(7), Some(Value::U16(flags)) if flags & 0x800 != 0)
+}
+
+/// The dark copy of a line of words: black, half as solid (`0x93a6c8`), a
+/// pixel right and down.
+fn shadow(words: &Placed) -> Placed {
+    let mut dark = words.clone();
+    for pixel in dark.image.rgba.chunks_exact_mut(4) {
+        pixel[..3].fill(0);
+    }
+    dark.fade(0.5);
+    dark.at = dark.at.map(|v| v + 1.0);
+    dark
+}
+
 /// Where to get pictures, text images and translated words from.
 pub trait Painter {
     fn picture(&mut self, name: &str) -> Option<Image>;
@@ -304,9 +323,6 @@ pub struct View {
     /// Rects (by name) whose words the game colours at run time: the
     /// main menu's buttons, dim until the pointer is on them.
     pub colours: std::collections::BTreeMap<String, [u8; 3]>,
-    /// Rects (by name) whose picture, set at run time, sits by the rect's
-    /// placement byte rather than filling it (the credits' pictures).
-    pub placed: Vec<String>,
     /// Rects (by name) drawn at another size: lists the game lengthens
     /// at run time.
     pub sizes: std::collections::BTreeMap<String, [f32; 2]>,
@@ -648,7 +664,8 @@ fn broken_lines(
     let mut lines: Vec<(Image, String)> = Vec::new();
     let joined;
     let words = if style.one_line {
-        joined = words.replace("/p", " ");
+        // It is dropped, not made a blank: `FOREIGN /pOFFICE` has its own.
+        joined = words.replace("/p", "");
         joined.as_str()
     } else {
         words
@@ -737,8 +754,17 @@ pub(crate) fn place_text(
     // too (`0x72db40` asks for no height): the bases of MILITARY INFO run
     // over each other.
     let (images, words): (Vec<Image>, Vec<String>) = lines.into_iter().unzip();
+    // Right of or about the middle a line stands by the width the original
+    // takes it to have, which can be a pixel more than is drawn.
+    let mut lines = Vec::new();
+    for (image, words) in images.into_iter().zip(&words) {
+        let wide = (style.align != Align::Left)
+            .then(|| paint.measure(&unmarked(words), &drawn))
+            .flatten();
+        lines.push((image, wide));
+    }
     let from = out.len();
-    draw_lines(at, size, images, style, paint, out);
+    draw_lines(at, size, lines, style, paint, out);
     if words.iter().any(|w| w.contains(LINK_END)) {
         let places: Vec<_> = out[from..].iter().map(|p| (p.at, p.size[1])).collect();
         underline(&words, &places, &drawn, paint, out);
@@ -831,11 +857,12 @@ pub fn links_shown() -> Vec<Area> {
     LINKS.with(std::cell::RefCell::take)
 }
 
-/// Lines of text laid out in a rect as `style` asks.
+/// Lines of text laid out in a rect as `style` asks, each with its width
+/// where that is not its picture's.
 fn draw_lines(
     at: [f32; 2],
     size: [f32; 2],
-    lines: Vec<Image>,
+    lines: Vec<(Image, Option<f32>)>,
     style: &TextStyle,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
@@ -856,7 +883,7 @@ fn draw_lines(
     // font: Immigration on the population changes panel. The room over them is
     // a whole number of pixels, what is over cut off: 18 over an 8 point tab
     // name in a rect of 45, not 18.5.
-    let laid: f32 = lines.iter().map(|i| high(i).min(style.size)).sum();
+    let laid: f32 = lines.iter().map(|(i, _)| high(i).min(style.size)).sum();
     let down = paint.sink(style);
     let mut y = match style.valign {
         Align::Left => at[1],
@@ -864,19 +891,22 @@ fn draw_lines(
         Align::Centre => at[1] + ((size[1] - laid) / 2.0).trunc(),
     } + style.drop
         + down;
-    for image in lines {
+    for (image, wide) in lines {
         let w = image.width as f32 / k;
+        let wide = wide.unwrap_or(w);
         let h = image.height as f32 / k;
         let down = high(&image);
         let x = match style.align {
             Align::Left => at[0],
-            Align::Right => at[0] + size[0] - w,
+            Align::Right => at[0] + size[0] - wide,
             // Past both edges alike (AGENTS IN THE FIELD).
-            Align::Centre => at[0] + (size[0] - w) / 2.0,
+            Align::Centre => at[0] + (size[0] - wide) / 2.0,
         } + style.inset;
+        // A whole pixel of the original's screen in any window, cut and not
+        // rounded (`0x75e161`).
         out.push(Placed {
             image,
-            at: [x, y],
+            at: [x.trunc(), y],
             size: [w, h],
         });
         y += down;
@@ -1285,7 +1315,9 @@ fn place(
             // One line along a side of the rect (`tContentSRLine`, draw at
             // 0x715cc0): its bytes are the side (0 top, 1 bottom, 2 left,
             // 3 right, 4 down the middle, 5 across the middle) and the
-            // width; Race Picks' divider above the total is one.
+            // width; Race Picks' divider above the total is one. Between
+            // the two bytes stand how far right and down it is moved and
+            // its length, 0 for the whole side.
             let Some(Value::U16(c)) = hook.values.iter().find(|v| matches!(v, Value::U16(_)))
             else {
                 continue;
@@ -1303,7 +1335,17 @@ fn place(
             let [r, g, b] = colour_15(*c);
             let mut dot = Image::new(1, 1);
             dot.rgba.copy_from_slice(&[r, g, b, 255]);
-            let (p, sz) = match side {
+            let moved: Vec<f32> = hook
+                .values
+                .iter()
+                .skip_while(|v| !matches!(v, Value::U8(_)))
+                .filter_map(|v| match v {
+                    Value::U32(n) => Some(*n as i32 as f32),
+                    _ => None,
+                })
+                .collect();
+            let moved = |i: usize| moved.get(i).copied().unwrap_or(0.0);
+            let (mut p, mut sz) = match side {
                 1 => ([at[0], at[1] + size[1] - w], [size[0], w]),
                 2 => (at, [w, size[1]]),
                 3 => ([at[0] + size[0] - w, at[1]], [w, size[1]]),
@@ -1311,6 +1353,10 @@ fn place(
                 5 => ([at[0], at[1] + (size[1] / 2.0).floor()], [size[0], w]),
                 _ => (at, [size[0], w]),
             };
+            p = [p[0] + moved(0), p[1] + moved(1)];
+            if moved(2) > 0.0 {
+                sz[usize::from(matches!(side, 2..=4))] = moved(2);
+            }
             out.push(Placed {
                 image: dot,
                 at: p,
@@ -1498,10 +1544,8 @@ fn place(
                     None => {}
                 }
             }
-            // A picture the game sets at run time fills its rect.
-            if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
-                out.push(Placed { image, at, size });
-            } else if ICONS.contains(&class) && size[0] > 0.0 && size[1] > 0.0 {
+            // One the game sets at run time goes by the placement byte too.
+            if ICONS.contains(&class) && size[0] > 0.0 && size[1] > 0.0 {
                 out.push(icon(image, at, size, placement(hook)));
             } else if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
                 out.push(Placed::at(image, at));
@@ -1661,6 +1705,10 @@ fn place(
             let start = out.len();
             if !words.is_empty() {
                 place_text(at, size, &words, &style, paint, out);
+                if has_shadow(hook) {
+                    let shadows: Vec<_> = out[start..].iter().map(shadow).collect();
+                    out.splice(start..start, shadows);
+                }
                 let alpha = text_opacity(hook);
                 if let Some(lit) = view.dim.get(&name) {
                     for p in &mut out[start..] {
@@ -2293,6 +2341,7 @@ fn text_rows(
     let up = bar.above(Fit { room, tall });
     let mut drawn = Vec::new();
     let from = [at[0], at[1] - up];
+    let lines = lines.into_iter().map(|i| (i, None)).collect();
     draw_lines(from, [size[0], room], lines, &style, paint, &mut drawn);
     out.extend(cut_to(drawn, at[1], room));
     tall
@@ -2724,6 +2773,7 @@ pub fn help_box(
         at[0] + text.at[0] - whole.at[0],
         at[1] + text.at[1] - whole.at[1],
     ];
+    let shown = shown.into_iter().map(|i| (i, None)).collect();
     draw_lines(to, [w, h], shown, &style, paint, &mut out);
     out
 }
@@ -4060,6 +4110,80 @@ pub(crate) mod tests {
         assert!(last.at[1] >= 120.0, "{:?}", last.at);
         let shown = lines(0xb4);
         assert!(shown.last().unwrap().at[1] < 120.0);
+    }
+
+    /// FOREIGN OFFICE's title is `FOREIGN /pOFFICE` on one line: the original
+    /// holds it with one blank (QA 340).
+    #[test]
+    fn a_line_break_on_one_line_leaves_no_blank() {
+        let one = |words: &str| {
+            let view = View::default();
+            lay_out(&panel(words, 0x4a4), [0.0, 0.0], &view, &mut Fake)
+        };
+        let title = one("AB /pCDE");
+        assert_eq!(title.len(), 2);
+        assert_eq!(title[1].size[0], "AB CDE".len() as f32 * 5.0);
+    }
+
+    /// A bottom tab's words have a dark copy a pixel right and down, under
+    /// them; and words in the middle stand on a whole pixel, cut.
+    #[test]
+    fn a_tabs_words_have_a_dark_copy_behind_them() {
+        // Three letters are 15 wide in a rect of 60 at 120, 3 in.
+        let plain = lay_out(&panel("ABC", 0x22), [0.0, 0.0], &View::default(), &mut Fake);
+        assert_eq!(plain.len(), 2);
+        assert_eq!(plain[1].at[0], 145.0);
+        let dark = lay_out(
+            &panel("ABC", 0x822),
+            [0.0, 0.0],
+            &View::default(),
+            &mut Fake,
+        );
+        assert_eq!(dark.len(), 3);
+        assert_eq!(dark[2], plain[1]);
+        assert_eq!(dark[1].at, plain[1].at.map(|v| v + 1.0));
+    }
+
+    /// A picture set at run time keeps its own size like the layout's: a
+    /// leader's portrait leaves its frame, an emblem its black surround
+    /// (QA 339).
+    #[test]
+    fn a_picture_set_at_run_time_goes_by_the_placement_byte() {
+        let mut layout = panel("", 0xa4);
+        layout.nodes[0].name = tag("Emblem");
+        let mut view = View::default();
+        view.pictures.insert("Emblem".into(), "frame".into());
+        let mut at = |byte: u8| {
+            let mut hook = hook(10, 1, 0, "BINFODSP", Value::Str(String::new()));
+            hook.values.push(Value::U8(byte));
+            layout.nodes[1] = hook;
+            let placed = lay_out(&layout, [0.0, 0.0], &view, &mut Fake);
+            (placed[0].at, placed[0].size)
+        };
+        assert_eq!(at(1), ([100.0, 50.0], [4.0, 4.0]));
+        assert_eq!(at(3), ([198.0, 88.0], [4.0, 4.0]));
+        assert_eq!(at(0), ([100.0, 50.0], [200.0, 80.0]));
+    }
+
+    /// A line hook is moved right and down by its own numbers and can have a
+    /// length: the white edge right of the HISTORY graph stands 16 in.
+    #[test]
+    fn a_line_hook_is_moved_and_has_a_length() {
+        let mut layout = panel("", 0xa4);
+        let mut at = |side: u8, moved: [i32; 3]| {
+            let mut hook = hook(10, 1, 0, "CNSRLINE", Value::U16(0x7fff));
+            hook.values.push(Value::U8(side));
+            hook.values
+                .extend(moved.map(|v| Value::U32(v.cast_unsigned())));
+            hook.values.extend([Value::U8(1), Value::U8(0)]);
+            layout.nodes[1] = hook;
+            let placed = lay_out(&layout, [0.0, 0.0], &View::default(), &mut Fake);
+            (placed[0].at, placed[0].size)
+        };
+        assert_eq!(at(1, [0, -16, 0]), ([100.0, 113.0], [200.0, 1.0]));
+        assert_eq!(at(3, [-16, 0, 0]), ([283.0, 50.0], [1.0, 80.0]));
+        assert_eq!(at(2, [110, 1, 78]), ([210.0, 51.0], [1.0, 78.0]));
+        assert_eq!(at(0, [1, 1, 199]), ([101.0, 51.0], [199.0, 1.0]));
     }
 
     #[test]
