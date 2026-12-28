@@ -204,7 +204,7 @@ impl Design {
         });
         bays.flat_map(|f| {
             let look = crate::combat::fighter_look(table, &f.weapon);
-            std::iter::repeat_n(look, f.standard.count as usize)
+            vec![look; f.standard.count as usize]
         })
         .collect()
     }

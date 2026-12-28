@@ -7166,6 +7166,29 @@ fn real_design_fighters_come_from_their_parts() {
     assert!(checked >= 3, "{checked}");
 }
 
+/// Every bay of the premade carriers has the look of its fighters' weapon.
+#[test]
+fn real_fighters_shots_have_a_look() {
+    use moo3_sim::fleet::Design;
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.expect("install");
+    let designs = install.ship_designs().expect("designs");
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let rules = moo3_sim::FleetRules::new(&g, &designs);
+    let design = rules.design.as_ref().expect("design rules");
+    let mut checked = 0;
+    for (path, d) in designs.iter() {
+        let d = Design::from_data(d, &rules.weapons);
+        let looks = d.bay_looks(design);
+        assert_eq!(looks.len(), d.combat.bays.len(), "{path}");
+        assert!(looks.iter().all(|&l| l != 0), "{path}: {looks:?}");
+        checked += looks.len();
+    }
+    assert!(checked >= 3, "{checked}");
+}
+
 /// Computer empires design their ships from what they know as a game is
 /// set up, before they get their first ones, and again on turn 16.
 #[test]
