@@ -1,9 +1,10 @@
-# Handoff: nobody still there is dropped from a network game (row 4.14), 2026-12-27
+# Handoff: a space battle seen up close (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+([a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+[TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
 [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
@@ -89,27 +90,36 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/still-here-signals.md). No turn rule and no message changed, so the
-protocol number stays.
+[Plan and outcome](docs/plans/8.1-battle-close-up.md), notes in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md), "Which shots are shown",
+"Fighters over their target", "The end" and "In the port". Drawing only: no turn rule, save or network
+protocol changed.
 
-* **The fault was in the game.** The host drops a player it hears nothing from for 15 seconds, and a
-  machine said nothing while it loaded a game or worked out a turn. A player whose computer took 15
-  seconds longer than the host's was dropped.
-* `Connection::stay_heard` now says "still here" from a thread of its own, from the game's start until
-  the connection goes. A game that has not touched its connection for ten minutes counts as stuck
-  and goes quiet (`STUCK_AFTER`).
-* Silence counts only while the machine listened (`Quiet`), so a host whose computer slept does not
-  drop everyone as it wakes.
-* `real_ambassadors_talk` had nothing to do with its 30 seconds: a slow machine drops late
-  pictures, and it got fewer than the ten it wants. Its clock now waits for each picture.
+* **Explosions and beams.** The original does not draw every shot, as was read before. A few stand for all
+  a ring's, one by one over two seconds, between ships picked at random (`volleys.rs`).
+* **The white and pink spokes** were the port's own line for shots without a look. Fighters' shots have
+  one, in their own weapon table: the red and blue beams.
+* **Fighters over a fleet** open out from 200 to 2,000 units round their middle and criss-cross it, so
+  their beams come from every side (`swarm.rs`).
+* **The wheel**, in a battle and on the galaxy map: a notch lasts a number of the original's drawn frames,
+  so it depends on the computer. PR 694 took 60 a second. The original draws about 40, under Wine and in
+  a copy on Windows; the port now goes by that (`hotkeys::DRAWN_FRAME`).
+* **DEFEAT!** is dark red, VICTORY! dark green, a draw dark yellow.
 
 ## Left
 
-* Not tried: two computers with one put to sleep, and a long game's load between two computers.
-  The tests cover a slow load on one computer, and a sleep only by its clock.
-* Next, each its own thread: telling a guest when the host leaves, and Master's Notes coming back
-  after rejoining.
-* To load a test on purpose without slowing the other threads: pin it to one core at idle priority
-  beside one busy program on that core.
-* The lists of [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md)
-  and the handoffs it names still stand.
+* At Tania the original still shows somewhat more beams at one time (5 to 10, here 2 to 6). Not explained.
+* There the original's enemy fighters open out over the fleet 18.6 to 22 seconds into the battle by its
+  clock, the port's at about 14. Where fleets start was not compared.
+* A missile launch is drawn as one missile; the original draws each.
+* How long fighters take to open out and close up (a second) is the port's own.
+* Scripts in `MOO3_RE/closeup81`: `live.py` with `ptania.py` or `pend.py` films the port at Tania,
+  `orig.py` with `mapload.py`, `endturn.py`, `tania.py` or `starttania.py` a copy of the original,
+  `wing.py` and `wan.py` read its fighters' places. The copy was deleted; make a new one from the
+  install, never play the install itself.
+* The lists of [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+  [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md),
+  [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
+  [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
+  [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand,
+  but for what a wing does over its target.

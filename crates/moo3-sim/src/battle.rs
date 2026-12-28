@@ -62,7 +62,7 @@ use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
-use crate::film::{Actor, ActorKind, Film, Happening, Source, Taken, Tally};
+use crate::film::{struck, Actor, ActorKind, Film, Happening, Source, Struck, Taken, Tally};
 use crate::fleet::CombatProfile;
 use tactics::{Firing, Station, Tactics};
 
@@ -1452,7 +1452,15 @@ pub fn resolve_on(
                                 let hit = strike(&mut ships, &mut flying, to, &weapon, at, t, rng);
                                 volleys += 1;
                                 if let Some(film) = film.as_deref_mut() {
-                                    note_shot(film, &mut tally, t, i, &weapon, to, (source, hit));
+                                    note_shot(
+                                        film,
+                                        &mut tally,
+                                        t,
+                                        (i, source),
+                                        (&ships, to),
+                                        &weapon,
+                                        &hit,
+                                    );
                                 }
                             }
                             next_fire(t, &weapon)
@@ -1488,7 +1496,15 @@ pub fn resolve_on(
                 };
                 volleys += u32::from(fired.is_some());
                 if let (Some(film), Some((target, hit))) = (film.as_deref_mut(), fired) {
-                    note_shot(film, &mut tally, t, i, &weapon, target, (source, hit));
+                    note_shot(
+                        film,
+                        &mut tally,
+                        t,
+                        (i, source),
+                        (&ships, target),
+                        &weapon,
+                        &hit,
+                    );
                 }
             }
             for r in 0..ships[i].racks.len() {
@@ -1629,29 +1645,41 @@ pub fn resolve_on(
     }
 }
 
-/// Keep a shot of ship `i`'s in the film, and what it took in the tally.
+/// Keep a weapon's shots from ship `i` in the film, and what they took in
+/// the tally.
 fn note_shot(
     film: &mut Film,
     tally: &mut Tally,
     t: i64,
-    i: usize,
+    (i, source): (usize, Source),
+    (ships, target): (&[CombatShip], Target),
     weapon: &Weapon,
-    target: Target,
-    (source, (struck, taken)): (Source, (u8, Taken)),
+    hit: &Struck,
 ) {
-    let what = match target {
-        Target::Ship(to) => Happening::Shot {
+    let Target::Ship(to) = target else {
+        film.note(t, Happening::Intercept { from: i });
+        return;
+    };
+    // The original marks the end of the last ship of a design in its ring
+    // (`0x470a30`), but no planet's.
+    let last = !ships[to].alive() && !ships[to].planet && {
+        let mut others = film.actors.iter().zip(ships);
+        let same = film.actors.get(to);
+        !others.any(|(a, s)| Some(a) == same && s.alive())
+    };
+    for (bits, count) in hit.kinds() {
+        let ended = last && bits & struck::DESTROYED != 0;
+        let shot = Happening::Shot {
             from: i,
             to,
             visual: weapon.visual,
-            struck,
-        },
-        Target::Missile(_) => Happening::Intercept { from: i },
-    };
-    film.note(t, what);
-    if let Target::Ship(to) = target {
-        tally.add(film, (i, source), to, taken);
+            struck: bits | if ended { struck::LAST } else { 0 },
+            by: hit.by,
+            count,
+        };
+        film.note(t, shot);
     }
+    tally.add(film, (i, source), to, hit.taken);
 }
 
 /// Hundredths of a second between a side's looks at who is left (the
@@ -1793,7 +1821,7 @@ fn shoot(
     (ground, guns, roll): (&Ground, &Reach, &Roll),
     t: i64,
     rng: &mut GameRng,
-) -> Option<(Target, (u8, Taken))> {
+) -> Option<(Target, Struck)> {
     let side = ships[i].side;
     let reach = Fixed::from_int(STRIKE_RANGE);
     let aimed = if ships[i].fighter {
@@ -1821,7 +1849,7 @@ fn shoot(
     Some((aimed, hit))
 }
 
-/// A volley of `weapon` at `target` from `at` off: its hits' result bits
+/// A volley of `weapon` at `target` from `at` off: its hits by their result bits
 /// and what they took.
 fn strike(
     ships: &mut [CombatShip],
@@ -1831,20 +1859,19 @@ fn strike(
     at: Fixed,
     t: i64,
     rng: &mut GameRng,
-) -> (u8, Taken) {
+) -> Struck {
     let target = match target {
         Target::Ship(k) => &mut ships[k].defenses,
         Target::Missile(k) => &mut flying[k].defenses,
     };
     let volley = fire(weapon, &Shot::at(at), rng);
-    let (mut struck, mut taken) = (0, Taken::default());
+    let by = u32::try_from(volley.damage.trunc() + 1).unwrap_or(0);
+    let mut hit = Struck::new(by, volley.misses);
     for _ in 0..volley.hits {
         let damage = weapon.roll(volley.damage, rng);
-        let r = target.take(weapon.hit(damage, t), rng);
-        struck |= crate::film::struck::of(&r);
-        taken.add(&r);
+        hit.add(&target.take(weapon.hit(damage, t), rng));
     }
-    (struck, taken)
+    hit
 }
 
 /// Whether any enemy ship or planet is within ship `i`'s guns' reach.
@@ -2698,6 +2725,13 @@ pub fn fight_scheduled_battles(
                 }
                 ids.push(i);
                 let mut combatant = CombatShip::from_profile(side as u8, &design.combat);
+                let rules = state.fleet_rules.as_ref();
+                if let Some(rules) = rules.and_then(|f| f.design.as_ref()) {
+                    let looks = design.bay_looks(rules);
+                    for (b, look) in combatant.bays.iter_mut().zip(looks) {
+                        b.bay.weapon.visual = look;
+                    }
+                }
                 combatant.group = ship.task_force.map(|t| t.0);
                 if today && design.kind == crate::fleet::HullKind::System {
                     // An empire's system ships are one task force.

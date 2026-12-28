@@ -86,6 +86,8 @@ pub struct FighterWeapon {
     pub hull_damage_mod: f64,
     pub damage_capacity: f64,
     pub fragility: f64,
+    /// How its shots look ([`ShipWeapon::visual`]).
+    pub visual: i64,
 }
 
 /// A row with a minimum and an optional maximum.
@@ -278,6 +280,7 @@ pub fn load(set: &RuleSet) -> Result<CombatRules> {
                 hull_damage_mod: cx.f64(row, "HullDMod")?,
                 damage_capacity: cx.f64(row, "DamagCap")?,
                 fragility: cx.f64(row, "Fragilty")?,
+                visual: cx.i64(row, "Visual").unwrap_or(0),
             })
         })?,
         constants: constants(set)?,
