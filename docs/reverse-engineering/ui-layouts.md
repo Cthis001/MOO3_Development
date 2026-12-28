@@ -3127,6 +3127,30 @@ Escape on this screen presses its BACK button
 (`tGameStateMultiPlayerScreen_v2`, `0x4eef70`: key `0x1b` finds
 `btnBack` and clicks it).
 
+**Searching** (read, and watched 2026-12-27 in a copy that searched one PC only). From the
+screen's opening on, until a game is hosted or joined, the original broadcasts `B` to UDP 25711
+every 2.5 seconds, whatever the radio says (`0x4a86d0` state 2, `0x4a72a0`, `0x76b430`), and
+listens a tenth of a second. The list is made anew after each search while LAN is chosen
+(`0x4ef0e0`: `0x958d34` is 0) and stays as it was on IP Address. A host that misses one search
+leaves the list, and once the list is empty the panel goes too (`0x4f08d0`). REFRESH SERVERS does
+nothing: its routine (`0x4ef490`) works for GameSpy alone, and on IP Address it has none
+(`0x4efeb0`). The port searches as often (`moo3_client::search`), on a thread, and keeps a game's
+row and pick from one search to the next.
+
+**The radio and the panel** (watched the same day). Only the radio's own buttons choose the
+connection: a click in an address box or on a game leaves it. Picking IP Address puts the cursor in
+no box, and greys CREATE GAME and RESUME GAME until LAN or CANCEL (`0x4efeb0`, `0x4ef4e0`). CANCEL
+empties the panel and leaves the radio. REQUEST JOIN joins the game picked in the list if the panel
+came by a click on it (`0x4f0160`, `0x4f02a0`), also with IP Address chosen, else the address typed.
+
+**Typing the address** (watched the same day). Each box takes three digits. A full box refuses
+more, a point is refused anywhere, and neither moves the cursor on; only a click or Tab does. Tab
+looks for a text box among the rects beside its own, and round again (`0x730570`, `0x72f7c0`): the
+four address boxes are a ring, so are Player Name and Game Name, and Your Name and the chat box keep
+it. Enter does nothing but in the chat box: no other has a routine for it (`+0x14c`, `0x72f5f0`). So
+over an address already there, "192.168.86.180" changes nothing: each box has to be emptied
+first. The port does the same (`Setup::key`).
+
 **SEND MESSAGE** starts grey (`0x4f19e0` calls its slot `0x8c`). After each change to
 the chat box it lights if the box holds more than blanks (`0x731180`) and the network
 is up (`+0x12d0`, set by `0x6fc180` on hosting or connecting), and greys otherwise
@@ -3137,9 +3161,8 @@ lines fit; the games' pane's has not.
 
 The panel's title is drawn above it, level with CONNECTION. The chat box
 (`ChatRect`, a typed line in `ChatMsgR` and `SEND MESSAGE`) shows the
-lobby's status and chat lines. AVAILABLE GAMES (`GamesRct`) lists LAN
-games found by REFRESH SERVERS or by picking LAN; a click picks one to
-join. RESUME GAME lists the saved games in the same box instead (a
+lobby's status and chat lines. AVAILABLE GAMES (`GamesRct`) lists the LAN
+games found; a click picks one to join. RESUME GAME lists the saved games in the same box instead (a
 second click goes back); one picked, CREATE GAME hosts it, and LAUNCH
 waits until as many players as the save had have joined. That list is the port's:
 the original opens its LOAD GAME panel (`0x4f1510`, `0x44a8d0`), then GAME PARAMETERS
