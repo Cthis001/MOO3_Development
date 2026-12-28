@@ -198,6 +198,12 @@ impl CombatShip {
         !self.defenses.destroyed
     }
 
+    /// Whether bay `b`'s fighter is the first of those one item launches
+    /// (`0x5238c0`). An item's bays are alike and follow each other here.
+    fn launches_first(&self, b: usize) -> bool {
+        b == 0 || self.bays[b - 1].bay != self.bays[b].bay
+    }
+
     /// Whether it can break off: a ship of a task force, but not of the
     /// system ships' (`+0x1d`, `0x525970`).
     fn can_leave(&self) -> bool {
@@ -1624,6 +1630,7 @@ pub fn resolve_on(
                 let way = (nearest - Fixed::from_int(STRIKE_RANGE)).max(Fixed::ZERO);
                 let flight = flight_time(way, FIGHTER_SPEED);
                 let (side, group) = (ships[i].side, ships[i].group);
+                let first = ships[i].launches_first(b);
                 ships.push(CombatShip::launched(side, group, &bm.bay, t, flight));
                 roll.add(&ships, ships.len() - 1);
                 due_at.push(due(&ships[ships.len() - 1]));
@@ -1635,7 +1642,11 @@ pub fn resolve_on(
                         side,
                         piece: film.actors.get(i).map_or(0, |a| a.piece),
                         party: film.actors.get(i).map_or(Party::Planet(0), |a| a.party),
-                        kind: ActorKind::Fighter { from: i, at: t },
+                        kind: ActorKind::Fighter {
+                            from: i,
+                            at: t,
+                            first,
+                        },
                     });
                 }
             }
@@ -1732,13 +1743,9 @@ fn note_shot(
         film.note(t, Happening::Intercept { from: i });
         return;
     };
-    // The original marks the end of the last ship of a design in its ring
-    // (`0x470a30`), but no planet's.
-    let last = !ships[to].alive() && !ships[to].planet && {
-        let mut others = film.actors.iter().zip(ships);
-        let same = film.actors.get(to);
-        !others.any(|(a, s)| Some(a) == same && s.alive())
-    };
+    // The original marks the end of the last ship of a stack (`0x470a30`),
+    // but no planet's. In a battle each ship and fighter is a stack.
+    let last = !ships[to].planet;
     for (bits, count) in hit.kinds() {
         let ended = last && bits & struck::DESTROYED != 0;
         let shot = Happening::Shot {
@@ -1939,9 +1946,15 @@ fn strike(
     let volley = fire(weapon, &shot, rng);
     let by = u32::try_from(volley.damage.trunc() + 1).unwrap_or(0);
     let mut hit = Struck::new(by, volley.misses);
+    let mut ended = false;
     for _ in 0..volley.hits {
         let damage = weapon.roll(volley.damage, rng);
-        hit.add(&target.take(weapon.hit(damage, t), rng));
+        let r = target.take(weapon.hit(damage, t), rng);
+        // Nothing is counted past the one that ends it (`0x470a30`).
+        if !ended {
+            hit.add(&r);
+        }
+        ended |= r.destroyed;
     }
     hit
 }
