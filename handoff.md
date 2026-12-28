@@ -1,9 +1,10 @@
-# Handoff: enemy fighters at the end of a lost battle (row 8.1), 2026-12-28
+# Handoff: the speed of AUTO-BUILD's colony ships (part of row 8.7), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([TURN over the Game Menu](docs/handoffs/turn-over-game-menu/handoff.md),
+([enemy fighters at the end of a lost battle](docs/handoffs/fighters-over-a-planet/handoff.md),
+[TURN over the Game Menu](docs/handoffs/turn-over-game-menu/handoff.md),
 [the panels of a watched battle](docs/handoffs/watched-battle-panels/handoff.md),
 [ships close up after losses](docs/handoffs/ships-close-up/handoff.md),
 [the Planets list's filters and SCRAP ITEM's details](docs/handoffs/planets-filter-scrap-details/handoff.md),
@@ -124,30 +125,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-fighters-over-a-planet.md). QA saw no enemy left on the screen at the end of a lost battle at
-Tania, where the original shows small groups. Network protocol 79; saves of earlier builds keep the old rule
-(`PastRules::planets_face_north`).
+[Plan](docs/plans/auto-build-speed.md). QA's Trilarian turn 41 save: AUTO-BUILD's colony star ship was on a larger
+hull than the original's, took less capacity and went 180 Gm/s, not 1080. No turn rule, order, protocol or save change.
 
-* **The groups are fighters**, not ships, and the port had them too: alive, seen and drawn, but outside the picture. In
-  QA's battle none was in it from 36 seconds on.
-* **A battle's planets face the way everyone starts out facing**, as read out of the running original. They faced +y,
-  and fighters that had finished our fleet waited on the far side of the planet, just past the picture's edge. They now
-  wait on the near side, as in the original.
-* **What is left of it is chance.** With nobody left to fight, fighters fly to places at random in both games, so a
-  battle can still end with an empty picture.
+* **The larger hull is cthis's choice** (bug 185: the smallest hull that fits) and stays.
+* **The figures were right.** For the same hull, parts and engine speed the port gives every figure QA read.
+* **The slow engine is gone.** A design moved up a size had its engine at a tenth of its best speed. It now runs as
+  fast as the room left allows, up to the 60 percent the original asks for (`designer::quicken`): 1021 Gm/s for that
+  colony ship at 284/284, same hull and cost.
+* The computers' designs come from `auto_design` and `smallest_design`, which are as they were.
 
 ## Left
 
-* Not looked at in a running window: worked out from the places in the film and in recordings of the original.
-* QA copy B is recording more battles of the original from the south-west of the screen (the enemy in the east) to see
-  whether our fleet's life there, 5 seconds shorter in the port, is real.
-  The way planets face does not change it (33.0 seconds before, 32.9 now, 13 battles).
-* From the north the port's enemy fighters are still some 2.5 seconds late.
+* Nothing here. The Planets screen's picked planet, from the same QA report, is another thread's.
 
 ## Traps
 
-* QA's compass is the screen's: "from the south-west" is an enemy in the east (+x) of the map. The opening camera is
-  turned by 120 degrees.
-* `MOO3_RE/gone82` has the probe (`probe/tac_probe.rs`, put it in `crates/moo3-net/examples`; `LATE=1` prints where wings
-  are late in a battle) and `fly.py`, which says when one is in the opening picture, for the port and the recordings.
-* `MOO3_BATTLE_LAST=1` in `battle_compare` now means the rules until protocol 78.
+* The size box keeps the hull AUTO-BUILD moved up to, so the next mission is designed for that size. QA's Light Cruiser
+  system ship came from the colony ship before it.
