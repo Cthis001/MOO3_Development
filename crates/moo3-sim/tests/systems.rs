@@ -13509,23 +13509,116 @@ fn growth_spills_into_empty_regions() {
         .all(|r| r.others().is_none()));
 }
 
+/// How far `who`'s migrants reach from a star, by today's rules or by those
+/// until network protocol 73.
+fn reach_by(
+    s: &moo3_sim::GameState,
+    from: moo3_core::StarId,
+    who: moo3_core::EmpireId,
+    today: bool,
+) -> Vec<Option<u8>> {
+    use moo3_sim::migration::{jumps, old_systems, Ways};
+    let had = old_systems(&s.empires, s.galaxy.stars.len());
+    let ways = Ways {
+        lanes: &s.galaxy.lanes,
+        wormholes: if today { &s.galaxy.wormholes } else { &[] },
+        fog: &s.fog,
+        fleets: &s.fleets,
+        had: today.then_some(had.as_slice()),
+    };
+    jumps(&ways, &s.galaxy.systems, from, who)
+}
+
+/// Migrants go through a wormhole as along a lane, and through another
+/// empire's system when theirs has people on a planet nobody owns there, or
+/// once had a planet there. Another empire's system of that kind stops them.
+#[test]
+fn migrants_go_through_wormholes_and_old_systems() {
+    use moo3_core::StarId;
+    let (mut s, me, home, _, _) = settlers_at_home();
+    let other = s.empires.iter().find(|e| e.id != me && e.id.0 != 0);
+    let other = other.unwrap().id;
+    // A star with planets and nobody there, with no lane to home.
+    let empty = |n: usize| {
+        let star = StarId(n as u32);
+        let system = s.galaxy.systems[n].as_ref();
+        n != 0
+            && star != home
+            && system.is_some_and(|y| {
+                y.planets.iter().any(|p| !p.body.regions.is_empty())
+                    && y.planets.iter().all(|p| {
+                        p.owner.is_none() && p.body.regions.iter().all(|r| r.holder.is_none())
+                    })
+            })
+            && !s.fleets.task_forces.iter().any(|t| t.star == star)
+    };
+    let far = (0..s.galaxy.systems.len()).find(|&n| empty(n)).unwrap();
+    let to = StarId(far as u32);
+    s.galaxy.lanes.clear();
+    s.fog.lanes.clear();
+    s.galaxy.wormholes = vec![moo3_sim::galaxy::Wormhole {
+        a: to,
+        b: home,
+        two_way: true,
+        length: 5,
+    }];
+    assert_eq!(reach_by(&s, home, me, true)[far], None, "not explored");
+    s.fog.explore(&mut s.galaxy, me, to);
+    assert_eq!(reach_by(&s, home, me, true)[far], Some(1));
+    assert_eq!(reach_by(&s, home, me, false)[far], None);
+
+    // By a lane from here on, as the old rules know those.
+    s.galaxy.wormholes.clear();
+    s.galaxy.lanes = vec![moo3_sim::lanes::Lane {
+        from: home,
+        to,
+        level: 0,
+    }];
+    s.fog.lanes = vec![[1 << me.0, 0]];
+    let both =
+        |s: &moo3_sim::GameState| [true, false].map(|today| reach_by(s, home, me, today)[far]);
+    assert_eq!(both(&s), [Some(1), Some(1)]);
+    let at = {
+        let planets = &s.galaxy.systems[far].as_ref().unwrap().planets;
+        planets.iter().position(|p| !p.body.regions.is_empty())
+    };
+    let at = at.unwrap();
+    let hold = |s: &mut moo3_sim::GameState, who| {
+        let planets = &mut s.galaxy.systems[far].as_mut().unwrap().planets;
+        planets[at].body.regions[0].holder = Some(who);
+    };
+    let had = |s: &mut moo3_sim::GameState, who| {
+        let e = s.empires.iter_mut().find(|e| e.id == who).unwrap();
+        e.systems.push(to);
+    };
+    // Another empire's people, or a planet it had once, close the way.
+    let mut theirs = s.clone();
+    hold(&mut theirs, other);
+    assert_eq!(both(&theirs), [None, Some(1)]);
+    let mut once = s.clone();
+    had(&mut once, other);
+    assert_eq!(both(&once), [None, Some(1)]);
+    // Their own open it again.
+    hold(&mut once, me);
+    assert_eq!(both(&once), [Some(1), Some(1)]);
+    had(&mut theirs, me);
+    assert_eq!(both(&theirs), [Some(1), Some(1)]);
+    // Through a system another empire has a planet in, too.
+    let planets = &mut theirs.galaxy.systems[far].as_mut().unwrap().planets;
+    planets[at].owner = Some(other);
+    assert_eq!(both(&theirs), [Some(1), None]);
+    // But not one where they are blockaded.
+    theirs.galaxy.systems[far].as_mut().unwrap().blockaded = vec![me];
+    assert_eq!(both(&theirs), [None, None]);
+}
+
 /// How far migrants reach: along lanes their empire knows, to stars it
 /// has explored where no one else is.
 #[test]
 fn migrants_reach_explored_stars_along_known_lanes() {
     use moo3_core::StarId;
-    use moo3_sim::migration::jumps;
     let (mut s, me, home, _, _) = settlers_at_home();
-    let reach = |s: &moo3_sim::GameState, from, who| {
-        jumps(
-            &s.galaxy.lanes,
-            &s.fog,
-            &s.fleets,
-            &s.galaxy.systems,
-            from,
-            who,
-        )
-    };
+    let reach = |s: &moo3_sim::GameState, from, who| reach_by(s, from, who, true);
     let near: Vec<StarId> = s
         .galaxy
         .lanes
