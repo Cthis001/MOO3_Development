@@ -275,15 +275,21 @@ first. Until protocol 40 a turn with only such battles went straight on.
     same turn. The client's chat panel says who left, and its tab blinks.
   * Rejoining (client `net::Door`): the host keeps listening after the
     start and keeps the game so far (start and turns). Between turns a
-    player who connects takes the first person's empire, by the start's
-    list, that has no seat, and gets the game as a `Resync` (as a resumed
+    player who connects takes a person's empire that has no seat, and gets the game as a `Resync` (as a resumed
     game is sent), with their new client id in the list of people. They
     rebuild it by playing the turns again. The next turn's orders start
     with a system `SetController(Human)` for every seated empire the AI
     plays (`turn::reseated`), so their empire is theirs again on every
     machine. Anyone connecting when no empire is free is refused ("the
     game is full"). Who rejoins is not checked: a player whose name is a free
-    empire's gets that one, anyone else the first that is free.
+    empire's gets that one (4.18: capitals and blanks around it do not count).
+    Under any other name they get the only free one; with more than one free
+    they are refused and told whose are free, so that nobody plays another
+    player's empire unawares.
+  * How the turn stands (4.18, `net::turn_so_far`): after the `Resync` come
+    `PlayerLeft` and `PlayerJoined` for who left or came back since the turn
+    began, and the `Commit` of each player who has ended it, as the others
+    heard them. An older build reads these too, so `PROTOCOL` stays.
   * The LAN beacon (`moo3_net::Listing`) belongs to the lobby and then to
     the `Door`, so a LAN search finds the game while it is played, marked
     as started, with its free seats. A new host opens one when it had

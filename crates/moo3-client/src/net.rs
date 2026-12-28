@@ -314,7 +314,7 @@ fn theirs(free: &[(usize, String)], name: &str) -> Result<usize, String> {
         (None, _) => {
             let names: Vec<&str> = free.iter().map(|f| f.1.trim()).collect();
             Err(format!(
-                "nobody called {name} has left this game. Type your empire's name as Your Name \
+                "Nobody called {name} has left this game. Type your empire's name as Your Name \
                  and join again: {}",
                 names.join(" or ")
             ))
