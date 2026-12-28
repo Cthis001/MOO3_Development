@@ -7522,31 +7522,22 @@ pub const PLANET_FILTER_NAMES: [&str; 8] = [
 ];
 
 /// Whether a planet's line passes the ticked filters. "Within Borders"
-/// is a system where the empire holds a planet; an enemy is an empire at
-/// war with it with a task force at the star. "Similar Environment" keeps
+/// is a system where the empire is or one its systems enclose
+/// ([`moo3_sim::settling::within_borders`]); "No Enemy Presence" one
+/// where no other empire is, at war or not
+/// ([`moo3_sim::settling::others_at`]). "Similar Environment" keeps
 /// planets of climate class 0 to 3 (`0x4ce2c0`) for the species VIEW BY
 /// names, or the empire's own. Revolt and Unrest are one test, as in the
 /// original (`0x4ce5e2`): a worst region's state of 1 to 4, anyone's planet.
 fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, view: usize) -> bool {
     let on = |k: u8| filters & (1 << k) != 0;
-    let enemy_here = || {
-        state.fleets.task_forces.iter().any(|tf| {
-            tf.star.0 as usize == r.star
-                && tf.travel.is_none()
-                && tf.owner != me
-                && state
-                    .diplomacy
-                    .relation(me, tf.owner)
-                    .is_some_and(|rel| rel.stance == moo3_sim::diplomacy::Stance::War)
-        })
+    let others_here = || {
+        u32::try_from(r.star)
+            .is_ok_and(|s| moo3_sim::settling::others_at(state, me, moo3_core::StarId(s)))
     };
-    let mine_in_system = || {
-        state
-            .galaxy
-            .systems
-            .get(r.star)
-            .and_then(Option::as_ref)
-            .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(me)))
+    let within = || {
+        u32::try_from(r.star)
+            .is_ok_and(|s| moo3_sim::settling::within_borders(state, me, moo3_core::StarId(s)))
     };
     let similar = || {
         judged_species(state, me, view)
@@ -7566,8 +7557,8 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
     (!(on(0) || on(1)) || unrest())
         && (!on(2) || holder.is_none())
         && (!on(3) || holder == Some(me))
-        && (!on(4) || !enemy_here())
-        && (!on(5) || mine_in_system())
+        && (!on(4) || !others_here())
+        && (!on(5) || within())
         && (!on(6) || similar())
         && (!on(7)
             || r.owner == Some(me)

@@ -545,6 +545,9 @@ pub struct PlanetScreen {
     build: Option<(economics::Choice, u8)>,
     /// The picked entry of the open queue.
     entry: Option<u8>,
+    /// The entry SCRAP ITEM just took out: its particulars stay until
+    /// something else is picked.
+    scrapped: Option<moo3_sim::shipyard::BuildItem>,
     /// The entry or offer the last press was on, for a double click.
     clicked: Option<Act>,
     held: Option<funds::Held>,
