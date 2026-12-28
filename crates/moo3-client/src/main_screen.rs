@@ -4758,10 +4758,7 @@ pub fn fleet_item(
             };
             var.texts.insert("sdfFISiz".into(), size);
             var.texts.insert("sdfFIMis".into(), facts.mission.clone());
-            var.texts.insert(
-                "sdfFILoc".into(),
-                if status.is_empty() { at } else { String::new() },
-            );
+            var.texts.insert("sdfFILoc".into(), at);
             var.texts.insert("sdfFISta".into(), status);
             ("Fleets_Starships", FLEET_VAR_TF)
         }
@@ -11423,7 +11420,8 @@ pub(crate) mod tests {
         let (_, _, var) =
             fleet_item(&state, me, FleetLine::TaskForce(id), &names, &queued).unwrap();
         assert_eq!(var.texts["sdfFISta"], "DISBAND");
-        assert!(var.texts["sdfFILoc"].is_empty());
+        // Drawn over the location, which still shows.
+        assert!(!var.texts["sdfFILoc"].is_empty());
         assert_eq!(
             fleet_button_order(&state, id, 0, &queued),
             Command::KeepTaskForce { task_force: id }

@@ -399,12 +399,59 @@ pub struct PastRules {
     /// ship already lost, and nobody shoots better or worse for how many are
     /// after it. As until network protocol 69.
     pub before_volleys: bool,
+    /// Task forces marked to disband or be scrapped, and ground forces marked
+    /// to break up, end after the turn's battles, so they fight once more. As
+    /// until network protocol 70.
+    pub disbands_after_battles: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 40] = [
+    pub const ALL: [PastRules; 41] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -446,6 +493,7 @@ impl PastRules {
             fires_at_first_look: false,
             spends_after_battles: false,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -488,6 +536,7 @@ impl PastRules {
             fires_at_first_look: false,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -530,6 +579,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -572,6 +622,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -614,6 +665,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -656,6 +708,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -698,6 +751,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -740,6 +794,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -782,6 +837,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -824,6 +880,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -866,6 +923,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -908,6 +966,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -950,6 +1009,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -992,6 +1052,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1034,6 +1095,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1076,6 +1138,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1118,6 +1181,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1160,6 +1224,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1202,6 +1267,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1244,6 +1310,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1286,6 +1353,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1328,6 +1396,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1370,6 +1439,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1412,6 +1482,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1454,6 +1525,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1496,6 +1568,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1538,6 +1611,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1580,6 +1654,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1622,6 +1697,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1664,6 +1740,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1706,6 +1783,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1748,6 +1826,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1790,6 +1869,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1832,6 +1912,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1874,6 +1955,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1916,6 +1998,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -1958,6 +2041,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2000,6 +2084,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2042,6 +2127,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2084,6 +2170,7 @@ impl PastRules {
             fires_at_first_look: true,
             spends_after_battles: true,
             before_volleys: true,
+            disbands_after_battles: true,
         },
     ];
 
@@ -3836,25 +3923,10 @@ impl GameState {
         }
     }
 
-    /// Production, growth and research; only growth so far.
-    fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) {
-        // Each empire's own modifier list empties first (slot 49,
-        // `0x6781f0`), taking what specials found last turn gave.
-        for e in &mut self.empires {
-            e.own_effects.clear();
-        }
-        // Random events come before the empires' turns (`0x6baba0`).
-        steps.at(Step::Events, &self.reports);
-        self.random_events();
-        // Then the galaxy's modifier lists are rebuilt (`0x4ac140`): found
-        // ruins feed their finders.
-        for (id, entry) in crate::specials::ruin_effects(&self.galaxy.systems) {
-            if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
-                e.own_effects.push(entry);
-            }
-        }
-        steps.at(Step::Expeditions, &self.reports);
-        self.expeditions();
+    /// The task forces marked by order 79 are disbanded and those marked by
+    /// order 77 scrapped, in their sectors' turn (slot 45, `0x6c34a0`), before
+    /// anything moves or fights.
+    fn end_marked_task_forces(&mut self, steps: &mut Steps) {
         steps.at(Step::Disbands, &self.reports);
         // Task forces marked by order 79 are disbanded (the sectors'
         // turns, `0x6c34a0`, `0x49c460`): their ships go back to the
@@ -3898,29 +3970,56 @@ impl GameState {
                 self.reports[before..].rotate_left(told);
             }
         }
-        // Every force's units train, on planets and aboard task forces,
-        // and those marked by order 78 break up (the sectors' turns),
-        // before the empires' turns see to their pools.
-        for tf in &mut self.fleets.task_forces {
-            tf.troops.iter_mut().for_each(crate::ground::train_force);
-        }
+    }
+
+    /// Ground forces on planets marked by order 78 break up, at the end of
+    /// their sector's turn (slot 45, `0x6c34a0`).
+    fn break_up_marked_forces(&mut self) {
         let mut pools: Vec<(EmpireId, &mut Vec<Option<crate::ground::Trooper>>)> = self
             .empires
             .iter_mut()
             .map(|e| (e.id, &mut e.troop_pool))
             .collect();
-        for planet in self
-            .galaxy
-            .systems
-            .iter_mut()
-            .flatten()
-            .flat_map(|s| s.planets.iter_mut())
-        {
-            planet
-                .troops
-                .iter_mut()
-                .for_each(crate::ground::train_force);
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        for planet in planets.flat_map(|s| s.planets.iter_mut()) {
             crate::ground::break_up_marked(&mut planet.troops, &mut pools, &mut self.reports);
+        }
+    }
+
+    /// Production, growth and research; only growth so far.
+    fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) {
+        // Each empire's own modifier list empties first (slot 49,
+        // `0x6781f0`), taking what specials found last turn gave.
+        for e in &mut self.empires {
+            e.own_effects.clear();
+        }
+        // Random events come before the empires' turns (`0x6baba0`).
+        steps.at(Step::Events, &self.reports);
+        self.random_events();
+        // Then the galaxy's modifier lists are rebuilt (`0x4ac140`): found
+        // ruins feed their finders.
+        for (id, entry) in crate::specials::ruin_effects(&self.galaxy.systems) {
+            if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
+                e.own_effects.push(entry);
+            }
+        }
+        steps.at(Step::Expeditions, &self.reports);
+        self.expeditions();
+        if self.past.disbands_after_battles {
+            self.end_marked_task_forces(steps);
+        }
+        // Every force's units train, on planets and aboard task forces,
+        // before the empires' turns see to their pools.
+        for tf in &mut self.fleets.task_forces {
+            tf.troops.iter_mut().for_each(crate::ground::train_force);
+        }
+        let planets = self.galaxy.systems.iter_mut().flatten();
+        for planet in planets.flat_map(|s| s.planets.iter_mut()) {
+            let troops = planet.troops.iter_mut();
+            troops.for_each(crate::ground::train_force);
+        }
+        if self.past.disbands_after_battles {
+            self.break_up_marked_forces();
         }
         // Each empire's turn (slot 44) counts its reserve ships' wait down,
         // then its troop pool's.
@@ -7195,7 +7294,11 @@ impl GameState {
         // spend (slot 45, `0x6da450`).
         self.scrap_marked(&marks, false);
         // Task forces move right after orders, in each empire's update
-        // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
+        // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`). Those
+        // marked to end do so instead.
+        if !self.past.disbands_after_battles {
+            self.end_marked_task_forces(steps);
+        }
         let costs = self
             .fleet_rules
             .as_ref()
@@ -7210,6 +7313,10 @@ impl GameState {
             &self.galaxy,
             &self.diplomacy,
         );
+        // Then marked ground forces break up, before the planets spend.
+        if !self.past.disbands_after_battles {
+            self.break_up_marked_forces();
+        }
     }
 
     /// The step after the orders (`0x4ac530`) starts each empire's update

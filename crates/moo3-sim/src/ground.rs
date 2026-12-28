@@ -1207,7 +1207,7 @@ pub struct GroundForce {
     pub empire: moo3_core::EmpireId,
     /// Its units (`+0x14`/`+0x18`).
     pub units: Vec<Trooper>,
-    /// Marked by order 78 to break up at the end of the turn (`+0x45`).
+    /// Marked by order 78 to break up before the turn's battles (`+0x45`).
     pub breaking: bool,
     /// What it was formed as (`+0x1e`, the army builder's level): a
     /// division 0, a corps 1 or an army 2. It sets what its units cost a

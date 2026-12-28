@@ -1,9 +1,10 @@
-# Handoff: how strong a planet's missile base is (row 8.1), 2026-12-27
+# Handoff: marked task forces leave before the battles (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the star map's place](docs/handoffs/map-place-and-presses/handoff.md),
+([how strong a missile base is](docs/handoffs/missile-base/handoff.md),
+[the star map's place](docs/handoffs/map-place-and-presses/handoff.md),
 [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
 [words at the original's height](docs/handoffs/word-heights/handoff.md),
 [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
@@ -94,30 +95,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-missile-base.md). Network protocol 70; the old rules stay for saved
-games (`PastRules::before_volleys`).
+[Plan](docs/plans/8.1-marked-forces-leave-first.md). Network protocol 71; the old order stays for saved
+games (`PastRules::disbands_after_battles`).
 
-* At Tania on the KLACKON turn 202 save the enemy now loses 15 of 180 ships on average over 48 dice
-  (36 before). The original lost 13 on average in 14 battles, 1 to 18.
-* A volley (guns, missiles or fighters) picks all its targets before any of it lands, so some of it
-  is spent on ships already lost.
-* **Ganging up does count in the original.** Our notes said it did not. A ship two or more enemies
-  are after hits 0.7 times as often, one nobody is after from further away. Each side lists who is
-  after whom every five seconds; in over a fifth of battles a side never does, by a slip of the
-  original's that the port keeps (bug 86).
-* The base itself was right already: 30 missiles, their damage and their reload.
+* A task force marked DISBAND or SCRAP is gone before the turn's battles, as in the original
+  (`0x6c34a0`): it neither fights nor counts in the Combat Scheduler's strength.
+* A ground force marked to break up goes then too, so it no longer defends its planet that turn. This is
+  from the original's code; nobody has compared it on screen.
+* On the FLEETS tab DISBAND and SCRAP are drawn over the location's name, which still shows.
 
 ## Left
 
-* Task forces marked to disband still fight one more battle in the port; the original disbands them
-  before the battles.
 * Ships do not close up after losses.
-* How long Tania's battle lasts: 45 seconds on average now (55 before), the original's 46 without
-  the wait for a side's last look, so the port may still be a few seconds short. QA timed 61 to 65
-  in the original; its earlier times had the wait for VICTORY in them. Compare many battles, not
-  one: the base launches once (about 35 seconds) or twice (50 to 60).
-* `MOO3_RE/mbase` has the scripts: `runs.py SEEDS...` fights Tania in a copy of the original with other
-  dice, `rec.py` and `rec2.py` read its battle and the lists from memory, `asm86.py` disassembles.
-  `orig.py` needs a fresh copy of the install in `mbase/orig`; the copy was deleted to save space.
-* The list of [the star map's place](docs/handoffs/map-place-and-presses/handoff.md) and the
-  handoffs it names still stand.
+* The list of [how strong a missile base is](docs/handoffs/missile-base/handoff.md) and the handoffs it
+  names still stand, but for its first line, done here.
