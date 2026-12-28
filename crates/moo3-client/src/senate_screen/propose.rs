@@ -253,6 +253,7 @@ impl Propose {
                 v.fades.insert(ROW.into(), lit);
                 let y = area.at[1] + high * i as f32 - above;
                 let at = [area.at[0], y];
+                screen::row_shown(BILLS, at, [area.size[0] - bar::WIDE, high], area);
                 drawn.extend(screen::lay_out_node_at(layout, row, at, &v, paint));
             }
             let end = [area.at[0] + area.size[0], area.at[1] + area.size[1]];

@@ -1727,6 +1727,9 @@ fn draw_list<T>(
     for (i, y) in scroll_bar::showing(&heights, above, area.size[1]) {
         let line = &lines[i];
         let at = [area.at[0] + line.x, area.at[1] + y];
+        // A line is picked, and a branch folded, as the button is let go.
+        let row = [area.at[0], at[1]];
+        screen::row_shown(&area.name, row, [area.size[0], heights[i]], area);
         let Some((layout, node)) = root(layouts, line.template.0) else {
             continue;
         };
@@ -1912,6 +1915,7 @@ impl Exchange {
             v.fades.insert(BOX.into(), 0.0);
             v.hide = ["MsgsCntR", "StatIcnR"].map(String::from).to_vec();
             out.extend(screen::lay_out_node_at(panel, node, to, &v, paint));
+            screen::row_shown(INBOX_LIST, to, SIZE, list);
             let mut over = |name: &str, by: f32| {
                 let image = paint.picture(name)?;
                 Some(Placed {

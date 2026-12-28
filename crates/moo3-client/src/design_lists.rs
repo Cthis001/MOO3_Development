@@ -7,7 +7,7 @@
 //! set to `c4white_semi` (`0x517c10`, `0x516630`).
 
 use crate::image::Placed;
-use crate::screen::{lay_out_node_at, Area, Painter, View};
+use crate::screen::{lay_out_node_at, row_shown, Area, Painter, View};
 use crate::scroll_bar::{self, Bar, Fit, Reach};
 use moo3_data::layout::Layout;
 
@@ -138,6 +138,8 @@ impl List {
             }
             let at = [area.at[0], area.at[1] + y];
             out.extend(lay_out_node_at(row, root, at, &view, paint));
+            let size = [area.size[0], self.step];
+            row_shown(self.rect, at, size, &self.shown(area));
         }
         scroll_bar::within(out, &self.shown(area))
     }

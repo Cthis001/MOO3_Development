@@ -1340,6 +1340,8 @@ const FLEET_PANEL_AT: [f32; 2] = [2.0 + 15.0, 22.0 + 15.0];
 /// A line of the task force list: the template's 32 high, with the
 /// list's 5 between (`AUTOSTCK` spacing).
 const FLEET_ROW: f32 = 37.0;
+/// The planets of the star system screen, for the pointer.
+const SYSTEM_PLANET: &str = "SystemPlanet";
 const FLEET_LINE: f32 = 32.0;
 /// The list's box and its thumb, which the details' has the name of.
 const FLEET_LIST_THUMB: &str = "TFrcsRct/TFrcsShk";
@@ -2372,6 +2374,9 @@ impl Hud {
                 }
             }
             let at = [list.at[0], list.at[1] + y];
+            // Picked as the button is let go, like a list's rows.
+            let size = [list.size[0], FLEET_LINE];
+            moo3_client::screen::row_shown(FLEET_ROW_TEMPLATE, at, size, list);
             lines.extend(moo3_client::screen::lay_out_node_at(
                 template, root, at, &view, painter,
             ));
@@ -3657,7 +3662,8 @@ impl Hud {
         if panel {
             let look = battle_panel::ShelfLook::of(up, scale, view);
             let kept = self.battle_shelf.take().filter(|s| s.0 == look);
-            let kept = kept.unwrap_or_else(|| battle_panel::shelf(&self.all, look, &mut painter));
+            let kept =
+                kept.unwrap_or_else(|| battle_panel::shelf(&self.all, look, strings, &mut painter));
             placed.extend(kept.1.iter().cloned());
             kept.0.note(&self.all);
             self.battle_shelf = Some(kept);
@@ -6500,6 +6506,12 @@ impl Hud {
             out.extend(moo3_client::screen::lay_out_node_at(
                 template, root, to, &v, painter,
             ));
+            let cells = main_screen::MATRIX_APPS.iter().take(row.apps.len());
+            let cells = cells.map(|[from, end]| {
+                let size = [end - from, main_screen::MATRIX_ROW_STEP];
+                moo3_client::screen::row("TechApp", [to[0] + from, to[1]], size)
+            });
+            moo3_client::screen::shown_in(list, size, cells);
         }
         // A row over the box's edge is cut there.
         let (lo, hi) = (list[1], list[1] + size[1]);
@@ -7277,6 +7289,12 @@ impl Hud {
             out.extend(moo3_client::screen::lay_out_node_at(
                 panel, node, to, &row, painter,
             ));
+            let size = node.size().unwrap_or_default();
+            let whole = moo3_client::screen::row(main_screen::HISTORY_ROW, to, size);
+            // The row, then its check box.
+            let parts = moo3_client::screen::node_areas(panel, node, to, &row);
+            let parts = std::iter::once(whole).chain(parts);
+            moo3_client::screen::shown_in(list.at, list.size, parts);
         }
         scroll_bar::within(out, &list)
     }
@@ -9450,7 +9468,12 @@ impl Hud {
                             }
                             return (true, main_screen::lock_school(state, e, row, queued));
                         }
-                        if x < main_screen::SCHOOL_NAME_END {
+                        let bar = parts.iter().find(|a| a.name == main_screen::SCHOOL_BAR);
+                        // The row picks its school but for its slider.
+                        let level =
+                            bar.is_some_and(|a| (a.at[1]..a.at[1] + a.size[1]).contains(&q[1]));
+                        let slider = [main_screen::SCHOOL_DOWN[0], main_screen::SCHOOL_UP[1]];
+                        if !level || !within(slider) {
                             self.tech_school = main_screen::school_order(state)
                                 .get(row)
                                 .copied()
@@ -9470,7 +9493,6 @@ impl Hud {
                             &self.school_shares(state, e, queued),
                             row,
                         );
-                        let bar = parts.iter().find(|a| a.name == main_screen::SCHOOL_BAR);
                         // Without research points the slider is off.
                         let on = !right && e.research != 0;
                         if let (Some(share), Some(bar), true) = (share, bar, on) {
@@ -10730,6 +10752,18 @@ impl Hud {
         used
     }
 
+    /// Whether a panel of the star system screen, which the button drags by
+    /// its title, is at `p` in the window.
+    fn on_system_panel(
+        &self,
+        p: [f32; 2],
+        game: (&GameState, Option<EmpireId>, &[Command]),
+    ) -> bool {
+        let (scale, at) = self.fit;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale);
+        self.system_panel_under(q, game).is_some()
+    }
+
     /// Whether a press at `p` (in the window) is on something of the planet
     /// screen's that is dragged.
     fn planet_drags(
@@ -11358,6 +11392,11 @@ impl Hud {
             } else {
                 "Leaders_Esp_Agents"
             },
+            if p.spy_list && p.inserting {
+                personnel::INSERTION
+            } else {
+                ""
+            },
             if self.ship_fleets {
                 "ShipDesign_Forces"
             } else {
@@ -11508,7 +11547,34 @@ impl Hud {
                 out.extend(self.planets_map(origin, state, player, painter));
             }
         }
+        if screen.name == main_screen::EMPIRE_SCREEN {
+            let areas = moo3_client::screen::areas(screen, origin, &content.view);
+            for a in areas {
+                if main_screen::POLICIES.iter().any(|p| p.0 == a.name) {
+                    // The light lies on the picture alone, inside its frame.
+                    if moo3_client::screen::is_lit(&a.name, a.at) {
+                        let image = moo3_client::screen::Painter::picture(painter, "c4white_semi");
+                        out.extend(image.map(|image| Placed {
+                            image,
+                            at: [a.at[0] + 38.0, a.at[1] + 11.0],
+                            size: [38.0; 2],
+                        }));
+                    }
+                    moo3_client::screen::shown([moo3_client::screen::Area {
+                        lights: true,
+                        ..moo3_client::screen::row(&a.name, a.at, a.size)
+                    }]);
+                }
+            }
+        }
         if screen.name == main_screen::TECH_SCREEN && !self.tech_matrix {
+            let areas = moo3_client::screen::areas(screen, origin, &content.view);
+            let upcoming =
+                |a: &moo3_client::screen::Area| main_screen::UPCOMING.contains(&a.name.as_str());
+            let boxes = areas.into_iter().filter(upcoming);
+            moo3_client::screen::shown(
+                boxes.map(|a| moo3_client::screen::row(&a.name, a.at, a.size)),
+            );
             out.extend(self.school_lines(screen, origin, state, player, queued, painter));
             out.extend(self.research_items(screen, origin, state, player, painter));
         }
@@ -11683,11 +11749,31 @@ impl Hud {
                 list.at[0],
                 list.at[1] + k as f32 * main_screen::SCHOOL_LINE_STEP,
             ];
+            // It lights under the pointer, but not with it on the slider.
+            let size = template.size().unwrap_or_default();
+            out.extend(moo3_client::screen::row_light(
+                main_screen::SCHOOL_LINE,
+                at,
+                size,
+                painter,
+            ));
             out.extend(moo3_client::screen::lay_out_node_at(
                 screen, template, at, &v, painter,
             ));
-            // Its arrows and its lock, for the pointer to find.
-            moo3_client::screen::shown(moo3_client::screen::node_areas(screen, template, at, &v));
+            // The slider, its arrows and the lock, for the pointer to find.
+            let parts = moo3_client::screen::node_areas(screen, template, at, &v);
+            let slider = parts.iter().find(|a| a.name == main_screen::SCHOOL_BAR);
+            let slider = slider.map(|a| {
+                let [from, to] = [main_screen::SCHOOL_DOWN[0], main_screen::SCHOOL_UP[1]];
+                let size = [to - from, a.size[1]];
+                moo3_client::screen::at_once("", [at[0] + from, a.at[1]], size)
+            });
+            moo3_client::screen::shown([moo3_client::screen::Area {
+                lights: true,
+                ..moo3_client::screen::row(main_screen::SCHOOL_LINE, at, size)
+            }]);
+            moo3_client::screen::shown(slider);
+            moo3_client::screen::shown(parts);
         }
         out
     }
@@ -11821,6 +11907,12 @@ impl Hud {
                     &line.details_view,
                     painter,
                 ));
+                // Its arrows and its box wait for the button to be let go;
+                // the line itself is picked at the press.
+                let parts = moo3_client::screen::node_areas(l, r, to, &line.details_view);
+                let end = map.map_or(list.at[0] + list.size[0], |(m, _)| m[0]);
+                let room = [end - list.at[0], list.size[1]];
+                moo3_client::screen::shown_in(list.at, room, parts);
             }
         }
         if let Some((to, _)) = map {
@@ -12822,6 +12914,8 @@ impl Hud {
                 let words = names.and_then(|l| l.get(i)).cloned().unwrap_or_default();
                 v.texts.insert("budFPItm/@17,0".into(), words);
                 out.extend(lay_out(item, row, &v, painter));
+                let size = [list.size[0], main_screen::POLICY_ROW];
+                moo3_client::screen::row_shown(main_screen::POLICY_LIST, row, size, list);
             }
         }
         let panel = main_screen::BUDGET_POLICIES.get(self.budget_item);
@@ -13356,6 +13450,13 @@ impl Hud {
         let (Some(v), None) = (&self.system_view, &self.open) else {
             return out;
         };
+        let spots = sys::orbit_spots(state, v.star, player);
+        let planets = spots.iter().map(|s| {
+            let r = (s.diameter / 2.0).max(9.0);
+            let at = [s.centre[0] - r, s.centre[1] - r];
+            moo3_client::screen::row(SYSTEM_PLANET, at, [2.0 * r, 2.0 * r])
+        });
+        moo3_client::screen::shown_in(sys::AREA_AT, sys::AREA_SIZE, planets);
         // The tab bar: the tab shown is pressed, its words white
         // (`0x58bcd0`).
         if let Some(bar) = self.layout_named(sys::MAIN_PANEL) {
@@ -13452,6 +13553,10 @@ impl Hud {
                     }
                     out.extend(lay_out(t, [at[0] - x, at[1] - y], &view, painter));
                 }
+                let entry =
+                    moo3_client::screen::row(sys::FORCE_TEMPLATE, at, [80.0, sys::FORCE_STEP]);
+                let room = [0, 1].map(|k| list.end()[k] - list.at[k]);
+                moo3_client::screen::shown_in(list.at, room, [entry]);
                 let icon_at = [at[0] + 7.0, at[1] + 7.0];
                 if let Some(mark) = sys::force_mark(state, *f, queued) {
                     if let Some(image) = painter.picture(mark) {
@@ -16113,7 +16218,7 @@ impl App {
             return;
         };
         match self.battle_grab {
-            Some(Grab::Box(from)) => {
+            Some(Grab::Box(from) | Grab::Panel(from)) => {
                 let dragged = Grab::dragged(from, now);
                 view.draw_box(dragged.then_some([from, now]), window);
             }
@@ -16123,7 +16228,7 @@ impl App {
                 // Turned once, it is no click however it comes back.
                 self.battle_grab = Some(Grab::Turn([f32::MAX; 2]));
             }
-            Some(Grab::Turn(_) | Grab::Panel(_) | Grab::Done) => {}
+            Some(Grab::Turn(_) | Grab::Done) => {}
             None => view.hover = view.piece_at(now, window).filter(|_| !on_panel),
         }
     }
@@ -16186,12 +16291,17 @@ impl App {
         match self.battle_grab.take() {
             // A button does its work if it is let go on it, however far the
             // pointer went meanwhile.
-            Some(Grab::Panel(from)) => {
+            Some(Grab::Panel(from)) if self.on_battle_panel(at) || !Grab::dragged(from, at) => {
                 if down.map_or(!Grab::dragged(from, at), |d| self.stays_on(d)) {
                     self.battle_click(at);
                 }
+                if let Some(view) = &mut self.hud.battle {
+                    view.draw_box(None, window);
+                }
             }
-            Some(Grab::Box(from)) => {
+            // The field sees a press on the panel too: let go off it, that
+            // draws a box from there like any other, as in the original.
+            Some(Grab::Panel(from) | Grab::Box(from)) => {
                 let corners = Grab::dragged(from, at).then_some([from, at]);
                 let shift = self.hud.keys.shift_key();
                 let Some(view) = &mut self.hud.battle else {
@@ -17878,7 +17988,7 @@ impl App {
         let more = std::mem::take(&mut self.hud.sounds);
         if let (true, Some(a)) = (used, &self.audio) {
             // A held button made its own as it went down.
-            let made = again.map(|d| d.area.press);
+            let made = again.map(|d| d.area.press).filter(|p| !p.is_empty());
             if made.is_none() || press.is_some() && press != made {
                 a.play(press.unwrap_or(audio::CLICK));
             }
@@ -17980,8 +18090,14 @@ impl App {
     /// does what a drag starts from.
     fn waits_at(&self, p: [f32; 2]) -> Option<moo3_client::screen::Area> {
         let area = moo3_client::screen::shown_under(p).filter(|a| a.waits)?;
+        if area.is_row() && moo3_client::held::is_at(p) {
+            // The list's scroll bar.
+            return None;
+        }
         let (state, queued) = (self.session.view(), self.session.queued());
-        let drags = self.hud.planet_drags(p, state, self.session.player, queued);
+        let player = self.session.player;
+        let drags = self.hud.planet_drags(p, state, player, queued)
+            || area.name == SYSTEM_PLANET && self.hud.on_system_panel(p, (state, player, queued));
         (!moo3_client::dropdown::up() && !drags).then_some(area)
     }
 
@@ -24383,6 +24499,21 @@ mod tests {
             let sitrep = news.then_some(main_screen::SITREP);
             assert_eq!(hud.open.as_deref(), sitrep);
         }
+    }
+
+    /// AGENT INSERTION is an open tab while its box is, and only on the
+    /// spies' list.
+    #[test]
+    fn agent_insertion_is_an_open_tab_while_its_box_is() {
+        let (mut hud, _) = notes_game();
+        let open = |h: &Hud| h.open_tabs().iter().any(|t| t == personnel::INSERTION);
+        assert!(!open(&hud));
+        hud.personnel.spy_list = true;
+        assert!(!open(&hud));
+        hud.personnel.inserting = true;
+        assert!(open(&hud));
+        hud.personnel.spy_list = false;
+        assert!(!open(&hud));
     }
 
     /// A folder of a test's own, for saves.

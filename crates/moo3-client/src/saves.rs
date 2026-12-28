@@ -968,6 +968,9 @@ impl Panel {
             let origin = [at[0] - root[0], at[1] + y - root[1]];
             let row = crate::screen::lay_out(entry, origin, &view, paint);
             out.extend(row.into_iter().filter_map(|p| clipped(p, at, end)));
+            let wide = [ROW_WIDTH, size[1]];
+            let row = crate::screen::row(ENTRY_ROOT, [at[0], at[1] + y], [ROW_WIDTH, ROW]);
+            crate::screen::shown_in(at, wide, [row]);
         }
         out
     }

@@ -6353,9 +6353,54 @@ research locks and Finance's radio buttons do not change.
 
 The port: `screen::set_held` for the look, `Area::waits` for the classes that
 wait, `App::press_down` and `App::mouse_button` for the work. Still at the press:
-everything while a drop-down's list is open, the entries of a planet's build
-queue (a drag starts from them), and buttons in the rows of a list, which the
-pointer does not find in the port.
+everything while a drop-down's list is open, and the entries of a planet's build
+queue (a drag starts from them).
+
+### Rows of lists
+
+Which rows wait is not one rule: each kind was held, dragged off, back, and let
+go in the original (KLACKON, turn 200).
+
+| Works when let go | Where |
+|---|---|
+| A school's row, its name, share and level alike | RESEARCH |
+| An upcoming possibility; a cell and a school's button of the matrix | TECHNOLOGY |
+| A policy line | FINANCE |
+| A policy category (its picture lights, 38 by 38) | EMPIRE |
+| A spy in training; the empires of AGENT INSERTION | PERSONNEL |
+| A portrait of the in-box; an offer, and a branch's fold | DIPLOMACY |
+| Laws, bills and what can be proposed | ORION SENATE |
+| A race's row and its check box | HISTORY |
+| Parts of a ship; CURRENT DESIGNS | SHIP DESIGN |
+| `>>` in the details of a planet | PLANETS |
+| REGIONS AND STRUCTURES | the planet screen |
+| Planets and FORCES entries; the fleet box's task forces | a star's screen; the star map |
+| A saved game; the GAME MENU's items | their panels |
+| A link in a text | SitRep |
+
+| Works at the press | Where |
+|---|---|
+| A planet's row | PLANETS |
+| A task force's row | FLEETS |
+| An entry | the encyclopedia |
+| A school's slider | RESEARCH |
+
+Few of the first kind look any different while held. AGENT INSERTION is a tab:
+its bar stays in the open tab's dark blue-grey while its box is open.
+
+In a space battle the panel's buttons light, look pressed and work when let go
+too, and so does its bar, which lights as a whole. The field takes a press on
+the panel as well: dragged off it, the pointer draws a selection box from where
+it went down, and letting go picks what is in it. With no task force's figures
+to show, the panel's right-hand box says what the button under the pointer does
+("Moves the Task Force to the selected spot.", `SPBDMOVE` and its like in
+`wsSpaceCombat.txt`, not the `HTSC` help the rects name). A picked planet's
+picture is the corner of its small map, 32 by 32, under the mask
+`ico_planet-tf`; a planet stands before the task forces picked with it, which
+in the port follow the order of the battle.
+
+The port notes a row with `screen::row` or `row_shown` (cut to its list's box).
+A row gives way to any button on it, and to its list's scroll bar.
 
 ### Buttons held down
 
