@@ -249,7 +249,8 @@ const CHANGED: &str = "the turn's rules or the save's layout changed: see \
     \"When a rule changes\" in docs/decisions/save-format.md";
 
 /// A game begun from one of the original's saves by a build that dropped the
-/// person's kept orders loads from the start that build made.
+/// person's kept orders, or the picks of a changed race, loads from the start
+/// that build made.
 #[test]
 fn a_game_begun_without_the_originals_kept_orders_loads() {
     let kept = moo3_sim::government::KeptOrder {
@@ -271,6 +272,9 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         if !past.loads_without_effects {
             state.empires[1].maintenance += 6;
         }
+        if !past.loads_without_picks {
+            state.empires[1].treasury += 20;
+        }
         Ok(state)
     };
     let all = moo3_sim::PastRules::ALL;
@@ -279,7 +283,9 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
     let seen = all.into_iter().find(|p| p.before_seen_stances).unwrap();
     let bare = all.into_iter().find(|p| p.loads_without_effects).unwrap();
     assert!(!bare.before_seen_stances);
-    for past in [today, bare, seen, before] {
+    let plain = all.into_iter().find(|p| p.loads_without_picks).unwrap();
+    assert!(!plain.loads_without_effects);
+    for past in [today, plain, bare, seen, before] {
         let mut state = start(past).unwrap();
         let mut save = SaveGame::new([1; 32], [2; 32], self::start());
         save.original = Some(Vec::new());

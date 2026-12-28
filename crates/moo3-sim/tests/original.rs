@@ -146,6 +146,7 @@ fn the_map_comes_from_the_save() {
             }
         }
         let header = save.header(&file).unwrap();
+        let records = &save.small_sections(&file).unwrap().species;
         let mut map = m.clone();
         // Whom the New Orions mean to punish: nobody in any of the saves,
         // so mark the last player.
@@ -157,10 +158,10 @@ fn the_map_comes_from_the_save() {
         let military = ai.military.as_mut().unwrap();
         assert_eq!(military.smackdown, 0, "{file}");
         military.smackdown = slot;
-        let e = moo3_sim::original::empires(&header, &marked, &g, &races, &mut m.clone());
+        let e = moo3_sim::original::empires(&header, &marked, records, &g, &races, &mut m.clone());
         assert_eq!(e.empires[0].smackdown, e.of_slot(slot), "{file}");
         assert!(e.empires[0].smackdown.is_some(), "{file}");
-        let mut e = moo3_sim::original::empires(&header, &players, &g, &races, &mut map);
+        let mut e = moo3_sim::original::empires(&header, &players, records, &g, &races, &mut map);
         assert_eq!(e.empires[0].smackdown, None, "{file}");
         // The New Orions, then every player.
         assert_eq!(e.empires.len(), header.players.len() + 1, "{file}");
@@ -2504,6 +2505,69 @@ fn a_loaded_game_has_its_empires_effects_at_once() {
     let led = with(|e| !e.leader_effects.is_empty());
     println!("{governed} governed, {led} led of {}", state.empires.len());
     assert!(governed > 1 && led > 0);
+}
+
+/// An empire keeps the picks its player took with CUSTOMIZE, from its race
+/// record (`SPECIESV`), and computers have their race's own. `qaB_cust_t1.gam`
+/// is a Klackon game with other picks, `qaB_cust_t2.gam` its next turn; they
+/// are in `MOO3_RE/custom_picks/qa` (`MOO3_COMPARE_DIR`).
+#[test]
+fn a_saved_empire_keeps_its_custom_picks() {
+    let custom = |s: &moo3_sim::GameState| s.races.as_ref().unwrap().custom.clone();
+    if let Some(plain) = save_named("qaB_std_t1.gam") {
+        assert!(custom(&plain).is_empty());
+    }
+    let Some(state) = save_named("qaB_cust_t1.gam") else {
+        return;
+    };
+    let me = state.empires.iter().find(|e| e.name == "KLACKON").unwrap();
+    let (id, race) = (me.id, me.race);
+    let races = state.races.clone().unwrap();
+    let [mine] = &races.custom[..] else {
+        panic!("{} custom races", races.custom.len());
+    };
+    assert_eq!(mine.empire, id);
+    // Bioharvesting Poor, Research Good, Environmental Superior, Reflexes Poor.
+    let mut picks = races.default_picks(race).unwrap();
+    for (label, option) in [
+        ("Bioharve", "Poor"),
+        ("Research", "Good"),
+        ("Environm", "Superior"),
+        ("Reflexes", "Poor"),
+    ] {
+        let of = |t: &moo3_data::rules::race::PickTable| t.label == label;
+        let table = races.picks.tables.iter().position(of).unwrap();
+        let options = &races.picks.tables[table].options;
+        picks[table] = options.iter().position(|o| o.name == option).unwrap() as u32;
+    }
+    assert_eq!(mine.race, races.customised(race, &picks).unwrap().race);
+    // Its people are found under the number they have in the port.
+    let people = moo3_sim::migration::people_of(&races.race_for(id, race).unwrap());
+    assert_eq!(races.people(people).unwrap().race, &mine.race);
+    // As it loads its advisers share out what the original's ledger shows:
+    // grants to planets, military grants and additional research.
+    let items = |s: &moo3_sim::GameState| s.empires[id.0 as usize].budget_items;
+    assert_eq!(items(&state)[..3], [71, 40, 13]);
+    // A turn on, it stands where the original's next save does.
+    let figures = |s: &moo3_sim::GameState| {
+        let e = &s.empires[id.0 as usize];
+        let systems = s.galaxy.systems.iter().flatten();
+        let planets = systems.flat_map(|s| &s.planets);
+        let food: Vec<_> = planets
+            .filter(|p| p.owner == Some(id))
+            .map(|p| p.economy.bio)
+            .collect();
+        (food, e.research, e.treasury, e.budget_items)
+    };
+    let later = [save_named("qaB_cust_t4.gam"), Some(state)];
+    let after = ["qaB_cust_t5.gam", "qaB_cust_t2.gam"];
+    for (before, next) in later.into_iter().zip(after) {
+        let (Some(mut before), Some(next)) = (before, save_named(next)) else {
+            continue;
+        };
+        before.advance(&[]);
+        assert_eq!(figures(&before), figures(&next));
+    }
 }
 
 /// Achird I: its star, and itself.
