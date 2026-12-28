@@ -270,14 +270,15 @@ pub struct Shot {
     /// between it uses the plain values.
     pub near_mod: Fixed,
     pub far_mod: Fixed,
-    /// A setting of the query (`+0xa0`) whose meaning is not decoded: at 0
-    /// both fall-off ends are doubled, at 2 or more accuracy is 0.7 times.
+    /// How many enemies are after whoever fires (`+0xa0`, counted by
+    /// `0x54dfd0`): at 0 both fall-off ends are doubled, at 2 or more accuracy
+    /// is 0.7 times.
     pub mode: Fixed,
 }
 
 impl Shot {
-    /// At `distance`, with no modifiers, in the setting that changes
-    /// nothing.
+    /// At `distance`, with no modifiers, by someone one enemy is after, which
+    /// changes nothing.
     pub fn at(distance: Fixed) -> Self {
         Self {
             distance,
@@ -296,6 +297,26 @@ fn lerp_down(top: Fixed, start: Fixed, end: Fixed, at: Fixed) -> Fixed {
         .unwrap_or(Fixed::ZERO)
 }
 
+impl Weapon {
+    /// A missile's warhead when its launcher has `after` enemies after it: it
+    /// keeps what a gun would have then ([`Shot::mode`]) all its way
+    /// (`0x5238c0`).
+    pub fn launched(mut self, after: Fixed) -> Self {
+        if after == Fixed::ZERO {
+            self.accuracy_end = self.accuracy_end * Fixed::from_int(2);
+            self.damage_end = self.damage_end * Fixed::from_int(2);
+        }
+        if after >= Fixed::from_int(2) {
+            self.max_accuracy = self.max_accuracy * HARASSED;
+        }
+        self
+    }
+}
+
+/// What two enemies or more after it leave of a ship's accuracy: 0.7, as the
+/// original rounds it.
+const HARASSED: Fixed = Fixed::from_raw(45875);
+
 /// Chance to hit in thousandths, truncated.
 pub fn hit_chance(w: &Weapon, s: &Shot) -> i64 {
     let mut end = w.accuracy_end;
@@ -304,7 +325,7 @@ pub fn hit_chance(w: &Weapon, s: &Shot) -> i64 {
         end = end * Fixed::from_int(2);
     }
     if s.mode >= Fixed::from_int(2) {
-        accuracy = accuracy * Fixed::from_raw(45875); // 0.7, as the original rounds it
+        accuracy = accuracy * HARASSED;
     }
     let accuracy = accuracy * s.accuracy_mod;
     let at = if s.distance >= end {
@@ -790,6 +811,9 @@ mod tests {
             ..Shot::at(f(500))
         };
         assert_eq!(hit_chance(&w, &worse), 524);
+        // A missile keeps the same from its launch on.
+        let at = |after, d| hit_chance(&w.launched(f(after)), &Shot::at(f(d)));
+        assert_eq!([at(0, 3000), at(1, 3000), at(2, 500)], [450, 0, 524]);
     }
 
     #[test]

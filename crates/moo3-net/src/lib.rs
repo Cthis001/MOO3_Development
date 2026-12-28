@@ -126,8 +126,10 @@ pub use turn::{
 /// nothing to fire at on their first look, nor on the first after an order, so
 /// fighters leave a little into it;
 /// 69 planets spend their budgets and finish what they build before the turn's battles,
-/// not after, so a ship finished this turn is in them.
-pub const PROTOCOL: u16 = 69;
+/// not after, so a ship finished this turn is in them; 70 a volley in a space battle
+/// picks all its targets before any of it lands, and a ship two or more enemies are
+/// after hits less often, one that nobody is after from further away.
+pub const PROTOCOL: u16 = 70;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

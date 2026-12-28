@@ -202,7 +202,7 @@ pub(crate) const CIRCLE: i64 = 8192;
 /// second. The original moves its ships every frame.
 const STEP: i64 = 10;
 /// How much nearer a planet counts for shooting at it (`0x90d8b0`).
-const PLANET_SIZE: i64 = 1_000;
+pub(crate) const PLANET_SIZE: i64 = 1_000;
 /// Where a task force goes when no distance is any good.
 const STAY_AWAY: i64 = 50_000;
 

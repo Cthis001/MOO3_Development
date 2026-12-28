@@ -1,9 +1,10 @@
-# Handoff: the star map's place, and presses and drags on it (row 7.14), 2026-12-27
+# Handoff: how strong a planet's missile base is (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
+([the star map's place](docs/handoffs/map-place-and-presses/handoff.md),
+[a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
 [words at the original's height](docs/handoffs/word-heights/handoff.md),
 [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
 [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
@@ -93,31 +94,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/map-place-and-presses.md); how the original does it is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Where the map is centred, and what a press on
-it does". Only the client changed.
+[Plan and outcome](docs/plans/8.1-missile-base.md). Network protocol 70; the old rules stay for saved
+games (`PastRules::before_volleys`).
 
-* Going to a star centres the map on its place cut to whole parsecs, as in the original (bug 202, kept).
-  Stars now lie within a pixel of the original's on KLACKON turn 200 (they were 4 left and 4 up) and
-  HUMAN turn 1, at 800x600 and 1280x800.
-* Star names with a tail (g, p, q) stood 2 pixels high: a name now stands on its base line. The names
-  were 2 up and 3 left; of the 20 that could be measured none is off in height now, and none by more than
-  a pixel across, at 800x600 and 1280x800.
-* The left button acts on the map as it goes down (`Hud::press_map`); letting go only drops a ship
-  picture that was dragged.
-* A right-button drag goes as far as the original's, 2.35 times the pointer's way at the closest zoom,
-  and the map stops where the original's does (bug 203, kept: the box is mirrored). A slow drag does
-  nothing, as there (bug 204, kept); how slow hangs on the original's frame rate, the port takes 60.
-* The farthest zoom was right: 1 pixel a parsec in both games. QA's port needed more notches only
-  because of the notch's size, which PR 710 changes.
+* At Tania on the KLACKON turn 202 save the enemy now loses 15 of 180 ships on average over 48 dice
+  (36 before). The original lost 13 on average in 14 battles, 1 to 18.
+* A volley (guns, missiles or fighters) picks all its targets before any of it lands, so some of it
+  is spent on ships already lost.
+* **Ganging up does count in the original.** Our notes said it did not. A ship two or more enemies
+  are after hits 0.7 times as often, one nobody is after from further away. Each side lists who is
+  after whom every five seconds; in over a fifth of battles a side never does, by a slip of the
+  original's that the port keeps (bug 86).
+* The base itself was right already: 30 missiles, their damage and their reload.
 
 ## Left
 
-* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. The same rule explains the 6
-  pixels at the start; the Home key tilts the map in both games, for as long as it is held, so what was
-  measured after it depends on the press. Use `h` to go home when comparing.
-* The original's map was read from its memory: `MOO3_RE/mapplace` (`orig.py`, `mem.py`, `t1.py` to
-  `t6.py`; the copy of the game was deleted, copy the install to `orig/` again).
-* The lists of [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md), [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for its first
-  line, the star names, done here), [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md)
-  and the handoffs they name still stand.
+* Task forces marked to disband still fight one more battle in the port; the original disbands them
+  before the battles.
+* Ships do not close up after losses.
+* How long Tania's battle lasts: 45 seconds on average now (55 before), the original's 46 without
+  the wait for a side's last look, so the port may still be a few seconds short. QA timed 61 to 65
+  in the original; its earlier times had the wait for VICTORY in them. Compare many battles, not
+  one: the base launches once (about 35 seconds) or twice (50 to 60).
+* `MOO3_RE/mbase` has the scripts: `runs.py SEEDS...` fights Tania in a copy of the original with other
+  dice, `rec.py` and `rec2.py` read its battle and the lists from memory, `asm86.py` disassembles.
+  `orig.py` needs a fresh copy of the install in `mbase/orig`; the copy was deleted to save space.
+* The list of [the star map's place](docs/handoffs/map-place-and-presses/handoff.md) and the
+  handoffs it names still stand.
