@@ -14053,7 +14053,9 @@ impl Hud {
             }
             if let Some(img) = labels.get(&key) {
                 // The letters stand on the base line, whose row their edges
-                // reach into; a tail ("g") hangs under the name's foot.
+                // reach into; a tail ("g") hangs under the name's foot. By 27
+                // names on KLACKON turn 200, a part of a pixel goes left and
+                // down.
                 let mut st = style.clone();
                 st.size = high;
                 let foot_row =
@@ -14061,8 +14063,8 @@ impl Hud {
                 out.push(Placed::at(
                     img.clone(),
                     [
-                        (px[0] - img.width as f32 / 2.0).round(),
-                        (px[1] + foot * scale - foot_row).round(),
+                        (px[0] - img.width as f32 / 2.0).floor(),
+                        (px[1] + foot * scale - foot_row).ceil(),
                     ],
                 ));
             }
