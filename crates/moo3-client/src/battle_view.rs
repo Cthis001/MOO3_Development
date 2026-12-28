@@ -306,6 +306,9 @@ impl Lost {
 /// camera's height and of its size.
 type Pose = (String, String, i32, i32, i32);
 
+/// The most an orbital's box says of its speed (`0x523300`).
+const ORBITAL_SPEED: i64 = 150;
+
 /// What a task force's box in the panel says ([`View::facts`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Facts {
@@ -1003,29 +1006,30 @@ impl View {
         out
     }
 
-    /// A task force's lines for the panel's box (`0x4d6650`), from its
-    /// ships still there: the damage a second they are thought to do, the
-    /// furthest any shoots, the missile volleys left, whether its fighters
-    /// are in their bays (1), out (2) or it has none (0), and the slowest
-    /// one's speed.
+    /// A piece's lines for the panel's box (`0x4d6650`): the damage a second
+    /// it is thought to do and the furthest it shoots, as last estimated, the
+    /// missile volleys left, whether its fighters are in their bays (1), out
+    /// (2) or it has none (0), and its speed. That and whether it has fighters
+    /// are as it came (`0x520000`), whatever it has lost since.
     pub fn facts(&self, state: &GameState, piece: usize) -> Facts {
-        use moo3_core::Fixed;
-        use moo3_sim::combat::{damage_rate, Shot};
-        let near = Shot::at(Fixed::from_int(moo3_sim::battle::ESTIMATE_DISTANCE));
         let mut f = Facts::default();
-        let mut damage = Fixed::ZERO;
         let now = self.time * 100.0;
+        if let Some(e) = self.film.estimate_of(piece, now as i64) {
+            (f.damage, f.range) = (e.damage, e.range);
+        }
         let mut volleys = self.film.volleys.iter().rev();
         let last = volleys.find(|v| v.1 == piece && v.0 as f32 <= now);
         f.volleys = last.map_or(0, |v| v.2);
         for (i, a) in self.film.actors.iter().enumerate() {
-            if a.piece != piece || !self.here(i) {
+            if a.piece != piece {
                 continue;
             }
             let (owner, design) = match a.kind {
                 ActorKind::Ship { owner, design, .. } => (owner, design),
                 ActorKind::Fighter { .. } => {
-                    f.fighters = 2;
+                    if self.here(i) {
+                        f.fighters = 2;
+                    }
                     continue;
                 }
                 ActorKind::Planet { index, .. } => {
@@ -1033,26 +1037,22 @@ impl View {
                     continue;
                 }
             };
-            let Some(p) = state.design(owner, design).map(|d| &d.combat) else {
+            let Some(d) = state.design(owner, design) else {
                 continue;
             };
-            for w in &p.mounts {
-                damage += damage_rate(w, &near);
-            }
-            f.range = f
-                .range
-                .max(moo3_sim::battle_map::longest_range(p.mounts.iter()));
-            if !p.bays.is_empty() {
+            if !d.combat.bays.is_empty() {
                 f.fighters = f.fighters.max(1);
             }
-            let speed = p.speed.round();
+            let mut speed = d.combat.speed.round();
+            if d.kind == moo3_sim::fleet::HullKind::Orbital {
+                speed = speed.min(ORBITAL_SPEED);
+            }
             f.speed = if f.speed == 0 {
                 speed
             } else {
                 f.speed.min(speed)
             };
         }
-        f.damage = damage.round();
         f
     }
 
@@ -2284,6 +2284,12 @@ pub(crate) mod tests {
                 ]
             })
             .collect();
+        let estimate = |at, piece, damage| moo3_sim::film::Estimate {
+            at,
+            piece,
+            damage,
+            range: 1700,
+        };
         let film = Film {
             actors: vec![ship(0), ship(1), planet],
             globes: Vec::new(),
@@ -2315,6 +2321,7 @@ pub(crate) mod tests {
             tracks: Vec::new(),
             bases: vec![(0, [1, 1, 1])],
             volleys: vec![(0, 0, 0), (0, 1, 5), (0, 2, 100), (300, 2, 99)],
+            estimates: vec![estimate(0, 0, 40), estimate(0, 1, 90), estimate(600, 0, 25)],
             length: 1000,
         };
         battle_of(film)
@@ -2569,6 +2576,11 @@ pub(crate) mod tests {
         v.time = 5.0;
         assert_eq!(v.facts(&state, 2).volleys, 99);
         assert_eq!(v.facts(&state, 1).volleys, 5);
+        // The damage is the last estimate, whoever is lost.
+        let damage = |v: &View, piece| v.facts(&state, piece).damage;
+        assert_eq!([0, 1].map(|p| damage(&v, p)), [40, 90]);
+        v.time = 9.0;
+        assert_eq!([0, 1].map(|p| damage(&v, p)), [25, 90]);
     }
 
     /// The planet a battle is at and its moons are drawn with or without a

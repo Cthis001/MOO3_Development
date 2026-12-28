@@ -85,7 +85,7 @@ const SIZES: [[&str; 4]; 6] = [
     ["TSKSIZE5", "Armada", "TSKARMAD", "Armad"],
 ];
 /// The missions, the same way.
-const MISSIONS: [[&str; 4]; 8] = [
+pub(crate) const MISSIONS: [[&str; 4]; 8] = [
     ["TASKLRSS", "Long Range Attack", "TSKNLONG", "Long"],
     ["TASKSRSS", "Short Range Attack", "TSKSHORT", "Short"],
     ["TASKIFSS", "Indirect Fire", "TASKNAIF", "I.F."],

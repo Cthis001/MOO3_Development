@@ -4897,8 +4897,9 @@ impl Hud {
                     shift: self.keys.shift_key(),
                     ctrl: self.keys.control_key(),
                 };
-                let mission =
-                    |v: &moo3_client::battle_view::View, p| battle_panel::mission(state, v, p);
+                let mission = |v: &moo3_client::battle_view::View, p| {
+                    battle_panel::mission(state, v, None, p)
+                };
                 view.click(pixel, window, with, std::time::Instant::now(), mission);
             }
         }

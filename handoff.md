@@ -1,9 +1,10 @@
-# Handoff: how many people leave a planet (rows 7.4, 7.14), 2026-12-28
+# Handoff: a force picked in a space battle (row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
+([how many people leave a planet](docs/handoffs/emigration/handoff.md),
+[rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
 [a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
 [the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
 [Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
@@ -111,24 +112,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/emigration-spread.md). The figures: "How many leave a planet" in
-[`migration.md`](docs/reverse-engineering/migration.md). A turn rule changed: network protocol 74, with
-`PastRules::migrants_stop_at_old_systems` for older saves and the kept save `rules-74.moo3save`.
+[Plan](docs/plans/8.1-force-box.md). Rules: "The panel" in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Client and the recording of a
+battle only: no turn rule, order, protocol or save change.
 
-* QA saw more people leave Achird I in the port on three turns. That is chance: over 17 turns 5.05 people left in
-  the original and 6.06 in the port's mean (z -1.5), and all KLACKON planets together are level (36.90 and 36.85).
-* Over every empire the port sent about 2.4 percent too few. Its walk between stars left out wormholes and the
-  systems an empire holds without a planet. Both are in now, and the long game's sum is within chance.
+* **Ships in no task force** are "System Defense Ships" on "System Defense", an orbital is "Orbital" on
+  "Defend", and the New Orions' guard is "Guardian".
+* **A task force's mission** is worded as in CREATE TASK FORCE, "Long Range Attack", not "LongRange".
+* **Average Damage and Weapon Range** of a force a person holds stay as they were when the battle began.
+  Forces the computer leads, planets, orbitals and forces sent to attack are worked out again every
+  20 seconds from the ships they have left.
+* **Speed and fighters** are those of the ships a force came with.
+* **QA's 1955 against 1267** was most likely closed by PR 730 (guns fire as often as their mount says), later
+  than QA's build, which was not run again. One click opening the box was closed by PR 734.
 
 ## Left
 
-* Quinnipiac 2 in the KLACKON saves sends more in the original on every turn (0.18 to 0.25 against 0.14 to 0.17),
-  with the same growth. The cause was not found. That game's sum over every empire is still 1.2 percent under the
-  original's (z +2.9).
+* With a planet and task forces picked, the original lists the planet first; the port does not.
+* The original's 20 seconds have some chance in them; the port's are exact.
+
+* At Tania our fighters were out until 35 seconds in the original (one battle read) and gone by 12 in the
+  port, so "Fueling" turns to "In Bay" sooner. That is how the battle goes, not the box; not looked into.
 
 ## Traps
 
-* Planets of one turn share their dice's course: sum a whole turn for each dice run before working out a spread.
-* The saves after the gift hold orders the player gave, which a run of the port does not.
-* `crates/moo3-sim/tests/emigration_spread.rs` (ignored; `EMIGRATION_DIRS`, `SEEDS`, `OUT`) writes every
-  planet's figures; copies of the saves and the scripts that read the table are in `MOO3_RE/emigration`.
+* The save before a battle lacks the ships that are built during the turn. At Tania it has nine system
+  ships and the battle ten, so figures taken from the save alone come out too low.
+* `MOO3_RE/force81/box.py` reads every force's box out of the running original.
