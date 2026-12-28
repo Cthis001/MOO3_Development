@@ -2260,6 +2260,7 @@ fn scroll_box(
     let (list, lpos) = find_inside(layout, rect, &name)?;
     let lat = [at[0] + lpos[0], at[1] + lpos[1]];
     let room = size[1];
+    let from = out.len();
     let mut v = view.clone();
     v.hide.push(name.clone());
     let stacked = layout
@@ -2294,6 +2295,9 @@ fn scroll_box(
             out,
         )
     };
+    // Cut at the box's own edges, wherever in it the list starts.
+    let drawn = out.split_off(from);
+    out.extend(cut_to(drawn, at[1], room));
     let fit = Fit { room, tall };
     if let Some(thumb) = thumb_in(layout, rect) {
         if fit.fits() && view.greyed.contains(&name) {
@@ -3702,6 +3706,25 @@ pub(crate) mod tests {
         let placed = draw(scroll_step("List", one, 9));
         assert_eq!(lines(&placed), [0.0, 12.0, 28.0]);
         assert_eq!(thumb(&placed), ([90.0, 11.25], [10.0, 18.75]));
+    }
+
+    /// A list a little way into its box is cut at the box's foot, not as far
+    /// below it: a leader's description showed the tops of a sixth line under
+    /// its box.
+    #[test]
+    fn a_list_set_into_its_box_is_cut_at_the_boxs_foot() {
+        let mut l = scroll_box_layout("");
+        let list = l.nodes.iter_mut().find(|n| n.name == tag("List")).unwrap();
+        *list = rect(2, [0, 1, 3, 0, 20], [0.0, 13.0], [90.0, 10.0]);
+        list.name = tag("List");
+        let mut view = View::default();
+        view.texts.insert("List".into(), ["wwwwwww"; 10].join(" "));
+        view.scroll.insert("List".into(), Bar::default());
+        let placed = lay_out(&l, [0.0, 0.0], &view, &mut Fake);
+        let lines: Vec<_> = placed.iter().filter(|p| p.size[0] > 10.0).collect();
+        assert_eq!(lines[0].at[1], 13.0);
+        let foot = lines.last().unwrap();
+        assert_eq!([foot.at[1], foot.size[1]], [45.0, 15.0]);
     }
 
     /// A bar 130 tall has a track of 100, so 20 rows showing 5 have a thumb

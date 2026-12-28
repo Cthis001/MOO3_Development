@@ -6775,6 +6775,34 @@ pub fn graph_steps(a: [f32; 2], b: [f32; 2]) -> Vec<[f32; 3]> {
         .collect()
 }
 
+/// Draws an empire's line of the graph, scrolled by `off`, in a window `k`
+/// times the original's size: whole pixels, not smoothed, so that a later
+/// empire's line hides an earlier's rather than mixing with it. A column goes
+/// from its own edge to the next one's, each rounded, so that none is left
+/// out where the scale is no whole number; the line is as thick all along.
+pub fn draw_graph_line(
+    canvas: &mut crate::battle_canvas::Canvas,
+    line: &[[f32; 2]],
+    off: [f32; 2],
+    k: f32,
+    colour: [f32; 3],
+) {
+    let across = |x: f32| ((x - off[0]) * k).round();
+    let down = |y: f32| ((y - off[1]) * k).round();
+    let thick = k.round().max(1.0);
+    for w in line.windows(2) {
+        for [x, top, bottom] in graph_steps(w[0], w[1]) {
+            let at = [across(x), down(top)];
+            let wide = (across(x + 1.0) - at[0]).max(1.0);
+            // A fall ends a row over where the next stretch starts, and
+            // reaches down to it, so that their corners touch.
+            let foot = (down(bottom) + thick).max(down(w[1][1].min(bottom + 1.0)));
+            let high = foot - at[1];
+            canvas.fill(at, [wide, high], colour);
+        }
+    }
+}
+
 /// The HISTORY tab's list of empires (`EmprsLst`, rows of `EmprsTmp`, 25
 /// high): each empire with its box to graph it (ticked) and its flag in
 /// its colour. The picked one is lit.
@@ -11889,6 +11917,54 @@ pub(crate) mod tests {
         nd.part_pick = 9;
         nd.light();
         assert_eq!(told(&nd), (1, 0));
+    }
+
+    /// The graph's lines have no gaps in a window of any size, and are as
+    /// thick all along: at 1280 by 800, a third larger than the original's
+    /// screen, every third column was left out.
+    #[test]
+    fn the_graphs_lines_are_solid_in_a_window_of_any_size() {
+        let line = [
+            [0.0, 60.0],
+            [40.0, 60.0],
+            [45.0, 54.0],
+            [50.0, 54.0],
+            [55.0, 57.0],
+            [100.0, 57.0],
+        ];
+        // The windows' heights over the original's 600, from 480 to 2160.
+        for high in [
+            480, 600, 720, 768, 800, 900, 1024, 1050, 1080, 1200, 1440, 2160,
+        ] {
+            let k = high as f32 / 600.0;
+            for off in [[0.0, 0.0], [7.0, 3.0]] {
+                let size = [93.0, 80.0].map(|v: f32| (v * k).round() as u32);
+                let mut canvas = crate::battle_canvas::Canvas::new(size);
+                draw_graph_line(&mut canvas, &line, off, k, [0.0, 255.0, 255.0]);
+                let [wide, tall] = size.map(|v| v as usize);
+                let lit = |x: usize, y: usize| canvas.image.rgba[(y * wide + x) * 4 + 1] == 255;
+                let columns: Vec<Vec<usize>> = (0..wide)
+                    .map(|x| (0..tall).filter(|y| lit(x, *y)).collect())
+                    .collect();
+                let thick = (k.round() as usize).max(1);
+                for (x, rows) in columns.iter().enumerate() {
+                    assert!(rows.len() >= thick, "{high}: a gap at {x}");
+                    let run = rows[rows.len() - 1] - rows[0] + 1;
+                    assert_eq!(run, rows.len(), "{high}: a hole at {x}");
+                }
+                // Side by side or corner to corner, as the original's do.
+                for (x, two) in columns.windows(2).enumerate() {
+                    let near = |a: &usize, b: &usize| a.abs_diff(*b) <= 1;
+                    let meet = two[0].iter().any(|a| two[1].iter().any(|b| near(a, b)));
+                    assert!(meet, "{high}: broken after {x}");
+                }
+                // Level at both ends, and no thicker there than elsewhere.
+                let level = |rows: &Vec<usize>| rows.len() == thick;
+                let last = (40.0 - off[0]) * k - 2.0;
+                assert!(columns[..last as usize].iter().all(level), "{high}");
+                assert!(columns[(56.0 * k) as usize..].iter().all(level), "{high}");
+            }
+        }
     }
 
     #[test]

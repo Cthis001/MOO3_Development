@@ -540,8 +540,10 @@ fn a_structure_leaves_the_infrastructure_panels_foot_as_it_was() {
         Line::Building(tag, Some(0), 100),
         Line::Building(tag, Some(0), 130),
     );
-    // Nothing picked, then a structure: still the words it opened with.
+    // Nothing picked, then a structure: still the words it opened with. The
+    // picture is the empty one, black with a white edge.
     assert_eq!(foot(&d), says("Add", [false, false]));
+    assert_eq!(d.view(2).pictures["ItmBmpR"], "pic_techwidget");
     pick(&mut d, own);
     assert_eq!(foot(&d), says("Add", [false, true]));
     // An area asks to replace it, and a structure after it leaves that.

@@ -7211,14 +7211,7 @@ impl Hud {
         }
         for (c, line) in &g.lines {
             let c = c.map(f32::from);
-            for w in line.windows(2) {
-                // Whole pixels, not smoothed, so that a later empire's line
-                // hides an earlier's rather than mixing with it.
-                for [x, top, bottom] in main_screen::graph_steps(w[0], w[1]) {
-                    let high = (bottom - top + 1.0) * k;
-                    canvas.fill(to([x, top]), [k, high], c);
-                }
-            }
+            main_screen::draw_graph_line(&mut canvas, line, off, k, c);
         }
         // The turn the data box shows.
         canvas.fill(to([g.turn_x, off[1]]), [k, size[1] * k], [255.0; 3]);
