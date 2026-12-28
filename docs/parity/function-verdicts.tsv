@@ -1538,7 +1538,7 @@ addr	row	verdict	port	note
 0x54a5d0	9.94	Covered	moo3-sim/src/battle_orders.rs	The fire-at-anything-in-range order.
 0x54c030	9.94	Covered	moo3-sim/src/battle_map.rs	Cover: the first cell with the most shadow is where the task force goes.
 0x54c2e0	9.94	Covered	moo3-sim/src/battle.rs	Cover: a new shooting order when the aim changes.
-0x54d910	9.94	Covered	moo3-sim/src/battle_map.rs	Cover: lays a shadow strip out in rows of cells. The port tests each cell's corner against the strip's four sides instead.
+0x54d910	9.94	Covered	moo3-sim/src/battle_map.rs	Cover: lays a shadow strip out in rows of cells. `Shade::fill` does the same.
 0x54de80	9.94	Covered	moo3-sim/src/battle.rs	Makes a shooting order for one target.
 0x54e3e0	9.94	Covered	moo3-sim/src/battle_map.rs	Whether anything lies on the line of fire between two task forces; a shot waits when something does. `Map::clear` in `battle::tactics`, for planets and moons (row 8.1).
 0x54e550	9.94	Covered	moo3-sim/src/battle/tactics.rs	Opens an attack once distance and line of fire allow, and counts how many enemies are after the attacker (`0x54dfd0`; row 8.1).

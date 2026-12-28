@@ -1877,6 +1877,19 @@ fn standing_modifiers(
 /// fills them again (`0x4ac6c0`), and a planet with a new owner has none
 /// yet: then they are worked out as things stand.
 pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64 {
+    let empire = planet.owner.and_then(|o| state.empire(o));
+    let rate = empire.map_or(Fixed::ZERO, |e| e.taxes.system);
+    tax_income_at(state, star, planet, rate)
+}
+
+/// [`tax_income`] with `system_rate` as the owner's system rate, which the
+/// player may have ordered this turn.
+pub fn tax_income_at(
+    state: &crate::GameState,
+    star: usize,
+    planet: &Planet,
+    system_rate: Fixed,
+) -> i64 {
     let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
     let place = |s: &StarSystem| s.planets.iter().position(|p| p.orbit == planet.orbit);
     let Some((system, index)) = system.and_then(|s| Some((s, place(s)?))) else {
@@ -1914,7 +1927,7 @@ pub fn tax_income(state: &crate::GameState, star: usize, planet: &Planet) -> i64
         .fold((0, 0), |(g, t), p| {
             (g + p.economy.gross_product, t + p.economy.trade)
         });
-    own + system_taxes(product, trade, empire.taxes.system, rates)
+    own + system_taxes(product, trade, system_rate, rates)
 }
 
 /// The AU that would finish terraforming the planet, rounded up (planet

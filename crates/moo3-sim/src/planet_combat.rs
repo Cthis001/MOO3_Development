@@ -103,10 +103,7 @@ impl Arsenal {
             _ => None,
         };
         let weapon = match best(&catalog.weapons) {
-            Some(Item::Weapon(w)) => Weapon::from_design(w, weapons).map(|mut x| {
-                x.fire_delay = fx(w.value2);
-                x
-            }),
+            Some(Item::Weapon(w)) => Weapon::from_design(w, weapons),
             _ => None,
         };
         let warhead = match best(&catalog.warheads) {

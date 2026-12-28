@@ -131,8 +131,11 @@ pub use turn::{
 /// after hits less often, one that nobody is after from further away; 71 forces marked
 /// to disband, be scrapped or break up go before the turn's battles, not after; 72 the
 /// fighters of a battle somebody watches or leads go round planets, and the computer's
-/// turn to the nearest enemy in sight.
-pub const PROTOCOL: u16 = 72;
+/// turn to the nearest enemy in sight; 73 carriers and others that hide in a space battle
+/// no longer do so behind an enemy's planet, a gun fires only as far as
+/// it can hit, and as often as its mount and modifications let it, those with missiles or
+/// fighters turn to far ones too, and enemies can be out of sight from the first moment.
+pub const PROTOCOL: u16 = 73;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

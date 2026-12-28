@@ -124,7 +124,7 @@ pub fn system_panel<'a>(g: &Game<'a>, name: &str, at: [f32; 2]) -> Option<System
         .iter()
         .position(|o| o.orbit == g.orbit)?;
     l.text("PlntNmeR", ms::planet_name(g.state, g.star, index));
-    let r = ms::revenue(g.state, g.star, &p);
+    let r = ms::revenue(g.state, g.star, &p, g.queued);
     l.text("StrBankR#2", ms::amount(g.names, r.start, TOTALS));
     l.text("EndBankR#2", ms::amount(g.names, r.end(), TOTALS));
     let funding = spending::funding(g.state, &p, &p.budget.shares);
@@ -481,7 +481,7 @@ impl PlanetScreen {
     }
 
     fn revenue(&self, g: &Game, p: &Planet, l: &mut Layer) {
-        let r = ms::revenue(g.state, g.star, p);
+        let r = ms::revenue(g.state, g.star, p, g.queued);
         let x = r.expenses;
         for (at, n) in [
             ("17,25", r.gdp),

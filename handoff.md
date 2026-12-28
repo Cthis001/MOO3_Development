@@ -1,9 +1,11 @@
-# Handoff: rows of lists act when let go (row 7.14), 2026-12-27
+# Handoff: the last lists act when let go (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
+([rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
+[a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),
+[as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
 [joining a game by address](docs/handoffs/typed-host-address/handoff.md),
 [when enemy fighters arrive](docs/handoffs/fighters-ways/handoff.md),
 [buttons that act when let go](docs/handoffs/held-buttons/handoff.md),
@@ -104,30 +106,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/list-rows-let-go.md). Which rows wait and which do not: "Rows of lists" in
+[Plan](docs/plans/last-rows-let-go.md). Which rows wait and which do not: "Rows of lists" in
 [`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md). Client only: no turn rule, order, protocol or save
 change.
 
-* Each kind of row was held in the running original first. Most work when the button is let go, and nothing
-  happens when it is dragged off; the port's now do the same. Planets, FLEETS, the encyclopedia's entries and
-  the schools' sliders work at the press in the original, and still do here.
-* AGENT INSERTION's bar is dark blue-grey while its box is open.
-* A click anywhere on a school's row but its slider picks the school, not only on its name.
-* A battle's panel beside the original's: the buttons matched. A drag from the panel to the field now draws a
-  selection box, and the box on the right explains the button under the pointer when it has no task force's
-  figures to show. A picked planet's picture no longer spills over the panel.
-* The GAME MENU's items work as the original's.
+* Race cards, flags, colours, race picks, the ship SPECIALS, SHIP INVENTORY, the rings (Core, Escort, Picket),
+  GROUND FORCES' units, the games of MULTI-PLAYER SETUP and a ground battle's units now act when the button is
+  let go. Dragged off first, nothing happens. The first of them were seen in the original (QA and here), the
+  others are read from its code.
+* A ship of the rings that is pressed and moved is dragged, not picked. Let go over nothing, the ship picked
+  before is no longer marked: QA saw that in the original, and its code does it (`0x4dfcb0`).
+* Dragging a ship between the rings was broken since the buttons wait (PR 721); it works again.
+* The arrows of the list of games in MULTI-PLAYER SETUP did nothing; they scroll now.
+* FLEETS' rows, both lists, act at the press as before, in the port before and after PR 725.
 
 ## Left
 
-* Still at the press in the port, and not held in the original: the lists of the item panels and of
-  task force and formation assembly, the ship rows of FLEETS, the rows of the multiplayer and race
-  screens, and the ground battle's. LEADERS, the agents in the field and Council rows had nobody in the save.
-* The rows of AGENTS IN THE FIELD and the leaders' lists wait in the port like the other Personnel lists;
-  that is a guess.
+* A race's card takes the picked card's colour while the button is down on it, in the original too, though QA
+  read it as no change. The port already did so.
+* With the colour list open, the original closes it as the button goes down elsewhere (`0x425550`), the port as
+  it is let go on what is there.
 * With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
 
 ## Traps
 
-* The original can lose its picture when another DirectX program starts: run one game at a time, and try again.
-* Scripts are in `MOO3_RE/row_buttons`: `probe.py` holds a spot through every stage and prints what changed.
+* What a drag starts from must be told of the press itself (`Hud::ship_press`): a click comes only as the
+  button is let go.
+* Scripts are in `MOO3_RE/row_buttons`: `t3.py` the rings, `t5.py` SPECIALS and FLEETS, `t7.py` to `t10.py` the
+  screens before a game. `port_how.py start` with `HOW=--menu SAVE=-` opens the main menu.

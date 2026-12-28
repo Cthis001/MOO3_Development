@@ -431,6 +431,159 @@ impl Piece {
     }
 }
 
+/// The planet a battle is at and its moons, to hide behind ([`Map::hide`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Bodies {
+    /// Their middles, and how far round them they shade.
+    pub all: Vec<(Point, i64)>,
+    /// The side that has the planet, if one in the battle does. The moons
+    /// go with it (`0x46b480`).
+    pub side: Option<u8>,
+}
+
+/// `v` kept within the hiding map.
+fn fit(v: i64) -> i64 {
+    if v < -EDGE {
+        -CORNER
+    } else if v > EDGE {
+        CORNER
+    } else {
+        v
+    }
+}
+
+/// The map a task force looks for cover on: cells of 600, and how much
+/// shade each is in (`0x54c5f0`). Everything here cuts off toward 0, as the
+/// original does.
+struct Shade {
+    origin: Point,
+    wide: i64,
+    high: i64,
+    /// Its diagonal, which is how far a shadow runs.
+    far: i64,
+    cells: Vec<u8>,
+    /// The most shade so far, and the first cell that had it.
+    best: (u8, i64),
+}
+
+impl Shade {
+    /// Over `places` and the middle.
+    fn new(places: &[Point]) -> Self {
+        let [x, y] = [0, 1].map(|i| {
+            let all = places.iter().map(|p| p[i]);
+            let lo = all.clone().fold(0, i64::min) - MARGIN;
+            let hi = all.fold(0, i64::max) + MARGIN;
+            (fit(lo), fit(hi))
+        });
+        let cells = |(lo, hi): (i64, i64)| (hi - lo + CELL / 2) / CELL;
+        let (wide, high) = (cells(x), cells(y));
+        Self {
+            origin: [x.0 / CELL * CELL, y.0 / CELL * CELL],
+            wide,
+            high,
+            far: length([x.1 - x.0, y.1 - y.0].map(Fixed::from_int)).trunc(),
+            cells: vec![0; (wide * high) as usize],
+            best: (0, 0),
+        }
+    }
+
+    /// Shade every one of `walls` (its middle, how far round it shades and
+    /// what that is worth) from each of `threats`, and the place in the most
+    /// of it.
+    fn cast(mut self, threats: &[Point], walls: &[(Point, i64, u8)]) -> Point {
+        for &threat in threats {
+            for &(wall, round, weight) in walls {
+                self.fill(self.strip(threat, wall, round), weight);
+            }
+        }
+        let at = self.best.1;
+        [
+            self.origin[0] + at % self.wide * CELL,
+            self.origin[1] + at / self.wide * CELL,
+        ]
+    }
+
+    /// The strip behind `wall` as seen from `threat` (`0x54d020`, then the
+    /// first half of `0x54d2d0`), its corners in order round it.
+    fn strip(&self, threat: Point, wall: Point, round: i64) -> [Point; 4] {
+        const ONE: i64 = 1 << 24;
+        let cut = |v: i64| v / ONE / CELL * CELL;
+        let dir = along(threat, wall, ONE);
+        let near = [round, -round].map(|r| {
+            let past = [0, 1].map(|i| wall[i] * ONE + dir[i] * (round + CELL));
+            [cut(past[0] - dir[1] * r), cut(past[1] + dir[0] * r)]
+        });
+        let out = |p: Point| {
+            let dir = along(threat, p, ONE);
+            [0, 1].map(|i| fit(cut(p[i] * ONE + dir[i] * self.far)))
+        };
+        [near[0], near[1], out(near[1]), out(near[0])]
+    }
+
+    /// Add `weight` to the cells of `strip`, row by row from its lowest
+    /// corner (the rest of `0x54d2d0`, `0x54d910`). When that corner is below
+    /// the map the original starts its two edges there all the same, but
+    /// counts the rows from the map's first, so such a shadow falls in
+    /// the wrong place. Kept.
+    fn fill(&mut self, strip: [Point; 4], weight: u8) {
+        let mut low = 0;
+        for n in 1..4 {
+            if strip[n][1] < strip[low][1] {
+                low = n;
+            }
+        }
+        // The corners from the lowest: the right one, the top, the left one.
+        let [low, right, top, left] = [0, 1, 2, 3].map(|n| strip[(low + n) % 4]);
+        let row = |p: Point| (p[1] - self.origin[1]) / CELL;
+        let last = row(top).min(self.high);
+        let turns = (row(left).max(0), row(right).min(self.high));
+        let mut edges = [Edge::new(low, left), Edge::new(low, right)];
+        for y in row(low).max(0)..last {
+            if y == turns.0 {
+                edges[0] = Edge::new(left, top);
+            }
+            if y == turns.1 {
+                edges[1] = Edge::new(right, top);
+            }
+            let [from, to] = [0, 1].map(|n| edges[n].next(self.origin[0]));
+            for x in from.max(0)..=to.min(self.wide - 1) {
+                let at = y * self.wide + x;
+                let cell = &mut self.cells[at as usize];
+                *cell = cell.wrapping_add(weight);
+                if *cell > self.best.0 {
+                    self.best = (*cell, at);
+                }
+            }
+        }
+    }
+}
+
+/// One side of a shadow, a row of cells at a time.
+struct Edge {
+    from: Point,
+    to: Point,
+    rows: i64,
+}
+
+impl Edge {
+    fn new(from: Point, to: Point) -> Self {
+        Self { from, to, rows: 0 }
+    }
+
+    /// The cell it is in at the end of the next row, counted from `origin`.
+    fn next(&mut self, origin: i64) -> i64 {
+        self.rows += 1;
+        let (wide, high) = (self.to[0] - self.from[0], self.to[1] - self.from[1]);
+        let on = self.from[0] - origin;
+        if high == 0 {
+            on / CELL
+        } else {
+            // `(on + wide x (600 x rows) / high) / 600` in one go.
+            (on * high + wide * CELL * self.rows) / (high * CELL)
+        }
+    }
+}
+
 /// `v` to the nearest cell's corner, ties away from 0.
 pub(crate) fn snap(v: i64) -> i64 {
     let half = if v < 0 { -CELL / 2 } else { CELL / 2 };
@@ -731,6 +884,9 @@ pub struct Map {
     /// Someone watches the battle: task forces find their way around the
     /// planets (`0x54f0f0`; in a battle nobody plays they go straight).
     pub played: bool,
+    /// What a task force on cover orders can hide behind besides its own
+    /// side's ships. `None` as until network protocol 72.
+    pub bodies: Option<Bodies>,
 }
 
 /// A planet blocks the way within this of its middle (`0x5af4d0`: 1000
@@ -793,6 +949,7 @@ impl Map {
             pieces,
             now: 0,
             played: false,
+            bodies: None,
         }
     }
 
@@ -927,14 +1084,62 @@ impl Map {
     /// Where piece `p`, on cover orders, hides (`0x54c5f0`, `0x54cdc0`).
     ///
     /// A map of 600 cells covers everything still in the battle, with a
-    /// margin of 3400. Each enemy that shoots casts, through each of the
-    /// piece's side's other task forces and through every planet, a shadow
-    /// as wide as what casts it (1200 for a task force, the planet's size)
-    /// out to the map's far corner. Each shadow adds 1 to its cells, 10
-    /// for a planet's (a byte, which wraps), and the piece goes to the
-    /// first cell that comes out highest. With nothing to hide behind it
-    /// goes to a place rolled at random (`0x54be60`).
+    /// margin of 3400. Each enemy that shoots casts a shadow through each of the
+    /// piece's side's other task forces, as wide as those are (1200), out to the
+    /// map's far corner. The planet and its moons cast one too, as wide as
+    /// they are: for their owner's side as a task force does, for an enemy of
+    /// theirs none, and for both sides one worth 10 when nobody in the battle
+    /// owns them ([`Bodies`]). Each shadow adds its worth to its cells (a byte,
+    /// which wraps), and the piece goes to the first cell that comes out
+    /// highest. With nothing to hide behind it goes to a place rolled at
+    /// random (`0x54be60`).
     pub fn hide(&mut self, p: usize, alive: &[bool], rng: &mut GameRng) {
+        let Some(bodies) = &self.bodies else {
+            return self.hide_behind_any_planet(p, alive, rng);
+        };
+        let side = self.pieces[p].side;
+        let here = (0..self.pieces.len())
+            .filter(|&q| q != p && alive.get(q).copied().unwrap_or(false))
+            .map(|q| &self.pieces[q])
+            .filter(|q| !q.planet || q.side != side);
+        // Whoever the computer leads has been weighed up before, and then
+        // counts even when it can do no harm (`+0x83`).
+        let threats: Vec<Point> = here
+            .clone()
+            .filter(|q| q.side != side)
+            .filter(|q| q.range > 0 || !(q.planet || q.circles || q.held))
+            .map(Piece::place)
+            .collect();
+        let ours = here.clone().filter(|q| q.side == side);
+        let mut walls: Vec<(Point, i64, u8)> =
+            ours.map(|q| (q.place(), SHIP_SHADE, SHIP_WEIGHT)).collect();
+        let weight = match bodies.side {
+            None => Some(PLANET_WEIGHT),
+            Some(owner) => (owner == side).then_some(SHIP_WEIGHT),
+        };
+        if let Some(weight) = weight {
+            walls.extend(bodies.all.iter().map(|&(at, wide)| (at, wide, weight)));
+        }
+        if walls.is_empty() {
+            self.wander(p, rng);
+            return;
+        }
+        let places = here.map(Piece::place);
+        let places: Vec<Point> = places.chain(bodies.all.iter().map(|b| b.0)).collect();
+        let to = Shade::new(&places).cast(&threats, &walls);
+        self.pieces[p].go(to, false);
+    }
+
+    /// A place rolled at random (`0x54be60`).
+    fn wander(&mut self, p: usize, rng: &mut GameRng) {
+        let mut roll = || rng.range_i64(0, WANDER) - rng.range_i64(0, WANDER);
+        let to = [roll(), roll()];
+        self.pieces[p].go(to, false);
+    }
+
+    /// [`Map::hide`] as until network protocol 72: behind every armed planet,
+    /// the enemy's too, which is worth 10 of a ship's shadow.
+    fn hide_behind_any_planet(&mut self, p: usize, alive: &[bool], rng: &mut GameRng) {
         let side = self.pieces[p].side;
         let here: Vec<usize> = (0..self.pieces.len())
             .filter(|&q| q != p && alive.get(q).copied().unwrap_or(false))
@@ -958,20 +1163,9 @@ impl Map {
             })
             .collect();
         if blockers.is_empty() {
-            let mut roll = || rng.range_i64(0, WANDER) - rng.range_i64(0, WANDER);
-            let to = [roll(), roll()];
-            self.pieces[p].go(to, false);
+            self.wander(p, rng);
             return;
         }
-        let fit = |v: i64| {
-            if v < -EDGE {
-                -CORNER
-            } else if v > EDGE {
-                CORNER
-            } else {
-                v
-            }
-        };
         let axis = |i: usize| {
             let all = here.iter().map(|&q| self.pieces[q].place()[i]);
             let lo = all.clone().min().unwrap_or(0) - MARGIN;
@@ -1301,6 +1495,52 @@ mod tests {
         // It moves there.
         map.advance(60_000);
         assert_eq!(map.pieces[0].place(), goal);
+    }
+
+    /// Where a task force at (8000, -4000) hides from an enemy in the south,
+    /// with a planet at the middle that `owner` has and perhaps a friend at
+    /// (9000, 0).
+    fn hides_at(owner: Option<u8>, friend: bool) -> Point {
+        let f = Fixed::from_int;
+        let mut hider = Piece::new(0, [8_000, -4_000], f(1500), 1_000);
+        hider.cover = Some(Cover::default());
+        let mut enemy = Piece::new(1, [0, -12_000], f(1500), 5_000);
+        enemy.led = true;
+        let mut pieces = vec![hider, enemy];
+        if friend {
+            pieces.push(Piece::new(0, [9_000, 0], f(1500), 1_000));
+        }
+        let mut map = Map::new(pieces);
+        map.bodies = Some(Bodies {
+            all: vec![([0, 0], 1_200)],
+            side: owner,
+        });
+        map.hide(0, &[true; 3], &mut GameRng::new(3));
+        map.pieces[0].goal.map(|g| g.map(Fixed::trunc)).unwrap()
+    }
+
+    /// Whether that is behind the planet.
+    fn behind_planet(at: Point) -> bool {
+        at[0].abs() <= 1_800 && at[1] >= 1_200
+    }
+
+    #[test]
+    fn nobody_hides_behind_the_enemys_planet() {
+        // Behind the friend, whoever else is about.
+        let friend = hides_at(Some(1), true);
+        assert!(friend[0] > 6_000 && friend[1] > 0, "{friend:?}");
+        // A place at random without one.
+        let alone = hides_at(Some(1), false);
+        assert!(alone.iter().all(|v| v.abs() < WANDER), "{alone:?}");
+        assert!(!behind_planet(alone), "{alone:?}");
+    }
+
+    #[test]
+    fn a_planet_nobody_in_the_battle_owns_is_the_best_cover() {
+        let at = hides_at(None, true);
+        assert!(behind_planet(at), "{at:?}");
+        let own = hides_at(Some(0), false);
+        assert!(behind_planet(own), "{own:?}");
     }
 
     #[test]
