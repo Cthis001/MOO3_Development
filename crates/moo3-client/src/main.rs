@@ -5061,9 +5061,9 @@ impl Hud {
         if let Some(Front::Race(s)) = &mut self.front {
             let fonts = (&mut self.assets, &mut self.fonts);
             // The colour menu lies over the box.
-            let open = s.menu.is_some();
+            let covered = s.on_menu(q);
             let letter = letter_clicked(fonts, screen, q, &s.name.text);
-            s.focus(letter.filter(|_| !open));
+            s.focus(letter.filter(|_| !covered));
             self.front_act = s.click_at(&parts, q).map(FrontAct::Race);
             return;
         }
@@ -8915,6 +8915,10 @@ impl Hud {
                     self.budget_tab_click(screen, origin, q, state, player, queued)
                 {
                     if let Some(i) = item {
+                        if main_screen::BUDGET_POLICIES[i].1.is_empty() && i != self.budget_item {
+                            let opens = main_screen::tax_levels_open(state, player, queued);
+                            self.ground_orders.extend(opens);
+                        }
                         self.budget_item = i;
                     }
                     return (true, order);
@@ -9613,11 +9617,8 @@ impl Hud {
         let q = [0, 1].map(|i| (p[i] - self.fit.1[i]) / self.fit.0);
         // CHOOSE RACE's colours close too (`0x425510`).
         if let Some(Front::Race(s)) = &mut self.front {
-            use moo3_client::choose_race::COLOUR_MENU_SIZE;
-            let off = |at: &[f32; 2]| {
-                (0..2).any(|i| !(at[i]..at[i] + COLOUR_MENU_SIZE[i]).contains(&q[i]))
-            };
-            used |= s.menu.take_if(|at| off(at)).is_some();
+            let on = s.on_menu(q);
+            used |= s.menu.take_if(|_| !on).is_some();
         }
         if self.keys_wait()
             || self.encyclopedia.is_some()
@@ -19828,17 +19829,23 @@ fn race_extras(
                 colour,
                 at,
                 size,
-                picked,
+                edged,
             } => {
                 let c = moo3_client::scene::player_colour(*colour).unwrap_or([0.5, 0.5, 0.5, 1.0]);
-                if *picked {
-                    out.push(solid(
-                        [255, 255, 255, 255],
-                        [at[0] - 2.0, at[1] - 2.0],
-                        [size[0] + 4.0, size[1] + 4.0],
-                    ));
-                }
                 out.push(solid(to_u8(c), *at, *size));
+                if *edged {
+                    // `c4black2_1pb` over it.
+                    let black = [0, 0, 0, 255];
+                    let [w, h] = *size;
+                    for (x, y, size) in [
+                        (0.0, 0.0, [w, 1.0]),
+                        (0.0, h - 1.0, [w, 1.0]),
+                        (0.0, 0.0, [1.0, h]),
+                        (w - 1.0, 0.0, [1.0, h]),
+                    ] {
+                        out.push(solid(black, [at[0] + x, at[1] + y], size));
+                    }
+                }
             }
         }
     }
