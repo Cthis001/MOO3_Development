@@ -933,7 +933,8 @@ impl Setup {
         if !self.can_send() {
             view.buttons.insert("SendMsgR".into(), 3);
         }
-        if self.no_hosting {
+        // Greyed too once a game is made (`0x4f0420`).
+        if self.no_hosting || self.hosting {
             view.buttons.insert("createR".into(), 3);
             view.buttons.insert("resumeR".into(), 3);
         }
@@ -1035,7 +1036,6 @@ impl Setup {
         let mut view = View::default();
         Some(match self.panel? {
             Panel::Join => {
-                view.texts.insert(JOIN_PANEL.into(), String::new());
                 view.texts.insert(
                     "EUINRect@77,9/@4,2".into(),
                     self.your_name.shown(self.focus == Some(Field::YourName)),
@@ -1053,7 +1053,6 @@ impl Setup {
                 (JOIN_PANEL, view)
             }
             Panel::Create => {
-                view.texts.insert(CREATE_PANEL.into(), String::new());
                 view.texts.insert(
                     "EUINRect@88,9/@4,2".into(),
                     self.player_name
@@ -1063,11 +1062,10 @@ impl Setup {
                     "EUINRect@88,32/@4,2".into(),
                     self.game_name.shown(self.focus == Some(Field::GameName)),
                 );
-                if !self.hosting {
-                    view.hide.push("launchR".into());
-                } else {
-                    view.hide.push("createR".into());
-                }
+                // LAUNCH is greyed until CREATE is pressed (`0x4ef840`),
+                // and CREATE from then on (`0x4f0420`).
+                let grey = if self.hosting { "createR" } else { "launchR" };
+                view.buttons.insert(grey.into(), 3);
                 (CREATE_PANEL, view)
             }
         })
@@ -1308,6 +1306,9 @@ mod tests {
         let mut s = Setup::new("Ann", "Ann's game");
         assert_eq!(s.click("createR", "CREATE GAME", None), None);
         assert_eq!(s.panel, Some(Panel::Create));
+        let grey = |s: &Setup| s.panel_content().unwrap().1.buttons;
+        assert_eq!(grey(&s), [("launchR".to_owned(), 3)].into());
+        assert!(!s.content().view.buttons.contains_key("createR"));
         assert_eq!(s.click("launchR", "LAUNCH", Some(Panel::Create)), None);
         assert_eq!(
             s.click("createR", "CREATE", Some(Panel::Create)),
@@ -1319,8 +1320,11 @@ mod tests {
             })
         );
         s.hosting = true;
-        let (_, view) = s.panel_content().unwrap();
-        assert!(view.hide.contains(&"createR".to_owned()));
+        assert_eq!(grey(&s), [("createR".to_owned(), 3)].into());
+        for button in ["createR", "resumeR"] {
+            assert_eq!(s.content().view.buttons[button], 3, "{button}");
+        }
+        assert_eq!(s.click("createR", "CREATE", Some(Panel::Create)), None);
         assert_eq!(
             s.click("launchR", "LAUNCH", Some(Panel::Create)),
             Some(Action::Launch)

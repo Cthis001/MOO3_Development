@@ -1,9 +1,10 @@
-# Handoff: how a space battle ends (row 8.1), 2026-12-28
+# Handoff: the tab bar's end, LAUNCH and the colour list (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a force picked in a space battle](docs/handoffs/force-box/handoff.md),
+([how a space battle ends](docs/handoffs/battle-end/handoff.md),
+[a force picked in a space battle](docs/handoffs/force-box/handoff.md),
 [a new game's first turns](docs/handoffs/first-turns/handoff.md),
 [late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
 [the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
@@ -117,27 +118,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-battle-end.md). Rules: "The ten seconds after" in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Network protocol 77; saves of earlier
-builds keep the old rule (`PastRules::battles_stop_when_decided`).
+[Plan](docs/plans/tab-bar-launch-colours.md). Client only: no turn rule, order, protocol or save change.
 
-* **A battle goes on for ten seconds once it is decided** or out of time, and ships fly and fire meanwhile.
-  VICTORY, DEFEAT or DRAW comes after five of them. The port stopped at once and showed the word at once.
-* **Out of time takes the win away**, also from a side that won less than ten seconds before (bug 207).
-* **A battle in which nobody can do harm** still closes at once, now without a word, as in the original.
-* **Fighter Status** says Fueling from a launch until the original's look every 90 seconds, however many
-  fighters are out or lost. QA's box turned at 18 seconds as the last fighter was lost.
+* **The bottom tab bar** ends where the frame does in a window of any size. The original's VICTORY tab runs
+  past 800 too and its window cuts it, so the port now cuts the whole main screen at 800 by 600.
+* **The form of CREATE GAME** shows LAUNCH greyed until CREATE is pressed; then CREATE, CREATE GAME and
+  RESUME GAME are greyed. Its heading, and that of SELECTED GAME INFO, stand where the original's do.
+* **The colour list** of CHOOSE RACE closes as the button goes down off it.
 
 ## Left
 
-* A lost fleet's outline stays 2 to 4 seconds in the original. The port's was not compared.
-* The original's 90 second look waits for a moment that chance decides; the port's is always at 92.5 seconds.
-* At Tania the port's planet has no fighter left after about 12 seconds; in the one battle of the original that was
-  read they were out until 35. The box no longer shows it, but the fight itself was not looked into.
-* Not looked at in a running window: checked by tests and against recordings of the original.
+* GAME MENU's list closes in the original as a button goes down off it too (`0x44e820`); over a control that
+  waits for the release the port closes it as the button is let go. Read in the code only, not tried.
+* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
 
 ## Traps
 
-* A battle's length is now ten seconds more than the time it was decided. To compare with a figure from an
-  older note, use `Film::decided`, not `Film::length`.
-* `MOO3_BATTLE_LAST=1` in `battle_compare` now means the rules until protocol 76.
+* In the original's code of MULTI-PLAYER SETUP the button CREATE is called `launch` and LAUNCH `startGam`.
+* The four pixels past the frame still take a click for VICTORY; nothing is drawn there.
