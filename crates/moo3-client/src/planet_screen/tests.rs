@@ -638,6 +638,17 @@ fn the_build_list_orders_moves_and_scraps() {
     assert!(d.view(2).texts["BldItem0"].ends_with(" x 5"));
     d.row(|a| matches!(a, Act::Build(_, 1)));
     d.press(ms::BUILD_ITEM);
+    // A drag starts from an entry, so a press there does not wait.
+    let place = |d: &Desk, name: &str| {
+        let layers = d.screen.layers(&d.game());
+        let mut all = layers.iter().rev().flat_map(Layer::areas);
+        let a = all.find(|a| a.name == name).unwrap();
+        [0, 1].map(|i| a.at[i] + a.size[i] / 2.0)
+    };
+    for (name, drags) in [("BldItem1", true), ("BldItem2", false)] {
+        assert_eq!(d.screen.drags(&d.game(), place(&d, name)), drags, "{name}");
+    }
+    assert!(!d.screen.drags(&d.game(), place(&d, ms::BUILD_ITEM)));
     // The second goes to the front, then out of the queue.
     assert!(matches!(
         d.drag(|a| a == Act::Entry(1), |a| a == Act::Entry(0)),

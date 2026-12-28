@@ -160,6 +160,7 @@ mod tests {
             local: [0.0, 0.0],
             lights: false,
             repeats: false,
+            waits: false,
         }
     }
 

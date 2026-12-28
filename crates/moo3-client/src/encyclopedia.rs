@@ -643,6 +643,7 @@ mod tests {
             local: [x, 0.0],
             lights: false,
             repeats: false,
+            waits: false,
         };
         let parts = [area(LIST, 0.0), area(BODY_BOX, 200.0)];
         let text = Fit {

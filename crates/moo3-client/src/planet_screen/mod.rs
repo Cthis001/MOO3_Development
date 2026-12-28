@@ -932,6 +932,18 @@ impl PlanetScreen {
         None
     }
 
+    /// Whether a press at `q` is on what a drag starts from: an entry of a
+    /// build queue, or a spending slider.
+    pub fn drags(&self, g: &Game, q: [f32; 2]) -> bool {
+        self.menu.is_none()
+            && self.layers(g).iter().any(|l| {
+                l.spots.iter().any(|(act, at, size)| {
+                    matches!(act, Act::Entry(_) | Act::Bar(_) | Act::Thumb(_))
+                        && inside(q, *at, *size)
+                })
+            })
+    }
+
     /// The pointer at `q` with the left button held: whether something of
     /// the screen's is held. A slider's thumb goes with it.
     pub fn drag(&mut self, g: &Game, q: [f32; 2]) -> bool {
