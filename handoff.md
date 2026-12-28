@@ -1,9 +1,10 @@
-# Handoff: a planet's unrest level is a roll of dice (row 9.8), 2026-12-28
+# Handoff: a fleet without orders at Pinell (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the big words over a space battle](docs/handoffs/battle-words/handoff.md),
+([a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
+[the big words over a space battle](docs/handoffs/battle-words/handoff.md),
 [a loaded save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
 [AUTO-BUILD starts from the size picked](docs/handoffs/auto-build-size/handoff.md),
 [Alt+Enter for full screen](docs/handoffs/full-screen-key/handoff.md),
@@ -133,17 +134,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/unrest-levels.md). No turn rule, save or protocol changed: 82 is still free.
+[Plan and findings](docs/plans/held-fleet-at-pinell.md). Notes only: no code, rule, protocol or save change.
 
-* QA's difference (unrest 25 in both games, Level 1 in the original, Content in the port) is chance. Each region rolls
-  its own dice against `UnrestCheck`; the original's save has two regions of six at Level 1, all six at 25.18.
-* With other dice the original says Content 9 times of 9 at 25, and at 57 it gives the levels as often as the port.
-* The turn after, from the original's save with regions at Levels 1 and 2, the homeworld's unrest and the empire's
-  gross product, taxes and treasury are exact.
-* New measuring tool: `crates/moo3-sim/tests/unrest_dice.rs`.
+* **QA saw our ships stand idle under Control Combat without orders** (build 1be81305). They fight as in the original:
+  they hold their place, fire at what comes near, and their fighters go on to the planet. The original does not send them
+  at the enemy either.
+* **The times are chance.** 96 battles over two builds are all won, decided after 31 to 56 seconds; the original's 41 fits
+  a start from a side. The port plays a save's battle the same way every time, and by 1be81305's rules QA's save gives the
+  slowest of 48 dice: VICTORY! comes at about 61 seconds, after QA's film ended.
 
 ## Left
 
-* Nothing on unrest levels. QA can compare the unrest figure between the games; the level only over several dice.
-* What [the big words over a space battle](docs/handoffs/battle-words/handoff.md) and the handoffs it names list under "Left" still
-  stands.
+* On a computer that needs more than a quarter of a second for a picture a battle would run in slow motion:
+  `App::play_battle` counts at most 0.25 seconds a picture (read in the code, not tried). The original's battle clock takes
+  all the time gone by (`0x76c140`, called from `0x461d70`). QA's computer is fast enough, so this is not what QA saw.
+
+## Traps
+
+* Read a battle's times off its countdown, not the film's clock: after COMMIT the picture stands at 10:00 while the turn is
+  played again, 1 second here and about 4 on QA's computer.
+* One save gives one battle per build. To compare with the original use many dice: `MOO3_RE/sw83/first90.py` sums up first
+  shots and ends from the probe's output, and `MOO3_RE/battlectl/live/film90.py` films a battle beside its countdown.
