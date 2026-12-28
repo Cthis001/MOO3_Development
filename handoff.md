@@ -1,9 +1,10 @@
-# Handoff: marked task forces leave before the battles (row 8.1), 2026-12-27
+# Handoff: players learn when they lose touch in a network game (row 4.15), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
+([marked forces leave before the battles](docs/handoffs/marked-forces-leave-first/handoff.md),
+[small display differences](docs/handoffs/small-display-differences/handoff.md),
 [how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
 [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
 [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
@@ -96,18 +97,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-marked-forces-leave-first.md). Network protocol 71; the old order stays for saved
-games (`PastRules::disbands_after_battles`).
+[Plan and outcome](docs/plans/lost-touch.md). No message and no turn rule changed, so the protocol
+number stays.
 
-* A task force marked DISBAND or SCRAP is gone before the turn's battles, as in the original
-  (`0x6c34a0`): it neither fights nor counts in the Combat Scheduler's strength.
-* A ground force marked to break up goes then too, so it no longer defends its planet that turn. This is
-  from the original's code; nobody has compared it on screen.
-* On the FLEETS tab DISBAND and SCRAP are drawn over the location's name, which still shows.
+* **The host leaves and nobody else is left:** the last player gets the original's box, "Network
+  connection lost.", and the chat panel opens with what happens now. With others left, all get the
+  original's chat line for the old host at once.
+* **A computer that slept or froze and was dropped** knows it (`Connection::given_up`): if the old host
+  still answers, its network game ends with the box and how to join again. Before, it hosted a second
+  copy of the game, unawares.
+* A take-over that fails between turns is told at once, not at the next END TURN.
+* A player who had just rejoined when the host left could not go on as host; now they can, with
+  their empire.
+* **Master's Notes** read in a network game are kept as they are read (`Notes` in the saves folder),
+  and changed GAME OPTIONS no longer make a player's own saves count as another game's.
 
 ## Left
 
-* Ships do not close up after losses.
-* The lists of [small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
-  [how strong a missile base is](docs/handoffs/missile-base/handoff.md) (but for its first line, done here)
-  and the handoffs they name still stand.
+* Coming back by itself after a sleep: the player has to join again from MULTI-PLAYER, and orders given
+  in the turn they were dropped in are only in their own copy.
+* Not tried: a real sleep of one of two computers (tests and two windows froze the process), and a
+  game through a relay whose guest was dropped.
+* Two windows on one PC, frozen and closed on purpose: `MOO3_RE/lost_touch/lt.py`.
+* The lists of [the marked forces](docs/handoffs/marked-forces-leave-first/handoff.md) and
+  the handoffs it names still stand.

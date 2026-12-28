@@ -10123,6 +10123,17 @@ impl Hud {
         }
     }
 
+    /// Nobody is there to play with any more: the box says the connection
+    /// is lost, as the original's does, and the chat panel opens with what
+    /// happens now (`lines`), which the original has no words for.
+    fn lost_touch(&mut self, lines: &[&str]) {
+        self.net_lost = true;
+        for l in lines {
+            self.chat.note(l);
+        }
+        self.chat.open = true;
+    }
+
     /// It says too that they are back, once; not of this machine's own
     /// player, whom the turn after a rejoin gives their empire.
     fn player_back(&mut self, state: &GameState, id: EmpireId, me: Option<EmpireId>) {
@@ -14592,6 +14603,9 @@ struct App {
     /// The saves folder, where each turn is saved by itself
     /// ([`autosave`]); `None` for a run that does not.
     autosaves: Option<std::path::PathBuf>,
+    /// The Master's notes last kept for a network game, and the game's seed
+    /// ([`App::keep_notes`]).
+    notes_kept: (u64, Vec<(u32, bool)>),
     /// The game being opened ([`App::load`]).
     loading: Option<Loading>,
     /// The save `--load` names, until the window is there to show it.
@@ -16741,6 +16755,26 @@ impl App {
         self.hud.saved_sitrep(record, None, self.session.view(), me);
     }
 
+    /// In a network game, keeps which Master's notes the player has seen as
+    /// they read them, for when they come back to it.
+    fn keep_notes(&mut self) {
+        let (Some(record), Some(me)) = (&self.session.record, self.session.player) else {
+            return;
+        };
+        if record.start.people.len() < 2 || self.hud.front.is_some() || self.autosaves.is_none() {
+            return;
+        }
+        let now = (record.start.seed, self.hud.notes.saved());
+        if !now.1.iter().any(|n| n.1) || self.notes_kept == now {
+            return;
+        }
+        let dir = moo3_client::saves::dir();
+        if let Err(e) = moo3_client::saves::keep_notes(&dir, record, me, &now.1) {
+            eprintln!("error: keeping the notes seen: {e}");
+        }
+        self.notes_kept = now;
+    }
+
     /// Saves the turn the game is at by itself.
     fn autosave(&self) {
         autosave(self.autosaves.as_deref(), &self.session, &self.hud.notes);
@@ -17116,7 +17150,21 @@ impl App {
     }
 
     /// The game goes on from a save.
-    fn open_save(&mut self, (state, player, record, last): Loaded) {
+    fn open_save(&mut self, (state, player, mut record, last): Loaded) {
+        // A network game's notes were kept as they were read, too.
+        if let Some(me) = player.filter(|_| record.start.people.len() > 1) {
+            let own = &moo3_client::saves::dir();
+            for (number, _) in moo3_client::saves::notes_seen(own, &record, me)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|n| n.1)
+            {
+                match record.notes.iter_mut().find(|n| n.0 == number) {
+                    Some(n) => n.1 = true,
+                    None => record.notes.push((number, true)),
+                }
+            }
+        }
         self.session = Session::new(state, player);
         self.played();
         self.hud.new_game_notes(Some(&record));
@@ -17149,7 +17197,7 @@ impl App {
     ) {
         if !record.turns.is_empty() {
             let own = &moo3_client::saves::dir();
-            if let Some(n) = moo3_client::saves::notes_seen(own, &record) {
+            if let Some(n) = moo3_client::saves::notes_seen(own, &record, me) {
                 record.notes = n;
             }
         }
@@ -17742,11 +17790,14 @@ impl App {
                 self.session.not_played(fight.map(|f| f.before));
                 self.hud.waiting = false;
                 self.hud.ended.clear();
-                self.hud.net_lost = true;
-                self.hud.chat.note(&format!(
-                    "The network game stopped ({e}). The game goes on here alone; save it to keep it."
-                ));
-                self.hud.chat.open = true;
+                if e == moo3_client::net::GIVEN_UP {
+                    self.hud.lost_touch(&main_screen::GIVEN_UP_LINES);
+                } else {
+                    self.hud.lost_touch(&[
+                        &format!("The network game stopped ({e})."),
+                        main_screen::ALONE_HERE,
+                    ]);
+                }
                 self.refresh();
             }
             None if net.busy => {
@@ -17775,6 +17826,13 @@ impl App {
                 News::Ended { .. } => {}
                 News::Left { empire } => {
                     self.hud.player_left(state, EmpireId(empire.into()));
+                }
+                News::Alone { open } => {
+                    self.hud.lost_touch(if open {
+                        &main_screen::ALONE_LINES
+                    } else {
+                        &main_screen::ALONE_LINES[..1]
+                    });
                 }
                 News::Back { empire } => {
                     self.hud
@@ -17982,6 +18040,7 @@ impl App {
         }
         self.load_planet();
         self.poll_net(event_loop);
+        self.keep_notes();
         self.poll_lobby(event_loop);
         // CREDITS turns its pages by the clock.
         if matches!(self.hud.front, Some(Front::Credits(_))) {
@@ -19409,6 +19468,7 @@ fn run() -> ExitCode {
     let mut app = App {
         session,
         autosaves: auto_dir.map(std::path::Path::to_path_buf),
+        notes_kept: Default::default(),
         loading: None,
         load_first,
         load_only: false,

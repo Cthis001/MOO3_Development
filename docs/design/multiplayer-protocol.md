@@ -316,6 +316,17 @@ first. Until protocol 40 a turn with only such battles went straight on.
     host goes before the hash check (`client_turn_heard`), so a turn is
     never played twice. A player left alone hosts with no seats and
     plays on.
+  * What the players are told (4.15). Each gets the original's line for a
+    lost player, "... has disconnected. Empire is reverting to AI control.",
+    for the old host too. One left alone also gets the original's box for a lost host,
+    "Network connection lost.", and the chat panel opens with what happens now
+    (`News::Alone`). A take-over that fails is told at once, not at the next END TURN.
+  * A guest that was itself given up (4.15) does not host a second game. Its
+    connection knows whether this machine stood still (its "still here" thread went
+    round late, by either clock) or heard nothing for as long as a host waits
+    (`Connection::given_up`). If so, and the old host's port or room still answers, the
+    others play on without it: its network game ends, with the same box and how to join
+    again. Nothing is said at that port, so no seat is taken.
   * Catching up (9.33): with `PlayerJoined` each player sends the new
     host the last turn it played (`TurnOrders`, with the turn its game is
     at), and the new host answers with the latest anyone has. A player

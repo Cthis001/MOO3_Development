@@ -4,7 +4,7 @@
 
 use crate::frame;
 use crate::message::{Digest, Message};
-use crate::session::HEARTBEAT_EVERY;
+use crate::session::{DROP_AFTER, HEARTBEAT_EVERY};
 use crate::wait::{readable, Timed};
 use crate::wire::WireError;
 use std::fmt;
@@ -12,7 +12,7 @@ use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug)]
 pub enum NetError {
@@ -106,6 +106,60 @@ struct Line {
     writing: Mutex<()>,
     /// When the game last did something with the connection.
     used: Mutex<Instant>,
+    away: Mutex<Away>,
+}
+
+/// A machine that stood still (or heard nothing) this long may have been
+/// given up by the other side: [`DROP_AFTER`], less what a heartbeat or two
+/// under way can hide.
+const GIVEN_UP: Duration = DROP_AFTER.saturating_sub(HEARTBEAT_EVERY.saturating_mul(2));
+/// How long after it went on again a machine finds out.
+const FOUND_OUT: Duration = Duration::from_secs(60);
+
+/// Whether this machine itself was away: asleep, or its game stopped.
+#[derive(Debug, Clone, Copy)]
+struct Away {
+    /// When the thread that says this machine is there last went round, by
+    /// both clocks: on some systems one stands still in a sleep. `None`
+    /// before it starts.
+    round: Option<(Instant, SystemTime)>,
+    /// When the last long stop was over.
+    back: Option<Instant>,
+    /// When something last came from the other side.
+    heard: Instant,
+}
+
+impl Away {
+    fn new(now: Instant) -> Away {
+        Away {
+            round: None,
+            back: None,
+            heard: now,
+        }
+    }
+
+    /// The thread goes round at `now`.
+    fn round(&mut self, now: Instant, clock: SystemTime) {
+        if let Some((then, at)) = self.round {
+            let stood = now.saturating_duration_since(then);
+            let slept = clock.duration_since(at).unwrap_or_default();
+            if stood.max(slept) >= GIVEN_UP {
+                self.back = Some(now);
+            }
+        }
+        self.round = Some((now, clock));
+    }
+
+    fn given_up(mut self, now: Instant, clock: SystemTime) -> bool {
+        if self.round.is_some() {
+            // The thread may not have woken yet.
+            self.round(now, clock);
+        }
+        now.saturating_duration_since(self.heard) >= GIVEN_UP
+            || self
+                .back
+                .is_some_and(|b| now.saturating_duration_since(b) < FOUND_OUT)
+    }
 }
 
 /// A game that has not touched its connection for this long is stuck, not
@@ -146,6 +200,7 @@ impl Connection {
                 stream,
                 writing: Mutex::new(()),
                 used: Mutex::new(Instant::now()),
+                away: Mutex::new(Away::new(Instant::now())),
             }),
             timeout: None,
             heard: None,
@@ -173,6 +228,7 @@ impl Connection {
             return;
         }
         let (stop, stopped) = channel::<()>();
+        hold(&self.line.away).round(Instant::now(), SystemTime::now());
         let line = Arc::downgrade(&self.line);
         let run = move || {
             let mut seq = 0u32;
@@ -180,6 +236,7 @@ impl Connection {
                 let Some(line) = line.upgrade() else {
                     return;
                 };
+                hold(&line.away).round(Instant::now(), SystemTime::now());
                 if hold(&line.used).elapsed() > stuck {
                     continue;
                 }
@@ -223,10 +280,19 @@ impl Connection {
 
     pub fn recv(&mut self) -> Result<Message, NetError> {
         self.line.touch();
-        frame::read(&mut Timed {
+        let m = frame::read(&mut Timed {
             stream: &self.line.stream,
             wait: self.timeout,
-        })
+        })?;
+        hold(&self.line.away).heard = Instant::now();
+        Ok(m)
+    }
+
+    /// For a connection that is lost: whether the other side may be there
+    /// still and have given this machine up, because it stood still or
+    /// nothing got through for as long as a host waits.
+    pub fn given_up(&self) -> bool {
+        hold(&self.line.away).given_up(Instant::now(), SystemTime::now())
     }
 
     /// Client side of the handshake: send `Hello`, and get the client id
@@ -385,6 +451,43 @@ mod tests {
             assert!(begun.elapsed() < long, "still heard");
         }
         goes_on(&a, &b);
+    }
+
+    #[test]
+    fn a_machine_that_stood_still_knows_it_may_be_given_up() {
+        let (now, clock) = (Instant::now(), SystemTime::now());
+        let at = |s: u64| (now + Duration::from_secs(s), clock + Duration::from_secs(s));
+        let mut away = Away::new(now);
+        for s in [0, 2, 4] {
+            away.round(at(s).0, at(s).1);
+        }
+        away.heard = at(4).0;
+        assert!(!away.given_up(at(6).0, at(6).1), "a host that goes at once");
+        // Asleep to 40, and what the host had said before is read first.
+        let mut woken = away;
+        woken.heard = at(40).0;
+        assert!(
+            woken.given_up(at(40).0, at(40).1),
+            "before the thread wakes"
+        );
+        woken.round(at(40).0, at(40).1);
+        woken.round(at(42).0, at(42).1);
+        woken.heard = at(42).0;
+        assert!(woken.given_up(at(43).0, at(43).1));
+        woken.round(at(101).0 - Duration::from_secs(50), at(51).1);
+        woken.heard = at(101).0;
+        let mut later = woken;
+        later.round = Some(at(101));
+        assert!(!later.given_up(at(101).0, at(101).1), "long ago");
+        // One clock alone tells of a sleep too.
+        let mut slept = away;
+        slept.round(at(5).0, at(30).1);
+        assert!(slept.given_up(at(5).0, at(30).1));
+        // Nothing came through, though this machine went on.
+        for s in (6..=20).step_by(2) {
+            away.round(at(s).0, at(s).1);
+        }
+        assert!(away.given_up(at(20).0, at(20).1));
     }
 
     /// The thread that speaks for the game never keeps the connection open.
