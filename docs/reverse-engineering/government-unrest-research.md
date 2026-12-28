@@ -111,6 +111,19 @@ least 0, "across" the number of those regions. Its factors are the first four
 causes of slot 176 whose tag is not an unrest state's (`0x90fca0`). In the
 port: `government::unrest_count`.
 
+Every modifier carries the name of its source (`+0x20`), and slot 176 adds up
+what each name raises (region slot 5, `0x6be540`): an addition for its value,
+a multiplier for what it adds to all that raises unrest there. So a leader
+with `MdUnrest*=1.05` is a cause (`LEADER`), as are the events an empire or a
+planet lives through (`EvEmpMod`, `EvPltMod`) and harvesters (`HarvEat` for
+those they eat, `NoHarvFd` for their own hunger). The screen shows the text a
+name has in `wStrings` ("Leader Effect", "Oppressometer High"), a race's own
+name, or the bare tag (`HighTax` has no text). Just after a load there is no
+`Piracy`: loading fills the lists (`0x4ac6c0`, `0x4ac140`) but does not weigh
+piracy (`0x6da8d0`), which the next turn does. In the port:
+`government::Causes`, `homeworld::find_unrest_causes`, and `cause_name` on the
+planet screen.
+
 ### The revolt (`0x6be950`, row 9.8)
 
 `0x6be950` is the tail of region slot 3 (`0x6be820`), which takes a

@@ -2019,3 +2019,57 @@ fn a_building_with_a_long_id_is_named_and_works() {
     assert_eq!((stands, none), (true, false));
     assert_eq!(Some(with - plain), Fixed::from_ratio(1, 2));
 }
+
+/// A queued spaceport stands among PLANETARY's improvements, though it names
+/// its region: no place of the region's shows it. An economy area does not.
+#[test]
+fn a_queued_spaceport_is_listed_as_planetary() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let planets = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let p = planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    let area = |kind: AreaKind| moo3_sim::shipyard::BuildItem {
+        design: kind.code().into(),
+        count: 1,
+        cost: 174,
+        min_turns: 2,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: true,
+        region: Some(1),
+        scrap: false,
+    };
+    p.improvement_queue = vec![area(AreaKind::Mine), area(AreaKind::Spaceport)];
+    let mut d = Desk::new(&state, at, &layouts);
+    d.press("PStrBtnR");
+    let listed = d.acts().into_iter().filter_map(|a| match a {
+        Act::Structure(structures::Line::Improvement(k)) => Some(k),
+        _ => None,
+    });
+    assert_eq!(listed.collect::<Vec<_>>(), [1]);
+}
+
+/// The UNREST tab calls a cause by its tag's text: a people by its race's
+/// name, a leader "Leader Effect", and by the tag what has no text.
+#[test]
+fn causes_of_unrest_have_the_originals_names() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    let install = moo3_data::Install::from_env().unwrap().unwrap();
+    d.names.strings = install.strings("English").unwrap();
+    let shown = ["HUMAN", "LEADER", "OppBad", "HighTax", "Piracy"];
+    let shown = shown.map(|c| info::cause_name(&d.game(), c));
+    let want = [
+        "Human",
+        "Leader Effect",
+        "Oppressometer High",
+        "HighTax",
+        "Piracy",
+    ];
+    assert_eq!(shown, want);
+}

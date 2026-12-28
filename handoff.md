@@ -1,9 +1,10 @@
-# Handoff: words at the original's height (row 7.14), 2026-12-27
+# Handoff: a loaded save's colonies (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
+([words at the original's height](docs/handoffs/word-heights/handoff.md),
+[a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
 [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
 [TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
 [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
@@ -91,31 +92,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/word-heights.md). Drawing only: no turn rule or network protocol changed.
+[Plan and outcome](docs/plans/loaded-colonies.md), QA items 344 to 346 on the long game's turn 100
+save. The turn rules, the dice and the network protocol are unchanged.
 
-* QA 336: some words stood a pixel high after PR 693 and some still a pixel low. PR 693's letter
-  heights were right. The port cut them to whole pixels of the window, and QA plays it at 1280 by
-  800; the original cuts them to whole pixels of its 800 by 600 screen. `Image::from_spaced_text`
-  now does that in any window.
-* The room over a word in the middle of its rect is cut to a whole pixel (`0x72d807`). Ghidra
-  prints that as `ROUND`; the code sets the processor to cut first (`or ..., 0xc` before `fistp`).
-* What lies on a greyed button goes 1 right and down where its flags have `0x10`; the encyclopedia's
-  pressed button moves its words by 2; its list's rows have a y offset of -1; the FLEETS ship and
-  task force buttons sit at 0, 0 of their spot.
-* 18 screens beside the running original at 800 by 600 and 1280 by 800: about 1,100 words right at
-  each size and none off, but for star names on the map.
+* The unrest factors just after a load have no piracy, name the empire's leaders and are called by
+  the game's own texts ("Human", "Leader Effect"), as the original's
+  ([government-unrest-research.md](docs/reverse-engineering/government-unrest-research.md)).
+* PLANETARY INFRASTRUCTURE lists a queued spaceport among the planet's improvements in progress.
+  Psi Leonis VII's was queued all along, just not shown.
+* Deanton IV's money (346) is chance: the viceroy plans again as a loaded turn opens, in both games.
+  When its dice pick a research area, the port gives the original's figures to the unit.
 
 ## Left
 
-* Star names on the galaxy map were 2 or 3 pixels up and left of the original's, both ways alike, so
-  it is where the map stands and not the height of the words.
-* The original cuts a word's x to a whole pixel too (`0x75e0a0`): of 223 words that fall on a half,
-  210 are a pixel further left there. The encyclopedia's panel is also 2 pixels left of the
-  original's in the port.
-* The original draws a dark copy of the bottom tabs' and top bar's words 1 right and down behind
-  them (text flag `0x800`); the port draws none.
-* A button held down moves its words as a greyed one does; the port draws no held button.
-* The scripts that measure words are in `MOO3_RE/heights336` (`orig.py`, `cache.py`, `shots.sh`,
-  `words.py`).
-* The lists of [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md) and the
+* The factors after a played turn were not set beside the original's; it does show piracy then.
+* QA item 347, the Planets list's selection after coming back from a planet, was not looked at.
+* For QA: compare a loaded colony's production and queues only where both games queued the same area.
+* The lists of [words at the original's height](docs/handoffs/word-heights/handoff.md) and the
   handoffs it names still stand.
