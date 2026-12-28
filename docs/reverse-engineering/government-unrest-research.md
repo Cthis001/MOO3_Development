@@ -73,6 +73,11 @@ less food, minerals and research, and its unrest is multiplied.
 If no row's threshold is reached it returns 4. The result is a change of
 unrest state (see below).
 
+So two regions, or two planets, with the same score can be in different states. In the
+original's save after QA's tax rise (2026-12-28) all six regions of a homeworld hold 25.18
+and two of them are at Unrest1; with other dice none was, nine times of nine
+([plan](../plans/unrest-levels.md)).
+
 ### A region's unrest each turn (region slot 3, `0x6be820`)
 
 Each region keeps an unrest score (`+0x20`, region slot 4) and a state

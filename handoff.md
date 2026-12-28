@@ -1,9 +1,10 @@
-# Handoff: a loaded original save keeps its race picks (row 7.5), 2026-12-28
+# Handoff: a planet's unrest level is a roll of dice (row 9.8), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([AUTO-BUILD starts from the size picked](docs/handoffs/auto-build-size/handoff.md),
+([a loaded original save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
+[AUTO-BUILD starts from the size picked](docs/handoffs/auto-build-size/handoff.md),
 [Alt+Enter for full screen](docs/handoffs/full-screen-key/handoff.md),
 [how task forces find their places](docs/handoffs/forces-find-places/handoff.md),
 [LOAD GAME's list and the Planets pick over a turn](docs/handoffs/load-list-and-planet-pick/handoff.md),
@@ -131,27 +132,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/imported-race-picks.md). Protocol 81.
+[Plan and outcome](docs/plans/unrest-levels.md). No turn rule, save or protocol changed: 82 is still free.
 
-* **A save made by the original keeps the picks a player changed under CUSTOMIZE.** The port read only the race's name
-  from the save, so such a player went on with the race's own picks. The save's race record notes every pick
-  (`docs/reverse-engineering/save-files.md`); `original::saved_picks` reads them.
-* On QA's Klackon game (copy B) the port now has the original's own figures a turn on: food 26.2 (it was 32.0), research
-  26.8 (12.5), treasury 166.
-* **The turn 1 figures had the same cause**: production 130 and military grants 40 now, as in the original (111 and 44
-  before). The production shown after a played turn still goes by the dice.
-* **Computer empires were already right**: in 200 saves all of one race have the same picks.
-* Games begun in the port from such a save before this play on by the race's own picks (`loads_without_picks`), so their
-  replays still hold.
+* QA's difference (unrest 25 in both games, Level 1 in the original, Content in the port) is chance. Each region rolls
+  its own dice against `UnrestCheck`; the original's save has two regions of six at Level 1, all six at 25.18.
+* With other dice the original says Content 9 times of 9 at 25, and at 57 it gives the levels as often as the port.
+* The turn after, from the original's save with regions at Levels 1 and 2, the homeworld's unrest and the empire's
+  gross product, taxes and treasury are exact.
+* New measuring tool: `crates/moo3-sim/tests/unrest_dice.rs`.
 
 ## Left
 
-* Not looked at in a running window: checked on the loaded state and by playing turns on, against the original's next save.
-* In a late game of mine (turn 66 to 67) food matches the next save; some research and treasury figures do not. Not
-  looked into: it may be dice.
-
-## Traps
-
-* `a_saved_empire_keeps_its_custom_picks` needs `MOO3_COMPARE_DIR` set to `MOO3_RE/custom_picks/qa`, or it passes without
-  checking anything.
-* `MOO3_RE/custom_picks`: `species.py` prints a save's race records; `own_late/` has turns 63 to 67 of a custom race.
+* Nothing on unrest levels. QA can compare the unrest figure between the games; the level only over several dice.
+* What [the race picks](docs/handoffs/imported-race-picks/handoff.md) and the handoffs it names list under "Left" still
+  stands.
