@@ -1209,11 +1209,29 @@ battle (`0x46c410`, `0x53dd20`) gives all three rings the task force's own
 shape (`+0x19`), a circle unless a scenario file says `WEDGE`, with a spacing of
 0 (`0x90d520`). `0x530f80` then widens the spacing when two ships would be
 nearer than 50, which takes over 80 in a ring. The circle does not turn with
-the task force: its last ship is always at +y. The one ship of a task force of
-one is `60 + 100 * ring` from the middle at -y. QA's picture of an original battle
-at 10:00 shows it: twelve ships at 650, four at 1300 and one at 1950. When ships
-are lost the rest of their ring spread out again (`0x533127`, `0x530980`); the
-port leaves them where they stood.
+the task force: its last ship is always at -y (read out of the running game).
+The one ship of a task force of one is `60 + 100 * ring` from the middle at -y.
+QA's picture of an original battle at 10:00 shows it: twelve ships at 650, four at 1300 and one at 1950.
+
+**Closing up.** A ship leaves its ring when its wreck is gone and the last
+explosion on it is over (`0x533050`: its `+0x39` is set and nothing of `+0x3c`
+is left), 1.75 to 2.5 seconds after it was lost. Then the ring, and only that
+ring, is laid out anew for those not lost by then (`0x530e10`, spacing 0): the
+same circle with the ships evenly round it. With one ship left in the whole
+force, wrecks still there counted, it takes the lone ship's place. Old and new
+places are both put in the order they come round the middle of their own box,
+from +y by way of -x, and the ships take them in that order (`0x530980`,
+`0x539a10`). In a recorded battle at Tania all 13 rings that lost ships did so,
+to a unit.
+
+**Flying to a place** (`0x528cb0`). Ships are not fixed to their task force.
+Each frame a ship turns toward its place at 3200 of 8192 a second and goes along
+its heading by its distance from the place times the frame's time. So one in a
+moving force is a second's way behind its place (435 to 516 units at Tania), and
+one with a new place eases into it within a few seconds, nose first. The rules
+know only the task force's middle: this is all drawing (`tSCD_*`). The port has
+it in `moo3_client::ranks`. Played from the recorded middles it is 4 units off the
+recorded ships at the median and 31 at most in 99 of 100.
 
 **Planets** (`0x5ab040`): a ball with its surface picture wrapped round it,
 turning, `10 * size * zoom` pixels wide, where the size (object `+0x18`, from

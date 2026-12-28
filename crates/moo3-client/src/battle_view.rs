@@ -23,6 +23,7 @@ use crate::battle_canvas::Canvas;
 use crate::battle_controls::Controls;
 use crate::image::Image;
 use crate::model::Solid;
+use crate::ranks::{self, Member};
 use crate::volleys::{fired, Fired};
 use crate::wrecks::{self, Wreck};
 
@@ -115,6 +116,8 @@ const SOUNDS_BACK: f32 = 0.5;
 /// to fade. The port's own.
 const AFTER: f32 = 4.0;
 const FADE: f32 = 1.0;
+/// Seconds between two frames of the film.
+const EVERY: f32 = FRAME as f32 / 100.0;
 /// How far to each side of its middle a wing of fighters reaches, as read in
 /// the running original.
 const WING: f32 = 200.0;
@@ -343,8 +346,8 @@ pub struct View {
     missiles: Vec<String>,
     /// What is heard now.
     pub crowd: Crowd,
-    /// Where each ship stands from the middle of its task force.
-    places: Vec<[f32; 2]>,
+    /// Where each ship is and its heading, a place each [`EVERY`] seconds.
+    ways: BTreeMap<usize, Vec<([f32; 2], f32)>>,
     /// When each actor is gone, and whether it got away.
     ends: Vec<Option<(f32, bool)>>,
     /// The shots that are shown, by when they go off.
@@ -372,25 +375,6 @@ pub struct View {
     pub detail: Option<usize>,
     models: BTreeMap<Pose, Option<Solid>>,
     pictures: BTreeMap<String, Option<Image>>,
-}
-
-/// Where the `count` ships in a ring of a task force that has `all` ships
-/// stand from its middle: evenly round a circle, the last one at +y,
-/// whichever way the task force faces (`0x530450`, from `0x46c410`, which
-/// gives all three rings a circle). A ship alone is a little off the
-/// middle.
-fn formation(count: usize, ring: usize, all: usize) -> Vec<[f32; 2]> {
-    let k = ring as f32;
-    if all == 1 {
-        return vec![[0.0, -60.0 - 100.0 * k]; count];
-    }
-    let far = 650.0 * (k + 1.0);
-    (1..=count)
-        .map(|i| {
-            let (s, c) = (i as f32 / count as f32 * TAU).sin_cos();
-            [s * far, c * far]
-        })
-        .collect()
 }
 
 /// A shield's sound: the original draws one of 0 to 7 (7 is A again).
@@ -718,21 +702,6 @@ impl View {
         let missiles = (0..count)
             .map(|i| moo3_data::model::battle_files(family(state, owner(&film, i))).0)
             .collect();
-        let mut places = vec![[0.0; 2]; count];
-        let mut forces: BTreeMap<usize, [Vec<usize>; 3]> = BTreeMap::new();
-        for (i, a) in film.actors.iter().enumerate() {
-            if let ActorKind::Ship { ring, .. } = a.kind {
-                forces.entry(a.piece).or_default()[usize::from(ring.min(2))].push(i);
-            }
-        }
-        for rings in forces.values() {
-            let all = rings.iter().map(Vec::len).sum();
-            for (ring, ships) in rings.iter().enumerate() {
-                for (&i, at) in ships.iter().zip(formation(ships.len(), ring, all)) {
-                    places[i] = at;
-                }
-            }
-        }
         let mut ends: Vec<Option<(f32, bool)>> = vec![None; count];
         for &(t, what) in &film.events {
             let t = t as f32 / 100.0;
@@ -780,7 +749,7 @@ impl View {
             effects: 2,
             missiles,
             crowd: Crowd::default(),
-            places,
+            ways: BTreeMap::new(),
             ends,
             shots,
             flights,
@@ -798,14 +767,56 @@ impl View {
             models: BTreeMap::new(),
             pictures: BTreeMap::new(),
         };
+        view.ways = view.flown(state);
         view.lost = view.losses(state);
         view.start_camera();
         Some(view)
     }
 
+    /// The class of an actor, and what makes the dice of its end its own.
+    fn dying(&self, state: &GameState, who: usize, since: f32) -> (u8, u64) {
+        let kind = self.film.actors.get(who).map(|a| a.kind);
+        let by = (who as u64) << 32 | u64::from((since * 100.0) as u32);
+        (kind.map_or(1, |k| class(state, k)), by)
+    }
+
+    /// The way each ship flies, a place for each frame of the film and on
+    /// until the picture ends. A wreck is gone when its last explosion is.
+    fn flown(&self, state: &GameState) -> BTreeMap<usize, Vec<([f32; 2], f32)>> {
+        let (_, pictures, a_second) = HULL_HIT;
+        let burning = pictures as f32 / a_second as f32;
+        let mut forces: BTreeMap<usize, Vec<(usize, Member)>> = BTreeMap::new();
+        for (i, a) in self.film.actors.iter().enumerate() {
+            let ActorKind::Ship { ring, .. } = a.kind else {
+                continue;
+            };
+            let lost = self.ends[i].filter(|e| !e.1).map(|(since, _)| {
+                let (class, by) = self.dying(state, i, since);
+                let life = Wreck::new(class, since, by, self.effects).life;
+                (since, since + life + burning)
+            });
+            let ring = usize::from(ring.min(2));
+            let member = Member { ring, lost };
+            forces.entry(a.piece).or_default().push((i, member));
+        }
+        let until = self.length() + AFTER;
+        let mut out = BTreeMap::new();
+        for (piece, ships) in forces {
+            let members: Vec<Member> = ships.iter().map(|s| s.1).collect();
+            let middle = |t: f32| {
+                let (at, heading, _) = self.spot_at(piece, t);
+                (at, heading)
+            };
+            for ((i, m), places) in ships.iter().zip(ranks::places(&members)) {
+                let until = m.lost.map_or(until, |l| l.1);
+                out.insert(*i, ranks::flown(&places, EVERY, until, middle));
+            }
+        }
+        out
+    }
+
     /// The ships and fighters that are lost, and how each goes.
     fn losses(&self, state: &GameState) -> Vec<Lost> {
-        const JUST_BEFORE: f32 = FRAME as f32 / 100.0;
         let ends = self.ends.iter().enumerate();
         let lost = ends.filter_map(|(i, e)| e.filter(|e| !e.1).map(|e| (i, e.0)));
         lost.filter_map(|(who, since)| {
@@ -814,11 +825,15 @@ impl View {
                 return None;
             }
             let (at, heading) = self.place_at(who, since);
-            let before = (since - JUST_BEFORE).max(0.0);
-            let moved = apart(self.place_at(who, before).0, at);
-            let class = class(state, kind);
+            // It drifts on as fast as its task force went (`0x52cbc0`).
+            let before = (since - EVERY).max(0.0);
+            let middle = |t: f32| match kind {
+                ActorKind::Ship { .. } => self.spot_at(self.film.actors[who].piece, t).0,
+                _ => self.place_at(who, t).0,
+            };
+            let moved = apart(middle(before), middle(since));
             let family = family(state, owner(&self.film, who));
-            let by = (who as u64) << 32 | u64::from((since * 100.0) as u32);
+            let (class, by) = self.dying(state, who, since);
             Some(Lost {
                 who,
                 wreck: Wreck::new(class, since, by, self.effects),
@@ -1470,8 +1485,16 @@ impl View {
             }
         }
         let (at, heading, _) = self.spot_at(a.piece, time);
-        let off = self.places[i];
-        ([at[0] + off[0], at[1] + off[1]], heading)
+        let Some(way) = self.ways.get(&i) else {
+            return (at, heading);
+        };
+        let along = (time / EVERY).max(0.0);
+        let last = way.len() - 1;
+        let n = (along as usize).min(last);
+        let ((a, from), (b, to)) = (way[n], way[(n + 1).min(last)]);
+        let k = (along - n as f32).clamp(0.0, 1.0);
+        let turn = (to - from + PI).rem_euclid(TAU) - PI;
+        (between(a, b, k), from + turn * k)
     }
 
     /// Where the wing that left `home` at `launched` is, the way it faces and
@@ -2485,9 +2508,16 @@ pub(crate) mod tests {
         assert_eq!(v.sides(), [vec![EmpireId(1)], vec![EmpireId(2)]]);
         // A ship alone is 60 off the middle.
         assert_eq!(v.place(0).0, [0.0, -10_060.0]);
+        // Halfway to the second frame the ship has only just set off.
         v.advance(0.1);
-        // Halfway to the second frame.
-        assert!((v.place(0).0[1] + 10_010.0).abs() < 0.1);
+        assert_eq!(v.spot(0).0, [0.0, -9_950.0]);
+        assert!((-10_060.0..-10_055.0).contains(&v.place(0).0[1]));
+        // It ends up a second's way behind: 500.
+        let at = v.place_at(0, 7.0).0;
+        assert!(
+            (at[1] - (v.spot_at(0, 7.0).0[1] - 560.0)).abs() < 15.0,
+            "{at:?}"
+        );
         assert_eq!(v.left(&[EmpireId(2)]), 1);
         v.advance(8.0);
         assert_eq!(v.left(&[EmpireId(2)]), 0);
@@ -2715,11 +2745,11 @@ pub(crate) mod tests {
         let heard = |from, to| names(v.sounds(from, to, &effects, me));
         assert!(heard(0.0, 1.9).is_empty());
         assert_eq!(heard(1.9, 2.0), ["s_zap"]);
-        // It has 18,000 units to fly at 5,000 a second. Then a shield took
-        // some, so one of the shield sounds, and the hull was hit.
-        assert!((v.reaches(&effects[0], 1, 0, 2.0) - 3.6).abs() < 0.01);
+        // It has 18,870 units to fly at 5,000 a second, as each ship is most
+        // of a second's way behind its place. Then a shield took some, so one of the shield sounds, and the hull was hit.
+        assert!((v.reaches(&effects[0], 1, 0, 2.0) - 3.773).abs() < 0.01);
         assert!(heard(2.0, 2.4).is_empty());
-        let landed = heard(5.4, 5.7);
+        let landed = heard(5.6, 5.9);
         assert_eq!(landed.len(), 2, "{landed:?}");
         assert!(landed[0].starts_with("ShieldHit"));
         assert_eq!(landed[1], "HullHit");
@@ -2799,8 +2829,10 @@ pub(crate) mod tests {
         assert_eq!((lost.who, lost.wreck.since), (1, 8.0));
         // 500 units a second, down the field.
         assert!((lost.speed - 500.0).abs() < 1.0);
-        assert_eq!(lost.at, [0.0, 5_940.0]);
-        assert!((lost.place(0.5)[1] - 5_690.0).abs() < 1.0);
+        // A second's way behind its place at 5,940.
+        let y = lost.at[1];
+        assert!((y - 6_440.0).abs() < 15.0, "{y}");
+        assert!((lost.place(0.5)[1] - y + 250.0).abs() < 1.0);
         assert_eq!(lost.place(9.0), lost.place(lost.wreck.life));
         assert!((7..=11).contains(&lost.wreck.pieces.len()));
     }
@@ -2903,21 +2935,34 @@ pub(crate) mod tests {
         assert_eq!(v.moment(), Some(1));
     }
 
+    /// Four ships of a task force that stands still. One is lost; when its
+    /// wreck is gone the others spread out round the circle.
     #[test]
-    fn ships_stand_in_circles() {
-        assert_eq!(formation(1, 0, 1), [[0.0, -60.0]]);
-        for ring in 0..3 {
-            let far = 650.0 * (ring + 1) as f32;
-            for count in 1..9 {
-                let at = formation(count, ring, 20);
-                assert_eq!(at.len(), count);
-                assert!(at.iter().all(|p| (p[0].hypot(p[1]) - far).abs() < 1.0));
-                let last = at[count - 1];
-                assert!(last[0].abs() < 1.0 && last[1] > 0.0);
-            }
+    fn the_rest_of_a_ring_close_up_when_a_wreck_is_gone() {
+        let mut film = battle().film;
+        let ship = film.actors[0];
+        film.actors = vec![ship; 4];
+        for f in &mut film.frames {
+            f[0].at = [1_000, 0];
         }
-        // Four of them are a quarter of the way round from each other.
-        let at = formation(4, 0, 9);
-        assert!((at[0][0] - 650.0).abs() < 1.0 && (at[1][1] + 650.0).abs() < 1.0);
+        film.events.truncate(1);
+        film.events.push((300, Happening::Lost { who: 1 }));
+        let state_of = |v: &View, t: f32| {
+            [0, 2, 3].map(|i| {
+                let [x, y] = v.place_at(i, t).0;
+                [(x - 1_000.0).round(), y.round()]
+            })
+        };
+        let v = battle_of(film);
+        let four = [[650.0, 0.0], [-650.0, 0.0], [0.0, -650.0]];
+        // The wreck lasts 1 to 1.75 seconds and its last explosion 0.75.
+        assert_eq!(state_of(&v, 2.9), four);
+        assert_eq!(state_of(&v, 4.5), four);
+        assert_ne!(state_of(&v, 6.0), four);
+        let three = [[563.0, 325.0], [-563.0, 325.0], [0.0, -650.0]];
+        let at = state_of(&v, 13.0);
+        for (a, b) in at.iter().zip(three) {
+            assert!(apart(*a, b) < 4.0, "{at:?}");
+        }
     }
 }

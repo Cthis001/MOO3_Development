@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),
+([ships close up after losses](docs/handoffs/ships-close-up/handoff.md),
+[a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),
 [as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
 [joining a game by address](docs/handoffs/typed-host-address/handoff.md),
 [when enemy fighters arrive](docs/handoffs/fighters-ways/handoff.md),
