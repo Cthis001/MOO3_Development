@@ -414,7 +414,17 @@ prices.
 (`0x6777c0`, through `0x6b5270`), at the start of the turn right after
 orders (the same pass moves task forces; see
 [`ships-and-task-forces.md`](ships-and-task-forces.md)), so it works on last turn's income, gross product and research
-capacity. Production and taxes come later, in aging.
+capacity. Production and taxes come later, in aging. The turn's battles are
+found and fought in between (`0x4d0a50`), so ships and orbitals finished now
+are in them. The port spent after the battles, at the start of the ageing,
+until network protocol 68; now `GameState::spend_budgets` runs with the
+orders. Two things go with that order: the interest on a planet's debt, which
+ends the planet's ageing, is not yet in the money it spends, and forced labour,
+in the ageing, finds no room in an area finished this turn (its staffing,
+area `+0x28`, is set before the queues run). The upkeep goes by the Heavy Foot
+the last ageing left on the planet (`+0x28`). Counted on the long game's
+saves, planets whose balance is exactly the original's went from 1,692 to
+2,829 of 6,660.
 
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
 income, the budget (slot 246, less the upkeep of slot 187, see "Planet
@@ -934,7 +944,7 @@ the sheet does not have (it has `SocialMaintScrap`), so nothing is told
 **When.** Planet slot 45 runs in the empire's step after the orders (slot
 78, through `0x6b5270`), not in the ageing step. Making a game only ages
 the galaxy, so nothing is spent or scrapped then. The port does both
-steps in `homeworld::produce` and skips scrapping while a game is made:
+steps in that order (`GameState::spend_budgets`), and skips scrapping while a game is made:
 planets have no money yet, and would lose most of what they start with.
 
 **Ported** as `scrapping::scrap`. The leader is kept as the original keeps him
@@ -999,7 +1009,8 @@ planet slot 45). The ageing step (`0x4ac190`) then clears and fills the
 lists again (slot 49) before production. So the spending goes by the old
 lists, and an area or building finished this turn already counts in this
 turn's output, upkeep and government areas. Ported as
-`homeworld::spend_budgets`, then `homeworld::produce` with fresh lists.
+`homeworld::spend` with the orders, then `homeworld::produce` with fresh
+lists.
 
 With that, and the other corrections of pass 176 (labourers and events
 from saves, the moon's farms, the work factor of colonies, the starting

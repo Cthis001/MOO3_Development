@@ -125,8 +125,10 @@ pub use turn::{
 /// weighed as it was when empty; 67 a planet's system ships line up after the task
 /// forces in a space battle; 68 a space battle's fleets, bases and planets pick
 /// nothing to fire at on their first look, nor on the first after an order, so
-/// fighters leave a little into it.
-pub const PROTOCOL: u16 = 68;
+/// fighters leave a little into it;
+/// 69 planets spend their budgets and finish what they build before the turn's battles,
+/// not after, so a ship finished this turn is in them.
+pub const PROTOCOL: u16 = 69;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
