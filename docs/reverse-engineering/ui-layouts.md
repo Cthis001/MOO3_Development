@@ -1221,9 +1221,16 @@ turn 1; [plan](../plans/map-place-and-presses.md)).
 * **The right button** drags the map 0.03 x `MapScrollingSpeed` (50) x the fourth
   root of the zoom times as far as the pointer went, 2.35 times at the closest
   zoom. Each picture's part is cut to whole steps of `zoom / 3` pixels
-  (`0x90f288`), so a drag of 2 pixels a picture or less moves nothing there, and the
-  steps go in a signed byte, so more than 127 turn back. Ported (`Camera::drag`,
-  `App::drag_map`, 60 pictures a second); the port moved the map with the pointer.
+  (`0x90f288`), and the steps go in a signed byte, so more than 127 turn back.
+  That third is 0.33333334, so a drag of just n steps is n less a hair. **Across**
+  (`0x56851c`) the quotient stays in the processor's wide register and is cut to
+  n - 1; **down** (`0x56852a`) it is first stored as a 32-bit number, which rounds
+  it up to n. At the closest zoom 6 pixels a picture are 2 steps across and 3
+  down, and 2 pixels are none and 1. It shows only where the zoom makes whole
+  steps, as the closest and the farthest do. Measured in the running game (HUMAN
+  turn 5, 46 drags at zooms 6, 4.02 and 1): all as this rule has it, but for two
+  a step longer across, where a picture took two moves. Ported (`Camera::drag`,
+  `App::drag_map`, 60 pictures a second).
 * **Where it stops** (`0x5678e0`). The box round the stars, 0 in it, is cut to
   whole parsecs (`+0x110` to `+0x116`) and held against the middle's place with
   its sign turned, as `+0x20` of the map's node has it: with stars from (-273,
