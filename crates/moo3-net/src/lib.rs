@@ -139,8 +139,10 @@ pub use turn::{
 /// people on a planet nobody owns or once had a planet;
 /// 75 the New Orions scrap the ships they have in reserve past the most their
 /// difficulty allows, their oldest designs first;
-/// 77 a space battle goes on for ten seconds once it is decided or its time is up.
-pub const PROTOCOL: u16 = 77;
+/// 77 a space battle goes on for ten seconds once it is decided or its time is up;
+/// 78 a planet's moons keep a lookout in a space battle and stand as far out as their
+/// own slots say, and what is launched looks for the enemy's launches too.
+pub const PROTOCOL: u16 = 78;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

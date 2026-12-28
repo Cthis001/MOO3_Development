@@ -42,6 +42,19 @@ fn same_seed_same_systems() {
     );
 }
 
+/// A moon keeps the slot it was rolled for, with gaps where none came to be.
+#[test]
+fn moons_have_their_own_slots() {
+    let systems = generate(3, 500, StarMass::LowerBound);
+    let planets = || systems.iter().flat_map(|s| &s.planets);
+    for p in planets() {
+        assert_eq!(p.moon_slots.len(), p.moons.len());
+        assert!(p.moon_slots.windows(2).all(|w| w[0] < w[1]));
+        assert!(p.moon_slots.iter().all(|s| (1..=5).contains(s)));
+    }
+    assert!(planets().any(|p| !p.moon_slots.is_empty()));
+}
+
 #[test]
 fn systems_respect_the_tables() {
     let systems = generate(3, 500, StarMass::LowerBound);
