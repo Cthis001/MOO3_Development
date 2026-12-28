@@ -463,7 +463,7 @@ impl PlanetScreen {
             );
             tab.text("UnrstCtR/EUINRect@76,0", count);
             let causes = planet.unrest_causes.iter().take(4);
-            let causes: Vec<&str> = causes.map(|(c, _)| c.as_str()).collect();
+            let causes: Vec<String> = causes.map(|(c, _)| cause_name(g, c)).collect();
             tab.text("UrstFctR#2", causes.join("/p"));
         } else {
             let m = planet.moves;
@@ -477,6 +477,17 @@ impl PlanetScreen {
         }
         Some(vec![back, l, head, tab])
     }
+}
+
+/// What a cause of unrest is called (`0x57d4b0`): the text its tag has, or
+/// the tag itself (`HighTax` has none). A race's is its name.
+pub(super) fn cause_name(g: &Game, cause: &str) -> String {
+    let races = g.state.races.as_deref();
+    let race = races.and_then(|r| r.row_named(cause)).and_then(|(s, r)| {
+        // The rules' own name where the game's texts are missing.
+        crate::system_screen::race_name(g.names, s, r)
+    });
+    race.unwrap_or_else(|| g.word(cause, cause))
 }
 
 /// `part` of `whole`, 0 to 1.

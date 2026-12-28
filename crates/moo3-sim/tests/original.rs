@@ -2449,11 +2449,15 @@ fn saved_planets_clean_up_at_their_own_price() {
 /// The KLACKON game's turn 200, whose Achird I was set beside the
 /// original's own planet screen; `None` without an install that has it.
 fn klackon() -> Option<moo3_sim::GameState> {
-    let name = "KLACKON  Turn 0200.gam";
+    save_named("KLACKON  Turn 0200.gam")
+}
+
+/// The save called `name` as it loads; `None` where there is none.
+fn save_named(name: &str) -> Option<moo3_sim::GameState> {
     let of_name = |p: &&std::path::PathBuf| p.file_name().is_some_and(|n| n == name);
     let all = saves();
     let Some(path) = all.iter().find(of_name) else {
-        eprintln!("skipped: no turn-200 KLACKON save in the install");
+        eprintln!("skipped: no {name}");
         return None;
     };
     let install = moo3_data::install::Install::from_env().unwrap().unwrap();
@@ -2467,7 +2471,26 @@ fn klackon() -> Option<moo3_sim::GameState> {
         ..Default::default()
     };
     let data = std::fs::read(path).unwrap();
-    Some(moo3_sim::GameState::from_original(&data, "turn 200", &config).unwrap())
+    Some(moo3_sim::GameState::from_original(&data, name, &config).unwrap())
+}
+
+/// The unrest factors of the long game's turn 100 as it loads, beside the
+/// original's own planet screens (QA item 344): leaders are among them, and
+/// piracy is not until a turn has weighed it. The save is with the long
+/// game's others (`MOO3_COMPARE_DIR`).
+#[test]
+fn a_loaded_planet_has_the_unrest_factors_the_original_shows() {
+    let Some(state) = save_named("AutoSave_00100.gam") else {
+        return;
+    };
+    let causes = |star: &str, orbit: usize| -> Vec<String> {
+        let at = state.galaxy.names.iter().position(|n| n == star).unwrap();
+        let p = &state.galaxy.systems[at].as_ref().unwrap().planets[orbit];
+        p.unrest_causes.iter().map(|c| c.0.clone()).collect()
+    };
+    assert_eq!(causes("Deanton", 3), ["HighTax", "HUMAN", "LEADER"]);
+    assert_eq!(causes("Psi Leonis", 4), ["HUMAN", "LEADER"]);
+    assert_eq!(causes("Psi Leonis", 6), ["HUMAN", "LEADER"]);
 }
 
 /// A loaded game's first orders go by what its empires' governments and

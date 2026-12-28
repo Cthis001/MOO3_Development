@@ -589,6 +589,15 @@ impl Empire {
         }
     }
 
+    /// What its leaders and its random events do to it, by the name the
+    /// original shows as a cause of unrest.
+    pub(crate) fn unrest_sources(&self) -> [(&'static str, &[crate::modifiers::Entry]); 2] {
+        [
+            ("LEADER", &self.leader_effects),
+            ("EvEmpMod", &self.event_effects),
+        ]
+    }
+
     /// The modifiers the empire's technologies, leaders, government and
     /// random events add to its race's. The senate's laws add none
     /// (original bug 125).

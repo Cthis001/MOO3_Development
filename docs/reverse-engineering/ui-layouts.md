@@ -2217,8 +2217,11 @@ How the original fills and works it (planets screen, part C,
 `0x5815e0`, ADD TO REGION `0x582da0`, REMOVE THIS ITEM `0x57ffe0`, the
 drop-down `0x583270`):
 
-- The list is PLANETARY: (`PSTRPLNT`) with the planet's own buildings,
-  then for each region REGION n: (`PSTRREGN`) with its terrain picture,
+- The list is PLANETARY: (`PSTRPLNT`) with the planet's own buildings and,
+  under "Planetary Improvements in Progress" (`PLTIMPRP`), every queued
+  improvement but the economy areas. A queued spaceport is there too,
+  though it names a region: it has no zoned place to stand at. Then for
+  each region REGION n: (`PSTRREGN`) with its terrain picture,
   a fertility icon (`ico_fertility00` to `04`) and the `PLFRT` word, its
   people, its buildings and its areas (`DEANM` names, each with its
   output), then the places zoned for it and not built

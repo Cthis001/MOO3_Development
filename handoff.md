@@ -1,9 +1,10 @@
-# Handoff: TURNS REMAINING on the Research tab (row 7.14), 2026-12-27
+# Handoff: a loaded save's colonies (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
+([TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+[what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
@@ -88,23 +89,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/research-turns-remaining.md). Research itself, the turn rules and the
-network protocol are unchanged.
+[Plan and outcome](docs/plans/loaded-colonies.md), QA items 344 to 346 on the long game's turn 100
+save. The turn rules, the dice and the network protocol are unchanged.
 
-* The original adds a roll of 1 to 12, less 3, to every project's turns, made once with the project
-  (`0x560c50`, `+0x48`). The port now shows the same figure, wrong as it is
-  ([research.md](docs/reverse-engineering/research.md), "The turns it is said to need"), on the
-  Research tab and in the SitRep's lines on overruns and sabotage. Nothing else shows it.
-* The roll comes from the original's saves. For a new project it is taken beside the game's dice
-  (`GameRng::aside`), so no other roll moves; it is not in the state hash, as no rule reads it.
-* The line on sabotage gave the turns after the cost went up; now those from before, as there.
+* The unrest factors just after a load have no piracy, name the empire's leaders and are called by
+  the game's own texts ("Human", "Leader Effect"), as the original's
+  ([government-unrest-research.md](docs/reverse-engineering/government-unrest-research.md)).
+* PLANETARY INFRASTRUCTURE lists a queued spaceport among the planet's improvements in progress.
+  Psi Leonis VII's was queued all along, just not shown.
+* Deanton IV's money (346) is chance: the viceroy plans again as a loaded turn opens, in both games.
+  When its dice pick a research area, the port gives the original's figures to the unit.
 
 ## Left
 
-* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. Expect 8, 10 and 14 there.
-* Older saves load slowly once, as the state has a new field.
-* A second sabotage of one project in one turn would show the turns after the first; the original
-  still has those from the turn's start.
-* The lists of [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
-  [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
-  [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand.
+* The factors after a played turn were not set beside the original's; it does show piracy then.
+* QA item 347, the Planets list's selection after coming back from a planet, was not looked at.
+* For QA: compare a loaded colony's production and queues only where both games queued the same area.
+* The lists of [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md) and the handoffs
+  it names still stand.
