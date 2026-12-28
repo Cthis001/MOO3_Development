@@ -2361,7 +2361,7 @@ its region without the region's handler touching the words (`0x57f617`).
 
 | Picked | Words and button | ADD or CHANGE works | REMOVE works |
 |---|---|---|---|
-| nothing | Add, ADD TO REGION | no | no |
+| nothing (the picture is `pic_techwidget`, black with a white edge) | Add, ADD TO REGION | no | no |
 | a region, its people | Add, ADD TO REGION | with room for one more area (`0x7c`), and not for Bioharvesting where the owner's farms cannot work (`0x6c04e0`) | no |
 | an area, a spaceport too | Replace, CHANGE TYPE; the box shows the new kind of one marked to be replaced | yes | yes |
 | a zoned place | Change, CHANGE TYPE | but for that Bioharvesting | yes |
@@ -3445,7 +3445,10 @@ panels are the same with `Empire_SavePlanEntry`, a name only. In the port:
 
 `scroll_bar::Bar` is the bar traced for the Senate (`0x706c10`, `0x706950`): an
 arrow moves the thumb five pixels, a notch of the wheel 20, the track moves the
-list by its box's height, and rows are cut at the box's edges. The list follows
+list by its box's height, and rows are cut at the box's edges, also where the
+list starts a little way into its box: a leader's description starts a pixel
+down, and nothing of its sixth line shows below the foot (seen in the original;
+the port cut it a pixel too low until 2026-12-28). The list follows
 the thumb by its part of its way, so the longer the list the more an arrow
 moves it. On the screen a row's place is cut to a whole pixel: a list whose rows
 start on one shows 90.1 as 91, and the save list, whose row template starts at 39.5
@@ -4251,7 +4254,10 @@ the first and last turn of contact (`+0x30`, `+0x34`).
   than its rect. A hidden empire's points count for the height too
   (`0x45f310` hides only its line). Heights are cut to whole pixels. Nothing is
   smoothed: a column of a line runs from its height at the column's left edge to that
-  at its right one (`main_screen::graph_steps`, read off the original's picture).
+  at its right one (`main_screen::graph_steps`, read off the original's picture). In a
+  window larger than the original's the port draws a column from its own rounded edge to
+  the next one's (`main_screen::draw_graph_line`); until 2026-12-28 it rounded the width
+  by itself, which left every fourth pixel empty at 1280 by 800.
 * **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
   25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
   words at the top and at the left (2, row - 14). Across there are only as many
