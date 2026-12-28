@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([when enemy fighters arrive](docs/handoffs/fighters-ways/handoff.md),
+([joining a game by address](docs/handoffs/typed-host-address/handoff.md),
+[when enemy fighters arrive](docs/handoffs/fighters-ways/handoff.md),
 [buttons that act when let go](docs/handoffs/held-buttons/handoff.md),
 [players learn when they lose touch](docs/handoffs/lost-touch/handoff.md),
 [dragging the star map up and down](docs/handoffs/map-drag-up-and-down/handoff.md),
