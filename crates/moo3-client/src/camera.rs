@@ -97,12 +97,18 @@ impl Camera {
     /// a parsec on the screen, what is over is lost, and more than 127 steps
     /// turn round (a signed byte).
     pub fn drag(&mut self, dx: f32, dy: f32, setting: u32) {
+        // In the original's pixels, so that a bigger window goes as far.
+        let scale = self.scale();
+        let zoom = self.zoom / scale;
         // The original's third, a little over one: whole steps fall short.
-        let step = f64::from(self.zoom) * f64::from(0.333_333_34_f32);
-        let by = 0.01 * crate::cursors::scroll_speed(setting, self.zoom / self.scale());
-        let [dx, dy] =
-            [dx, dy].map(|d| f32::from((f64::from(d) / step) as i32 as i8) * by * self.zoom);
-        self.pan(dx, dy);
+        let step = f64::from(zoom) * f64::from(0.333_333_34_f32);
+        let [across, down] = [dx, dy].map(|d| f64::from(d / scale) / step);
+        // The original keeps the way down in 32 bits before it cuts it to
+        // whole steps, which rounds 2.9999999 up to 3, and the way across
+        // not: 6 pixels at the closest zoom are 2 steps across and 3 down.
+        let steps = [across as i32, down as f32 as i32].map(|n| f32::from(n as i8));
+        let by = 0.01 * crate::cursors::scroll_speed(setting, zoom) * self.zoom;
+        self.pan(steps[0] * by, steps[1] * by);
     }
 
     /// Keeps the middle of the view near the stars, whose box is `lo` to
@@ -265,27 +271,54 @@ mod tests {
         assert_eq!(c.center, voross);
     }
 
-    /// Measured in the running original at the closest zoom: 100 pixels in
-    /// one picture moved the map 38.34 parsecs, ten times 10 pixels 31.30,
-    /// and fifty times 2 pixels not at all.
+    /// Measured in the running original (HUMAN turn 5): how far a drag of
+    /// so many pixels both ways a picture moved the map, across and down.
     #[test]
     fn a_drag_goes_by_whole_steps_a_picture() {
-        for (scale, times, pixels, far) in [
-            (1.0, 1, 100.0, 38.3446),
-            (1.0, 10, 10.0, 31.3017),
-            (1.0, 50, 2.0, 0.0),
+        for (scale, zoom, times, pixels, far) in [
+            (1.0, 6.0, 1, 100.0, [38.3446, 39.1271]),
+            (1.0, 6.0, 10, 10.0, [31.3017, 39.1271]),
+            (1.0, 6.0, 30, 3.0, [23.4763, 23.4763]),
+            (1.0, 6.0, 50, 2.0, [0.0, 39.1271]),
+            // The farthest zoom, and one between that is no whole number.
+            (1.0, 1.0, 10, 6.0, [85.0, 90.0]),
+            (1.0, 1.0, 50, 2.0, [125.0, 150.0]),
+            (1.0, 4.0225, 50, 2.0, [35.405, 35.405]),
             // The same in a window twice as big.
-            (2.0, 10, 20.0, 31.3017),
+            (2.0, 6.0, 10, 20.0, [31.3017, 39.1271]),
             // Too far for one picture: 149 steps are 107 the other way.
-            (1.0, 1, 300.0, -83.732),
+            (1.0, 6.0, 1, 300.0, [-83.732, -82.9495]),
         ] {
             let mut c = Camera::new([800.0 * scale, 600.0 * scale]);
-            c.zoom = 6.0 * scale;
+            c.zoom = zoom * scale;
             for _ in 0..times {
-                c.drag(-pixels, pixels, 50);
+                c.drag(-pixels, -pixels, 50);
             }
-            assert!((c.center[0] - far).abs() < 0.01, "{pixels} {c:?}");
-            assert!((c.center[1] + far).abs() < 0.01, "{pixels} {c:?}");
+            let near = (0..2).all(|i| (c.center[i] - far[i]).abs() < 0.01);
+            assert!(near, "{zoom} {pixels} {c:?}");
+        }
+    }
+
+    /// Seen in the original on KLACKON turn 200 (QA): 100 pixels left and 50
+    /// up in 8 pictures move the view 207 pixels across and 112 up. Its 6
+    /// pixels a picture are 2 steps across, but 3 up.
+    #[test]
+    fn a_drag_goes_farther_up_than_across() {
+        for scale in [1.0, 1.28, 4.0 / 3.0, 1.5, 1.8, 2.0, 2.4] {
+            let mut c = Camera::new([800.0 * scale, 600.0 * scale]);
+            c.zoom_by(1e9);
+            let mut from = [500.0_f32, 350.0];
+            for i in 1..=8 {
+                let to = [
+                    500.0 - (12.5 * i as f32).floor(),
+                    350.0 - (6.25 * i as f32).floor(),
+                ];
+                c.drag((to[0] - from[0]) * scale, (to[1] - from[1]) * scale, 50);
+                from = to;
+            }
+            let moved = c.center.map(|v| v * MAX_ZOOM);
+            assert!((moved[0] - 206.6).abs() < 0.1, "{scale} {moved:?}");
+            assert!((moved[1] - 112.7).abs() < 0.1, "{scale} {moved:?}");
         }
     }
 

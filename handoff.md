@@ -4,6 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([players learn when they lose touch](docs/handoffs/lost-touch/handoff.md),
+([dragging the star map up and down](docs/handoffs/map-drag-up-and-down/handoff.md),
 [the new game screens](docs/handoffs/new-game-screens/handoff.md),
 [marked task forces leave before the battles](docs/handoffs/marked-forces-leave-first/handoff.md),
 [small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
