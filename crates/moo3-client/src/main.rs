@@ -18381,8 +18381,9 @@ impl App {
             self.session.player,
         );
         self.hud.lit_star = None;
-        // Not the galaxy behind the main menu.
-        self.map_seen |= self.hud.front.is_none();
+        // Not the galaxy behind the main menu, nor behind MULTI-PLAYER SETUP
+        // when the program starts there.
+        self.map_seen |= self.hud.front.is_none() && self.hud.setup.is_none();
     }
 
     /// After a pan or zoom: the selection marker follows its star.

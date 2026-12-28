@@ -13,6 +13,8 @@ QA with three PCs, build 122077ed (2026-12-28).
    the whole settings file: name, address, volumes and all. GAME OPTIONS did the same.
 3. **Somebody else's empire.** With two players missing, one who came back under a made-up name got the
    first free empire, whoever's it was.
+4. **The map**, zoomed right out after the rejoin. A program started straight on MULTI-PLAYER SETUP
+   (`--multiplayer`) took the galaxy behind that screen for one the player had seen, and kept its view.
 
 ## What the original does
 
@@ -29,7 +31,8 @@ points 1 and 3 have nothing to follow.
 3. A name that is a free empire's gets it. Any other name gets the only free empire, as before. With more than
    one free it is refused: a wrong empire plays on for its real owner with nobody told, while typing a
    name takes a moment. The refusal names the free empires.
-4. Tests, three windows, documents.
+4. Only a galaxy on show counts as seen, not the one behind the setup screen.
+5. Tests, three windows, documents.
 
 ## Outcome (three windows on Windows 11)
 
