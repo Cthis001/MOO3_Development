@@ -1,9 +1,10 @@
-# Handoff: the panels of a watched battle (row 8.1), 2026-12-28
+# Handoff: enemy fighters at the end of a lost battle (row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Planets list's filters and SCRAP ITEM's details](docs/handoffs/planets-filter-scrap-details/handoff.md),
+([the panels of a watched battle](docs/handoffs/watched-battle-panel/handoff.md),
+[the Planets list's filters and SCRAP ITEM's details](docs/handoffs/planets-filter-scrap-details/handoff.md),
 [a planet's own fighters in a space battle](docs/handoffs/planet-fighters/handoff.md),
 [the tab bar's end, LAUNCH and the colour list](docs/handoffs/tab-bar-launch-colours/handoff.md),
 [how a space battle ends](docs/handoffs/battle-end/handoff.md),
@@ -121,25 +122,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/watched-battle-panels.md). Client only: no turn rule, order, protocol or save change. What the
-original does is in "A battle someone watches" in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md).
+[Plan](docs/plans/8.1-fighters-over-a-planet.md). QA saw no enemy left on the screen at the end of a lost battle at
+Tania, where the original shows small groups. Network protocol 79; saves of earlier builds keep the old rule
+(`PastRules::planets_face_north`).
 
-* **A watched battle has the Task Force Commands panel**, nothing greyed, as in the original. Move, Attack,
-  Patrol, Halt and Retreat do nothing there, by button or key; General Retreat works until the battle is over.
-* **General Retreat** picks the task forces it takes out, and "GENERAL RETREAT!" flashes in red until the first
-  of them is away. System ships and those already going are left out. So too in a battle the player controls.
-* **The star map's task force box** closes as a turn ends, whether its task forces are still there or not.
+* **The groups are fighters**, not ships, and the port had them too: alive, seen and drawn, but outside the picture. In
+  QA's battle none was in it from 36 seconds on.
+* **A battle's planets face the way everyone starts out facing**, as read out of the running original. They faced +y,
+  and fighters that had finished our fleet waited on the far side of the planet, just past the picture's edge. They now
+  wait on the near side, as in the original.
+* **What is left of it is chance.** With nobody left to fight, fighters fly to places at random in both games, so a
+  battle can still end with an empty picture.
 
 ## Left
 
-* The panel of the star picked on the map is probably gone after a turn in the original too: `0x450220` makes
-  everything anew and does not call `0x56edc0`, which opens it. The port keeps it. Read in the code only.
-* In a network game the original shows no health bars to one who only watches (`0x4d85b0`); the port does.
-* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
-* GAME MENU's list closes in the original as a button goes down off it (`0x44e820`); over some controls the
-  port closes it as the button is let go.
+* Not looked at in a running window: worked out from the places in the film and in recordings of the original.
+* QA copy B is recording more battles of the original from the south-west of the screen (the enemy in the east) to see
+  whether our fleet's life there, 5 seconds shorter in the port, is real.
+* From the north the port's enemy fighters are still some 2.5 seconds late.
 
 ## Traps
 
-* A computer-led side takes a person's retreat already, in the turn and at the host; do not add a rule for it.
+* QA's compass is the screen's: "from the south-west" is an enemy in the east (+x) of the map. The opening camera is
+  turned by 120 degrees.
+* `MOO3_RE/gone82` has the probe (`probe/tac_probe.rs`, put it in `crates/moo3-net/examples`; `LATE=1` prints where wings
+  are late in a battle) and `fly.py`, which says when one is in the opening picture, for the port and the recordings.
+* `MOO3_BATTLE_LAST=1` in `battle_compare` now means the rules until protocol 78.

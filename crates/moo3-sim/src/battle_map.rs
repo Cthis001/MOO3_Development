@@ -950,11 +950,11 @@ impl Map {
         }
     }
 
-    /// Every piece that moves starts out facing the same way
+    /// Everyone starts out facing the same way, planets too
     /// ([`START_HEADING`]).
     pub fn new(pieces: Vec<Piece>) -> Self {
         let mut pieces = pieces;
-        for p in pieces.iter_mut().filter(|p| !p.planet) {
+        for p in &mut pieces {
             p.heading = START_HEADING;
         }
         Self {
@@ -962,6 +962,13 @@ impl Map {
             now: 0,
             played: false,
             bodies: None,
+        }
+    }
+
+    /// The planets face +y instead, as until network protocol 78.
+    pub fn planets_face_north(&mut self) {
+        for p in self.pieces.iter_mut().filter(|p| p.planet) {
+            p.heading = 0;
         }
     }
 
@@ -1407,7 +1414,7 @@ mod tests {
     fn an_attacker_closes_in_and_stays() {
         let f = Fixed::from_int;
         let mut ship = Piece::new(0, [0, 20_000], f(1500), 6_000);
-        ship.after = Some((1, 4_000, 4096));
+        ship.after = Some((1, 4_000, 4096 - START_HEADING));
         let planet = Piece::planet(1, [0, 0], 6_000);
         let mut map = Map::new(vec![ship, planet]);
         assert_eq!(map.pieces[0].heading, START_HEADING);
@@ -1423,6 +1430,20 @@ mod tests {
         assert!(there <= f(3_001), "{there:?}");
         map.advance(20_000);
         assert_eq!(map.distance(0, 1), there);
+    }
+
+    #[test]
+    fn a_planet_faces_as_everyone_does_at_the_start() {
+        let planet = Piece::planet(1, [0, 0], 6_000);
+        let mut map = Map::new(vec![Piece::new(0, [0, 9_000], Fixed::ONE, 0), planet]);
+        // The place 300 ahead of it that fighters make for, as read out of
+        // the running original at Tania: [179, 241].
+        let ahead = map.beside(1, 300, 0);
+        assert!((178..=180).contains(&ahead[0]), "{ahead:?}");
+        assert!((240..=242).contains(&ahead[1]), "{ahead:?}");
+        map.planets_face_north();
+        assert_eq!(map.beside(1, 300, 0), [0, 300]);
+        assert_eq!(map.pieces[0].heading, START_HEADING);
     }
 
     #[test]

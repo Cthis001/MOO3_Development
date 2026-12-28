@@ -493,6 +493,14 @@ impl Ground {
         }
     }
 
+    /// Planets face +y, as until network protocol 78
+    /// ([`Map::planets_face_north`]).
+    fn planets_face_north(&mut self) {
+        if let Self::Map { map, .. } = self {
+            map.planets_face_north();
+        }
+    }
+
     fn tactics(&self) -> Option<&Tactics> {
         match self {
             Self::Flat(_) => None,
@@ -3120,6 +3128,9 @@ pub fn fight_scheduled_battles(
             defending,
             map_rng,
         );
+        if state.past.planets_face_north {
+            ground.planets_face_north();
+        }
         if today {
             ground = ground.with_tactics(&ships, &stations, tactics::FIRING, led || played);
             if state.past.launches_spare_incoming {

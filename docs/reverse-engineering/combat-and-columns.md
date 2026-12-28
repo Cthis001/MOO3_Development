@@ -953,7 +953,7 @@ ships (6) and outposts (7). The port sent those at the enemy.
 **Which way they face.** Every task force starts with the heading `0x1000`
 (`0x46c410`), half a circle in the units headings are kept in. It is given to
 `0x531250`, which takes radians, so it comes out as 7361 of 8192 for all.
-The port had them face the star. A retreat runs straight ahead, so this
+The port had them face the star, and planets +y until network protocol 78. A retreat runs straight ahead, so this
 matters to who gets away.
 
 **Detection** (`tSCAI_DetectionAI`, ctor `0x5522b0`, tick `0x552740`, test
@@ -1134,6 +1134,12 @@ over it if they get there first.
 **The place it makes for** (`0x551650`) is 300 ahead of its target the way that
 faces, and as much further as a moving target goes until the wing gets there
 (worked out three times over, `0x550420`).
+
+A planet and its moons face the way everyone starts out facing (7361 of 8192; one and the same in every
+recording), so wings after the planet at Tania make for [179, 241] and wait at [1200, 1200], the open cell nearest
+to it. A task force sent at a planet goes by the way it faces as well (`0x54fe50`). Until network protocol 78 the
+port's planets faced +y (`PastRules::planets_face_north`), and wings waited on the other side, out of the opening
+camera's picture. With the planet gone too they are off to places at random, in both games.
 
 **Its way** (`0x54f0f0`) is planned every second, up to a third more or less, as
 a task force's is (above), with these differences:
