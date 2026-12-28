@@ -126,13 +126,14 @@ builds keep the old rule (`PastRules::battles_stop_when_decided`).
 * **Out of time takes the win away**, also from a side that won less than ten seconds before (bug 207).
 * **A battle in which nobody can do harm** still closes at once, now without a word, as in the original.
 * **Fighter Status** says Fueling from a launch until the original's look every 90 seconds, however many
-  fighters are out or lost. This closes the last lead of
-  [the force box](docs/handoffs/force-box/handoff.md) as far as the box goes.
+  fighters are out or lost. QA's box turned at 18 seconds as the last fighter was lost.
 
 ## Left
 
 * A lost fleet's outline stays 2 to 4 seconds in the original. The port's was not compared.
 * The original's 90 second look waits for a moment that chance decides; the port's is always at 92.5 seconds.
+* At Tania the port's planet has no fighter left after about 12 seconds; in the one battle of the original that was
+  read they were out until 35. The box no longer shows it, but the fight itself was not looked into.
 * Not looked at in a running window: checked by tests and against recordings of the original.
 
 ## Traps
