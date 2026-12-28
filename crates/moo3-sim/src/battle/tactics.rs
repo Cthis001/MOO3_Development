@@ -483,7 +483,7 @@ impl Tactics {
     }
 
     /// How far the fighters of sortie `s` are from the middle of piece `p`.
-    fn from_piece(&self, map: &Map, s: &Sortie, p: usize, t: i64) -> Fixed {
+    fn off_piece(&self, map: &Map, s: &Sortie, p: usize, t: i64) -> Fixed {
         match self.place(s) {
             Some(at) => wings::off(map, at, p),
             None => to_go(map, s, t, self.hold()) + map.distance(p, s.to),
@@ -860,7 +860,7 @@ impl Field<'_> {
             .sorties
             .get(&k)
             .map_or(Fixed::from_int(i64::MAX >> 20), |s| {
-                self.tactics.from_piece(self.map, s, p, self.t)
+                self.tactics.off_piece(self.map, s, p, self.t)
             })
     }
 

@@ -316,6 +316,9 @@ pub struct Facts {
     pub speed: i64,
 }
 
+/// A wing's first frame, and its place and how far it is open in each.
+type Track = (usize, Vec<(WingSpot, f32)>);
+
 /// The battle on the screen.
 pub struct View {
     film: Film,
@@ -350,7 +353,7 @@ pub struct View {
     flights: BTreeMap<usize, Vec<(f32, usize)>>,
     /// The ways wings flew, by what launched them and when: the first frame
     /// they are in, and how far they have opened out in each from 0 to 1.
-    tracks: BTreeMap<(usize, i64), (usize, Vec<(WingSpot, f32)>)>,
+    tracks: BTreeMap<(usize, i64), Track>,
     /// Seconds into the battle.
     pub time: f32,
     pub paused: bool,
