@@ -1,9 +1,10 @@
-# Handoff: small display differences from QA (row 7.14), 2026-12-27
+# Handoff: marked task forces leave before the battles (row 8.1), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
+([small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
+[how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
 [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
 [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
 [words at the original's height](docs/handoffs/word-heights/handoff.md),
@@ -95,40 +96,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/small-display-differences.md); how the original does it is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md). Only drawing changed: no turn rule and no new
-protocol number.
+[Plan](docs/plans/8.1-marked-forces-leave-first.md). Network protocol 71; the old order stays for saved
+games (`PastRules::disbands_after_battles`).
 
-* **HISTORY graph (QA 338).** It stood a turn too late. Now each turn shows the same snapshot as the
-  original's, in whole unsmoothed pixels, so crossing lines hide each other instead of turning pink or
-  white. Its numbers are in the thin font and its grid and white edges are where the original's are.
-* **Frames (339).** Pictures the game sets at run time (portraits, emblems, SitRep icons) were stretched
-  over their rect. They keep their own size as their layout says. The DIPLOMACY in-box's coloured frames lie over the
-  portraits' own white edge.
-* **FOREIGN OFFICE (340)** has one blank. **Technology matrix (341):** within a level known ones come
-  first, then those being researched, then the ghosted. **PLANETARY INFRASTRUCTURE (342)** has no lines.
-* **Words** are cut to a whole pixel across, stand by the width the original takes them to have, and the
-  bottom tabs' and top bar's have their dark copy. On 18 screens at 800 by 600, 1154 words are exactly in
-  place (634 before), of about 1200 that could be told.
-* **Line hooks** (`CNSRLINE`) are moved and as long as the layout says, on every screen.
-
-Not faults, nothing changed:
-
-* **343:** the declaration of war has three wordings, drawn by chance (`DIPLO013` to `015`).
-* **347:** the original keeps the picked row in the Planets list too, whatever way the player leaves.
-* **SAVE GAME's name** has no spaces of its own at its end; a typed space is one space.
+* A task force marked DISBAND or SCRAP is gone before the turn's battles, as in the original
+  (`0x6c34a0`): it neither fights nor counts in the Combat Scheduler's strength.
+* A ground force marked to break up goes then too, so it no longer defends its planet that turn. This is
+  from the original's code; nobody has compared it on screen.
+* On the FLEETS tab DISBAND and SCRAP are drawn over the location's name, which still shows.
 
 ## Left
 
-* When SAVE GAME asks before overwriting was not looked at: QA is still checking that.
-* The encyclopedia's panel still stands 2 pixels left of the original's, words and all. Held buttons are
-  still not drawn held.
-* SHIPYARDS' FLEETS list: small light dashes stand at the foot of the black headings, between the columns.
-  The original has none (seen side by side here; they were there before).
-* A few words are a pixel off across: `SELECTED OPTION INFORMATION:`, `KLACKON ` with its blank at the
-  end, TECHNOLOGY's title.
-* Scripts: `MOO3_RE/small338` (`wordsx.py` compares words across and down, `ext2.py` fits text widths,
-  `up.sh` and `orig.py` drive the original).
-* The lists of [a planet's missile base](docs/handoffs/missile-base/handoff.md), [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md), [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
-  [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for words across and the dark
-  copy, done here) and the handoffs they name still stand.
+* Ships do not close up after losses.
+* The lists of [small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
+  [how strong a missile base is](docs/handoffs/missile-base/handoff.md) (but for its first line, done here)
+  and the handoffs they name still stand.

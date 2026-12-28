@@ -1645,6 +1645,7 @@ mobile infantry, marines, armor, battleoids, infantry from row 2.
 
 **Order 78** marks a force (`+0x45`) to break up at the end of its
 sector's turn (slot 45), its units going back to the pool to regroup.
+That is before the turn's battles, so it does not defend its planet.
 
 **In the port** (`military_ai::garrison`, after the deployment in
 `ai.rs`):
@@ -1748,9 +1749,12 @@ The AI gives the order to:
 * scouts with nowhere to go (see "Scouting").
 
 **In the port** (`Command::DisbandTaskForce`, tag 42): the order marks
-the task force (`TaskForce::disbanding`), and the turn disbands it after
-the Antaran expeditions and before the order-78 break-ups
-(`Fleets::disband`). The New Orions disband their task forces with no
+the task force (`TaskForce::disbanding`), and the turn disbands it where
+the original does: after the military's cuts and before anything moves, so it is in
+none of the turn's battles (`GameState::end_marked_task_forces`, `Fleets::disband`).
+One marked by order 77 is scrapped in the same pass. Marked ground forces
+break up after the moves, before the planets spend. Until network protocol 70
+all three came after the battles. The New Orions disband their task forces with no
 duty, no colony target, no troops and no colony ships, leaving any they
 gave a duty this turn; the free warship task forces sent nowhere are
 disbanded after the last defense, not before it, so the last defense's

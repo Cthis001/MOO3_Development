@@ -14778,6 +14778,102 @@ fn a_ship_finished_this_turn_is_in_this_turns_battle() {
     assert_eq!(played(true, true), (without, 1));
 }
 
+/// Task forces marked to disband or be scrapped are gone before the turn's
+/// battles (`0x6c34a0`), so they neither fight nor count in the strength the
+/// scheduler shows. Until network protocol 70 they went after them.
+#[test]
+fn a_marked_task_force_is_not_in_this_turns_battle() {
+    use moo3_sim::staging::{stage_battle, Staging};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let mut start = staging_game();
+    let (star, _) = home_planet(&start, 2);
+    let me = start.empires[1].id;
+    stage_battle(&mut start, me, Some(star), Staging::Space).unwrap();
+    let there: Vec<_> = start
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == me && t.active() && t.star == star)
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(there.len(), 2);
+    let ships = |s: &moo3_sim::GameState, id| {
+        let of = |x: &&moo3_sim::fleet::Ship| !x.gone && x.task_force == Some(id);
+        s.fleets.ships.iter().filter(of).count()
+    };
+    let mine = ships(&start, there[1]);
+    assert!(mine > 0);
+    let marks = [
+        Command::DisbandTaskForce {
+            task_force: there[1],
+        },
+        Command::ScrapTaskForce {
+            task_force: there[1],
+            on: true,
+        },
+    ];
+    let played = |commands: &[Command], disbands_after_battles: bool| {
+        let mut s = start.clone();
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.commands.extend(commands.iter().cloned());
+        let past = moo3_sim::PastRules {
+            disbands_after_battles,
+            ..Default::default()
+        };
+        let report = s.advance_by(&[b], past);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let fight = report.schedule.iter().find(|c| c.star == star).unwrap();
+        let strength = fight.strength_of(0) + fight.strength_of(1);
+        (
+            strength,
+            s.fleets.task_forces[there[1].0 as usize].disbanded,
+        )
+    };
+    let (all, _) = played(&[], false);
+    for mark in marks {
+        let mark = [mark];
+        assert_eq!(played(&mark, false), (all - mine, true), "{mark:?}");
+        assert_eq!(played(&mark, true).0, all, "{mark:?}");
+    }
+}
+
+/// A ground force marked by order 78 breaks up before the battles too
+/// (`0x6c34a0`), so it does not defend its planet that turn. Until network
+/// protocol 70 it did.
+#[test]
+fn a_marked_ground_force_does_not_defend_its_planet() {
+    use moo3_sim::ground::Trooper;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut start, tf, _, target, orbit) = invasion_setup(vec![Trooper::default(); 3]);
+    let (me, them) = (start.empires[1].id, start.empires[2].id);
+    let at = (target, orbit);
+    lay_troops(&mut start, at, &[("A", them, 2), ("B", them, 1)]);
+    let system = start.galaxy.systems[target.0 as usize].as_mut().unwrap();
+    let planet = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    planet.unwrap().troops[0].breaking = true;
+    let defended = |disbands_after_battles: bool| {
+        let mut s = start.clone();
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::LandTroops {
+            task_force: tf,
+            star: target,
+            orbit,
+        });
+        let past = moo3_sim::PastRules {
+            disbands_after_battles,
+            ..Default::default()
+        };
+        let report = s.advance_by(&[b], past);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        assert!(troops_on(&s, at).iter().all(|f| f.name != "A"));
+        let forces = report.ground[0].forces.iter();
+        let named = forces.filter(|f| ["A", "B"].contains(&f.name.as_str()));
+        named.map(|f| f.name.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(defended(false), ["B"]);
+    assert_eq!(defended(true), ["A", "B"]);
+}
+
 /// `--battle space`: staging moves the attacker's task forces to the
 /// nearest enemy's home, makes them enemies, and the next turn fights a
 /// space battle there, the same way every time.
