@@ -341,6 +341,13 @@ pub struct Film {
     pub flights: Vec<Flight>,
     /// The ways they flew there, in battles that keep them.
     pub tracks: Vec<Track>,
+    /// The missile, beam and fighter bases each planet had as it began, by
+    /// its place in the system's list: a beaten one has none afterwards.
+    pub bases: Vec<(usize, [i64; 3])>,
+    /// The most missile volleys any ship of a piece had left, as it began
+    /// and after each of the piece's launches (`+0xdc`, `0x46fe40`): when,
+    /// the piece and how many.
+    pub volleys: Vec<(i64, usize, u32)>,
     /// When it was over.
     pub length: i64,
 }
@@ -355,6 +362,22 @@ impl Film {
         }
         if self.events.last() != Some(&(t, what)) {
             self.events.push((t, what));
+        }
+    }
+
+    /// How many volleys the ships and planets of these pieces have left at
+    /// `t`. Actors after `ships` are what was launched since.
+    pub(crate) fn racks(
+        &mut self,
+        t: i64,
+        pieces: impl IntoIterator<Item = usize>,
+        ships: &[crate::battle::CombatShip],
+    ) {
+        for piece in pieces {
+            let its = self.actors.iter().zip(ships);
+            let its = its.filter(|(a, s)| a.piece == piece && s.alive());
+            let left = its.flat_map(|(_, s)| s.racks.iter().map(|r| r.ammo)).max();
+            self.volleys.push((t, piece, left.unwrap_or(0)));
         }
     }
 

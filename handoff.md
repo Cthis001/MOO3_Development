@@ -1,9 +1,12 @@
-# Handoff: the last lists act when let go (row 7.14), 2026-12-28
+# Handoff: a planet picked in a space battle (row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
+([the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
+[Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
+[solid lines on the HISTORY graph](docs/handoffs/solid-graph-lines/handoff.md),
+[rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
 [a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),
 [as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
 [joining a game by address](docs/handoffs/typed-host-address/handoff.md),
@@ -106,31 +109,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/last-rows-let-go.md). Which rows wait and which do not: "Rows of lists" in
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md). Client only: no turn rule, order, protocol or save
-change.
+[Plan](docs/plans/8.1-planet-box.md). Rules: "The panel" in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Client and the recording of a
+battle only: no turn rule, order, protocol or save change.
 
-* Race cards, flags, colours, race picks, the ship SPECIALS, SHIP INVENTORY, the rings (Core, Escort, Picket),
-  GROUND FORCES' units, the games of MULTI-PLAYER SETUP and a ground battle's units now act when the button is
-  let go. Dragged off first, nothing happens. The first of them were seen in the original (QA and here), the
-  others are read from its code.
-* A ship of the rings that is pressed and moved is dragged, not picked. Let go over nothing, the ship picked
-  before is no longer marked: QA saw that in the original, and its code does it (`0x4dfcb0`).
-* Dragging a ship between the rings was broken since the buttons wait (PR 721); it works again.
-* The arrows of the list of games in MULTI-PLAYER SETUP did nothing; they scroll now.
-* FLEETS' rows, both lists, act at the press as before, in the port before and after PR 725.
+* **A planet's box** at Tania says 99 volleys and one missile, beam and fighter base to the end, as the
+  original's. The bases were always there and fired; the box looked at the planet after the turn, when a
+  beaten planet has lost them. The recording now keeps the bases and the volleys left.
+* **One click** on a planet or task force in the field opens its box, as it is the only one picked.
+* **The lines' titles** are the string table's: "Missile Volleys Remaining", not "Missile Status".
+* **The planet's icon** was already right since PR 725, which is later than QA's build. Looked at with the
+  graphics card and in software.
 
 ## Left
 
-* A race's card takes the picked card's colour while the button is down on it, in the original too, though QA
-  read it as no change. The port already did so.
-* With the colour list open, the original closes it as the button goes down elsewhere (`0x425550`), the port as
-  it is let go on what is there.
-* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
+* **Titles on other screens.** A layout's text carries a string key beside its own words. The original shows
+  the key's words; the port shows the layout's unless a screen fills them in. They differ here and may
+  elsewhere. Comparing `MOO3_RE/layouts_values.txt` with the string table would list them all.
+* With a planet and task forces picked, the original lists the planet first; the port does not.
+* In QA's battle the original kept the planet in the list with an empty bar until the end; the port takes a
+  lost planet off the list. Whether the original's counted as destroyed there was not looked into.
 
 ## Traps
 
-* What a drag starts from must be told of the press itself (`Hud::ship_press`): a click comes only as the
-  button is let go.
-* Scripts are in `MOO3_RE/row_buttons`: `t3.py` the rings, `t5.py` SPECIALS and FLEETS, `t7.py` to `t10.py` the
-  screens before a game. `port_how.py start` with `HOW=--menu SAVE=-` opens the main menu.
+* While a battle is watched the game's state is already past the turn. Anything a battle can change must
+  come from the `Film`.
+* Scripts are in `MOO3_RE/row_buttons`: `portbox.py` with `bx1.py` to `bx3.py` go to Tania and click the
+  planet, `sz.py` sets the window's size.
