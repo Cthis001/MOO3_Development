@@ -447,6 +447,16 @@ impl Ground {
         }
     }
 
+    /// The moons look out for `side` ([`Tactics::moons_look`]).
+    fn moons_look(&mut self, side: u8) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.moons_look(side);
+        }
+    }
+
     /// Task forces on cover orders hide behind the planet and its moons as the
     /// original's do ([`Map::hide`]).
     fn hides_behind(&mut self, bodies: crate::battle_map::Bodies) {
@@ -3060,7 +3070,16 @@ pub fn fight_scheduled_battles(
             .map_or_else(Vec::new, |s| {
                 if today {
                     // The moons, as the planets were placed before.
-                    let moons: Vec<u8> = (1..bodies).map(|n| (n - 1) as u8).collect();
+                    let slots = match state.past.moons_keep_no_lookout {
+                        true => None,
+                        false => plan.at.and_then(|p| s.planets.get(p)),
+                    };
+                    let moons: Vec<u8> = (1..bodies)
+                        .map(|n| match slots {
+                            Some(p) => p.moon_slots.get(n - 1).copied().unwrap_or(n as u8),
+                            None => (n - 1) as u8,
+                        })
+                        .collect();
                     return crate::battle_map::orbits(&moons, &mut map_rng);
                 }
                 let orbits: Vec<u8> = s.planets.iter().map(|p| p.orbit).collect();
@@ -3127,13 +3146,17 @@ pub fn fight_scheduled_battles(
                 ground.round(places.iter().copied().zip(sizes).collect(), ai.branch());
             }
         }
+        let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;
+        let holder = fighting.iter().find(its).map(|x| x.0 as u8);
+        if let Some(side) = holder.filter(|_| today && !state.past.moons_keep_no_lookout) {
+            ground.moons_look(side);
+        }
         if today && !state.past.hides_behind_any_planet {
             let sizes = sizes_of(state, c.star, plan.at);
             let sizes = sizes.into_iter().map(wings::closes);
-            let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;
             ground.hides_behind(crate::battle_map::Bodies {
                 all: places.iter().copied().zip(sizes).collect(),
-                side: fighting.iter().find(its).map(|x| x.0 as u8),
+                side: holder,
             });
         }
         if state.past.scouts_attack {

@@ -407,6 +407,7 @@ fn planet(p: &gam::Planet) -> Planet {
         body: body(&p.body, p.regions.iter().map(region).collect()),
         year: fixed(p.body.field_10),
         moons: p.moons.iter().map(moon).collect(),
+        moon_slots: p.moons.iter().map(|m| m.body.field_0c[1]).collect(),
         owner: None,
         economy: Ledger::default(),
         tax_rate: Fixed::ZERO,
