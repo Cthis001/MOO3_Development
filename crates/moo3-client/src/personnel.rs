@@ -875,6 +875,10 @@ impl<'a> Office<'a> {
                     }
                 }
                 drawn.extend(screen::lay_out_node_at(row, root, at, &v, paint));
+                if list != List::Council {
+                    let frame = named(&areas, parts.frame).unwrap_or(room);
+                    screen::row_shown(parts.rows, at, size, &inside(frame, room));
+                }
                 if let Some(e) = flags.get(n) {
                     // `espREmCo`: the empire's flag in its colour.
                     let at = [at[0] + 8.0, at[1] + 7.0];

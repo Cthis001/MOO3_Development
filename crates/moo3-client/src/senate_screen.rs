@@ -1210,6 +1210,7 @@ fn draw_rows(
             v.shift.insert(icon.into(), [0.0, down]);
         }
         let at = [area.at[0], area.at[1] + top];
+        screen::row_shown(box_name, at, [wide, high], area);
         out.extend(inside(
             screen::lay_out_node_at(layout, node, at, &v, paint),
             area,

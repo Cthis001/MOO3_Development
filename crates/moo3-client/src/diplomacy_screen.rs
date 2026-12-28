@@ -1912,6 +1912,7 @@ impl Exchange {
             v.fades.insert(BOX.into(), 0.0);
             v.hide = ["MsgsCntR", "StatIcnR"].map(String::from).to_vec();
             out.extend(screen::lay_out_node_at(panel, node, to, &v, paint));
+            screen::row_shown(INBOX_LIST, to, SIZE, list);
             let mut over = |name: &str, by: f32| {
                 let image = paint.picture(name)?;
                 Some(Placed {
