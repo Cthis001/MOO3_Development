@@ -1,9 +1,10 @@
-# Handoff: TURNS REMAINING on the Research tab (row 7.14), 2026-12-27
+# Handoff: the star map's place, and presses and drags on it (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
+([TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+[what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
 [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
@@ -88,23 +89,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/research-turns-remaining.md). Research itself, the turn rules and the
-network protocol are unchanged.
+[Plan and outcome](docs/plans/map-place-and-presses.md); how the original does it is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Where the map is centred, and what a press on
+it does". Only the client changed.
 
-* The original adds a roll of 1 to 12, less 3, to every project's turns, made once with the project
-  (`0x560c50`, `+0x48`). The port now shows the same figure, wrong as it is
-  ([research.md](docs/reverse-engineering/research.md), "The turns it is said to need"), on the
-  Research tab and in the SitRep's lines on overruns and sabotage. Nothing else shows it.
-* The roll comes from the original's saves. For a new project it is taken beside the game's dice
-  (`GameRng::aside`), so no other roll moves; it is not in the state hash, as no rule reads it.
-* The line on sabotage gave the turns after the cost went up; now those from before, as there.
+* Going to a star centres the map on its place cut to whole parsecs, as in the original (bug 202, kept).
+  Stars now lie within a pixel of the original's on KLACKON turn 200 (they were 4 left and 4 up) and
+  HUMAN turn 1, at 800x600 and 1280x800.
+* The left button acts on the map as it goes down (`Hud::press_map`); letting go only drops a ship
+  picture that was dragged.
+* A right-button drag goes as far as the original's, 2.35 times the pointer's way at the closest zoom,
+  and the map stops where the original's does (bug 203, kept: the box is mirrored). A slow drag, which
+  the original loses, counts (bug 204, fixed).
+* The farthest zoom was right: 1 pixel a parsec in both games. QA's port needed more notches only
+  because of the notch's size, which PR 710 changes.
 
 ## Left
 
-* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. Expect 8, 10 and 14 there.
-* Older saves load slowly once, as the state has a new field.
-* A second sabotage of one project in one turn would show the turns after the first; the original
-  still has those from the turn's start.
-* The lists of [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
-  [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
-  [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand.
+* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. The same rule explains the 6
+  pixels at the start; the Home key tilts the map in both games, for as long as it is held, so what was
+  measured after it depends on the press. Use `h` to go home when comparing.
+* The original's map was read from its memory: `MOO3_RE/mapplace` (`orig.py`, `mem.py`, `t1.py` to
+  `t6.py`; the copy of the game was deleted, copy the install to `orig/` again).
+* The lists of [TURNS REMAINING](docs/handoffs/research-turns-remaining/handoff.md),
+  [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md) and the handoffs
+  they name still stand.
