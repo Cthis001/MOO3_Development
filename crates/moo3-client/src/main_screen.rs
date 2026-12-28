@@ -756,10 +756,7 @@ pub fn matrix_name_rect(k: usize) -> String {
 
 /// The matrix's list in its box, which scrolls by pixels (`SCRRHOOK`).
 pub fn matrix_fit(rows: usize) -> Fit {
-    Fit {
-        room: 220.0,
-        tall: rows as f32 * MATRIX_ROW_STEP,
-    }
+    Fit::even(rows, MATRIX_ROW_STEP, 220.0).on_track(191.0)
 }
 
 /// The row the matrix first shows at the top (`0x45a4c0`): the last row
@@ -6354,13 +6351,8 @@ const EXPEDITION_PHASES: [&str; 4] = ["OutbondR", "DstinatR", "ArcheolR", "Inbon
 
 /// How the expeditions' table that [`victory_status`] gives fits its box.
 pub fn expedition_fit(layout: &moo3_data::layout::Layout, view: &View) -> Fit {
-    let mut rects = layout.nodes.iter();
-    let list = rects.find(|n| n.name.text() == EXPEDITION_LIST);
     let rows = EXPEDITION_PHASES.iter().filter_map(|r| view.sizes.get(*r));
-    Fit {
-        room: list.and_then(|n| n.size()).map_or(0.0, |s| s[1]),
-        tall: rows.map(|s| s[1]).sum(),
-    }
+    Fit::in_layout(layout, EXPEDITION_LIST, rows.map(|s| s[1]).sum())
 }
 
 /// Scrolls the expeditions' table to where its bar is.
@@ -6580,10 +6572,8 @@ impl HistoryView {
 
 /// How the graph fits its rect across and down.
 pub fn graph_fits(size: [f32; 2], rect: [f32; 2]) -> [Fit; 2] {
-    [0, 1].map(|i| Fit {
-        room: rect[i],
-        tall: size[i],
-    })
+    let [across, down] = [0, 1].map(|i| Fit::new(rect[i], size[i]));
+    [across, down.on_track(rect[1] - 28.0)]
 }
 
 /// An empire's figure in a snapshot of the power graph, as `by` reads it
@@ -6831,7 +6821,7 @@ const HISTORY_ROOM: f32 = 150.0;
 
 /// How the list of `rows` empires fits its box.
 pub fn history_fit(rows: usize) -> Fit {
-    Fit::even(rows, HISTORY_ROW_STEP, HISTORY_ROOM)
+    Fit::even(rows, HISTORY_ROW_STEP, HISTORY_ROOM).on_track(121.0)
 }
 
 /// The HISTORY tab's empires (`0x45f4c0`): the power graph's own list, in
@@ -7532,31 +7522,22 @@ pub const PLANET_FILTER_NAMES: [&str; 8] = [
 ];
 
 /// Whether a planet's line passes the ticked filters. "Within Borders"
-/// is a system where the empire holds a planet; an enemy is an empire at
-/// war with it with a task force at the star. "Similar Environment" keeps
+/// is a system where the empire is or one its systems enclose
+/// ([`moo3_sim::settling::within_borders`]); "No Enemy Presence" one
+/// where no other empire is, at war or not
+/// ([`moo3_sim::settling::others_at`]). "Similar Environment" keeps
 /// planets of climate class 0 to 3 (`0x4ce2c0`) for the species VIEW BY
 /// names, or the empire's own. Revolt and Unrest are one test, as in the
 /// original (`0x4ce5e2`): a worst region's state of 1 to 4, anyone's planet.
 fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, view: usize) -> bool {
     let on = |k: u8| filters & (1 << k) != 0;
-    let enemy_here = || {
-        state.fleets.task_forces.iter().any(|tf| {
-            tf.star.0 as usize == r.star
-                && tf.travel.is_none()
-                && tf.owner != me
-                && state
-                    .diplomacy
-                    .relation(me, tf.owner)
-                    .is_some_and(|rel| rel.stance == moo3_sim::diplomacy::Stance::War)
-        })
+    let others_here = || {
+        u32::try_from(r.star)
+            .is_ok_and(|s| moo3_sim::settling::others_at(state, me, moo3_core::StarId(s)))
     };
-    let mine_in_system = || {
-        state
-            .galaxy
-            .systems
-            .get(r.star)
-            .and_then(Option::as_ref)
-            .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(me)))
+    let within = || {
+        u32::try_from(r.star)
+            .is_ok_and(|s| moo3_sim::settling::within_borders(state, me, moo3_core::StarId(s)))
     };
     let similar = || {
         judged_species(state, me, view)
@@ -7576,8 +7557,8 @@ fn planet_passes(state: &GameState, me: EmpireId, r: &PlanetRow, filters: u8, vi
     (!(on(0) || on(1)) || unrest())
         && (!on(2) || holder.is_none())
         && (!on(3) || holder == Some(me))
-        && (!on(4) || !enemy_here())
-        && (!on(5) || mine_in_system())
+        && (!on(4) || !others_here())
+        && (!on(5) || within())
         && (!on(6) || similar())
         && (!on(7)
             || r.owner == Some(me)
@@ -8678,6 +8659,7 @@ pub(crate) mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner,
             economy,
             tax_rate: Fixed::ZERO,
@@ -8728,7 +8710,8 @@ pub(crate) mod tests {
             old_claims: Vec::new(),
             star,
             planets: planets.collect(),
-        })];
+        })]
+        .into();
         state.fog.explored = vec![1 << me.0];
         (state, me)
     }
@@ -9208,7 +9191,8 @@ pub(crate) mod tests {
                 star,
                 planets: vec![p],
             }),
-        ];
+        ]
+        .into();
         state
     }
 
@@ -9311,7 +9295,8 @@ pub(crate) mod tests {
                 star,
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
-        ];
+        ]
+        .into();
         let listing = |state: &GameState, sort, filters| {
             let picks = PlanetPicks {
                 sort,
@@ -9828,7 +9813,8 @@ pub(crate) mod tests {
                 age: 1000,
             },
             planets: vec![planet(2, None), planet(4, Some(EmpireId(1)))],
-        })];
+        })]
+        .into();
         for i in 0..2 {
             let computer = moo3_sim::empire::Controller::Ai;
             let e = moo3_sim::empire::Empire::new(EmpireId(i), String::new(), computer, 0, None);
@@ -11820,8 +11806,9 @@ pub(crate) mod tests {
             s.empires.push(e);
         }
         for (design, star) in [(0, 5), (0, 5), (1, 5), (1, 6)] {
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
             s.fleets.ships.push(Ship {
-                id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+                id,
                 owner: me,
                 design,
                 star: moo3_core::StarId(star),
@@ -12196,9 +12183,9 @@ pub(crate) mod tests {
         assert!(at(Shown::Empire(slot), 3).starts_with("7 "));
         let mut h = HistoryView::default();
         // Eight rows of 25 in 150: a notch is 5 of the 30 the thumb goes,
-        // 8 of the 50 pixels under the box.
+        // 8.3 of the 50 pixels under the box, which show as nine.
         h.scroll(8, 1);
-        assert_eq!(h.list.above(history_fit(8)), 8.0);
+        assert_eq!(h.list.above(history_fit(8)), 9.0);
         h.scroll(8, 9);
         assert_eq!(h.list.above(history_fit(8)), 50.0);
         h.scroll(8, -9);
@@ -12328,7 +12315,7 @@ pub(crate) mod tests {
             of(4, None),
         ];
         beta.planets = vec![of(1, Some(me))];
-        state.galaxy.systems = vec![Some(beta), Some(alpha)];
+        state.galaxy.systems = vec![Some(beta), Some(alpha)].into();
         state.galaxy.names = vec!["Beta".into(), "Alpha".into()];
         state.fog.explored = vec![1 << 1, 1 << 1];
         Some(state)

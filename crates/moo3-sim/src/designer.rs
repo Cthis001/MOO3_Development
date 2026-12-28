@@ -376,7 +376,7 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
         },
         // 0x4a1ba0: factors 1 but the cost (0), and no armor or shield
         // until the missile is put together.
-        "MslChass" => Item::MissileChassis(ships::MissileChassis {
+        "MslChass" => Item::MissileChassis(Box::new(ships::MissileChassis {
             base: base(zero),
             values: ["UniSpace", "NearDamg", "FarDamag", "FireDlay"].map(|t| value_of(app, t, one)),
             number: values(app)
@@ -386,10 +386,10 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
             warhead: blank_warhead(),
             more_values: [zero, zero, zero, zero, zero, number(1000.0)],
             tags: Vec::new(),
-        }),
+        })),
         // 0x4a25f0: as a missile chassis, its size and cost kept as a
         // standard item's.
-        "FtrChass" => Item::FighterChassis(ships::FighterChassis {
+        "FtrChass" => Item::FighterChassis(Box::new(ships::FighterChassis {
             standard: Standard {
                 base: base(zero),
                 amount: value_of(app, "UniSpace", one),
@@ -404,7 +404,7 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
             weapon: blank_warhead(),
             more_values: [zero, zero, zero, zero, zero, number(1000.0)],
             tags: Vec::new(),
-        }),
+        })),
         // 0x4a1db0: `UniSpace` is its size (and stays a modifier when it is
         // a share), `SystCost` its cost, anything else a modifier.
         // 0x4a27e0 for fighters, the same.
@@ -447,13 +447,13 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
                 })
                 .last()
                 .map_or(u32::MAX, |(_, v, _)| fx(v).trunc() as u32),
-            values: MOD_TAGS.map(|t| {
+            values: Box::new(MOD_TAGS.map(|t| {
                 if t.is_empty() {
                     zero
                 } else {
                     value_of(app, t, one)
                 }
-            }),
+            })),
         },
         // 0x4a1060; the `InfoWeap` value is the weapon it fits (-1 for
         // none), and the eleventh factor is never set.
@@ -464,13 +464,13 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
                 .filter(|(t, ..)| *t == "InfoWeap")
                 .last()
                 .map_or(u32::MAX, |(_, v, _)| fx(v).trunc() as u32),
-            values: MOD_TAGS.map(|t| {
+            values: Box::new(MOD_TAGS.map(|t| {
                 if t.is_empty() {
                     zero
                 } else {
                     value_of(app, t, one)
                 }
-            }),
+            })),
         },
         _ => return None,
     };
@@ -523,7 +523,7 @@ pub fn weapon_part(
     let w = &weapons.get(usize::try_from(kind).ok()?)?.stats;
     Some(Component {
         class: tag("ShWepSys"),
-        item: Item::Weapon(ships::Weapon {
+        item: Item::Weapon(Box::new(ships::Weapon {
             standard: Standard {
                 base: ItemBase {
                     category: tag("ShWepSys"),
@@ -555,7 +555,7 @@ pub fn weapon_part(
             mount: Tag::default(),
             tag2: Tag::default(),
             modifications: Vec::new(),
-        }),
+        })),
     })
 }
 
@@ -616,7 +616,7 @@ fn stats_part<'a>(
     let w = row(usize::try_from(kind).ok()?)?;
     Some(Component {
         class: tag(class),
-        item: Item::Warhead(ships::Warhead {
+        item: Item::Warhead(Box::new(ships::Warhead {
             base: ItemBase {
                 category: tag(class),
                 code: tag(&app.type_id),
@@ -644,7 +644,7 @@ fn stats_part<'a>(
                 number(w.fire_delay),
             ],
             tags: Vec::new(),
-        }),
+        })),
     })
 }
 
@@ -696,8 +696,8 @@ pub fn missile(
     mul(&mut c.base.value, h.base.value);
     options_onto(&mut c.base.value, &mut c.more_values, &mut c.tags, options)?;
     armor_onto(&mut c.more_values, armor, shield);
-    c.warhead = h;
-    Some(c)
+    c.warhead = *h;
+    Some(*c)
 }
 
 /// A fighter: a weapon in a chassis with weapon modifications and chassis
@@ -753,7 +753,7 @@ pub fn fighter(
     )?;
     armor_onto(&mut c.more_values, armor, shield);
     c.standard.count = count;
-    c.weapon = w;
+    c.weapon = *w;
     Some(Component {
         class: tag("FtrChass"),
         item: Item::FighterChassis(c),
@@ -829,7 +829,7 @@ pub fn rack(m: &ships::MissileChassis, per_rack: u32, racks: u32) -> Component {
                 modifiers: Vec::new(),
             },
             number: per_rack,
-            chassis: m.clone(),
+            chassis: Box::new(m.clone()),
         },
     }
 }
@@ -2868,7 +2868,7 @@ mod tests {
         let mut c = catalog();
         c.weapons = vec![Component {
             class: tag("ShWepSys"),
-            item: Item::Weapon(ships::Weapon {
+            item: Item::Weapon(Box::new(ships::Weapon {
                 standard: Standard {
                     base: base("ShWepSys", "Laser", 5),
                     amount: n(10),
@@ -2893,7 +2893,7 @@ mod tests {
                 mount: Tag::default(),
                 tag2: Tag::default(),
                 modifications: Vec::new(),
-            }),
+            })),
         }];
         let mount = |code: &str, pairs: &[(usize, f64)]| Component {
             class: tag("WpnMntOp"),
@@ -2914,7 +2914,7 @@ mod tests {
                 base: base("ShWepMod", "Mini", 1),
                 value: number(0.8),
                 number: 0,
-                values: factors(&[(10, 0.0)]),
+                values: Box::new(factors(&[(10, 0.0)])),
             },
         }];
         let rules = mission("InfoWeap", 0, 100);
@@ -2960,26 +2960,26 @@ mod tests {
         wv[13] = n(45);
         let warhead = Component {
             class: tag("Warheads"),
-            item: Item::Warhead(ships::Warhead {
+            item: Item::Warhead(Box::new(ships::Warhead {
                 base: base("Warheads", "Head", 10),
                 kind: 0,
                 values: wv,
                 tags: Vec::new(),
-            }),
+            })),
         };
         let chassis = Component {
             class: tag("MslChass"),
-            item: Item::MissileChassis(ships::MissileChassis {
+            item: Item::MissileChassis(Box::new(ships::MissileChassis {
                 base: base("MslChass", "Rocket", 3),
                 values: [n(2), n(2), n(1), number(0.5)],
                 number: 0,
                 warhead: match &warhead.item {
-                    Item::Warhead(h) => h.clone(),
+                    Item::Warhead(h) => *h.clone(),
                     _ => unreachable!(),
                 },
                 more_values: [n(0); 6],
                 tags: Vec::new(),
-            }),
+            })),
         };
         let option = Component {
             class: tag("MslChOpt"),
@@ -3028,16 +3028,16 @@ mod tests {
         wv[13] = number(2.5);
         let weapon = Component {
             class: tag("FtrWeapn"),
-            item: Item::Warhead(ships::Warhead {
+            item: Item::Warhead(Box::new(ships::Warhead {
                 base: base("FtrWeapn", "Laser", 6),
                 kind: 0,
                 values: wv,
                 tags: Vec::new(),
-            }),
+            })),
         };
         let chassis = Component {
             class: tag("FtrChass"),
-            item: Item::FighterChassis(ships::FighterChassis {
+            item: Item::FighterChassis(Box::new(ships::FighterChassis {
                 standard: Standard {
                     base: base("FtrChass", "Fighter", 2),
                     amount: number(1.5),
@@ -3049,7 +3049,7 @@ mod tests {
                 weapon: blank_warhead(),
                 more_values: [n(0); 6],
                 tags: Vec::new(),
-            }),
+            })),
         };
         let mut mv = [n(1); 13];
         mv[11] = n(2);
@@ -3059,7 +3059,7 @@ mod tests {
                 base: base("FtrWpMod", "Pod", 2),
                 value: n(2),
                 number: 0,
-                values: mv,
+                values: Box::new(mv),
             },
         };
         let f = fighter(&weapon, &chassis, &[&pod], &[], None, None, 4).unwrap();
@@ -3157,12 +3157,12 @@ mod tests {
         values[13] = n(45);
         Component {
             class: tag(class),
-            item: Item::Warhead(ships::Warhead {
+            item: Item::Warhead(Box::new(ships::Warhead {
                 base: base(class, code, 5),
                 kind,
                 values,
                 tags: Vec::new(),
-            }),
+            })),
         }
     }
 
@@ -3173,7 +3173,7 @@ mod tests {
                 base: base(class, code, 2),
                 value: n(2),
                 number: kind,
-                values: [n(1); 13],
+                values: Box::new([n(1); 13]),
             },
         }
     }
@@ -3194,7 +3194,7 @@ mod tests {
         let mut c = catalog();
         let weapon = |code: &str, kind| Component {
             class: tag("ShWepSys"),
-            item: Item::Weapon(ships::Weapon {
+            item: Item::Weapon(Box::new(ships::Weapon {
                 standard: Standard {
                     base: base("ShWepSys", code, 5),
                     amount: n(8),
@@ -3208,7 +3208,7 @@ mod tests {
                 mount: Tag::default(),
                 tag2: Tag::default(),
                 modifications: Vec::new(),
-            }),
+            })),
         };
         c.weapons = vec![weapon("Lamp", 0), weapon("Torch", 1)];
         c.mounts = ["Small", "Big"]
@@ -3239,14 +3239,14 @@ mod tests {
         };
         c.chassis = vec![Component {
             class: tag("MslChass"),
-            item: Item::MissileChassis(ships::MissileChassis {
+            item: Item::MissileChassis(Box::new(ships::MissileChassis {
                 base: base("MslChass", "Tube", 3),
                 values: [number(0.5), n(1), n(1), number(0.1)],
                 number: 0,
-                warhead: blank.clone(),
+                warhead: *blank.clone(),
                 more_values: [n(0); 6],
                 tags: Vec::new(),
-            }),
+            })),
         }];
         c.chassis_options = vec![option("MslChOpt", "Skin"), option("MslChOpt", "Fins")];
         c.fighter_weapons = vec![head("FtrWeapn", "Gun", 0, 6.0)];
@@ -3254,7 +3254,7 @@ mod tests {
         c.fighter_options = vec![option("FtrChOpt", "Tail")];
         c.fighter_chassis = vec![Component {
             class: tag("FtrChass"),
-            item: Item::FighterChassis(ships::FighterChassis {
+            item: Item::FighterChassis(Box::new(ships::FighterChassis {
                 standard: Standard {
                     base: base("FtrChass", "Dart", 2),
                     amount: number(1.5),
@@ -3263,10 +3263,10 @@ mod tests {
                 },
                 values: [n(1); 3],
                 number: 0,
-                weapon: blank,
+                weapon: *blank,
                 more_values: [n(0); 6],
                 tags: Vec::new(),
-            }),
+            })),
         }];
         c.limits.extend([
             (tag("ShldTech"), 1),

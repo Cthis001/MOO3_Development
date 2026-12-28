@@ -112,8 +112,16 @@ pub struct Ended {
 
 /// The most of a jump in time that is heard, in seconds.
 const SOUNDS_BACK: f32 = 0.5;
-/// Seconds the battle goes on after its end, and a ship that gets away takes
-/// to fade. The port's own.
+/// Seconds from a battle's decision to the word for it, and to its closing
+/// (`0x544d10`: half of `+0x40`, and all of it).
+const WORD_AFTER: f32 = 5.0;
+const CLOSES_AFTER: f32 = moo3_sim::battle::CLOSING as f32 / 100.0;
+/// Seconds between the looks that set a force's fighters to In Bay, from the
+/// battle's start (`0x544290`): 90, and the wait for its goal's next look, which
+/// comes every 5 or so.
+const BAYS_LOOK: f32 = 92.5;
+/// Seconds a missile's hit is drawn for at most, and a ship that gets away
+/// takes to fade. The port's own.
 const AFTER: f32 = 4.0;
 const FADE: f32 = 1.0;
 /// Seconds between two frames of the film.
@@ -308,6 +316,9 @@ impl Lost {
 /// A model's picture: its file and object, and steps of its turn, of the
 /// camera's height and of its size.
 type Pose = (String, String, i32, i32, i32);
+
+/// The most an orbital's box says of its speed (`0x523300`).
+const ORBITAL_SPEED: i64 = 150;
 
 /// What a task force's box in the panel says ([`View::facts`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -952,7 +963,7 @@ impl View {
     /// tag and English, whether they end in a "!", their colour, and their
     /// size in points, which grows in a quarter of a second (`0x4d8af0`).
     pub fn result(&self) -> Option<Ended> {
-        let age = self.time - self.length();
+        let age = self.time - self.word_at()?;
         if age <= 0.0 {
             return None;
         }
@@ -1018,57 +1029,66 @@ impl View {
         out
     }
 
-    /// A task force's lines for the panel's box (`0x4d6650`), from its
-    /// ships still there: the damage a second they are thought to do, the
-    /// furthest any shoots, the missile volleys left, whether its fighters
-    /// are in their bays (1), out (2) or it has none (0), and the slowest
-    /// one's speed.
+    /// A piece's lines for the panel's box (`0x4d6650`): the damage a second
+    /// it is thought to do and the furthest it shoots, as last estimated, the
+    /// missile volleys left, whether its fighters are in their bays (1), out
+    /// (2) or it has none (0), and its speed. That and whether it has fighters
+    /// are as it came (`0x520000`), whatever it has lost since.
     pub fn facts(&self, state: &GameState, piece: usize) -> Facts {
-        use moo3_core::Fixed;
-        use moo3_sim::combat::{damage_rate, Shot};
-        let near = Shot::at(Fixed::from_int(moo3_sim::battle::ESTIMATE_DISTANCE));
         let mut f = Facts::default();
-        let mut damage = Fixed::ZERO;
         let now = self.time * 100.0;
+        if let Some(e) = self.film.estimate_of(piece, now as i64) {
+            (f.damage, f.range) = (e.damage, e.range);
+        }
         let mut volleys = self.film.volleys.iter().rev();
         let last = volleys.find(|v| v.1 == piece && v.0 as f32 <= now);
         f.volleys = last.map_or(0, |v| v.2);
-        for (i, a) in self.film.actors.iter().enumerate() {
-            if a.piece != piece || !self.here(i) {
+        for a in &self.film.actors {
+            if a.piece != piece {
                 continue;
             }
             let (owner, design) = match a.kind {
                 ActorKind::Ship { owner, design, .. } => (owner, design),
-                ActorKind::Fighter { .. } => {
-                    f.fighters = 2;
-                    continue;
-                }
+                ActorKind::Fighter { .. } => continue,
                 ActorKind::Planet { index, .. } => {
                     f.fighters = f.fighters.max(u8::from(self.bases(index)[2] > 0));
                     continue;
                 }
             };
-            let Some(p) = state.design(owner, design).map(|d| &d.combat) else {
+            let Some(d) = state.design(owner, design) else {
                 continue;
             };
-            for w in &p.mounts {
-                damage += damage_rate(w, &near);
-            }
-            f.range = f
-                .range
-                .max(moo3_sim::battle_map::longest_range(p.mounts.iter()));
-            if !p.bays.is_empty() {
+            if !d.combat.bays.is_empty() {
                 f.fighters = f.fighters.max(1);
             }
-            let speed = p.speed.round();
+            let mut speed = d.combat.speed.round();
+            if d.kind == moo3_sim::fleet::HullKind::Orbital {
+                speed = speed.min(ORBITAL_SPEED);
+            }
             f.speed = if f.speed == 0 {
                 speed
             } else {
                 f.speed.min(speed)
             };
         }
-        f.damage = damage.round();
+        if f.fighters > 0 && self.fueling(piece) {
+            f.fighters = 2;
+        }
         f
+    }
+
+    /// Whether a piece's box says its fighters are fueling: from a launch
+    /// (`0x46fe40`) until the next look that sets them all to In Bay, however
+    /// many are out or lost.
+    fn fueling(&self, piece: usize) -> bool {
+        let looked = (self.time / BAYS_LOOK).floor() * BAYS_LOOK;
+        self.film.actors.iter().any(|a| {
+            let ActorKind::Fighter { at, .. } = a.kind else {
+                return false;
+            };
+            let at = at as f32 / 100.0;
+            a.piece == piece && at >= looked && at <= self.time
+        })
     }
 
     /// The missile, beam and fighter bases a planet came with, by its place
@@ -1093,10 +1113,11 @@ impl View {
         self.star
     }
 
-    /// The moment now, in hundredths of a second, while the battle is on.
+    /// The moment now, in hundredths of a second, until the battle is
+    /// decided: orders and keys do nothing after (`0x533380`).
     pub fn moment(&self) -> Option<u32> {
         let t = (self.time * 100.0).round() as i64;
-        let on = t < self.film.length;
+        let on = t < self.film.decided.unwrap_or(self.film.length);
         on.then(|| u32::try_from(t.max(1)).unwrap_or(u32::MAX))
     }
 
@@ -1221,6 +1242,18 @@ impl View {
         self.film.length as f32 / 100.0
     }
 
+    /// When the word for how it ended comes, in seconds. A battle that ends
+    /// as nobody can do harm closes without one (`0x542a40`).
+    fn word_at(&self) -> Option<f32> {
+        self.film.decided.map(|t| t as f32 / 100.0 + WORD_AFTER)
+    }
+
+    /// When it closes by itself, in seconds.
+    fn closes_at(&self) -> f32 {
+        let decided = self.film.decided.map(|t| t as f32 / 100.0 + CLOSES_AFTER);
+        self.length().max(decided.unwrap_or(0.0))
+    }
+
     /// How loud a sound is that is made at a place in the battle: less the
     /// farther from the middle of the picture (`0x538530`, for the
     /// original's 800 by 600). The camera's nearness would add to it but
@@ -1237,8 +1270,8 @@ impl View {
     /// `0x52aea0`): each shot's own sound as it fires; as it hits, its hit
     /// sound if armor blocked, else a shield's (one of seven) if a shield
     /// took some, and `HullHit` if the hull was hit; `StackExplode` for
-    /// each ship lost; and at the end `win`, `loss` or `draw` for `me`
-    /// (`0x4d8af0`). A jump of more than half a second sounds only its last
+    /// each ship lost; and with the word at the end `win`, `loss` or `draw` for
+    /// `me` (`0x4d8af0`). A jump of more than half a second sounds only its last
     /// half second.
     pub fn sounds(
         &self,
@@ -1305,7 +1338,7 @@ impl View {
                 _ => {}
             }
         }
-        if due(self.length()) {
+        if self.word_at().is_some_and(due) {
             let end = match self.outcome(me) {
                 None => "draw",
                 Some(true) => "win",
@@ -1321,9 +1354,9 @@ impl View {
         out
     }
 
-    /// The last explosions are over.
+    /// The word for how it ended has had its time.
     pub fn finished(&self) -> bool {
-        self.time >= self.length() + AFTER
+        self.time >= self.closes_at()
     }
 
     /// The empires on each side with ships or planets in the battle.
@@ -1353,7 +1386,7 @@ impl View {
     /// Let `seconds` go by.
     pub fn advance(&mut self, seconds: f32) {
         if !self.paused {
-            self.time = (self.time + seconds).min(self.length() + AFTER);
+            self.time = (self.time + seconds).min(self.closes_at());
         }
     }
 
@@ -1685,7 +1718,8 @@ impl View {
         }
         self.wrecks(assets, &mut canvas, &lens);
         self.fire(assets, effects, &mut canvas, &lens, scale);
-        if shown.bars && self.moment().is_some() {
+        // The bars go as the word for the end comes (`0x4d8af0`).
+        if shown.bars && self.result().is_none() {
             self.bars(&mut canvas, &lens, scale);
         }
         if let Some([a, b]) = self.controls.drawn {
@@ -2307,6 +2341,12 @@ pub(crate) mod tests {
                 ]
             })
             .collect();
+        let estimate = |at, piece, damage| moo3_sim::film::Estimate {
+            at,
+            piece,
+            damage,
+            range: 1700,
+        };
         let film = Film {
             actors: vec![ship(0), ship(1), planet],
             globes: Vec::new(),
@@ -2338,7 +2378,9 @@ pub(crate) mod tests {
             tracks: Vec::new(),
             bases: vec![(0, [1, 1, 1])],
             volleys: vec![(0, 0, 0), (0, 1, 5), (0, 2, 100), (300, 2, 99)],
-            length: 1000,
+            estimates: vec![estimate(0, 0, 40), estimate(0, 1, 90), estimate(600, 0, 25)],
+            decided: Some(1000),
+            length: 2000,
         };
         battle_of(film)
     }
@@ -2596,9 +2638,36 @@ pub(crate) mod tests {
         v.time = 1.0;
         let f = v.facts(&state, 2);
         assert_eq!((f.volleys, f.fighters), (100, 1));
+        // Its fighters leave at 2 seconds and stay out for the box even when
+        // lost, until the look a minute and a half into the battle.
+        let mut film = v.film.clone();
+        film.actors.push(Actor {
+            side: 1,
+            piece: 2,
+            party: Party::Planet(0),
+            kind: ActorKind::Fighter {
+                from: 2,
+                at: 200,
+                first: true,
+            },
+        });
+        let mut v = battle_of(film);
+        let fighters = |v: &mut View, time| {
+            v.time = time;
+            v.facts(&state, 2).fighters
+        };
+        assert_eq!(
+            [1.9, 2.1, 80.0, 93.0].map(|t| fighters(&mut v, t)),
+            [1, 2, 2, 1]
+        );
         v.time = 5.0;
         assert_eq!(v.facts(&state, 2).volleys, 99);
         assert_eq!(v.facts(&state, 1).volleys, 5);
+        // The damage is the last estimate, whoever is lost.
+        let damage = |v: &View, piece| v.facts(&state, piece).damage;
+        assert_eq!([0, 1].map(|p| damage(&v, p)), [40, 90]);
+        v.time = 9.0;
+        assert_eq!([0, 1].map(|p| damage(&v, p)), [25, 90]);
     }
 
     /// The planet a battle is at and its moons are drawn with or without a
@@ -2777,9 +2846,9 @@ pub(crate) mod tests {
         assert_eq!(landed[1], "HullHit");
         assert_eq!(heard(7.9, 8.0), ["StackExplode"]);
         // Empire 1's side won.
-        assert_eq!(heard(9.9, 10.0), ["win"]);
+        assert_eq!(heard(14.9, 15.0), ["win"]);
         assert_eq!(
-            names(v.sounds(9.9, 10.0, &effects, Some(EmpireId(2)))),
+            names(v.sounds(14.9, 15.0, &effects, Some(EmpireId(2)))),
             ["loss"]
         );
         // A jump back, or a long one, sounds nothing old.
@@ -2920,7 +2989,10 @@ pub(crate) mod tests {
         assert_eq!(v.result(), None);
         v.time = 5.5;
         assert_eq!(v.time_left(), Some(595));
-        v.time = 11.0;
+        // Decided at 10, the word comes at 15 and it closes at 20.
+        v.time = 14.9;
+        assert_eq!((v.result(), v.moment()), (None, None));
+        v.time = 16.0;
         let said = |v: &View| v.result().map(|r| (r.key, r.loud, r.colour, r.size));
         assert_eq!(said(&v), Some(("SCHVICTR", true, [0, 123, 0], 72.0)));
         let mut v = v.seen_by(Some(EmpireId(2)), None);
@@ -2928,6 +3000,15 @@ pub(crate) mod tests {
         assert_eq!(v.time_left(), None);
         v.winner = None;
         assert_eq!(said(&v), Some(("SCHDRAW", false, [165, 165, 0], 72.0)));
+        v.advance(3.9);
+        assert!(!v.finished());
+        v.advance(0.2);
+        assert!(v.finished());
+        // Nobody could do harm: closed at once, without a word.
+        v.film.decided = None;
+        v.film.length = 500;
+        v.time = 6.0;
+        assert!(v.result().is_none() && v.finished());
     }
 
     #[test]

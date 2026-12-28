@@ -218,9 +218,16 @@ A breadth-first walk from the region's star over the star lanes gives
 each star its number of jumps. The walk starts only where the empire
 has a system that is not blockaded. It follows a lane the empire knows
 that is not off-road, to a star the empire has explored and has not
-visited yet in the walk. It passes through a star where the empire has
+visited yet in the walk. A star's list (`+0x48`) holds its wormhole beside
+its lanes, and only off-road links are skipped (slot 15), so migrants go
+through wormholes too. It passes through a star where the empire has
 an unblockaded system, or where nobody has a presence and no other
 empire's task force waits.
+
+"Has a system" means the empire's own system object at the star (star slot
+29, `0x6d7920`), and "a presence" the number of such objects (slot 27,
+`0x6d78e0`). An empire can keep one at a star where it has no planet left.
+Its own such system lets its people through; another empire's closes the way.
 
 Three faults, kept ([`original-bugs.md`](../original-bugs.md), rows 40
 to 42): the empire in slot 0 does no walk at all, star 0 is never
@@ -250,9 +257,6 @@ Left out, each said in the code:
 
 - **Blockades** stop the walk as in the original (plan 9.2, `economy-turn.md`).
 - **`PushPullRegion` rows 11 and 12**, 0 as shipped.
-- **Wormholes.** The walk follows the port's star lanes. Whether the
-  original's list of a star's lanes also holds its wormhole was not
-  checked.
 
 **What loose regions send (9.72).** An empire can hold regions on a planet
 nobody owns (pass 179, below). Those regions spill and push their people
@@ -449,3 +453,36 @@ turn earlier when a little more people arrive (turn 201 in 15 of 32 games,
 turn 202 in 16, turn 203 in one).
 
 Measured with `crates/moo3-sim/tests/new_colony.rs`.
+
+## How many leave a planet (QA, 2026-12-28)
+
+QA saw more people leave Achird I in the port than in the original on three
+turns of the KLACKON game (0.440 against 0.165, 0.836 against 0.539, 0.406
+against 0.354). That is chance. The original's saves keep how many people left
+each planet on the turn just played, so each pair of saves a turn apart was
+set against the port's own spread over 12 to 40 dice
+([plan](../plans/emigration-spread.md)):
+
+| | Original | Port, mean |
+|---|---|---|
+| Achird I, 17 turns | 5.05 | 6.06 (z -1.5) |
+| All KLACKON planets, the same turns | 36.90 | 36.85 |
+| Every empire, KLACKON saves, 17 turns | 1727.11 | 1686.04 (z +6.8) |
+| Every empire, long game and small sets, 78 turns | 691.10 | 675.02 (z +4.9) |
+
+The last two rows were a real gap, the other way round: the port sent about
+2.4 percent too few. Its walk left out wormholes and systems an empire holds
+without a planet. With both in (network protocol 74;
+`PastRules::migrants_stop_at_old_systems` keeps the old walk for older saves):
+
+| | Original | Port, mean |
+|---|---|---|
+| Every empire, KLACKON saves, 13 turns | 1323.66 | 1307.34 (z +2.9) |
+| Every empire, long game, 70 turns | 691.07 | 687.20 (z +1.2) |
+
+**Left.** Quinnipiac 2 in the KLACKON saves still sends more in the original
+on every turn (0.18 to 0.25 against 0.14 to 0.17), with the same growth. The
+cause was not found. The saves after the gift also hold orders the player gave
+which the port's run does not.
+
+Measured with `crates/moo3-sim/tests/emigration_spread.rs`.

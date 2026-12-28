@@ -45,10 +45,18 @@ struct List {
     rect: &'static str,
     at: [f32; 2],
     high: f32,
+    /// How high its bar's track is.
+    track: f32,
     bar: f32,
     thumb: &'static str,
     /// The most units it lists of one quality.
     most: usize,
+}
+
+impl List {
+    fn fits(&self) -> (f32, f32) {
+        (self.high, self.track)
+    }
 }
 
 /// The lists of the force's units and of the units waiting.
@@ -59,6 +67,7 @@ const LISTS: [List; 2] = [
         rect: "FormsRct",
         at: [0.0, 0.0],
         high: 215.0,
+        track: 186.0,
         bar: 226.0,
         thumb: "SH000000",
         most: usize::MAX,
@@ -67,6 +76,7 @@ const LISTS: [List; 2] = [
         rect: "shpAvail",
         at: [2.0, 2.0],
         high: 276.0,
+        track: 249.0,
         bar: 203.0,
         thumb: "SclrHook",
         most: 19,
@@ -162,11 +172,12 @@ impl Line {
     }
 }
 
-/// How high each line is, and how the list fits a window `room` high.
-fn heights(lines: &[Line], room: f32) -> (Vec<f32>, Fit) {
+/// How high each line is, and how the list fits a window `room` high with
+/// a bar whose track is `track` high.
+fn heights(lines: &[Line], (room, track): (f32, f32)) -> (Vec<f32>, Fit) {
     let each: Vec<f32> = lines.iter().map(|l| l.layout().1).collect();
     let tall = each.iter().sum();
-    (each, Fit { room, tall })
+    (each, Fit::new(room, tall).on_track(track))
 }
 
 /// Writes the rules in their rects: each one's number (`TFRULEFM`, "Rule
@@ -435,7 +446,7 @@ impl Window {
     pub fn wheel(&mut self, game: Game<'_>, areas: &[Area], p: [f32; 2], by: isize) {
         let on = |l: &List| areas.iter().any(|a| a.name == l.rect && a.contains(p));
         if let Some(i) = LISTS.iter().position(on) {
-            let (_, fit) = heights(&self.lines(game, i), LISTS[i].high);
+            let (_, fit) = heights(&self.lines(game, i), LISTS[i].fits());
             self.bars[i] = self.bars[i].step(by, fit);
         }
     }
@@ -624,7 +635,7 @@ impl Window {
                 continue;
             };
             let lines = self.lines(game, i);
-            let (tall, fit) = heights(&lines, list.high);
+            let (tall, fit) = heights(&lines, list.fits());
             let y = p[1] - area.at[1] - list.at[1];
             if p[0] >= area.at[0] + list.bar {
                 self.bars[i] = self.bars[i].press(y, fit);
@@ -707,7 +718,7 @@ impl Window {
                 continue;
             };
             let lines = self.lines(game, i);
-            let (tall, fit) = heights(&lines, list.high);
+            let (tall, fit) = heights(&lines, list.fits());
             let top = area.at[1] + list.at[1];
             for (k, down) in showing(&tall, self.bars[i].above(fit), fit.room) {
                 let mut view = View::default();
@@ -772,7 +783,7 @@ impl Window {
         }
         for (i, list) in LISTS.iter().enumerate() {
             let lines = self.lines(game, i);
-            let (_, fit) = heights(&lines, list.high);
+            let (_, fit) = heights(&lines, list.fits());
             self.bars[i].show_thumb(list.thumb, fit, &mut c.view);
         }
         if self.accept(game).is_none() {
@@ -879,6 +890,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         };
         let mut all = vec![
@@ -1221,13 +1233,13 @@ mod tests {
         let mut lines = vec![Line::Quality(0)];
         lines.extend((0..9).map(Line::Unit));
         // 49 for the heading and nine of 16.
-        let (tall, fit) = heights(&lines, 120.0);
+        let (tall, fit) = heights(&lines, (120.0, 90.0));
         assert_eq!((fit.tall, tall[0], tall[9]), (193.0, 49.0, 16.0));
         // Five of the 34 pixels its thumb can go: 11 of the 73 below.
         let bar = Bar::default().step(1, fit);
         assert_eq!(bar.above(fit), 11.0);
         let shown = showing(&tall, bar.above(fit), fit.room);
         assert_eq!((shown[0], shown.last()), ((0, -11.0), Some(&(6, 118.0))));
-        assert!(heights(&lines[..2], 120.0).1.fits());
+        assert!(heights(&lines[..2], (120.0, 90.0)).1.fits());
     }
 }

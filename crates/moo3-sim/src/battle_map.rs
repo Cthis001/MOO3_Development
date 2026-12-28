@@ -76,9 +76,10 @@ pub fn start_distance(range: i64) -> i64 {
     (range * 5 / 4).clamp(NEAREST, FARTHEST)
 }
 
-/// Where a system's planets stand in a battle (`0x46b480`): the first at
-/// 7500 from the star and each other at 4680 for its `orbit` and one
-/// more, every one some way further round than the one before.
+/// Where the moons of a battle's planet stand around it (`0x46b480`): the
+/// first at 7500 and each other at 4680 for its `orbit` and one more, every
+/// one some way further round than the one before. The rules before protocol
+/// 57 placed a system's planets around its star so.
 pub fn orbits(orbit: &[u8], rng: &mut GameRng) -> Vec<Point> {
     let mut angle = rng.range_i64(0, CIRCLE);
     let mut out = Vec::with_capacity(orbit.len());
@@ -262,6 +263,17 @@ pub struct Piece {
     path_for: Option<[Fixed; 2]>,
     /// An orbital, which circles its planet ([`circle`]).
     pub circles: bool,
+}
+
+impl Piece {
+    /// Whether what it would do is worked out again during the battle: for
+    /// orbitals and planets, for what the computer leads (`0x5438c0`) and
+    /// for a person's task force sent to attack (`0x549420`), but not for
+    /// one that only holds its place (`0x5434e0`).
+    pub(crate) fn estimated_anew(&self) -> bool {
+        let person = self.held || self.led;
+        self.planet || self.circles || !person || self.after.is_some()
+    }
 }
 
 /// A task force on indirect fire or carrier orders

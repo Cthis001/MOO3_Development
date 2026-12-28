@@ -186,6 +186,11 @@ pub struct Planet {
     /// Earth years.
     pub year: Fixed,
     pub moons: Vec<Body>,
+    /// Each moon's own slot around the planet (moon `+0x0d`), 1 to 5, with
+    /// gaps where no moon came to be: how far out it stands in a battle.
+    /// It never changes and nothing but battles reads it, so it is not
+    /// hashed.
+    pub moon_slots: Vec<u8>,
     /// The empire whose race lives here.
     pub owner: Option<EmpireId>,
     /// What the planet produced and needed last turn.
@@ -562,7 +567,7 @@ fn moons(
     planet: &Body,
     t_eq: Fixed,
     age_row: usize,
-) -> Vec<Body> {
+) -> Vec<(u8, Body)> {
     // Tidal heating factor by the planet's gravity: 0.25, 0.5, 1, 2, 4.
     let tidal = [
         Fixed::from_raw(1 << 14),
@@ -612,7 +617,7 @@ fn moons(
         }
         set_temperature(&mut moon, t);
         roll_regions(sheet, rng, &mut moon);
-        out.push(moon);
+        out.push((attempt as u8, moon));
     }
     out
 }
@@ -719,7 +724,7 @@ impl StarSystem {
             // Step 24.
             let year = div(o.au * o.au * o.au, mass).sqrt();
             roll_regions(sheet, rng, &mut body);
-            let moons = moons(sheet, rng, &body, t_eq, age_row);
+            let (moon_slots, moons) = moons(sheet, rng, &body, t_eq, age_row).into_iter().unzip();
             system.planets.push(Planet {
                 migration_targets: 0,
                 condemned: Vec::new(),
@@ -734,6 +739,7 @@ impl StarSystem {
                 body,
                 year,
                 moons,
+                moon_slots,
                 owner: None,
                 economy: Ledger::default(),
                 tax_rate: Fixed::ZERO,
@@ -1168,6 +1174,7 @@ impl Planet {
             body,
             // Set when the planet is placed; see StarSystem::place_homeworld.
             year: Fixed::ONE,
+            moon_slots: (1..=moons.len() as u8).collect(),
             moons,
             owner: None,
             economy: Ledger::default(),

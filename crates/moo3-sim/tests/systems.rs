@@ -42,6 +42,19 @@ fn same_seed_same_systems() {
     );
 }
 
+/// A moon keeps the slot it was rolled for, with gaps where none came to be.
+#[test]
+fn moons_have_their_own_slots() {
+    let systems = generate(3, 500, StarMass::LowerBound);
+    let planets = || systems.iter().flat_map(|s| &s.planets);
+    for p in planets() {
+        assert_eq!(p.moon_slots.len(), p.moons.len());
+        assert!(p.moon_slots.windows(2).all(|w| w[0] < w[1]));
+        assert!(p.moon_slots.iter().all(|s| (1..=5).contains(s)));
+    }
+    assert!(planets().any(|p| !p.moon_slots.is_empty()));
+}
+
 #[test]
 fn systems_respect_the_tables() {
     let systems = generate(3, 500, StarMass::LowerBound);
@@ -2123,8 +2136,9 @@ fn a_planet_once_settled_from_its_system_is_not_tried_again() {
     local.kind = HullKind::System;
     let design = designs.len() as u16;
     designs.push(local);
+    let id = ShipId(s.fleets.ships.len() as u32);
     s.fleets.ships.push(Ship {
-        id: ShipId(s.fleets.ships.len() as u32),
+        id,
         owner: me,
         design,
         star: home,
@@ -2558,8 +2572,9 @@ fn only_ships_without_a_treaty_stop_a_task_force() {
         .designs
         .iter()
         .position(|d| d.kind == HullKind::System);
+    let id = ShipId(s.fleets.ships.len() as u32);
     s.fleets.ships.push(Ship {
-        id: ShipId(s.fleets.ships.len() as u32),
+        id,
         owner: other,
         design: local.unwrap() as u16,
         star: mid,
@@ -5057,7 +5072,8 @@ fn ships_that_meet_fight() {
                 destroyed: false,
             },
             weapons: Vec::new(),
-        },
+        }
+        .into(),
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
     s.empires[1].designs.push(design(1, 30));
@@ -5216,7 +5232,8 @@ fn real_battles_file_research_requests() {
                 destroyed: false,
             },
             weapons: Vec::new(),
-        },
+        }
+        .into(),
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
     s.empires[1].designs.push(design(1, 30));
@@ -5997,6 +6014,92 @@ fn an_empire_without_planets_dies_and_the_last_one_wins() {
 /// The New Orions are empire 0 in a real game: at Orion on an Elder
 /// homeworld, in seat 2 with the presidency, knowing the Antaran
 /// technologies, with their fields well along; the players follow from 1.
+/// At Easy the New Orions keep 200 ready warships (`MaxOrionReserves`) and
+/// scrap the rest, sparing the designs they began with; at Hard they keep all.
+#[test]
+fn real_new_orions_scrap_spare_warships() {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, PastRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let game = |difficulty| {
+        let config = GalaxyConfig {
+            star_count: 60,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(moo3_sim::RaceRules::new(&g, difficulty)),
+            fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(&g, &designs))),
+            ..GalaxyConfig::default()
+        };
+        let mut s = GameState::with_empires(8, &config, &setups);
+        let me = moo3_sim::empire::NEW_ORIONS;
+        // 150 ships of a design of their own on top of what they start with.
+        let own = &s.empires[0].designs;
+        let star = own.iter().position(|d| d.kind == HullKind::Star).unwrap();
+        let mut design = own[star].clone();
+        design.name = "Later".into();
+        let made = own.len() as u16;
+        s.empires[0].designs.push(design);
+        let like = s.fleets.ships.iter().find(|x| x.owner == me);
+        let like = like.unwrap().clone();
+        for _ in 0..150 {
+            let mut ship = like.clone();
+            ship.id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+            ship.design = made;
+            ship.orbit = None;
+            s.fleets.ships.push(ship);
+        }
+        (s, me, made)
+    };
+    let scrapped = |s: &GameState, me| -> Vec<moo3_core::ShipId> {
+        let orders = moo3_sim::ai::orders(s, me);
+        let ships = orders.into_iter().filter_map(|c| match c {
+            Command::ScrapShips { ships, on: true } => Some(ships),
+            _ => None,
+        });
+        ships.flatten().collect()
+    };
+    let (s, me, made) = game(0);
+    let ready = s.fleets.ships.iter().filter(|x| {
+        let d = &s.empires[0].designs[usize::from(x.design)];
+        x.owner == me && x.task_force.is_none() && d.kind == HullKind::Star
+    });
+    let over = ready.count() - 200;
+    assert!(over > 0);
+    let ships = scrapped(&s, me);
+    assert_eq!(ships.len(), over);
+    for id in &ships {
+        assert_eq!(s.fleets.ships[id.0 as usize].design, made);
+    }
+    let left = |past| {
+        let mut s = s.clone();
+        s.advance_by(&[], past);
+        let ships = s.fleets.ships.iter();
+        ships
+            .filter(|x| x.owner == me && x.design == made && !x.gone)
+            .count()
+    };
+    assert!(left(PastRules::default()) < 150);
+    let old = PastRules::ALL.into_iter().find(|p| p.orions_keep_all);
+    assert_eq!(left(old.unwrap()), 150, "as until protocol 74");
+    let (s, me, _) = game(2);
+    assert!(scrapped(&s, me).is_empty());
+}
+
 #[test]
 fn real_new_orions() {
     use moo3_sim::senate::seat;
@@ -9632,8 +9735,9 @@ fn put_in_orbit(
         (owner, None),
         (other, Some(orbit)),
     ] {
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
         s.fleets.ships.push(moo3_sim::fleet::Ship {
-            id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+            id,
             owner,
             design: 0,
             star,
@@ -13067,7 +13171,8 @@ fn a_task_force_that_gets_away_turns_back() {
                 destroyed: false,
             },
             weapons: Vec::new(),
-        },
+        }
+        .into(),
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
     s.empires[1].designs.push(design(0, 1_000_000));
@@ -13423,23 +13528,116 @@ fn growth_spills_into_empty_regions() {
         .all(|r| r.others().is_none()));
 }
 
+/// How far `who`'s migrants reach from a star, by today's rules or by those
+/// until network protocol 73.
+fn reach_by(
+    s: &moo3_sim::GameState,
+    from: moo3_core::StarId,
+    who: moo3_core::EmpireId,
+    today: bool,
+) -> Vec<Option<u8>> {
+    use moo3_sim::migration::{jumps, old_systems, Ways};
+    let had = old_systems(&s.empires, s.galaxy.stars.len());
+    let ways = Ways {
+        lanes: &s.galaxy.lanes,
+        wormholes: if today { &s.galaxy.wormholes } else { &[] },
+        fog: &s.fog,
+        fleets: &s.fleets,
+        had: today.then_some(had.as_slice()),
+    };
+    jumps(&ways, &s.galaxy.systems, from, who)
+}
+
+/// Migrants go through a wormhole as along a lane, and through another
+/// empire's system when theirs has people on a planet nobody owns there, or
+/// once had a planet there. Another empire's system of that kind stops them.
+#[test]
+fn migrants_go_through_wormholes_and_old_systems() {
+    use moo3_core::StarId;
+    let (mut s, me, home, _, _) = settlers_at_home();
+    let other = s.empires.iter().find(|e| e.id != me && e.id.0 != 0);
+    let other = other.unwrap().id;
+    // A star with planets and nobody there, with no lane to home.
+    let empty = |n: usize| {
+        let star = StarId(n as u32);
+        let system = s.galaxy.systems[n].as_ref();
+        n != 0
+            && star != home
+            && system.is_some_and(|y| {
+                y.planets.iter().any(|p| !p.body.regions.is_empty())
+                    && y.planets.iter().all(|p| {
+                        p.owner.is_none() && p.body.regions.iter().all(|r| r.holder.is_none())
+                    })
+            })
+            && !s.fleets.task_forces.iter().any(|t| t.star == star)
+    };
+    let far = (0..s.galaxy.systems.len()).find(|&n| empty(n)).unwrap();
+    let to = StarId(far as u32);
+    s.galaxy.lanes.clear();
+    s.fog.lanes.clear();
+    s.galaxy.wormholes = vec![moo3_sim::galaxy::Wormhole {
+        a: to,
+        b: home,
+        two_way: true,
+        length: 5,
+    }];
+    assert_eq!(reach_by(&s, home, me, true)[far], None, "not explored");
+    s.fog.explore(&mut s.galaxy, me, to);
+    assert_eq!(reach_by(&s, home, me, true)[far], Some(1));
+    assert_eq!(reach_by(&s, home, me, false)[far], None);
+
+    // By a lane from here on, as the old rules know those.
+    s.galaxy.wormholes.clear();
+    s.galaxy.lanes = vec![moo3_sim::lanes::Lane {
+        from: home,
+        to,
+        level: 0,
+    }];
+    s.fog.lanes = vec![[1 << me.0, 0]];
+    let both =
+        |s: &moo3_sim::GameState| [true, false].map(|today| reach_by(s, home, me, today)[far]);
+    assert_eq!(both(&s), [Some(1), Some(1)]);
+    let at = {
+        let planets = &s.galaxy.systems[far].as_ref().unwrap().planets;
+        planets.iter().position(|p| !p.body.regions.is_empty())
+    };
+    let at = at.unwrap();
+    let hold = |s: &mut moo3_sim::GameState, who| {
+        let planets = &mut s.galaxy.systems[far].as_mut().unwrap().planets;
+        planets[at].body.regions[0].holder = Some(who);
+    };
+    let had = |s: &mut moo3_sim::GameState, who| {
+        let e = s.empires.iter_mut().find(|e| e.id == who).unwrap();
+        e.systems.push(to);
+    };
+    // Another empire's people, or a planet it had once, close the way.
+    let mut theirs = s.clone();
+    hold(&mut theirs, other);
+    assert_eq!(both(&theirs), [None, Some(1)]);
+    let mut once = s.clone();
+    had(&mut once, other);
+    assert_eq!(both(&once), [None, Some(1)]);
+    // Their own open it again.
+    hold(&mut once, me);
+    assert_eq!(both(&once), [Some(1), Some(1)]);
+    had(&mut theirs, me);
+    assert_eq!(both(&theirs), [Some(1), Some(1)]);
+    // Through a system another empire has a planet in, too.
+    let planets = &mut theirs.galaxy.systems[far].as_mut().unwrap().planets;
+    planets[at].owner = Some(other);
+    assert_eq!(both(&theirs), [Some(1), None]);
+    // But not one where they are blockaded.
+    theirs.galaxy.systems[far].as_mut().unwrap().blockaded = vec![me];
+    assert_eq!(both(&theirs), [None, None]);
+}
+
 /// How far migrants reach: along lanes their empire knows, to stars it
 /// has explored where no one else is.
 #[test]
 fn migrants_reach_explored_stars_along_known_lanes() {
     use moo3_core::StarId;
-    use moo3_sim::migration::jumps;
     let (mut s, me, home, _, _) = settlers_at_home();
-    let reach = |s: &moo3_sim::GameState, from, who| {
-        jumps(
-            &s.galaxy.lanes,
-            &s.fog,
-            &s.fleets,
-            &s.galaxy.systems,
-            from,
-            who,
-        )
-    };
+    let reach = |s: &moo3_sim::GameState, from, who| reach_by(s, from, who, true);
     let near: Vec<StarId> = s
         .galaxy
         .lanes

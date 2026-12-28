@@ -37,6 +37,8 @@ pub const LIST_HEIGHT: f32 = 393.0;
 /// How high the box is for its bar, which hangs on the whole of it
 /// (`SCRRHOOK`): at its end the list is 2 short of its last pixel.
 const LIST_ROOM: f32 = 395.0;
+/// How high its bar's track is.
+const LIST_TRACK: f32 = 363.0;
 /// The rect of a row's words.
 const WORDS: [f32; 2] = [85.0, 20.0];
 /// The list's scroll bar thumb.
@@ -344,7 +346,7 @@ impl Window {
 
     /// How the list fits its box.
     pub fn fit(&self, book: &Book) -> Fit {
-        Fit::even(self.rows(book).len(), ROW, LIST_ROOM)
+        Fit::even(self.rows(book).len(), ROW, LIST_ROOM).on_track(LIST_TRACK)
     }
 
     /// Opens topic `i`, its text from the top.
@@ -643,13 +645,11 @@ mod tests {
             local: [x, 0.0],
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         };
         let parts = [area(LIST, 0.0), area(BODY_BOX, 200.0)];
-        let text = Fit {
-            room: 100.0,
-            tall: 300.0,
-        };
+        let text = Fit::new(100.0, 300.0);
         crate::screen::drew_list(BODY, text);
         w.wheel(&b, &parts, [150.0, 50.0], 4);
         assert_eq!((w.bar, w.text_bar), (Bar::default(), Bar::default()));

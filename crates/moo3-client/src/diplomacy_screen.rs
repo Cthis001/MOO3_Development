@@ -2055,8 +2055,9 @@ mod tests {
             s.fleets.task_forces.push(t);
         }
         for task_force in [Some(0), Some(0), Some(1), None] {
+            let id = ShipId(s.fleets.ships.len() as u32);
             s.fleets.ships.push(moo3_sim::fleet::Ship {
-                id: ShipId(s.fleets.ships.len() as u32),
+                id,
                 owner: THEM,
                 design: 0,
                 star: StarId(0),

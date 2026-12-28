@@ -2117,15 +2117,8 @@ fn hit_name(a: &moo3_client::screen::Area) -> String {
 /// The fleet panel's list of `n` lines in its box. It scrolls by pixels
 /// (`SCRRHOOK`), so a line half in the box shows cut.
 fn fleet_fit(layout: &moo3_data::layout::Layout, n: usize) -> scroll_bar::Fit {
-    let list = layout
-        .nodes
-        .iter()
-        .find(|n| n.name.text() == FLEET_LIST_BOX);
-    let tall = list.and_then(|n| n.size()).map_or(0.0, |s| s[1]);
-    scroll_bar::Fit {
-        room: tall,
-        tall: (n as f32 * FLEET_ROW - (FLEET_ROW - FLEET_LINE)).max(0.0),
-    }
+    let tall = (n as f32 * FLEET_ROW - (FLEET_ROW - FLEET_LINE)).max(0.0);
+    scroll_bar::Fit::in_layout(layout, FLEET_LIST_BOX, tall)
 }
 
 /// The smaller panels on their way: AGENT INSERTION behind its tab, and
@@ -4001,10 +3994,9 @@ impl Hud {
                 }
             }
             BattleNews::GroundOver(l) => {
-                if let Some(row) = self.invasion.row_at(l.star, l.orbit) {
-                    row.done = true;
-                }
+                self.invasion.over(l.star, l.orbit);
                 self.ground_fought(state);
+                self.ground_phase_goes_on();
             }
             BattleNews::PhaseOver => {}
         }
@@ -4431,19 +4423,30 @@ impl Hud {
         }
     }
 
-    /// The ground combat phase is over, with the waiting panel's words
-    /// `what`. The battles left were fought by the computer already.
-    fn end_ground_phase(&mut self, what: (&'static str, &'static str)) {
+    /// The ground combat phase ends by itself with its last battle
+    /// (`0x59c8d0`, asked every tick by `0x4b63c0`): once all are fought and
+    /// the report of the one the player led is closed. The other two wait for
+    /// NEXT PHASE. The turn goes on at once; in a network game the panel shows
+    /// until the others are done.
+    fn ground_phase_goes_on(&mut self) {
+        let fought = !self.invasion.rows.is_empty() && self.invasion.all_done();
+        if !self.invasion.up || self.ground.is_some() || !fought {
+            return;
+        }
         self.invasion = Default::default();
-        self.ground = None;
-        self.resolve(what);
+        if self.shared {
+            self.resolve(main_screen::RESOLVING_GROUND);
+        }
     }
 
     /// CEDE ALL in the ground combat phase (`0x488320`), or its time
     /// running out. The panel then speaks of bombardments, not ground
-    /// combats (original bug 134).
+    /// combats (original bug 134). The battles left were fought by the
+    /// computer already.
     fn cede_ground(&mut self) {
-        self.end_ground_phase(main_screen::RESOLVING_BOMBARDMENTS);
+        self.invasion = Default::default();
+        self.ground = None;
+        self.resolve(main_screen::RESOLVING_BOMBARDMENTS);
     }
 
     /// A click on the ground combat phase's page.
@@ -4463,7 +4466,7 @@ impl Hud {
             return;
         }
         match self.invasion.click(q) {
-            Some(Click::Control(i, control)) => self.invasion.rows[i].control = control,
+            Some(Click::Control(i, control)) => self.invasion.pick(i, control),
             Some(Click::Commit(i)) => {
                 // Only the first counts (`0x59c6c0`).
                 let row = self.invasion.rows.get(i);
@@ -4476,14 +4479,11 @@ impl Hud {
                 let battle = self.invasion.commit(i);
                 let open = moo3_client::ground_window::Window::open;
                 self.ground = battle.zip(player).map(|(b, me)| open(b, me));
+                self.ground_phase_goes_on();
             }
             Some(Click::Scroll(down)) => self.invasion.scroll(if down { 1 } else { -1 }),
-            Some(Click::NextPhase) if self.invasion.all_done() => {
-                self.end_ground_phase(main_screen::RESOLVING_GROUND);
-            }
+            // A battle is left, or the phase would be over.
             Some(Click::NextPhase) => self.invasion.asking = true,
-            // Greyed once every battle is over.
-            Some(Click::CedeAll) if self.invasion.all_done() => {}
             Some(Click::CedeAll) => self.cede_ground(),
             None => {}
         }
@@ -4582,6 +4582,8 @@ impl Hud {
             Some(Click::Scroll(down)) => self.orbital.scroll(if down { 1 } else { -1 }),
             Some(Click::NextPhase) if self.orbital.all_done() => self.end_bombardment(),
             Some(Click::NextPhase) => self.orbital.asking = true,
+            // Greyed once every planet is done.
+            Some(Click::CedeAll) if self.orbital.all_done() => {}
             Some(Click::CedeAll) => self.cede_planets(),
             None => {}
         }
@@ -4604,10 +4606,9 @@ impl Hud {
         let strings = &self.names.strings;
         let o = &self.orbital;
         let time = self.clock_shown();
-        // CEDE ALL stays lit.
         let content = orbital::page_content(
             orbital::BOMBARDMENT,
-            (o.rows.len(), o.first, false),
+            (o.rows.len(), o.first, o.all_done()),
             time,
             &self.schedule_words,
             strings,
@@ -4904,8 +4905,9 @@ impl Hud {
                     shift: self.keys.shift_key(),
                     ctrl: self.keys.control_key(),
                 };
-                let mission =
-                    |v: &moo3_client::battle_view::View, p| battle_panel::mission(state, v, p);
+                let mission = |v: &moo3_client::battle_view::View, p| {
+                    battle_panel::mission(state, v, None, p)
+                };
                 view.click(pixel, window, with, std::time::Instant::now(), mission);
             }
         }
@@ -5268,32 +5270,6 @@ impl Hud {
         let panel = panel.zip(setup.panel_content());
         if let Some(((panel, _), (_, view))) = &panel {
             out.extend(lay_out(panel, panel_at, view, &mut painter));
-        }
-        // The panel's title goes above it, level with CONNECTION.
-        let title = panel.as_ref().and_then(|((panel, _), _)| {
-            let r = panel.roots().next()?;
-            panel
-                .hooks(r)
-                .iter()
-                .find(|h| h.class.text() == "SRTEXT")
-                .and_then(|h| TextStyle::of(h))
-        });
-        if let Some(style) = title {
-            use moo3_client::screen::Painter;
-            let words = style
-                .key
-                .as_deref()
-                .and_then(|k| painter.words(k))
-                .unwrap_or_else(|| style.words.clone());
-            if let Some(image) = painter.text(&words, &style) {
-                let size = [image.width as f32 / scale, image.height as f32 / scale];
-                let high = painter.line_high(&style).unwrap_or(size[1]);
-                out.push(Placed {
-                    image,
-                    at: [panel_at[0] + 4.0, panel_at[1] - high - 4.0],
-                    size,
-                });
-            }
         }
         if let Some(list) = self.list(state, player, queued) {
             out.extend(list.pictures(&mut painter));
@@ -9648,6 +9624,17 @@ impl Hud {
         true
     }
 
+    /// A button goes down at `p` in the window: off CHOOSE RACE's open list
+    /// of colours it closes that at once (`0x425550`). Whether it did.
+    fn close_colours(&mut self, p: [f32; 2]) -> bool {
+        let q = [0, 1].map(|i| (p[i] - self.fit.1[i]) / self.fit.0);
+        let Some(Front::Race(s)) = &mut self.front else {
+            return false;
+        };
+        let on = s.on_menu(q);
+        s.menu.take_if(|_| !on).is_some()
+    }
+
     /// A right press at `p` in the window: whether it did anything, and its
     /// order. The original's buttons, sliders and lists read the left button
     /// alone (`0x7336d0`, `0x725d30`, `0x70fb60`); help apart, the right one
@@ -9673,11 +9660,7 @@ impl Hud {
             moo3_client::screen::set_pressed(moo3_client::dropdown::CLOSE);
         }
         let q = [0, 1].map(|i| (p[i] - self.fit.1[i]) / self.fit.0);
-        // CHOOSE RACE's colours close too (`0x425510`).
-        if let Some(Front::Race(s)) = &mut self.front {
-            let on = s.on_menu(q);
-            used |= s.menu.take_if(|_| !on).is_some();
-        }
+        used |= self.close_colours(p);
         if self.keys_wait()
             || self.encyclopedia.is_some()
             || self.hot_list
@@ -10433,7 +10416,8 @@ impl Hud {
             self.all.get(&LAYOUT.to_ascii_lowercase()),
         ) else {
             self.ground = None;
-            return self.invasion.close();
+            self.invasion.close();
+            return self.ground_phase_goes_on();
         };
         let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
         // The lists: the picked unit's figures, the open tab's units, and
@@ -10457,7 +10441,8 @@ impl Hud {
         };
         if window.closes(&hit.name) {
             self.ground = None;
-            return self.invasion.close();
+            self.invasion.close();
+            return self.ground_phase_goes_on();
         }
         if hit.name == PLAN {
             if !right && window.plan_list(state, &self.names.strings).is_some() {
@@ -11807,7 +11792,7 @@ impl Hud {
 
     /// How `total` research items fit their box, `tall` high.
     fn research_items_fit(total: usize, tall: f32) -> scroll_bar::Fit {
-        scroll_bar::Fit::even(total, main_screen::RESEARCH_ITEM_STEP, tall)
+        scroll_bar::Fit::even(total, main_screen::RESEARCH_ITEM_STEP, tall).on_track(tall - 29.0)
     }
 
     /// The RESEARCH tab's RESEARCH ITEMS, each laid out from its template.
@@ -12799,10 +12784,12 @@ impl Hud {
     }
 
     /// The planets list keeps its place as its order or its planets change,
-    /// or goes as far as shows the picked one (`0x4c8760`).
+    /// or goes as far as shows the picked one (`0x4c8760`). A picked planet
+    /// that is not in the list any more is let go (`0x4c881b`).
     fn planets_again(&mut self, state: &GameState, player: Option<EmpireId>) {
         let spots = self.planet_spots(state, player).unwrap_or_default();
         let picked = spots.iter().position(|s| Some(*s) == self.planet_pick);
+        self.planet_pick = self.planet_pick.filter(|_| picked.is_some());
         let fit = scroll_bar::LineFit {
             room: 0.0,
             total: spots.len(),
@@ -14635,6 +14622,12 @@ impl Hud {
                     out.extend(list.pictures(&mut painter));
                 }
             }
+            // The original's window ends here, and cuts VICTORY's tab.
+            let end = [main_screen::WIDTH, main_screen::HEIGHT];
+            out = out
+                .into_iter()
+                .filter_map(|p| moo3_client::image::clipped(p, [0.0; 2], end))
+                .collect();
             transform(&mut out, scale, at);
             // The system screen hides the map's stars and marker.
             if self.main && (self.system_view.is_none() || self.open.is_some()) {
@@ -18081,6 +18074,7 @@ impl App {
             audio.play(area.press);
         }
         self.hold_down(area, double);
+        self.hud.close_colours(self.cursor);
         self.hud.ship_press(self.cursor);
         self.refresh();
         true
@@ -21364,8 +21358,9 @@ mod tests {
         // A task force of one ship there.
         let form = |state: &mut GameState| {
             let task_force = Some(force(state, me.0, star.0));
+            let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
             state.fleets.ships.push(moo3_sim::fleet::Ship {
-                id: moo3_core::ShipId(state.fleets.ships.len() as u32),
+                id,
                 owner: me,
                 design: 0,
                 star,
@@ -21914,6 +21909,7 @@ mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner: me.filter(|_| orbit == 3),
             economy: Default::default(),
             tax_rate: Fixed::ZERO,
@@ -21933,7 +21929,8 @@ mod tests {
         };
         state.fog.explored[home] |= me.map_or(0, |m| 1 << m.0);
         let systems = &mut state.galaxy.systems;
-        systems.resize_with(systems.len().max(home + 1), || None);
+        let stars = systems.len().max(home + 1);
+        systems.resize_with(stars, || None);
         systems[home] = Some(moo3_sim::system::StarSystem {
             blockaded: Vec::new(),
             old_claims: Vec::new(),
@@ -22418,6 +22415,52 @@ mod tests {
         Some((hud, state, me))
     }
 
+    /// VICTORY's tab is 100 wide at 703: the original's window cuts it, and
+    /// all else, at 800 by 600. A wider window shows nothing past that.
+    #[test]
+    fn nothing_is_drawn_past_the_main_screens_edge() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        for open in [None, Some(main_screen::PLANETS_FRAME)] {
+            hud.open = open.map(str::to_owned);
+            for window in [[1280.0, 800.0], [1920.0, 1080.0], [800.0, 900.0]] {
+                let (k, at) = main_screen::fit(window);
+                let end = [at[0] + 800.0 * k, at[1] + 600.0 * k];
+                let drawn = hud.pictures(&state, me, &[], &Camera::new(window));
+                let foot = |i: usize| {
+                    let ends = drawn.iter().map(|p| p.at[i] + p.size[i]);
+                    ends.fold(0.0, f32::max)
+                };
+                for i in 0..2 {
+                    assert!((foot(i) - end[i]).abs() < 0.1, "{window:?}: {}", foot(i));
+                    assert!(drawn.iter().all(|p| p.at[i] > at[i] - 0.1), "{window:?}");
+                }
+            }
+        }
+    }
+
+    /// CHOOSE RACE's list of colours goes as a button goes down off it
+    /// (`0x425550`), and stays for one on it.
+    #[test]
+    fn a_press_off_the_colours_closes_them() {
+        let (mut hud, _) = bars_game();
+        hud.fit = (2.0, [100.0, 0.0]);
+        assert!(!hud.close_colours([0.0; 2]), "no race screen");
+        hud.open_race_screen(0, "Me");
+        assert!(!hud.close_colours([0.0; 2]), "none open");
+        let open = |hud: &mut Hud, at| match &mut hud.front {
+            Some(Front::Race(s)) => std::mem::replace(&mut s.menu, at),
+            _ => None,
+        };
+        let at = Some([600.0, 450.0]);
+        open(&mut hud, at);
+        assert!(!hud.close_colours([1310.0, 910.0]), "on it");
+        assert_eq!(open(&mut hud, at), at);
+        assert!(hud.close_colours([1290.0, 910.0]), "off it");
+        assert_eq!(open(&mut hud, None), None);
+    }
+
     /// Nothing on any screen but the few controls that take the right button
     /// in the original answers a right click: it only shows help.
     #[test]
@@ -22574,10 +22617,7 @@ mod tests {
         let on = [list[0] + 50.0, list[1] + 50.0];
         assert!(hud.tech_wheel(on, -4, &state, me, &[]));
         assert_eq!(hud.matrix_scroll, Some(before.step(-4, fit)));
-        let long = scroll_bar::Fit {
-            room: 100.0,
-            tall: 400.0,
-        };
+        let long = scroll_bar::Fit::new(100.0, 400.0);
         let four = Bar::default().step(4, long);
         let info = main_screen::MATRIX_INFO_LIST;
         moo3_client::screen::drew_list(info, long);
@@ -22809,6 +22849,79 @@ mod tests {
         let less = scroll_bar::LineFit { total, ..fit };
         assert!(total > fit.shown && total < fit.total);
         assert_eq!(hud.planet_bar.first(less), total - fit.shown);
+    }
+
+    /// The filters on the turn-200 save, against the original's lists of the
+    /// same save read from its memory: how many planets each keeps, and the
+    /// places in the whole list of those two of them do.
+    #[test]
+    fn the_planets_filters_keep_what_the_originals_do() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let all = hud.planet_spots(&state, me).unwrap();
+        let mut kept = |filters: &[u8]| {
+            hud.planet_filters = filters.iter().fold(0, |f, k| f | 1 << k);
+            let of = |s| all.iter().position(|a| *a == s).unwrap();
+            let spots = hud.planet_spots(&state, me).unwrap();
+            spots.into_iter().map(of).collect::<Vec<_>>()
+        };
+        let counts: Vec<usize> = (0..8).map(|k| kept(&[k]).len()).collect();
+        assert_eq!(counts, [7, 7, 52, 43, 51, 46, 97, 0]);
+        let nobody = [
+            0, 1, 2, 3, 4, 5, 51, 52, 53, 76, 77, 96, 97, 98, 99, 100, 105, 106, 107, 108, 109,
+            110, 149, 157, 173, 246, 247, 248, 280, 281, 282, 283, 284, 285, 293, 294, 295, 296,
+            302, 303, 304, 305, 308, 309, 310, 311, 344, 345, 346, 347, 348,
+        ];
+        assert_eq!(kept(&[4]), nobody);
+        assert_eq!(kept(&[2, 4]).len(), 8);
+        let within = [
+            0, 1, 2, 3, 4, 5, 51, 52, 53, 96, 97, 98, 99, 100, 105, 106, 107, 108, 109, 110, 157,
+            164, 246, 247, 248, 282, 283, 284, 285, 293, 294, 295, 296, 302, 303, 304, 305, 308,
+            309, 310, 311, 344, 345, 346, 347, 348,
+        ];
+        assert_eq!(kept(&[5]), within);
+    }
+
+    /// A filter that hides the picked planet lets it go and the list keeps
+    /// its place; one that leaves it brings it into view. The places are
+    /// the original's own, on the same save.
+    #[test]
+    fn a_filter_lets_a_hidden_planet_go() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let spots = hud.planet_spots(&state, me).unwrap();
+        // Filter, line picked, first line then, and the line picked and the
+        // first line with the filter on, then off again.
+        for (filter, line, at, on, off) in [
+            (3, 0, 10, (Some(0), 0), (Some(0), 0)),
+            (3, 1, 10, (Some(1), 1), (Some(1), 1)),
+            (3, 3, 10, (Some(3), 3), (Some(3), 3)),
+            (3, 6, 4, (None, 4), (None, 4)),
+            (2, 12, 10, (Some(1), 1), (Some(12), 9)),
+            (2, 16, 36, (None, 36), (None, 36)),
+            (3, 12, 20, (None, 20), (None, 20)),
+        ] {
+            let whole = scroll_bar::LineFit {
+                room: 310.0,
+                total: spots.len(),
+                shown: main_screen::PLANET_LINES,
+            };
+            hud.planet_bar = Default::default();
+            hud.planet_bar = hud.planet_bar.step(at, whole);
+            hud.planet_pick = Some(spots[line]);
+            for want in [on, off] {
+                hud.planet_filters ^= 1 << filter;
+                hud.planets_again(&state, me);
+                let now = hud.planet_spots(&state, me).unwrap();
+                let pick = now.iter().position(|s| Some(*s) == hud.planet_pick);
+                let total = now.len();
+                let first = hud.planet_bar.first(scroll_bar::LineFit { total, ..whole });
+                assert_eq!((pick, first), want, "line {line}, filter {filter}");
+                assert_eq!(pick.is_some(), hud.planet_pick.is_some());
+            }
+        }
     }
 
     /// The list starts at the top each time the screen opens and after END
@@ -24225,10 +24338,7 @@ mod tests {
         use moo3_client::masters_box::{shape, BODY};
         let (mut hud, _) = bars_game();
         hud.fit = (1.0, [0.0, 0.0]);
-        let fit = scroll_bar::Fit {
-            room: 100.0,
-            tall: 400.0,
-        };
+        let fit = scroll_bar::Fit::new(100.0, 400.0);
         moo3_client::screen::drew_list(BODY, fit);
         hud.notes_shape.set(None);
         assert!(!hud.notes_wheel([400.0, 250.0], 4));
@@ -24889,7 +24999,61 @@ mod tests {
         hud.invasion_click(commit, Some(me));
         assert!(hud.steps_out.is_empty() && !hud.invasion.all_done());
         hud.battle_news(&BattleNews::GroundOver(at), &state);
-        assert!(hud.invasion.all_done() && hud.at_phase(2));
+        // Its last battle ends the player's phase, and the panel waits.
+        assert!(!hud.at_phase(2) && hud.resolving.is_none());
+        assert_eq!(hud.resolving_what, main_screen::RESOLVING_GROUND);
+    }
+
+    /// The ground phase ends with its last battle, without NEXT PHASE: AI
+    /// Control's at COMMIT, a led one's when its window closes. The
+    /// bombardment phase stays, with CEDE ALL grey.
+    #[test]
+    fn the_ground_phase_ends_with_its_last_battle() {
+        use moo3_client::ground_window::Window;
+        use moo3_client::invasion::Invasion;
+        use moo3_client::orbital::Click;
+        let me = EmpireId(1);
+        let mut other = ground_battle();
+        other.star = moo3_core::StarId(4);
+        let all = [ground_battle(), other];
+        let mut hud = Hud::load(None, 1, None);
+        hud.invasion = Invasion::new(&all, me, &Default::default());
+        hud.ground_phase_up();
+        let find = |hud: &Hud, wanted: Click| {
+            let mut all = (0..150 * 200).map(|i| [(i % 200 * 4) as f32, (i / 200 * 4) as f32]);
+            all.find(|p| hud.invasion.click(*p) == Some(wanted))
+                .unwrap()
+        };
+        for i in [0, 1] {
+            let control = find(&hud, Click::Control(i, true));
+            hud.invasion_click(control, Some(me));
+        }
+        hud.invasion.commit(0).unwrap();
+        hud.ground = Some(Window::open(&all[0], me));
+        hud.ground = None;
+        hud.invasion.close();
+        hud.ground_phase_goes_on();
+        // One is left. It shows AI Control again, and is led all the same.
+        assert!(hud.invasion.up);
+        assert!(hud.invasion.rows[1].control && !hud.invasion.rows[1].shown);
+        // NEXT PHASE asks about it.
+        let next = find(&hud, Click::NextPhase);
+        hud.invasion_click(next, Some(me));
+        assert!(std::mem::take(&mut hud.invasion.asking));
+        let commit = find(&hud, Click::Commit(1));
+        hud.invasion_click(commit, Some(me));
+        assert!(hud.invasion.up && hud.ground.is_some());
+        // DONE.
+        hud.ground = None;
+        hud.invasion.close();
+        hud.ground_phase_goes_on();
+        assert!(!hud.in_phase() && hud.resolving.is_none());
+        // On AI Control, COMMIT ends it.
+        hud.invasion = Invasion::new(&all[..1], me, &Default::default());
+        hud.ground_phase_up();
+        let commit = find(&hud, Click::Commit(0));
+        hud.invasion_click(commit, Some(me));
+        assert!(!hud.in_phase() && hud.ground.is_none());
     }
 
     /// Whoever leads their side sees the battle's report once the host says

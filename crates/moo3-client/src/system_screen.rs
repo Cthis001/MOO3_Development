@@ -1189,33 +1189,41 @@ pub fn force_mark(state: &GameState, force: Force, queued: &[Command]) -> Option
 }
 
 /// The picked force's details (`0x589460`): `SYSTFDET` for a task force,
-/// `SYSSSDET` for a system ship. The destination of another's force is
-/// not known (`CMNUNKNW`).
+/// `SYSSSDET` for a system ship. This turn's orders count at once. The
+/// destination is the planet it is sent to settle by name, else the end of
+/// the task force's route, unless that is the star on show (`star`). That of
+/// another's force is not known (`CMNUNKNW`).
 pub fn force_details(
     state: &GameState,
     viewer: Option<EmpireId>,
     names: &Names,
     force: Force,
+    star: usize,
+    queued: &[Command],
 ) -> Option<String> {
     let empire_name = |o: EmpireId| state.empire(o).map(|e| e.name.clone()).unwrap_or_default();
-    let destination = |owner: EmpireId, to: Option<StarId>| {
-        if viewer != Some(owner) {
-            return word(names, "CMNUNKNW", "Unknown");
-        }
-        to.and_then(|s| state.galaxy.names.get(s.0 as usize).cloned())
-            .unwrap_or_else(|| none(names))
+    let planet = |(at, orbit): (StarId, u8)| {
+        let at = at.0 as usize;
+        let system = state.galaxy.systems.get(at)?.as_ref()?;
+        let index = system.planets.iter().position(|p| p.orbit == orbit)?;
+        Some(planet_name(state, at, index))
     };
+    let unknown = || word(names, "CMNUNKNW", "Unknown");
     match force {
         Force::TaskForce(id) => {
             let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
             let mission = list_word(names, "TFRCM", usize::from(t.mission)).unwrap_or_default();
-            // On its last lane the route is empty: the lane's end counts.
-            let to = t
-                .route
-                .last()
-                .copied()
-                .or(t.travel.as_ref().map(|l| l.to))
-                .or(t.colonize.map(|c| c.0));
+            let destination = if viewer == Some(t.owner) {
+                let settles = crate::main_screen::settles_at(t, queued).and_then(planet);
+                let route = || {
+                    let (to, _) = crate::orders::heading(state, id, queued)?;
+                    (to != star_id(star))
+                        .then(|| crate::fleet_box::star_name(state, viewer, names, to))
+                };
+                settles.or_else(route).unwrap_or_else(|| none(names))
+            } else {
+                unknown()
+            };
             let text = word(
                 names,
                 "SYSTFDET",
@@ -1228,7 +1236,7 @@ pub fn force_details(
                     .replace("%numEscort%", &t.rings.escorts.len().to_string())
                     .replace("%numPicket%", &t.rings.pickets.len().to_string())
                     .replace("%empireName%", &empire_name(t.owner))
-                    .replace("%dest%", &destination(t.owner, to)),
+                    .replace("%dest%", &destination),
             )
         }
         Force::Ship(id) => {
@@ -1239,6 +1247,12 @@ pub fn force_details(
             let mission = design
                 .and_then(|d| list_word(names, "MISNL", d.mission as usize))
                 .unwrap_or_default();
+            let destination = if viewer == Some(s.owner) {
+                let to = ship_settles(state, id, queued).and_then(|o| planet((s.star, o)));
+                to.unwrap_or_else(|| none(names))
+            } else {
+                unknown()
+            };
             let text = word(
                 names,
                 "SYSSSDET",
@@ -1251,7 +1265,7 @@ pub fn force_details(
                 )
                 .replace("%mission%", &mission)
                 .replace("%empireName%", &empire_name(s.owner))
-                .replace("%dest%", &none(names)),
+                .replace("%dest%", &destination),
             )
         }
     }
@@ -1265,6 +1279,17 @@ pub struct ForceButtons {
     pub colony: (String, bool),
     pub outpost: (String, bool),
     pub migration: (String, bool),
+}
+
+/// The orbit a system ship is sent to settle in its own system, with this
+/// turn's orders.
+fn ship_settles(state: &GameState, ship: ShipId, queued: &[Command]) -> Option<u8> {
+    let ordered = queued.iter().rev().find_map(|c| match c {
+        Command::SettleInSystem { ship: s, orbit } if *s == ship => Some(*orbit),
+        _ => None,
+    });
+    let now = state.fleets.ships.get(ship.0 as usize);
+    ordered.or(now.map(|s| s.settle)).flatten()
 }
 
 /// What SEND COLONY or SEND OUTPOST does with a planet (`0x58a7f0`).
@@ -1326,12 +1351,7 @@ fn settle_button(
             }
         }
         Some(Force::Ship(ship)) if carries(ship) => {
-            let ordered = queued.iter().rev().find_map(|c| match c {
-                Command::SettleInSystem { ship: s, orbit } if *s == ship => Some(*orbit),
-                _ => None,
-            });
-            let now = state.fleets.ships.get(ship.0 as usize);
-            let now = ordered.or(now.map(|s| s.settle)).flatten();
+            let now = ship_settles(state, ship, queued);
             let sent = now == Some(orbit);
             return SettleButton {
                 itself: true,
@@ -1524,7 +1544,7 @@ pub fn forces_content(
     let mut list = ScreenContent::default();
     let details = view
         .picked
-        .and_then(|f| force_details(state, viewer, names, f))
+        .and_then(|f| force_details(state, viewer, names, f, view.star, queued))
         .unwrap_or_default();
     list.view.texts.insert(FORCE_INFO.into(), details);
     if !view.others {
@@ -1638,7 +1658,7 @@ pub struct ForceRows {
 impl ForceRows {
     /// How the list fits its box.
     pub fn fit(&self) -> Fit {
-        Fit::even(self.n.div_ceil(2), FORCE_STEP, self.size[1])
+        Fit::even(self.n.div_ceil(2), FORCE_STEP, self.size[1]).on_track(self.size[1] - 29.0)
     }
 
     /// The box's far corner, the scroll bar left out.
@@ -2327,25 +2347,83 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_force_on_its_last_lane_names_the_lanes_end() {
+    fn a_force_names_where_its_route_ends() {
         let mut s = crate::orders::tests::game();
         let me = EmpireId(1);
+        let id = moo3_core::TaskForceId(0);
         let mut t = crate::orders::tests::force(me, StarId(0));
         t.travel = Some(moo3_sim::travel::Leg {
             to: StarId(1),
             progress: moo3_core::Fixed::from_int(2),
             total: moo3_core::Fixed::from_int(4),
         });
-        s.fleets.task_forces = vec![t];
+        s.fleets.task_forces = vec![t].into();
         s.galaxy.names = ["Drakka", "Keoan", "Pinell"].map(String::from).to_vec();
-        let force = Force::TaskForce(moo3_core::TaskForceId(0));
-        let details =
-            |s: &GameState, who| force_details(s, Some(who), &Names::default(), force).unwrap();
-        assert!(details(&s, me).ends_with(&s.galaxy.names[1]));
+        let names = Names::default();
+        let details = |s: &GameState, who, queued: &[Command]| {
+            force_details(s, Some(who), &names, Force::TaskForce(id), 0, queued).unwrap()
+        };
+        // A star not explored yet has no name.
+        assert!(details(&s, me, &[]).ends_with("Destination: Unexplored"));
+        for star in 0..3 {
+            s.fog.explore(&mut s.galaxy, me, StarId(star));
+        }
+        assert!(details(&s, me, &[]).ends_with("Destination: Keoan"));
         // Another's is not known, and a route goes on to its last star.
-        assert!(details(&s, EmpireId(0)).ends_with("Unknown"));
+        assert!(details(&s, EmpireId(0), &[]).ends_with("Unknown"));
         s.fleets.task_forces[0].route = vec![StarId(2)];
-        assert!(details(&s, me).ends_with(&s.galaxy.names[2]));
+        assert!(details(&s, me, &[]).ends_with("Destination: Pinell"));
+        // At the star on show with nowhere to go it has none, and this
+        // turn's orders count at once.
+        s.fleets.task_forces[0].route.clear();
+        s.fleets.task_forces[0].travel = None;
+        assert!(details(&s, me, &[]).ends_with("Destination: None"));
+        let goes = Command::AddWaypoint {
+            task_force: id,
+            star: Some(StarId(2)),
+        };
+        assert!(details(&s, me, &[goes]).ends_with("Destination: Pinell"));
+    }
+
+    /// CREATE COLONY and CANCEL COLONY change the picked force's destination
+    /// at once (QA, play30: it stayed "None").
+    #[test]
+    fn a_force_sent_to_settle_names_the_planet() {
+        let Some(s) = state() else {
+            return;
+        };
+        let (me, star) = home(&s);
+        let names = Names::default();
+        let pods = |id: &TaskForceId| {
+            let t = s.fleets.task_forces.iter().find(|t| t.id == *id).unwrap();
+            t.rings.core.iter().any(|x| {
+                let ship = &s.fleets.ships[x.0 as usize];
+                s.empire(me).unwrap().designs[usize::from(ship.design)].colony_pods > 0
+            })
+        };
+        let forces = forces(&s, star, Some(me), false);
+        let mut all = forces.iter().filter_map(|f| match f {
+            Force::TaskForce(id) => Some(*id),
+            Force::Ship(_) => None,
+        });
+        let system = s.galaxy.systems[star].as_ref().unwrap();
+        let free = system.planets.iter().position(|p| p.owner.is_none());
+        let (id, index) = (all.find(pods).unwrap(), free.unwrap());
+        let mut v = SystemView::open(&s, star, Some(me));
+        v.forces = true;
+        v.picked = Some(Force::TaskForce(id));
+        v.planet = Some(system.planets[index].orbit);
+        let says = |q: &[Command]| {
+            let list = forces_content(&s, Some(me), &names, &v, q).1;
+            list.view.texts[FORCE_INFO].clone()
+        };
+        assert!(says(&[]).ends_with("Destination: None"));
+        let press = |q: &[Command]| button_order(&s, Some(me), &names, &v, q, SEND_COLONY);
+        let mut queued = vec![press(&[]).unwrap()];
+        let planet = planet_name(&s, star, index);
+        assert!(says(&queued).ends_with(&format!("Destination: {planet}")));
+        queued.push(press(&queued).unwrap());
+        assert!(says(&queued).ends_with("Destination: None"));
     }
 
     #[test]
@@ -2392,7 +2470,8 @@ pub(crate) mod tests {
             );
             assert_eq!(says(&v, &[]), "DISBAND SELECTED TASK FORCE");
             assert_eq!(says(&v, &queued), "CANCEL TASK FORCE DISBAND");
-            let details = force_details(&s, Some(me), &names, Force::TaskForce(id)).unwrap();
+            let details =
+                force_details(&s, Some(me), &names, Force::TaskForce(id), star, &[]).unwrap();
             assert!(details.starts_with("Name: "));
         }
         // A system ship is marked to be scrapped, and unmarked.

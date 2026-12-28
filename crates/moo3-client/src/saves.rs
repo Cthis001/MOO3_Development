@@ -742,7 +742,12 @@ impl Panel {
     /// How the rows fit a list box `room` high.
     fn fit(&self, room: f32) -> Fit {
         let tall = self.saves.len() as f32 * ROW;
-        Fit { room, tall }
+        // LOAD's panel stands on half a pixel.
+        let start = if self.mode == Mode::Load { 0.5 } else { 0.0 };
+        Fit {
+            start,
+            ..Fit::new(room, tall).on_track(room - 29.0)
+        }
     }
 
     /// Scrolls the list by `by` presses of its arrow, in its box `room`
@@ -1075,13 +1080,13 @@ mod tests {
         let size = [587.0, 176.0];
         let top = |p: &Panel| p.rows(size[1], &|_| String::new())[0].clone();
         assert!(p.content(size[1]).thumbs.contains_key(LIST_THUMB));
-        // The down arrow moves the thumb five pixels of the 74 it can go,
+        // The down arrow moves the thumb five pixels of the 75 it can go,
         // and the list as much of its 184.
         p.list_click([580.0, 170.0], size, false);
         assert_eq!((top(&p).0, top(&p).1[0].as_str()), (-12.0, "s00"));
         // The wheel moves it as far, to the last row's foot and no further.
         p.scroll(1, size[1]);
-        assert_eq!(top(&p).0, -25.0);
+        assert_eq!(top(&p).0, -24.0);
         p.scroll(50, size[1]);
         assert_eq!((top(&p).0, top(&p).1[0].as_str()), (-4.0, "s06"));
         assert_eq!(p.picked, None, "the bar picks nothing");

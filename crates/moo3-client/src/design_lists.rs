@@ -8,7 +8,7 @@
 
 use crate::image::Placed;
 use crate::screen::{lay_out_node_at, row_shown, Area, Painter, View};
-use crate::scroll_bar::{self, Bar, Fit, Reach};
+use crate::scroll_bar::{self, Bar, Fit};
 use moo3_data::layout::Layout;
 
 /// The picked row's tile.
@@ -44,35 +44,25 @@ pub const DESIGNS: List = List {
 };
 
 /// The design's parts, on both tabs. The rect is 194 high in a box of 192.
-/// By the layout its margin is 2 as well; the original was not seen
-/// scrolling it.
 pub const PARTS: List = List {
     rect: "SDBucket",
     row: "BucketItem",
     step: 15.0,
     room: 192.0,
-    margin: 0.0,
+    margin: 2.0,
     thumb: "SH000007",
 };
 
 impl List {
     /// How `rows` rows fit the box.
-    pub fn fit(&self, rows: usize) -> Reach {
-        Reach {
-            fit: Fit {
-                room: self.room + self.margin,
-                tall: rows as f32 * self.step,
-            },
-            margin: self.margin,
-        }
+    pub fn fit(&self, rows: usize) -> Fit {
+        let track = self.room - 2.0 * crate::screen::SCROLL_ARROW;
+        Fit::even(rows, self.step, self.room + self.margin).on_track(track)
     }
 
-    /// How many pixels of the list's `rows` rows are above its box. The
-    /// original cuts a row's place on the screen to a whole pixel, so a
-    /// list 90.1 up shows as 91.
+    /// How many pixels of the list's `rows` rows are above its box.
     pub fn above(&self, rows: usize, bar: Bar) -> f32 {
-        // Not for what is over by the arithmetic alone.
-        (bar.exactly_above(self.fit(rows)) - 0.01).ceil().max(0.0)
+        bar.above(self.fit(rows))
     }
 
     /// The part of the list's rect `area` that its box shows.
@@ -162,6 +152,7 @@ mod tests {
             local: [0.0, 0.0],
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         }
     }

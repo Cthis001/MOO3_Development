@@ -91,6 +91,31 @@ pub(crate) fn present(systems: &[Option<StarSystem>]) -> Present {
     systems.iter().map(at).collect()
 }
 
+/// Whether a star is within `me`'s borders, as the Planets screen's Within
+/// Borders asks (`0x4ce398`): it has a system there ([`present`]), or the star
+/// is enclosed by its systems.
+pub fn within_borders(state: &crate::GameState, me: EmpireId, star: StarId) -> bool {
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let there = system.map(|s| present(std::slice::from_ref(s)));
+    there.is_some_and(|p| p.iter().flatten().any(|&(e, _)| e == me))
+        || crate::frontier::inside(&state.galaxy, &state.fog, me, star)
+}
+
+/// Whether any empire but `me` is at a star (`0x4c7d30`, the Planets
+/// screen's No Enemy Presence): it has a system there ([`present`]) or a task
+/// force waiting. Nothing about war, treaties or what `me` can see is asked.
+pub fn others_at(state: &crate::GameState, me: EmpireId, star: StarId) -> bool {
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let there = system.map(|s| present(std::slice::from_ref(s)));
+    let settled = there.is_some_and(|p| p.iter().flatten().any(|&(e, _)| e != me));
+    settled
+        || state
+            .fleets
+            .task_forces
+            .iter()
+            .any(|t| t.active() && t.star == star && t.travel.is_none() && t.owner != me)
+}
+
 /// The ways out of each star that computer empires use: star lanes, then
 /// wormholes, each in the galaxy's order. Off-road links are left out: the
 /// route tree (`0x6d2e70`, flag 8) and the walks around a star (`0x6d5f20`,

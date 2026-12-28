@@ -525,6 +525,7 @@ mod tests {
             },
             year: Fixed::ONE,
             moons: Vec::new(),
+            moon_slots: Vec::new(),
             owner: None,
             economy: Default::default(),
             tax_rate: Fixed::ZERO,

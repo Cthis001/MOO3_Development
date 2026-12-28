@@ -22,7 +22,7 @@
 //! (the original's numbering). `MOO3_BATTLE_DICE=8` plays each turn with that
 //! many dice and adds up the counts (only the first dice's stars are
 //! printed), and `MOO3_BATTLE_PAST=1` by the battle rules until network
-//! protocol 54, to compare with; `MOO3_BATTLE_LAST=1` by those until 72.
+//! protocol 54, to compare with; `MOO3_BATTLE_LAST=1` by those until 77.
 
 #![allow(clippy::unwrap_used)]
 
@@ -56,9 +56,11 @@ fn battles_against_the_next_save() {
                     before_wings: past,
                     fires_at_first_look: past,
                     before_volleys: past,
-                    hides_behind_any_planet: past || last,
-                    before_reaches: past || last,
+                    hides_behind_any_planet: past,
+                    before_reaches: past,
                     system_ships_first: past,
+                    battles_stop_when_decided: past,
+                    moons_keep_no_lookout: past || last,
                     ..Default::default()
                 };
                 let report = played.advance_by(&[], rules);

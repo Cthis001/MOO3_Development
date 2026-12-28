@@ -427,6 +427,16 @@ impl Ground {
         }
     }
 
+    /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
+    fn stops_when_decided(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.stops_when_decided();
+        }
+    }
+
     /// Fighters fly round these planets and moons ([`Tactics::round`]).
     fn round(&mut self, bodies: Vec<(Point, i64)>, rng: GameRng) {
         if let Self::Map {
@@ -434,6 +444,16 @@ impl Ground {
         } = self
         {
             x.round(bodies, rng);
+        }
+    }
+
+    /// The moons look out for `side` ([`Tactics::moons_look`]).
+    fn moons_look(&mut self, side: u8) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.moons_look(side);
         }
     }
 
@@ -619,6 +639,15 @@ impl Ground {
             });
             let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
             film.take(map, health, seen);
+            for (p, piece) in map.pieces.iter().enumerate() {
+                let last = film.estimate_of(p, at);
+                if piece.estimated_anew() && last.is_some_and(|e| e.at + ESTIMATE_AGAIN <= at) {
+                    let its = ships.iter().zip(of.iter()).filter(|(_, &q)| q == p);
+                    if its.clone().any(|(s, _)| s.present() && !s.fighter) {
+                        film.estimate(at, p, its.map(|(s, _)| s));
+                    }
+                }
+            }
             for ((piece, launched), at, heading, near) in tactics.iter().flat_map(|x| x.wings(map))
             {
                 film.fly((piece, launched), WingSpot { at, heading, near });
@@ -962,6 +991,10 @@ pub struct Odds {
 /// Distance the damage estimate is taken at (`0x6a4`), whatever the
 /// distance the battle is fought at.
 pub const ESTIMATE_DISTANCE: i64 = 1700;
+/// Hundredths of a second between two estimates of a task force that are
+/// only for its box on the screen (`0x5529a0`, 20.0; the original draws up to
+/// a part of that more or less).
+const ESTIMATE_AGAIN: i64 = 2000;
 /// Hundredths of a second between a side's decisions (the goal's period,
 /// 5.0), before the jitter.
 pub const RETREAT_CHECK: i64 = 500;
@@ -1304,6 +1337,11 @@ pub fn resolve_on(
     if let Some(film) = film.as_deref_mut() {
         let pieces: std::collections::BTreeSet<usize> =
             film.actors.iter().map(|a| a.piece).collect();
+        for &p in &pieces {
+            let its = film.actors.iter().zip(&ships).filter(|(a, _)| a.piece == p);
+            let its: Vec<_> = its.map(|(_, s)| s).collect();
+            film.estimate(0, p, its.into_iter());
+        }
         film.racks(0, pieces, &ships);
     }
     let full: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
@@ -1344,6 +1382,11 @@ pub fn resolve_on(
     // A side whose last ship or planet is gone has lost once somebody
     // looks, not at once.
     let by_looks = ground.tactics().is_some_and(Tactics::ends_by_looks);
+    // Once decided, or out of time, it goes on for a while.
+    let goes_on = ground.tactics().is_some_and(Tactics::goes_on);
+    let mut over: Option<i64> = None;
+    let mut timed_out = false;
+    let mut harmless = false;
     loop {
         roll.refresh(&ships);
         if !by_looks && sides_left(&ships, &roll).0 < 2 {
@@ -1375,8 +1418,22 @@ pub fn resolve_on(
             .chain(held.into_iter().flatten())
             .chain(end_at)
             .chain([look_at])
+            .chain(over.map(|at| at + CLOSING))
             .fold(fire_at, i64::min);
-        if t > time_limit || t > quiet_from + QUIET_END {
+        // Time that runs out takes the win from a battle still closing too
+        // (`0x46caa0`).
+        if goes_on && !timed_out && t > time_limit {
+            timed_out = true;
+            decided = None;
+            over.get_or_insert(time_limit);
+            end_at = [i64::MAX; 2];
+            continue;
+        }
+        if over.is_some_and(|at| t >= at + CLOSING) {
+            ended_at = t;
+            break;
+        }
+        if (t > time_limit && !timed_out) || t > quiet_from + QUIET_END {
             break;
         }
         if let Some(film) = film.as_deref_mut() {
@@ -1416,7 +1473,9 @@ pub fn resolve_on(
         // The computer sees that nobody can harm anybody (`0x542a40`).
         let looks = (0..2).any(|s| end_at[s] == t || watch.check_at[s] == Some(t));
         let computer = lead.held.iter().any(Option::is_none);
-        if shooters && looks && computer && tactics::harmless(&ships, &flying) {
+        let on = over.is_none();
+        if on && shooters && looks && computer && tactics::harmless(&ships, &flying) {
+            harmless = true;
             ended_at = t;
             break;
         }
@@ -1436,9 +1495,13 @@ pub fn resolve_on(
                 decided = Some(1 - side);
             }
         }
-        if decided.is_some() {
-            ended_at = t;
-            break;
+        if decided.is_some() && over.is_none() {
+            if !goes_on {
+                ended_at = t;
+                break;
+            }
+            over = Some(t);
+            end_at = [i64::MAX; 2];
         }
         ground.advance((&ships, &flying), &roll, t);
         for side in 0..2u8 {
@@ -1681,9 +1744,11 @@ pub fn resolve_on(
             due_at[i] = due_of(&ships[i]);
         }
         flying.retain(|m| !m.defenses.destroyed);
-        let (now, later): (Vec<Missile>, Vec<Missile>) =
-            flying.into_iter().partition(|m| m.arrive_at == t);
-        flying = later;
+        // At most instants none arrives, and there may be hundreds.
+        let mut now = Vec::new();
+        if flying.iter().any(|m| m.arrive_at == t) {
+            (now, flying) = flying.into_iter().partition(|m| m.arrive_at == t);
+        }
         // The missiles that fly together pick what they hit before any goes
         // off, so some are spent on ships already lost.
         let at_once = ground.tactics().is_some_and(Tactics::picks_at_once);
@@ -1743,11 +1808,12 @@ pub fn resolve_on(
     }
     if let Some(film) = film {
         ground.film((&ships, &flying), &full, ended_at, film);
+        film.decided = (!harmless).then_some(over.unwrap_or(ended_at));
         film.length = ended_at;
     }
     let left = sides_left(&ships, &roll);
     BattleReport {
-        winner: decided.or(left.1.filter(|_| left.0 == 1)),
+        winner: decided.or(left.1.filter(|_| left.0 == 1 && !goes_on)),
         ships,
         ended_at,
         volleys,
@@ -1790,6 +1856,10 @@ fn note_shot(
 /// Hundredths of a second between a side's looks at who is left (the
 /// goal's `+0x3c`, 5.0), before the jitter.
 pub const END_CHECK: i64 = 500;
+
+/// How long a battle goes on once it is decided or its time is up (the goal's
+/// `+0x40`, 10.0, in `0x544d10`): whoever is left flies and fires on.
+pub const CLOSING: i64 = 1000;
 
 /// When a side looks next at who is left: [`END_CHECK`] on, give or take
 /// a third of it in tenths of a second (a coin flip, then a roll below
@@ -3000,7 +3070,16 @@ pub fn fight_scheduled_battles(
             .map_or_else(Vec::new, |s| {
                 if today {
                     // The moons, as the planets were placed before.
-                    let moons: Vec<u8> = (1..bodies).map(|n| (n - 1) as u8).collect();
+                    let slots = match state.past.moons_keep_no_lookout {
+                        true => None,
+                        false => plan.at.and_then(|p| s.planets.get(p)),
+                    };
+                    let moons: Vec<u8> = (1..bodies)
+                        .map(|n| match slots {
+                            Some(p) => p.moon_slots.get(n - 1).copied().unwrap_or(n as u8),
+                            None => (n - 1) as u8,
+                        })
+                        .collect();
                     return crate::battle_map::orbits(&moons, &mut map_rng);
                 }
                 let orbits: Vec<u8> = s.planets.iter().map(|p| p.orbit).collect();
@@ -3058,19 +3137,26 @@ pub fn fight_scheduled_battles(
             if state.past.before_reaches {
                 ground.before_reaches();
             }
+            if state.past.battles_stop_when_decided {
+                ground.stops_when_decided();
+            }
             if (led || played) && !state.past.fighters_fly_straight {
                 let sizes = sizes_of(state, c.star, plan.at);
                 let sizes = sizes.into_iter().map(wings::closes);
                 ground.round(places.iter().copied().zip(sizes).collect(), ai.branch());
             }
         }
+        let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;
+        let holder = fighting.iter().find(its).map(|x| x.0 as u8);
+        if let Some(side) = holder.filter(|_| today && !state.past.moons_keep_no_lookout) {
+            ground.moons_look(side);
+        }
         if today && !state.past.hides_behind_any_planet {
             let sizes = sizes_of(state, c.star, plan.at);
             let sizes = sizes.into_iter().map(wings::closes);
-            let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;
             ground.hides_behind(crate::battle_map::Bodies {
                 all: places.iter().copied().zip(sizes).collect(),
-                side: fighting.iter().find(its).map(|x| x.0 as u8),
+                side: holder,
             });
         }
         if state.past.scouts_attack {
@@ -4035,7 +4121,8 @@ mod tests {
                     mounts: vec![long_gun; guns],
                     defenses: ship(0, 0, hull).defenses,
                     ..Default::default()
-                },
+                }
+                .into(),
             }];
             s.empires.push(empire);
             if id > 0 {
@@ -4183,7 +4270,8 @@ mod tests {
                     mounts: vec![long_gun],
                     defenses: ship(0, 0, hull).defenses,
                     ..Default::default()
-                },
+                }
+                .into(),
             }];
             s.empires.push(empire);
             s.fleets.ships.push(Ship {
@@ -4332,8 +4420,9 @@ mod tests {
         }
         // Empire 1 has two ships there; empire 2 three and two orbitals.
         for (owner, design) in [(1, 0), (1, 0), (2, 0), (2, 0), (2, 0), (2, 1), (2, 1)] {
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
             s.fleets.ships.push(Ship {
-                id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+                id,
                 owner: EmpireId(owner),
                 design,
                 star: StarId(5),
@@ -4902,6 +4991,44 @@ mod tests {
         assert_eq!(of(0).map(|v| v.2).collect::<Vec<_>>(), [3, 2, 1, 0]);
         assert_eq!(of(0).map(|v| v.0).collect::<Vec<_>>(), [0, 0, 1000, 2000]);
         assert_eq!(of(1).collect::<Vec<_>>(), [&(0, 1, 0)]);
+    }
+
+    /// What a task force's box says of its guns: as the battle began, and
+    /// anew every twenty seconds for one the computer leads, without the
+    /// ships it lost. One a person only holds keeps the first figures.
+    #[test]
+    fn a_film_estimates_again_what_the_computer_leads() {
+        let of_side = |held: bool| {
+            let mut ships = vec![ship(0, 1, 60), ship(0, 1, 60), ship(1, 0, 60)];
+            for s in &mut ships[..2] {
+                s.group = Some(7);
+            }
+            let mut ground = lay_out(&ships, &[f(0); 3], &[], GameRng::new(5));
+            if held {
+                ground.hold(0);
+            }
+            let kind = |index| ActorKind::Planet {
+                owner: EmpireId(0),
+                index,
+            };
+            let mut film = Film {
+                actors: ground.actors(&ships, |i| Party::Planet(i as u8), kind),
+                ..Film::default()
+            };
+            film.estimate(0, 0, ships[..2].iter());
+            ships[0].defenses.destroyed = true;
+            let full = [f(60); 3];
+            ground.film((&ships, &[]), &full, 4_100, &mut film);
+            let its = film.estimates.iter().filter(|e| e.piece == 0);
+            its.map(|e| (e.at, e.damage)).collect::<Vec<_>>()
+        };
+        let one = damage_rate(&gun(), &Shot::at(f(ESTIMATE_DISTANCE))).round();
+        assert!(one > 0);
+        let both = of_side(true);
+        assert_eq!(both.len(), 1);
+        assert!(both[0].1 > one);
+        let led = of_side(false);
+        assert_eq!(led, [both[0], (2_000, one), (4_000, one)]);
     }
 
     /// The film has where each missile went off and what it hit.

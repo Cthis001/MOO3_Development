@@ -895,6 +895,44 @@ fn scrapping_an_entry_folds_the_build_list() {
     }
 }
 
+/// SCRAP ITEM leaves SELECTED ITEM DETAILS and its own words as they were,
+/// greyed, until something else is picked.
+#[test]
+fn scrapping_an_entry_keeps_its_details() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[0, 1]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let told = |d: &Desk| {
+        let v = d.view(2);
+        let button = (
+            v.texts[ms::BUILD_ITEM].clone(),
+            v.buttons.get(ms::BUILD_ITEM).copied(),
+        );
+        let cost = v.texts.get("BldQCstR").cloned().unwrap_or_default();
+        let details = [cost, v.pictures["IBmapRct"].clone()];
+        (details, button)
+    };
+    d.row(|a| a == Act::Entry(0));
+    let (details, (word, lit)) = told(&d);
+    assert!(!details[0].is_empty() && lit.is_none());
+    assert!(matches!(
+        d.press(ms::BUILD_ITEM),
+        Done::Order(Command::RemoveBuild { at: 0, .. })
+    ));
+    assert_eq!(told(&d), (details, (word, Some(3))));
+    // Pressed again it does nothing.
+    assert_eq!(d.press(ms::BUILD_ITEM), Done::Stay);
+    // Shut and opened again there is nothing.
+    d.press("CloseRct");
+    d.screen.show_queue(0);
+    let ([cost, picture], (word, lit)) = told(&d);
+    assert!(cost.is_empty() && picture.is_empty() && lit == Some(3));
+    assert_eq!(word, "BUILD ITEM");
+}
+
 #[test]
 fn a_double_click_marks_an_entry_with_points_in_it() {
     let Some((mut state, at, layouts)) = desk() else {
@@ -1432,7 +1470,8 @@ fn space_opens_on_the_first_task_force() {
         force(2, 1, StarId(4)),
         force(3, 2, star),
         force(4, 1, star),
-    ];
+    ]
+    .into();
     let first = military::first_task_force(&state, star);
     assert_eq!(first, Some(ForcePick::Task(moo3_core::TaskForceId(3))));
 }

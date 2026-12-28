@@ -1,9 +1,20 @@
-# Handoff: a planet picked in a space battle (row 8.1), 2026-12-28
+# Handoff: the Planets list's filters and SCRAP ITEM's details (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([ships close up after losses](docs/handoffs/ships-close-up/handoff.md),
+[a planet's own fighters in a space battle](docs/handoffs/planet-fighters/handoff.md),
+[the tab bar's end, LAUNCH and the colour list](docs/handoffs/tab-bar-launch-colours/handoff.md),
+[how a space battle ends](docs/handoffs/battle-end/handoff.md),
+[a force picked in a space battle](docs/handoffs/force-box/handoff.md),
+[a new game's first turns](docs/handoffs/first-turns/handoff.md),
+[late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
+[the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
+[the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
+[how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
+[rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
+[a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
 [the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
 [Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
 [solid lines on the HISTORY graph](docs/handoffs/solid-graph-lines/handoff.md),
@@ -110,30 +121,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-planet-box.md). Rules: "The panel" in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Client and the recording of a
-battle only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/planets-filter-scrap-details.md). Client only: no turn rule, order, protocol or save change.
 
-* **A planet's box** at Tania says 99 volleys and one missile, beam and fighter base to the end, as the
-  original's. The bases were always there and fired; the box looked at the planet after the turn, when a
-  beaten planet has lost them. The recording now keeps the bases and the volleys left.
-* **One click** on a planet or task force in the field opens its box, as it is the only one picked.
-* **The lines' titles** are the string table's: "Missile Volleys Remaining", not "Missile Status".
-* **The planet's icon** was already right since PR 725, which is later than QA's build. Looked at with the
-  graphics card and in software.
+* **No Enemy Presence** drops every system where any other empire has a planet, an outpost, people or a waiting task
+  force (`settling::others_at`), at war or not. It dropped only stars with a task force of an empire at war.
+* **Within Borders** also keeps a star where the empire has only an outpost or people, or that its systems enclose
+  (`settling::within_borders`). QA had not seen this one: the count was 45, the original's 46.
+* **A picked planet that a filter hides is let go**, and its order buttons go grey. The list then keeps its place;
+  it goes to the top only for a picked planet that stands first in the new list, or past a short list.
+* **SELECTED ITEM DETAILS** stay after SCRAP ITEM, the button greyed with its words, until the next pick. The same
+  holds for a building once it is ordered and offered no more (read in the code only).
 
 ## Left
 
-* **Titles on other screens.** A layout's text carries a string key beside its own words. The original shows
-  the key's words; the port shows the layout's unless a screen fills them in. They differ here and may
-  elsewhere. Comparing `MOO3_RE/layouts_values.txt` with the string table would list them all.
-* With a planet and task forces picked, the original lists the planet first; the port does not.
-* In QA's battle the original kept the planet in the list with an empty bar until the end; the port takes a
-  lost planet off the list. Whether the original's counted as destroyed there was not looked into.
+* The older build list outside the planet screen (`main_screen::build_queue_content`) was not touched.
+* What was left before stands: GAME MENU's list, and a planet with task forces picked in a battle
+  ([the last handoff](docs/handoffs/tab-bar-launch-colours/handoff.md)).
 
 ## Traps
 
-* While a battle is watched the game's state is already past the turn. Anything a battle can change must
-  come from the `Film`.
-* Scripts are in `MOO3_RE/row_buttons`: `portbox.py` with `bx1.py` to `bx3.py` go to Tania and click the
-  planet, `sz.py` sets the window's size.
+* QA's "the original goes back to the top" was true for the planet picked there, not in general: seven picks were
+  measured in the running original, and the test `a_filter_lets_a_hidden_planet_go` holds their places.
+* `MOO3_RE/planetfilter` has the scripts that read the Planets list out of the original's memory: its planets, the
+  picked line, the first line and the filters (`lib.py`, `e1.py` to `e4.py`).
