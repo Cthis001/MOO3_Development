@@ -14157,6 +14157,13 @@ fn tax_income_keeps_the_rate_the_turn_collected_at() {
     let mut anew = s.clone();
     planet_at(&mut anew, star, orbit).budget.collected_at = None;
     assert!(tax(&mut anew).0 < took, "as things stand it is less");
+    // So does a system rate just ordered, in place of the empire's.
+    let mut ordered = s.clone();
+    ordered.empires[1].taxes.system = half;
+    let p = planet_at(&mut s, star, orbit).clone();
+    let at_half = moo3_sim::homeworld::tax_income_at(&s, star.0 as usize, &p, half);
+    assert!(at_half > took);
+    assert_eq!(tax(&mut ordered).0, at_half);
     // The planet's rate counts at once, and a new owner's rate is its own.
     let mut free = s.clone();
     free.empires[1].taxes.system = Fixed::ZERO;
