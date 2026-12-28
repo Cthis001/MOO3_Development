@@ -50,6 +50,7 @@
 // - 0x551830: Missiles and fighters: launch, new target, lead on the target.
 
 pub mod tactics;
+mod wings;
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
@@ -62,7 +63,7 @@ use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
-use crate::film::{struck, Actor, ActorKind, Film, Happening, Source, Struck, Taken, Tally};
+use crate::film::{struck, Actor, ActorKind, Film, Happening, Source, Struck, Taken, Tally, WingSpot};
 use crate::fleet::CombatProfile;
 use tactics::{Firing, Station, Tactics};
 
@@ -408,6 +409,16 @@ impl Ground {
         }
     }
 
+    /// Fighters fly round these planets and moons ([`Tactics::round`]).
+    fn round(&mut self, bodies: Vec<(Point, i64)>, rng: GameRng) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.round(bodies, rng);
+        }
+    }
+
     /// As until network protocol 65 ([`Tactics::fires_at_first_look`]).
     fn fires_at_first_look(&mut self) {
         if let Self::Map {
@@ -547,17 +558,25 @@ impl Ground {
     }
 
     /// Film the battle up to time `t`.
-    fn film(&mut self, ships: &[CombatShip], full: &[Fixed], t: i64, film: &mut Film) {
+    fn film(
+        &mut self,
+        (ships, flying): (&[CombatShip], &[Missile]),
+        full: &[Fixed],
+        t: i64,
+        film: &mut Film,
+    ) {
         let Self::Map {
             map, of, tactics, ..
         } = self
         else {
             return;
         };
-        let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
         let mut health = None;
         while let Some(at) = film.due(t) {
-            map.advance(at);
+            match tactics {
+                Some(x) => x.fly((ships, flying), (map, of), at),
+                None => map.advance(at),
+            }
             let health = health.get_or_insert_with(|| {
                 let mut sums = vec![(Fixed::ZERO, Fixed::ZERO); map.pieces.len()];
                 for ((s, &p), &full) in ships.iter().zip(of.iter()).zip(full) {
@@ -572,7 +591,13 @@ impl Ground {
                 };
                 sums.into_iter().map(share).collect::<Vec<u16>>()
             });
+            let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
             film.take(map, health, seen);
+            for ((piece, launched), at, heading, near) in
+                tactics.iter().flat_map(|x| x.wings(map))
+            {
+                film.fly((piece, launched), WingSpot { at, heading, near });
+            }
         }
     }
 
@@ -584,7 +609,12 @@ impl Ground {
     }
 
     /// Bring everything to time `t`, after its enemies as they are.
-    fn advance(&mut self, ships: &[CombatShip], roll: &Roll, t: i64) {
+    fn advance(
+        &mut self,
+        (ships, flying): (&[CombatShip], &[Missile]),
+        roll: &Roll,
+        t: i64,
+    ) {
         let Self::Map {
             map,
             of,
@@ -595,7 +625,10 @@ impl Ground {
         else {
             return;
         };
-        map.advance(t);
+        match tactics {
+            Some(x) => x.fly((ships, flying), (map, of), t),
+            None => map.advance(t),
+        }
         let mut alive = vec![false; map.pieces.len()];
         for &i in &roll.living {
             alive[of[i]] |= ships[i].present() && !ships[i].fighter;
@@ -1322,7 +1355,7 @@ pub fn resolve_on(
             break;
         }
         if let Some(film) = film.as_deref_mut() {
-            ground.film(&ships, &full, t, film);
+            ground.film((&ships, &flying), &full, t, film);
         }
         // Task forces that have had their fifteen seconds are away
         // (`tSCD_TaskForceRetreat`), their fighters with them.
@@ -1382,7 +1415,7 @@ pub fn resolve_on(
             ended_at = t;
             break;
         }
-        ground.advance(&ships, &roll, t);
+        ground.advance((&ships, &flying), &roll, t);
         for side in 0..2u8 {
             let s = usize::from(side);
             if held[s] == Some(t) {
@@ -1676,7 +1709,7 @@ pub fn resolve_on(
         ended_at = t;
     }
     if let Some(film) = film {
-        ground.film(&ships, &full, ended_at, film);
+        ground.film((&ships, &flying), &full, ended_at, film);
         film.length = ended_at;
     }
     let left = sides_left(&ships, &roll);
@@ -2981,6 +3014,11 @@ pub fn fight_scheduled_battles(
             if state.past.before_volleys {
                 ground.before_volleys();
             }
+            if (led || played) && !state.past.fighters_fly_straight {
+                let sizes = sizes_of(state, c.star, plan.at);
+                let sizes = sizes.into_iter().map(wings::closes);
+                ground.round(places.iter().copied().zip(sizes).collect(), ai.branch());
+            }
         }
         if state.past.scouts_attack {
             ground.face_star();
@@ -3220,6 +3258,16 @@ fn moons_of(state: &crate::GameState, star: StarId, p: usize) -> usize {
     system
         .and_then(|s| s.as_ref()?.planets.get(p))
         .map_or(0, |planet| planet.moons.len())
+}
+
+/// The sizes of the planet at `at` in `star`'s list and of its moons.
+fn sizes_of(state: &crate::GameState, star: StarId, at: Option<usize>) -> Vec<u8> {
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let planet = at.and_then(|p| system?.as_ref()?.planets.get(p));
+    planet.map_or_else(Vec::new, |p| {
+        let moons = p.moons.iter().map(|m| m.size);
+        std::iter::once(p.body.size).chain(moons).collect()
+    })
 }
 
 /// The pieces of a battle that people lead, and their orders that make

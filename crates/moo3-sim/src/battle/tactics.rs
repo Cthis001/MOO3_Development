@@ -25,7 +25,10 @@ use super::{
     closing, pick, strike, CombatShip, Ground, Missile, Mount, Roll, Target, DEFENSE_RANGE,
     ESTIMATE_DISTANCE, LOOK_AGAIN,
 };
-use crate::battle_map::{circle, longest_range, Cover, Map, Point, CIRCLE, PLANET_SIZE};
+use super::wings::{self, Mark, Wing, Wings};
+use crate::battle_map::{
+    circle, length, longest_range, Cover, Map, Point, CIRCLE, PLANET_SIZE, STEP,
+};
 use crate::battle_orders::{Party, Task};
 use crate::combat::{
     damage_rate, flight_time, next_fire, Shot, BAY_RELAUNCH, FIGHTER_SPEED, STRIKE_RANGE,
@@ -69,7 +72,7 @@ const DETECT_NEARER: [i64; 16] = [1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35,
 
 /// A period, give or take up to a third of it in tenths of a second: a coin
 /// flip, then a roll below a third and one more.
-fn jittered(period: i64, ai: &mut GameRng) -> i64 {
+pub(super) fn jittered(period: i64, ai: &mut GameRng) -> i64 {
     let down = ai.range_i64(0, 2) == 0;
     // To the nearest tenth, as the processor rounds it.
     let tenths = ai.range_i64(0, (period * 10 / 3 + 150) / 100);
@@ -237,6 +240,10 @@ pub struct Tactics {
     /// When the fighters that left a piece at a time next fire, those that
     /// are ready and near enough.
     ticks: std::collections::BTreeMap<(usize, i64), i64>,
+    /// Where the fighters are, in a battle somebody plays or watches. In any
+    /// other, and as until network protocol 71, they fly straight at what they
+    /// are after ([`to_go`]).
+    wings: Option<Wings>,
     /// By the fighter's place in the ships.
     sorties: std::collections::BTreeMap<usize, Sortie>,
     /// Enemies can be out of sight. Only in a battle somebody plays or
@@ -337,6 +344,7 @@ impl Tactics {
             after: None,
             at_first_look: false,
             ticks: Default::default(),
+            wings: None,
             sorties: Default::default(),
             detects: false,
             launched: Default::default(),
@@ -349,6 +357,151 @@ impl Tactics {
         for post in self.posts.iter_mut().filter(|p| p.kind != Kind::Planet) {
             post.sight.next = jittered(DETECT_EVERY, ai);
         }
+    }
+
+    /// Fighters fly round these planets and moons from now on, and the
+    /// computer's turn to whoever is nearest.
+    pub(super) fn round(&mut self, bodies: Vec<(Point, i64)>, rng: GameRng) {
+        self.wings = Some(Wings::new(bodies, rng));
+    }
+
+    /// Bring `map` to `t`, and the fighters with it.
+    pub(super) fn fly(
+        &mut self,
+        (ships, flying): (&[CombatShip], &[Missile]),
+        (map, of): (&mut Map, &[usize]),
+        t: i64,
+    ) {
+        let Some(mut wings) = self.wings.take() else {
+            map.advance(t);
+            return;
+        };
+        let live = |(&k, s): (&usize, &Sortie)| ships[k].present().then_some((s.from, s.since));
+        let about: std::collections::BTreeSet<_> = self.sorties.iter().filter_map(live).collect();
+        wings.all.retain(|key, _| about.contains(key));
+        if wings.all.is_empty() {
+            map.advance(t);
+            self.wings = Some(wings);
+            return;
+        }
+        let alive = alive(ships, of, map.pieces.len());
+        while map.now() + STEP <= t {
+            let now = map.now() + STEP;
+            map.advance(now);
+            let forces: Vec<Point> = (map.pieces.iter().zip(&alive))
+                .filter(|(p, &here)| here && !p.planet)
+                .map(|(p, _)| p.place())
+                .collect();
+            for key in &about {
+                let Some(mut wing) = wings.all.remove(key) else {
+                    continue;
+                };
+                if wing.looks(now, &mut wings.rng) {
+                    match self.look(&wing, *key, (ships, flying), (map, of, &alive), &wings) {
+                        Some(mark) => wing.chase(mark),
+                        None => wing.wander(&mut wings.rng),
+                    }
+                }
+                let field = wings::Field {
+                    bodies: &wings.bodies,
+                    forces: &forces,
+                };
+                wing.step(&field, now, &mut wings.rng);
+                wings.all.insert(*key, wing);
+            }
+        }
+        self.wings = Some(wings);
+    }
+
+    /// What a wing is after from now on (`0x552040`), or nothing when nobody
+    /// is in sight. The computer's turns to the nearest piece it sees
+    /// (`0x551a00`); a person's does when what it was after is gone or out of
+    /// sight. Only with no piece in sight does either go for missiles or
+    /// fighters.
+    fn look(
+        &mut self,
+        wing: &Wing,
+        key: wings::Key,
+        (ships, flying): (&[CombatShip], &[Missile]),
+        (map, of, alive): (&Map, &[usize], &[bool]),
+        wings: &Wings,
+    ) -> Option<Mark> {
+        let its = |s: &&mut Sortie| (s.from, s.since) == key;
+        let now = *self.sorties.values_mut().find(its)?;
+        let home = &map.pieces[key.0];
+        let after = Aim::Piece(now.to);
+        let keeps = home.held && now.foe.is_none() && alive[now.to] && self.sees(after);
+        let pieces = (0..alive.len()).filter(|&q| {
+            alive[q] && map.pieces[q].side != home.side && self.sees_piece(q)
+        });
+        let nearest = pieces.min_by_key(|&q| (wings::off(map, wing.at, q), q));
+        let (to, foe) = match nearest {
+            _ if keeps => (now.to, None),
+            Some(q) => (q, None),
+            None => {
+                let missiles = flying.iter().filter(|m| m.side != home.side);
+                let missiles = missiles.filter(|m| !m.defenses.destroyed).map(|m| {
+                    let to = of[m.aim];
+                    let left = closing(
+                        m.way,
+                        crate::combat::MISSILE_SPEED,
+                        m.launched_at,
+                        m.reach,
+                        map.now(),
+                    );
+                    let far = left + wings::off(map, wing.at, to);
+                    (far, Aim::Missiles(volley(m)), to)
+                });
+                let theirs = self.sorties.iter().filter(|&(&k, s)| {
+                    ships[k].present() && map.pieces[s.from].side != home.side
+                });
+                let theirs = theirs.filter_map(|(_, s)| {
+                    let w = wings.all.get(&(s.from, s.since))?;
+                    let far = length([w.at[0] - wing.at[0], w.at[1] - wing.at[1]]);
+                    Some((far, Aim::Fighters(s.from, s.since), s.to))
+                });
+                let seen = missiles.chain(theirs).filter(|x| self.sees(x.1));
+                let (_, aim, to) = seen.min()?;
+                (to, Some(aim))
+            }
+        };
+        for s in self.sorties.values_mut().filter(its) {
+            (s.to, s.foe) = (to, foe);
+        }
+        Some(match foe {
+            Some(Aim::Fighters(from, at)) => match wings.all.get(&(from, at)) {
+                Some(w) => wings::mark_of(w),
+                None => wings::mark(map, to),
+            },
+            _ => wings::mark(map, to),
+        })
+    }
+
+    /// Where the wing of sortie `s` is, when they have places.
+    fn place(&self, s: &Sortie) -> Option<[Fixed; 2]> {
+        Some(self.wings.as_ref()?.all.get(&(s.from, s.since))?.at)
+    }
+
+    /// How far the fighters of sortie `s` are from the middle of piece `p`.
+    fn from_piece(&self, map: &Map, s: &Sortie, p: usize, t: i64) -> Fixed {
+        match self.place(s) {
+            Some(at) => wings::off(map, at, p),
+            None => to_go(map, s, t, self.hold()) + map.distance(p, s.to),
+        }
+    }
+
+    /// Where the fighters that left a piece at a time are and the way they
+    /// face, and whether they are near what they are after.
+    pub(super) fn wings<'a>(
+        &'a self,
+        map: &'a Map,
+    ) -> impl Iterator<Item = (wings::Key, Point, i64, bool)> + 'a {
+        let all = self.wings.iter().flat_map(|w| &w.all);
+        all.map(|(&key, w)| {
+            let to = self.sorties.values().find(|s| (s.from, s.since) == key);
+            let near = to.is_some_and(|s| wings::off(map, w.at, s.to) <= FIGHTER_SPEED);
+            (key, w.at.map(Fixed::floor), w.heading, near)
+        })
     }
 
     /// Whether the enemy of piece `p` sees it.
@@ -459,10 +612,22 @@ impl Tactics {
             Aim::Missiles(_) => None,
         };
         let let_off = Fixed::from_int(if at_planet { PLANET_SIZE } else { 0 });
+        // Where they are, for those that fly round things.
+        let spot = |a: Aim| match a {
+            Aim::Piece(p) => Some(map.pieces[p].exactly()),
+            Aim::Fighters(from, at) => Some(self.wings.as_ref()?.all.get(&(from, at))?.at),
+            Aim::Missiles(_) => None,
+        };
         let near = |foe: Aim| {
             let (Some((p, a, _)), Some((q, b, range))) = (place(who), place(foe)) else {
                 return false;
             };
+            if self.wings.is_some() {
+                let (Some(x), Some(y)) = (spot(who), spot(foe)) else {
+                    return false;
+                };
+                return length([x[0] - y[0], x[1] - y[1]]) <= range + let_off;
+            }
             // What flies at `who` is only as far off as it has left to go.
             let far = match (foe, who) {
                 (Aim::Fighters(..), Aim::Piece(_)) => map.apart(p, q) + b,
@@ -545,7 +710,21 @@ impl Tactics {
     /// How far fighter `i` is at `t` from the piece it is after.
     pub(super) fn fighter_off(&self, map: &Map, i: usize, t: i64) -> Option<Fixed> {
         let s = self.sorties.get(&i).filter(|_| !self.before_wings)?;
-        Some(to_go(map, s, t, self.hold()))
+        let Some(at) = self.place(s) else {
+            return Some(to_go(map, s, t, self.hold()));
+        };
+        let other = match s.foe {
+            Some(Aim::Fighters(from, at)) => self.wings.as_ref()?.all.get(&(from, at)),
+            _ => None,
+        };
+        let far = match other {
+            Some(w) => length([w.at[0] - at[0], w.at[1] - at[1]]),
+            None if map.pieces[s.to].planet => {
+                wings::off(map, at, s.to) - Fixed::from_int(PLANET_SIZE)
+            }
+            None => wings::off(map, at, s.to),
+        };
+        Some(far.max(self.hold()))
     }
 
     /// The enemy piece `side` sees nearest to piece `from` (`0x551a00`,
@@ -681,7 +860,7 @@ impl Field<'_> {
             .sorties
             .get(&k)
             .map_or(Fixed::from_int(i64::MAX >> 20), |s| {
-                to_go(self.map, s, self.t, self.tactics.hold()) + self.map.distance(p, s.to)
+                self.tactics.from_piece(self.map, s, p, self.t)
             })
     }
 
@@ -1199,7 +1378,14 @@ pub(super) fn act(
                     ships.push(CombatShip::launched(side, group, &bm.bay, t, 0));
                     let new = ships.len() - 1;
                     let way = far - tactics.fires_from(ships, new);
-                    let flight = flight_time(way.max(Fixed::ZERO), FIGHTER_SPEED);
+                    let flight = match &mut tactics.wings {
+                        // They fire once they are near enough ([`quarry`]).
+                        Some(wings) => {
+                            wings.launch(map, p, t);
+                            1
+                        }
+                        None => flight_time(way.max(Fixed::ZERO), FIGHTER_SPEED),
+                    };
                     for m in &mut ships[new].mounts {
                         m.ready_at = t + flight;
                     }
@@ -1293,6 +1479,12 @@ pub(super) fn quarry(
     let who = (of[i], ships[i].launched_at, aim);
     let here = tactics.volley(who, t, here);
     let there = !here.is_empty() && tactics.sees(aim);
+    if tactics.wings.is_some() {
+        // What it is after changes as it looks ([`Tactics::look`]).
+        let near = tactics.fighter_off(map, i, t);
+        let near = near.is_some_and(|off| off <= tactics.fires_from(ships, i));
+        return if there && near { Ok(here) } else { Err(1) };
+    }
     if there && (sortie.foe.is_none() || tactics.before_wings) {
         return Ok(here);
     }
@@ -1770,6 +1962,99 @@ mod tests {
         assert_eq!(Some(&ended), at.last());
     }
 
+    /// A side's wing on its way to a far enemy when a nearer one is there.
+    fn turns_to(held: bool, hidden: bool) -> usize {
+        let bay = crate::combat::Bay {
+            weapon: ship(0, 1, 1).mounts[0].weapon,
+            fighter: crate::combat::Defenses::of_craft(f(20), &[Fixed::ZERO; 5]),
+        };
+        let mut ships = vec![
+            group(ship(0, 1, 1_000_000), 1),
+            group(ship(1, 1, 1_000_000), 2),
+            group(ship(1, 1, 1_000_000), 3),
+        ];
+        let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+        field.round(Vec::new(), GameRng::new(5));
+        ships.push(CombatShip::launched(0, Some(1), &bay, 0, 0));
+        let Ground::Map {
+            map,
+            of,
+            tactics: Some(x),
+            ..
+        } = &mut field
+        else {
+            unreachable!()
+        };
+        of.push(of[0]);
+        for (i, at) in [[0, 0], [30_000, 0], [8_000, 0]].into_iter().enumerate() {
+            map.pieces[of[i]] = Piece::new(ships[i].side, at, Fixed::ZERO, 0);
+        }
+        map.pieces[of[0]].held = held;
+        x.posts[of[2]].sight.seen = !hidden;
+        let sortie = Sortie {
+            from: of[0],
+            to: of[1],
+            since: 0,
+            foe: None,
+        };
+        x.sorties.insert(3, sortie);
+        x.wings.as_mut().unwrap().launch(map, of[0], 0);
+        x.fly((&ships, &[]), (map, of), 100);
+        // It is on its way, a second out.
+        let off = x.fighter_off(map, 3, 100).unwrap();
+        let far = [0, 30_000, 8_000][x.sorties[&3].to];
+        assert!((off.trunc() - (far - 2_171)).abs() < 500, "{off:?}");
+        x.sorties[&3].to
+    }
+
+    /// `0x552040`, and seen at Tania: the enemy's wings made for the planet
+    /// until they saw the fleet.
+    #[test]
+    fn a_computers_wing_turns_to_the_nearest_enemy_it_sees() {
+        assert_eq!(turns_to(false, false), 2);
+        assert_eq!(turns_to(false, true), 1);
+        assert_eq!(turns_to(true, false), 1, "a person's keeps to its target");
+    }
+
+    /// Wings with places fight a battle out, and it goes the same whether
+    /// it is filmed or not.
+    #[test]
+    fn wings_with_places_fight_and_filming_changes_nothing() {
+        let bay = crate::battle::BayMount {
+            bay: crate::combat::Bay {
+                weapon: ship(0, 10, 1).mounts[0].weapon,
+                fighter: crate::combat::Defenses::of_craft(f(1_000), &[Fixed::ZERO; 5]),
+            },
+            ready_at: 0,
+        };
+        let mut carrier = ship(0, 0, 1_000_000);
+        carrier.bays = vec![bay; 3];
+        let ships = vec![group(carrier, 1), group(ship(1, 1, 300), 2)];
+        let run = |film: Option<&mut Film>| {
+            let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+            field.round(Vec::new(), GameRng::new(5));
+            let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
+            let lead = Lead::default();
+            let r = resolve_on(
+                ships.clone(),
+                field,
+                60_000,
+                ([None; 2], &lead),
+                rngs,
+                film,
+            );
+            (r.winner, r.ended_at, r.volleys)
+        };
+        let mut film = Film::default();
+        let filmed = run(Some(&mut film));
+        assert_eq!(filmed.0, Some(0));
+        assert_eq!(run(None), filmed);
+        // The film has the way they flew, up to the enemy.
+        let track = &film.tracks[0];
+        assert!(!track.spots[0].near && track.spots.iter().any(|s| s.near));
+        assert_eq!(track.first as i64, (track.launched + 19) / 20);
+    }
+
     #[test]
     fn a_side_that_breaks_off_fires_no_more() {
         let quiet = RetreatRule {
@@ -1923,7 +2208,7 @@ mod tests {
         let mut places = std::collections::BTreeSet::new();
         for t in (0..6000).step_by(10) {
             let [ai, rng] = rngs;
-            field.advance(&ships, &roll, t);
+            field.advance((&ships, &[]), &roll, t);
             act(
                 &mut ships,
                 &mut Vec::new(),

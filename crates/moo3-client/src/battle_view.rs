@@ -15,7 +15,7 @@ use moo3_data::rules::PlanetPictures;
 use moo3_sim::battle::BattleRecord;
 pub use moo3_sim::battle_orders::{Order, Party};
 use moo3_sim::combat::FIGHTER_SPEED;
-use moo3_sim::film::{struck, ActorKind, Film, Globe, Happening, Part, FRAME};
+use moo3_sim::film::{struck, ActorKind, Film, Globe, Happening, Part, FRAME, WingSpot};
 use moo3_sim::GameState;
 
 use crate::assets::Assets;
@@ -348,6 +348,9 @@ pub struct View {
     shots: Vec<Fired>,
     /// Since when each fighter makes for which piece, in order.
     flights: BTreeMap<usize, Vec<(f32, usize)>>,
+    /// The ways wings flew, by what launched them and when: the first frame
+    /// they are in, and how far they have opened out in each from 0 to 1.
+    tracks: BTreeMap<(usize, i64), (usize, Vec<(WingSpot, f32)>)>,
     /// Seconds into the battle.
     pub time: f32,
     pub paused: bool,
@@ -745,6 +748,16 @@ impl View {
             let leg = (f.since as f32 / 100.0, f.to);
             flights.entry(f.who).or_default().push(leg);
         }
+        let tracks = film.tracks.iter().map(|w| {
+            let mut open = 0.0f32;
+            let keeps = (-FRAME as f32 / 100.0).exp();
+            let spots = w.spots.iter().map(|&s| {
+                open = if s.near { 1.0 - (1.0 - open) * keeps } else { open * keeps };
+                (s, open)
+            });
+            ((w.piece, w.launched), (w.first, spots.collect()))
+        });
+        let tracks = tracks.collect();
         let mut view = View {
             film,
             star: b.star,
@@ -764,6 +777,7 @@ impl View {
             ends,
             shots,
             flights,
+            tracks,
             time: 0.0,
             paused: false,
             focus: [0.0; 2],
@@ -1453,7 +1467,35 @@ impl View {
         ([at[0] + off[0], at[1] + off[1]], heading)
     }
 
-    /// A wing of fighters flies straight from the middle of the task force or
+    /// Where the wing that left `home` at `launched` is, the way it faces and
+    /// how far it has opened out, when the film has its way.
+    fn tracked(&self, home: usize, launched: f32, time: f32) -> Option<([f32; 2], f32, f32)> {
+        let key = (home, (launched * 100.0).round() as i64);
+        let (first, spots) = self.tracks.get(&key)?;
+        let last = spots.len().checked_sub(1)?;
+        let first_at = *first as f32 * FRAME as f32 / 100.0;
+        // It leaves the middle of what launched it before its first frame.
+        if time < first_at {
+            let (from, _, _) = self.spot_at(home, launched);
+            let k = (time - launched) / (first_at - launched).max(0.01);
+            let (to, _) = spots[0];
+            let at = between(from, to.at.map(|v| v as f32), k.clamp(0.0, 1.0));
+            return Some((at, to.heading as f32 * TAU / 8192.0, 0.0));
+        }
+        let at = (time - first_at) * 100.0 / FRAME as f32;
+        let i = (at as usize).min(last);
+        let ((a, x), (b, y)) = (spots[i], spots[(i + 1).min(last)]);
+        let k = (at - i as f32).clamp(0.0, 1.0);
+        let turn = (b.heading - a.heading + 4096).rem_euclid(8192) - 4096;
+        Some((
+            between(a.at.map(|v| v as f32), b.at.map(|v| v as f32), k),
+            (a.heading as f32 + turn as f32 * k) * TAU / 8192.0,
+            x + (y - x) * k,
+        ))
+    }
+
+    /// A wing of fighters goes the way the film has for it, or else flies
+    /// straight from the middle of the task force or
     /// planet that launched it for one enemy after another, all together. A
     /// second from its enemy it opens out and flies about over it.
     fn flight(&self, i: usize, from: usize, launched: f32, time: f32) -> ([f32; 2], f32) {
@@ -1462,6 +1504,11 @@ impl View {
         // How far it has opened out, from 0 to 1.
         let mut open = 0.0f32;
         let legs = self.flights.get(&i).map_or(&[][..], Vec::as_slice);
+        let tracked = self.tracked(home, launched, time);
+        if let Some(way) = tracked {
+            (at, heading, open) = way;
+        }
+        let legs = if tracked.is_some() { &[] } else { legs };
         for (n, &(since, piece)) in legs.iter().enumerate() {
             if since > time {
                 break;
@@ -2361,6 +2408,51 @@ pub(crate) mod tests {
         let ((at, near), ship) = (middle(16.0), v.spot_at(0, 16.0).0);
         assert!((at[1] - ship[1]).abs() < 400.0, "{at:?} {ship:?}");
         assert!(near < 20, "{near}");
+    }
+
+    /// A wing is drawn where the film has it, round a planet or not, and
+    /// opens out once it is near.
+    #[test]
+    fn fighters_are_drawn_on_the_way_they_flew() {
+        let mut film = battle().film;
+        let planet = film.actors[2];
+        let at = [[0, 12_000], [2_000, 11_000], [2_500, 9_000]];
+        let spot = |i: usize| WingSpot {
+            at: at[i.min(2)],
+            heading: 2048,
+            near: i >= 2,
+        };
+        film.tracks.push(moo3_sim::film::Track {
+            piece: planet.piece,
+            launched: 200,
+            first: 10,
+            spots: (0..30).map(spot).collect(),
+        });
+        for _ in 0..70 {
+            film.actors.push(Actor {
+                kind: ActorKind::Fighter { from: 2, at: 200 },
+                ..planet
+            });
+        }
+        let v = battle_of(film);
+        let mean = |time: f32| {
+            let all: Vec<[f32; 2]> = (3..73).map(|i| v.place_at(i, time).0).collect();
+            [0, 1].map(|k| all.iter().map(|p| p[k]).sum::<f32>() / 70.0)
+        };
+        for (time, x, y) in [
+            (2.0, 0.0, 12_000.0),
+            (2.1, 1_000.0, 11_500.0),
+            (2.2, 2_000.0, 11_000.0),
+        ] {
+            let at = mean(time);
+            assert!(
+                (at[0] - x).abs() < 60.0 && (at[1] - y).abs() < 60.0,
+                "{time}: {at:?}"
+            );
+        }
+        let open = |time| v.tracked(planet.piece, 2.0, time).unwrap().2;
+        assert_eq!(open(2.2), 0.0);
+        assert!(open(4.0) > 0.7, "{}", open(4.0));
     }
 
     #[test]
