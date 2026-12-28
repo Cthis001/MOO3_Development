@@ -1925,11 +1925,7 @@ fn build(
     // The newest sub-light engine, at the mission's share of its top
     // speed (a tenth of it for the first style, bases).
     let engine = catalog.engines.len().checked_sub(1)?;
-    let mut speed = top_speed(&catalog.engines[engine]);
-    if style == 0 {
-        speed = speed.div_int(10);
-    }
-    let speed = Fixed::from_raw(speed.raw().wrapping_mul(rules.speed)).div_int(100);
+    let speed = mission_speed(&catalog.engines[engine], rules, style);
     let engine_in = d.engine(catalog, engine, speed);
     // The best armor, as thick as the hull and the mission's defense ask.
     d.frame_from(&catalog.armors, catalog.armors.len().saturating_sub(1));
@@ -2008,6 +2004,16 @@ fn build(
         }
     }
     engine_in.then_some(())
+}
+
+/// The speed a mission asks of an engine: its share of the best, a tenth of
+/// that for the first style, bases.
+fn mission_speed(engine: &Component, rules: &ShipMission, style: usize) -> Fixed {
+    let mut speed = top_speed(engine);
+    if style == 0 {
+        speed = speed.div_int(10);
+    }
+    Fixed::from_raw(speed.raw().wrapping_mul(rules.speed)).div_int(100)
 }
 
 /// A weapon's stats (`+0x58` on), fire delay and space, for the choice.
@@ -2501,8 +2507,8 @@ pub fn smallest_design(
 /// The design AUTO-BUILD makes a person: [`auto_design`] on the hull and
 /// style picked, or with the Stealth box ticked the same with its part. When
 /// a scanner or pod is too large for that hull, the smallest one that holds
-/// it: here the original overfills the hull picked, which the port corrects
-/// (`original-bugs.md`). One that stops short otherwise (the weapon is not
+/// it, its engine as fast as the room left allows: here the original overfills
+/// the hull picked, which the port corrects (`original-bugs.md`, 185). One that stops short otherwise (the weapon is not
 /// known, say) is given as far as it got, as the original shows it
 /// (`0x5179a0` does not look at the answer). But a ship no stealth part can
 /// go in is made as with the box unticked, where the original stops before
@@ -2524,9 +2530,16 @@ pub fn person_design(
         return d;
     }
     if !stealth {
-        return smallest_design(catalog, rules, mission, style, owner, designs).unwrap_or(d);
+        return match smallest_design(catalog, rules, mission, style, owner, designs) {
+            Some(mut up) => {
+                quicken(&mut up, catalog, rules, style);
+                up
+            }
+            None => d,
+        };
     }
-    if let Some(up) = stealthy_up(catalog, rules, mission, hull, style, owner, designs) {
+    if let Some(mut up) = stealthy_up(catalog, rules, mission, hull, style, owner, designs) {
+        quicken(&mut up, catalog, rules, style);
         return up;
     }
     // Nothing to hide it with, or no hull holds both: the mission's part
@@ -2536,6 +2549,46 @@ pub fn person_design(
         return person_design(catalog, rules, mission, hull, style, owner, designs, false);
     }
     d
+}
+
+/// Run the engine of a design from [`smallest_design`] as fast as the room
+/// left allows, up to the mission's own speed: that one is made for the
+/// computers, at a tenth of the engine's best. An engine costs the same at
+/// any speed.
+fn quicken(d: &mut Draft, catalog: &Catalog, rules: &ShipMission, style: usize) {
+    let Some(engine) = catalog.engines.last() else {
+        return;
+    };
+    let Some(at) = d
+        .design
+        .items
+        .iter()
+        .position(|c| matches!(c.item, Item::Engine { .. }))
+    else {
+        return;
+    };
+    let best = top_speed(engine);
+    let now = fx(d.design.totals[total::SPEED]);
+    let room = free(&d.design) + space(&d.design.items[at]);
+    // What the engine takes at its best speed.
+    let full = fx(d.design.totals[total::CAPACITY]) * space(engine);
+    let mut speed = mission_speed(engine, rules, style);
+    if full > room {
+        let most = Fixed::from_raw(best.raw().wrapping_mul(room.trunc())).checked_div(full);
+        speed = speed.min(Fixed::from_int(most.map_or(0, Fixed::trunc)));
+    }
+    if speed <= now {
+        return;
+    }
+    let Some(part) = engine_at(engine, speed) else {
+        return;
+    };
+    let before = std::mem::replace(&mut d.design.items[at], part);
+    recompute(&mut d.design);
+    if !check(&d.design, catalog) {
+        d.design.items[at] = before;
+        recompute(&mut d.design);
+    }
 }
 
 /// Whether a design carries a special part with a modifier of tag `want`.
@@ -2823,6 +2876,43 @@ mod tests {
         // Hidden, but with no part for the mission known: it stays hidden.
         c.specials = vec![ecm("EcmA", 5, 1.2)];
         assert!(codes(&stealthy(&c)).iter().any(|g| g == "EcmA"));
+    }
+
+    /// A design moved up a size runs its engine as fast as the room left
+    /// allows, up to the mission's own speed.
+    #[test]
+    fn a_design_moved_up_goes_as_fast_as_it_can() {
+        let mut c = catalog();
+        let hull = |by: i64| {
+            let mut h = catalog().hulls[0].clone();
+            if let Item::HullSize { value, .. } = &mut h.item {
+                *value = n(by);
+            }
+            h
+        };
+        c.hulls = vec![hull(50), hull(500)];
+        // The first style's engines go at a tenth, so use a second.
+        let mut style = c.styles[0].clone();
+        if let Item::HullStyle { value, .. } = &mut style.item {
+            *value = n(1);
+        }
+        c.styles.push(style);
+        c.specials = vec![pod()];
+        let rules = mission("Colony", 0, 60);
+        let mut made = |size: i64| {
+            if let Item::Empty(s) = &mut c.specials[0].item {
+                s.amount = n(size);
+            }
+            let d = person_design(&c, &rules, 8, 0, 1, 1, 0, false);
+            assert!(check(&d.design, &c));
+            assert_eq!(d.hull, Some(1));
+            d.design.totals[total::SPEED]
+        };
+        // Room for the mission's 60 percent of 400.
+        assert_eq!(made(100), n(240));
+        // The bridge takes 125 of 500 and the pod 360: 15 are left, of the
+        // 125 the engine takes at its best.
+        assert_eq!(made(360), n(48));
     }
 
     #[test]
