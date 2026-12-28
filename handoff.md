@@ -3,8 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how strong a missile base is](docs/handoffs/missile-base/handoff.md),
-[the star map's place](docs/handoffs/map-place-and-presses/handoff.md),
+([small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
+[how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
+[the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
 [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
 [words at the original's height](docs/handoffs/word-heights/handoff.md),
 [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
@@ -107,5 +108,6 @@ games (`PastRules::disbands_after_battles`).
 ## Left
 
 * Ships do not close up after losses.
-* The list of [how strong a missile base is](docs/handoffs/missile-base/handoff.md) and the handoffs it
-  names still stand, but for its first line, done here.
+* The lists of [small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
+  [how strong a missile base is](docs/handoffs/missile-base/handoff.md) (but for its first line, done here)
+  and the handoffs they name still stand.

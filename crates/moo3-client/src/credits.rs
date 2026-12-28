@@ -115,7 +115,6 @@ pub fn content(page: Option<&Page>) -> ScreenContent {
         let stem = p.rsplit_once('.').map_or(p.as_str(), |(s, _)| s);
         view.pictures
             .insert(PICTURE.into(), stem.to_ascii_lowercase());
-        view.placed.push(PICTURE.into());
     }
     ScreenContent {
         view,
@@ -245,7 +244,6 @@ mod tests {
         assert!(p[2].lines.is_empty());
         let c = content(Some(&p[0]));
         assert_eq!(c.view.pictures[PICTURE], "credits01");
-        assert_eq!(c.view.placed, [PICTURE]);
     }
 
     #[test]

@@ -650,7 +650,7 @@ pub fn matrix_rows(
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
-    let shown: Vec<(usize, u8, u8, bool)> = rules
+    let mut shown: Vec<(usize, u8, u8, bool)> = rules
         .applications
         .iter()
         .zip(&e.tech.apps)
@@ -672,6 +672,10 @@ pub fn matrix_rows(
             ))
         })
         .collect();
+    // A level's known ones come first, then those being researched, then
+    // the ghosted: the original goes through them once for each state
+    // (`0x45ad40`).
+    shown.sort_by_key(|s| std::cmp::Reverse(s.2));
     let top = shown.iter().map(|s| s.1).max().unwrap_or(0);
     let mut out = Vec::new();
     for level in 0..=top {
@@ -1920,7 +1924,6 @@ pub fn view(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> 
         _ => "ico_plnts_stable2",
     };
     v.pictures.insert("UnrstLvR".into(), icon.into());
-    v.placed.push("UnrstLvR".into());
     // The treasury is green, red when in debt and white at 0
     // (`0x450220`); the estimate keeps the layout's black.
     v.colours.insert(
@@ -6688,13 +6691,19 @@ pub fn history_graph(
             continue;
         }
         let mut line = Vec::new();
-        for (k, s) in state.events.history.iter().enumerate() {
-            // The k-th snapshot is turn k + 1; the newest is not drawn.
-            let turn = k as u32 + 1;
-            if turn > now || !own.contains(&k) || !(h.all || met_by(s, viewer, them)) {
+        for (k, pair) in state.events.history.windows(2).enumerate() {
+            // A turn's figures are the snapshot after its own, as the data
+            // box's are ([`victory_history`]): the graph starts at the
+            // second one.
+            let ([s, figures], turn) = (pair, k as u32 + 1) else {
+                continue;
+            };
+            let held = own.contains(&k) && own.contains(&(k + 1));
+            if turn > now || !held || !(h.all || met_by(s, viewer, them)) {
                 continue;
             }
-            let y = (graphed(s, id, by) * unit).round();
+            // Cut to a pixel, not rounded.
+            let y = (graphed(figures, id, by) * unit).trunc();
             if line.is_empty() {
                 let x = if turn == 1 {
                     0.0
@@ -6719,18 +6728,39 @@ pub fn history_graph(
         .map(|(c, l)| (c, l.into_iter().map(|[x, y]| [x, height - y]).collect()))
         .collect();
     let mut n = GRAPH_TURNS_NUMBERED;
-    while n as f32 * GRAPH_TURN <= g.size[0] {
+    // Only the turns there have been, however wide the rect.
+    while n <= now {
         g.columns.push((n as f32 * GRAPH_TURN, n.to_string()));
         n += GRAPH_TURNS_NUMBERED;
     }
     let spacing = GRAPH_STEP[by] * unit;
-    let count = ((top + 25.0) / spacing).round() as i64;
+    let count = ((top + 25.0) / spacing).trunc() as i64;
     for k in 1..=count {
         let value = GRAPH_STEP[by] * k as f32;
         g.rows
-            .push((height - k as f32 * spacing, format!("{value}")));
+            .push((height - (k as f32 * spacing).trunc(), format!("{value}")));
     }
     g
+}
+
+/// The pixels of the graph's line from `a` to `b`, whole ones as the
+/// original draws them: for each column its x, and the first and last row.
+/// A column runs from the line's height at its left edge to that at its right
+/// one, so the steps hang together. The column of `b` is the next line's.
+pub fn graph_steps(a: [f32; 2], b: [f32; 2]) -> Vec<[f32; 3]> {
+    let [x, y] = a.map(|v| v as i64);
+    let (wide, down) = (b[0] as i64 - x, b[1] as i64 - y);
+    (0..wide)
+        .map(|i| {
+            let from = y + (down * i).div_euclid(wide);
+            let to = if down > 0 {
+                y + (down * (i + 1) - 1).div_euclid(wide)
+            } else {
+                y + (down * (i + 1)).div_euclid(wide)
+            };
+            [x + i, from.min(to), from.max(to)].map(|v| v as f32)
+        })
+        .collect()
 }
 
 /// The HISTORY tab's list of empires (`EmprsLst`, rows of `EmprsTmp`, 25
@@ -8124,7 +8154,6 @@ pub fn planet_line(
         };
         m.pictures.insert("plstRUnr/EUINRect".into(), icon.into());
         // The picture sits at its own size in the middle of its box.
-        m.placed.push("EUINRect".into());
     } else {
         line.middle = "PlStUnin";
         let fertility = shown.and_then(|s| crate::system_screen::average_fertility(state, p, s));
@@ -11923,6 +11952,48 @@ pub(crate) mod tests {
             mine.last().unwrap()[0],
             (state.turn + 1) as f32 * GRAPH_TURN
         );
+        // A turn's place has the snapshot after it, as the turn data does
+        // (QA 338), cut to a pixel; and only turns there have been are
+        // numbered across, however wide the rect.
+        let seen = [10, 11, 12, 13].map(|planets| {
+            let mut s = state.events.history[0].clone();
+            s.planets = [planets; 32];
+            s
+        });
+        let mut young = state.clone();
+        young.turn = 2;
+        young.events.history = seen.to_vec();
+        let g = history_graph(&young, me, &view, [518.0, 362.0]);
+        let mine = &g.lines[0].1;
+        let up = |planets: f32| 362.0 - planets * 3.0;
+        assert_eq!(
+            mine[1..],
+            [[5.0, up(11.0)], [10.0, up(12.0)], [15.0, up(13.0)]]
+        );
+        assert!(g.columns.is_empty(), "{:?}", g.columns);
+        // 39 up and 25 more are less than one step of 75.
+        assert!(g.rows.is_empty(), "{:?}", g.rows);
+        // Steps as in the original's picture: 6 up over a turn, 3 down.
+        assert_eq!(
+            graph_steps([0.0, 273.0], [5.0, 267.0]),
+            [
+                [0.0, 271.0, 273.0],
+                [1.0, 270.0, 271.0],
+                [2.0, 269.0, 270.0],
+                [3.0, 268.0, 269.0],
+                [4.0, 267.0, 268.0]
+            ]
+        );
+        assert_eq!(
+            graph_steps([0.0, 291.0], [5.0, 294.0]),
+            [
+                [0.0, 291.0, 291.0],
+                [1.0, 291.0, 292.0],
+                [2.0, 292.0, 292.0],
+                [3.0, 292.0, 293.0],
+                [4.0, 293.0, 293.0]
+            ]
+        );
         // Taken off the graph, it has no line.
         let off = HistoryView {
             hidden: history_empires(&state, me),
@@ -12787,6 +12858,24 @@ pub(crate) mod tests {
         }
         assert_eq!(rows[0].level, 0);
         assert!(matrix_first_row(&state, e, &rows) < rows.len());
+        // Within a level what is known comes before what is not (QA 341).
+        let mut mixed = e.clone();
+        let level = rows.iter().find(|r| r.apps.len() > 1).unwrap();
+        let (first, second) = (level.apps[0], level.apps[1]);
+        for (app, to) in [
+            (first, moo3_sim::projects::state::VISIBLE),
+            (second, moo3_sim::projects::state::COMPLETE),
+        ] {
+            mixed.tech.apps[app].project.as_mut().unwrap().state = to;
+        }
+        let rows = matrix_rows(&state, &mixed, &names, school);
+        let apps: Vec<_> = rows
+            .iter()
+            .filter(|r| r.level == level.level)
+            .flat_map(|r| r.apps.clone())
+            .collect();
+        let place = |app| apps.iter().position(|a| *a == app).unwrap();
+        assert!(place(second) < place(first));
         let c = matrix_content(&state, me, &names, school, None, Bar::default());
         assert!(c.view.texts["Header#2"].contains("Current Level"));
         assert!(c.tables.is_empty());

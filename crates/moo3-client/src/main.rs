@@ -7155,20 +7155,25 @@ impl Hud {
         let px = size.map(|v| (v * k).round().max(1.0) as u32);
         let mut canvas = moo3_client::battle_canvas::Canvas::new(px);
         let to = |p: [f32; 2]| [(p[0] - off[0]) * k, (p[1] - off[1]) * k];
-        // The grid: grey lines at the numbers, black (unseen) when off.
+        // The grid: grey lines at the numbers, black (unseen) when off. The
+        // original's come out darker down than across.
         if self.history.grid {
-            let grey = [99.0; 3];
             for (x, _) in &g.columns {
-                canvas.fill(to([*x, off[1]]), [k, size[1] * k], grey);
+                canvas.fill(to([*x, off[1]]), [k, size[1] * k], [82.0; 3]);
             }
             for (y, _) in &g.rows {
-                canvas.fill(to([off[0], *y]), [size[0] * k, k], grey);
+                canvas.fill(to([off[0], *y - 1.0]), [size[0] * k, k], [99.0; 3]);
             }
         }
         for (c, line) in &g.lines {
             let c = c.map(f32::from);
             for w in line.windows(2) {
-                canvas.line(to(w[0]), to(w[1]), c, 1.5 * k);
+                // Whole pixels, not smoothed, so that a later empire's line
+                // hides an earlier's rather than mixing with it.
+                for [x, top, bottom] in main_screen::graph_steps(w[0], w[1]) {
+                    let high = (bottom - top + 1.0) * k;
+                    canvas.fill(to([x, top]), [k, high], c);
+                }
             }
         }
         // The turn the data box shows.
@@ -19711,7 +19716,7 @@ fn label(
         words: String::new(),
         key: None,
         size,
-        font: 1,
+        font: 0,
         align: Align::Left,
         valign: Align::Left,
         wrap: false,
@@ -19722,6 +19727,7 @@ fn label(
         colour,
     };
     let image = painter.text(words, &style)?;
+    let at = [at[0], at[1] + painter.sink(&style)];
     let size = [image.width, image.height].map(|v| v as f32 / painter.scale);
     Some(Placed { image, at, size })
 }

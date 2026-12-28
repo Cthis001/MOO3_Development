@@ -181,6 +181,10 @@ mod tests {
             self.0.push(line.to_owned());
             Some(Image::new(line.len() as u32 * 5, 17))
         }
+        /// Measured without being written.
+        fn measure(&mut self, line: &str, _: &TextStyle) -> Option<f32> {
+            Some(line.len() as f32 * 5.0)
+        }
     }
 
     fn drawn(l: &Layout, rect: &'static str, lines: usize) -> (Vec<Placed>, Vec<String>) {

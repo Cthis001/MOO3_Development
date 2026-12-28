@@ -498,9 +498,6 @@ impl PlanetScreen {
             if lit == Some(region) {
                 rows.iter_mut().for_each(|r| r.ground = Some(LIT));
             }
-            if let Some(r) = rows.last_mut() {
-                r.line = true;
-            }
             out.append(&mut rows);
         }
         Some(out)
