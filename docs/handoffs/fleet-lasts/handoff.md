@@ -36,5 +36,5 @@ before). The enemy loses 3.6 of 180 ships on average (original about 4, 8.7 befo
 * Our fleet shows some 10 to 30% fewer shots at fighters than the original's. Not traced.
 * Atria under Assault Planet is still always won, but we now lose 2 to 5 of 23 ships in 5 of 12
   battles, none before. Nobody has recorded the original there.
-* Ships do not close up after losses, and from the north the enemy's fighters are some 2.5 seconds
+* (Ships closing up after losses is done: [ships close up](../ships-close-up/handoff.md).) From the north the enemy's fighters are some 2.5 seconds
   late, as before.
