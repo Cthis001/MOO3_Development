@@ -1318,6 +1318,24 @@ the fighters (`SPBFGT00`, `03` or `01`).
   (`MisBase`, `FireBase`, `FightBas`), read from the planet itself.
 * The lines' titles are the string table's (`SPBTFMSL`, "Missile Volleys
   Remaining: "), not the words in the layout ("Missile Status: ").
+* The name is `+0x84` and the mission `+0x9c`. A task force has its own
+  (`0x5256d0`), worded as in CREATE TASK FORCE ("Long Range Attack",
+  `TASKLRSS`), or "Unknown mission". An empire's ships that are in none are one force of at most 18
+  ships, "System Defense Ships" on "System Defense" ("Guardian" for owner
+  `0x20`; `0x46bd90`, `0x525970`). An orbital is a piece of its own, "Orbital"
+  on "Defend", no faster than 150 (`0x523300`). These words are in the program,
+  not in the string table. A planet's box has no line for a mission.
+* The same box serves an enemy that is in sight, with its name and mission. One
+  out of sight (`+0x21`) gets no box. There is none for a single ship.
+* The damage and range are worked out for every force as the battle starts
+  (`0x46c410`), and again about every 20 seconds (`0x552b00`, ordered by
+  `0x5529a0`) only for planets, orbitals, forces the computer leads and a
+  person's force that was sent to attack (`0x549420`). A person's force that
+  holds keeps its opening figures however many ships it loses: read from the
+  running game at Tania, our ten system ships say 1267.2 until the last is
+  lost.
+* The speed and whether there are fighters come from the ships the force
+  started with (`0x520000`, `0x51fef0`), and losses do not change them.
 
 ### What the port shows
 
@@ -2192,7 +2210,8 @@ retreating and given a `tSCAI_GroupRetreat` order (`0x546080`).
 **The estimate** (`tQuery_EstimatedDamage`, `0x5a7970`, `0x5a7e30`).
 Each task force's detection AI (`0x552b00`) asks it at distance 1700
 with every modifier at 1 and stores the answer at `+0xc8`, only when it
-is above nothing (bug 33). The query goes to every component of every
+is above nothing (bug 33); "The panel" above says for which forces and
+how often. The query goes to every component of every
 stack that has ships. Only the weapon answers (`0x53f890`, case 5):
 its accuracy at that distance (nothing past the fall-off's end, full
 before its start, a straight line between) times its shots, over its

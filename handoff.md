@@ -1,9 +1,10 @@
-# Handoff: a new game's first turns (row 7.14), 2026-12-28
+# Handoff: a force picked in a space battle (row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
+([a new game's first turns](docs/handoffs/first-turns/handoff.md),
+[late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
 [the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
 [the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
 [how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
@@ -115,23 +116,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and numbers](docs/plans/first-turns.md). No turn rule changed: the network protocol stays as it is.
+[Plan](docs/plans/8.1-force-box.md). Rules: "The panel" in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Client and the recording of a
+battle only: no turn rule, order, protocol or save change.
 
-* QA's four differences between one new game of each kind were one fault and three that are not.
-* The fault: MY FORCES kept saying "Destination: None" after CREATE COLONY. It now names the planet a force is sent
-  to settle, or the end of its route, as soon as the order is given (`system_screen::force_details`, `0x589460`).
-* A turn 1 treasury in the thousands comes from an abandoned colony in the home system. A fresh game of the original
-  now shows one, with the same money a turn later as the port.
-* An empty UPCOMING POSSIBILITIES on turn 1 is as common in the original (6 of 72 empires, 5 of 108 in the port).
-* A colony on turn 2 or turn 8 is the planet's climate, by the same rule in both games.
+* **Ships in no task force** are "System Defense Ships" on "System Defense", an orbital is "Orbital" on
+  "Defend", and the New Orions' guard is "Guardian".
+* **A task force's mission** is worded as in CREATE TASK FORCE, "Long Range Attack", not "LongRange".
+* **Average Damage and Weapon Range** of a force a person holds stay as they were when the battle began.
+  Forces the computer leads, planets, orbitals and forces sent to attack are worked out again every
+  20 seconds from the ships they have left.
+* **Speed and fighters** are those of the ships a force came with.
+* **QA's 1955 against 1267** was most likely closed by PR 730 (guns fire as often as their mount says), later
+  than QA's build, which was not run again. One click opening the box was closed by PR 734.
 
 ## Left
 
-* QA is gathering six new starts of each game and colony orders with their landing turns (`first_turns` on the share).
-  They can be set against the table in the plan; nothing in them is needed for this row.
+* With a planet and task forces picked, the original lists the planet first; the port does not.
+* The original's 20 seconds have some chance in them; the port's are exact.
+* At Tania our fighters were out until 35 seconds in the original (one battle read) and gone by 12 in the
+  port, so "Fueling" turns to "In Bay" sooner. That is how the battle goes, not the box; not looked into.
 
 ## Traps
 
-* A planet's bank is not the empire's treasury: the planet screen and the top bar never agree.
-* One game of each is not enough to call a new game's figures a fault: `MOO3_RE/young_money` has the first five turns
-  of eight games of the original, and `MOO3_RE/first_turns` the probes that read them.
+* The save before a battle lacks the ships that are built during the turn. At Tania it has nine system
+  ships and the battle ten, so figures taken from the save alone come out too low.
+* `MOO3_RE/force81/box.py` reads every force's box out of the running original.

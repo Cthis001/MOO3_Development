@@ -247,7 +247,7 @@ impl View {
         window: Window,
         with: With,
         now: Instant,
-        mission: impl Fn(&View, usize) -> Option<u8>,
+        mission: impl Fn(&View, usize) -> Option<String>,
     ) {
         let near = TWICE_REACH * self.zoom * window.scale;
         let last = self.controls.last.take();
@@ -570,10 +570,14 @@ mod tests {
         let at = pixel(&v, 0);
         let now = Instant::now();
         v.selected = vec![1];
-        v.click(at, WINDOW, With::default(), now, |_, _| Some(3));
+        v.click(at, WINDOW, With::default(), now, |_, _| {
+            Some("Carrier".into())
+        });
         let soon = now + Duration::from_millis(200);
         assert!(v.controls.last.is_some());
-        v.click(at, WINDOW, With::default(), soon, |_, _| Some(3));
+        v.click(at, WINDOW, With::default(), soon, |_, _| {
+            Some("Carrier".into())
+        });
         assert_eq!(v.selected, [0]);
         // The pair is over: a third click is a first one.
         assert!(v.controls.last.is_none());

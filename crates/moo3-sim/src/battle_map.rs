@@ -264,6 +264,17 @@ pub struct Piece {
     pub circles: bool,
 }
 
+impl Piece {
+    /// Whether what it would do is worked out again during the battle: for
+    /// orbitals and planets, for what the computer leads (`0x5438c0`) and
+    /// for a person's task force sent to attack (`0x549420`), but not for
+    /// one that only holds its place (`0x5434e0`).
+    pub(crate) fn estimated_anew(&self) -> bool {
+        let person = self.held || self.led;
+        self.planet || self.circles || !person || self.after.is_some()
+    }
+}
+
 /// A task force on indirect fire or carrier orders
 /// (`tSCAI_IndirectFireAndCarrierAttack`, `0x54bb20`): it does not close
 /// in, but keeps behind its side's ships and planets, away from the
