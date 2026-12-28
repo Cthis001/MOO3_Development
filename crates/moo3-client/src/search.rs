@@ -1,0 +1,131 @@
+//! The search for games on the local network, which goes on by itself while
+//! MULTI-PLAYER SETUP is open. The original asks every 2.5 seconds, from the
+//! screen's opening on (`0x4a86d0`, `0x4a72a0`), and stops the program for a
+//! tenth of a second to hear the answers; here a thread listens.
+
+use crate::setup::Listed;
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+/// From one search to the next.
+pub const EVERY: Duration = Duration::from_millis(2500);
+/// How long one listens for answers.
+const LISTENS: Duration = Duration::from_millis(400);
+/// How soon to look again whether a search is done.
+const LOOKS: Duration = Duration::from_millis(50);
+
+/// Searches one after another.
+#[derive(Debug)]
+pub struct Search {
+    next: Instant,
+    under_way: Option<Receiver<Vec<Listed>>>,
+}
+
+impl Search {
+    /// The first one is due `now`.
+    pub fn new(now: Instant) -> Search {
+        Search {
+            next: now,
+            under_way: None,
+        }
+    }
+
+    /// Starts `look` on a thread when it is due, and gives what the last one
+    /// found, once. A search that failed gives nothing, so the list stays.
+    pub fn poll(
+        &mut self,
+        now: Instant,
+        look: impl FnOnce() -> Option<Vec<Listed>> + Send + 'static,
+    ) -> Option<Vec<Listed>> {
+        if let Some(answers) = &self.under_way {
+            match answers.try_recv() {
+                Ok(found) => {
+                    self.under_way = None;
+                    return Some(found);
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.under_way = None,
+            }
+        } else if now >= self.next {
+            self.next = now + EVERY;
+            let (tell, answers) = channel();
+            std::thread::spawn(move || {
+                if let Some(found) = look() {
+                    // Nobody listens once the screen has closed.
+                    let _ = tell.send(found);
+                }
+            });
+            self.under_way = Some(answers);
+        }
+        None
+    }
+
+    /// When [`Search::poll`] next has something to do.
+    pub fn wake(&self, now: Instant) -> Instant {
+        match self.under_way {
+            Some(_) => now + LOOKS,
+            None => self.next,
+        }
+    }
+}
+
+/// Asks the local network once: the games there, or `None` if it could not.
+pub fn local_network() -> Option<Vec<Listed>> {
+    let found = moo3_net::discover(moo3_net::DEFAULT_PORT, LISTENS).ok()?;
+    let listed = found.into_iter().map(|f| Listed {
+        name: f.info.name,
+        address: f.addr.to_string(),
+        // A new game takes as many as come.
+        players: match f.info.seats {
+            n if usize::from(n) >= moo3_sim::empire::MAX_EMPIRES - 1 => {
+                format!("{} joined", f.info.players)
+            }
+            n => format!("{} of {n}", f.info.players),
+        },
+        playing: f.info.started,
+    });
+    Some(listed.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answered(s: &mut Search, now: Instant) -> Vec<Listed> {
+        let until = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < until {
+            if let Some(found) = s.poll(now, || panic!("one at a time")) {
+                return found;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("no answer")
+    }
+
+    #[test]
+    fn a_search_is_made_at_once_and_then_every_two_and_a_half_seconds() {
+        let game = Listed {
+            name: "Bo's game".into(),
+            address: "10.0.0.2:25711".into(),
+            players: "1 joined".into(),
+            playing: false,
+        };
+        let t = Instant::now();
+        let mut s = Search::new(t);
+        let g = game.clone();
+        assert_eq!(s.poll(t, move || Some(vec![g])), None);
+        assert_eq!(s.wake(t), t + LOOKS);
+        assert_eq!(answered(&mut s, t), [game]);
+        assert_eq!(s.wake(t), t + EVERY);
+        assert_eq!(s.poll(t, || panic!("too soon")), None);
+        // One that fails says nothing, and the next is made in its time.
+        let t = t + EVERY;
+        assert_eq!(s.poll(t, || None), None);
+        let until = Instant::now() + Duration::from_secs(20);
+        while s.under_way.is_some() && Instant::now() < until {
+            assert_eq!(s.poll(t, || panic!("one at a time")), None);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(s.wake(t), t + EVERY);
+    }
+}
