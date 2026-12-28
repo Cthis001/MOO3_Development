@@ -28,6 +28,8 @@ look at the answer, so the design shows. CONFIRM DESIGN refuses it. (Read from t
    cthis chose to correct it (2026-12-26): with the Stealth box ticked too, AUTO-BUILD
    goes from the size picked up to the first hull that holds the pod and a stealth part,
    at a tenth of the engine's speed as the unticked one does (`designer::person_design`).
+   Since 2026-12-28 the engine is as fast as the room left allows
+   ([auto-build-speed.md](auto-build-speed.md)).
 3. The size box names the hull the design is on.
 4. With the Stealth box ticked and no ECM known, the original stops before the mission's
    part or weapons, on all ten missions (bug 196). cthis chose to correct it, first for
