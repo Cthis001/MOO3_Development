@@ -1310,6 +1310,10 @@ arrives. `0x4d0020` itself takes Ctrl+S and Ctrl+O, the save and the load panel
 (`0x44a910`, `0x44a8d0`), and Shift+F4, a PNG picture of the screen
 (`0x777a10`). While a text box has the focus only Escape gets through.
 
+The port adds a key of its own, Alt+Enter: full screen and back, on every screen
+(`full_screen.rs`, row 7.15). It takes nothing from the original, which gets no key
+pressed with Alt.
+
 Shift+F4 is tested by each game state before its other keys: the menus
 (`0x4bd870`), the game (`0x4d0020`, so under a Master's note too and never with
 F4's department), space combat (`0x4d9070`), the combat schedule (`0x4b6230`),
