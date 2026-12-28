@@ -6388,7 +6388,8 @@ not, when no weapon for the mission is known or fits. A pod or scanner too large
 for the space left goes in before AUTO-BUILD stops, so the design shows over
 capacity (`original-bugs.md`; the port takes the smallest hull that holds it
 instead, with the best stealth part that fits beside it when the box is ticked,
-and the size box names that hull). The computers' designs pass 0.
+and the size box names that hull; its engine runs as fast as the room left
+allows, up to the mission's speed). The computers' designs pass 0.
 
 | | The setting | The box |
 |---|---|---|
