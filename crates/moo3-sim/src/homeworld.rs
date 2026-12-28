@@ -2842,13 +2842,11 @@ pub(crate) struct TurnFacts<'a> {
     /// The regions' unrest is settled before their planets work, an earlier
     /// build's rule ([`crate::PastRules::unrest_before_work`]).
     pub unrest_first: bool,
-    /// The buildings' maintenance rate.
-    pub building_rate: Fixed,
-    /// Who laboured before this turn's forced labour.
-    pub stood: &'a Labourers,
-    pub garrisons: &'a crate::fleet::Garrisons,
-    /// A game is being made.
-    pub opening: bool,
+    pub spending: SpendingFacts<'a>,
+    /// What the planets did with their budgets before the turn's battles
+    /// ([`spend`]). Without it they spend here first: as a game is made, and
+    /// by an earlier build's rule ([`crate::PastRules::spends_after_battles`]).
+    pub spent: Option<Spent>,
     /// The planets taken in this turn's ground battles
     /// ([`crate::ground::Ground::fallen`]).
     pub fallen: &'a [(moo3_core::StarId, u8)],
@@ -2866,9 +2864,60 @@ pub(crate) struct TurnFacts<'a> {
     /// What a finished queue item of an empire's design adds to its
     /// system's guard ([`crate::piracy::built_guard`]).
     pub built_guard: &'a dyn Fn(moo3_core::EmpireId, &crate::shipyard::BuildItem) -> i64,
+}
+
+/// What the planets' spending reads ([`spend`]).
+#[derive(Clone, Copy)]
+pub(crate) struct SpendingFacts<'a> {
+    /// The buildings' maintenance rate.
+    pub building_rate: Fixed,
+    /// Who laboured before this turn's forced labour.
+    pub stood: &'a Labourers,
+    pub garrisons: &'a crate::fleet::Garrisons,
+    /// A game is being made.
+    pub opening: bool,
     /// An earlier build's rule: a system's old main planet keeps its seat
     /// ([`crate::state::PastRules`]).
     pub old_main_keeps: bool,
+}
+
+/// What came of the planets' spending ([`spend`]), for the ageing step of
+/// the same turn.
+pub(crate) struct Spent {
+    /// By empire slot.
+    pub income: Vec<EmpireIncome>,
+    /// The areas just finished.
+    fresh: FreshAreas,
+    /// What forced labour reads of each planet, as it was before anything
+    /// was finished.
+    pub labour: Vec<(Held, crate::labour::Facts)>,
+}
+
+/// A planet's star, orbit and owner.
+pub(crate) type Held = (usize, u8, Option<moo3_core::EmpireId>);
+
+/// Every owned planet spends its budget and its queues finish what they can
+/// ([`spend_budgets`]).
+pub(crate) fn spend(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    links: &Links,
+    empires: &[EmpireEconomy<'_>],
+    facts: &SpendingFacts<'_>,
+    rng: &mut GameRng,
+) -> Spent {
+    let mut income = vec![EmpireIncome::default(); empires.len()];
+    let before = all_areas(systems);
+    spend_budgets(rules, systems, links, empires, facts, &mut income, rng);
+    let fresh = all_areas(systems)
+        .difference(&before)
+        .map(|&(star, i, r, slot, _)| (star, i, r, slot))
+        .collect();
+    Spent {
+        income,
+        fresh,
+        labour: Vec::new(),
+    }
 }
 
 /// How the planet's terraforming stands with `mods`, the owner's, for the
@@ -2948,7 +2997,7 @@ fn refresh_upkeep(
     rules: &RaceRules,
     info: &RaceInfo<'_>,
     mods: &Modifiers,
-    turn: &TurnFacts<'_>,
+    turn: &SpendingFacts<'_>,
     at: (usize, moo3_core::EmpireId),
     planet: &mut Planet,
 ) -> i64 {
@@ -3045,11 +3094,11 @@ fn spend_budgets(
     systems: &mut [Option<StarSystem>],
     links: &Links,
     empires: &[EmpireEconomy<'_>],
-    turn: &TurnFacts<'_>,
+    turn: &SpendingFacts<'_>,
     income: &mut [EmpireIncome],
     rng: &mut GameRng,
 ) {
-    let &TurnFacts {
+    let &SpendingFacts {
         building_rate,
         opening,
         ..
@@ -3587,7 +3636,7 @@ pub(crate) fn unrest_turn(
 }
 
 /// One turn of every owned planet's economy (see `crate::economy`): the
-/// planet spends its budget (buying research), the viceroy sets the
+/// planet spends its budget (buying research) if it has not yet, the viceroy sets the
 /// planet's tax rate, each region's unrest is updated, the planet
 /// produces, the empire shares food and minerals, and each planet's
 /// industry runs and it raises taxes for itself and the empire. Returns each
@@ -3600,46 +3649,50 @@ pub(crate) fn produce(
     links: &Links,
     empires: &[EmpireEconomy<'_>],
     calmed: &[(moo3_core::StarId, u8, Fixed)],
-    turn: &TurnFacts<'_>,
+    mut turn: TurnFacts<'_>,
     (rng, shared): (&mut GameRng, &mut GameRng),
 ) -> (Vec<EmpireIncome>, Vec<Restless>) {
     let tables = &rules.population;
     let mut restless = Vec::new();
-    let mut income = vec![EmpireIncome::default(); empires.len()];
     // Each empire's gross product and trade.
     let mut gross = vec![(0i64, 0i64); empires.len()];
     let mut working = Vec::new();
     let mut ports = Vec::new();
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
-    let before = all_areas(systems);
-    let unguarded = crate::piracy::planet_guards(&rules.research, systems);
-    spend_budgets(rules, systems, links, empires, turn, &mut income, rng);
-    let fresh: FreshAreas = all_areas(systems)
-        .difference(&before)
-        .map(|&(star, i, r, slot, _)| (star, i, r, slot))
-        .collect();
-    // Ships just finished guard their systems against piracy already, and
-    // so do shields and bases.
     let mut piracy = turn.piracy.to_vec();
-    let guarded = crate::piracy::planet_guards(&rules.research, systems);
-    for (who, star, left) in &mut piracy {
-        let of = |g: &crate::piracy::Guards| g.get(&(*who, *star)).copied().unwrap_or_default();
-        *left -= of(&guarded) - of(&unguarded);
-    }
-    for (e, got) in empires.iter().zip(&income) {
-        for (star, _, item, _) in &got.built {
-            let guard = (turn.built_guard)(e.id, item);
-            if let Some(entry) = piracy
-                .iter_mut()
-                .find(|(o, s, _)| *o == e.id && *s == star.0 as usize)
-            {
-                entry.2 -= Fixed::from_int(guard);
+    let Spent {
+        mut income, fresh, ..
+    } = match turn.spent.take() {
+        Some(spent) => spent,
+        None => {
+            let unguarded = crate::piracy::planet_guards(&rules.research, systems);
+            let spent = spend(rules, systems, links, empires, &turn.spending, rng);
+            // Ships just finished guard their systems against piracy already,
+            // and so do shields and bases.
+            let guarded = crate::piracy::planet_guards(&rules.research, systems);
+            for (who, star, left) in &mut piracy {
+                let of =
+                    |g: &crate::piracy::Guards| g.get(&(*who, *star)).copied().unwrap_or_default();
+                *left -= of(&guarded) - of(&unguarded);
             }
+            for (e, got) in empires.iter().zip(&spent.income) {
+                for (star, _, item, _) in &got.built {
+                    let guard = (turn.built_guard)(e.id, item);
+                    if let Some(entry) = piracy
+                        .iter_mut()
+                        .find(|(o, s, _)| *o == e.id && *s == star.0 as usize)
+                    {
+                        entry.2 -= Fixed::from_int(guard);
+                    }
+                }
+            }
+            spent
         }
-    }
+    };
+    income.resize_with(empires.len(), EmpireIncome::default);
     // The ageing step (`0x4ac190`) fills every modifier list afresh, so
     // what was just finished counts from here on.
-    let government = government_areas(rules, systems, links, empires, turn.stood, &fresh);
+    let government = government_areas(rules, systems, links, empires, turn.spending.stood, &fresh);
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -3671,11 +3724,18 @@ pub(crate) fn produce(
         if !empire.owners_work_moons {
             planet.budget.income = 0;
         }
-        refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
+        refresh_upkeep(
+            rules,
+            &info,
+            &mods,
+            &turn.spending,
+            (star, empire.id),
+            planet,
+        );
         planet.budget.income = taxes;
         let gov = &rules.government;
         // No one gives orders while a game is made.
-        if !turn.opening && !empire.viceroys_ran {
+        if !turn.spending.opening && !empire.viceroys_ran {
             run_viceroy(
                 gov,
                 empire.government,
@@ -3916,7 +3976,7 @@ pub(crate) fn produce(
         links,
         empires,
         &mut income,
-        turn.stood,
+        turn.spending.stood,
         &fresh,
     );
     (income, restless)
