@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
+([the Combat Scheduler goes on by itself](docs/handoffs/scheduler-goes-on/handoff.md),
+[the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
 [how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
 [rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
 [a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
@@ -131,7 +132,6 @@ battle only: no turn rule, order, protocol or save change.
 
 * With a planet and task forces picked, the original lists the planet first; the port does not.
 * The original's 20 seconds have some chance in them; the port's are exact.
-
 * At Tania our fighters were out until 35 seconds in the original (one battle read) and gone by 12 in the
   port, so "Fueling" turns to "In Bay" sooner. That is how the battle goes, not the box; not looked into.
 
