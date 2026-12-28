@@ -153,17 +153,36 @@ pub struct Project {
     /// Whether it ran over in the last turn it was worked on, discovered
     /// or not: the technology screen tells it either way (`0x4588f0`).
     pub late: bool,
+    /// A roll made with the project and kept for life (`+48`), which only
+    /// [`Project::turns_left`] reads. No rule does, so it is not in the
+    /// state hash.
+    pub slack: i64,
 }
 
 impl Project {
-    /// The turns it still needs, at least 1; 1,000 for one with no money
-    /// (`0x560c50`, less the part of a roll it adds).
+    /// The turns the original says it still needs (`0x560c50`), at least 1;
+    /// 1,000 for one with no money. That is what is left over the share of
+    /// the cost a turn, plus its [`slack`](Self::slack) less 3, rounded up:
+    /// up to 9 turns too many or 2 too few.
     pub fn turns_left(&self) -> i64 {
-        if self.rate <= 0 {
+        // `0x90e1a8`; none and cancelled leave the 1,000.
+        let funded = FUNDING_PERCENT[usize::from(self.funding.min(6))];
+        let share = i128::from(self.cost) * i128::from(self.percent) * i128::from(funded);
+        if self.funding < 2 || share <= 0 {
             return 1000;
         }
-        ((self.cost - self.points + self.rate - 1) / self.rate).max(1)
+        // Fixed point there: the quotient is cut to 1/65536.
+        let left = (i128::from(self.cost - self.points) * 10_000 * 65_536 / share) as i64;
+        ceil(Fixed::from_raw(left) + Fixed::from_int(self.slack - 3)).max(1)
     }
+}
+
+/// The roll that a new project's [`Project::slack`] is (`0x55e400`): 1 to 12,
+/// the most of it less by half the ability of the empire's research leader
+/// (its job `0x21`; 0 with nobody there). The original takes it from the
+/// game's dice; here it is taken beside them.
+fn slack_roll(leader: u8, rng: &GameRng) -> i64 {
+    rng.aside(1, 13 - i64::from(leader / 2))
 }
 
 /// What an empire brings to its overrun, discovery and bonus scores: its
@@ -178,6 +197,9 @@ pub struct Scores {
     pub over: Fixed,
     pub disc: Fixed,
     pub pos: Fixed,
+    /// The ability of its research leader
+    /// ([`crate::leaders::Jobs::research_ability`]), for [`Project::slack`].
+    pub leader: u8,
     /// An earlier build's rule: a killed project is not rolled again
     /// ([`crate::state::PastRules`]).
     pub killed_keeps: bool,
@@ -353,9 +375,15 @@ fn share_roll(rules: &ResearchRules, app: &AppRule, rng: &mut GameRng) -> i64 {
 
 impl Project {
     /// A new project (`0x55e400`): its cost, and rolls for its share a turn
-    /// and its overrun point. (The original also rolls a value only used to
-    /// estimate turns left on screen; not ported.)
-    fn new(rules: &ResearchRules, app: &AppRule, first_level: u8, rng: &mut GameRng) -> Self {
+    /// and its overrun point, and one for the turns it is said to need.
+    fn new(
+        rules: &ResearchRules,
+        app: &AppRule,
+        first_level: u8,
+        leader: u8,
+        rng: &mut GameRng,
+    ) -> Self {
+        let slack = slack_roll(leader, rng);
         let cost = project_cost(rules, app, first_level);
         let percent = share_roll(rules, app, rng);
         let overrun_roll = rng.range_i64(1, 101);
@@ -373,6 +401,7 @@ impl Project {
             overruns: 0,
             discovered: false,
             late: false,
+            slack,
         }
     }
 
@@ -653,8 +682,7 @@ pub enum Told {
     /// stays there.
     Prototype,
     /// It overran, with the turns it still needs, 0 when it finished all
-    /// the same. The original adds 1/x of a roll less 3 to its estimate
-    /// (`0x560c50`), which the port does not keep.
+    /// the same ([`Project::turns_left`]).
     Overrun(i64),
     Complete,
     /// Done, and its overrun gave its first field points.
@@ -747,7 +775,7 @@ pub fn turn(
         }
         research.apps[i].project = Some(p);
     }
-    open(rules, research, rng, told);
+    open(rules, research, scores.leader, rng, told);
 }
 
 /// Completion (`0x55ec90`): the bonus to the fields if it overran, then
@@ -828,6 +856,7 @@ pub fn make_available(
     rules: &ResearchRules,
     research: &mut crate::research::Research,
     i: usize,
+    leader: u8,
     rng: &mut GameRng,
 ) -> Option<Told> {
     let (Some(rule), Some(app)) = (rules.applications.get(i), research.apps.get_mut(i)) else {
@@ -835,7 +864,7 @@ pub fn make_available(
     };
     let p = app
         .project
-        .get_or_insert_with(|| Project::new(rules, rule, app.first_level, rng));
+        .get_or_insert_with(|| Project::new(rules, rule, app.first_level, leader, rng));
     if p.state == state::AVAILABLE || p.state == state::COMPLETE {
         return None;
     }
@@ -851,6 +880,7 @@ pub fn know(
     rules: &ResearchRules,
     research: &mut crate::research::Research,
     i: usize,
+    leader: u8,
     rng: &mut GameRng,
 ) {
     let (Some(rule), Some(app)) = (rules.applications.get(i), research.apps.get_mut(i)) else {
@@ -858,7 +888,7 @@ pub fn know(
     };
     let p = app
         .project
-        .get_or_insert_with(|| Project::new(rules, rule, app.first_level, rng));
+        .get_or_insert_with(|| Project::new(rules, rule, app.first_level, leader, rng));
     if p.state == state::COMPLETE {
         return;
     }
@@ -880,6 +910,7 @@ pub fn sabotage(research: &mut crate::research::Research, i: usize) {
 pub fn open(
     rules: &ResearchRules,
     research: &mut crate::research::Research,
+    leader: u8,
     rng: &mut GameRng,
     told: &mut Vec<(usize, Told)>,
 ) {
@@ -891,7 +922,8 @@ pub fn open(
                 if st == 0 {
                     continue;
                 }
-                let mut p = Project::new(rules, &rules.applications[i], app.first_level, rng);
+                let rule = &rules.applications[i];
+                let mut p = Project::new(rules, rule, app.first_level, leader, rng);
                 match st {
                     state::COMPLETE => {
                         p.points = p.cost;
@@ -1120,7 +1152,7 @@ mod tests {
             },
         ];
         let mut rng = GameRng::stream(1, &[2]);
-        open(&r, &mut res, &mut rng, &mut Vec::new());
+        open(&r, &mut res, 0, &mut rng, &mut Vec::new());
         // Needs nothing: known at once.
         assert_eq!(res.apps[0].project.unwrap().state, state::COMPLETE);
         // Field level 1, needs 2: one short, shown.
@@ -1174,7 +1206,7 @@ mod tests {
         };
         first.apps = vec![App::default(), app, App::default()];
         let mut dice = GameRng::stream(1, &[2]);
-        make_available(&r, &mut first, 1, &mut dice);
+        make_available(&r, &mut first, 1, 0, &mut dice);
         let run = |over: u32, scores: Scores| {
             let mut res = first.clone();
             let p = res.apps[1].project.as_mut().unwrap();
@@ -1204,6 +1236,47 @@ mod tests {
         };
         let (p, next) = run(2, before);
         assert_eq!((p.cost, p.percent, p.overruns, next), (33, 7, 2, still));
+    }
+
+    /// The original's own figures (`+0x38`) in its saves, with the roll each
+    /// project keeps.
+    #[test]
+    fn turns_left_are_the_originals_with_its_roll() {
+        let p = |cost, percent, points, slack| Project {
+            cost,
+            percent,
+            funding: FULL,
+            rate: rate(cost, percent, FULL),
+            points,
+            slack,
+            ..Default::default()
+        };
+        // Soil Enrichment on turn 38, then on 39, a turn before it was done.
+        assert_eq!(p(74, 22, 48, 12).turns_left(), 11);
+        assert_eq!(p(74, 22, 64, 12).turns_left(), 10);
+        assert_eq!(p(120, 18, 21, 1).turns_left(), 3);
+        // Too few: 7.7 turns, said to be 6.
+        assert_eq!(p(211, 13, 0, 1).turns_left(), 6);
+        // The KLACKON turn 200 save's only one: a 3 adds nothing.
+        assert_eq!(p(10_300, 14, 0, 3).turns_left(), 8);
+        // Never under 1, and 1,000 without money.
+        assert_eq!(p(211, 21, 176, 1).turns_left(), 1);
+        for level in [0, 1] {
+            let mut none = p(211, 21, 176, 12);
+            none.fund(FULL);
+            none.fund(level);
+            assert_eq!(none.turns_left(), 1000);
+        }
+    }
+
+    #[test]
+    fn a_research_leader_shortens_the_roll() {
+        let most = |leader| {
+            let roll = |n| slack_roll(leader, &GameRng::new(n));
+            assert_eq!((0..500).map(roll).min(), Some(1));
+            (0..500).map(roll).max().unwrap()
+        };
+        assert_eq!([0, 1, 4, 10, 11].map(most), [12, 12, 10, 7, 7]);
     }
 
     #[test]
@@ -1363,7 +1436,13 @@ mod tests {
             };
             3
         ];
-        open(&r, &mut res, &mut GameRng::stream(1, &[4]), &mut Vec::new());
+        open(
+            &r,
+            &mut res,
+            0,
+            &mut GameRng::stream(1, &[4]),
+            &mut Vec::new(),
+        );
         assert_eq!(res.effects.add(Tag::new("Eff")), Fixed::from_int(2));
     }
 }

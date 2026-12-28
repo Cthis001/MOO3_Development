@@ -1,9 +1,10 @@
-# Handoff: our strength at Tania (row 8.1), 2026-12-27
+# Handoff: TURNS REMAINING on the Research tab (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
+([what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
+[Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
 [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
@@ -87,33 +88,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/8.1-tania-strength.md). Network protocol 69.
+[Plan and outcome](docs/plans/research-turns-remaining.md). Research itself, the turn rules and the
+network protocol are unchanged.
 
-* The scheduler at Tania (KLACKON, turn 202) shows 11 against 180, as in the
-  original; it showed 10. The strength was counted right. A system ship that Tania
-  finishes that turn is in the battle in the original, and came after it in the port.
-* Planets now spend their budgets and finish their queues with the orders, before the
-  battles. Ships and orbitals finished in a turn fight in it, everywhere.
-* Older saves keep the old rule (`PastRules::spends_after_battles`,
-  `rules-69.moo3save`).
+* The original adds a roll of 1 to 12, less 3, to every project's turns, made once with the project
+  (`0x560c50`, `+0x48`). The port now shows the same figure, wrong as it is
+  ([research.md](docs/reverse-engineering/research.md), "The turns it is said to need"), on the
+  Research tab and in the SitRep's lines on overruns and sabotage. Nothing else shows it.
+* The roll comes from the original's saves. For a new project it is taken beside the game's dice
+  (`GameRng::aside`), so no other roll moves; it is not in the state hash, as no rule reads it.
+* The line on sabotage gave the turns after the cost went up; now those from before, as there.
 
 ## Left
 
-* In the same step the original also disbands and scraps the task forces marked for it
-  and breaks up marked ground forces (`0x6c34a0`), before the battles. The port does
-  that after them, so a marked task force still fights.
-* A planet's missile base destroys too much. Tania's planet finishes one on turn 202;
-  the enemy then loses about 37 of 180 ships in the port (0 to 58 over 12 dice) and
-  12 to 18 in the original (six runs). QA's note of 180/180 did not come again.
-  Scripts that load the save in a copy of the original, end the turn, read planets'
-  buildings and cede the battle are in `MOO3_RE/tania` (`one.py`, `r7.py`; the copy
-  itself is deleted).
-* The lists of [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
-  [when fighters leave in a space battle, and how they fly in](docs/handoffs/first-launch/handoff.md),
-  [unrest words, Escape and box limits](docs/handoffs/unrest-words-and-box-limits/handoff.md),
-  [Alzirr's most people](docs/handoffs/remembered-limits/handoff.md),
-  [shots behind nearer ships](docs/handoffs/shots-behind-ships/handoff.md),
-  [SURVEY's second look](docs/handoffs/survey-second-look/handoff.md),
-  [how long a planet holds out](docs/handoffs/planet-holds-out/handoff.md),
-  [how a space battle looks](docs/handoffs/battle-looks/handoff.md)
-  and the handoffs they name still stand.
+* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. Expect 8, 10 and 14 there.
+* Older saves load slowly once, as the state has a new field.
+* A second sabotage of one project in one turn would show the turns after the first; the original
+  still has those from the turn's start.
+* The lists of [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
+  [Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
+  [when fighters leave](docs/handoffs/first-launch/handoff.md) and the handoffs they name still stand.
