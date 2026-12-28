@@ -12784,10 +12784,12 @@ impl Hud {
     }
 
     /// The planets list keeps its place as its order or its planets change,
-    /// or goes as far as shows the picked one (`0x4c8760`).
+    /// or goes as far as shows the picked one (`0x4c8760`). A picked planet
+    /// that is not in the list any more is let go (`0x4c881b`).
     fn planets_again(&mut self, state: &GameState, player: Option<EmpireId>) {
         let spots = self.planet_spots(state, player).unwrap_or_default();
         let picked = spots.iter().position(|s| Some(*s) == self.planet_pick);
+        self.planet_pick = self.planet_pick.filter(|_| picked.is_some());
         let fit = scroll_bar::LineFit {
             room: 0.0,
             total: spots.len(),
@@ -22846,6 +22848,79 @@ mod tests {
         let less = scroll_bar::LineFit { total, ..fit };
         assert!(total > fit.shown && total < fit.total);
         assert_eq!(hud.planet_bar.first(less), total - fit.shown);
+    }
+
+    /// The filters on the turn-200 save, against the original's lists of the
+    /// same save read from its memory: how many planets each keeps, and the
+    /// places in the whole list of those two of them do.
+    #[test]
+    fn the_planets_filters_keep_what_the_originals_do() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let all = hud.planet_spots(&state, me).unwrap();
+        let mut kept = |filters: &[u8]| {
+            hud.planet_filters = filters.iter().fold(0, |f, k| f | 1 << k);
+            let of = |s| all.iter().position(|a| *a == s).unwrap();
+            let spots = hud.planet_spots(&state, me).unwrap();
+            spots.into_iter().map(of).collect::<Vec<_>>()
+        };
+        let counts: Vec<usize> = (0..8).map(|k| kept(&[k]).len()).collect();
+        assert_eq!(counts, [7, 7, 52, 43, 51, 46, 97, 0]);
+        let nobody = [
+            0, 1, 2, 3, 4, 5, 51, 52, 53, 76, 77, 96, 97, 98, 99, 100, 105, 106, 107, 108, 109,
+            110, 149, 157, 173, 246, 247, 248, 280, 281, 282, 283, 284, 285, 293, 294, 295, 296,
+            302, 303, 304, 305, 308, 309, 310, 311, 344, 345, 346, 347, 348,
+        ];
+        assert_eq!(kept(&[4]), nobody);
+        assert_eq!(kept(&[2, 4]).len(), 8);
+        let within = [
+            0, 1, 2, 3, 4, 5, 51, 52, 53, 96, 97, 98, 99, 100, 105, 106, 107, 108, 109, 110, 157,
+            164, 246, 247, 248, 282, 283, 284, 285, 293, 294, 295, 296, 302, 303, 304, 305, 308,
+            309, 310, 311, 344, 345, 346, 347, 348,
+        ];
+        assert_eq!(kept(&[5]), within);
+    }
+
+    /// A filter that hides the picked planet lets it go and the list keeps
+    /// its place; one that leaves it brings it into view. The places are
+    /// the original's own, on the same save.
+    #[test]
+    fn a_filter_lets_a_hidden_planet_go() {
+        let Some((mut hud, state, me)) = planets_screen() else {
+            return;
+        };
+        let spots = hud.planet_spots(&state, me).unwrap();
+        // Filter, line picked, first line then, and the line picked and the
+        // first line with the filter on, then off again.
+        for (filter, line, at, on, off) in [
+            (3, 0, 10, (Some(0), 0), (Some(0), 0)),
+            (3, 1, 10, (Some(1), 1), (Some(1), 1)),
+            (3, 3, 10, (Some(3), 3), (Some(3), 3)),
+            (3, 6, 4, (None, 4), (None, 4)),
+            (2, 12, 10, (Some(1), 1), (Some(12), 9)),
+            (2, 16, 36, (None, 36), (None, 36)),
+            (3, 12, 20, (None, 20), (None, 20)),
+        ] {
+            let whole = scroll_bar::LineFit {
+                room: 310.0,
+                total: spots.len(),
+                shown: main_screen::PLANET_LINES,
+            };
+            hud.planet_bar = Default::default();
+            hud.planet_bar = hud.planet_bar.step(at, whole);
+            hud.planet_pick = Some(spots[line]);
+            for want in [on, off] {
+                hud.planet_filters ^= 1 << filter;
+                hud.planets_again(&state, me);
+                let now = hud.planet_spots(&state, me).unwrap();
+                let pick = now.iter().position(|s| Some(*s) == hud.planet_pick);
+                let total = now.len();
+                let first = hud.planet_bar.first(scroll_bar::LineFit { total, ..whole });
+                assert_eq!((pick, first), want, "line {line}, filter {filter}");
+                assert_eq!(pick.is_some(), hud.planet_pick.is_some());
+            }
+        }
     }
 
     /// The list starts at the top each time the screen opens and after END

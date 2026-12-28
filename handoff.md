@@ -1,9 +1,10 @@
-# Handoff: the tab bar's end, LAUNCH and the colour list (row 7.14), 2026-12-28
+# Handoff: the Planets list's filters and SCRAP ITEM's details (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how a space battle ends](docs/handoffs/battle-end/handoff.md),
+([the tab bar's end, LAUNCH and the colour list](docs/handoffs/tab-bar-launch-colours/handoff.md),
+[how a space battle ends](docs/handoffs/battle-end/handoff.md),
 [a force picked in a space battle](docs/handoffs/force-box/handoff.md),
 [a new game's first turns](docs/handoffs/first-turns/handoff.md),
 [late turns and memory in big games](docs/handoffs/late-turns/handoff.md),
@@ -118,21 +119,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/tab-bar-launch-colours.md). Client only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/planets-filter-scrap-details.md). Client only: no turn rule, order, protocol or save change.
 
-* **The bottom tab bar** ends where the frame does in a window of any size. The original's VICTORY tab runs
-  past 800 too and its window cuts it, so the port now cuts the whole main screen at 800 by 600.
-* **The form of CREATE GAME** shows LAUNCH greyed until CREATE is pressed; then CREATE, CREATE GAME and
-  RESUME GAME are greyed. Its heading, and that of SELECTED GAME INFO, stand where the original's do.
-* **The colour list** of CHOOSE RACE closes as the button goes down off it.
+* **No Enemy Presence** drops every system where any other empire has a planet, an outpost, people or a waiting task
+  force (`settling::others_at`), at war or not. It dropped only stars with a task force of an empire at war.
+* **Within Borders** also keeps a star where the empire has only an outpost or people, or that its systems enclose
+  (`settling::within_borders`). QA had not seen this one: the count was 45, the original's 46.
+* **A picked planet that a filter hides is let go**, and its order buttons go grey. The list then keeps its place;
+  it goes to the top only for a picked planet that stands first in the new list, or past a short list.
+* **SELECTED ITEM DETAILS** stay after SCRAP ITEM, the button greyed with its words, until the next pick. The same
+  holds for a building once it is ordered and offered no more (read in the code only).
 
 ## Left
 
-* GAME MENU's list closes in the original as a button goes down off it too (`0x44e820`); over a control that
-  waits for the release the port closes it as the button is let go. Read in the code only, not tried.
-* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
+* The older build list outside the planet screen (`main_screen::build_queue_content`) was not touched.
+* What was left before stands: GAME MENU's list, and a planet with task forces picked in a battle
+  ([the last handoff](docs/handoffs/tab-bar-launch-colours/handoff.md)).
 
 ## Traps
 
-* In the original's code of MULTI-PLAYER SETUP the button CREATE is called `launch` and LAUNCH `startGam`.
-* The four pixels past the frame still take a click for VICTORY; nothing is drawn there.
+* QA's "the original goes back to the top" was true for the planet picked there, not in general: seven picks were
+  measured in the running original, and the test `a_filter_lets_a_hidden_planet_go` holds their places.
+* `MOO3_RE/planetfilter` has the scripts that read the Planets list out of the original's memory: its planets, the
+  picked line, the first line and the filters (`lib.py`, `e1.py` to `e4.py`).

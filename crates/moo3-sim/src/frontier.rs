@@ -354,6 +354,20 @@ impl Walker<'_> {
     }
 }
 
+/// Star slot 37 (`0x6d5740`): the empire knows every lane and wormhole of the
+/// star, and each is enclosed, so it leads only to its own systems.
+pub fn inside(g: &Galaxy, fog: &Fog, me: EmpireId, star: StarId) -> bool {
+    let lanes = g.lanes.iter().map(|l| (l.from, l.to));
+    let holes = g.wormholes.iter().map(|w| (w.a, w.b));
+    let mut links = lanes.chain(holes).enumerate();
+    links.all(|(id, (a, b))| {
+        let enclosed = fog.enclosed.get(id).is_some_and(|m| m & (1 << me.0) != 0);
+        (a != star && b != star)
+            || a == b
+            || enclosed && (fog.is_explored(me, a) || fog.is_explored(me, b))
+    })
+}
+
 /// Bring the sets and marks up to date after a step of the turn: the stars
 /// explored in it (star slot 52 ends with slot 40), then each star where an
 /// empire lost its last planet (system slot 6, slot 41) or got its first
