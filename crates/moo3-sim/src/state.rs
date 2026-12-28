@@ -419,12 +419,64 @@ pub struct PastRules {
     /// empire has only people on a planet nobody owns or had a planet once,
     /// and such a system is nobody's to others. As until network protocol 73.
     pub migrants_stop_at_old_systems: bool,
+    /// The New Orions keep every ship they have in reserve, however many
+    /// ([`crate::military_ai::spare_reserves`]). As until network protocol
+    /// 74.
+    pub orions_keep_all: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 44] = [
+    pub const ALL: [PastRules; 45] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -471,6 +523,7 @@ impl PastRules {
             hides_behind_any_planet: false,
             before_reaches: false,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -518,6 +571,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -565,6 +619,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -612,6 +667,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -659,6 +715,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -706,6 +763,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -753,6 +811,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -800,6 +859,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -847,6 +907,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -894,6 +955,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -941,6 +1003,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -988,6 +1051,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1035,6 +1099,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1082,6 +1147,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1129,6 +1195,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1176,6 +1243,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1223,6 +1291,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1270,6 +1339,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1317,6 +1387,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1364,6 +1435,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1411,6 +1483,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1458,6 +1531,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1505,6 +1579,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1552,6 +1627,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1599,6 +1675,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1646,6 +1723,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1693,6 +1771,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1740,6 +1819,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1787,6 +1867,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1834,6 +1915,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1881,6 +1963,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1928,6 +2011,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1975,6 +2059,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2022,6 +2107,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2069,6 +2155,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2116,6 +2203,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2163,6 +2251,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2210,6 +2299,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2257,6 +2347,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2304,6 +2395,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2351,6 +2443,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2398,6 +2491,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2445,6 +2539,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2492,6 +2587,7 @@ impl PastRules {
             hides_behind_any_planet: true,
             before_reaches: true,
             migrants_stop_at_old_systems: true,
+            orions_keep_all: true,
         },
     ];
 

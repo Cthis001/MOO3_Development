@@ -6001,6 +6001,92 @@ fn an_empire_without_planets_dies_and_the_last_one_wins() {
 /// The New Orions are empire 0 in a real game: at Orion on an Elder
 /// homeworld, in seat 2 with the presidency, knowing the Antaran
 /// technologies, with their fields well along; the players follow from 1.
+/// At Easy the New Orions keep 200 ready warships (`MaxOrionReserves`) and
+/// scrap the rest, sparing the designs they began with; at Hard they keep all.
+#[test]
+fn real_new_orions_scrap_spare_warships() {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, PastRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let game = |difficulty| {
+        let config = GalaxyConfig {
+            star_count: 60,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(moo3_sim::RaceRules::new(&g, difficulty)),
+            fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(&g, &designs))),
+            ..GalaxyConfig::default()
+        };
+        let mut s = GameState::with_empires(8, &config, &setups);
+        let me = moo3_sim::empire::NEW_ORIONS;
+        // 150 ships of a design of their own on top of what they start with.
+        let own = &s.empires[0].designs;
+        let star = own.iter().position(|d| d.kind == HullKind::Star).unwrap();
+        let mut design = own[star].clone();
+        design.name = "Later".into();
+        let made = own.len() as u16;
+        s.empires[0].designs.push(design);
+        let like = s.fleets.ships.iter().find(|x| x.owner == me);
+        let like = like.unwrap().clone();
+        for _ in 0..150 {
+            let mut ship = like.clone();
+            ship.id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+            ship.design = made;
+            ship.orbit = None;
+            s.fleets.ships.push(ship);
+        }
+        (s, me, made)
+    };
+    let scrapped = |s: &GameState, me| -> Vec<moo3_core::ShipId> {
+        let orders = moo3_sim::ai::orders(s, me);
+        let ships = orders.into_iter().filter_map(|c| match c {
+            Command::ScrapShips { ships, on: true } => Some(ships),
+            _ => None,
+        });
+        ships.flatten().collect()
+    };
+    let (s, me, made) = game(0);
+    let ready = s.fleets.ships.iter().filter(|x| {
+        let d = &s.empires[0].designs[usize::from(x.design)];
+        x.owner == me && x.task_force.is_none() && d.kind == HullKind::Star
+    });
+    let over = ready.count() - 200;
+    assert!(over > 0);
+    let ships = scrapped(&s, me);
+    assert_eq!(ships.len(), over);
+    for id in &ships {
+        assert_eq!(s.fleets.ships[id.0 as usize].design, made);
+    }
+    let left = |past| {
+        let mut s = s.clone();
+        s.advance_by(&[], past);
+        let ships = s.fleets.ships.iter();
+        ships
+            .filter(|x| x.owner == me && x.design == made && !x.gone)
+            .count()
+    };
+    assert!(left(PastRules::default()) < 150);
+    let old = PastRules::ALL.into_iter().find(|p| p.orions_keep_all);
+    assert_eq!(left(old.unwrap()), 150, "as until protocol 74");
+    let (s, me, _) = game(2);
+    assert!(scrapped(&s, me).is_empty());
+}
+
 #[test]
 fn real_new_orions() {
     use moo3_sim::senate::seat;
