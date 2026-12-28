@@ -249,7 +249,7 @@ impl Told {
 /// How the list that tells of the battle fits its box: `tall` high, in the
 /// box's `room`. Its bar and the wheel go by it from then on.
 pub fn told_fit(tall: f32, room: f32) -> Fit {
-    let fit = Fit { room, tall };
+    let fit = Fit::new(room, tall).on_track(room - 29.0);
     screen::drew_list(REPORT_LIST, fit);
     fit
 }
@@ -257,10 +257,7 @@ pub fn told_fit(tall: f32, room: f32) -> Fit {
 /// How the OVERVIEW tab's list fits its box.
 pub fn overview_fit() -> Fit {
     let tall = OVERVIEW_HEADER.2 + FIGHTERS.len() as f32 * OVERVIEW_LINE.2;
-    Fit {
-        room: OVERVIEW_ROOM,
-        tall,
-    }
+    Fit::new(OVERVIEW_ROOM, tall).on_track(OVERVIEW_ROOM - 29.0)
 }
 
 /// Rects whose words are titles, at the top.

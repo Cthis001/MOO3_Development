@@ -290,7 +290,7 @@ impl Screen {
 
     /// How a list's `n` rows fit its box.
     fn fit(n: usize, boxed: &Area) -> Fit {
-        Fit::even(n, ROW, boxed.size[1])
+        Fit::within(boxed, n as f32 * ROW)
     }
 
     /// The rows of both lists that show, whole or cut, where they go.
@@ -618,6 +618,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            track: None,
             waits: false,
         }
     }

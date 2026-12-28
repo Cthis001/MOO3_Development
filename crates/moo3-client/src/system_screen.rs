@@ -1638,7 +1638,7 @@ pub struct ForceRows {
 impl ForceRows {
     /// How the list fits its box.
     pub fn fit(&self) -> Fit {
-        Fit::even(self.n.div_ceil(2), FORCE_STEP, self.size[1])
+        Fit::even(self.n.div_ceil(2), FORCE_STEP, self.size[1]).on_track(self.size[1] - 29.0)
     }
 
     /// The box's far corner, the scroll bar left out.

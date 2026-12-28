@@ -1,9 +1,10 @@
-# Handoff: a planet picked in a space battle (row 8.1), 2026-12-28
+# Handoff: rows of scrolled lists on the original's pixel (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
+([a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
+[the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
 [Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
 [solid lines on the HISTORY graph](docs/handoffs/solid-graph-lines/handoff.md),
 [rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
@@ -109,30 +110,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-planet-box.md). Rules: "The panel" in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Client and the recording of a
-battle only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/list-rows-pixel.md). How it goes, with the measured table: "Lists that scroll by pixels" in
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md). Client only: no turn rule, order, protocol or save
+change.
 
-* **A planet's box** at Tania says 99 volleys and one missile, beam and fighter base to the end, as the
-  original's. The bases were always there and fired; the box looked at the planet after the turn, when a
-  beaten planet has lost them. The recording now keeps the bases and the volleys left.
-* **One click** on a planet or task force in the field opens its box, as it is the only one picked.
-* **The lines' titles** are the string table's: "Missile Volleys Remaining", not "Missile Status".
-* **The planet's icon** was already right since PR 725, which is later than QA's build. Looked at with the
-  graphics card and in software.
+* Every list that scrolls by pixels now shows its rows on the pixel the original does. Two things were off: the
+  original cuts a row's place on the screen to a whole pixel where the port rounded, and an arrow, the wheel and
+  the track go by the height of the bar's track, which the port took as 30 less than the box for every list. The
+  layouts give each its own (27, 28, 29 or 32 less).
+* `scroll_bar::Fit` holds the track and where the box starts; `Fit::within` takes both from the box's `Area`,
+  `Fit::in_layout` from the layout. The few figures written in the code are held against the layouts by a test.
+* Measured in the running original: a Master's note, Technology's information and MATRIX, HISTORY's empires,
+  the SitRep, the encyclopedia's topics, LOAD GAME and a planet's build items.
 
 ## Left
 
-* **Titles on other screens.** A layout's text carries a string key beside its own words. The original shows
-  the key's words; the port shows the layout's unless a screen fills them in. They differ here and may
-  elsewhere. Comparing `MOO3_RE/layouts_values.txt` with the string table would list them all.
-* With a planet and task forces picked, the original lists the planet first; the port does not.
-* In QA's battle the original kept the planet in the list with an empty bar until the end; the port takes a
-  lost planet off the list. Whether the original's counted as destroyed there was not looked into.
+* The parts list of SHIP DESIGN, SPECIALS, the leaders' and spies' lists, the Senate's, the race screens' and
+  the network games' follow the layouts and the same code, and were not seen scrolling in the original.
+* HISTORY's graph across cuts as the lists do; it was not measured.
 
 ## Traps
 
-* While a battle is watched the game's state is already past the turn. Anything a battle can change must
-  come from the `Film`.
-* Scripts are in `MOO3_RE/row_buttons`: `portbox.py` with `bx1.py` to `bx3.py` go to Tania and click the
-  planet, `sz.py` sets the window's size.
+* LOAD GAME's box starts at 221.5, SAVE GAME's at 221: the same list shows a pixel apart.
+* Two rects of a layout can share a name (`MatrxRct`, `TFrcsRct`): `screen::room_and_track` takes the one with
+  the `SCRRHOOK`.
+* Scripts are in `MOO3_RE/rowpix`: `hooks.py` reads every live scroll box of the running original from its
+  memory, `o1.py`/`o2.py` press the arrows there and write `rec.json`, `p1.py` plays the same in the port.

@@ -756,10 +756,7 @@ pub fn matrix_name_rect(k: usize) -> String {
 
 /// The matrix's list in its box, which scrolls by pixels (`SCRRHOOK`).
 pub fn matrix_fit(rows: usize) -> Fit {
-    Fit {
-        room: 220.0,
-        tall: rows as f32 * MATRIX_ROW_STEP,
-    }
+    Fit::even(rows, MATRIX_ROW_STEP, 220.0).on_track(191.0)
 }
 
 /// The row the matrix first shows at the top (`0x45a4c0`): the last row
@@ -6354,13 +6351,8 @@ const EXPEDITION_PHASES: [&str; 4] = ["OutbondR", "DstinatR", "ArcheolR", "Inbon
 
 /// How the expeditions' table that [`victory_status`] gives fits its box.
 pub fn expedition_fit(layout: &moo3_data::layout::Layout, view: &View) -> Fit {
-    let mut rects = layout.nodes.iter();
-    let list = rects.find(|n| n.name.text() == EXPEDITION_LIST);
     let rows = EXPEDITION_PHASES.iter().filter_map(|r| view.sizes.get(*r));
-    Fit {
-        room: list.and_then(|n| n.size()).map_or(0.0, |s| s[1]),
-        tall: rows.map(|s| s[1]).sum(),
-    }
+    Fit::in_layout(layout, EXPEDITION_LIST, rows.map(|s| s[1]).sum())
 }
 
 /// Scrolls the expeditions' table to where its bar is.
@@ -6580,10 +6572,8 @@ impl HistoryView {
 
 /// How the graph fits its rect across and down.
 pub fn graph_fits(size: [f32; 2], rect: [f32; 2]) -> [Fit; 2] {
-    [0, 1].map(|i| Fit {
-        room: rect[i],
-        tall: size[i],
-    })
+    let [across, down] = [0, 1].map(|i| Fit::new(rect[i], size[i]));
+    [across, down.on_track(rect[1] - 28.0)]
 }
 
 /// An empire's figure in a snapshot of the power graph, as `by` reads it
@@ -6831,7 +6821,7 @@ const HISTORY_ROOM: f32 = 150.0;
 
 /// How the list of `rows` empires fits its box.
 pub fn history_fit(rows: usize) -> Fit {
-    Fit::even(rows, HISTORY_ROW_STEP, HISTORY_ROOM)
+    Fit::even(rows, HISTORY_ROW_STEP, HISTORY_ROOM).on_track(121.0)
 }
 
 /// The HISTORY tab's empires (`0x45f4c0`): the power graph's own list, in
@@ -12196,9 +12186,9 @@ pub(crate) mod tests {
         assert!(at(Shown::Empire(slot), 3).starts_with("7 "));
         let mut h = HistoryView::default();
         // Eight rows of 25 in 150: a notch is 5 of the 30 the thumb goes,
-        // 8 of the 50 pixels under the box.
+        // 8.3 of the 50 pixels under the box, which show as nine.
         h.scroll(8, 1);
-        assert_eq!(h.list.above(history_fit(8)), 8.0);
+        assert_eq!(h.list.above(history_fit(8)), 9.0);
         h.scroll(8, 9);
         assert_eq!(h.list.above(history_fit(8)), 50.0);
         h.scroll(8, -9);
