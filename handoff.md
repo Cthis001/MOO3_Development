@@ -1,9 +1,10 @@
-# Handoff: a loaded save's colonies (row 7.14), 2026-12-27
+# Handoff: the star map's place, and presses and drags on it (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([words at the original's height](docs/handoffs/word-heights/handoff.md),
+([a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
+[words at the original's height](docs/handoffs/word-heights/handoff.md),
 [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
 [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
 [TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
@@ -92,21 +93,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/loaded-colonies.md), QA items 344 to 346 on the long game's turn 100
-save. The turn rules, the dice and the network protocol are unchanged.
+[Plan and outcome](docs/plans/map-place-and-presses.md); how the original does it is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Where the map is centred, and what a press on
+it does". Only the client changed.
 
-* The unrest factors just after a load have no piracy, name the empire's leaders and are called by
-  the game's own texts ("Human", "Leader Effect"), as the original's
-  ([government-unrest-research.md](docs/reverse-engineering/government-unrest-research.md)).
-* PLANETARY INFRASTRUCTURE lists a queued spaceport among the planet's improvements in progress.
-  Psi Leonis VII's was queued all along, just not shown.
-* Deanton IV's money (346) is chance: the viceroy plans again as a loaded turn opens, in both games.
-  When its dice pick a research area, the port gives the original's figures to the unit.
+* Going to a star centres the map on its place cut to whole parsecs, as in the original (bug 202, kept).
+  Stars now lie within a pixel of the original's on KLACKON turn 200 (they were 4 left and 4 up) and
+  HUMAN turn 1, at 800x600 and 1280x800.
+* Star names with a tail (g, p, q) stood 2 pixels high: a name now stands on its base line. The names
+  were 2 up and 3 left; of the 20 that could be measured none is off in height now, and none by more than
+  a pixel across, at 800x600 and 1280x800.
+* The left button acts on the map as it goes down (`Hud::press_map`); letting go only drops a ship
+  picture that was dragged.
+* A right-button drag goes as far as the original's, 2.35 times the pointer's way at the closest zoom,
+  and the map stops where the original's does (bug 203, kept: the box is mirrored). A slow drag does
+  nothing, as there (bug 204, kept); how slow hangs on the original's frame rate, the port takes 60.
+* The farthest zoom was right: 1 pixel a parsec in both games. QA's port needed more notches only
+  because of the notch's size, which PR 710 changes.
 
 ## Left
 
-* The factors after a played turn were not set beside the original's; it does show piracy then.
-* QA item 347, the Planets list's selection after coming back from a planet, was not looked at.
-* For QA: compare a loaded colony's production and queues only where both games queued the same area.
-* The lists of [words at the original's height](docs/handoffs/word-heights/handoff.md) and the
-  handoffs it names still stand.
+* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. The same rule explains the 6
+  pixels at the start; the Home key tilts the map in both games, for as long as it is held, so what was
+  measured after it depends on the press. Use `h` to go home when comparing.
+* The original's map was read from its memory: `MOO3_RE/mapplace` (`orig.py`, `mem.py`, `t1.py` to
+  `t6.py`; the copy of the game was deleted, copy the install to `orig/` again).
+* The lists of [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md), [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for its first
+  line, the star names, done here), [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md)
+  and the handoffs they name still stand.

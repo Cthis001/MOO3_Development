@@ -90,11 +90,28 @@ impl Camera {
         self.center[1] -= (dy * c - dx * s) / self.zoom;
     }
 
-    /// Keeps the middle of the view among the stars, whose box is `lo` to
-    /// `hi` (`0x5678e0`).
+    /// Moves the map by what the right button dragged it, `dx, dy` pixels,
+    /// in one picture (`0x567c00`, `0x5676f0`): 2.35 times as far as the
+    /// pointer at the speed `setting` (`MapScrollingSpeed`) 50 and the
+    /// closest zoom. As in the original it goes by whole steps of a third of
+    /// a parsec on the screen, what is over is lost, and more than 127 steps
+    /// turn round (a signed byte).
+    pub fn drag(&mut self, dx: f32, dy: f32, setting: u32) {
+        // The original's third, a little over one: whole steps fall short.
+        let step = f64::from(self.zoom) * f64::from(0.333_333_34_f32);
+        let by = 0.01 * crate::cursors::scroll_speed(setting, self.zoom / self.scale());
+        let [dx, dy] =
+            [dx, dy].map(|d| f32::from((f64::from(d) / step) as i32 as i8) * by * self.zoom);
+        self.pan(dx, dy);
+    }
+
+    /// Keeps the middle of the view near the stars, whose box is `lo` to
+    /// `hi` (`0x5678e0`). The original cuts the box to whole parsecs and
+    /// holds it against the middle with its sign turned, so it lies mirrored.
     pub fn keep_in(&mut self, (lo, hi): ([f32; 2], [f32; 2])) {
         for i in 0..2 {
-            self.center[i] = self.center[i].clamp(lo[i], hi[i]);
+            let (lo, hi) = (lo[i].min(0.0).trunc(), hi[i].max(0.0).trunc());
+            self.center[i] = self.center[i].clamp(-hi, -lo);
         }
     }
 
@@ -147,6 +164,13 @@ impl Camera {
         self.zoom = self.limited(OPENING_ZOOM * self.scale());
     }
 
+    /// Goes to the star at `at`, which the original does by whole parsecs:
+    /// the fraction is cut off, and the star is that far from the middle
+    /// (`0x570a70`; a ship picture's place is not cut, `0x570ea0`).
+    pub fn look_at_star(&mut self, at: [f32; 2]) {
+        self.look_at(at.map(f32::trunc));
+    }
+
     /// Centres and zooms so that the box from `min` to `max` fills the
     /// window, with a margin.
     pub fn fit(&mut self, min: [f32; 2], max: [f32; 2]) {
@@ -158,12 +182,12 @@ impl Camera {
         self.zoom = self.limited(zoom);
     }
 
-    /// The view a game opens on, as the original's: `home` at the centre,
+    /// The view a game opens on, as the original's: at the star `home`,
     /// [`OPENING_ZOOM`] pixels a parsec of the original's screen, however
     /// big the window shows it.
     pub fn open_on(&mut self, home: [f32; 2]) {
         self.level();
-        self.look_at(home);
+        self.look_at_star(home);
     }
 }
 
@@ -218,9 +242,66 @@ mod tests {
         let zhardan = [-57.341843, 28.423813, 0.0];
         let mut c = Camera::new([800.0, 600.0]);
         c.open_on(unuk);
+        let home = c.to_screen([unuk[0], unuk[1], 0.0]);
         let at = c.to_screen(zhardan);
-        assert!((at[0] - (400.0 - 320.0)).abs() < 2.0, "{at:?}");
-        assert!((at[1] - (300.0 - 237.0)).abs() < 2.0, "{at:?}");
+        assert!((home[0] - at[0] - 320.0).abs() < 2.0, "{at:?}");
+        assert!((home[1] - at[1] - 237.0).abs() < 2.0, "{at:?}");
+    }
+
+    /// Read from the running original's memory: where the map was centred on
+    /// two saves, and the pixel it drew the home star at.
+    #[test]
+    fn a_star_is_looked_at_by_whole_parsecs() {
+        let voross = [43.742096, 10.56543];
+        let mut c = Camera::new([800.0, 600.0]);
+        c.look_at_star(voross);
+        assert_eq!(c.center, [43.0, 10.0]);
+        let at = c.to_screen([voross[0], voross[1], 22.0]);
+        assert!(close(at, [404.45258, 303.39258]), "{at:?}");
+        c.open_on([-4.340866, 67.89087]);
+        assert_eq!(c.center, [-4.0, 67.0]);
+        // A ship picture is looked at where it is.
+        c.look_at(voross);
+        assert_eq!(c.center, voross);
+    }
+
+    /// Measured in the running original at the closest zoom: 100 pixels in
+    /// one picture moved the map 38.34 parsecs, ten times 10 pixels 31.30,
+    /// and fifty times 2 pixels not at all.
+    #[test]
+    fn a_drag_goes_by_whole_steps_a_picture() {
+        for (scale, times, pixels, far) in [
+            (1.0, 1, 100.0, 38.3446),
+            (1.0, 10, 10.0, 31.3017),
+            (1.0, 50, 2.0, 0.0),
+            // The same in a window twice as big.
+            (2.0, 10, 20.0, 31.3017),
+            // Too far for one picture: 149 steps are 107 the other way.
+            (1.0, 1, 300.0, -83.732),
+        ] {
+            let mut c = Camera::new([800.0 * scale, 600.0 * scale]);
+            c.zoom = 6.0 * scale;
+            for _ in 0..times {
+                c.drag(-pixels, pixels, 50);
+            }
+            assert!((c.center[0] - far).abs() < 0.01, "{pixels} {c:?}");
+            assert!((c.center[1] + far).abs() < 0.01, "{pixels} {c:?}");
+        }
+    }
+
+    /// Where the original's map stopped on HUMAN turn 1.
+    #[test]
+    fn the_box_that_stops_the_map_is_mirrored() {
+        let stars = ([-273.54, -194.59], [264.5, 187.08]);
+        let mut c = Camera::new([800.0, 600.0]);
+        for (to, stops) in [
+            ([-900.0, -900.0], [-264.0, -187.0]),
+            ([900.0, 900.0], [273.0, 194.0]),
+        ] {
+            c.center = to;
+            c.keep_in(stars);
+            assert_eq!(c.center, stops);
+        }
     }
 
     #[test]
