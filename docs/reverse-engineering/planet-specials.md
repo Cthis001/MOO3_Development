@@ -75,7 +75,10 @@ thousands of AU.
   (`+0x9c`) again before turn 1: only its constructor (`0x6714a0`) clears
   it, before the galaxy is made. So an abandoned colony on **another**
   planet of the home system does open the game with its `mAddGold`, 1,000 to
-  10,000 AU. That is by the code; no save at hand shows one.
+  10,000 AU. A fresh game of the original shows one (`MOO3_RE/young_money/g5`,
+  2026-12-28): empire 3 opens turn 1 with 3,588 AU, 3,366 of it from an
+  abandoned colony on its home system's first planet, and has 2,887 AU a turn
+  later. The port, from that save, has 2,887 too.
 * None of these finds is told: the SitRep is shut while a game is made
   (`0x587990` at the start of `0x4c62d0`, `0x587980` at its end).
 * The saves agree. In the turn 1 saves of two games (21 empires with the New
