@@ -1,10 +1,9 @@
-# Handoff: a planet picked in a space battle (row 8.1), 2026-12-28
+# Handoff: rows of lists act when let go (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([solid lines on the HISTORY graph](docs/handoffs/solid-graph-lines/handoff.md),
-[rows of lists act when let go](docs/handoffs/list-rows-let-go/handoff.md),
+([a fleet lasts as long as the original's](docs/handoffs/fleet-lasts/handoff.md),
 [as many beams as the original's](docs/handoffs/beams-shown/handoff.md),
 [joining a game by address](docs/handoffs/typed-host-address/handoff.md),
 [when enemy fighters arrive](docs/handoffs/fighters-ways/handoff.md),
@@ -106,30 +105,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/8.1-planet-box.md). Rules: "The panel" in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md). Client and the recording of a
-battle only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/list-rows-let-go.md). Which rows wait and which do not: "Rows of lists" in
+[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md). Client only: no turn rule, order, protocol or save
+change.
 
-* **A planet's box** at Tania says 99 volleys and one missile, beam and fighter base to the end, as the
-  original's. The bases were always there and fired; the box looked at the planet after the turn, when a
-  beaten planet has lost them. The recording now keeps the bases and the volleys left.
-* **One click** on a planet or task force in the field opens its box, as it is the only one picked.
-* **The lines' titles** are the string table's: "Missile Volleys Remaining", not "Missile Status".
-* **The planet's icon** was already right since PR 725, which is later than QA's build. Looked at with the
-  graphics card and in software.
+* Each kind of row was held in the running original first. Most work when the button is let go, and nothing
+  happens when it is dragged off; the port's now do the same. Planets, FLEETS, the encyclopedia's entries and
+  the schools' sliders work at the press in the original, and still do here.
+* AGENT INSERTION's bar is dark blue-grey while its box is open.
+* A click anywhere on a school's row but its slider picks the school, not only on its name.
+* A battle's panel beside the original's: the buttons matched. A drag from the panel to the field now draws a
+  selection box, and the box on the right explains the button under the pointer when it has no task force's
+  figures to show. A picked planet's picture no longer spills over the panel.
+* The GAME MENU's items work as the original's.
 
 ## Left
 
-* **Titles on other screens.** A layout's text carries a string key beside its own words. The original shows
-  the key's words; the port shows the layout's unless a screen fills them in. They differ here and may
-  elsewhere. Comparing `MOO3_RE/layouts_values.txt` with the string table would list them all.
-* With a planet and task forces picked, the original lists the planet first; the port does not.
-* In QA's battle the original kept the planet in the list with an empty bar until the end; the port takes a
-  lost planet off the list. Whether the original's counted as destroyed there was not looked into.
+* Still at the press in the port, and not held in the original: the lists of the item panels and of
+  task force and formation assembly, the ship rows of FLEETS, the rows of the multiplayer and race
+  screens, and the ground battle's. LEADERS, the agents in the field and Council rows had nobody in the save.
+* The rows of AGENTS IN THE FIELD and the leaders' lists wait in the port like the other Personnel lists;
+  that is a guess.
+* With a planet and task forces picked in a battle, the original lists the planet first; the port does not.
 
 ## Traps
 
-* While a battle is watched the game's state is already past the turn. Anything a battle can change must
-  come from the `Film`.
-* Scripts are in `MOO3_RE/row_buttons`: `portbox.py` with `bx1.py` to `bx3.py` go to Tania and click the
-  planet, `sz.py` sets the window's size.
+* The original can lose its picture when another DirectX program starts: run one game at a time, and try again.
+* Scripts are in `MOO3_RE/row_buttons`: `probe.py` holds a spot through every stage and prints what changed.

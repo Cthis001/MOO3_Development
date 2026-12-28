@@ -417,6 +417,16 @@ impl Ground {
         }
     }
 
+    /// As until network protocol 72 ([`Tactics::before_reaches`]).
+    fn before_reaches(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.before_reaches();
+        }
+    }
+
     /// Fighters fly round these planets and moons ([`Tactics::round`]).
     fn round(&mut self, bodies: Vec<(Point, i64)>, rng: GameRng) {
         if let Self::Map {
@@ -424,6 +434,14 @@ impl Ground {
         } = self
         {
             x.round(bodies, rng);
+        }
+    }
+
+    /// Task forces on cover orders hide behind the planet and its moons as the
+    /// original's do ([`Map::hide`]).
+    fn hides_behind(&mut self, bodies: crate::battle_map::Bodies) {
+        if let Self::Map { map, .. } = self {
+            map.bodies = Some(bodies);
         }
     }
 
@@ -2860,8 +2878,14 @@ pub fn fight_scheduled_battles(
                     orbitals.push(ids.len());
                 }
                 ids.push(i);
-                let mut combatant = CombatShip::from_profile(side as u8, &design.combat);
                 let rules = state.fleet_rules.as_ref();
+                let side = side as u8;
+                let mut combatant = match rules.filter(|_| state.past.before_reaches) {
+                    Some(rules) => {
+                        CombatShip::from_profile(side, &design.guns_by_the_table(&rules.weapons))
+                    }
+                    None => CombatShip::from_profile(side, &design.combat),
+                };
                 if let Some(rules) = rules.and_then(|f| f.design.as_ref()) {
                     let looks = design.bay_looks(rules);
                     for (b, look) in combatant.bays.iter_mut().zip(looks) {
@@ -3031,11 +3055,23 @@ pub fn fight_scheduled_battles(
             if state.past.before_volleys {
                 ground.before_volleys();
             }
+            if state.past.before_reaches {
+                ground.before_reaches();
+            }
             if (led || played) && !state.past.fighters_fly_straight {
                 let sizes = sizes_of(state, c.star, plan.at);
                 let sizes = sizes.into_iter().map(wings::closes);
                 ground.round(places.iter().copied().zip(sizes).collect(), ai.branch());
             }
+        }
+        if today && !state.past.hides_behind_any_planet {
+            let sizes = sizes_of(state, c.star, plan.at);
+            let sizes = sizes.into_iter().map(wings::closes);
+            let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;
+            ground.hides_behind(crate::battle_map::Bodies {
+                all: places.iter().copied().zip(sizes).collect(),
+                side: fighting.iter().find(its).map(|x| x.0 as u8),
+            });
         }
         if state.past.scouts_attack {
             ground.face_star();

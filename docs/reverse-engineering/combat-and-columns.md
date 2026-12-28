@@ -293,8 +293,15 @@ enemies are after whoever fires ("Ganging up and suppression"):
    `DmgDelta`; missiles and fighters keep the item's (`0x520e80`). The AI's
    estimate does not know of it.
 
-Case 3 is the ready-to-fire check (the clock has passed the next fire
-time), case 5 the AI's damage estimate over a run of distances (chance
+The shots and the fire delay are the design's (`+0xa8` and `+0xb0`, read by
+`0x520260`), as the mount and modifications leave them, not the
+`WeaponsTable` row's. At Tania a spinal mount fires every 5.5 seconds, a heavy one
+every 3.0, a light one every 2.0 and point defense every 1.88, where the row says 2.5.
+
+Case 3 is the ready-to-fire check (`0x53f8c2`): the clock has passed the next fire
+time, and the weapon's accuracy fall-off end is at least the distance, cut to a whole
+number. A gun out of its reach is left ready while longer ones of the same task force fire.
+The port's guns did neither until network protocol 73 (`PastRules::before_reaches`). Case 5 the AI's damage estimate over a run of distances (chance
 times shots over fire delay times damage, with the damage modifiers
 applied at every distance), and case 7 adds the near damage to a total.
 
@@ -485,7 +492,10 @@ planet gets (`0x54b230`) first takes the first enemy missile group (kind
 4) in the list within 8500 (the square is compared with 72,250,001) and
 with nothing in the way, then the first fighter group (kind 3), and only
 then its own target or the nearest ship (`0x54aa60`). All its ready
-weapons fire at the group chosen.
+weapons fire at the group chosen. The 8500 is for those with guns only: who has
+missiles or fighters to send (`+0x5a`, and the stack's `+0xd8` or `+0xdc`) takes the first group
+at any distance, and with none that near the one fired at last is kept while the guns
+reach it (`0x54b7d0`).
 
 **In the port** (`battle::{aim, shoot, launch, explode}`): the same order
 and speeds, at the one engagement distance of 4500. From there a missile
@@ -950,8 +960,13 @@ It returns at once with `disableFogOfWar` (`0x97a11c`) set, or in a battle
 nobody plays or watches (combat `+0x2b`).
 
 * Everything starts out seen (`+0x21` = 1). Every 10 seconds (`+0x30`), with
-  the jitter the shooters have, it is looked at again. The first look goes by
-  the battle's clock and not from when it was launched.
+  the jitter the shooters have, it is looked at again. The first look is due 10
+  seconds or so after 0 by a clock that is long past that when a battle starts, so it
+  comes at once. Read out of the running game at Tania: the task forces within the first
+  0.1 seconds, each launch within 0.02 of its start. From a far corner
+  most of the enemy is out of sight from the start, fighters too, and a missile base then
+  fires at the ships it does see. Until network protocol 73 the port's first look came 7 to
+  13 seconds in (`PastRules::before_reaches`).
 * Every object of the looking side has a try, even one that is gone. The
   chance is 75% plus, within 8500, `table[min(15, (8500 - d) x 0.002)]` percent
   (`0x90d8cc`: 1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35, 40, 45, 50), and
@@ -1006,7 +1021,7 @@ shooting's is (a coin flip, then 0 to 17 tenths of a second). Each time:
 
 **The cover map** (`0x54c5f0`). Everything in the battle but itself
 counts. Its side's other task forces (not of kinds 3 and 4 of field
-`+0x1a`) and every planet, of either side, are what it can hide behind;
+`+0x1a`), and the planet with its moons unless an enemy has them, are what it can hide behind;
 the enemy's task forces that would do damage at 1700 (`0x5a7e30` with
 1700, `0x6a4`), and the enemy's planets, are what it hides from. With
 nothing to hide behind it wanders. Otherwise the box around everything,
@@ -1020,7 +1035,8 @@ wide as it (1200 for a task force, `0x4b0`; for a planet 1000 plus 5 for
 each point of its size) starting `width + 600` behind it, from its two
 corners out along the lines from the threat as far as the diagonal, the
 corners on the cells and kept within 60000. Every cell in the strip
-(`0x54d910` lays it out in rows) gains 1, or 10 behind a planet. A cell is
+(`0x54d910` lays it out in rows) gains 1, or 10 behind a planet or moon nobody in the battle
+owns (owner `0xaa`); behind one its own side has, 1. A cell is
 a byte, so it wraps. The first cell to come out above all others is where
 the task force goes (`0x54c030`, kept on a movement order `0x54ece0` and
 pointed again by `0x54c1f0`).
@@ -1033,12 +1049,19 @@ wander are as above, in whole numbers. Missiles launch at the aim first,
 as they do at a led task force's target, and its guns prefer it when it
 is in range. The port's own:
 
-* the threats are the enemy's pieces with any range at all, and a
-  planet's shadow is as wide as the port's planet size (1000);
-* whether a cell is in a strip is tested at its corner, against the four
-  sides, rather than by the original's rows (`0x54d910` is not read);
+* the threats are the enemy's pieces with any range at all;
 * the jitter's rolls use the battle's own generator, as the port's other
   battle rolls do.
+
+Until network protocol 73 (`PastRules::hides_behind_any_planet`) every armed planet was worth
+10, the enemy's too, a planet's shadow was 1000 wide, and a cell counted when its
+corner was inside the strip's four sides. At Tania the enemy's carriers then came in behind our
+planet. Now they stay 27,000 to 45,000 off, as in the original
+([plan](../plans/8.1-fleet-lasts.md)).
+
+The strip's rows (`0x54d2d0`) have a fault of their own: when a shadow's lowest corner is off the
+map, its edges start there but its rows are counted from the map's first, so the shadow
+falls in the wrong place. The port does the same.
 
 ## Ways around the planets (pass 215)
 
