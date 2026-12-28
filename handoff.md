@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how task forces find their places](docs/handoffs/task-force-places/handoff.md),
+([Alt+Enter for full screen](docs/handoffs/full-screen-key/handoff.md),
+[how task forces find their places](docs/handoffs/forces-find-places/handoff.md),
 [LOAD GAME's list and the Planets pick over a turn](docs/handoffs/load-list-and-planet-pick/handoff.md),
 [the speed of AUTO-BUILD's colony ships](docs/handoffs/auto-build-speed/handoff.md),
 [a player who leaves is told once](docs/handoffs/left-told-once/handoff.md),

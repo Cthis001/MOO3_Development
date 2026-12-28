@@ -1,6 +1,7 @@
 # Handoff: how task forces find their places in a space battle (row 8.1), 2026-12-28
 
-Status lives in [`docs/project-plan.md`](../../project-plan.md).
+Status lives in [`docs/project-plan.md`](../../project-plan.md). What the root
+[`handoff.md`](../../../handoff.md) and the handoffs it names list under "Left" still stands.
 
 ## What this thread did
 

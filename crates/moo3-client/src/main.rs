@@ -14875,6 +14875,8 @@ struct App {
     edge_step: Option<std::time::Instant>,
     /// The map's keys held down, and when they last moved it.
     held: moo3_client::hotkeys::HeldKeys<winit::keyboard::PhysicalKey>,
+    /// Enter, for Alt+Enter.
+    enter: moo3_client::full_screen::EnterKey,
     held_step: Option<std::time::Instant>,
     /// When what the left button is held down on makes its next step.
     held_clock: moo3_client::held::Clock,
@@ -18508,6 +18510,38 @@ impl App {
             w.request_redraw();
         }
     }
+
+    /// Alt+Enter switches to full screen and back. Whether `event` is that
+    /// key, which nothing else may see.
+    fn full_screen_key(&mut self, event: &WindowEvent) -> bool {
+        use moo3_client::full_screen::{Act, Enter};
+        let WindowEvent::KeyboardInput {
+            event,
+            is_synthetic,
+            ..
+        } = event
+        else {
+            return false;
+        };
+        if event.logical_key != Key::Named(NamedKey::Enter) {
+            return false;
+        }
+        let enter = match event.state {
+            ElementState::Released => Enter::Released,
+            ElementState::Pressed if event.repeat || *is_synthetic => Enter::Again,
+            ElementState::Pressed => Enter::Pressed,
+        };
+        let act = self.enter.key(enter, key_with(self.hud.keys));
+        if act == Act::Switch {
+            if let Some(w) = &self.window {
+                w.set_fullscreen(match w.fullscreen() {
+                    Some(_) => None,
+                    None => Some(winit::window::Fullscreen::Borderless(None)),
+                });
+            }
+        }
+        act != Act::Pass
+    }
 }
 
 /// GAME OPTIONS' CURSOR among the lists of its settings.
@@ -18676,6 +18710,9 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if self.full_screen_key(&event) {
+            return;
+        }
         // Whatever takes the event, the button is up.
         let down = match event {
             WindowEvent::MouseInput {
@@ -19205,6 +19242,15 @@ fn save_picture(renderer: &mut render::Renderer, camera: &Camera) -> Result<(), 
     std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// The keys `mods` as the hot keys take them.
+fn key_with(mods: winit::keyboard::ModifiersState) -> moo3_client::hotkeys::With {
+    moo3_client::hotkeys::With {
+        shift: mods.shift_key(),
+        ctrl: mods.control_key(),
+        alt: mods.alt_key(),
+    }
+}
+
 /// What the map does while the key pressed is held, and the hot key the
 /// press is, with the keys `mods` down.
 fn hot_key(
@@ -19214,12 +19260,8 @@ fn hot_key(
     Option<moo3_client::hotkeys::MapMove>,
     Option<moo3_client::hotkeys::HotKey>,
 ) {
-    use moo3_client::hotkeys::{character, held_character, held_named, named, Named, With};
-    let with = With {
-        shift: mods.shift_key(),
-        ctrl: mods.control_key(),
-        alt: mods.alt_key(),
-    };
+    use moo3_client::hotkeys::{character, held_character, held_named, named, Named};
+    let with = key_with(mods);
     let key = match &event.logical_key {
         Key::Character(c) => {
             let Some(c) = c.chars().next() else {
@@ -19957,6 +19999,7 @@ fn run() -> ExitCode {
         pointer_in: false,
         edge_step: None,
         held: Default::default(),
+        enter: Default::default(),
         held_step: None,
         held_clock: moo3_client::held::Clock::default(),
         held_button: None,
