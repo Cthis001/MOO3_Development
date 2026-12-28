@@ -3662,6 +3662,7 @@ impl GameState {
                 oppression: e.oppression,
                 slave_oppression: e.slave_oppression,
                 effects: fx,
+                sources: e.unrest_sources(),
                 tech: &e.tech,
                 holdings: &e.holdings,
                 kept_orders: &e.kept_orders,

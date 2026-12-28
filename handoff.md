@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([words at the original's height](docs/handoffs/word-heights/handoff.md),
+([a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
+[words at the original's height](docs/handoffs/word-heights/handoff.md),
 [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
 [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
 [TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
@@ -117,5 +118,5 @@ games (`PastRules::before_volleys`).
 * `MOO3_RE/mbase` has the scripts: `runs.py SEEDS...` fights Tania in a copy of the original with other
   dice, `rec.py` and `rec2.py` read its battle and the lists from memory, `asm86.py` disassembles.
   `orig.py` needs a fresh copy of the install in `mbase/orig`; the copy was deleted to save space.
-* The list of [words at the original's height](docs/handoffs/word-heights/handoff.md) and the
+* The list of [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md) and the
   handoffs it names still stand.
