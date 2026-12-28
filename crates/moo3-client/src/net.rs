@@ -257,12 +257,11 @@ impl Door {
     }
 
     /// Let a returning player in, if one is at the door: they take the
-    /// person's empire of their name that nobody plays, else the first
-    /// (by the start's list), and
-    /// get the game so far as a `Resync`, as a resumed game is sent. The
-    /// next turn gives them their empire back. Anyone else is told the
-    /// game is full.
-    fn admit(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, me: u8) {
+    /// person's empire that nobody plays and [`theirs`] finds for their name,
+    /// and get the game so far as a `Resync`, as a resumed game is sent, and
+    /// how its turn (`state`) stands. The next turn gives them their empire
+    /// back. Anyone else is told why not.
+    fn admit(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, me: u8, state: &GameState) {
         let Ok(Some(conn)) = self.entrance.next() else {
             return;
         };
@@ -272,14 +271,16 @@ impl Door {
         let address = address_of(Some(&conn));
         let start = &mut self.record.start;
         let free = |p: &(u8, u8, String)| p.1 != me && !seats.iter().any(|s| s.empire == p.1);
-        let theirs = (0..start.people.len())
-            .find(|&k| free(&start.people[k]) && saved_empire(start, k) == name)
-            .or_else(|| start.people.iter().position(free));
-        let Some(person) = theirs.map(|k| &mut start.people[k]) else {
-            let _ = conn.send(&Message::Refused {
-                reason: "the game is full".into(),
-            });
-            return;
+        let free: Vec<(usize, String)> = (0..start.people.len())
+            .filter(|&k| free(&start.people[k]))
+            .map(|k| (k, saved_empire(start, k)))
+            .collect();
+        let person = match theirs(&free, &name) {
+            Ok(k) => &mut start.people[k],
+            Err(reason) => {
+                let _ = conn.send(&Message::Refused { reason });
+                return;
+            }
         };
         person.0 = client;
         person.2 = address;
@@ -289,13 +290,61 @@ impl Door {
         if let (None, Some(before)) = (&self.record.stored, &self.before) {
             self.record.store(before);
         }
-        if conn
-            .send(&Message::Resync(Box::new(self.record.clone())))
-            .is_ok()
-        {
+        let word = std::iter::once(Message::Resync(Box::new(self.record.clone())))
+            .chain(turn_so_far(state, seats, me, empire));
+        if word.into_iter().all(|m| conn.send(&m).is_ok()) {
             seats.push(moo3_net::turn::Seat::new(conn, empire));
         }
     }
+}
+
+/// Which of the `free` empires (each with its place in the start's list) a
+/// player who comes as `name` gets: the one of that name, else the only one.
+/// With more than one free, a name that is none of theirs is not given
+/// somebody else's: the player is told whose are free.
+fn theirs(free: &[(usize, String)], name: &str) -> Result<usize, String> {
+    let name = name.trim();
+    let same = free.iter().find(|f| f.1.trim() == name).or_else(|| {
+        let name = name.to_lowercase();
+        free.iter().find(|f| f.1.trim().to_lowercase() == name)
+    });
+    match (same, free) {
+        (Some(f), _) | (None, [f]) => Ok(f.0),
+        (None, []) => Err("the game is full".into()),
+        (None, _) => {
+            let names: Vec<&str> = free.iter().map(|f| f.1.trim()).collect();
+            Err(format!(
+                "nobody called {name} has left this game. Type your empire's name as Your Name \
+                 and join again: {}",
+                names.join(" or ")
+            ))
+        }
+    }
+}
+
+/// What a player who comes back to `empire` has missed of the turn `state`
+/// is at: who left the table or came back to it since the turn began, and who
+/// has ended the turn (their commits, held for it), as the others heard it.
+fn turn_so_far(
+    state: &GameState,
+    seats: &[moo3_net::turn::Seat],
+    me: u8,
+    empire: u8,
+) -> Vec<Message> {
+    let left = moo3_net::turn::unseated(state, Some(me), seats);
+    let left = left.into_iter().filter(|&e| e != empire);
+    let back = moo3_net::turn::reseated(state, seats);
+    let held = seats.iter().flat_map(|s| &s.held);
+    left.map(|empire| Message::PlayerLeft { empire })
+        .chain(
+            back.into_iter()
+                .map(|empire| Message::PlayerJoined { empire }),
+        )
+        .chain(
+            held.filter(|m| matches!(m, Message::Commit { turn, .. } if *turn == state.turn))
+                .cloned(),
+        )
+        .collect()
 }
 
 fn net(e: NetError) -> String {
@@ -1893,7 +1942,7 @@ impl NetTurns {
                         let mut opened = false;
                         if let (Role::Host(seats), Some(d)) = (&mut role, &mut door) {
                             let shut = !d.entrance.is_open();
-                            d.admit(seats, empire);
+                            d.admit(seats, empire, &last);
                             d.list(seats.len());
                             opened = shut && d.entrance.is_open();
                         }
@@ -2870,6 +2919,84 @@ mod tests {
         let control = |e: u8| theirs.empire(EmpireId(e.into())).unwrap().controller;
         assert_eq!(control(who), Controller::Human);
         assert_eq!(control(empires[1 + last]), Controller::Ai);
+    }
+
+    /// Who comes back hears how the turn stands: who has ended it, who has
+    /// left and who came back before them. With two empires free, a name that
+    /// is neither's gets none, and is told whose are free.
+    #[test]
+    fn who_comes_back_hears_how_the_turn_stands() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let to = addr.clone();
+        let (players, _) = three_start(listener.into(), |_| to.into());
+        let empires: Vec<u8> = players.iter().map(|j| j.empire).collect();
+        let state = build(&players[0].start);
+        let mut turns: Vec<NetTurns> = players
+            .into_iter()
+            .map(|j| NetTurns::spawn(j.role, j.empire, &state, j.door))
+            .collect();
+        let (mut cy, bo) = (turns.remove(2), turns.remove(1));
+        let mut ann = turns.remove(0);
+        let hear = |t: &NetTurns, what: &[News]| {
+            let begun = std::time::Instant::now();
+            let mut all = Vec::new();
+            while !what.iter().all(|n| all.contains(n)) {
+                assert!(begun.elapsed().as_secs() < 20, "no {what:?} in {all:?}");
+                all.extend(t.news());
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let join = |name: &str| {
+            let j = started(&join_lobby(addr.clone(), versions(), name.into()));
+            (j.empire, NetTurns::spawn(j.role, j.empire, &state, j.door))
+        };
+        let orders = |e: u8, s: &GameState| {
+            let e = Issuer::Empire(EmpireId(e.into()));
+            CommandBuffer::new(e, s.turn)
+        };
+        // Cy ends the turn; Bo goes, and comes back.
+        let ended = News::Ended {
+            turn: 0,
+            empire: empires[2],
+        };
+        cy.end_turn(state.clone(), orders(empires[2], &state));
+        hear(&ann, &[ended]);
+        drop(bo);
+        hear(&ann, &[News::Left { empire: empires[1] }]);
+        let (who, bo) = join(" bo");
+        assert_eq!(who, empires[1]);
+        hear(&bo, &[ended]);
+        // They play the turn, and both go: neither empire is given to
+        // somebody else.
+        let mut bo = bo;
+        bo.end_turn(state.clone(), orders(empires[1], &state));
+        ann.end_turn(state.clone(), orders(empires[0], &state));
+        let next = ann.wait().unwrap().unwrap().0;
+        for t in [&mut bo, &mut cy] {
+            t.wait().unwrap().unwrap();
+        }
+        drop((bo, cy));
+        hear(&ann, &[1, 2].map(|k| News::Left { empire: empires[k] }));
+        let zed = join_lobby(addr.clone(), versions(), "Zed".into());
+        let said = wait_for(&zed, |e| matches!(e, LobbyEvent::Failed(_)));
+        let LobbyEvent::Failed(why) = said else {
+            unreachable!()
+        };
+        assert!(why.contains("Zed") && why.contains("Bo or Cy"), "{why}");
+        // Bo hears that Cy has gone, also before the turn says so.
+        let (_, bo) = join("Bo");
+        hear(&bo, &[News::Left { empire: empires[2] }]);
+        drop(bo);
+        hear(&ann, &[News::Left { empire: empires[1] }]);
+        // The turn gives both to the computer; Cy hears that Bo is back.
+        ann.end_turn(next.clone(), orders(empires[0], &next));
+        ann.wait().unwrap().unwrap();
+        let (_, _bo) = join("Bo");
+        // One empire is free: whoever comes gets it.
+        let (who, cy) = join("Zed");
+        assert_eq!(who, empires[2]);
+        hear(&cy, &[News::Back { empire: empires[1] }]);
     }
 
     /// The first host goes and comes back as a player, then the second one
