@@ -156,7 +156,7 @@ pub fn drew_box(at: [f32; 2], strip: &Image, style: Option<TextStyle>) {
 }
 
 /// Whether a list is on the screen as it was last drawn.
-fn up() -> bool {
+pub fn up() -> bool {
     DRAWN.with(std::cell::Cell::get)
 }
 
@@ -338,6 +338,7 @@ impl Dropdown {
             local: at,
             lights: true,
             repeats: false,
+            waits: false,
         }
     }
 

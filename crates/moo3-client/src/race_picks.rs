@@ -611,6 +611,7 @@ mod tests {
             local: at,
             lights: false,
             repeats: false,
+            waits: false,
         }
     }
 
