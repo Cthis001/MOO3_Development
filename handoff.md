@@ -3,8 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([marked forces leave before the battles](docs/handoffs/marked-forces-leave-first/handoff.md),
-[small display differences](docs/handoffs/small-display-differences/handoff.md),
+([the new game screens](docs/handoffs/new-game-screens/handoff.md),
+[marked task forces leave before the battles](docs/handoffs/marked-forces-leave-first/handoff.md),
+[small display differences from QA](docs/handoffs/small-display-differences/handoff.md),
 [how strong a planet's missile base is](docs/handoffs/missile-base/handoff.md),
 [the star map's place and presses](docs/handoffs/map-place-and-presses/handoff.md),
 [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
@@ -119,5 +120,5 @@ number stays.
 * Not tried: a real sleep of one of two computers (tests and two windows froze the process), and a
   game through a relay whose guest was dropped.
 * Two windows on one PC, frozen and closed on purpose: `MOO3_RE/lost_touch/lt.py`.
-* The lists of [the marked forces](docs/handoffs/marked-forces-leave-first/handoff.md) and
+* The lists of [the new game screens](docs/handoffs/new-game-screens/handoff.md) and
   the handoffs it names still stand.

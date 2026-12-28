@@ -13526,6 +13526,31 @@ pub fn budget_settings(e: &moo3_sim::Empire, queued: &[Command]) -> (u8, u8, [i6
     (footing, policy, taxes)
 }
 
+/// The orders TAX LEVELS gives as it opens: its spinners are filled by a
+/// press of nought each (`0x421430`), and every press gives both rates in
+/// whole thousandths (`0x421de0`, `0x4226e0`). The game's own rates are
+/// finer, so the taxes move by a little. Only what changes a rate is given.
+pub fn tax_levels_open(
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+) -> Vec<Command> {
+    let Some(e) = player.and_then(|id| state.empire(id)) else {
+        return Vec::new();
+    };
+    let (_, _, taxes) = budget_settings(e, queued);
+    let whole = |rate: i64| moo3_core::Fixed::from_int(rate).div_int(1000);
+    let [system, empire] = taxes.map(|t| u16::try_from(t).unwrap_or(0));
+    let mut out = Vec::new();
+    if whole(taxes[0]) != e.taxes.system {
+        out.push(Command::SetSystemTax { rate: system });
+    }
+    if whole(taxes[1]) != e.taxes.empire {
+        out.push(Command::SetEmpireTax { rate: empire });
+    }
+    out
+}
+
 /// The views of the open policy's panel: one for a panel with a radio
 /// group, and one a row for the tax spinners (their value rects have no
 /// names, so each row is laid out on its own with the other hidden).
@@ -13911,6 +13936,27 @@ mod policy_tests {
         let (v, rows) = budget_tab(1, &Default::default(), &s, None, &queued, None);
         assert_eq!(v.pictures["BudgIcnR"], "pic_budgetpolicy");
         assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn opening_tax_levels_gives_both_rates_in_whole_thousandths() {
+        let mut s = state();
+        let id = shown_empire(&s, None).unwrap();
+        let fine = |n: i64| moo3_core::Fixed::from_int(n).div_int(100_000);
+        let taxes = &mut s.empires.iter_mut().find(|e| e.id == id).unwrap().taxes;
+        (taxes.system, taxes.empire) = (fine(4_012), fine(10_468));
+        assert_eq!(
+            tax_levels_open(&s, Some(id), &[]),
+            vec![
+                Command::SetSystemTax { rate: 40 },
+                Command::SetEmpireTax { rate: 105 },
+            ]
+        );
+        // Whole rates stay as they are, and someone watching orders nothing.
+        let taxes = &mut s.empires.iter_mut().find(|e| e.id == id).unwrap().taxes;
+        (taxes.system, taxes.empire) = (fine(4_000), fine(10_500));
+        assert_eq!(tax_levels_open(&s, Some(id), &[]), vec![]);
+        assert_eq!(tax_levels_open(&s, None, &[]), vec![]);
     }
 
     /// A game whose player has a million to spend.

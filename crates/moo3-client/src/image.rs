@@ -624,7 +624,19 @@ impl Placed {
     /// "smart stretch" tiles are: corners kept, edges stretched one way,
     /// the middle both ways. The stretched row and column are the
     /// picture's middle ones.
+    ///
+    /// A rect that starts on a whole pixel ends on one, what is over cut
+    /// off, as the original's: else its corners, which go on whole pixels,
+    /// part from its middle (the FLEETS list's headings, 15.5 high).
     pub fn nine_slice(image: &Image, at: [f32; 2], size: [f32; 2]) -> Vec<Placed> {
+        let whole = |v: f32| (v - v.round()).abs() < 0.01;
+        let size = [0, 1].map(|i| {
+            if whole(at[i]) && !whole(size[i]) && size[i] > 1.0 {
+                size[i].floor()
+            } else {
+                size[i]
+            }
+        });
         let (w, h) = (image.width, image.height);
         let cx = w.saturating_sub(1) / 2;
         let cy = h.saturating_sub(1) / 2;
@@ -796,6 +808,21 @@ mod tests {
         // Bottom-right corner.
         assert_eq!(parts[8].at, [58.0, 48.0]);
         assert_eq!(parts[8].image.rgba[0], 18);
+    }
+
+    #[test]
+    fn a_tile_part_of_a_pixel_too_high_is_cut() {
+        let foot = |at: f32, high: f32| {
+            let parts = Placed::nine_slice(&Image::new(10, 10), [5.0, at], [81.0, high]);
+            for col in 0..3 {
+                let (mid, low) = (&parts[3 + col], &parts[6 + col]);
+                assert_eq!(mid.at[1] + mid.size[1], low.at[1], "no gap");
+            }
+            parts[8].at[1] + parts[8].size[1]
+        };
+        assert_eq!(foot(172.0, 15.5), 187.0);
+        assert_eq!(foot(172.0, 15.0), 187.0);
+        assert_eq!(foot(171.5, 15.5), 187.0);
     }
 
     #[test]
