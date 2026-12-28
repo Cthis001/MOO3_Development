@@ -134,8 +134,10 @@ pub use turn::{
 /// turn to the nearest enemy in sight; 73 carriers and others that hide in a space battle
 /// no longer do so behind an enemy's planet, a gun fires only as far as
 /// it can hit, and as often as its mount and modifications let it, those with missiles or
-/// fighters turn to far ones too, and enemies can be out of sight from the first moment.
-pub const PROTOCOL: u16 = 73;
+/// fighters turn to far ones too, and enemies can be out of sight from the first moment;
+/// 75 the New Orions scrap the ships they have in reserve past the most their
+/// difficulty allows, their oldest designs first.
+pub const PROTOCOL: u16 = 75;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

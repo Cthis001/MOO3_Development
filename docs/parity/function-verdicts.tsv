@@ -147,7 +147,7 @@ addr	row	verdict	port	note
 0x629e90	8.10	Covered	moo3-sim/src/military_ai.rs	The first item a colony can build from its buildable list.
 0x62b670	8.10	Covered	moo3-sim/src/military_ai.rs	The 0.2-floor lottery over missions 0, 1, 3, 4 for an orbital ship.
 0x632470	8.10	Covered	moo3-sim/src/military_ai.rs	The least of a system's planets' defences.
-0x639640	8.10	N/A		The New Orions' cap on blocked colony ships: they only have starting designs, so it never scraps (new-orions.md).
+0x639640	8.10	Covered	moo3-sim/src/military_ai.rs	The New Orions scrap ready warships past MaxOrionReserves (new-orions.md).
 0x6427e0	8.10	Covered	moo3-sim/src/governor.rs	Seeds the planet governor's goal map from the global list: Goals::start (plan 9.3).
 0x643050	8.10	Covered	moo3-sim/src/spending.rs	The planet's usual build yield for the governor's ManufEff and OverProd: Budget::usual_yield, 2026-12-24 (plan 9.3).
 0x643190	8.10	Covered	moo3-sim/src/research_requests.rs	Governor's finish: asks research for the goals fewer than two items serve.
