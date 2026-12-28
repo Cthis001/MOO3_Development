@@ -353,6 +353,12 @@ These original faults are corrected:
   next turn can say 10. The SitRep's lines on overruns and sabotage have the same figure. The research
   itself is right. The port does the same ([research.md](reverse-engineering/research.md), "The turns it is
   said to need").
+* **REFRESH SERVERS on MULTI-PLAYER SETUP does nothing** (`0x4ef490`): it only worked for GameSpy's list. The
+  list of the local network renews itself every 2.5 seconds. The port does the same
+  ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Multi-player setup").
+* **An address cannot be typed in one go on MULTI-PLAYER SETUP** (`0x730570`): a point or a fourth digit is
+  lost and the cursor stays, so each of the four boxes has to be emptied and typed by itself, with Tab
+  between them. The port does the same (same section, "Typing the address").
 
 ## Dead code, not a fault
 

@@ -68,6 +68,7 @@ pub mod scheduler;
 pub mod school_slider;
 pub mod screen;
 pub mod scroll_bar;
+pub mod search;
 pub mod seeds;
 pub mod senate_screen;
 pub mod session;

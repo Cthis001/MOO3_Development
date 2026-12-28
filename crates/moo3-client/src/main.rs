@@ -14724,6 +14724,8 @@ struct App {
     /// The lobby being hosted or joined from the setup screen, and the
     /// LAN beacon answering for a hosted game.
     lobby: Option<moo3_client::net::LobbyTask>,
+    /// The search for games, while MULTI-PLAYER SETUP looks for them.
+    search: Option<moo3_client::search::Search>,
     /// What a hosted game is made with, and where it listens.
     host: HostPlan,
     /// The game began on the main menu: leaving the setup screen goes
@@ -16878,7 +16880,7 @@ impl App {
     /// Carry out what the setup screen's clicks and keys asked for.
     fn setup_actions(&mut self, event_loop: &ActiveEventLoop) {
         use moo3_client::net::{host_lobby, join_lobby, HostAt, JoinAt, LobbyOrder, Room};
-        use moo3_client::setup::{Action, Connect, Listed};
+        use moo3_client::setup::{Action, Connect};
         let actions = std::mem::take(&mut self.hud.setup_actions);
         for action in actions {
             let install = self
@@ -16997,33 +16999,6 @@ impl App {
                     let to = JoinAt::Room(Room { relay, code });
                     self.lobby = Some(join_lobby(to, versions(install.as_ref()), name));
                 }
-                Action::Refresh => {
-                    let found = moo3_net::discover(
-                        moo3_net::DEFAULT_PORT,
-                        std::time::Duration::from_millis(400),
-                    )
-                    .unwrap_or_default();
-                    setup.games = found
-                        .into_iter()
-                        .map(|f| Listed {
-                            name: f.info.name,
-                            address: f.addr.to_string(),
-                            // A new game takes as many as come.
-                            players: match f.info.seats {
-                                n if usize::from(n) >= moo3_sim::empire::MAX_EMPIRES - 1 => {
-                                    format!("{} joined", f.info.players)
-                                }
-                                n => format!("{} of {n}", f.info.players),
-                            },
-                            playing: f.info.started,
-                        })
-                        .collect();
-                    setup.picked = None;
-                    setup.say(format!(
-                        "Found {} game(s) on the network.",
-                        setup.games.len()
-                    ));
-                }
                 Action::Empire { player, person } => {
                     if let Some(l) = &self.lobby {
                         l.order(LobbyOrder::Empire { player, person });
@@ -17050,6 +17025,24 @@ impl App {
             }
         }
         self.refresh();
+    }
+
+    /// MULTI-PLAYER SETUP looks for games by itself.
+    fn poll_search(&mut self, event_loop: &ActiveEventLoop) {
+        use moo3_client::search::{local_network, Search};
+        let setup = self.hud.setup.as_mut();
+        let Some(setup) = setup.filter(|s| s.searching() && self.movie.is_none()) else {
+            self.search = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        let search = self.search.get_or_insert_with(|| Search::new(now));
+        let found = search.poll(now, local_network);
+        let wake = search.wake(now);
+        if found.is_some_and(|games| setup.found(games)) {
+            self.refresh();
+        }
+        wake_by(event_loop, wake);
     }
 
     /// News from the lobby; once the game starts, the setup screen gives
@@ -18383,6 +18376,7 @@ impl App {
         self.scroll_at_edge(event_loop);
         self.drag_map(event_loop);
         self.hold_keys(event_loop);
+        self.poll_search(event_loop);
         if let Some(next) = self.hold(event_loop) {
             wake_by(event_loop, next);
         }
@@ -19696,6 +19690,7 @@ fn run() -> ExitCode {
         net,
         fight: None,
         lobby: None,
+        search: None,
         menu_home: args.menu,
         host: HostPlan {
             name: args.name.clone(),

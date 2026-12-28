@@ -1391,7 +1391,7 @@ impl View {
             return true;
         }
         match a.kind {
-            ActorKind::Fighter { from, at } => {
+            ActorKind::Fighter { from, at, .. } => {
                 let piece = self.film.actors.get(from).map_or(a.piece, |f| f.piece);
                 !self.unseen((false, piece, at))
             }
@@ -1464,7 +1464,7 @@ impl View {
         let Some(a) = self.film.actors.get(i) else {
             return ([0.0; 2], 0.0);
         };
-        if let ActorKind::Fighter { from, at } = a.kind {
+        if let ActorKind::Fighter { from, at, .. } = a.kind {
             if from < i {
                 return self.flight(i, from, at as f32 / 100.0, time);
             }
@@ -1864,7 +1864,7 @@ impl View {
         let long = apart(a, b).max(1.0);
         let on = |by: f32| between(a, b, 1.0 + by * lens.zoom / long);
         b = match struck {
-            0 => on(PAST),
+            struck::MISS => on(PAST),
             s if s & struck::SHIELD != 0 => on(-BEAM_SHORT),
             _ => b,
         };
@@ -1872,7 +1872,11 @@ impl View {
         let zoom = self.zoom.max(BEAM_ZOOM);
         let few = (1.0 - (BEAM_ZOOM - self.zoom).max(0.0)).powi(2);
         let slid = ((age * e.scroll as f32).round() % 100.0) / 100.0;
-        let end = if struck == 0 { BEAM_MISS } else { BEAM_END };
+        let end = if struck == struck::MISS {
+            BEAM_MISS
+        } else {
+            BEAM_END
+        };
         let name = frame(&e.texture, e.frames, e.fps, age, true);
         if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
             let laid = few * apart(home, there) / p.height.max(1) as f32 * e.compression as f32;
@@ -1903,8 +1907,8 @@ impl View {
         let gone = age * e.speed as f32;
         let past = gone - far;
         let light = match struck {
-            0 if past > PAST => BRIGHT - (past - PAST) / PAST_FADE,
-            0 => BRIGHT,
+            struck::MISS if past > PAST => BRIGHT - (past - PAST) / PAST_FADE,
+            struck::MISS => BRIGHT,
             _ if past < 0.0 => BRIGHT,
             _ => 0.0,
         };
@@ -1963,7 +1967,11 @@ impl View {
     fn glares(&self, effects: &[WeaponEffect], lens: &Lens) -> Vec<Glare> {
         let now = self.time;
         let mut out = Vec::new();
-        for s in self.shots(now, now).iter().filter(|s| s.struck != 0) {
+        for s in self
+            .shots(now, now)
+            .iter()
+            .filter(|s| s.struck & !struck::MISS != 0)
+        {
             let Some(e) = effects.iter().find(|e| e.id == i64::from(s.visual)) else {
                 continue;
             };
@@ -2391,7 +2399,11 @@ pub(crate) mod tests {
                 to: 0,
             });
             film.actors.push(Actor {
-                kind: ActorKind::Fighter { from: 2, at: 200 },
+                kind: ActorKind::Fighter {
+                    from: 2,
+                    at: 200,
+                    first: true,
+                },
                 ..planet
             });
         }
@@ -2438,7 +2450,11 @@ pub(crate) mod tests {
         });
         for _ in 0..70 {
             film.actors.push(Actor {
-                kind: ActorKind::Fighter { from: 2, at: 200 },
+                kind: ActorKind::Fighter {
+                    from: 2,
+                    at: 200,
+                    first: true,
+                },
                 ..planet
             });
         }

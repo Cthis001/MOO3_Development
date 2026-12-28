@@ -9,10 +9,12 @@ use moo3_core::{EmpireId, Fixed};
 /// Hundredths of a second between two of a film's frames.
 pub const FRAME: i64 = 20;
 
-/// What a shot's hits did, as the original's result bits: a shield took
+/// What a shot did, as the original's result bits: it missed, a shield took
 /// some, armor blocked, the hull was hit, the target was destroyed and it
-/// was the last of its design in its ring.
+/// was a ship or fighter. A hit on what an earlier shot of the volley ended
+/// has none of them.
 pub mod struck {
+    pub const MISS: u8 = 1;
     pub const SHIELD: u8 = 2;
     pub const ARMOR: u8 = 4;
     pub const HULL: u8 = 8;
@@ -60,8 +62,9 @@ pub enum ActorKind {
     },
     /// By its place in the system's list.
     Planet { owner: EmpireId, index: usize },
-    /// Launched at this time from a ship or planet.
-    Fighter { from: usize, at: i64 },
+    /// Launched at this time from a ship or planet, as the first of its
+    /// bay's or not: the original numbers those apart (`0x5238c0`).
+    Fighter { from: usize, at: i64, first: bool },
 }
 
 /// Where a task force or planet is in one frame.
@@ -201,7 +204,7 @@ impl Struck {
     /// The bits of the shots that did the same, and how many did.
     pub(crate) fn kinds(&self) -> impl Iterator<Item = (u8, u32)> + '_ {
         let hits = (0..16u8).map(|k| (k << 1, self.hits[usize::from(k)]));
-        let missed = std::iter::once((0, self.misses));
+        let missed = std::iter::once((struck::MISS, self.misses));
         missed.chain(hits).filter(|k| k.1 > 0)
     }
 }
@@ -431,7 +434,7 @@ mod tests {
         }
         let ended = struck::HULL | struck::DESTROYED;
         let kinds: Vec<_> = hit.kinds().collect();
-        assert_eq!(kinds, [(0, 2), (struck::HULL, 2), (ended, 1)]);
+        assert_eq!(kinds, [(struck::MISS, 2), (struck::HULL, 2), (ended, 1)]);
         let shot = |to, count| Happening::Shot {
             from: 0,
             to,

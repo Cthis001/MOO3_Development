@@ -398,8 +398,6 @@ pub enum Action {
         code: String,
         name: String,
     },
-    /// Look for games on the local network.
-    Refresh,
     /// Send a chat line.
     Say(String),
     /// Give the `player`-th player (the host first) the empire of the saved
@@ -425,6 +423,13 @@ pub struct Setup {
     /// once IP Address is picked (`0x4efeb0`) or a game is, and the
     /// create panel (`upperRT2`) after CREATE GAME.
     pub panel: Option<Panel>,
+    /// SELECTED GAME INFO is about the game picked in the list, and REQUEST
+    /// JOIN joins that (`0x4f0160`), whatever the radio says; else the
+    /// address typed (`0x4efeb0`).
+    for_picked: bool,
+    /// CREATE GAME and RESUME GAME are grey: from picking IP Address
+    /// (`0x4efeb0`) until LAN or a panel's CANCEL (`0x4ef4e0`).
+    no_hosting: bool,
     pub focus: Option<Field>,
     /// Status and chat lines, oldest first.
     pub lines: Vec<String>,
@@ -472,6 +477,8 @@ impl Setup {
             game_name: TextField::with(game, NAME_CHARS),
             chat: TextField::new(CHAT_CHARS),
             panel: None,
+            for_picked: false,
+            no_hosting: false,
             focus: None,
             lines: Vec::new(),
             games: Vec::new(),
@@ -539,15 +546,13 @@ impl Setup {
         self.say("Press LAUNCH when everyone has joined.");
     }
 
-    /// The game hosted or joined is left. A hosted one's CANCEL takes its
-    /// panel down too.
+    /// The game hosted or joined is left, and the panel goes, as with every
+    /// CANCEL.
     pub fn left_game(&mut self) {
         self.hosting = false;
         self.joining = false;
         self.forget_save();
-        if self.panel == Some(Panel::Create) {
-            self.close_create();
-        }
+        self.close_panel();
         self.say("Left the game.");
     }
 
@@ -558,10 +563,43 @@ impl Setup {
         self.resume = None;
     }
 
-    /// GAME PARAMETERS goes: back to what the connection shows.
-    fn close_create(&mut self) {
-        self.panel = (self.connect != Connect::Lan).then_some(Panel::Join);
+    /// The top-right panel goes, and a game can be hosted again (`0x4ef4e0`).
+    /// The way into a room stays (the port's own).
+    fn close_panel(&mut self) {
+        self.panel = (self.connect == Connect::Room).then_some(Panel::Join);
         self.focus = self.panel.map(|_| Field::YourName);
+        self.no_hosting = false;
+    }
+
+    /// The games a search found just now. The list is filled while LAN is
+    /// chosen and otherwise stays as it was (`0x4ef0e0`). A game keeps its
+    /// row, and the one picked stays picked. Whether anything changed.
+    pub fn found(&mut self, mut now: Vec<Listed>) -> bool {
+        if self.connect != Connect::Lan {
+            return false;
+        }
+        let place = |g: &Listed| {
+            let old = self.games.iter().position(|o| o.address == g.address);
+            old.unwrap_or(usize::MAX)
+        };
+        now.sort_by_key(place);
+        if now == self.games {
+            return false;
+        }
+        let picked = self.picked.and_then(|i| self.games.get(i));
+        self.picked = picked.and_then(|p| now.iter().position(|g| g.address == p.address));
+        self.games = now;
+        // The panel about a game that is gone goes with it (`0x4f08d0`).
+        if self.panel == Some(Panel::Join) && self.for_picked && self.picked.is_none() {
+            self.close_panel();
+        }
+        true
+    }
+
+    /// Whether the screen looks for games: until one is hosted or joined
+    /// (`0x4a86d0`, state 2).
+    pub fn searching(&self) -> bool {
+        !(self.hosting || self.joining)
     }
 
     /// Add a status or chat line.
@@ -595,36 +633,37 @@ impl Setup {
     /// Where a join goes: the picked game on the network, or the typed
     /// address.
     pub fn join_address(&self) -> Option<String> {
-        match self.connect {
-            Connect::Lan => self
-                .picked
-                .and_then(|i| self.games.get(i))
-                .map(|g| g.address.clone()),
-            Connect::Address => self.typed_address(),
-            Connect::Room => None,
+        if self.connect == Connect::Room {
+            None
+        } else if self.for_picked {
+            self.picked_game().map(|g| g.address.clone())
+        } else {
+            self.typed_address()
         }
     }
 
-    fn tab_order(&self) -> Vec<Field> {
-        let mut order = Vec::new();
-        if self.connect == Connect::Address {
-            order.extend((0..4).map(Field::Octet));
+    fn picked_game(&self) -> Option<&Listed> {
+        self.picked.and_then(|i| self.games.get(i))
+    }
+
+    /// The box Tab goes to from `focus`: the next one of the same group,
+    /// round and round (`0x730570` looks among the rects beside its own). The
+    /// address's four are a group, and the names of GAME PARAMETERS.
+    fn after(focus: Field) -> Field {
+        match focus {
+            Field::Octet(i) => Field::Octet((i + 1) % 4),
+            Field::RoomCode => Field::Relay,
+            Field::Relay => Field::RoomCode,
+            Field::PlayerName => Field::GameName,
+            Field::GameName => Field::PlayerName,
+            Field::YourName | Field::Chat => focus,
         }
-        if self.connect == Connect::Room {
-            order.extend([Field::RoomCode, Field::Relay]);
-        }
-        match self.panel {
-            Some(Panel::Join) => order.push(Field::YourName),
-            Some(Panel::Create) => order.extend([Field::PlayerName, Field::GameName]),
-            None => {}
-        }
-        order.push(Field::Chat);
-        order
     }
 
     /// A key from the keyboard: it edits the box with the focus; Tab moves
-    /// on; Enter sends a chat line, or joins from the address boxes. A
-    /// full address box moves on by itself, as a dot does.
+    /// on, and nothing else does: a point, or a digit in a full address box, is
+    /// lost. Enter sends a chat line and does nothing in the other boxes,
+    /// which have no routine for it (`+0x14c`, `0x72f5f0`).
     pub fn key(&mut self, key: &Key) -> Option<Action> {
         let focus = self.focus?;
         // The code of an open room is there to read, not to change.
@@ -639,38 +678,16 @@ impl Setup {
             (Field::RoomCode, Key::Text(t)) => Some(Key::Text(t.trim().to_ascii_uppercase())),
             _ => None,
         };
-        let key = upper.as_ref().unwrap_or(key);
-        if let (Field::Octet(i), Key::Text(t)) = (focus, key) {
-            if t == "." {
-                // A full box has moved on already: the point typed after it
-                // does not skip the next one.
-                if self.octets[i.min(3)].text.is_empty() {
-                    return None;
-                }
-                self.focus = Some(Field::Octet((i + 1).min(3)));
-                return None;
-            }
-        }
-        if self.field(focus).key(key) {
-            if let Field::Octet(i) = focus {
-                if i < 3 && self.octets[i].text.len() == 3 && matches!(key, Key::Text(_)) {
-                    self.focus = Some(Field::Octet(i + 1));
-                }
-            }
+        if self.field(focus).key(upper.as_ref().unwrap_or(key)) {
             return None;
         }
-        match key {
-            Key::Tab => {
-                let order = self.tab_order();
-                let at = order.iter().position(|f| *f == focus).unwrap_or(0);
-                self.focus = order.get((at + 1) % order.len().max(1)).copied();
+        match (key, focus) {
+            (Key::Tab, _) => {
+                self.focus = Some(Self::after(focus));
                 None
             }
-            Key::Enter => match focus {
-                Field::Chat => self.send_chat(),
-                Field::Octet(_) | Field::RoomCode | Field::Relay | Field::YourName => self.join(),
-                Field::PlayerName | Field::GameName => self.create(),
-            },
+            (Key::Enter, Field::Chat) => self.send_chat(),
+            (Key::Enter, Field::RoomCode | Field::Relay) => self.join(),
             _ => None,
         }
     }
@@ -717,11 +734,10 @@ impl Setup {
                 None
             }
             None => {
-                self.say(match self.connect {
-                    Connect::Lan => "Pick a game from the list first.",
-                    Connect::Address | Connect::Room => {
-                        "Type the host's address: four numbers up to 255."
-                    }
+                self.say(if self.for_picked {
+                    "Pick a game from the list first."
+                } else {
+                    "Type the host's address: four numbers up to 255."
                 });
                 None
             }
@@ -760,23 +776,20 @@ impl Setup {
                 // LAN empties the panel (`0x4ef4e0`).
                 self.connect = Connect::Lan;
                 self.forget_save();
-                self.panel = None;
-                self.focus = None;
-                Some(Action::Refresh)
+                self.close_panel();
+                None
             }
             (None, "RBtnR002") => {
                 self.connect = Connect::Address;
                 self.forget_save();
                 self.panel = Some(Panel::Join);
-                self.focus = Some(Field::Octet(0));
+                self.for_picked = false;
+                self.no_hosting = true;
+                self.focus = None;
                 None
             }
+            // Typing an address does not choose IP Address.
             (None, "0" | "1" | "2" | "3") => {
-                if self.connect != Connect::Address {
-                    self.forget_save();
-                }
-                self.connect = Connect::Address;
-                self.panel = Some(Panel::Join);
                 self.focus = name.parse().ok().map(Field::Octet);
                 None
             }
@@ -793,6 +806,7 @@ impl Setup {
                 });
                 None
             }
+            (None, "createR" | "resumeR") if self.no_hosting => None,
             (None, "createR") => {
                 self.panel = Some(Panel::Create);
                 self.focus = Some(Field::PlayerName);
@@ -818,22 +832,20 @@ impl Setup {
                     Some(Action::Back)
                 } else {
                     self.forget_save();
-                    self.close_create();
+                    self.close_panel();
                     None
                 }
             }
             (Some(Panel::Join), "joinR") => self.join(),
-            (Some(Panel::Join), "refreshR") => {
-                self.connect = Connect::Lan;
-                self.forget_save();
-                Some(Action::Refresh)
-            }
+            // It only ever did something for GameSpy (`0x4ef490`): the list
+            // of the local network renews itself.
+            (Some(Panel::Join), "refreshR") => None,
             (Some(Panel::Join), _) if label == "CANCEL" => {
                 if self.joining {
                     Some(Action::Back)
                 } else {
                     self.forget_save();
-                    self.picked = None;
+                    self.close_panel();
                     None
                 }
             }
@@ -878,7 +890,7 @@ impl Setup {
         }
         if i < self.games.len() {
             self.picked = Some(i);
-            self.connect = Connect::Lan;
+            self.for_picked = true;
             self.panel = Some(Panel::Join);
         }
         None
@@ -918,6 +930,10 @@ impl Setup {
         );
         if !self.can_send() {
             view.buttons.insert("SendMsgR".into(), 3);
+        }
+        if self.no_hosting {
+            view.buttons.insert("createR".into(), 3);
+            view.buttons.insert("resumeR".into(), 3);
         }
         // The logo is for an internet service that has closed.
         view.hide.push("GSpyLgoR".into());
@@ -986,9 +1002,6 @@ impl Setup {
             };
             return saves.iter().map(save).collect();
         }
-        if self.connect != Connect::Lan {
-            return Vec::new();
-        }
         let game = |(i, g): (usize, &Listed)| {
             let state = if g.playing { ", in play" } else { "" };
             let words = format!("{} ({}{state})", g.name, g.players);
@@ -1025,17 +1038,14 @@ impl Setup {
                     "EUINRect@77,9/@4,2".into(),
                     self.your_name.shown(self.focus == Some(Field::YourName)),
                 );
-                let info = match (self.connect, self.join_address()) {
-                    (_, _) if self.joining => "Waiting for the host to start".to_owned(),
-                    (Connect::Lan, Some(_)) => self
-                        .picked
-                        .and_then(|i| self.games.get(i))
-                        .map_or(String::new(), |g| g.name.clone()),
-                    (Connect::Address, Some(a)) => a,
-                    (Connect::Room, _) if !self.room_code.text.is_empty() => {
-                        format!("Room {}", self.room_code.text)
-                    }
-                    _ => String::new(),
+                let info = if self.joining {
+                    "Waiting for the host to start".to_owned()
+                } else if self.connect == Connect::Room && !self.room_code.text.is_empty() {
+                    format!("Room {}", self.room_code.text)
+                } else if self.for_picked {
+                    self.picked_game().map_or(String::new(), |g| g.name.clone())
+                } else {
+                    self.join_address().unwrap_or_default()
                 };
                 view.texts.insert("upperRT1@0,0/@0,34".into(), info);
                 (JOIN_PANEL, view)
@@ -1186,38 +1196,92 @@ mod tests {
         assert_eq!(f.text, "x");
     }
 
+    /// As watched in the original: a point or a digit too many is lost, and
+    /// Tab goes round the four boxes.
     #[test]
-    fn an_address_is_typed_into_four_boxes() {
+    fn an_address_is_typed_box_by_box() {
         let mut s = Setup::new("Ann", "Ann's game");
         assert_eq!(s.typed_address(), None);
         // The screen opens on LAN with the panel empty; IP Address shows
-        // SELECTED GAME INFO.
+        // SELECTED GAME INFO, and no box has the focus.
         assert_eq!((s.connect, s.panel), (Connect::Lan, None));
         assert!(s.panel_content().is_none());
         assert_eq!(s.click("RBtnR002", "IP Address", None), None);
-        assert_eq!(s.panel, Some(Panel::Join));
-        typed(&mut s, "192168");
-        assert_eq!(s.focus, Some(Field::Octet(2)));
-        typed(&mut s, "0.7");
-        assert_eq!(s.typed_address(), Some(format!("192.168.0.7:{PORT}")));
-        // With every point typed, the same.
-        for o in &mut s.octets {
-            *o = TextField::new(3);
+        assert_eq!((s.panel, s.focus), (Some(Panel::Join), None));
+        s.click("0", "", None);
+        for part in ["192", "168", "0", "7"] {
+            typed(&mut s, part);
+            s.key(&Key::Tab);
         }
-        s.focus = Some(Field::Octet(0));
-        typed(&mut s, "192.168.0.7");
-        assert_eq!(s.typed_address(), Some(format!("192.168.0.7:{PORT}")));
+        assert_eq!(s.focus, Some(Field::Octet(0)));
+        let join = Some(Action::Join {
+            address: format!("192.168.0.7:{PORT}"),
+            name: "Ann".into(),
+        });
+        assert_eq!(s.key(&Key::Enter), None, "Enter does nothing here");
         assert_eq!(
-            s.key(&Key::Enter),
-            Some(Action::Join {
-                address: format!("192.168.0.7:{PORT}"),
-                name: "Ann".into()
-            })
+            (s.connect, s.focus),
+            (Connect::Address, Some(Field::Octet(0)))
         );
+        assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), join);
         s.octets[0] = TextField::with("300", 3);
         assert_eq!(s.typed_address(), None);
-        assert_eq!(s.key(&Key::Enter), None);
+        assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), None);
         assert!(s.lines.last().unwrap().contains("four numbers"));
+    }
+
+    #[test]
+    fn typing_over_a_full_address_spoils_no_other_box() {
+        let mut s = Setup::new("Ann", "Ann's game").with_address("192.168.86.71");
+        s.click("RBtnR002", "IP Address", None);
+        s.click("0", "", None);
+        assert_eq!(typed(&mut s, "192.168.86.180"), None);
+        assert_eq!(s.address_kept(), "192.168.86.71");
+        assert_eq!(s.your_name.text, "Ann");
+        for _ in 0..3 {
+            s.key(&Key::Backspace);
+        }
+        typed(&mut s, "10.0.0.5");
+        assert_eq!(s.address_kept(), "100.168.86.71");
+        for _ in 0..3 {
+            s.key(&Key::Tab);
+        }
+        s.key(&Key::Backspace);
+        s.key(&Key::Backspace);
+        typed(&mut s, "180");
+        assert_eq!(s.address_kept(), "100.168.86.180");
+    }
+
+    /// Watched in the original: the radio stays where it is, and a game can be
+    /// hosted again only after CANCEL or LAN.
+    #[test]
+    fn only_the_radio_chooses_the_connection() {
+        let grey = |s: &Setup| {
+            let at = |b| s.content().view.buttons.get(b) == Some(&3);
+            assert_eq!(at("createR"), at("resumeR"));
+            at("createR")
+        };
+        let mut s = Setup::new("Ann", "Ann's game");
+        s.click("2", "", None);
+        assert_eq!((s.connect, s.panel), (Connect::Lan, None));
+        assert!(!grey(&s));
+        s.click("RBtnR002", "IP Address", None);
+        assert!(grey(&s));
+        assert_eq!(s.click("createR", "CREATE GAME", None), None);
+        assert_eq!(s.panel, Some(Panel::Join));
+        assert_eq!(s.click("resumeR", "RESUME GAME", None), None);
+        assert_eq!(
+            s.click("refreshR", "REFRESH SERVERS", Some(Panel::Join)),
+            None
+        );
+        assert_eq!(s.connect, Connect::Address);
+        s.click("closeR", "CANCEL", Some(Panel::Join));
+        assert_eq!((s.connect, s.panel), (Connect::Address, None));
+        assert!(!grey(&s));
+        s.click("RBtnR002", "IP Address", None);
+        s.click("RBtnR001", "LAN", None);
+        assert_eq!((s.connect, s.panel), (Connect::Lan, None));
+        assert!(!grey(&s));
     }
 
     #[test]
@@ -1341,12 +1405,16 @@ mod tests {
         assert_eq!((s.hosting, s.panel), (false, None));
         assert_eq!(s.lines.last().unwrap(), "Left the game.");
         new_game(&mut s);
-        // Picking the way in does as CANCEL does.
-        for radio in ["RBtnR001", "RBtnR002", "0"] {
-            let mut s = picked();
-            s.click(radio, "", None);
-            new_game(&mut s);
-        }
+        // Picking the way in does as CANCEL does, but a game can be hosted
+        // after IP Address only once its panel is closed.
+        let mut s = picked();
+        s.click("RBtnR001", "", None);
+        new_game(&mut s);
+        let mut s = picked();
+        s.click("RBtnR002", "", None);
+        assert!(s.saves.is_none() && s.resume.is_none());
+        s.click("closeR", "CANCEL", Some(Panel::Join));
+        new_game(&mut s);
         // CREATE GAME alone does not: the save picked stays.
         let mut s = picked();
         s.click("createR", "CREATE GAME", None);
@@ -1384,56 +1452,65 @@ mod tests {
 
     #[test]
     fn games_found_on_the_network_are_picked_to_join() {
-        let mut s = Setup::new("Ann", "Ann's game");
-        assert_eq!(s.click("RBtnR001", "LAN", None), Some(Action::Refresh));
-        assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), None);
-        s.games.push(Listed {
-            name: "Bo's game".into(),
-            address: "10.0.0.2:25790".into(),
+        let listed = |name: &str, address: &str, playing| Listed {
+            name: name.into(),
+            address: address.into(),
             players: "1 of 4".into(),
-            playing: false,
-        });
-        s.games.push(Listed {
-            name: "Cy's game".into(),
-            address: "10.0.0.3:25711".into(),
-            players: "1 of 2".into(),
-            playing: true,
-        });
+            playing,
+        };
+        let bo = listed("Bo's game", "10.0.0.2:25790", false);
+        let cy = listed("Cy's game", "10.0.0.3:25711", true);
+        let mut s = Setup::new("Ann", "Ann's game");
+        assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), None);
+        assert!(s.found(vec![bo.clone()]));
         s.pick_game(0);
         let (_, v) = &s.rows()[0];
         assert_eq!(v.texts["name"], "Bo's game (1 of 4)");
         assert_eq!(v.tiles["txtEntry"], "c4white_semi");
+        let join = Some(Action::Join {
+            address: "10.0.0.2:25790".into(),
+            name: "Ann".into(),
+        });
+        // A game keeps its row and stays picked, whoever answers first.
+        assert!(s.found(vec![cy.clone(), bo.clone()]));
+        assert!(!s.found(vec![cy.clone(), bo.clone()]), "nothing new");
+        assert_eq!((s.picked, s.games[0].name.as_str()), (Some(0), "Bo's game"));
         // One being played is there too, for who dropped out of it.
-        assert_eq!(s.rows()[1].1.texts["name"], "Cy's game (1 of 2, in play)");
-        assert_eq!(
-            s.click("joinR", "REQUEST JOIN", Some(Panel::Join)),
-            Some(Action::Join {
-                address: "10.0.0.2:25790".into(),
-                name: "Ann".into()
-            })
-        );
+        assert_eq!(s.rows()[1].1.texts["name"], "Cy's game (1 of 4, in play)");
+        assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), join);
+        // With IP Address chosen the list stays as it is, and REQUEST JOIN
+        // is for the address until a game is picked.
+        s.click("RBtnR002", "IP Address", None);
+        assert!(!s.found(Vec::new()));
+        assert_eq!(s.rows().len(), 2);
+        assert_eq!(s.join_address(), None);
+        s.pick_game(0);
+        assert_eq!(s.connect, Connect::Address);
+        assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), join);
+        // A host that is gone is no longer picked.
+        s.click("RBtnR001", "LAN", None);
+        s.pick_game(0);
+        assert!(s.found(vec![cy]));
+        assert_eq!((s.picked, s.games.len(), s.panel), (None, 1, None));
+        assert!(s.searching());
+        s.joining = true;
+        assert!(!s.searching());
     }
 
     #[test]
-    fn tab_moves_through_the_boxes() {
+    fn tab_goes_round_the_boxes_of_a_group() {
         let mut s = Setup::new("Ann", "Ann's game");
-        s.click("RBtnR002", "IP Address", None);
-        let mut seen = Vec::new();
-        for _ in 0..6 {
+        let mut round = |from| {
+            s.focus_on(from);
             s.key(&Key::Tab);
-            seen.push(s.focus.unwrap());
-        }
-        assert_eq!(
-            seen,
-            [
-                Field::Octet(1),
-                Field::Octet(2),
-                Field::Octet(3),
-                Field::YourName,
-                Field::Chat,
-                Field::Octet(0)
-            ]
-        );
+            s.focus.unwrap()
+        };
+        assert_eq!(round(Field::Octet(0)), Field::Octet(1));
+        assert_eq!(round(Field::Octet(3)), Field::Octet(0));
+        assert_eq!(round(Field::PlayerName), Field::GameName);
+        assert_eq!(round(Field::GameName), Field::PlayerName);
+        assert_eq!(round(Field::YourName), Field::YourName);
+        assert_eq!(round(Field::Chat), Field::Chat);
     }
 
     #[test]
