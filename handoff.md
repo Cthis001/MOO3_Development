@@ -3,7 +3,11 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Tax Income after a turn](docs/handoffs/tax-income-after-turn/handoff.md),
+([a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
+[a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
+[TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
+[what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
+[Tax Income after END TURN](docs/handoffs/tax-income-after-turn/handoff.md),
 [when fighters leave in a space battle](docs/handoffs/first-launch/handoff.md),
 [SURVEY's second look in the window](docs/handoffs/survey-in-the-window/handoff.md),
 [long words in boxes](docs/handoffs/long-words-in-boxes/handoff.md),
@@ -113,5 +117,5 @@ what they list under "Left", as do the older ones they name.
 * A button held down moves its words as a greyed one does; the port draws no held button.
 * The scripts that measure words are in `MOO3_RE/heights336` (`orig.py`, `cache.py`, `shots.sh`,
   `words.py`).
-* The lists of [Tax Income after a turn](docs/handoffs/tax-income-after-turn/handoff.md) and the
+* The lists of [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md) and the
   handoffs it names still stand.

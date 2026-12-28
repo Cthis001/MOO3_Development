@@ -10,12 +10,14 @@ use moo3_core::{EmpireId, Fixed};
 pub const FRAME: i64 = 20;
 
 /// What a shot's hits did, as the original's result bits: a shield took
-/// some, armor blocked, the hull was hit, the target was destroyed.
+/// some, armor blocked, the hull was hit, the target was destroyed and it
+/// was the last of its design in its ring.
 pub mod struck {
     pub const SHIELD: u8 = 2;
     pub const ARMOR: u8 = 4;
     pub const HULL: u8 = 8;
     pub const DESTROYED: u8 = 0x10;
+    pub const LAST: u8 = 0x20;
 
     /// The bits of one hit.
     pub fn of(r: &crate::combat::HitResult) -> u8 {
@@ -150,6 +152,39 @@ impl Tally {
     }
 }
 
+/// What one weapon's shots of a moment did: how many missed, how many hits
+/// did the same ([`struck`], halved), the most a hit could take and what
+/// they took in all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Struck {
+    pub by: u32,
+    pub misses: u32,
+    hits: [u32; 16],
+    pub taken: Taken,
+}
+
+impl Struck {
+    pub(crate) fn new(by: u32, misses: u32) -> Self {
+        Struck {
+            by,
+            misses,
+            ..Struck::default()
+        }
+    }
+
+    pub(crate) fn add(&mut self, r: &crate::combat::HitResult) {
+        self.hits[usize::from(struck::of(r) >> 1)] += 1;
+        self.taken.add(r);
+    }
+
+    /// The bits of the shots that did the same, and how many did.
+    pub(crate) fn kinds(&self) -> impl Iterator<Item = (u8, u32)> + '_ {
+        let hits = (0..16u8).map(|k| (k << 1, self.hits[usize::from(k)]));
+        let missed = std::iter::once((0, self.misses));
+        missed.chain(hits).filter(|k| k.1 > 0)
+    }
+}
+
 /// A volley's damage, by the part that took it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Taken {
@@ -188,13 +223,17 @@ impl Taken {
 /// Something that happened. The numbers are actors'.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Happening {
-    /// A weapon of `visual` look (its `Visual` number) fired, and what its
-    /// hits did, as the original's result bits ([`struck`]).
+    /// Shots of a weapon of `visual` look (its `Visual` number) that did
+    /// the same, as the original's result bits ([`struck`]): `count` of
+    /// them, each for at most `by` points. A weapon's hits and misses at
+    /// one moment are one of these for each thing they did.
     Shot {
         from: usize,
         to: usize,
         visual: u16,
         struck: u8,
+        by: u32,
+        count: u32,
     },
     /// A shot at missiles on their way.
     Intercept {
@@ -231,6 +270,24 @@ pub enum Happening {
     },
 }
 
+impl Happening {
+    /// Shots as if there were `n` of them, and how many there are.
+    fn counted(mut self, n: u32) -> Option<(Happening, u32)> {
+        let Happening::Shot { count, .. } = &mut self else {
+            return None;
+        };
+        let was = std::mem::replace(count, n);
+        Some((self, was))
+    }
+
+    /// Shots and `more` that did the same, as one.
+    fn joined(self, more: Happening) -> Option<Happening> {
+        let ((a, x), (b, y)) = (self.counted(0)?, more.counted(0)?);
+        let all = self.counted(x.saturating_add(y))?.0;
+        (a == b).then_some(all)
+    }
+}
+
 /// A planet or moon the battle is at. It stays where it is and may have no
 /// part in the fighting (`0x46b480`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,6 +321,12 @@ pub struct Film {
 
 impl Film {
     pub(crate) fn note(&mut self, t: i64, what: Happening) {
+        if let Some((at, last)) = self.events.last_mut() {
+            if let Some(more) = last.joined(what).filter(|_| *at == t) {
+                *last = more;
+                return;
+            }
+        }
         if self.events.last() != Some(&(t, what)) {
             self.events.push((t, what));
         }
@@ -316,6 +379,38 @@ impl Film {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shots_that_did_the_same_are_counted() {
+        let mut hit = Struck::new(5, 2);
+        let r = |hull: i64, destroyed| crate::combat::HitResult {
+            shielded: None,
+            armored: None,
+            hull: Fixed::from_int(hull),
+            destroyed,
+        };
+        for r in [r(3, false), r(4, false), r(1, true)] {
+            hit.add(&r);
+        }
+        let ended = struck::HULL | struck::DESTROYED;
+        let kinds: Vec<_> = hit.kinds().collect();
+        assert_eq!(kinds, [(0, 2), (struck::HULL, 2), (ended, 1)]);
+        let shot = |to, count| Happening::Shot {
+            from: 0,
+            to,
+            visual: 101,
+            struck: struck::HULL,
+            by: 5,
+            count,
+        };
+        let mut film = Film::default();
+        for (t, what) in [(10, shot(1, 2)), (10, shot(1, 3)), (10, shot(2, 1))] {
+            film.note(t, what);
+        }
+        film.note(20, shot(2, 1));
+        let want = [(10, shot(1, 5)), (10, shot(2, 1)), (20, shot(2, 1))];
+        assert_eq!(film.events, want);
+    }
 
     #[test]
     fn a_volley_shows_one_number() {

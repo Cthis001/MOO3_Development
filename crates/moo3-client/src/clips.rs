@@ -190,6 +190,7 @@ pub fn over(still: &Image, clip: &Image) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn viewed(race: usize, emphasis: u8, seed: u32) -> Viewed {
         Viewed {
@@ -261,16 +262,32 @@ mod tests {
         let v = viewed(16, 6, 3);
         assert_eq!(clips.view(Some(v.clone())).unwrap(), ["PoAAnt01"]);
         assert_eq!(clips.view(Some(v)), None);
-        let start = Instant::now();
-        let mut pictures = 0;
-        while clips.playing() && start.elapsed().as_secs() < 30 {
-            if let Some(p) = clips.picture(Instant::now()) {
+        // The clip's clock goes on a frame for each picture that comes, so a
+        // slow machine drops none; only one that stops coming fails.
+        let mut now = Instant::now();
+        let mut came = Instant::now();
+        let (mut pictures, mut frames) = (0, 0);
+        while clips.playing() {
+            let picture = clips.picture(now);
+            if let Some((movie, _)) = &clips.now {
+                frames = movie.header.frames;
+                if picture.is_some() {
+                    // A little more than a frame, or rounding would keep the
+                    // clock short of the end.
+                    now += Duration::from_secs_f64(1.0 / movie.header.fps() + 1e-6);
+                }
+            }
+            if let Some(p) = picture {
                 assert_eq!((p.width, p.height), (400, 299));
                 pictures += 1;
+                came = Instant::now();
+            } else {
+                assert!(came.elapsed().as_secs() < 120, "no more pictures");
+                std::thread::sleep(Duration::from_millis(1));
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(pictures > 10 && !clips.playing());
+        assert!(pictures > 10);
+        assert_eq!(pictures, frames);
         assert_eq!(clips.view(None), Some(Vec::new()));
         assert_eq!(clips.still(), None);
     }

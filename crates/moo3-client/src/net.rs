@@ -10,8 +10,8 @@ use moo3_core::EmpireId;
 use moo3_net::{
     client_listen_news, client_say, client_turn_fought, host_listen_news, host_say,
     host_turn_fought, relay, BattleMove, BattleNews, BattleSide, BattleStep, Connection, GameInfo,
-    Heard, Host, Listing, Lobby, LobbyChoice, Message, NetError, News, Recipients, RelayRoom,
-    SaveGame, SavedTurn, Settings, StartGame, Stored, Versions,
+    Heard, Host, Listing, Lobby, LobbyChoice, Message, NetError, News, Quiet, Recipients,
+    RelayRoom, SaveGame, SavedTurn, Settings, StartGame, Stored, Versions,
 };
 use moo3_sim::{Command, CommandBuffer, GameState, StartPreference, TurnReport};
 
@@ -28,6 +28,16 @@ pub enum Role {
     Host(Vec<moo3_net::turn::Seat>),
     /// Another player, with its connection to the host.
     Guest(Connection),
+}
+
+impl Role {
+    /// Another player in the game that starts now. The game still has to be
+    /// made, or played again up to where it is, which can take longer than the
+    /// host waits for a silent player: this says they are there meanwhile.
+    fn guest(mut conn: Connection) -> Role {
+        conn.stay_heard();
+        Role::Guest(conn)
+    }
 }
 
 /// A game set up over the network: the start message every machine
@@ -168,8 +178,8 @@ impl Door {
         person.0 = client;
         person.2 = address;
         let empire = person.1;
-        // Without it a long game takes them longer to play again than the
-        // table waits for a silent player (`moo3_net::DROP_AFTER`).
+        // Without it a long game takes them long to play again, while the
+        // others play on.
         if let (None, Some(before)) = (&self.record.stored, &self.before) {
             self.record.store(before);
         }
@@ -256,7 +266,7 @@ pub fn join_game(mut conn: Connection, versions: &Versions, name: &str) -> Resul
                     waiting: None,
                     notes: Vec::new(),
                     stored: None,
-                    role: Role::Guest(conn),
+                    role: Role::guest(conn),
                     door: None,
                     room: None,
                 })
@@ -790,7 +800,7 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                         waiting: None,
                         notes: Vec::new(),
                         stored: None,
-                        role: Role::Guest(conn),
+                        role: Role::guest(conn),
                         door: None,
                         room,
                     })),
@@ -805,7 +815,7 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                         waiting: save.waiting,
                         notes: save.notes,
                         stored: save.stored,
-                        role: Role::Guest(conn),
+                        role: Role::guest(conn),
                         door: None,
                         room,
                     })),
@@ -1102,6 +1112,8 @@ fn hear_last(conn: &mut Connection, wait: Duration) -> Result<LastTurn, NetError
     let m = conn.recv()?;
     conn.set_timeout(None);
     match m {
+        // They are in the game already.
+        Message::Heartbeat { .. } => hear_last(conn, wait),
         Message::TurnOrders { turn, orders } => {
             Ok((turn, orders.into_iter().map(|(b, _)| b).collect()))
         }
@@ -1325,6 +1337,7 @@ impl Successor {
             conn.send(&last_turn(mine))?;
             // The new host answers once everyone is there.
             let latest = hear_last(&mut conn, TAKE_OVER * 2)?;
+            conn.stay_heard();
             Ok((conn, missed(mine, latest)))
         };
         loop {
@@ -1441,14 +1454,13 @@ impl NetTurns {
         let mut last = state.clone();
         thread::spawn(move || {
             let mut role = role;
+            if let Role::Guest(conn) = &mut role {
+                conn.stay_heard();
+            }
             // Reading chat stops after a failure; the next turn reports it.
             let mut listening = true;
-            // Heartbeats while the player thinks, so the host knows this
-            // machine is still here (and the guests know the host is).
-            let mut beat = std::time::Instant::now();
-            let mut seq = 0u32;
-            // When a guest last heard the host.
-            let mut host_heard = std::time::Instant::now();
+            // How long a guest has not heard the host.
+            let mut host_quiet = Quiet::new(std::time::Instant::now());
             // Who a host has at its table, to tell everyone who comes and
             // goes.
             let mut known: Vec<u8> = match &role {
@@ -1550,7 +1562,7 @@ impl NetTurns {
                                 s.before = Some(start);
                             }
                         }
-                        host_heard = std::time::Instant::now();
+                        host_quiet = Quiet::new(std::time::Instant::now());
                         if outbox
                             .send(
                                 result
@@ -1574,16 +1586,6 @@ impl NetTurns {
                         listening &= said.is_ok();
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) if listening => {
-                        if moo3_net::heartbeat_due(beat) {
-                            beat = std::time::Instant::now();
-                            seq = seq.wrapping_add(1);
-                            match &mut role {
-                                Role::Host(seats) => moo3_net::host_heartbeat(seats, seq),
-                                Role::Guest(conn) => {
-                                    listening &= moo3_net::client_heartbeat(conn, seq).is_ok();
-                                }
-                            }
-                        }
                         let wait = Duration::from_millis(1);
                         let mut news = Vec::new();
                         let read = match &mut role {
@@ -1591,7 +1593,7 @@ impl NetTurns {
                                 host_listen_news(seats, &last, Some(empire), wait, &mut news)
                             }
                             Role::Guest(conn) => {
-                                client_listen_news(conn, wait, &mut news, &mut host_heard)
+                                client_listen_news(conn, wait, &mut news, &mut host_quiet)
                             }
                         };
                         for n in news {
@@ -1608,7 +1610,7 @@ impl NetTurns {
                                     Some(Ok(t)) if t.missed.is_none() => {
                                         role = t.role;
                                         lines.push(new_host(t.by));
-                                        host_heard = std::time::Instant::now();
+                                        host_quiet = Quiet::new(std::time::Instant::now());
                                         if let Role::Host(_) = role {
                                             door = t.door;
                                             let gone = successor.as_ref().map(|s| &s.gone[..]);
@@ -1776,7 +1778,8 @@ mod tests {
                     panic!("lobby failed: {f}");
                 }
             }
-            assert!(start.elapsed().as_secs() < 20, "timed out");
+            // Long enough for a machine busy with much else.
+            assert!(start.elapsed().as_secs() < 120, "timed out");
             thread::sleep(std::time::Duration::from_millis(5));
         }
     }
@@ -1937,7 +1940,7 @@ mod tests {
 
     /// The game listed at `at`, once it says `players` play it.
     fn wait_listed(at: SocketAddr, players: u8) -> moo3_net::Found {
-        let until = std::time::Instant::now() + Duration::from_secs(20);
+        let until = std::time::Instant::now() + Duration::from_secs(120);
         while std::time::Instant::now() < until {
             let found = moo3_net::discovery::discover_at(&[at], Duration::from_millis(200));
             let mut found = found.unwrap_or_default().into_iter();
@@ -2038,6 +2041,16 @@ mod tests {
         assert_eq!(far.stored.as_ref().map(|s| s.played), Some(1));
         let mut guest_state = far.replay(build).unwrap();
         assert_eq!(guest_state.state_hash(), state.state_hash());
+        // A long game takes longer to play again than the host waits for a
+        // silent player; one who is still loading is not silent (4.14).
+        thread::sleep(moo3_net::DROP_AFTER + Duration::from_secs(3));
+        let came_and_went: Vec<News> = host_turns
+            .news()
+            .into_iter()
+            .filter(|n| !matches!(n, News::Ended { .. }))
+            .collect();
+        let empire_left = News::Left { empire: theirs };
+        assert_eq!(came_and_went, [empire_left, News::Back { empire: theirs }]);
         let mut guest_turns = NetTurns::spawn(again.role, theirs, &guest_state, again.door);
         host_turns.end_turn(state.clone(), empire(mine, &state));
         guest_turns.end_turn(guest_state.clone(), empire(theirs, &guest_state));

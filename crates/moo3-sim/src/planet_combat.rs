@@ -67,6 +67,8 @@ pub struct Arsenal {
     pub chassis: Option<ships::MissileChassis>,
     pub missile_options: Options,
     pub fighter_weapon: Option<ships::Warhead>,
+    /// How its shots look ([`crate::combat::fighter_look`]).
+    pub fighter_look: u16,
     pub fighter_chassis: Option<ships::FighterChassis>,
     pub fighter_options: Options,
     /// The best armor class's armor (`ArmorVal`).
@@ -133,6 +135,7 @@ impl Arsenal {
             warhead,
             chassis,
             missile_options,
+            fighter_look: 0,
             fighter_weapon,
             fighter_chassis,
             fighter_options,
@@ -185,7 +188,11 @@ impl Arsenal {
             }
             o
         };
-        Self::new(&catalog, options("MslChOpt"), options("FtrChOpt"), weapons)
+        let mut out = Self::new(&catalog, options("MslChOpt"), options("FtrChOpt"), weapons);
+        out.fighter_look = (out.fighter_weapon.as_ref()).map_or(0, |w| {
+            crate::combat::fighter_look(&design.combat.fighter_weapons, w)
+        });
+        out
     }
 }
 
@@ -305,7 +312,10 @@ pub fn combatant(
                 mul(&mut h.values[5], fx(c.values[1]) * v("FarDamag"));
                 mul(&mut h.values[13], fx(c.values[2]));
                 let bay = Bay {
-                    weapon: Weapon::from_warhead(&h),
+                    weapon: Weapon {
+                        visual: arsenal.fighter_look,
+                        ..Weapon::from_warhead(&h)
+                    },
                     fighter: Defenses::of_craft(
                         fx(c.standard.amount) * v("UniSpace"),
                         &arsenal.fighter_options,

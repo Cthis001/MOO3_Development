@@ -20,11 +20,11 @@
 //! [`client_listen`] read them, and a turn message that comes early is
 //! kept for the turn.
 //!
-//! Every machine sends `Heartbeat` every two seconds, between turns and
-//! while it waits for the others in one. The host drops a player it hears
-//! nothing from for fifteen seconds ([`Seat::silence`]), during a turn or
-//! between turns, and a client gives up a host silent for
-//! [`HOST_SILENCE`].
+//! Every machine sends `Heartbeat` every two seconds from the game's start,
+//! whatever it is doing ([`Connection::stay_heard`]). The host drops a
+//! player it hears nothing from for fifteen seconds ([`Seat::silence`]),
+//! during a turn or between turns, and a client gives up a host silent for
+//! [`HOST_SILENCE`]. Only time spent listening counts ([`Quiet`]).
 //!
 //! The host passes each commit on as it comes, so that everyone can show
 //! who has ended their turn ([`News`]).
@@ -39,7 +39,7 @@ use crate::battles::{client_round, host_round, needed, BattleSide, NoBattles, Ro
 use crate::commit::{commit_hash, new_salt, reveal_matches};
 use crate::conn::{Connection, NetError};
 use crate::message::{Digest, Message, Recipients};
-use crate::session::{DROP_AFTER, HEARTBEAT_EVERY};
+use crate::session::{Quiet, DROP_AFTER};
 use moo3_core::EmpireId;
 use moo3_sim::desync::{compare, Divergence};
 use moo3_sim::diplomacy::Stance;
@@ -101,20 +101,24 @@ pub struct Seat {
     /// Turn messages read early (between turns, while listening for
     /// chat), oldest first.
     pub held: Vec<Message>,
-    /// When anything last came from this player.
-    pub heard_at: Instant,
+    /// How long nothing has come from this player.
+    quiet: Quiet,
     /// How long they may say nothing before they count as gone
-    /// ([`DROP_AFTER`]; heartbeats come every [`HEARTBEAT_EVERY`]).
+    /// ([`DROP_AFTER`]; heartbeats come every
+    /// [`HEARTBEAT_EVERY`](crate::HEARTBEAT_EVERY)).
     pub silence: Duration,
 }
 
 impl Seat {
-    pub fn new(conn: Connection, empire: u8) -> Seat {
+    /// A player in the game that starts now: the host says it is there from
+    /// here on.
+    pub fn new(mut conn: Connection, empire: u8) -> Seat {
+        conn.stay_heard();
         Seat {
             conn,
             empire,
             held: Vec::new(),
-            heard_at: Instant::now(),
+            quiet: Quiet::new(Instant::now()),
             silence: DROP_AFTER,
         }
     }
@@ -124,18 +128,24 @@ impl Seat {
     /// [`host_turn_heard`] drops). Only a player already gone has a
     /// message cut by it.
     fn recv(&mut self) -> Result<Message, NetError> {
+        while !self.conn.ready(LOOK)? {
+            if self.silent() {
+                return Err(too_quiet());
+            }
+        }
         self.conn.set_timeout(Some(self.silence));
         let m = self.conn.recv();
         self.conn.set_timeout(None);
         if m.is_ok() {
-            self.heard_at = Instant::now();
+            self.quiet.heard(Instant::now());
         }
         m
     }
 
-    /// Whether they have said nothing for longer than `silence`.
-    fn silent(&self) -> bool {
-        self.heard_at.elapsed() > self.silence
+    /// Nothing is there from them now: whether that has been so for longer
+    /// than `silence`.
+    fn silent(&mut self) -> bool {
+        self.quiet.nothing(Instant::now()) > self.silence
     }
 }
 
@@ -171,19 +181,18 @@ impl News {
 }
 
 /// How long a client hears nothing from the host before it counts as gone.
-/// The host itself waits up to [`DROP_AFTER`] for each player who goes
-/// quiet in the middle of a turn, and says nothing meanwhile.
+/// Longer than [`DROP_AFTER`]: without a host the game has to find a new one.
 pub const HOST_SILENCE: Duration = Duration::from_secs(60);
 
 /// How long a machine waiting for the others looks for messages before it
 /// looks at what its own player says.
 const LOOK: Duration = Duration::from_millis(20);
 
-fn too_quiet() -> TurnError {
-    TurnError::Net(NetError::Io(std::io::Error::new(
+pub(crate) fn too_quiet() -> NetError {
+    NetError::Io(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
         "no word for too long",
-    )))
+    ))
 }
 
 /// Whether empire `e` is one of `to` for a line from `from`. Allies are
@@ -340,14 +349,13 @@ pub(crate) fn listen_seat(
     }
     // A player whose machine has gone quiet (no heartbeat) is gone.
     if seats[i].silent() {
-        return Err(too_quiet());
+        return Err(too_quiet().into());
     }
     Ok(())
 }
 
 /// The host waits for every player's commit, passing each on as it comes,
-/// with chat both ways and heartbeats meanwhile. A player who is gone
-/// loses their seat.
+/// with chat both ways meanwhile. A player who is gone loses their seat.
 fn gather_commits(
     seats: &mut Vec<Seat>,
     state: &GameState,
@@ -356,8 +364,6 @@ fn gather_commits(
     side: &mut dyn BattleSide,
 ) -> Result<BTreeMap<u8, Digest>, TurnError> {
     let mut commits = BTreeMap::new();
-    let mut beat = Instant::now();
-    let mut seq = 0u32;
     loop {
         let mut missing = false;
         let mut i = 0;
@@ -402,33 +408,7 @@ fn gather_commits(
                 host_say(seats, state, me, to, &text)?;
             }
         }
-        if heartbeat_due(beat) {
-            beat = Instant::now();
-            seq = seq.wrapping_add(1);
-            host_heartbeat(seats, seq);
-        }
     }
-}
-
-/// The host tells every player it is still there (every
-/// [`HEARTBEAT_EVERY`] between turns); a player that cannot be reached
-/// is found and dropped when next read.
-pub fn host_heartbeat(seats: &mut [Seat], seq: u32) {
-    for s in seats.iter_mut() {
-        let _ = s.conn.send(&Message::Heartbeat { seq });
-    }
-}
-
-/// A client tells the host it is still there, every [`HEARTBEAT_EVERY`]
-/// while its player thinks.
-pub fn client_heartbeat(conn: &mut Connection, seq: u32) -> Result<(), TurnError> {
-    conn.send(&Message::Heartbeat { seq })?;
-    Ok(())
-}
-
-/// Whether a heartbeat is due, the last having gone at `last`.
-pub fn heartbeat_due(last: Instant) -> bool {
-    last.elapsed() >= HEARTBEAT_EVERY
 }
 
 /// A client's player says `text` to `to`; the host passes it on.
@@ -449,31 +429,25 @@ fn heard_of(to: Recipients, text: String) -> Option<Heard> {
 }
 
 /// The next turn message on a client's connection, setting chat aside and
-/// telling `side` the news. While it waits, the host hears from this
-/// machine, and what its player says goes out; a host silent for
-/// [`HOST_SILENCE`] is gone.
+/// telling `side` the news. While it waits, what its player says goes out;
+/// a host silent for [`HOST_SILENCE`] is gone.
 fn client_recv(
     conn: &mut Connection,
     heard: &mut Vec<Heard>,
     side: &mut dyn BattleSide,
 ) -> Result<Message, TurnError> {
-    let mut last = Instant::now();
-    let mut beat = Instant::now();
+    let mut quiet = Quiet::new(Instant::now());
     loop {
         for (to, text) in side.said() {
             client_say(conn, to, &text)?;
         }
-        if heartbeat_due(beat) {
-            beat = Instant::now();
-            client_heartbeat(conn, 0)?;
-        }
         if !conn.ready(LOOK)? {
-            if last.elapsed() > HOST_SILENCE {
-                return Err(too_quiet());
+            if quiet.nothing(Instant::now()) > HOST_SILENCE {
+                return Err(too_quiet().into());
             }
             continue;
         }
-        last = Instant::now();
+        quiet.heard(Instant::now());
         match conn.recv()? {
             Message::Chat { to, text } => heard.extend(heard_of(to, text)),
             Message::Heartbeat { .. } => {}
@@ -495,21 +469,22 @@ fn client_recv(
 /// `wait` for some). Only news of the other players comes beside it: the
 /// host starts a turn only after this client's commit.
 pub fn client_listen(conn: &mut Connection, wait: Duration) -> Result<Vec<Heard>, TurnError> {
-    client_listen_news(conn, wait, &mut Vec::new(), &mut Instant::now())
+    let mut quiet = Quiet::new(Instant::now());
+    client_listen_news(conn, wait, &mut Vec::new(), &mut quiet)
 }
 
 /// [`client_listen`], adding what it learns of the other players to
-/// `news`. `last` is when the host was last heard, which this keeps; one
-/// silent for [`HOST_SILENCE`] is gone.
+/// `news`. `quiet` is how long the host has said nothing, which this keeps;
+/// one silent for [`HOST_SILENCE`] is gone.
 pub fn client_listen_news(
     conn: &mut Connection,
     wait: Duration,
     news: &mut Vec<News>,
-    last: &mut Instant,
+    quiet: &mut Quiet,
 ) -> Result<Vec<Heard>, TurnError> {
     let mut heard = Vec::new();
     while conn.ready(wait)? {
-        *last = Instant::now();
+        quiet.heard(Instant::now());
         match conn.recv()? {
             Message::Chat { to, text } => heard.extend(heard_of(to, text)),
             Message::Heartbeat { .. } => {}
@@ -520,8 +495,8 @@ pub fn client_listen_news(
             },
         }
     }
-    if last.elapsed() > HOST_SILENCE {
-        return Err(too_quiet());
+    if quiet.nothing(Instant::now()) > HOST_SILENCE {
+        return Err(too_quiet().into());
     }
     Ok(heard)
 }
@@ -804,6 +779,7 @@ pub fn client_turn_fought(
     side: &mut dyn BattleSide,
 ) -> Result<Played, TurnError> {
     let turn = state.turn;
+    conn.stay_heard();
     let salt = new_salt();
     conn.send(&Message::Commit {
         turn,
