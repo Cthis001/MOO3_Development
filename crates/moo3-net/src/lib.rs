@@ -138,8 +138,9 @@ pub use turn::{
 /// 74 migrants go through wormholes, and through systems where their empire has only
 /// people on a planet nobody owns or once had a planet;
 /// 75 the New Orions scrap the ships they have in reserve past the most their
-/// difficulty allows, their oldest designs first.
-pub const PROTOCOL: u16 = 75;
+/// difficulty allows, their oldest designs first;
+/// 77 a space battle goes on for ten seconds once it is decided or its time is up.
+pub const PROTOCOL: u16 = 77;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

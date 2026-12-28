@@ -348,6 +348,9 @@ pub struct Film {
     /// and after each of the piece's launches (`+0xdc`, `0x46fe40`): when,
     /// the piece and how many.
     pub volleys: Vec<(i64, usize, u32)>,
+    /// When a side was seen to be gone, or the time was up (`+0x1a4`). It goes
+    /// on until [`Film::length`]. None if it stopped as nobody could do harm.
+    pub decided: Option<i64>,
     /// When it was over.
     pub length: i64,
 }

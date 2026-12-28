@@ -1287,7 +1287,9 @@ every frame, so it is gone near the middle.
 `SPBTIMEO`, in layout `results`, growing to 72 points in a quarter of a second.
 VICTORY is dark green (0, 15, 0 of 31), DEFEAT dark red (20, 0, 0), both with a
 "!" after them; a draw is dark yellow (20, 20, 0). The layout's own colour is
-white, which the port showed until 2026-12-27.
+white, which the port showed until 2026-12-27. The word comes 5 seconds after
+the battle is decided, the health bars go with it (`0x905d90`), and the battle closes 5 seconds
+later; see "The ten seconds after" under "When a battle ends".
 
 **The panel** is `SpaceCombatScreen2`, or only its heading bar
 (`SpaceCombatScreen`) as the CONTROL SHELF option (`0x97a069`) or a click
@@ -1306,8 +1308,12 @@ the fighters (`SPBFGT00`, `03` or `01`).
   It is emptied when its piece is no longer in the list (`0x4d7370`).
 * `+0xdc` is set as the battle starts (`0x520000`, `0x520e80`) and again only
   after a launch (`0x46fe40`). A planet's missile base starts with 100.
-* The fighters: None without any (`+0xd9`), Fueling from a launch on, and In
-  Bay again (`+0xd8`) once none is out (`0x544290`).
+* The fighters: None without any (`+0xd9`), In Bay (`+0xd8`) as the battle
+  starts, Fueling from a launch on (`0x46fe40`). `0x544290` sets In Bay again
+  for every task force and planet still there, at the goal's first look after each 90
+  seconds of the battle's clock (`+0x2c`), whoever is out or lost. (Until
+  2026-12-28 these notes said "once none is out".) The port does it at 92.5
+  seconds, as the wait for the look is rolled in the original.
 * A planet's three lines are how many missile, beam and fighter bases it has
   (`MisBase`, `FireBase`, `FightBas`), read from the planet itself.
 * The lines' titles are the string table's (`SPBTFMSL`, "Missile Volleys
@@ -2353,6 +2359,27 @@ its first ring lost something). The port fought on until the planets
 were gone. Now `battle::resolve_on` draws each side's looks with the
 same rolls (`next_look`, `END_CHECK`) and ends the battle on the first
 that finds one side with nothing but planets; the winner is that look's.
+
+**The ten seconds after** (`0x544d10`, read 2026-12-28). The look that sets
+`+0x1a4` ends nothing yet. From the next frame on the same function counts: at half
+of `+0x40` (10.0) it puts up the word (`SCHVICTR`, `SCHDFEAT`, `SCHDRAW` or, with
+`+0x1b5`, `SPBTIMEO`), and at all of it moves the combat to stage 5, which closes it.
+Meanwhile the sides go on thinking, flying and firing (`0x46caa0`); only the
+player's mouse and keys do nothing (`0x533380`).
+
+* It is the same when the time runs out (`0x46caa0` sets `+0x1a4` and
+  `+0x1b5`), so a battle on the clock is fought for ten seconds more.
+* The clock is still looked at in those ten seconds. If it runs out then, the winner
+  (`+0x30`) is taken away from a battle already won.
+* When nobody can do harm (`0x542a40`) the combat goes to stage 5 at once,
+  without a word.
+* Five recordings at Tania agree: the planet lost at 41.1 seconds and closed at 52.6, our
+  fleet, the last there, lost at 47.4 at the latest and closed at 57.1. A lost fleet's outline
+  stays 2 to 4 seconds more, so by eye the word seems to come sooner after it.
+
+In the port: `battle::CLOSING`, `Film::decided`, since network protocol 77
+(`PastRules::battles_stop_when_decided`). Before, a battle stopped at the look, the
+word came at once, and a side that was alone when the time ran out had won.
 
 **Missiles whose target is gone.** A missile goes off at a ship of the
 task force it was sent at. When that is gone the port picked any enemy,
