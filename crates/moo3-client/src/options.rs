@@ -342,6 +342,21 @@ impl Options {
             .unwrap_or_default()
     }
 
+    /// [`Options::save`] for what the player chose on GAME OPTIONS or a
+    /// Master's note: what other screens keep in the file as they are used
+    /// (the last race, address, relay and network name) stays as it is there.
+    pub fn save_choices(&self, path: &Path) -> Result<(), String> {
+        let kept = Options::load(path);
+        Options {
+            last_race_played: kept.last_race_played,
+            last_ip_address: kept.last_ip_address,
+            relay: kept.relay,
+            network_name: kept.network_name,
+            ..self.clone()
+        }
+        .save(path)
+    }
+
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if let Some(d) = path.parent() {
             std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
@@ -733,6 +748,33 @@ mod tests {
         };
         o.save(&p).unwrap();
         assert_eq!(Options::load(&p), o);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The player's settings are read as the program starts; the address and
+    /// the name typed on MULTI-PLAYER SETUP since are not lost with a change.
+    #[test]
+    fn a_changed_setting_keeps_the_name_and_address_in_the_file() {
+        let d = std::env::temp_dir().join(format!("moo3-options-kept-{}", std::process::id()));
+        let p = d.join("Settings.ini");
+        let typed = Options {
+            network_name: "Bo".into(),
+            last_ip_address: "192.168.1.20".into(),
+            relay: "relay.test".into(),
+            last_race_played: 4,
+            ..Options::default()
+        };
+        typed.save(&p).unwrap();
+        let changed = Options {
+            masters_notes: false,
+            ..Options::default()
+        };
+        changed.save_choices(&p).unwrap();
+        let want = Options {
+            masters_notes: false,
+            ..typed
+        };
+        assert_eq!(Options::load(&p), want);
         let _ = std::fs::remove_dir_all(&d);
     }
 
