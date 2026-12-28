@@ -21,13 +21,14 @@
 
 use moo3_core::{Fixed, GameRng};
 
+use super::attack::Groups;
 use super::wings::{self, Mark, Wing, Wings};
 use super::{
     closing, pick, strike, CombatShip, Ground, Missile, Mount, Roll, Target, DEFENSE_RANGE,
     ESTIMATE_DISTANCE, LOOK_AGAIN,
 };
 use crate::battle_map::{
-    circle, length, longest_range, Cover, Map, Point, CIRCLE, PLANET_SIZE, STEP,
+    circle, jittered, length, longest_range, Cover, Map, Point, CIRCLE, PLANET_SIZE, STEP,
 };
 use crate::battle_orders::{Party, Task};
 use crate::combat::{
@@ -69,15 +70,6 @@ const FIGHTER_HOLD: i64 = 300;
 /// added for every 500 nearer (`0x90d8cc`).
 const DETECT: i64 = 75;
 const DETECT_NEARER: [i64; 16] = [1, 2, 3, 4, 7, 10, 13, 16, 19, 23, 27, 31, 35, 40, 45, 50];
-
-/// A period, give or take up to a third of it in tenths of a second: a coin
-/// flip, then a roll below a third and one more.
-pub(super) fn jittered(period: i64, ai: &mut GameRng) -> i64 {
-    let down = ai.range_i64(0, 2) == 0;
-    // To the nearest tenth, as the processor rounds it.
-    let tenths = ai.range_i64(0, (period * 10 / 3 + 150) / 100);
-    period + if down { -tenths } else { tenths } * 10
-}
 
 /// The chance in a hundred that something so far off is seen (`0x5523d0`).
 /// The original also weighs the looker's sensors against the target's
@@ -250,6 +242,10 @@ pub struct Tactics {
     /// other, and as until network protocol 71, they fly straight at what they
     /// are after ([`to_go`]).
     wings: Option<Wings>,
+    /// How task forces share out their targets and the places around them.
+    /// `None` as until network protocol 79: each keeps the first place it was
+    /// given.
+    pub(super) groups: Option<Groups>,
     /// By the fighter's place in the ships.
     sorties: std::collections::BTreeMap<usize, Sortie>,
     /// Enemies can be out of sight. Only in a battle somebody plays or
@@ -354,6 +350,7 @@ impl Tactics {
             at_first_look: false,
             ticks: Default::default(),
             wings: None,
+            groups: None,
             sorties: Default::default(),
             detects: false,
             launched: Default::default(),
@@ -394,6 +391,9 @@ impl Tactics {
         (map, of): (&mut Map, &[usize]),
         t: i64,
     ) {
+        if map.has_ways() {
+            map.still_here(&alive(ships, of, map.pieces.len()));
+        }
         let Some(mut wings) = self.wings.take() else {
             map.advance(t);
             return;
@@ -522,7 +522,12 @@ impl Tactics {
         all.map(|(&key, w)| {
             let to = self.sorties.values().find(|s| (s.from, s.since) == key);
             let near = to.is_some_and(|s| wings::off(map, w.at, s.to) <= FIGHTER_SPEED);
-            (key, w.at.map(Fixed::floor), w.heading, near)
+            (
+                key,
+                w.at.map(Fixed::floor),
+                w.heading.rem_euclid(CIRCLE),
+                near,
+            )
         })
     }
 

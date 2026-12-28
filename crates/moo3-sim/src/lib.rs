@@ -15,6 +15,7 @@ pub mod battle;
 pub mod battle_map;
 pub mod battle_missions;
 pub mod battle_orders;
+mod battle_ways;
 pub mod blockade;
 pub mod bombardment;
 pub mod breakaway;
