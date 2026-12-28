@@ -141,8 +141,9 @@ pub use turn::{
 /// difficulty allows, their oldest designs first;
 /// 77 a space battle goes on for ten seconds once it is decided or its time is up;
 /// 78 a planet's moons keep a lookout in a space battle and stand as far out as their
-/// own slots say, and what is launched looks for the enemy's launches too.
-pub const PROTOCOL: u16 = 78;
+/// own slots say, and what is launched looks for the enemy's launches too;
+/// 79 the planets of a space battle face the way everyone starts out facing.
+pub const PROTOCOL: u16 = 79;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
