@@ -1143,6 +1143,8 @@ struct Watcher<'a> {
     told: &'a Sender<News>,
     /// The empires of players who came back meanwhile.
     back: Vec<u8>,
+    /// Whom the window has been told are gone ([`tell_seats`]).
+    away: &'a mut Vec<u8>,
     awake: &'a Awake,
 }
 
@@ -1179,6 +1181,7 @@ impl BattleSide for Watcher<'_> {
         if let News::Back { empire } = news {
             self.back.push(empire);
         }
+        note_away(self.away, news);
         let _ = self.told.send(news);
     }
 
@@ -1635,9 +1638,26 @@ fn others_playing(state: &GameState, me: u8, gone: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Keeps in `away` whom the window has been told are gone.
+fn note_away(away: &mut Vec<u8>, news: News) {
+    match news {
+        News::Left { empire } => away.push(empire),
+        News::Back { empire } => away.retain(|e| *e != empire),
+        _ => {}
+    }
+}
+
 /// The host tells every player, and its own window, who has left the table
-/// or come back to it since it last did (`known`).
-fn tell_seats(seats: &mut [moo3_net::turn::Seat], known: &mut Vec<u8>, told: &Sender<News>) {
+/// or come back to it since it last did (`known`). Who left while a turn
+/// waited, or under the host before this one, is `away`: all have heard it.
+fn tell_seats(
+    seats: &mut [moo3_net::turn::Seat],
+    known: &mut Vec<u8>,
+    away: &mut Vec<u8>,
+    told: &Sender<News>,
+) {
+    known.retain(|e| !away.contains(e));
+    away.clear();
     let now: Vec<u8> = seats.iter().map(|s| s.empire).collect();
     let left = known.iter().filter(|e| !now.contains(e));
     let back = now.iter().filter(|e| !known.contains(e));
@@ -1722,6 +1742,7 @@ impl NetTurns {
                 Role::Host(seats) => seats.iter().map(|s| s.empire).collect(),
                 Role::Guest(_) => Vec::new(),
             };
+            let mut away: Vec<u8> = Vec::new();
             // Where a host's players are, by empire, also once they are lost.
             let mut machines: BTreeMap<u8, IpAddr> = BTreeMap::new();
             loop {
@@ -1750,6 +1771,7 @@ impl NetTurns {
                             said: Vec::new(),
                             told: &told,
                             back: Vec::new(),
+                            away: &mut away,
                             awake: &awake,
                         };
                         let begun = Instant::now();
@@ -1871,7 +1893,7 @@ impl NetTurns {
                             break;
                         }
                         if let Role::Host(seats) = &mut role {
-                            tell_seats(seats, &mut known, &told);
+                            tell_seats(seats, &mut known, &mut away, &told);
                         }
                         if woke {
                             let _ = told.send(News::Woke);
@@ -1899,14 +1921,15 @@ impl NetTurns {
                             if let (News::Back { empire }, Some(s)) = (n, &mut successor) {
                                 s.gone.retain(|e| *e != empire);
                             }
+                            note_away(&mut away, n);
                             let _ = told.send(n);
                         }
                         match read {
                             Ok(read) => lines = read,
                             Err(e) if matches!(role, Role::Guest(_)) && moo3_net::dropped(&e) => {
-                                let away = role.given_up();
+                                let given_up = role.given_up();
                                 let next = successor.as_mut();
-                                match next.map(|s| s.take_over(empire, &last, away)) {
+                                match next.map(|s| s.take_over(empire, &last, given_up)) {
                                     // Between turns nobody is behind.
                                     Some(Ok(t)) if t.missed.is_none() => {
                                         t.tell(&mut lines, &told);
@@ -1947,7 +1970,7 @@ impl NetTurns {
                             opened = shut && d.entrance.is_open();
                         }
                         if let Role::Host(seats) = &mut role {
-                            tell_seats(seats, &mut known, &told);
+                            tell_seats(seats, &mut known, &mut away, &told);
                         }
                         if woke {
                             let _ = told.send(News::Woke);
@@ -3108,18 +3131,93 @@ mod tests {
         let (mine, gone) = (me.empire, goes.empire);
         let state = build(&me.start);
         let run = |j: Joined| NetTurns::spawn(j.role, j.empire, &state, j.door);
-        let (mut me, stays, goes) = (run(me), run(stays), run(goes));
-        let orders = CommandBuffer::new(Issuer::Empire(EmpireId(mine.into())), state.turn);
-        me.end_turn(state.clone(), orders);
+        let theirs = stays.empire;
+        let (mut me, mut stays, goes) = (run(me), run(stays), run(goes));
+        let orders =
+            |e: u8, s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn);
+        me.end_turn(state.clone(), orders(mine, &state));
         drop(goes);
-        for t in [&me, &stays] {
+        let left = News::Left { empire: gone };
+        let mut told = [0, 0];
+        let count = |t: &NetTurns| t.news().iter().filter(|n| **n == left).count();
+        for (t, told) in [&me, &stays].into_iter().zip(&mut told) {
             let begun = std::time::Instant::now();
-            while !t.news().contains(&News::Left { empire: gone }) {
+            while *told == 0 {
                 assert!(begun.elapsed().as_secs() < 20, "nobody said who left");
                 thread::sleep(Duration::from_millis(5));
+                *told += count(t);
             }
         }
         assert!(me.poll().is_none(), "the turn waits for the other");
+        // Once is enough: they do not hear it again when the turn is over.
+        // What was said after a turn is heard by the end of the next.
+        stays.end_turn(state.clone(), orders(theirs, &state));
+        let mut now = me.wait().unwrap().unwrap().0;
+        stays.wait().unwrap().unwrap();
+        me.end_turn(now.clone(), orders(mine, &now));
+        stays.end_turn(now.clone(), orders(theirs, &now));
+        now = me.wait().unwrap().unwrap().0;
+        stays.wait().unwrap().unwrap();
+        assert_eq!(now.turn, state.turn + 2);
+        told[0] += count(&me);
+        told[1] += count(&stays);
+        assert_eq!(told, [1, 1]);
+    }
+
+    /// A guest hears that a player has left, and then the host goes too: as
+    /// the new host it does not say again who had left.
+    #[test]
+    fn a_new_host_does_not_say_again_who_had_left() {
+        for in_a_turn in [false, true] {
+            let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+            let addr = host.local_addr().unwrap();
+            let joining = ["Bo", "Cy"].map(|name| {
+                thread::spawn(move || {
+                    let conn = Connection::connect(addr).unwrap();
+                    join_game(conn, &versions(), name).unwrap()
+                })
+            });
+            let ann = host_game(&mut host, settings_of(20), 2, 5, &[], &mut |_| {}).unwrap();
+            let [bo, cy] = joining.map(|j| j.join().unwrap());
+            drop(host);
+            let (was, me, gone) = (ann.empire, bo.empire, cy.empire);
+            let state = build(&ann.start);
+            let mut next = Successor::new(&bo, versions());
+            next.listed_at = None;
+            let ann = NetTurns::spawn(ann.role, was, &state, ann.door);
+            let mut bo = NetTurns::spawn_with(bo.role, me, &state, bo.door, Some(next));
+            let cy = NetTurns::spawn(cy.role, gone, &state, cy.door);
+            let orders =
+                |s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(me.into())), s.turn);
+            if in_a_turn {
+                bo.end_turn(state.clone(), orders(&state));
+            }
+            let mut heard = Vec::new();
+            let mut hear = |bo: &NetTurns, n: News| {
+                let begun = std::time::Instant::now();
+                while !heard.contains(&n) {
+                    assert!(begun.elapsed().as_secs() < 60, "no {n:?} in {heard:?}");
+                    thread::sleep(Duration::from_millis(5));
+                    heard.extend(bo.news());
+                }
+            };
+            drop(cy);
+            hear(&bo, News::Left { empire: gone });
+            drop(ann);
+            hear(&bo, News::Left { empire: was });
+            if !in_a_turn {
+                bo.end_turn(state.clone(), orders(&state));
+            }
+            let now = bo.wait().unwrap().unwrap().0;
+            bo.end_turn(now.clone(), orders(&now));
+            bo.wait().unwrap().unwrap();
+            heard.extend(bo.news());
+            let count = |e: u8| {
+                let left = News::Left { empire: e };
+                heard.iter().filter(|n| **n == left).count()
+            };
+            assert_eq!([gone, was].map(count), [1, 1], "{in_a_turn}: {heard:?}");
+        }
     }
 
     #[test]
