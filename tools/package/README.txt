@@ -24,6 +24,21 @@ On the map: drag to pan, scroll to zoom, ? for the list of keys, Shift+Enter
 or the TURN button to end the turn. GAME MENU has Options, Save Game, Load
 Game and Quit Game.
 
+Playing with others
+-------------------
+
+MULTI-PLAYER on the main menu. The host presses CREATE GAME; games on your
+own network show in AVAILABLE GAMES by themselves within a few seconds.
+REFRESH SERVERS does nothing, as in the original.
+
+To join by address, choose IP Address and type the host's four numbers, one
+in each box. Tab goes to the next box; a point does not. Empty a box that
+has a number in it before you type a new one. Then press REQUEST JOIN.
+
+Firewalls: the host must let in TCP port 25711, and UDP port 25711 for the
+search. A joining PC with a strict firewall must let in UDP coming from
+port 25711, or AVAILABLE GAMES stays empty; joining by address still works.
+
 Movies
 ------
 
