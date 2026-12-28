@@ -2605,7 +2605,8 @@ pub(crate) mod tests {
         assert_eq!((f.volleys, f.fighters), (100, 1));
         // Its fighters leave at 2 seconds and stay out for the box even when
         // lost, until the look a minute and a half into the battle.
-        v.film.actors.push(Actor {
+        let mut film = v.film.clone();
+        film.actors.push(Actor {
             side: 1,
             piece: 2,
             party: Party::Planet(0),
@@ -2615,6 +2616,7 @@ pub(crate) mod tests {
                 first: true,
             },
         });
+        let mut v = battle_of(film);
         let fighters = |v: &mut View, time| {
             v.time = time;
             v.facts(&state, 2).fighters

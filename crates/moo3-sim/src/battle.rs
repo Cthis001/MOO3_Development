@@ -1780,7 +1780,7 @@ pub fn resolve_on(
     }
     if let Some(film) = film {
         ground.film((&ships, &flying), &full, ended_at, film);
-        film.decided = Some(over.unwrap_or(ended_at)).filter(|_| !harmless);
+        film.decided = (!harmless).then_some(over.unwrap_or(ended_at));
         film.length = ended_at;
     }
     let left = sides_left(&ships, &roll);
