@@ -1,9 +1,10 @@
-# Handoff: rows of scrolled lists on the original's pixel (row 7.14), 2026-12-28
+# Handoff: how many people leave a planet (rows 7.4, 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
+([rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
+[a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
 [the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
 [Tax Income under an ordered system rate](docs/handoffs/ordered-system-tax/handoff.md),
 [solid lines on the HISTORY graph](docs/handoffs/solid-graph-lines/handoff.md),
@@ -110,29 +111,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/list-rows-pixel.md). How it goes, with the measured table: "Lists that scroll by pixels" in
-[`ui-layouts.md`](docs/reverse-engineering/ui-layouts.md). Client only: no turn rule, order, protocol or save
-change.
+[Plan](docs/plans/emigration-spread.md). The figures: "How many leave a planet" in
+[`migration.md`](docs/reverse-engineering/migration.md). A turn rule changed: network protocol 74, with
+`PastRules::migrants_stop_at_old_systems` for older saves and the kept save `rules-74.moo3save`.
 
-* Every list that scrolls by pixels now shows its rows on the pixel the original does. Two things were off: the
-  original cuts a row's place on the screen to a whole pixel where the port rounded, and an arrow, the wheel and
-  the track go by the height of the bar's track, which the port took as 30 less than the box for every list. The
-  layouts give each its own (27, 28, 29 or 32 less).
-* `scroll_bar::Fit` holds the track and where the box starts; `Fit::within` takes both from the box's `Area`,
-  `Fit::in_layout` from the layout. The few figures written in the code are held against the layouts by a test.
-* Measured in the running original: a Master's note, Technology's information and MATRIX, HISTORY's empires,
-  the SitRep, the encyclopedia's topics, LOAD GAME and a planet's build items.
+* QA saw more people leave Achird I in the port on three turns. That is chance: over 17 turns 5.05 people left in
+  the original and 6.06 in the port's mean (z -1.5), and all KLACKON planets together are level (36.90 and 36.85).
+* Over every empire the port sent about 2.4 percent too few. Its walk between stars left out wormholes and the
+  systems an empire holds without a planet. Both are in now, and the long game's sum is within chance.
 
 ## Left
 
-* The parts list of SHIP DESIGN, SPECIALS, the leaders' and spies' lists, the Senate's, the race screens' and
-  the network games' follow the layouts and the same code, and were not seen scrolling in the original.
-* HISTORY's graph across cuts as the lists do; it was not measured.
+* Quinnipiac 2 in the KLACKON saves sends more in the original on every turn (0.18 to 0.25 against 0.14 to 0.17),
+  with the same growth. The cause was not found. That game's sum over every empire is still 1.2 percent under the
+  original's (z +2.9).
 
 ## Traps
 
-* LOAD GAME's box starts at 221.5, SAVE GAME's at 221: the same list shows a pixel apart.
-* Two rects of a layout can share a name (`MatrxRct`, `TFrcsRct`): `screen::room_and_track` takes the one with
-  the `SCRRHOOK`.
-* Scripts are in `MOO3_RE/rowpix`: `hooks.py` reads every live scroll box of the running original from its
-  memory, `o1.py`/`o2.py` press the arrows there and write `rec.json`, `p1.py` plays the same in the port.
+* Planets of one turn share their dice's course: sum a whole turn for each dice run before working out a spread.
+* The saves after the gift hold orders the player gave, which a run of the port does not.
+* `crates/moo3-sim/tests/emigration_spread.rs` (ignored; `EMIGRATION_DIRS`, `SEEDS`, `OUT`) writes every
+  planet's figures; copies of the saves and the scripts that read the table are in `MOO3_RE/emigration`.

@@ -15,3 +15,12 @@ turns played from the same saves (0.440 against 0.165, 0.836 against 0.539,
 4. If the original's figures are off the spread in one direction, find the
    rule and correct it (protocol, old rule for old saves, a kept save, parity
    floors). If not, write down the numbers and change no rule.
+
+## Found
+
+Done 2026-12-28. QA's three turns are chance. Over every planet the port sent
+about 2.4 percent too few, because its walk between stars left out wormholes
+and systems an empire holds without a planet; both are in now (protocol 74).
+The figures, and the one planet still off, are in
+[`migration.md`](../reverse-engineering/migration.md), "How many leave a
+planet".

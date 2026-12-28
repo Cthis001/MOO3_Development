@@ -92,6 +92,7 @@ addr	row	verdict	port	note
 0x6b5e70	8.9	Covered	moo3-sim/src/economy.rs	Clears a colony ledger before the turn's sums.
 0x6b7100	8.9	Covered	moo3-sim/src/migration.rs	Migration over every system of an empire.
 0x6b7270	8.9	Covered	moo3-sim/src/migration.rs	Who leaves a planet and how many.
+0x6b85b0	8.9	Covered	moo3-sim/src/migration.rs	How many jumps migrants travel, over lanes and wormholes.
 0x6c2aa0	8.9	Covered	moo3-sim/src/military_ai.rs	Sector slot 78: counts ground units in the empire's forces for the reserve shares.
 0x6c2d60	8.9	N/A		Sector slot 72: writes the sector's planets to a byte buffer (save/network).
 0x6c3060	8.9	Covered	moo3-sim/src/fleet.rs	Sector slot 70: deletes its task forces marked to disband, after a ship is destroyed.
