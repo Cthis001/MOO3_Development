@@ -327,13 +327,18 @@ first. Until protocol 40 a turn with only such battles went straight on.
     (`Connection::given_up`). If so, and the old host's port or room still answers, the
     others play on without it: its network game ends, with the same box and how to join
     again. Nothing is said at that port, so no seat is taken.
+  * A host that stood still (4.17, `Awake`) and has lost its last player looks for them before it goes
+    on. It shuts its port or room and leaves the network's list, then knocks for up to 15 s at
+    the game's port where its players were, or in the room, where only a host's answer counts. If
+    one of them hosts now, its network game ends as a woken guest's does. If not, it opens again and says
+    that it was away. In a turn it looks before the turn is played (`TurnError::Alone`).
   * Catching up (9.33): with `PlayerJoined` each player sends the new
     host the last turn it played (`TurnOrders`, with the turn its game is
     at), and the new host answers with the latest anyone has. A player
     whom the old host left without the last orders plays those.
   * A new host opens a door as the first one had, with the game so far,
     so players who drop can still come back. One left alone tries for 3 s
-    to open it and plays on either way.
+    to open it and plays on either way, trying again every second or so (`News::Open`).
     Its record numbers the players again (itself 0, the others as they
     came to it), so one who comes back, the old host too, knows who hosts
     now and where the others are, and can go on if that host is lost.

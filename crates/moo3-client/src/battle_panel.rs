@@ -447,7 +447,8 @@ pub fn clock(
             out.extend(screen::lay_out(layout, [0.0; 2], &view, painter));
         }
     }
-    if let (Some(layout), Some(end)) = (find(all, RESULTS), battle.result()) {
+    let said = battle.result().or_else(|| battle.retreat_words());
+    if let (Some(layout), Some(end)) = (find(all, RESULTS), said) {
         let mut view = View::default();
         let words = strings.and_then(|s| s.get(end.key)).unwrap_or(end.english);
         let mark = if end.loud { "!" } else { "" };

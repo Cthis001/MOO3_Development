@@ -4865,12 +4865,12 @@ impl Hud {
         }
     }
 
-    /// Whether the command panel shows: the player leads and is in the
-    /// battle.
+    /// Whether the command panel shows: the player is in the battle,
+    /// whether they control or watch it (`0x4d7960`).
     fn battle_panel(&self, player: Option<EmpireId>) -> bool {
         let sides = self.battle.as_ref().map(|v| v.sides());
         let here = |me| sides.is_some_and(|s| s.iter().any(|s| s.contains(&me)));
-        self.lead && !self.watch_only && player.is_some_and(here)
+        self.lead && player.is_some_and(here)
     }
 
     /// A click that picks something in the battle shown, or works the
@@ -5488,6 +5488,8 @@ impl Hud {
         self.list_fleets(&session.state);
         // The map as a turn opens it has the chat panel shut (`0x44f210`).
         self.chat.open = false;
+        // Nor has it a task force box (`0x450220` makes it all anew).
+        self.fleet_panel = None;
         moo3_client::thumb::release();
         self.sitrep_bar = Bar::default();
         self.planets_up = false;
@@ -16432,11 +16434,13 @@ impl App {
     }
 
     /// What the player may lead in the battle shown: their empire, and
-    /// their task forces there now.
+    /// their task forces there now. Nothing in one they only watch, where
+    /// the original's orders do nothing either (`0x4d73d0` to `0x4d7510`).
     fn battle_lead(&self) -> Option<(EmpireId, Vec<usize>)> {
         let me = self.session.player?;
         let view = self.hud.battle.as_ref()?;
-        let leads = self.hud.battle_panel(Some(me)) && view.moment().is_some();
+        let leads = self.hud.battle_panel(Some(me)) && !self.hud.watch_only;
+        let leads = leads && view.moment().is_some();
         leads.then(|| (me, view.pieces_of(&[me])))
     }
 
@@ -16483,8 +16487,14 @@ impl App {
             'h' => order = Some(Order::Halt),
             'r' => order = Some(Order::Retreat),
             battle_panel::GENERAL_RETREAT => {
+                // It works in a battle only watched too (`0x4d7550`).
                 view.aim = None;
-                self.battle_order(&mine, Order::Retreat);
+                let me = self.session.player;
+                if let Some(me) = me.filter(|_| self.hud.battle_panel(me)) {
+                    let view = self.hud.battle.as_mut();
+                    let going = view.map(|v| v.call_off(me)).unwrap_or_default();
+                    self.battle_order(&going, Order::Retreat);
+                }
             }
             _ => {
                 if let Some(n) = number {
@@ -18314,6 +18324,15 @@ impl App {
                     } else {
                         &main_screen::ALONE_LINES[..1]
                     });
+                }
+                News::Open => {
+                    self.hud.chat.note(main_screen::ALONE_LINES[1]);
+                    self.hud.chat_line();
+                }
+                // The box is for a lost game; this one goes on.
+                News::Woke => {
+                    self.hud.chat.note(main_screen::WOKE);
+                    self.hud.chat_line();
                 }
                 News::Back { empire } => {
                     self.hud
@@ -21956,6 +21975,12 @@ mod tests {
         for want in around.iter().rev() {
             assert_eq!(go(&mut hud, true), *want);
         }
+        // The map a turn opens has no such box (`0x450220`), whether its
+        // task forces are still there or not.
+        assert!(hud.fleet_panel.is_some());
+        let (session, report) = told(&state, &[]);
+        hud.turn_done(&session, &report);
+        assert!(hud.fleet_panel.is_none());
         // From another empire's picture, clicked: the player's next.
         hud.hot_fleet = Some(moo3_core::TaskForceId(4));
         assert_eq!(go(&mut hud, false).0, 5);
@@ -25739,6 +25764,59 @@ mod tests {
         assert!(opens_on_home(false, false));
         assert!(!opens_on_home(false, true));
         assert!(opens_on_home(true, true));
+    }
+
+    /// The command panel shows to whoever is in the battle, controlled or
+    /// only watched, and to nobody else.
+    #[test]
+    fn a_watched_battle_has_the_command_panel() {
+        use moo3_sim::film::{Actor, ActorKind, Film, Spot};
+        let (mut hud, state) = bars_game();
+        let [me, other] = [1, 9].map(EmpireId);
+        assert!(!hud.battle_panel(Some(me)));
+        let ship = |side: u8| Actor {
+            side,
+            piece: usize::from(side),
+            party: moo3_sim::battle_orders::Party::TaskForce(moo3_core::TaskForceId(side.into())),
+            kind: ActorKind::Ship {
+                owner: EmpireId(u32::from(side) + 1),
+                design: 0,
+                ring: 0,
+            },
+        };
+        let spot = Spot {
+            at: [0, 0],
+            heading: 0,
+            health: 1000,
+            seen: true,
+        };
+        let film = Film {
+            actors: vec![ship(0), ship(1)],
+            frames: vec![vec![spot; 2]; 10],
+            length: 180,
+            ..Film::default()
+        };
+        let record = moo3_sim::battle::BattleRecord {
+            star: moo3_core::StarId(0),
+            empires: [me, EmpireId(2)],
+            ships: [1, 1],
+            planets: [0, 0],
+            hull: [10, 10],
+            lost: [0, 0],
+            retreated: [0, 0],
+            winner: None,
+            called_off: false,
+            allies: Default::default(),
+            casualties: Vec::new(),
+            film: Some(film),
+        };
+        hud.battle = moo3_client::battle_view::View::new(&state, &record, None);
+        hud.lead = true;
+        for watch in [false, true] {
+            hud.watch_only = watch;
+            assert!(hud.battle_panel(Some(me)));
+            assert!(!hud.battle_panel(Some(other)));
+        }
     }
 
     #[test]
