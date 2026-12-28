@@ -169,6 +169,9 @@ struct Site<'a> {
     /// regions counted ([`PlanetLists::empty_limits`]).
     empty: [Option<Vec<Fixed>>; 2],
     pulls: Option<(Fixed, Fixed)>,
+    /// Each region's jobs ([`crate::economy::region_jobs`]), once asked
+    /// for: nothing is built or lost while people move.
+    jobs: Vec<Option<Fixed>>,
 }
 
 impl<'a> Site<'a> {
@@ -198,7 +201,21 @@ impl<'a> Site<'a> {
             terms: Vec::new(),
             empty: [None, None],
             pulls: None,
+            jobs: Vec::new(),
         }
+    }
+
+    /// The jobs in region `j` of the planet.
+    fn jobs(&mut self, cx: &Cx<'a>, planet: &Planet, j: usize) -> Fixed {
+        let Some(region) = planet.body.regions.get(j) else {
+            return Fixed::ZERO;
+        };
+        if self.jobs.len() <= j {
+            self.jobs.resize(planet.body.regions.len(), None);
+        }
+        *self.jobs[j].get_or_insert_with(|| {
+            crate::economy::region_jobs(&cx.rules.dea, &cx.rules.research, region)
+        })
     }
 
     /// `planet` as `holder` reads it for a region it holds there: its own
@@ -411,7 +428,7 @@ fn spill_weight<'a>(
                 }
             }
         }
-        let jobs = crate::economy::region_jobs(&cx.rules.dea, &cx.rules.research, region);
+        let jobs = site.jobs(cx, planet, j);
         let fertility =
             crate::economy::fertility_level(&cx.rules.population, region.ecosystem, class);
         let (jobs_mult, fertility_mult) = site.owner_pulls();
@@ -704,7 +721,7 @@ fn region_pull<'a>(
             score += rp[9] * times(population - crowded, 10).trunc();
         }
     }
-    let jobs = crate::economy::region_jobs(&cx.rules.dea, &cx.rules.research, region);
+    let jobs = site.jobs(cx, planet, j);
     if jobs > population {
         score += times(jobs - population, rp[5]).round();
     }
@@ -1310,12 +1327,9 @@ fn place<'a>(
             }
             let mut found = None;
             while found.is_none() && !list.is_empty() {
-                let draws: Vec<(usize, i64)> =
-                    list.iter().enumerate().map(|(k, e)| (k, e.1)).collect();
-                let Some(k) = crate::ground::top_pick(&draws, share(), rng) else {
+                let Some((s, p)) = crate::ground::top_pick(&list, share(), rng) else {
                     break;
                 };
-                let (s, p) = list[k].0;
                 let planet = systems
                     .get_mut(s)
                     .and_then(Option::as_mut)
@@ -1330,9 +1344,8 @@ fn place<'a>(
                 });
                 match region {
                     Some(r) => found = Some((s, p, r)),
-                    None => {
-                        list.remove(k);
-                    }
+                    // Each planet is on the list once.
+                    None => list.retain(|e| e.0 != (s, p)),
                 }
             }
             found

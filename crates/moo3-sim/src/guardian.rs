@@ -151,8 +151,9 @@ pub fn place(
                 name: row.sitrep.clone(),
             },
         });
+        let id = ShipId(fleets.ships.len() as u32);
         fleets.ships.push(Ship {
-            id: ShipId(fleets.ships.len() as u32),
+            id,
             owner: GUARDIAN,
             design: 0,
             star: *star,
@@ -182,8 +183,12 @@ pub struct Freed {
 /// `0xff` here when below 6.
 pub fn freed(systems: &mut [Option<StarSystem>], fleets: &Fleets) -> Vec<Freed> {
     let mut out = Vec::new();
+    let theirs = |p: &crate::system::Planet| matches!(p.owner, Some(o) if o.0 == 32 || o.0 == 33);
     for (s, system) in systems.iter_mut().enumerate() {
         let Some(system) = system else { continue };
+        if !system.planets.iter().any(theirs) {
+            continue;
+        }
         let star = StarId(s as u32);
         let guarded = fleets
             .ships
@@ -193,7 +198,7 @@ pub fn freed(systems: &mut [Option<StarSystem>], fleets: &Fleets) -> Vec<Freed> 
             continue;
         }
         for p in &mut system.planets {
-            if !matches!(p.owner, Some(o) if o.0 == 32 || o.0 == 33) {
+            if !theirs(p) {
                 continue;
             }
             if p.troops.iter().any(|f| !f.units.is_empty()) {
@@ -461,7 +466,8 @@ mod tests {
                 task_force(3, 4),
                 task_force(2, 5),
                 task_force(32, 4),
-            ],
+            ]
+            .into(),
             ..Fleets::default()
         };
         let mut on_lane = task_force(5, 4);

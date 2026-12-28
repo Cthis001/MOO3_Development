@@ -8718,7 +8718,8 @@ pub(crate) mod tests {
             old_claims: Vec::new(),
             star,
             planets: planets.collect(),
-        })];
+        })]
+        .into();
         state.fog.explored = vec![1 << me.0];
         (state, me)
     }
@@ -9198,7 +9199,8 @@ pub(crate) mod tests {
                 star,
                 planets: vec![p],
             }),
-        ];
+        ]
+        .into();
         state
     }
 
@@ -9301,7 +9303,8 @@ pub(crate) mod tests {
                 star,
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
-        ];
+        ]
+        .into();
         let listing = |state: &GameState, sort, filters| {
             let picks = PlanetPicks {
                 sort,
@@ -9818,7 +9821,8 @@ pub(crate) mod tests {
                 age: 1000,
             },
             planets: vec![planet(2, None), planet(4, Some(EmpireId(1)))],
-        })];
+        })]
+        .into();
         for i in 0..2 {
             let computer = moo3_sim::empire::Controller::Ai;
             let e = moo3_sim::empire::Empire::new(EmpireId(i), String::new(), computer, 0, None);
@@ -11810,8 +11814,9 @@ pub(crate) mod tests {
             s.empires.push(e);
         }
         for (design, star) in [(0, 5), (0, 5), (1, 5), (1, 6)] {
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
             s.fleets.ships.push(Ship {
-                id: moo3_core::ShipId(s.fleets.ships.len() as u32),
+                id,
                 owner: me,
                 design,
                 star: moo3_core::StarId(star),
@@ -12318,7 +12323,7 @@ pub(crate) mod tests {
             of(4, None),
         ];
         beta.planets = vec![of(1, Some(me))];
-        state.galaxy.systems = vec![Some(beta), Some(alpha)];
+        state.galaxy.systems = vec![Some(beta), Some(alpha)].into();
         state.galaxy.names = vec!["Beta".into(), "Alpha".into()];
         state.fog.explored = vec![1 << 1, 1 << 1];
         Some(state)

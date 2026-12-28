@@ -1432,7 +1432,8 @@ fn space_opens_on_the_first_task_force() {
         force(2, 1, StarId(4)),
         force(3, 2, star),
         force(4, 1, star),
-    ];
+    ]
+    .into();
     let first = military::first_task_force(&state, star);
     assert_eq!(first, Some(ForcePick::Task(moo3_core::TaskForceId(3))));
 }

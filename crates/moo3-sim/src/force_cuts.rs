@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn nothing_owed_scraps_nothing() {
         let mut fleets = Fleets {
-            ships: vec![ship(0, US, 0)],
+            ships: vec![ship(0, US, 0)].into(),
             ..Fleets::default()
         };
         let mut pool = [Some(unit())];
@@ -575,7 +575,8 @@ mod tests {
                     ship(4, THEM, 0),
                     ship(5, US, 0),
                     ship(6, US, 0),
-                ],
+                ]
+                .into(),
                 ..Fleets::default()
             };
             task_force(&mut fleets, &[5, 6], &[]);
@@ -608,7 +609,7 @@ mod tests {
         for seed in 0..40 {
             // Two carriers and a fighter, with three units aboard.
             let mut fleets = Fleets {
-                ships: vec![ship(0, US, 2), ship(1, US, 2), ship(2, US, 0)],
+                ships: vec![ship(0, US, 2), ship(1, US, 2), ship(2, US, 0)].into(),
                 ..Fleets::default()
             };
             task_force(&mut fleets, &[0, 1], &[2]);
@@ -644,7 +645,7 @@ mod tests {
     #[test]
     fn a_task_force_with_no_ship_left_is_gone() {
         let mut fleets = Fleets {
-            ships: vec![ship(0, US, 2)],
+            ships: vec![ship(0, US, 2)].into(),
             ..Fleets::default()
         };
         task_force(&mut fleets, &[0], &[]);
