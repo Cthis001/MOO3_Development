@@ -813,7 +813,7 @@ mod tests {
                 planets,
             })
         };
-        s.galaxy.systems = vec![None; s.galaxy.stars.len()];
+        s.galaxy.systems = vec![None; s.galaxy.stars.len()].into();
         let (home, other) = (lane.from, lane.to);
         s.galaxy.systems[home.0 as usize] = system(vec![planet(1, Some(me)), planet(2, Some(me))]);
         s.galaxy.systems[other.0 as usize] = system(vec![planet(1, None)]);
@@ -948,7 +948,7 @@ mod tests {
         let (at, star) = (0, moo3_core::StarId(0));
         let mut planets = vec![planet(1, None), planet(2, None)];
         planets[0].body.regions = vec![region(0, 0); 2];
-        s.galaxy.systems = vec![Some(system_of(planets))];
+        s.galaxy.systems = vec![Some(system_of(planets))].into();
         let mut settle = |region: usize, e: EmpireId| {
             let system = s.galaxy.systems[at].as_mut().unwrap();
             let r = &mut system.planets[0].body.regions[region];
@@ -987,7 +987,7 @@ mod tests {
         let owners = |s: &mut GameState, of: [Option<EmpireId>; 3]| {
             use crate::main_screen::tests::planet;
             let planets = (1..).zip(of).map(|(k, o)| planet(k, o)).collect();
-            s.galaxy.systems = vec![Some(system_of(planets))];
+            s.galaxy.systems = vec![Some(system_of(planets))].into();
         };
         crate::personnel::tests::meet(&mut s, me, them);
         s.diplomacy.relation_mut(me, them).unwrap().contact = 0;

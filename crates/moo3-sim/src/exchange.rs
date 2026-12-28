@@ -301,6 +301,7 @@ pub fn planets(
     let own = own.map(|i| crate::migration::people_of(&i));
     let whole = |v: i64| v.clamp(0, i64::from(i32::MAX)) as i32;
     let mut out = Vec::new();
+    let values = crate::planet_value::Valuer::new(state);
     for (at, orbits) in state.planet_order(giver) {
         let star = at.0 as usize;
         let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
@@ -316,7 +317,7 @@ pub fn planets(
             }
             let worth = |e| crate::planet_value::worth_to(state, star, p, e).round();
             let (mut give, mut take) = (worth(giver), worth(taker));
-            let value = crate::planet_value::planet_value(state, star, p).total();
+            let value = values.value(star, p).total();
             if i64::from(value) > DEAR_PLANET {
                 let more = 3 * i64::from(value);
                 if sender == giver {

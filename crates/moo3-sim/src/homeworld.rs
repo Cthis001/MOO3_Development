@@ -655,15 +655,14 @@ impl RaceInfo<'_> {
     /// manufacturing, research and the rest, which `0x6c9410` applies to
     /// a premade race) and `effects` (its empire's technologies).
     pub fn modifiers(&self, effects: &[Entry]) -> Modifiers {
-        Modifiers(
-            self.race
-                .modifiers
-                .iter()
-                .chain(&self.race.picks)
-                .filter_map(Entry::from_data)
-                .chain(effects.iter().copied())
-                .collect(),
-        )
+        let race = self.race.modifiers.iter().chain(&self.race.picks);
+        // Room for all of it at once, and for what a planet's own
+        // buildings add: this list is made many thousands of times a turn.
+        let room = self.race.modifiers.len() + self.race.picks.len() + effects.len() + 32;
+        let mut m = Vec::with_capacity(room);
+        m.extend(race.filter_map(Entry::from_data));
+        m.extend_from_slice(effects);
+        Modifiers(m)
     }
 }
 
@@ -1547,18 +1546,20 @@ pub(crate) fn area_sites(
                     species: species_of(&people, tables, planet),
                     ..here
                 };
-                let mut farm = m.clone();
-                if there.is_some() {
-                    farm.0.extend(people_row(&people));
-                }
-                let farm = Context {
-                    mods: &farm,
-                    ..here
+                let food = if there.is_some() {
+                    let row = people_row(&people);
+                    let mut farm = Vec::with_capacity(m.0.len() + row.len());
+                    farm.extend_from_slice(&m.0);
+                    farm.extend(row);
+                    let farm = Context {
+                        mods: &Modifiers(farm),
+                        ..here
+                    };
+                    crate::economy::farm_potential(&farm, planet, r)
+                } else {
+                    crate::economy::farm_potential(&here, planet, r)
                 };
-                (
-                    crate::economy::potentials(&farm, planet, r).0,
-                    crate::economy::potentials(&here, planet, r).1,
-                )
+                (food, crate::economy::mine_potential(&here, planet, r))
             };
             crate::improvements::RegionFacts {
                 taken: !r.held_by(planet.owner),

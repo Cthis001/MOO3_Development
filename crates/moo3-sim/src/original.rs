@@ -2003,8 +2003,9 @@ pub fn guardian(players: &[Player], g: &gam::Galaxy, galaxy: &mut Galaxy, fleets
         return;
     };
     let mut add = |star: StarId| {
+        let id = ShipId(fleets.ships.len() as u32);
         fleets.ships.push(Ship {
-            id: ShipId(fleets.ships.len() as u32),
+            id,
             owner: GUARDIAN,
             design: 0,
             star,
@@ -2382,7 +2383,8 @@ mod tests {
                 force(3, 2, false),
                 force(4, 2, true),
                 force(5, 3, false),
-            ],
+            ]
+            .into(),
             ..Default::default()
         };
         assert_eq!(in_sectors(&fleets, EmpireId(1)), [0]);

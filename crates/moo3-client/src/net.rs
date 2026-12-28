@@ -2918,7 +2918,8 @@ mod tests {
                     destroyed: false,
                 },
                 weapons: Vec::new(),
-            },
+            }
+            .into(),
         };
         let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
         s.empires[1].designs.push(design(1, 30));

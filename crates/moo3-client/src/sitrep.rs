@@ -939,7 +939,8 @@ mod tests {
                 age: 1000,
             },
             planets: vec![planet(None), planet(Some(me))],
-        })];
+        })]
+        .into();
         before.galaxy.names = vec!["Alpha".into()];
         let mut after = before.clone();
         let report = after.advance(&[]);
@@ -1019,7 +1020,8 @@ mod tests {
                 p.orbit = 4;
                 p
             }],
-        })];
+        })]
+        .into();
         state.galaxy.names = vec!["Alpha".into()];
         let mut names = Names::default();
         names.reports.insert(

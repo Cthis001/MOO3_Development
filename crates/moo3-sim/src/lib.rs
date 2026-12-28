@@ -78,6 +78,7 @@ pub mod scrapping;
 pub mod senate;
 pub mod senate_ai;
 pub mod settling;
+pub mod shared;
 pub mod sharing;
 pub mod shipyard;
 pub mod sight;
