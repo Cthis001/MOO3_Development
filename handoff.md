@@ -1,9 +1,10 @@
-# Handoff: the big words over a space battle (part of row 8.1), 2026-12-28
+# Handoff: a planet's unrest level is a roll of dice (row 9.8), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a loaded save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
+([the big words over a space battle](docs/handoffs/battle-words/handoff.md),
+[a loaded save keeps its race picks](docs/handoffs/imported-race-picks/handoff.md),
 [AUTO-BUILD starts from the size picked](docs/handoffs/auto-build-size/handoff.md),
 [Alt+Enter for full screen](docs/handoffs/full-screen-key/handoff.md),
 [how task forces find their places](docs/handoffs/forces-find-places/handoff.md),
@@ -132,23 +133,17 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/battle-words-pulse.md). Drawing only: no turn rule, order, protocol or save change.
+[Plan and outcome](docs/plans/unrest-levels.md). No turn rule, save or protocol changed: 82 is still free.
 
-* **"GENERAL RETREAT!" stands on one line** in the original's rows (270 to 306 of 600), from the same column.
-* **It pulses as the original's does**: a tenth of its opacity every 0.05 seconds, from full to a quarter and back, 0.8
-  seconds in all. It never goes out. The rule was read in `0x72db40`; reds in QA's frames (66, 90, 123, 140) are steps of it.
-* **It comes with the click.** The client draws it before it plays the turn again with the order.
-* **The countdown's last ten seconds pulse the same way** (`0x4d9f00`); they went on and off before.
-* **VICTORY!, DEFEAT! and DRAW are steady in the original too** (`0x544d10` turns the pulse off): nothing changed there.
+* QA's difference (unrest 25 in both games, Level 1 in the original, Content in the port) is chance. Each region rolls
+  its own dice against `UnrestCheck`; the original's save has two regions of six at Level 1, all six at 25.18.
+* With other dice the original says Content 9 times of 9 at 25, and at 57 it gives the levels as often as the port.
+* The turn after, from the original's save with regions at Levels 1 and 2, the homeworld's unrest and the empire's
+  gross product, taxes and treasury are exact.
+* New measuring tool: `crates/moo3-sim/tests/unrest_dice.rs`.
 
 ## Left
 
-* The words end some 5 pixels further right than the original's (757, not 752): a few letters, "T!" most, stand closer there.
-  DEFEAT! would have it too. Not looked into.
-* The countdown's pulse is tested, not looked at in a running window.
-* The Combat Scheduler's timer turns red for its last seconds and does not pulse. Whether the original's does was not read.
-
-## Traps
-
-* `MOO3_RE/battlectl/live/words88.py` presses GENERAL RETREAT at Pinell and prints the reds; `words88b.py` does so in an 800x600
-  window. A debug build takes some 8 seconds to play the turn again.
+* Nothing on unrest levels. QA can compare the unrest figure between the games; the level only over several dice.
+* What [the big words over a space battle](docs/handoffs/battle-words/handoff.md) and the handoffs it names list under "Left" still
+  stands.
