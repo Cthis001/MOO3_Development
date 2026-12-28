@@ -3125,7 +3125,10 @@ their IP address).
 **Names** (read 2026-12-25). The player's name is `defaultNetworkName` of
 `Moo3Prefs.ini`; empty, as in a fresh file, it is `Name` and a random number from 0 to
 9999 (`0x4f15e0`), and a new game is `GAME` and such a number (`0x4ef840`). Neither the
-Windows account nor a string table is asked. LAUNCH is off while a name is empty. Two
+Windows account nor a string table is asked. The name typed is kept in
+`defaultNetworkName` when a game is made or joined (`0x4f0310`, `0x4f03e0`, `0x4f04a0`),
+the made-up one too (an install played over the network has `defaultNetworkName=Name9819`),
+so the next start offers it again; the port keeps it as `networkName`. LAUNCH is off while a name is empty. Two
 players of one name are listed alike. The port makes up the same names
 (`numbered`), and its lobby numbers a name already taken (`Lobby::name_for`: "Ann 2").
 

@@ -2801,7 +2801,7 @@ fn numbered(word: &str) -> String {
 /// MULTI-PLAYER SETUP for the player `name`, its address boxes filled
 /// with the last address used (`lastIPAddress`, `0x4f19e0`) and its relay
 /// box with the last relay. Without a name from the command line, the last
-/// one used, or a made-up one: "Player", which the port once gave everyone, is
+/// one used, as in the original (`0x4f15e0`), or a made-up one: "Player", which the port once gave everyone, is
 /// none. The machine's own names (account, computer) are never used, as the
 /// other players would see them.
 fn setup_screen(name: &str) -> moo3_client::setup::Setup {
@@ -2818,7 +2818,8 @@ fn setup_screen(name: &str) -> moo3_client::setup::Setup {
 
 /// Keeps the address in the setup screen's boxes as `lastIPAddress`, as
 /// the original does on BACK (`0x4efdf0`) and REQUEST JOIN (`0x4f0350`),
-/// the relay's, and the player's name.
+/// the relay's, and the player's name (`defaultNetworkName`, kept at `0x4f0310`,
+/// `0x4f03e0` and `0x4f04a0`).
 fn keep_address(setup: &moo3_client::setup::Setup) {
     let (address, relay) = (setup.address_kept(), setup.relay.text.trim());
     let path = moo3_client::options::path();
@@ -8011,7 +8012,7 @@ impl Hud {
                 self.notes.tick(!self.notes.off);
                 self.settings.masters_notes = !self.notes.off;
                 let path = moo3_client::options::path();
-                if let Err(e) = self.settings.save(&path) {
+                if let Err(e) = self.settings.save_choices(&path) {
                     eprintln!("error: saving settings: {e}");
                 }
             }
@@ -17414,6 +17415,7 @@ impl App {
         let hud = Hud::load(install.as_ref(), flag, None);
         let last = std::mem::replace(&mut self.hud, hud);
         self.hud.planet = PlanetScreen::default().viewed_as(&last.planet);
+        self.hud.settings = last.settings;
         let successor = moo3_client::net::Successor::new(&joined, v);
         self.net = Some(moo3_client::net::NetTurns::spawn_with(
             joined.role,
@@ -17446,7 +17448,7 @@ impl App {
         use moo3_client::options::{self, Done};
         self.hud.options = None;
         if let Done::Confirm(o) = done {
-            if let Err(e) = o.save(&options::path()) {
+            if let Err(e) = o.save_choices(&options::path()) {
                 eprintln!("error: saving settings: {e}");
             }
             if let Some(a) = &self.audio {
@@ -18406,8 +18408,9 @@ impl App {
             self.session.player,
         );
         self.hud.lit_star = None;
-        // Not the galaxy behind the main menu.
-        self.map_seen |= self.hud.front.is_none();
+        // Not the galaxy behind the main menu, nor behind MULTI-PLAYER SETUP
+        // when the program starts there.
+        self.map_seen |= self.hud.front.is_none() && self.hud.setup.is_none();
     }
 
     /// After a pan or zoom: the selection marker follows its star.
