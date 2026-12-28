@@ -1,9 +1,10 @@
-# Handoff: the speed of AUTO-BUILD's colony ships (part of row 8.7), 2026-12-28
+# Handoff: LOAD GAME's list and the Planets pick over a turn (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a player who leaves is told once](docs/handoffs/left-told-once/handoff.md),
+([the speed of AUTO-BUILD's colony ships](docs/handoffs/auto-build-speed/handoff.md),
+[a player who leaves is told once](docs/handoffs/left-told-once/handoff.md),
 [enemy fighters at the end of a lost battle](docs/handoffs/fighters-over-a-planet/handoff.md),
 [TURN over the Game Menu](docs/handoffs/turn-over-game-menu/handoff.md),
 [the panels of a watched battle](docs/handoffs/watched-battle-panels/handoff.md),
@@ -126,21 +127,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/auto-build-speed.md). QA's Trilarian turn 41 save: AUTO-BUILD's colony star ship was on a larger
-hull than the original's, took less capacity and went 180 Gm/s, not 1080. No turn rule, order, protocol or save change.
+[Plan](docs/plans/load-list-and-planet-pick.md). Three things QA saw on build a08ec654. Client only: no turn rule,
+order, protocol or save change.
 
-* **The larger hull is cthis's choice** (bug 185: the smallest hull that fits) and stays.
-* **The figures were right.** For the same hull, parts and engine speed the port gives every figure QA read.
-* **The slow engine is gone.** A design moved up a size had its engine at a tenth of its best speed. It now runs as
-  fast as the room left allows, up to the 60 percent the original asks for (`designer::quicken`): 1021 Gm/s for that
-  colony ship at 284/284, same hull and cost.
-* The computers' designs come from `auto_design` and `smallest_design`, which are as they were.
+* **LOAD GAME's arrows are right.** How far a press goes hangs on how many saves are listed, in both games: with 29
+  the original moves 29.59 pixels, with 61 it moves 62.65. QA's original listed 29 and its port 61. The figures are
+  in the test `lists_show_on_the_pixel_the_original_s_do`.
+* **LOAD GAME's panel** stood a pixel too low, all of it: it is on half a pixel, which the original cuts and the port
+  rounded (`cut_to_pixels`).
+* **GAME MENU's list** closes on the press since PR 747, which is newer than QA's build. Nothing to do.
+* **The Planets list's picked planet** is let go as a turn ends, and the ship buttons go grey with it. It still lasts
+  from one screen to another within a turn.
 
 ## Left
 
-* Nothing here. The Planets screen's picked planet, from the same QA report, is another thread's.
+* The question about deleting a save was not set beside the original's.
+* QA is still comparing SAVE GAME's list and race traits.
 
 ## Traps
 
-* The size box keeps the hull AUTO-BUILD moved up to, so the next mission is designed for that size. QA's Light Cruiser
-  system ship came from the colony ship before it.
+* Compare two games' lists only with as many rows in both.
+* `MOO3_RE/listsel`: `saves.py N` puts N saves in the original copy's folder (hard links; `saves.py 0` takes them
+  away), `o2.py` presses LOAD GAME's arrow with 29 and 61, `t1.py` and `t2.py` read the Planets pick over a turn.
+  Close the Master's note first, or the clicks go nowhere.
