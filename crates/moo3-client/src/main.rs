@@ -2374,6 +2374,9 @@ impl Hud {
                 }
             }
             let at = [list.at[0], list.at[1] + y];
+            // Picked as the button is let go, like a list's rows.
+            let size = [list.size[0], FLEET_LINE];
+            moo3_client::screen::row_shown(FLEET_ROW_TEMPLATE, at, size, list);
             lines.extend(moo3_client::screen::lay_out_node_at(
                 template, root, at, &view, painter,
             ));
@@ -3659,7 +3662,8 @@ impl Hud {
         if panel {
             let look = battle_panel::ShelfLook::of(up, scale, view);
             let kept = self.battle_shelf.take().filter(|s| s.0 == look);
-            let kept = kept.unwrap_or_else(|| battle_panel::shelf(&self.all, look, &mut painter));
+            let kept =
+                kept.unwrap_or_else(|| battle_panel::shelf(&self.all, look, strings, &mut painter));
             placed.extend(kept.1.iter().cloned());
             kept.0.note(&self.all);
             self.battle_shelf = Some(kept);
