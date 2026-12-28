@@ -24,7 +24,7 @@ use crate::battle_controls::Controls;
 use crate::image::Image;
 use crate::model::Solid;
 use crate::ranks::{self, Member};
-use crate::volleys::{fired, Fired};
+use crate::volleys::{shown_until, Fired, Leaves};
 use crate::wrecks::{self, Wreck};
 
 /// The camera's limits (`0x52f470`) and where a battle starts it
@@ -162,6 +162,8 @@ const PAST_FADE: f32 = 500.0;
 /// The longest any shot flies, in seconds: across the battle at the
 /// slowest row's speed, with room.
 const FLIGHT: f32 = 40.0;
+/// Seconds between two pictures of a battle that plays, at most.
+const LONG_PICTURE: f32 = 0.5;
 
 /// The pictures of a hit: the base of their names, how many and how many
 /// a second. A shield's (`0x539150`: it draws one of seven for its sound
@@ -370,12 +372,19 @@ pub struct View {
     pub crowd: Crowd,
     /// Where each ship is and its heading, a place each [`EVERY`] seconds.
     ways: BTreeMap<usize, Vec<([f32; 2], f32)>>,
-    /// When each actor is gone, and whether it got away.
+    /// When each actor is gone by the rules, and whether it got away.
     ends: Vec<Option<(f32, bool)>>,
+    /// When it leaves the picture: a lost one as the shot that ended it is
+    /// shown.
+    leaves: Leaves,
     /// When the last wreck of a task force that is lost is gone.
     cleared: BTreeMap<usize, f32>,
     /// The shots that are shown, by when they go off.
     shots: Vec<Fired>,
+    /// Since when those are seen that went off between two pictures.
+    begun: BTreeMap<usize, f32>,
+    /// The time of the last picture drawn.
+    drawn: f32,
     /// Since when each fighter makes for which piece, in order.
     flights: BTreeMap<usize, Vec<(f32, usize)>>,
     /// The ways wings flew, by what launched them and when: the first frame
@@ -740,7 +749,7 @@ impl View {
                 e.get_or_insert((t, away));
             }
         }
-        let shots = fired(&film, &ends);
+        let (shots, leaves) = shown_until(&film, &ends);
         let mut flights: BTreeMap<usize, Vec<(f32, usize)>> = BTreeMap::new();
         for f in &film.flights {
             let leg = (f.since as f32 / 100.0, f.to);
@@ -777,8 +786,11 @@ impl View {
             crowd: Crowd::default(),
             ways: BTreeMap::new(),
             ends,
+            leaves,
             cleared: BTreeMap::new(),
             shots,
+            begun: BTreeMap::new(),
+            drawn: 0.0,
             flights,
             tracks,
             time: 0.0,
@@ -815,7 +827,7 @@ impl View {
     fn wrecked(&self, state: &GameState, who: usize) -> Option<(f32, f32)> {
         let (_, pictures, a_second) = HULL_HIT;
         let burning = pictures as f32 / a_second as f32;
-        let (since, _) = self.ends[who].filter(|e| !e.1)?;
+        let (since, _) = self.leaves[who].filter(|e| !e.1)?;
         let (class, by) = self.dying(state, who, since);
         let life = Wreck::new(class, since, by, self.effects).life;
         let shots = self.shots.iter().filter(|f| f.to == who).map(|f| f.at);
@@ -877,8 +889,8 @@ impl View {
 
     /// The ships and fighters that are lost, and how each goes.
     fn losses(&self, state: &GameState) -> Vec<Lost> {
-        let ends = self.ends.iter().enumerate();
-        let lost = ends.filter_map(|(i, e)| e.filter(|e| !e.1).map(|e| (i, e.0)));
+        let leaves = self.leaves.iter().enumerate();
+        let lost = leaves.filter_map(|(i, e)| e.filter(|e| !e.1).map(|e| (i, e.0)));
         lost.filter_map(|(who, since)| {
             let kind = self.film.actors.get(who)?.kind;
             if matches!(kind, ActorKind::Planet { .. }) {
@@ -1439,10 +1451,13 @@ impl View {
                         out.push(noise(&shield_sound(t, by), Kind::Shield, at, 1.0));
                     }
                 }
-                Happening::Lost { who } if due(t) => {
-                    out.push(noise("StackExplode", Kind::Explosion, who, 1.0));
-                }
                 _ => {}
+            }
+        }
+        // One lost sounds as it goes up.
+        for (who, e) in self.leaves.iter().enumerate() {
+            if e.is_some_and(|(t, away)| !away && due(t)) {
+                out.push(noise("StackExplode", Kind::Explosion, who, 1.0));
             }
         }
         if self.word_at().is_some_and(due) {
@@ -1532,12 +1547,21 @@ impl View {
 
     /// Is this actor in the battle now?
     fn here(&self, i: usize) -> bool {
-        let launched = match self.film.actors.get(i).map(|a| a.kind) {
+        self.launched(i) && self.ends[i].is_none_or(|(t, _)| self.time < t)
+    }
+
+    /// Is it in the picture? One lost still is until the shot that ended it
+    /// is shown.
+    fn shows(&self, i: usize) -> bool {
+        self.launched(i) && self.leaves[i].is_none_or(|(t, _)| self.time < t)
+    }
+
+    fn launched(&self, i: usize) -> bool {
+        match self.film.actors.get(i).map(|a| a.kind) {
             Some(ActorKind::Fighter { at, .. }) => at as f32 / 100.0 <= self.time,
             Some(_) => true,
             None => false,
-        };
-        launched && self.ends[i].is_none_or(|(t, _)| self.time < t)
+        }
     }
 
     /// Does the player who watches see this actor now? The enemy's can be
@@ -1721,9 +1745,38 @@ impl View {
 
     /// The shots fired by `to` that may still fly at `from`.
     fn shots(&self, from: f32, to: f32) -> &[Fired] {
+        &self.shots[self.flying_shots(from, to)]
+    }
+
+    fn flying_shots(&self, from: f32, to: f32) -> std::ops::Range<usize> {
         let first = self.shots.partition_point(|s| s.at + FLIGHT < from);
         let end = self.shots.partition_point(|s| s.at <= to);
-        &self.shots[first.min(end)..end]
+        first.min(end)..end
+    }
+
+    /// The shots that may be seen now, each from when it is seen: the
+    /// original's clock for a shot starts as it is first drawn (`0x52aec1`),
+    /// so that on a slow computer too each has a picture at its brightest.
+    fn seen_shots(&self) -> Vec<Fired> {
+        let now = self.flying_shots(self.time, self.time);
+        now.map(|i| Fired {
+            at: self.begun.get(&i).copied().unwrap_or(self.shots[i].at),
+            ..self.shots[i]
+        })
+        .collect()
+    }
+
+    /// Start the clocks of the shots that went off since the last picture.
+    fn begin_shots(&mut self) {
+        let was = std::mem::replace(&mut self.drawn, self.time);
+        let after = |t: f32| self.shots.partition_point(|s| s.at <= t);
+        let new = after(was)..after(self.time);
+        // Not after a jump in time.
+        if (0.0..=LONG_PICTURE).contains(&(self.time - was)) {
+            self.begun.extend(new.map(|i| (i, self.time)));
+        } else {
+            self.begun.clear();
+        }
     }
 
     /// How long a shot fired at `t` takes to reach what it was fired at: a
@@ -1743,7 +1796,7 @@ impl View {
     fn order(&self, lens: &Lens, glares: Vec<Glare>) -> Vec<Drawn> {
         let away = |at: [f32; 2]| lens.seen(at)[1];
         let mut order: Vec<(f32, Drawn)> = (0..self.film.actors.len())
-            .filter(|&i| self.here(i) || self.fading(i).is_some())
+            .filter(|&i| self.shows(i) || self.fading(i).is_some())
             .filter(|&i| self.sees(i))
             .map(|i| (away(self.place(i).0), Drawn::Actor(i)))
             .collect();
@@ -1774,6 +1827,7 @@ impl View {
         size: [u32; 2],
         scale: f32,
     ) -> Image {
+        self.begin_shots();
         let mut canvas = Canvas::new(size);
         let lens = Lens {
             middle: size.map(|v| v as f32 / 2.0),
@@ -2137,11 +2191,8 @@ impl View {
     fn glares(&self, effects: &[WeaponEffect], lens: &Lens) -> Vec<Glare> {
         let now = self.time;
         let mut out = Vec::new();
-        for s in self
-            .shots(now, now)
-            .iter()
-            .filter(|s| s.struck & !struck::MISS != 0)
-        {
+        let shots = self.seen_shots().into_iter();
+        for s in shots.filter(|s| s.struck & !struck::MISS != 0) {
             let Some(e) = effects.iter().find(|e| e.id == i64::from(s.visual)) else {
                 continue;
             };
@@ -2264,7 +2315,7 @@ impl View {
         scale: f32,
     ) {
         let now = self.time;
-        for s in self.shots(now, now).to_vec() {
+        for s in self.seen_shots() {
             // One whose look has no row is not seen.
             let Some(e) = effects.iter().find(|e| e.id == i64::from(s.visual)) else {
                 continue;
@@ -3205,6 +3256,22 @@ pub(crate) mod tests {
         assert!(!v.stands(1) && v.stands(0));
         v.time = 0.0;
         assert_eq!(v.moment(), Some(1));
+    }
+
+    /// A shot is at its brightest in the first picture it is in, however long
+    /// ago it went off; after a jump in time it is as old as it is.
+    #[test]
+    fn a_shot_is_seen_from_its_first_picture() {
+        let mut v = battle();
+        let mut at = |t: f32| {
+            v.time = t;
+            v.begin_shots();
+            v.seen_shots().first().map(|s| s.at)
+        };
+        assert_eq!([at(0.4), at(0.8), at(1.2), at(1.6), at(1.9)], [None; 5]);
+        assert_eq!([at(2.2), at(2.3)], [Some(2.2); 2]);
+        assert_eq!(at(1.0), None);
+        assert_eq!(at(2.2), Some(2.0));
     }
 
     /// The outline of a task force stays until its last wreck is gone, 1.75 to

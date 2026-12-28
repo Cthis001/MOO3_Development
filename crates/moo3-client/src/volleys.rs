@@ -76,37 +76,28 @@ fn shown(count: u32, last: bool) -> f32 {
     }
 }
 
-/// The shots to show, in the order they go off. `ends` is when each actor
-/// is gone and whether it got away.
-pub fn fired(film: &Film, ends: &[Option<(f32, bool)>]) -> Vec<Fired> {
-    let mut members: BTreeMap<Group, Vec<usize>> = BTreeMap::new();
-    for i in 0..film.actors.len() {
-        if let Some(g) = group(film, i) {
-            members.entry(g).or_default().push(i);
-        }
-    }
-    let end = |i: usize| ends.get(i).copied().flatten();
-    // One of a group that is there at `at`, or else one that is just going.
-    let one = |g: Group, at: f32, rng: &mut GameRng| {
-        let all = members.get(&g).map_or(&[][..], Vec::as_slice);
-        let there: Vec<usize> = (all.iter().copied())
-            .filter(|&i| end(i).is_none_or(|e| at < e.0))
-            .collect();
-        let goes = match g {
-            Group::Wing(..) => FIGHTER_GOES,
-            _ => SHIP_GOES,
-        };
-        let going = |&i: &usize| end(i).is_some_and(|e| !e.1 && at < e.0 + goes);
-        let of: Vec<usize> = if there.is_empty() {
-            all.iter().copied().filter(going).collect()
-        } else {
-            there
-        };
-        (!of.is_empty()).then(|| of[rng.below(of.len() as u64) as usize])
-    };
+/// Shots that are counted as one, and when those that stand for them go off.
+struct Volley {
+    from: Group,
+    to: Group,
+    visual: u16,
+    struck: u8,
+    /// Seconds into the battle of the first.
+    at: f32,
+    /// Seconds from one to the next.
+    every: f32,
+    shots: usize,
+    /// Whom they ended, one a shot.
+    ended: Vec<usize>,
+    /// Its own dice, so a battle looks the same each time it is shown.
+    rng: GameRng,
+}
+
+/// The volleys of a battle, in the order they are fired.
+fn volleys(film: &Film) -> Vec<Volley> {
     let mut out = Vec::new();
     for moment in film.events.chunk_by(|a, b| a.0 == b.0) {
-        let mut volleys: BTreeMap<_, u32> = BTreeMap::new();
+        let mut alike: BTreeMap<_, (u32, Vec<usize>)> = BTreeMap::new();
         for &(_, what) in moment {
             let Happening::Shot {
                 from,
@@ -129,33 +120,101 @@ pub fn fired(film: &Film, ends: &[Option<(f32, bool)>]) -> Vec<Fired> {
             };
             let stacks = (stack(film, from), stack(film, to));
             let what = (visual, by, struck);
-            *volleys.entry((a, b, stacks, what)).or_default() += count;
+            let of = alike.entry((a, b, stacks, what)).or_default();
+            of.0 += count;
+            if struck & struck::LAST != 0 {
+                of.1.push(to);
+            }
         }
         let t = moment[0].0;
-        for (n, ((a, b, _, (visual, _, struck)), count)) in volleys.into_iter().enumerate() {
-            // Its own dice, so a battle looks the same each time it is shown.
+        for (n, ((from, to, _, what), (count, ended))) in alike.into_iter().enumerate() {
+            let (visual, _, struck) = what;
             let mut rng = GameRng::new(((t as u64) << 16 | n as u64) ^ 0x53cd_0000);
             let shots = shown(count, struck & struck::LAST != 0);
             let every = SPREAD / shots;
             // They all start late by a part of the time between two.
             let late = rng.below((every * 100.0).round().max(1.0) as u64) as f32 / 100.0;
-            for k in 0..shots.ceil() as u32 {
-                let at = t as f32 / 100.0 + late + k as f32 * every;
-                let ships = (one(a, at, &mut rng), one(b, at, &mut rng));
-                if let (Some(from), Some(to)) = ships {
-                    out.push(Fired {
-                        at,
-                        from,
-                        to,
-                        visual,
-                        struck,
-                    });
-                }
+            out.push(Volley {
+                from,
+                to,
+                visual,
+                struck,
+                at: t as f32 / 100.0 + late,
+                every,
+                shots: shots.ceil() as usize,
+                ended,
+                rng,
+            });
+        }
+    }
+    out
+}
+
+/// When each actor leaves the picture, and whether it got away.
+pub type Leaves = Vec<Option<(f32, bool)>>;
+
+/// The shots to show, in the order they go off, and when each actor leaves
+/// the picture. `ends` is when each is gone by the rules and whether it got
+/// away. Whoever is lost stays until the shot that ended it is shown
+/// (`0x538ea0` starts its end, `0x539570`), up to two seconds later, and is
+/// shot at as long.
+pub fn shown_until(film: &Film, ends: &[Option<(f32, bool)>]) -> (Vec<Fired>, Leaves) {
+    let mut members: BTreeMap<Group, Vec<usize>> = BTreeMap::new();
+    for i in 0..film.actors.len() {
+        if let Some(g) = group(film, i) {
+            members.entry(g).or_default().push(i);
+        }
+    }
+    let volleys = volleys(film);
+    let mut leaves = ends.to_vec();
+    leaves.resize(film.actors.len(), None);
+    for v in &volleys {
+        for (k, &who) in v.ended.iter().enumerate() {
+            if let Some((t, false)) = leaves[who] {
+                leaves[who] = Some((t.max(v.at + k as f32 * v.every), false));
+            }
+        }
+    }
+    // One of a group that is there at `at`, or else one that is just going.
+    let one = |g: Group, at: f32, rng: &mut GameRng| {
+        let all = members.get(&g).map_or(&[][..], Vec::as_slice);
+        let there: Vec<usize> = (all.iter().copied())
+            .filter(|&i| leaves[i].is_none_or(|e| at < e.0))
+            .collect();
+        let goes = match g {
+            Group::Wing(..) => FIGHTER_GOES,
+            _ => SHIP_GOES,
+        };
+        let going = |&i: &usize| leaves[i].is_some_and(|e| !e.1 && at < e.0 + goes);
+        let of: Vec<usize> = if there.is_empty() {
+            all.iter().copied().filter(going).collect()
+        } else {
+            there
+        };
+        (!of.is_empty()).then(|| of[rng.below(of.len() as u64) as usize])
+    };
+    let mut out = Vec::new();
+    for mut v in volleys {
+        for k in 0..v.shots {
+            let at = v.at + k as f32 * v.every;
+            let from = one(v.from, at, &mut v.rng);
+            let to = match v.ended.get(k) {
+                Some(&who) => Some(who),
+                None => one(v.to, at, &mut v.rng),
+            };
+            if let (Some(from), Some(to)) = (from, to) {
+                out.push(Fired {
+                    at,
+                    from,
+                    to,
+                    visual: v.visual,
+                    struck: v.struck,
+                });
             }
         }
     }
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
-    out
+    (out, leaves)
 }
 
 #[cfg(test)]
@@ -214,7 +273,7 @@ mod tests {
     #[test]
     fn a_volley_goes_off_over_two_seconds_from_ship_to_ship() {
         let film = film();
-        let shots = fired(&film, &[None; 6]);
+        let shots = shown_until(&film, &[None; 6]).0;
         let hits: Vec<&Fired> = shots.iter().filter(|s| s.struck != struck::MISS).collect();
         // 35 hits are shown as four, half a second apart, and the misses as
         // one.
@@ -224,7 +283,7 @@ mod tests {
             .windows(2)
             .all(|w| (w[1].at - w[0].at - 0.5).abs() < 0.001));
         assert!(shots.iter().all(|s| s.from < 3 && (3..5).contains(&s.to)));
-        assert_eq!(shots, fired(&film, &[None; 6]));
+        assert_eq!(shots, shown_until(&film, &[None; 6]).0);
     }
 
     #[test]
@@ -236,7 +295,7 @@ mod tests {
             *design = 1;
         }
         let hits = |film: &Film| {
-            let shots = fired(film, &[None; 6]);
+            let shots = shown_until(film, &[None; 6]).0;
             shots.iter().filter(|s| s.struck == struck::HULL).count()
         };
         assert_eq!(hits(&film), 5);
@@ -252,7 +311,7 @@ mod tests {
     fn the_first_fighter_of_a_bay_shows_its_own() {
         let mut film = film();
         let hits = |film: &Film| {
-            let shots = fired(film, &[None; 6]);
+            let shots = shown_until(film, &[None; 6]).0;
             shots.iter().filter(|s| s.struck == struck::HULL).count()
         };
         for (i, first) in [(3, false), (4, false)] {
@@ -276,14 +335,52 @@ mod tests {
         let film = film();
         let mut ends = [None; 6];
         ends[3] = Some((5.0, false));
-        assert!(fired(&film, &ends).iter().all(|s| s.to == 4));
+        assert!(shown_until(&film, &ends).0.iter().all(|s| s.to == 4));
         // The ring's last goes at the same time: it is hit while it goes.
         ends[4] = Some((5.0, false));
-        assert!(fired(&film, &ends).iter().all(|s| s.at < 6.0));
+        assert!(shown_until(&film, &ends).0.iter().all(|s| s.at < 6.0));
         // The shooters got away.
         ends = [None; 6];
         ends[..3].fill(Some((5.0, true)));
-        assert!(fired(&film, &ends).is_empty());
+        assert!(shown_until(&film, &ends).0.is_empty());
+    }
+
+    /// Our two ships are lost at 5 seconds, each to a shot of its own, and
+    /// shots at them go on until those are shown.
+    #[test]
+    fn a_ship_stays_until_the_shot_that_ends_it_is_shown() {
+        let mut film = film();
+        for e in &mut film.events[..2] {
+            if let Happening::Shot { struck, count, .. } = &mut e.1 {
+                (*struck, *count) = (struck::HULL | struck::LAST, 1);
+            }
+        }
+        if let Happening::Shot { to, count, .. } = &mut film.events[2].1 {
+            (*to, *count) = (3, 100);
+        }
+        let mut ends = [None; 6];
+        ends[3] = Some((5.0, false));
+        ends[4] = Some((5.0, false));
+        let (shots, leaves) = shown_until(&film, &ends);
+        let last: Vec<&Fired> = (shots.iter())
+            .filter(|s| s.struck & struck::LAST != 0)
+            .collect();
+        // A second apart, one for each.
+        assert_eq!(last.len(), 2);
+        assert!((last[1].at - last[0].at - 1.0).abs() < 0.001);
+        for s in &last {
+            assert_eq!(leaves[s.to], Some((s.at, false)));
+        }
+        assert_ne!(last[0].to, last[1].to);
+        // All seven misses have somebody to go to, and once one has begun to
+        // go they go to the other.
+        let misses: Vec<&Fired> = shots.iter().filter(|s| s.struck == struck::MISS).collect();
+        assert_eq!(misses.len(), 7);
+        let between = |s: &&&Fired| s.at > last[0].at && s.at < last[1].at;
+        assert!(misses.iter().filter(between).all(|s| s.to == last[1].to));
+        // Whoever is lost to no shot that is shown goes at once.
+        ends[0] = Some((4.0, false));
+        assert_eq!(shown_until(&film, &ends).1[0], Some((4.0, false)));
     }
 
     #[test]
@@ -293,7 +390,7 @@ mod tests {
             owner: EmpireId(1),
             index: 0,
         };
-        let shots = fired(&film, &[None; 6]);
+        let shots = shown_until(&film, &[None; 6]).0;
         assert!(shots.iter().all(|s| s.struck != struck::MISS));
         assert!(shots.iter().any(|s| s.struck == struck::SHIELD));
     }
