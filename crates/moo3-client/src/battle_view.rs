@@ -363,6 +363,8 @@ pub struct View {
     ways: BTreeMap<usize, Vec<([f32; 2], f32)>>,
     /// When each actor is gone, and whether it got away.
     ends: Vec<Option<(f32, bool)>>,
+    /// When the last wreck of a task force that is lost is gone.
+    cleared: BTreeMap<usize, f32>,
     /// The shots that are shown, by when they go off.
     shots: Vec<Fired>,
     /// Since when each fighter makes for which piece, in order.
@@ -766,6 +768,7 @@ impl View {
             crowd: Crowd::default(),
             ways: BTreeMap::new(),
             ends,
+            cleared: BTreeMap::new(),
             shots,
             flights,
             tracks,
@@ -784,6 +787,7 @@ impl View {
             pictures: BTreeMap::new(),
         };
         view.ways = view.flown(state);
+        view.cleared = view.clears(state);
         view.lost = view.losses(state);
         view.start_camera();
         Some(view)
@@ -796,21 +800,52 @@ impl View {
         (kind.map_or(1, |k| class(state, k)), by)
     }
 
-    /// The way each ship flies, a place for each frame of the film and on
-    /// until the picture ends. A wreck is gone when its last explosion is.
-    fn flown(&self, state: &GameState) -> BTreeMap<usize, Vec<([f32; 2], f32)>> {
+    /// When a ship is lost, and when its wreck is gone: once its last
+    /// explosion is over, and that of the last shot still fired at it
+    /// (`0x533050`).
+    fn wrecked(&self, state: &GameState, who: usize) -> Option<(f32, f32)> {
         let (_, pictures, a_second) = HULL_HIT;
         let burning = pictures as f32 / a_second as f32;
+        let (since, _) = self.ends[who].filter(|e| !e.1)?;
+        let (class, by) = self.dying(state, who, since);
+        let life = Wreck::new(class, since, by, self.effects).life;
+        let shots = self.shots.iter().filter(|f| f.to == who).map(|f| f.at);
+        Some((since, shots.fold(since + life, f32::max) + burning))
+    }
+
+    /// When the last wreck of each task force nobody is left of is gone.
+    fn clears(&self, state: &GameState) -> BTreeMap<usize, f32> {
+        let mut out: BTreeMap<usize, Option<f32>> = BTreeMap::new();
+        for (i, a) in self.film.actors.iter().enumerate() {
+            if !matches!(a.kind, ActorKind::Ship { .. }) {
+                continue;
+            }
+            let gone = self.wrecked(state, i).map(|w| w.1);
+            let last = out.entry(a.piece).or_insert(Some(0.0));
+            *last = last.zip(gone).map(|(a, b)| a.max(b));
+        }
+        out.into_iter().filter_map(|(p, t)| Some((p, t?))).collect()
+    }
+
+    /// The task forces lost, with wrecks still there: each one's first actor.
+    /// Their outlines stay as long (`0x537040` goes through all of `+0x174`).
+    fn burning(&self) -> Vec<usize> {
+        let still = self.cleared.iter().filter(|&(_, &t)| self.time < t);
+        let first = still.filter_map(|(&p, _)| self.first(p));
+        first
+            .filter(|&i| !self.stands(self.film.actors[i].piece) && self.sees(i))
+            .collect()
+    }
+
+    /// The way each ship flies, a place for each frame of the film and on
+    /// until the picture ends.
+    fn flown(&self, state: &GameState) -> BTreeMap<usize, Vec<([f32; 2], f32)>> {
         let mut forces: BTreeMap<usize, Vec<(usize, Member)>> = BTreeMap::new();
         for (i, a) in self.film.actors.iter().enumerate() {
             let ActorKind::Ship { ring, .. } = a.kind else {
                 continue;
             };
-            let lost = self.ends[i].filter(|e| !e.1).map(|(since, _)| {
-                let (class, by) = self.dying(state, i, since);
-                let life = Wreck::new(class, since, by, self.effects).life;
-                (since, since + life + burning)
-            });
+            let lost = self.wrecked(state, i);
             let ring = usize::from(ring.min(2));
             let member = Member { ring, lost };
             forces.entry(a.piece).or_default().push((i, member));
@@ -1847,7 +1882,8 @@ impl View {
     fn outlines(&self, canvas: &mut Canvas, lens: &Lens, scale: f32, ball: Option<usize>) {
         let count = self.film.actors.len();
         let wanted = |n: usize| ball.is_none_or(|b| b == n);
-        for i in self.pieces().into_iter().filter(|&i| wanted(i)) {
+        let forces = self.pieces().into_iter().chain(self.burning());
+        for i in forces.filter(|&i| wanted(i)) {
             let a = &self.film.actors[i];
             if !self.controls.shown.outlines && self.hover != Some(a.piece) {
                 continue;
@@ -3122,6 +3158,21 @@ pub(crate) mod tests {
         assert!(!v.stands(1) && v.stands(0));
         v.time = 0.0;
         assert_eq!(v.moment(), Some(1));
+    }
+
+    /// The outline of a task force stays until its last wreck is gone, 1.75 to
+    /// 2.5 seconds after the ship was lost; its bar and the rest go at once.
+    #[test]
+    fn a_lost_force_keeps_its_outline_while_it_burns() {
+        let mut v = battle();
+        let see = |v: &mut View, t: f32| {
+            v.time = t;
+            (v.burning(), v.stands(1))
+        };
+        assert_eq!(see(&mut v, 7.9), (vec![], true));
+        assert_eq!(see(&mut v, 8.1), (vec![1], false));
+        assert_eq!(see(&mut v, 9.7), (vec![1], false));
+        assert_eq!(see(&mut v, 10.6), (vec![], false));
     }
 
     /// Four ships of a task force that stands still. One is lost; when its
