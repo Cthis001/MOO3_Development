@@ -68,6 +68,8 @@ Then, from `tools/re/ghidra`:
 ## The Linux PC for LAN tests (2.12, 4.11)
 
 Used for the original's LAN capture (2.12) and the port's two-PC test (4.11).
+A second one, bot3, was set up the same way on 2026-12-28: see its
+[handoff](../../docs/handoffs/bot3-setup/handoff.md).
 
 * **The original under Wine:** `moo3-wine-setup.sh` above. The installer
   needs the matching `setup_*-1.bin` beside the `.exe`, and Linux paths are

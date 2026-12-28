@@ -166,6 +166,9 @@ pub enum News {
     Left { empire: u8 },
     /// `empire`'s player is back.
     Back { empire: u8 },
+    /// The host is gone and nobody else is left: this machine goes on by
+    /// itself. `open` when players can join it again.
+    Alone { open: bool },
 }
 
 impl News {
@@ -621,8 +624,14 @@ pub fn host_turn_fought(
     // One buffer for them all: a second from the system would be refused.
     let mut changes = CommandBuffer::new(moo3_sim::Issuer::System, turn);
     let gone = unseated(state, my_empire, seats);
-    // A player who rejoined plays their empire again from this turn.
-    let back = reseated(state, seats);
+    // A player who rejoined plays their empire again from this turn, and so
+    // does one who hosts since: the old host went before that turn.
+    let mut back = reseated(state, seats);
+    let ai = |e: &u8| {
+        let empire = state.empire(EmpireId((*e).into()));
+        empire.is_some_and(|x| x.controller == Controller::Ai)
+    };
+    back.extend(my_empire.filter(ai));
     for (empires, to) in [(gone, Controller::Ai), (back, Controller::Human)] {
         for empire in empires {
             let b = crate::session::controller(empire, to, turn);

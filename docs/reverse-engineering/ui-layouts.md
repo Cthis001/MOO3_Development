@@ -4715,7 +4715,8 @@ listed as a person at once, though their empire is theirs only when the turn is 
 `NetworkDisconnected_Error` (`FirstMenus.dat`) is a box with OK over the main
 menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection
 lost.", or `MMNHOLST` "Host empire lost the game!". The port shows the first
-over the game, which goes on alone. A player who leaves is a chat line,
+over the game, which goes on alone, when the host is gone and nobody else is left or when the
+others gave this machine up (4.15). A player who leaves is a chat line,
 `MLTPLRDC` "has disconnected. Empire is reverting to AI control." after the
 empire's name (`0x4c6ac0`).
 
