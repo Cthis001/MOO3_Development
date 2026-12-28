@@ -136,8 +136,10 @@ Every line is drawn, past the rect's bottom too (`0x72d240`, `0x72db40`): the
 three PLANETARY BASES texts of MILITARY INFO run over each other.
 
 A line's width there (`0x72be70`, `0x778bc0`, `0x75d610`) is its ink from the first
-letter's left edge to the last one's right at four times the size, brought up to a whole
-shown pixel, and one more; a blank at the end adds the width of "x x" less that of "xx".
+letter's left edge to the last one's right at four times the size, every large pixel an
+outline touches counted, brought up to a whole shown pixel, and one more. A centred or
+right-hand line is placed by this width too, not by what shows. It fits 330 of the 346
+extents the running original kept for its OpenType fonts (`MOO3_RE/small338/ext2.py`); a blank at the end adds the width of "x x" less that of "xx".
 All of it is in pixels of the 800 by 600 screen, and the port measures so in any window
 (`image::measured`): "This setting ... 33-67% of the empire " is 302, not less than its
 box's 302, so "empire" goes to the next line. Measured at a larger window's size it was a
@@ -731,7 +733,10 @@ A click on a planet's line opens its information screen; a right click only
 shows help ("What the right button does").
 
 BACK (`0x4c7c30`) picks the planet the information screen showed last, also
-when the arrows were used there, and brings its line into sight. All four
+when the arrows were used there, and brings its line into sight. The line also
+stays picked when the player leaves by the PLANETS tab or another screen and comes
+back (watched in the original, QA 347; `0x958ab0` is cleared only when a game ends or
+the planet is no longer listed). All four
 boxes, DETAILS too (`0x4c8480`), bring the picked line into sight.
 
 ### The four boxes (plan `plans/planets-dropdowns.md`)
@@ -2237,7 +2242,9 @@ drop-down `0x583270`):
   a fertility icon (`ico_fertility00` to `04`) and the `PLFRT` word, its
   people, its buildings and its areas (`DEANM` names, each with its
   output), then the places zoned for it and not built
-  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left).
+  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left). No line
+  parts the blocks (Achird I's whole list scrolled through in the original,
+  QA 342).
 - The drop-down lists `DEATP` 1 to 7 as `PLTDEACF` ("%DEA%, %cost% PP",
   the price from `0x664a70`): spaceports are never zoned.
 - ADD TO REGION has three modes by what is picked. On a region: the
@@ -2583,7 +2590,11 @@ and the selected item's overview. The matrix panel has six school buttons
 (`School0R` to `School5R`, labelled in short: Economics, Mathematics,
 Energy, Biology Sciences, Physical Sciences, Social Sciences), a list
 (`MatrxRct`, named like the panel itself), VIEW BY (by race) and the
-selected item's information. In the shipped data each school has one
+selected item's information. Within a level the known ones come first, then
+those being researched, then the ghosted: `0x45ad40` goes through the
+technologies once for each state, each time in the map's own order (last
+letter of the tag first), checked on two schools on turn 200 (QA 341).
+In the shipped data each school has one
 field named after it, and Energy also has Antaran.
 
 The port draws the schools as a table in `SchoolsR` and the research items
@@ -3251,7 +3262,10 @@ layouts, 326 have 0 (most of them plain colour fills such as
 3. The client drew every one at its own size until now, so the fills
 were a pixel in the corner. Where the game sets a rect's picture at run
 time (the volume bars' `pic_vol00` to `pic_vol11`), it sets the rect's
-last `BINFODSP`; the backing before it stays.
+last `BINFODSP`; the backing before it stays. Such a picture goes by the byte
+too. Until 2026-12-27 the port stretched it over its rect (QA 339): a leader's
+98 by 98 portrait hid two sides of its white frame, a 32 by 32 emblem the black
+round it in its box of 42, and the SitRep's 36 by 36 icons were 40 wide.
 
 ## Choose player race
 
@@ -4156,18 +4170,24 @@ so a turn-100 save holds 101. Its list of empires keeps, for the player,
 the first and last turn of contact (`+0x30`, `+0x34`).
 
 * **Graph** (`0x45f4c0`, `PowerGrf` inside `PwGrfRct`). Each empire in the
-  list that is ticked gets a line in its colour. The k-th snapshot is turn
-  k, drawn at x = 5k (the first at x = 0 when it is turn 1), only while it
-  is within the turns of contact; so the newest snapshot is not drawn. The
+  list that is ticked gets a line in its colour, a pixel wide and solid, so
+  a later empire's hides an earlier's. Turn t stands at x = 5t (the first
+  also at x = 0 when it is turn 1), only while t is within the turns of
+  contact, and shows the snapshot **after** its own, as the turn data does:
+  the loop starts at the list's second entry. Until 2026-12-27 the port drew
+  the snapshot before, a turn too late, in light that turned pink or white
+  where lines crossed (QA 338). The
   value is the planets (`+0x148`), the fields' average level (`+0x128`),
   the people (`+0x1e8`) or the score (`+8`), as `GraphByR` picks (`HISTR`),
   times 3, 9, 0.02 or 0.0005 pixels and the Y scale. The graph is five
   pixels a turn wide, and as high as its highest point plus 25, but no less
   than its rect. A hidden empire's points count for the height too
-  (`0x45f310` hides only its line).
+  (`0x45f310` hides only its line). Heights are cut to whole pixels.
 * **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
   25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
-  words at the top and at the left (2, row - 14). A line at each number is
+  words at the top and at the left (2, row - 14). Across there are only as many
+  as there have been turns (5 x turn x 0.004, cut), so none on turn 41 however wide the
+  rect; upwards (highest + 25) / step, cut too. A line at each number is
   grey (`0x769330(12,12,12)`) with Show Grid on, black with it off.
   `DspGridB` (`0x460c40`) is on at first.
 * **Scale Y-axis by** (`YAxsMulT`, `%2.2f`; `0x460af0`). An arrow adds 0.01,
@@ -4221,7 +4241,8 @@ The DIPLOMACY in-box (`0x4355a0`) clones `DipEmprR`, an 85 by 70 box, for
 each empire the viewer is in contact with. The boxes stack across
 `DipEmpsR`, five apart. In each box:
 
-* `DipRaceG` is the race's picture: `pic_<race>_on` while the empire's
+* `DipRaceG` is the race's picture, as large as the box and under the frame, which
+  covers the white edge painted in it: `pic_<race>_on` while the empire's
   messages wait, otherwise `pic_<race>_off`. The pictures are the
   tables at `0x8f53b0` and `0x8f53f4`, in race order `cyn` to `ant`
   (`0x42f170` gives the race's place).
@@ -5260,7 +5281,13 @@ layout) follows the worst region's state as the top bar's does.
   wider rects, so their rounded end stays its own width (DEVELOPMENT PLANS).
   It is their kind that says so, as for every button: see G part 1.
 - Text flag `0x400` (only the FOREIGN OFFICE title and three others) draws
-  one line, reading "/p" as a space.
+  one line and drops "/p": the title is `FOREIGN /pOFFICE`, and the original's
+  own queue of texts holds it with one blank (QA 340).
+- Text flag `0x800` draws the words twice, first a copy in black, half as solid
+  (`0x93a6c8`), 1 pixel right and down (`0x72dc40`): the bottom tabs, the top bar, the
+  main menu.
+- A text's x is cut to a whole pixel of the 800 by 600 screen, as its y is
+  (`0x75e161`).
 - A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
   labour radio group lists its buttons before its tile. One listed after a
   `BINFODSP` goes over the pictures, as a frame: `c4white3_1pb` round each

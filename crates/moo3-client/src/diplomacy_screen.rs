@@ -1904,12 +1904,17 @@ impl Exchange {
                 break;
             }
             // The box and its frame in the relation's colour (`RelBordG`),
-            // the race picture inside the frame (`DipRaceG`), the picked
+            // the race picture under the frame (`DipRaceG`), which covers the
+            // white edge it is painted with, the picked
             // box's light (`highlite`), the glow of messages not looked at
             // (`PndGlowG`), then the count (`MsgsCntR`) and the mark
             // (`StatIcnR`).
             let mut v = View::default();
-            v.fades.insert(BOX.into(), 0.0);
+            if let Some(p) = &b.picture {
+                v.pictures.insert(BOX.into(), p.clone());
+            } else {
+                v.fades.insert(BOX.into(), 0.0);
+            }
             v.tints.insert(format!("{BOX}/c4white2_1pb"), b.colour);
             v.hide = ["MsgsCntR", "StatIcnR"].map(String::from).to_vec();
             out.extend(screen::lay_out_node_at(panel, node, to, &v, paint));
@@ -1921,7 +1926,6 @@ impl Exchange {
                     size: [SIZE[0] + 2.0 * by, SIZE[1] + 2.0 * by],
                 })
             };
-            out.extend(b.picture.as_deref().and_then(|p| over(p, -2.0)));
             if self.them == Some(b.empire) {
                 out.extend(over("c4white_semi", 0.0));
             }

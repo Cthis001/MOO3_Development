@@ -7136,7 +7136,10 @@ impl Hud {
         for (c, line) in &g.lines {
             let c = c.map(f32::from);
             for w in line.windows(2) {
-                canvas.line(to(w[0]), to(w[1]), c, 1.5 * k);
+                // One pixel and solid, so that a later empire's line hides
+                // an earlier's rather than mixing with it.
+                let middle = |p: [f32; 2]| to(p.map(|v| v + 0.5));
+                canvas.stroke(middle(w[0]), middle(w[1]), c, k, true);
             }
         }
         // The turn the data box shows.

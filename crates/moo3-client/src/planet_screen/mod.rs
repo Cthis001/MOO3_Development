@@ -248,8 +248,6 @@ struct Row<'a> {
     edge: Option<Act>,
     /// Drawn over the row, from its corner.
     over: Vec<Extra<'a>>,
-    /// A black line along its foot.
-    line: bool,
 }
 
 impl<'a> Row<'a> {
@@ -264,7 +262,6 @@ impl<'a> Row<'a> {
             act: None,
             edge: None,
             over: Vec::new(),
-            line: false,
         }
     }
 
@@ -400,11 +397,6 @@ impl<'a> Layer<'a> {
             self.parts.push(Part { what, clip });
             for mut what in r.over {
                 what.shift(at);
-                self.parts.push(Part { what, clip });
-            }
-            if r.line {
-                let foot = [b.at[0], y + r.height - 1.0];
-                let what = Extra::Fill([0, 0, 0, 255], foot, [wide, 1.0]);
                 self.parts.push(Part { what, clip });
             }
         }
