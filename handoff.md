@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet's own fighters in a space battle](docs/handoffs/planet-fighters/handoff.md),
+([the Planets list's filters and SCRAP ITEM's details](docs/handoffs/planets-filter-scrap-details/handoff.md),
+[a planet's own fighters in a space battle](docs/handoffs/planet-fighters/handoff.md),
 [the tab bar's end, LAUNCH and the colour list](docs/handoffs/tab-bar-launch-colours/handoff.md),
 [how a space battle ends](docs/handoffs/battle-end/handoff.md),
 [a force picked in a space battle](docs/handoffs/force-box/handoff.md),

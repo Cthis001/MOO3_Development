@@ -852,6 +852,18 @@ planet itself, not that view.
   4 passing and state 5 (Subjugated) failing are only traced.
 * `+0x14c` is set by the turn (`0x699630`) for planets with a colony, so
   nobody's planet stays at 0.
+* No Enemy Presence (`1`, `0x4c7e00`, `0x4c7d30`) asks the planet's star, not
+  the planet: it drops all of a system where any other empire has a system
+  object (star slots 27 and 28: planets, outposts, people or lost claims
+  there), or where a task force of another's waits (slot 57). It asks nothing
+  about war, treaties or scans, so an ally's outpost counts. The port:
+  `settling::others_at`. On the turn-200 save it keeps 51 of 356 planets, the
+  same ones in both; the other filters' counts agree too (`Revolt` and
+  `Unrest` 7, `Uncontrolled` 52, `Owned Planets` 43, `Within Borders` 46,
+  `Similar Environment` 97, `Blockaded` 0).
+* Within Borders (`0x100`, `0x4ce398`) keeps a star where the viewer has a
+  system object (slot 29), so its outposts' too, or whose every lane is known
+  and enclosed (slot 37, `0x6d5740`): `settling::within_borders`.
 * Uncontrolled (`0x800`, `0x4ce599`) and Owned Planets (`0x80`, `0x4ce5b3`)
   read the planet's holder, `+0x14`, as it is now.
 
@@ -2713,7 +2725,9 @@ What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
   (`BQSCRAP`, `BQUNSCRP`) for an entry, by the entry's scrap mark.
 - The button (`0x5750e0`) builds the picked available item (ships with
   `0x6669f0`, ground units `0x666b00`, others `0x6667e0`, all order 61)
-  while fewer than three are queued. On an entry with points in it
+  while fewer than three are queued. Neither it nor SCRAP ITEM writes in
+  SELECTED ITEM DETAILS or changes the button's words, so what was picked last
+  stays there, the button greyed, until the next pick. On an entry with points in it
   (item `+0x14`) it turns the item's scrap mark (`+0x28`) over: the name
   goes red, the button's word changes, and `pic_builditem_scrapped` lies
   over the entry's picture in ECONOMICS (`ItmScrpG`, `0x574a20`). Other
@@ -3553,7 +3567,9 @@ its place rounds down to and stays where it is (`0x707380`). A new order, view
 or filter (`0x4c8760`) keeps the list's place: slot 24 (`0x704fb0`) sets the
 first line to 0, but then the thumb (`0x7072d0`) hands its own line back
 (`0x704de0`), no further than the new end. The picked line is then brought just
-into view, whichever side it is on (`0x705260`).
+into view, whichever side it is on (`0x705260`). A picked planet that is not
+in the new list is let go (`0x4c881b`) and the list keeps its place, no
+further than its new end (measured in the running original, 2026-12-28).
 The Planets list does so (`scroll_bar::Lines`). The screen makes its list anew each
 time it opens and after END TURN (`0x4ccdd0`), so it starts at the top then, or
 as far down as shows the picked planet; the pick lasts (`0x958ab0`). The shipyards' FLEETS lists
