@@ -222,5 +222,9 @@ nothing for the simulation.
 `MASTERSV` is loaded in a network game as in any (`0x4ed750`), by the host and the guests.
 Its flags are those of whoever wrote the file: a guest who is sent the host's save gets the
 host's, one with the same save of their own keeps theirs (`0x4b14b0` leaves the section out
-of the comparison). The port: a player who resumes or rejoins a game takes the flags of
-their own latest save of it (`saves::notes_seen`), else the host's save's.
+of the comparison). The port: a player who resumes or rejoins a game takes the notes seen in any
+of their own saves of it, and those kept as they were read, else the host's save's flags. A
+network game keeps them in the saves folder's `Notes`, one small file for each game and empire
+(`saves::keep_notes`, `saves::notes_seen`), as an autosave is from before its turn's notes are
+read and a rejoin saves nothing. A network save loaded alone uses that file too. A single-player
+save has its own flags only, as in the original.

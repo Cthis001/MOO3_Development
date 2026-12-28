@@ -23,6 +23,7 @@ use crate::image::{clipped, Placed};
 use crate::screen::{Painter, View};
 use crate::scroll_bar::{self as bar, Bar, Fit};
 use crate::setup::{Key, TextField};
+use moo3_core::EmpireId;
 use moo3_net::SaveGame;
 use moo3_sim::GameState;
 use std::path::{Path, PathBuf};
@@ -363,23 +364,73 @@ pub fn player_slot(save: &SaveGame) -> Option<u8> {
     own.or(people.first()).map(|p| p.1)
 }
 
-/// The Master's notes this player has seen in the network game `game`, by
-/// their own latest save of it in `dir`, if there is one: the game sent by its
-/// host tells the host's at most.
-pub fn notes_seen(dir: &Path, game: &SaveGame) -> Option<Vec<(u32, bool)>> {
+/// Where the Master's notes seen in network games are kept, in the saves
+/// folder.
+const NOTES_DIR: &str = "Notes";
+
+/// The file in `dir` that keeps the Master's notes the player of `me` has seen
+/// in the network game `game`. A game is known by its seed, its empires and
+/// the original's save it began from, not by its settings: a player's GAME
+/// OPTIONS change some.
+fn notes_path(dir: &Path, game: &SaveGame, me: EmpireId) -> PathBuf {
+    let mut told = game.start.seed.to_le_bytes().to_vec();
+    for e in &game.start.empires {
+        told.push(e.race);
+        told.extend(e.name.as_bytes());
+        told.push(0);
+    }
+    let original = game.original.as_deref().unwrap_or_default();
+    let id = moo3_net::data_id([("start", &told[..]), ("original", original)]);
+    let name: String = id[..8].iter().map(|b| format!("{b:02x}")).collect();
+    dir.join(NOTES_DIR).join(format!("{name}-{}.txt", me.0))
+}
+
+/// Keeps the Master's `notes` that the player of `me` has seen in the network
+/// game `game`, as they are read: an autosave is from before the notes of its
+/// turn, and a player who drops may have saved nothing.
+pub fn keep_notes(
+    dir: &Path,
+    game: &SaveGame,
+    me: EmpireId,
+    notes: &[(u32, bool)],
+) -> std::io::Result<()> {
+    let seen: Vec<String> = notes
+        .iter()
+        .filter(|n| n.1)
+        .map(|n| n.0.to_string())
+        .collect();
+    let path = notes_path(dir, game, me);
+    std::fs::create_dir_all(dir.join(NOTES_DIR))?;
+    std::fs::write(path, seen.join(" "))
+}
+
+/// The Master's notes the player of `me` has seen in the network game `game`:
+/// those kept as they were read ([`keep_notes`]) and those of their own saves
+/// of it in `dir`. `None` without either: the game sent by its host tells the
+/// host's at most.
+pub fn notes_seen(dir: &Path, game: &SaveGame, me: EmpireId) -> Option<Vec<(u32, bool)>> {
+    let kept = std::fs::read_to_string(notes_path(dir, game, me)).ok();
     let own = |s: &SaveGame| {
         let (a, b) = (&s.start, &game.start);
-        (a.seed, &a.settings, &a.empires) == (b.seed, &b.settings, &b.empires)
+        (a.seed, &a.empires) == (b.seed, &b.empires)
             && s.original == game.original
+            && s.saved_by().is_none_or(|by| by == me)
     };
     let mut found = list(&dir.join(AUTO_DIR));
     found.extend(list(dir));
-    found
+    let saved = found
         .iter()
         .filter_map(|s| read(&s.path).ok())
         .filter(|s| own(s) && !s.notes.is_empty())
-        .max_by_key(|s| s.turns.len())
-        .map(|s| s.notes)
+        .map(|s| s.notes);
+    let mut all: Option<std::collections::BTreeMap<u32, bool>> = kept.map(|text| {
+        let numbers = text.split_whitespace().filter_map(|n| n.parse().ok());
+        numbers.map(|n| (n, true)).collect()
+    });
+    for (number, seen) in saved.flatten() {
+        *all.get_or_insert_default().entry(number).or_default() |= seen;
+    }
+    all.map(|a| a.into_iter().collect())
 }
 
 /// The saves in `dir`, newest first. Files that do not read are left out.
@@ -1223,7 +1274,8 @@ mod tests {
     fn a_player_who_is_back_has_seen_what_their_own_saves_say() {
         let d = scratch("notes");
         let game = save(3);
-        assert_eq!(notes_seen(&d, &game), None);
+        let me = EmpireId(1);
+        assert_eq!(notes_seen(&d, &game, me), None);
         let mut own = save(1);
         own.notes = vec![(1, true), (2, false)];
         autosave(&d, 2, &own).unwrap();
@@ -1240,7 +1292,23 @@ mod tests {
         for p in &mut game.start.people {
             p.2 = "10.0.0.9".into();
         }
-        assert_eq!(notes_seen(&d, &game), Some(own.notes));
+        // Nor do GAME OPTIONS changed since make it another game.
+        game.start.settings.scheduler = Some(77);
+        assert_eq!(notes_seen(&d, &game, me), Some(own.notes));
+        // Notes read after the last autosave are kept too, for this player.
+        keep_notes(&d, &game, me, &[(3, true), (4, false)]).unwrap();
+        let all = vec![(1, true), (2, true), (3, true)];
+        assert_eq!(notes_seen(&d, &game, me), Some(all));
+        assert_eq!(notes_seen(&d, &other, me), Some(vec![(1, false)]));
+        // Another player's own saves, in the same folder, are not this one's.
+        let mut theirs = save(3);
+        theirs.waiting = Some(moo3_sim::CommandBuffer::new(
+            moo3_sim::Issuer::Empire(EmpireId(2)),
+            3,
+        ));
+        theirs.notes = vec![(5, true)];
+        write(&path_for(&d, "Theirs"), &theirs).unwrap();
+        assert!(!notes_seen(&d, &game, me).unwrap().contains(&(5, true)));
     }
 
     #[test]

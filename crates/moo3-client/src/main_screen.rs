@@ -1554,6 +1554,19 @@ const ENDED: [u8; 3] = [0, 206, 0];
 /// (`0x4bdc00`).
 pub const NET_LOST: &str = "NetworkDisconnected_Error";
 pub const NET_LOST_OK: &str = "CnfrmRct";
+/// What the chat panel says under it: the game goes on without the others.
+pub const ALONE_HERE: &str = "The game goes on here alone; save it to keep it.";
+/// The host is gone, and the other players may come in again.
+pub const ALONE_LINES: [&str; 2] = [
+    ALONE_HERE,
+    "The other players can join it again over the network.",
+];
+/// The others play on without this machine, which was away.
+pub const GIVEN_UP_LINES: [&str; 3] = [
+    "The others play on without you: this computer did not answer.",
+    "To play with them again, join their game from MULTI-PLAYER.",
+    ALONE_HERE,
+];
 /// What the chat panel says when a player leaves, after their empire's
 /// name (`0x4c6ac0`).
 pub const PLAYER_LEFT: (&str, &str) = (
