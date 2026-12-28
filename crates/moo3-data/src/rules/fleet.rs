@@ -311,6 +311,10 @@ pub struct MilitaryBuild {
     /// missing) and when it has (column 1, 0.9) (`0x95c1d0`, `0x95c1f8`,
     /// read by `0x6868b0`).
     pub advantage_needed: [[Fixed; 5]; 2],
+    /// `MaxOrionReserves` `NumShips` by difficulty, easy to impossible: the
+    /// most ships the New Orions keep in reserve, 0 for no limit
+    /// (`0x95c290`, read by `0x686ad0`).
+    pub orion_reserves: [i64; 4],
 }
 
 /// A `PlanetaryDefensePriority` row: the chance in percent is `base +
@@ -453,6 +457,11 @@ pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
     }
     if let Some(row) = table("SystemColonyShipPriority").and_then(|t| t.rows.first()) {
         out.system_colony_ship = int(row, 0);
+    }
+    if let Some(row) = table("MaxOrionReserves").and_then(|t| t.rows.first()) {
+        for (i, v) in out.orion_reserves.iter_mut().enumerate() {
+            *v = int(row, i);
+        }
     }
     let missing = ["1.5", "0.9"].map(|s| Fixed::parse_decimal(s).unwrap_or(Fixed::ONE));
     out.advantage_needed = missing.map(|m| [m; 5]);
