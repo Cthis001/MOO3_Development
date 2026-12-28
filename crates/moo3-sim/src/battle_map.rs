@@ -200,7 +200,7 @@ const PACE: Fixed = Fixed::from_raw(14_228);
 pub(crate) const CIRCLE: i64 = 8192;
 /// How much time one step of the movement takes, in hundredths of a
 /// second. The original moves its ships every frame.
-const STEP: i64 = 10;
+pub(crate) const STEP: i64 = 10;
 /// How much nearer a planet counts for shooting at it (`0x90d8b0`).
 pub(crate) const PLANET_SIZE: i64 = 1_000;
 /// Where a task force goes when no distance is any good.
@@ -281,7 +281,7 @@ pub struct Cover {
 /// either way, as the shooting's jitter does.
 pub const COVER_EVERY: i64 = 500;
 /// The cells of the cover map (`0x90d890`).
-const CELL: i64 = 600;
+pub(crate) const CELL: i64 = 600;
 /// How far the cover map runs past everything on it (`0x90d878`).
 const MARGIN: i64 = 3_400;
 /// The cover map is kept within this (`0x90d880`, `0x90d888`)...
@@ -331,6 +331,16 @@ impl Piece {
     /// In 8192nds of a circle: 0 is +y, turning toward -x.
     pub fn heading(&self) -> i64 {
         self.heading
+    }
+
+    /// Where it is, to the last bit.
+    pub(crate) fn exactly(&self) -> [Fixed; 2] {
+        self.at
+    }
+
+    /// How fast it is on its way to somewhere.
+    pub(crate) fn speed(&self) -> Fixed {
+        self.goal.map_or(Fixed::ZERO, |_| self.pace)
     }
 
     /// Drop everything it was doing.
@@ -422,7 +432,7 @@ impl Piece {
 }
 
 /// `v` to the nearest cell's corner, ties away from 0.
-fn snap(v: i64) -> i64 {
+pub(crate) fn snap(v: i64) -> i64 {
     let half = if v < 0 { -CELL / 2 } else { CELL / 2 };
     (v + half) / CELL * CELL
 }
@@ -620,18 +630,18 @@ fn inside_row(quad: &[Point; 4], row: Point, (from, to): (i64, i64)) -> [(i64, i
 }
 
 /// A place, kept on the map.
-fn on_map(at: [Fixed; 2]) -> [Fixed; 2] {
+pub(crate) fn on_map(at: [Fixed; 2]) -> [Fixed; 2] {
     let edge = Fixed::from_int(EDGE);
     at.map(|v| v.max(Fixed::ZERO - edge).min(edge))
 }
 
 /// The step `by` long that a heading leads to.
-fn toward(heading: i64, by: Fixed) -> [Fixed; 2] {
+pub(crate) fn toward(heading: i64, by: Fixed) -> [Fixed; 2] {
     let (sin, cos) = sin_cos(heading.rem_euclid(CIRCLE) as u32);
     [Fixed::ZERO - sin * by, cos * by]
 }
 
-fn length(v: [Fixed; 2]) -> Fixed {
+pub(crate) fn length(v: [Fixed; 2]) -> Fixed {
     let x = floor_sqrt(squared(v));
     Fixed::from_raw(i64::try_from(x).unwrap_or(i64::MAX))
 }
@@ -670,7 +680,7 @@ fn floor_sqrt(n: u128) -> u128 {
 }
 
 /// The heading that leads along `v`.
-fn bearing(v: [Fixed; 2]) -> i64 {
+pub(crate) fn bearing(v: [Fixed; 2]) -> i64 {
     // How far left of a heading `v` points.
     let left = |heading: i64| {
         let d = toward(heading, Fixed::ONE).map(|f| i128::from(f.raw()));
@@ -731,7 +741,7 @@ const NEAR: i64 = 1_000;
 const NEAR_COST: i64 = 100;
 /// The way is looked for in a box this much wider than its two ends
 /// (`0x5afd80`, 3400), and again up to four times as wide.
-const PATH_PAD: i64 = 3_400;
+pub(crate) const PATH_PAD: i64 = 3_400;
 const PATH_TRIES: i64 = 4;
 /// Every second cell of the way is a place to make for (`0x5ade60`).
 const PATH_EVERY: usize = 2;
@@ -792,6 +802,11 @@ impl Map {
         for p in self.pieces.iter_mut().filter(|p| !p.planet) {
             p.heading = bearing([Fixed::ZERO - p.at[0], Fixed::ZERO - p.at[1]]);
         }
+    }
+
+    /// The time it is brought to.
+    pub(crate) fn now(&self) -> i64 {
+        self.now
     }
 
     /// How far piece `a` is from piece `b` for shooting.
