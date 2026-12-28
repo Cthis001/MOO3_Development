@@ -1,9 +1,11 @@
-# Handoff: words at the original's height (row 7.14), 2026-12-27
+# Handoff: the star map's place, and presses and drags on it (row 7.14), 2026-12-27
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
+([a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md),
+[words at the original's height](docs/handoffs/word-heights/handoff.md),
+[a space battle seen up close](docs/handoffs/battle-close-up/handoff.md),
 [a busy player is not dropped](docs/handoffs/busy-player-kept/handoff.md),
 [TURNS REMAINING on the Research tab](docs/handoffs/research-turns-remaining/handoff.md),
 [what a planet finishes fights that turn](docs/handoffs/tania-strength/handoff.md),
@@ -91,31 +93,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/word-heights.md). Drawing only: no turn rule or network protocol changed.
+[Plan and outcome](docs/plans/map-place-and-presses.md); how the original does it is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Where the map is centred, and what a press on
+it does". Only the client changed.
 
-* QA 336: some words stood a pixel high after PR 693 and some still a pixel low. PR 693's letter
-  heights were right. The port cut them to whole pixels of the window, and QA plays it at 1280 by
-  800; the original cuts them to whole pixels of its 800 by 600 screen. `Image::from_spaced_text`
-  now does that in any window.
-* The room over a word in the middle of its rect is cut to a whole pixel (`0x72d807`). Ghidra
-  prints that as `ROUND`; the code sets the processor to cut first (`or ..., 0xc` before `fistp`).
-* What lies on a greyed button goes 1 right and down where its flags have `0x10`; the encyclopedia's
-  pressed button moves its words by 2; its list's rows have a y offset of -1; the FLEETS ship and
-  task force buttons sit at 0, 0 of their spot.
-* 18 screens beside the running original at 800 by 600 and 1280 by 800: about 1,100 words right at
-  each size and none off, but for star names on the map.
+* Going to a star centres the map on its place cut to whole parsecs, as in the original (bug 202, kept).
+  Stars now lie within a pixel of the original's on KLACKON turn 200 (they were 4 left and 4 up) and
+  HUMAN turn 1, at 800x600 and 1280x800.
+* Star names with a tail (g, p, q) stood 2 pixels high: a name now stands on its base line. The names
+  were 2 up and 3 left; of the 20 that could be measured none is off in height now, and none by more than
+  a pixel across, at 800x600 and 1280x800.
+* The left button acts on the map as it goes down (`Hud::press_map`); letting go only drops a ship
+  picture that was dragged.
+* A right-button drag goes as far as the original's, 2.35 times the pointer's way at the closest zoom,
+  and the map stops where the original's does (bug 203, kept: the box is mirrored). A slow drag does
+  nothing, as there (bug 204, kept); how slow hangs on the original's frame rate, the port takes 60.
+* The farthest zoom was right: 1 pixel a parsec in both games. QA's port needed more notches only
+  because of the notch's size, which PR 710 changes.
 
 ## Left
 
-* Star names on the galaxy map were 2 or 3 pixels up and left of the original's, both ways alike, so
-  it is where the map stands and not the height of the words.
-* The original cuts a word's x to a whole pixel too (`0x75e0a0`): of 223 words that fall on a half,
-  210 are a pixel further left there. The encyclopedia's panel is also 2 pixels left of the
-  original's in the port.
-* The original draws a dark copy of the bottom tabs' and top bar's words 1 right and down behind
-  them (text flag `0x800`); the port draws none.
-* A button held down moves its words as a greyed one does; the port draws no held button.
-* The scripts that measure words are in `MOO3_RE/heights336` (`orig.py`, `cache.py`, `shots.sh`,
-  `words.py`).
-* The lists of [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md) and the
-  handoffs it names still stand.
+* QA's Trilarian turn 41 save is on the Linux PC and was not opened here. The same rule explains the 6
+  pixels at the start; the Home key tilts the map in both games, for as long as it is held, so what was
+  measured after it depends on the press. Use `h` to go home when comparing.
+* The original's map was read from its memory: `MOO3_RE/mapplace` (`orig.py`, `mem.py`, `t1.py` to
+  `t6.py`; the copy of the game was deleted, copy the install to `orig/` again).
+* The lists of [a loaded save's colonies](docs/handoffs/loaded-colonies/handoff.md), [words at the original's height](docs/handoffs/word-heights/handoff.md) (but for its first
+  line, the star names, done here), [a space battle seen up close](docs/handoffs/battle-close-up/handoff.md)
+  and the handoffs they name still stand.

@@ -378,7 +378,7 @@ impl PlanetScreen {
             rows.push(building(b, None, k as u8, false));
         }
         let queue = p.improvement_queue.iter().enumerate();
-        let works: Vec<(usize, &BuildItem)> = queue.filter(|(_, i)| i.region.is_none()).collect();
+        let works: Vec<(usize, &BuildItem)> = queue.filter(|(_, i)| planetary(i)).collect();
         if !works.is_empty() {
             let words = g.word("PLTIMPRP", "Planetary Improvements in Progress");
             rows.push(large(words, "ico_plnts_cement", None));
@@ -684,6 +684,14 @@ fn density(r: &Region) -> usize {
     usize::try_from(i64::from(r.ecosystem) + 2)
         .unwrap_or(2)
         .min(4)
+}
+
+/// Whether PLANETARY lists a queued improvement (`0x583430`): every one but an
+/// economy area, which its region's place shows, and spaceports, which have no
+/// place.
+fn planetary(i: &BuildItem) -> bool {
+    let area = i.building.is_none() && !i.troop;
+    !area || i.design == u16::from(AreaKind::Spaceport.code())
 }
 
 /// An improvement's name: a building's technology, or an area's kind.

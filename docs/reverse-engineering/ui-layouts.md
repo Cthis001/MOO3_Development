@@ -1180,12 +1180,43 @@ and Zhardan and Dabih lie 320 left and 237 up, and 177 right and 183
 up, of it. Their places differ from Unuk's by (-53.0, -39.5) and (29.5,
 -30.6) parsecs, so the map shows 6.0 pixels a parsec across and down
 alike, straight from above, and a smaller y is higher on the screen.
-The port drew the galaxy the other way up (y growing up the screen);
+The home star is at the centre only to within 6 pixels: see "Where the map is
+centred" below. The port drew the galaxy the other way up (y growing up the screen);
 `Camera` and the map shaders now draw y down. A game opens on the
 player's home star at 6.0 pixels a parsec of the 800 by 600 screen
 (`Camera::open_on`, times the window's scale). How the view turns is in
 "Turning the map, and what cuts it off". Zhardan's and Dabih's names show on the original's turn-1 map
 (other empires' home systems); see the next section.
+
+### Where the map is centred, and what a press on it does (7.14)
+
+Read in the program and in the running game's memory (KLACKON turn 200, HUMAN
+turn 1; [plan](../plans/map-place-and-presses.md)).
+
+* **A star** (`0x570a70`: a game's opening, `h`, `s`, LOCATION). The map's middle
+  is the star's place with its fraction cut off (`0x6f3b30`, a division that cuts
+  towards 0). Voross at (43.742, 10.565) gives (43, 10) and is drawn at (404.5,
+  303.4); Unuk at (-4.341, 67.891) gives (-4, 67). **A ship picture** (`f`,
+  `0x570ea0`) is centred on exactly. Ported (`Camera::look_at_star`, `look_at`).
+* **A press** of the left button does it all (`0x567c00`): it opens the star's
+  panel or the fleet panel, sends the picked task forces, closes both panels on
+  empty space, and as the second within 0.5 s on the picked star opens its
+  system. A drag of any length after it and the release change nothing, but that
+  a ship picture held since the press is sent to the star under the pointer.
+  Only the distance to a star or a ship picture counts, under 16 pixels: a name
+  and a lane are empty space. Ported (`Hud::press_map`, `App::map_button`); the
+  port used to wait for the release, and took one 4 pixels off for a drag.
+* **The right button** drags the map 0.03 x `MapScrollingSpeed` (50) x the fourth
+  root of the zoom times as far as the pointer went, 2.35 times at the closest
+  zoom. Each picture's part is cut to whole steps of `zoom / 3` pixels
+  (`0x90f288`), so a drag of 2 pixels a picture or less moves nothing there, and the
+  steps go in a signed byte, so more than 127 turn back. Ported (`Camera::drag`,
+  `App::drag_map`, 60 pictures a second); the port moved the map with the pointer.
+* **Where it stops** (`0x5678e0`). The box round the stars, 0 in it, is cut to
+  whole parsecs (`+0x110` to `+0x116`) and held against the middle's place with
+  its sign turned, as `+0x20` of the map's node has it: with stars from (-273,
+  -194) to (264, 187) the middle stops at (-264, -187) and (273, 194). Ported
+  (`Camera::keep_in`).
 
 ### How close the map gets, and the empires' borders (9.27, 9.22)
 
@@ -1193,7 +1224,9 @@ player's home star at 6.0 pixels a parsec of the 800 by 600 screen
 600 screen, so a game opens as close as the map goes. Star names, the
 selected star's panel and what the borders draw over the stars show only
 above 2.5 (`0x90f268`, `+0xe8`). Ported in `camera.rs`; the port used to
-zoom from 0.05 to 200. The map has no menu on the right button: that
+zoom from 0.05 to 200. How many notches of the wheel the farthest zoom takes
+hangs on the frame rate: 13 for QA's original, 23 on another PC, and it is 1
+pixel a parsec in both. The map has no menu on the right button: that
 button drags it, and the left one does not.
 
 The `b` key (command `0x2e` of the key table) turns the borders on and off
@@ -1740,7 +1773,8 @@ and one 19 parsecs up at the opening zoom is at 30/31. Below 2 pixels a
 parsec the share is also multiplied by half the zoom. Sizes fitted to 14
 stars on the capture of the first turn agree to a pixel or two. The name is
 12 high, centred, its foot `picture height x (share - 0.4) / 2 + 15` below
-the star. (QA v15's 0.55 came from the flares' bright part and is gone.)
+the star. The foot is the row the letters stand on: a tail ("Tegmine", "Hapi")
+hangs under it. A part of a pixel goes left and down (measured). (QA v15's 0.55 came from the flares' bright part and is gone.)
 The star under the pointer (the map's `+0xc0`) is drawn 0.4 of its own size
 larger at every zoom, with a name 10 high whose foot is 15 below the larger
 picture's; its halo grows with it, and there is no other glow. `0x567c00` finds
@@ -2237,8 +2271,11 @@ How the original fills and works it (planets screen, part C,
 `0x5815e0`, ADD TO REGION `0x582da0`, REMOVE THIS ITEM `0x57ffe0`, the
 drop-down `0x583270`):
 
-- The list is PLANETARY: (`PSTRPLNT`) with the planet's own buildings,
-  then for each region REGION n: (`PSTRREGN`) with its terrain picture,
+- The list is PLANETARY: (`PSTRPLNT`) with the planet's own buildings and,
+  under "Planetary Improvements in Progress" (`PLTIMPRP`), every queued
+  improvement but the economy areas. A queued spaceport is there too,
+  though it names a region: it has no zoned place to stand at. Then for
+  each region REGION n: (`PSTRREGN`) with its terrain picture,
   a fertility icon (`ico_fertility00` to `04`) and the `PLFRT` word, its
   people, its buildings and its areas (`DEANM` names, each with its
   output), then the places zoned for it and not built
@@ -5881,7 +5918,8 @@ way each frame, unless `galaxyPushScrollingDisabled` (`0x97a088`) is set, by
     MapScrollingSpeed (50) * seconds * zoom ^ 1/4
 
 parsecs on each axis (`0x5676f0` across, `0x5677c0` along), and then keeps the centre
-within the outermost stars (`0x5678e0`). The zoom (`0x567c00`'s 1 to 6) is taken as
+within the outermost stars (`0x5678e0`; mirrored, see "Where the map is
+centred"). The zoom (`0x567c00`'s 1 to 6) is taken as
 pixels a parsec: star places reach the map display as they are (`0x566fd0`), and the
 opening view was measured at 6.0. At that zoom the map moves 78 parsecs, or 470
 pixels, a second. The arrow keys use the same two functions.
