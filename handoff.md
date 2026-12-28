@@ -1,9 +1,10 @@
-# Handoff: the computers' money late in a game (row 7.4), 2026-12-28
+# Handoff: a new game's first turns (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
+([the computers' money late in a game](docs/handoffs/late-game-treasuries/handoff.md),
+[how many people leave a planet](docs/handoffs/emigration-spread/handoff.md),
 [rows of scrolled lists on the original's pixel](docs/handoffs/list-rows-pixel/handoff.md),
 [a planet picked in a space battle](docs/handoffs/planet-box/handoff.md),
 [the last lists act when let go](docs/handoffs/last-rows-let-go/handoff.md),
@@ -112,28 +113,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and numbers](docs/plans/late-game-treasuries.md). A turn rule changed: network protocol 75, with
-`PastRules::orions_keep_all` for older saves and the kept save `rules-75.moo3save`.
+[Plan and numbers](docs/plans/first-turns.md). No turn rule changed: the network protocol stays as it is.
 
-* The question was whether the computer empires pile up more money late in a game than the original's. They do
-  not: over turns 30 to 100 and 196 to 217 their treasuries are 11 to 15 percent of gross product in the port, 14 to 15
-  in the original, and the big totals of long games come from big output.
-* One difference was found: at Easy and Medium the original's New Orions scrap warships past 200 and 500 in
-  reserve, for half their price (`0x639640`). The port kept them all. It now scraps the same ships
-  (`military_ai::spare_reserves`; [`new-orions.md`](docs/reverse-engineering/new-orions.md)).
-* The original forgets which designs the New Orions began with once a save is loaded, and then scraps those
-  too. The port always spares them (original-bugs, 205).
+* QA's four differences between one new game of each kind were one fault and three that are not.
+* The fault: MY FORCES kept saying "Destination: None" after CREATE COLONY. It now names the planet a force is sent
+  to settle, or the end of its route, as soon as the order is given (`system_screen::force_details`, `0x589460`).
+* A turn 1 treasury in the thousands comes from an abandoned colony in the home system. A fresh game of the original
+  now shows one, with the same money a turn later as the port.
+* An empty UPCOMING POSSIBILITIES on turn 1 is as common in the original (6 of 72 empires, 5 of 108 in the port).
+* A colony on turn 2 or turn 8 is the planet's climate, by the same rule in both games.
 
 ## Left
 
-* The original's saves end at turn 217: the KLACKON game is lost at turn 220, when a rival becomes president of the
-  Orion Senate. From turn 300 on the big game's treasuries reach 17 to 20 percent of gross product, and nothing of
-  the original's can say whether its own would too.
+* QA is gathering six new starts of each game and colony orders with their landing turns (`first_turns` on the share).
+  They can be set against the table in the plan; nothing in them is needed for this row.
 
 ## Traps
 
-* The KLACKON saves from turn 200 on come from a game that was loaded, so the New Orions' treasury there
-  (431,800 AU at turn 205) holds the price of starting ships the port keeps.
-* An empire's race number does not lead to the New Orions' race row: use `RaceRules::race_for`.
-* `crates/moo3-sim/tests/treasury_growth.rs` (ignored; `MOO3_FROM`, `MOO3_TURNS`, `MOO3_EVERY`, `MOO3_DICE`)
-  plays saves on and writes every empire's treasury, planets, gross product and spending.
+* A planet's bank is not the empire's treasury: the planet screen and the top bar never agree.
+* One game of each is not enough to call a new game's figures a fault: `MOO3_RE/young_money` has the first five turns
+  of eight games of the original, and `MOO3_RE/first_turns` the probes that read them.

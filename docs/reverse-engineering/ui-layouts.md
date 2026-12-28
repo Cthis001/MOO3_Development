@@ -5093,7 +5093,13 @@ details (`0x589460`) are
 `SYSTFDET` "Name: %name% /pMission: %mission% /pCore: %numCore%,
 Escort: %numEscort%, Picket: %numPicket% /pBelongs to: %empireName%
 /pDestination: %dest%" (missions from `TFRCM`) or `SYSSSDET` for a ship
-(`MISNL`).
+(`MISNL`). The destination of the player's own task force is the planet it is
+sent to settle (its order's kind `+0x20` is 1: the planet at `+0x24`, by its
+name), else the end of its route or of its lane (`0x49de00`), "Unexplored"
+(`PLYUNSTR`) for a normal star not explored yet, and `CMNNONE2` ("None") when that
+is the star on show; a system ship names the planet it is to settle, or
+"None". Another empire's is `CMNUNKNW`. The COLONY and OUTPOST buttons pick the
+entry again (`0x58a7f0`), so the line follows them at once.
 
 `SystemForces_PlanetInfo_Panel` (`PlntInfo` at 7,361, 207 by 154,
 `pic_systembox02`, `0x48f800`), "PLANET FORCES": the player's ground
