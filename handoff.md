@@ -1,9 +1,10 @@
-# Handoff: what a defender sees when an enemy lands (row 8.2), 2026-12-29
+# Handoff: a new game's report on turn 1 (rows 8.8 and 8.12), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the power of the New Orions' strike](docs/handoffs/new-orions-strike-power/handoff.md),
+([what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
+[the power of the New Orions' strike](docs/handoffs/new-orions-strike-power/handoff.md),
 [no difficulty bonus under auto-run](docs/handoffs/auto-run-difficulty/handoff.md),
 [whole games against the original's](docs/handoffs/whole-games/handoff.md),
 [small faults of drawing and keys](docs/handoffs/small-drawing-key-faults/handoff.md),
@@ -167,35 +168,40 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA's two questions about the ground combat window of a player who is invaded, settled in the original's code and in its own
-defender's window. **No turn rule changed**, so no new protocol.
+[Plan and figures](docs/plans/turn-1-sitrep.md).
 
-* **"ATTACKER: Khanvonno" is right.** That panel names the attacker whoever looks. The list of plans is the defender's own.
-* **Militia "0/7" is right for a moment.** Both figures fall while the report plays. At its end they read 0/0.
-* **The battle plan box opens two lines below the plan the dice drew**, for attacker and defender, and READY orders that one:
-  the original's own mistake (bug 218), now in the port too, with the intensity it lights.
-* **The DETAILS tab** is now as the original's: "58 Mobile Army", "1 Mobile", militia under "Unknown", black letters, closer lines.
-  Only the arrow folds a heading. The mouse wheel scrolls the open tab's list.
-* **`--battle-planet "Sol III"` or `--battle-planet capital`** with `--battle invaded` picks where the enemy lands.
+* **A new game opens the SitRep on turn 1 when there is news**, as the original does. The port always worked the news out
+  while it made the game, but nothing opened the report; only its button did. With MASTER'S NOTES on, the original does
+  not open it on turn 1, not even after the note's CLOSE, and nor does the port (`Hud::opening_news`, `Hud::galaxy_opens`).
+* **The odds are the original's.** 118 fresh games of the original (small cluster, three computer players) against 600 of the
+  port: news for the player in 52% and 57%, pairs of empires in contact 1.28 and 1.44 a game, leaders 16% and 16%, a found
+  technology 6% and 10%, a second colony 3% and 3%. All within chance.
+* **A technology an event gives is told once**, by the event's own line. The port also told it as a finished project
+  (`0x55fdf0` with 0), on later turns too.
+* **A splinter colony of the finder's own people becomes the finder's at the next ownership check**, which tells of the
+  new colony. In the home system that is turn 1: the colony starts with no output and the empire's planet tax rate, as in
+  the original's first saves. Protocol 96, `rules-96.moo3save`; earlier games keep the old rule
+  (`PastRules::splinters_join_at_once`).
 
 ## For QA
 
-* `moo3-client --load SAVE --battle invaded --battle-planet capital` on a save with several colonies: lose the capital. Does the game
-  go on, what do the SitRep and the Planets list say, and where is the new capital?
-* The same with a planet's name, and with a wrong name (it says so and stops).
-* In the ground combat window as defender: ATTACKER is the enemy, OUR FORCES are yours, the plans start with "Defender". Let the
-  report play to its end: beaten kinds of unit read 0/0.
-* DETAILS beside the original's: a landing of your own on one save in both games. The units' numbers differ (see Left).
-* The battle plan it opens on, against the original on the same save: the plan drawn is dice, so another plan is no fault.
+New games on a small cluster with three computer players, auto-run 0:
+
+* **MASTER'S NOTES off:** the SitRep opens on turn 1 in about half the games, with contact, a leader, a technology or a new
+  colony. The others stay on the map; that is right.
+* **MASTER'S NOTES on:** it does not open on turn 1, nor after CLOSE. Its button shows the lines.
+* **"While exploring a new system the ... technology has been discovered"** comes alone, without a second line that the
+  project is complete. Later random events that give a technology too.
+* **A second planet in the home system** (about 1 game in 30): the report tells of the new colony, and it has no output on turn 1.
+* The same in a network game, for each player, and when a turn 1 save is loaded.
+* A save from before this build still loads.
 
 ## Left
 
-* The original numbers every unit an empire builds ("434 Mobile"); the port does not keep that number and counts the side's units.
-* The defender's battle report and result were not seen in the original, only read in its code.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Nothing of this goal. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* To see the original as another player: set the byte at `[0x9d8d94] + 2` of a private copy's memory just before the window opens
-  (`MOO3_RE/land82`: `orig.py`, `poke.py`, `d1.py`, `d2.py`). READY then does nothing, as the game does not wait for that player.
-* The port draws a frame after a click: wait before a picture, or it shows the state before.
+* Three games say little: the same set-up gives contact in none or in several. Count at least 50.
+* The original remembers the number of computer players between games, so a script that clicks START NEW GAME must set it
+  each time. Scripts that make many new games in the original: `MOO3_RE/turn1news` (`run.sh`, `t1.py`).

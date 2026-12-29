@@ -173,6 +173,8 @@ pub use turn::{
 /// 94 what is on a planet itself, such as caves, adds no room to its moons' shares of the
 /// limit, the New Orions' strike bombards once with all it has, and missile racks fired
 /// empty in the battle add nothing to a bombardment;
+/// 96 a splinter colony of its finder's own people is the finder's from the next
+/// ownership check, which tells of the new colony (95 was given to other work);
 /// 97 allies at a star with an enemy fight it in one battle together, not in one each.
 pub const PROTOCOL: u16 = 97;
 

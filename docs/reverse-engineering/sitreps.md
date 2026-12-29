@@ -194,8 +194,10 @@ planet's specials) are dropped. They are not part of the state hash.
   then `TechPrototype`. After the projects, `0x55d3c0` tells
   `TechProjectVisible` for one that comes in sight, `TechProjectAvailable`
   for one that can be researched, and completes one that needs nothing. An
-  artifact's technology is `TechProjectAvailable`; one stolen, given or
-  from an event `TechProjectComplete`. Nothing is told while the game is
+  artifact's technology is `TechProjectAvailable`; one captured or
+  given `TechProjectComplete`. One from an event is
+  told by the event's line alone (`0x67f1e0` completes it with
+  `0x55fdf0(0)`, untold; until 2026-12-29 the port told both). Nothing is told while the game is
   made. The turns left are the points left at the project's rate; the
   original adds a small roll to its estimate (`0x560c50`). `TechStartProject`
   is never posted (`0x656390` always returns 0).
@@ -390,7 +392,8 @@ show (`0x5880b0`: red, events, yellow and green, each through the filters of
 * an election that waits for the player's vote opens the foreign office at
   the senate instead ([ui-layouts.md](ui-layouts.md));
 * else it presses the SitRep button, except on turn 1 with the Master's
-  notes on;
+  notes on (`0x4ee230` and game `+10`): then nothing is pressed, the flag is
+  cleared all the same, and the note's CLOSE opens nothing either;
 * the button (`0x44dd80`) opens the screen, or, while a Master's note is up,
   marks the report as waiting (`0x4ee2a0(1)`): the note's CLOSE opens it
   ([masters-notes.md](masters-notes.md)).
@@ -399,9 +402,17 @@ So a turn with nothing to show stays on the map, and no report waits behind
 its note. The port does the same (`sitrep::opens`, `Hud::turn_done`). The
 lines it adds of its own (`Item::own`: a refused order, a debt) are listed but do not open the screen, since the original
 tells none of them. When a turn is played again with orders in its battle
-and the news comes or goes with it, the screen follows. Left: after a load
-the original opens a saved SitRep too; the port shows it only when its button
-is pressed.
+and the news comes or goes with it, the screen follows. After a load a saved
+SitRep opens too (`Hud::galaxy_opens`).
+
+**Turn 1 can have news** (2026-12-29). A game is made with the reporter shut, but
+it is open again when the galaxy ages once (`0x4c68e0`), before the first
+autosave. So turn 1 tells of a leader hired, of empires that start within two
+links of each other, and of what a find in the home system set off (a
+technology, `SpecialResearch`; a splinter colony of the finder's own people,
+`NewColony`); what the Senate's opening and the finds themselves would tell is lost.
+The port always worked these out, but until then a new game's first map did not
+open the SitRep on them, only its button did (`Hud::opening_news`).
 
 ## In the client
 
