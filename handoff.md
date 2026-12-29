@@ -1,9 +1,10 @@
-# Handoff: the home planet's research points as a save opens (row 7.14), 2026-12-29
+# Handoff: editing a design from CURRENT DESIGNS (row 8.7), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
+([the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
+[the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
 [areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
@@ -155,21 +156,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/loaded-research-points.md). No code changed.
+[Plan](docs/plans/edit-current-designs.md); what the original does is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Ship Design: editing on CURRENT DESIGNS (8.7)".
 
-* **61 against 69 research points at turn 52 is chance.** The viceroy queues improvements by dice as the loaded turn opens, and
-  the research share follows from the queue. With 56 of 300 dice the port gives the original's 61 and its expenses, 1068;
-  with other dice the original itself gives the port's 69 and 1084.
-* Turn 59 agrees in both games: 111 points and 438 AU.
+* **A design picked on CURRENT DESIGNS can be edited** with the item buttons, `+`, `-` and REMOVE ITEM. CONFIRM DESIGN adds it
+  as a new design; the old one, ships flying with it and ships being built stay as they are. It is an ordinary new design
+  to the rules: no new order, turn rule, save or protocol change (protocol 89 was not used).
+* Leaving a changed design asks before it is lost, from either tab, FLEETS and CLOSE.
+* The parts list names the armor thickness for designs whose own is not researched, as QA saw on the Evon save
+  (`original-bugs.md`, 212). The original shows leftover memory there, sometimes `#`; the port never does.
+* REMOVE ITEM is grey on Life Support and the other required systems, on either tab. It was lit there and did nothing.
+* An open item panel greys the Hide Obsolete box, and the join between panel and button lies over both.
 
 ## Left
 
-* Turn 58 (61 against 76) was not checked, for want of its save. With it, `MOO3_RE/research89` answers in a few minutes.
-* The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
+* Row 8.7 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* For QA: compare a loaded save's Research Points and expenses only where both games queued the same item. PLANETARY
-  INFRASTRUCTURE shows it. Test Tubes do not depend on the dice and can always be compared.
-* `many.py SAVE SEEDS` in `MOO3_RE/research89` loads a save in a copy of the original with other dice and pictures the home
-  planet, some 35 seconds each. The copy (`orig/`) was deleted: copy the install again, with `showCinematics=0`.
+* For QA: "Titanium #" and "Titanium No Armor" on the Evon save are the same fault of the original, and which one shows
+  depends on what was opened before. It is not a difference to report.
+* Scripts that click through both games on this PC are in `MOO3_RE/curedit`: `orig.py` for the original, `port/live.py` for
+  the port. Use a release build for the port: a debug build falls behind the clicks, and the pictures then look like faults.

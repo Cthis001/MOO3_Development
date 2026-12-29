@@ -1144,7 +1144,8 @@ makes it sideways whatever is nearer, flag 8 up or down. `0x100`, `0x200` and
 
 **While any of them moves** a press on any aperture tab is lost (`0x736700`
 looks at the count `0x9d8eac`). Only the panel's ground and the whole strut
-show; what is in it comes once it is open and goes first when it shuts. A tab
+show; what is in it comes once it is open and goes first when it shuts. The
+strut lies over the tab and the panel's edge, so the two run into each other. A tab
 with flag 2 shuts its panel on a second press. The sounds come when it is there:
 `APRTOPEN` open, `APRTCLSE` shut.
 
@@ -5598,12 +5599,19 @@ has that list, so in NEW DESIGN it returns at once.
   names the class and thickness last put in any design (`+0x130`, `+0x12c`):
   No Armor on NEW DESIGN, as `0x4ff1e0` puts the first in; on CURRENT DESIGNS
   that of the design picked before (`original-bugs.md`, 208).
+  The parts' first line takes the name from the work design's header (`+0x38`),
+  which the constructor `0x49e830` does not clear: without a thickness it shows
+  what was in that memory. Picked one after the other in the original
+  (2026-12-29), the Evon designs read "Titanium No Armor" at first, then
+  "Titanium #" and "Titanium # #" for the same designs. The port names the
+  thickness last put in, as the pane does (212).
 - CURRENT DESIGNS (flag 0): the three drop-downs are the filters (Ship
   Size, Mission, Stealth, all ALL); `0x517cd0` fills `SR000000` with a
   `CurrentDesignEntry` for each design the filters let through
   (`0x5092b0(hide obsolete, size, mission, stealth)`), picks the first
   (`0x517c10`), and shows CLEAR QUEUED. CONFIRM DESIGN is greyed
-  (`0x516950` turns `SDButn06` off when the flag is 0).
+  (`0x516950` turns `SDButn06` off) until the design's parts are changed; see
+  "Ship Design: editing on CURRENT DESIGNS (8.7)".
 
 ### What both tabs show (`0x516b40`)
 
@@ -5612,7 +5620,10 @@ has that list, so in NEW DESIGN it returns at once.
   design's second item on as `%02d name` ("01 Life Support"); the first
   item is skipped. At most 24 lines. Each line keeps a kind: 0 for the
   armour line and required systems (`ShReqSys`), 2 for parts that stack
-  (`ShWepSys`, `TAMISRAK`, `FtrChass`, `ShpMItem`), 1 for the rest.
+  (`ShWepSys`, `TAMISRAK`, `FtrChass`, `ShpMItem`), 1 for the rest. This is
+  the item's category (`+8`): Life Support's class is only `ShipItem`, and
+  until 2026-12-29 the port went by that and left REMOVE ITEM lit on it,
+  though pressing it did nothing.
 - **Picked line** (`0x516630`, `0x958e84`; one for both tabs, see "The
   picked part goes along (8.7)"): lit with `c4white_semi`;
   kind 0 greys +, - and REMOVE ITEM (`SDButn07`-`09`), kind 1 greys + and
@@ -5914,7 +5925,7 @@ and comes to that line.
   the whole bar is gone, arrows and all (`0x706c10`).
 
 QA's pictures of the original show the second, the fifth and the last. In the
-port: `NewDesign::part_pick`, `NewDesign::pane`, `light_current`.
+port: `NewDesign::part_pick`, `NewDesign::pane`, `NewDesign::light`.
 
 ## FLEETS: system rows, places and cut words (copy B, KLACKON turn 200)
 
@@ -6294,8 +6305,8 @@ character.
   takes them away. Escape closes the whole screen (all seen).
 - Size, class, mission and part changes keep the typed name. AUTO-BUILD and
   opening the tab write their own.
-- What is typed on CURRENT DESIGNS changes no design and goes with the next
-  pick (seen).
+- What is typed on CURRENT DESIGNS goes with the next pick (seen). CONFIRM DESIGN
+  there gives it to the new design it adds.
 
 ### CONFIRM DESIGN
 
@@ -6329,13 +6340,15 @@ class, mission or name. While it is set (all seen):
 
 | Leaving by | Asks | YES |
 |---|---|---|
-| CURRENT DESIGNS | yes | opens it |
+| CURRENT DESIGNS | yes | opens it; while open it only clears the mark |
 | AUTO-BUILD | yes | builds |
 | CLOSE | yes | closes |
-| NEW DESIGN, while open | yes | only clears the mark: the design stays |
+| NEW DESIGN | yes | opens it; while open it only clears the mark: the design stays |
 | FLEETS, a bottom tab, Escape | no | |
+| Another design on CURRENT DESIGNS, a filter, Hide Obsolete, MARK OBSOLETE | no | |
 
-Back from FLEETS, NEW DESIGN starts again from the last design (seen). NO
+Back from FLEETS, NEW DESIGN starts again from the last design, from whichever
+tab it was left (seen). NO
 leaves everything as it was. YES for AUTO-BUILD was seen too; for CLOSE it is
 from the code.
 
@@ -6383,6 +6396,40 @@ The original takes characters from `WM_CHAR` alone (`0x6e5340`). Ctrl with a
 letter makes a control character, which shows nothing, and Alt with one comes
 as `WM_SYSCHAR`, which it ignores. Backspace, tab and enter work as Ctrl+H, I
 and M too. AltGr types. Port: `setup::Key::typed`.
+
+## Ship Design: editing on CURRENT DESIGNS (8.7)
+
+Read in the code and seen in the original on KLACKON turn 200 (2026-12-29). The
+two tabs share one design to work on (`0x958e7c`; `0x958e80` says there is one).
+
+- **A pick** (`0x517c10` → `0x5099a0`) copies the design into it, its name into the
+  NAME box. +, -, REMOVE ITEM and the four item panels then work as on NEW DESIGN.
+  The picked line of the parts and the typed name stay while parts change.
+- **Any design listed can be edited**, obsolete ones too with Hide Obsolete off. Its
+  size, class and mission cannot be changed there: the boxes are filters, and there
+  is no AUTO-BUILD or Stealth box.
+- **CONFIRM DESIGN** is lit when the design is drawn (`0x516b40`) with `0x90b080` set:
+  after +, -, REMOVE ITEM or a panel's CONFIRM. A name typed does not light it.
+- **It adds a new design** (`0x5185f0`, order 54) under the words of the NAME box, the
+  same name if they were not changed. The old design stays, so what is queued or flying
+  of it does too. The list is then built again and its first design picked, so DESIGN
+  CONFIRMED is not seen. Only with nothing in the list (NONE) does the strip stay up,
+  with no design to work on, until a filter finds one.
+- **Another pick** drops the changes without asking and does not clear `0x90b080`: CONFIRM
+  DESIGN stays lit over an unchanged design (`original-bugs.md`, 209).
+- **YES for the tab that is open** clears `0x90b080` but draws nothing: CONFIRM DESIGN
+  stays lit until the next drawing.
+- **An empty list** picks nothing. The design worked on stays and can be changed and
+  confirmed. CLEAR QUEUED goes (`0x517cd0`), and the next drawing shows it again with no
+  design to clear (210).
+- **Under an open item panel** (`0x51b170`, `0x9d9368`) the NEW DESIGN tab, Hide Obsolete,
+  MARK OBSOLETE, +, -, REMOVE ITEM and CONFIRM DESIGN are grey, and a click on a design does
+  nothing. The filters work, but the list they build has no line lit, the design worked on
+  stays, and `0x958e88` keeps the old line's number. MARK OBSOLETE, once the panel is shut,
+  marks the design on that line of the new list (211).
+
+Port: `NewDesign::current`, `pick_current`, `show_whole`, `Hud::refill_designs`,
+`design_panels::cover_list`. The order is the same `AddDesign`.
 
 ## Ship Design: stealth, held buttons and the wheel (8.7)
 

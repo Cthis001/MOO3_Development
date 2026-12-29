@@ -1900,12 +1900,14 @@ pub fn add_by_hand(d: &mut Draft, catalog: &Catalog, part: &HandPart) -> bool {
 }
 
 /// Take the part at place `at` of a design's parts (not its frame) out,
-/// unless the catalog requires its class.
+/// unless it is a required system. That goes by its category (`+8`), as in
+/// the original: other parts may be of the same class, `ShipItem`.
 pub fn remove_by_hand(d: &mut Draft, catalog: &Catalog, at: usize) -> bool {
     let Some(p) = d.design.items.get(at) else {
         return false;
     };
-    if catalog.required.iter().any(|r| r.class == p.class) {
+    let category = |c: &Component| base_of(&c.item).map(|b| b.category);
+    if catalog.required.iter().any(|r| category(r) == category(p)) {
         return false;
     }
     d.design.items.remove(at);
