@@ -163,6 +163,8 @@ pub use turn::{
 /// along lanes explored at both ends, and at a star only where it can see on from there;
 /// 89 a planet won in a ground battle works for its old owner to the turn's end, when the
 /// ownership check hands it over, and a lost capital is replaced as the next turn opens;
+/// 90 an auto-run game starts with the player's empire as the computer's, whose orders
+/// come before the player's own on turn 1 and on the auto-run turn;
 /// 91 the start message and the saves tell the network game's name.
 pub const PROTOCOL: u16 = 91;
 

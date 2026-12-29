@@ -84,6 +84,15 @@ pub enum Command {
         empire: EmpireId,
         controller: Controller,
     },
+    /// The computer, which has the empire, gives all its orders for the turn
+    /// and the person's own follow them: auto-run's two turns with a person at
+    /// the screen, turn 1 and the one it hands the empire back on. `controller`
+    /// has the empire once the computer's orders are carried out
+    /// ([`crate::GameState::opened_by_computer`] shows them). System only.
+    ShareTurn {
+        empire: EmpireId,
+        controller: Controller,
+    },
     /// Rename the issuing empire.
     SetName { name: String },
     /// The issuing empire leaves the game for good.
@@ -885,6 +894,7 @@ impl Command {
         match self {
             Self::SetController { .. } => 1,
             Self::HandOver { .. } => 137,
+            Self::ShareTurn { .. } => 141,
             Self::EndDuties => 138,
             Self::PushSpendingShare { .. } => 139,
             Self::SetName { .. } => 2,
@@ -1086,7 +1096,8 @@ impl CommandBuffer {
             w.extend(c.tag().to_le_bytes());
             match c {
                 Command::SetController { empire, controller }
-                | Command::HandOver { empire, controller } => {
+                | Command::HandOver { empire, controller }
+                | Command::ShareTurn { empire, controller } => {
                     w.extend(empire.0.to_le_bytes());
                     w.push(controller.code());
                 }
@@ -1791,15 +1802,15 @@ impl CommandBuffer {
             let at = r.p;
             let tag = r.u16()?;
             let command = match tag {
-                1 | 137 => {
+                1 | 137 | 141 => {
                     let empire = EmpireId(r.u32()?);
                     let code = r.u8()?;
                     let controller = Controller::from_code(code)
                         .ok_or_else(|| r.err(format!("unknown controller {code}")))?;
-                    if tag == 1 {
-                        Command::SetController { empire, controller }
-                    } else {
-                        Command::HandOver { empire, controller }
+                    match tag {
+                        1 => Command::SetController { empire, controller },
+                        137 => Command::HandOver { empire, controller },
+                        _ => Command::ShareTurn { empire, controller },
                     }
                 }
                 2 => Command::SetName { name: r.string()? },
@@ -2645,6 +2656,10 @@ mod tests {
         .push(Command::HandOver {
             empire: EmpireId(4),
             controller: Controller::Human,
+        })
+        .push(Command::ShareTurn {
+            empire: EmpireId(4),
+            controller: Controller::Ai,
         })
         .push(Command::SetResearchFunding {
             technology: "TstLab01".into(),

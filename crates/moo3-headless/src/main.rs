@@ -279,9 +279,10 @@ fn main() -> ExitCode {
     // The orders a save made in the middle of a turn holds go with that turn.
     let mut orders: Vec<_> = record
         .as_ref()
-        .and_then(|r| r.waiting.clone())
-        .filter(|b| b.turn == state.turn)
+        .map(moo3_net::SaveGame::waiting_buffers)
+        .unwrap_or_default()
         .into_iter()
+        .filter(|b| b.turn == state.turn)
         .collect();
     for _ in 0..args.turns {
         let started = std::time::Instant::now();

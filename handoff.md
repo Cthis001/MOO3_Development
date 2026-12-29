@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a conquered planet changes hands](docs/handoffs/planet-changes-hands/handoff.md),
+([the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
+[a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
 [editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
 [a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
 [a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
@@ -159,4 +160,41 @@ replaces it; it is not a log. Status lives in
 [DEA figures](docs/handoffs/dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
 
-@@BODY@@
+## What this thread did
+
+[Plan and outcome](docs/plans/7.14-resume-game-panel.md); what the original does is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Multi-player setup".
+
+* **RESUME GAME opens the LOAD GAME panel** over MULTI-PLAYER SETUP. LOAD, or a double click, fills GAME PARAMETERS in,
+  and CREATE hosts the save. The games box lists no saves any more.
+* **The names come from the save**: Player Name is its first empire's, Game Name the network game's, or `GAME` and a
+  number if it has none. The player keeps that name afterwards. That, and Escape doing nothing over the panel, are the
+  original's own (bugs 215 and 216, kept).
+* Each opening of GAME PARAMETERS or SELECTED GAME INFO fills the names in anew, with the cursor in no box.
+* **A save holds the network game's name**: save version 23, protocol 91, `rules-91.moo3save`. No turn rule changed.
+
+## For QA, between two PCs
+
+The same new build on both: an older one is refused (protocol 91).
+
+1. RESUME GAME shows LOAD GAME: your own saves, then the autosaves. CANCEL leaves the screen as it was; Escape does nothing.
+2. Host a new game called, say, TEST; let the other PC join, play a turn, SAVE GAME on both and leave.
+3. On the host: RESUME GAME, LOAD that save. Game Name is TEST, Player Name the first empire's. CREATE, let the other join
+   by LAN and then once by IP Address, LAUNCH, play a turn: both have the empires they had.
+4. The same from the other PC's save: it hosts, Game Name is TEST there too.
+5. A save made by an older build, or a single-player one, gets GAME and a number.
+6. LOAD, then CANCEL, LAN or IP Address, then CREATE GAME: a new game, not the save.
+7. DELETE GAME there deletes a save of the port's after the question. The original's saves cannot be deleted, on purpose.
+
+## Left
+
+* The other multiplayer leftovers are for later threads: a watcher's health bars and "WAITING ON OTHER COMBATS"
+  (`SCHDEPEN`), section 5 of [the plan](docs/project-plan.md).
+* Tried here with two windows on one PC only (port 25711): the original's own LAN save hosted, joined by address, a turn
+  played, and the guest's autosave opened again with its game's name.
+
+## Traps
+
+* `--host ADDRESS:PORT` opens this screen only with `--multiplayer`; with `--menu` it hosts a new game at once.
+* The kept-saves test (`moo3-net --test saves`) takes a quarter of an hour in a debug build on this PC.
+* `MOO3_RE/resume_panel` has `rp.py`, which drives two client windows, and `orig.py`, which clicks through the original.

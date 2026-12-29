@@ -371,8 +371,9 @@ first. Until protocol 40 a turn with only such battles went straight on.
   * The host passes each `Commit` on as it comes, and `PlayerLeft` and
     `PlayerJoined` when someone leaves or returns (`turn::News`), so every
     window can show who has ended the turn and who is gone.
-  * Auto-run, which is for one player alone, uses `HandOver` instead: the empire
-    changes hands as the turn ends.
+  * Auto-run, which is for one player alone, uses `ShareTurn` instead: the
+    computer's orders come first, then the player's (saves from before protocol 90
+    use `HandOver`: the empire changes hands as the turn ends).
   * The system's `SetController` orders are carried out before anything
     else in a turn (`GameState::apply_orders`): the computer orders for a
     dropped empire in that same turn, and a returning player's first

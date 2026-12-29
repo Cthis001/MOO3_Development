@@ -3762,6 +3762,9 @@ order the person gives while the type is 3 is carried out and logged like any
 other (`0x6faf70` does not look at the type), and the turn takes the log of
 every slot in use (`0x4a6480`). So:
 
+* **The empire is the computer's from before the galaxy is made** (`0x4aab60` runs
+  first in `0x4c62d0`). So it gets a computer's own ship designs (`0x672d40`, every
+  type but 2), and `0x6242e0` forms no starting task forces for it (type 2 alone).
 * **Turn 1** waits for the person's END TURN, and their orders count, on top of
   the computer's. `tGameStatePlayingGame` slot 5 (`0x4d0440`) ends turns by
   itself from turn 2, while the turn counter (`+0xa`) is below `0x9d942c`.
@@ -3776,26 +3779,36 @@ every slot in use (`0x4a6480`). So:
   `tGameStateProcessGameTurn` alone) sets `0x9eba3e`. Slot 5 then makes the turn
   that opens the auto-run turn, and the above follows: the person plays it. The turn
   being processed goes on to its end. In the port (`Session::stop_auto_run`) the key
-  is also taken between two of the computer's turns, and the empire is the
-  person's by `SetController` as they end that turn, since the orders of the turn
-  being played are out already. The task forces lose the computer's duties by the
-  first order of that turn (`Command::EndDuties`), which shows at once. A save made
-  during auto-run keeps them, as the original's does: nothing calls `0x624460` on a
-  load.
+  is also taken between two of the computer's turns.
 * **The budget of the turn the person is back for** is set in every case: the
   opening runs the AI player before order 100, and after a load the type is a
-  person's before the opening. The port opens the turn for the person as
+  person's before the opening. The port opens a loaded turn for the person as
   `SetController` is carried out (`GameState::open_turn_for`; see
   [`auto-run-stop-losses.md`](../plans/auto-run-stop-losses.md)).
 
-The port (`Session::auto_run_order`) hands the empire over with the system order
-`Command::HandOver` as turn 1 ends, and back as the turn before the auto-run
-turn ends, without the task forces' duties. A loaded save made meanwhile is the
-person's from the turn they end. It differs from the original in that on turn 1
-and on the auto-run turn only the person's advisers give orders beside the
-person, not the whole computer player (its military and diplomacy): its orders
-would go in after the person had given theirs, and could move the design and
-queue numbers those name.
+**Which orders** (every order of a new Human game recorded at `0x6faf70` in the running
+original, 2026-12-29, auto-run to turn 3 and none):
+
+| Turn | Type | Orders for the person's empire, by kind |
+|---|---|---|
+| 1, auto-run | 3 | 4, 36, 62, 61, 6, 20, 22, 59, 60, 46, 47, 55, 73, 64, 95, 58, 57, 93, 19, 94: the kinds a computer empire gives. The scouts are formed and sent (55, 73, 64, 95) |
+| 1, none | 2 | 4, 62, 61, 6, 20, 59, 60, 46, 47, 55 three times (the starting task forces), 58, 57, 93, 19, 94: no war footing or oppression (22), no 36, nothing sent |
+| 3, auto-run | 3 | all a computer gives, then 100, then 73 for each task force |
+| 4, after it | 2 | the advisers' alone: 4, 62, 61, 6, 20, 59, 60, 93, 19 |
+
+The autosave of turn 1 is made before the opening's orders: it holds no task force and
+three free ships. A save made by hand later holds what the orders did.
+
+**The port** does the same (protocol 90). `menu_game` makes the player's empire the
+computer's when auto-run is on, and it stays so until the auto-run turn. On turn 1
+and on that turn the system order `Command::ShareTurn` lets the person's orders
+follow the computer's, in one numbering of designs and task forces, and says who has
+the empire then; `Session` shows the computer's orders carried out from the moment the
+turn opens (`GameState::opened_by_computer`). `Command::EndDuties` is the first of the
+person's on the auto-run turn. An autosave leaves the orders out, and one of these turns
+loaded from it has the advisers' alone. A save made by hand keeps a `ShareTurn` ahead of the
+waiting orders, so the computer's stand when it loads. Games begun before play on with
+`Command::HandOver`, as they were.
 
 **The turn timer.** Minutes per game turn (`0x9c7124`, 10 by
 `0x4c2a70`) apply unless "no game turn limit" (`0x9c7128`) is ticked, in
