@@ -1,9 +1,10 @@
-# Handoff: a woken player and a slow relay on a busy PC (row 4.20), 2026-12-29
+# Handoff: what the Econ AI spends beside a level set by hand (row 9.8), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
+([a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
+[the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
 [the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
 [which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
 [a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
@@ -177,32 +178,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and causes](docs/plans/slow-way.md). Client `net.rs`; no message or turn rule changed, so `PROTOCOL` stays. Three tests failed on a PC at full
-load; two showed faults of the game, only in games through a relay:
+[Plan and figures](docs/plans/kept-share-clean-up.md). On QA's `qaB_raas_t5.gam` the Econ AI set Normal Economic Development to 17% in the
+original and 12% in the port, with the same queue. A rule, not chance.
 
-* **A host's answer was forgotten.** An answer counts once it is given again a second later. When the relay was too slow for that second
-  question, the first answer was dropped, and after a minute the woken player went on alone though the host had answered, several times over.
-* **A player who had been there all the time waited a minute** for a silent host, not some seconds, when the relay took over 3 seconds to
-  let them in: that was taken for a network that was away. Only a question that fails counts as that now.
-* `a_room_counts_as_taken_when_its_host_answers` gave the relay 6 seconds, which says nothing about the game. The tests now ask again
-  until the relay lets them in, and check that no question is given up before the relay's own 10 seconds are over.
-* The stand-in host of these tests stopped at the first caller who had left again; the game passes over them, and so does it now.
+* **The clean-up of a level set by hand comes out of its own money.** The save keeps the person's military order (155 thousandths).
+  Before the Econ AI shares out the rest it takes that order's clean-up off. The port took it for the whole 213 AU, 201 AU; the original
+  only for the 122 AU they build with, 92.
+* Only planets with a spending level of the person's still kept (12 turns) are touched. Protocol 106, `rules-106.moo3save`; earlier
+  games keep the old rule (`PastRules::asked_clean_up_on_top`).
+* **QA's other three colonies that differ are chance**: with other dice the port gives the original's exact figures.
 
-## Checked
+## For QA
 
-The seven sleep, wake, room and rejoin tests and six more, among them those above: 60 of 60 each, 20 programs at once with 40 busy
-loops, the PC at 100%. Under processors starved on purpose, where the old code failed (3 of 15, and 3 of 3 for the silent host), `asks_again_when_cut_off` passed 18 of 18.
-`a_host_in_a_turn_answers_a_knock`, repeated as well, failed 40 of 60 at first: its other player never said that they were there, as a real one
-does, and was given up after 15 seconds. Now 60 of 60.
+`qaB_raas_t5.gam` just loaded: Lesath IV has 17% development, 141 production points and 3 build turns in both games.
 
 ## Left
 
-* A relay that says nothing for over 10 seconds still counts as out of reach, and a player then looks for up to a minute.
-* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
-* The [last thread's](docs/handoffs/battle-intensity/handoff.md) "Left" still stands.
+* The [bombing order's](docs/handoffs/bombing-order/handoff.md) "Left" still stands.
+* QA: unticking Planet Econ AI and saving did not keep it in the original, though another save opens unticked. Not looked at here.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Busy loops of the same priority hardly ever show these faults (0 of 168 runs). Two loops of **high** priority on two processors, with 5 to 10
-  copies of the test on the same two, show them at once: every trip then takes 2 to 10 seconds. `MOO3_RE/tools_scratch/starve.py`.
+* A kept order hides in the save: look at `kept_orders` first when only one planet's levels differ and the queue does not.
+* `MOO3_RE/econ106`: `one.sh TAG` logs the split of the original as it loads a save (its copy, `orig/`, was deleted), `zz_econ.rs`
+  prints the port's planets under many dice.
