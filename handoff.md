@@ -1,9 +1,12 @@
-# Handoff: how many beams Tania shows (part of row 8.1), 2026-12-28
+# Handoff: a young colony's expenses and most people (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
+([a woken host always learns](docs/handoffs/host-knock-answered/handoff.md),
+[clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
+[how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
+[enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
 [a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
 [a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
 [the big words over a space battle](docs/handoffs/battle-words/handoff.md),
@@ -136,28 +139,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and measurements](docs/plans/beams-from-the-south-west.md). QA counted 603 to 640 beams in the port and 769 to 817 in
-the original when the enemy starts in the south-west. **Both games fire the same number**; the port did not draw them all.
-Drawing only: no rule, dice, save or protocol change, and 96 battles have the same shots and lengths as before.
+[Plan and numbers](docs/plans/young-colony-figures.md), on the original's turn 6 save with the colony Tiam II.
 
-* **A lost ship or fighter stays in the picture until the shot that ended it is shown**, up to two seconds after the rules have it
-  lost, and is shot at until then (`volleys::shown_until`, `View::leaves`). The port took it away at once, and with it an
-  eighth of all shots: 1115 a battle were shown before, 1254 now, 1257 in the original's recordings.
-* **A shot's clock starts in the first picture it is in** (`0x52aec1`, `View::begin_shots`). On a slow computer a beam of a quarter
-  second was dim or gone before it was drawn.
-* Orders, bars and ship counts still go by the rules' moment (`View::ends`, `here`); the picture and the sound of a ship's end go
-  by `leaves`.
+* **EXPENSES 136 against 130 AU is chance.** The viceroy may put a ship in the military queue as a loaded turn opens, in both
+  games. With such dice the port shows the original's 136 and 117, and 201, 189 and 192 a turn later.
+* **Most people 76 against 80 was a rule the port had left out.** The growth spill asks every region how full it is first, so
+  an empty one remembers what it holds for no species until the next turn starts, also when growth moves in. The port did so
+  for migration's settlers only ([population.md](docs/reverse-engineering/population.md), "What an empty region remembers").
+* **Network protocol 82**; 83 is the next free number. Earlier saves go by `PastRules::spills_forget`.
 
 ## Left
 
-* QA has to count anew. QA's five samples were one battle, and one with few beams: 714 are fired in it, 765 on average over 13
-  dice. How many pictures a second QA's computer draws is not known, so how much of QA's gap the second fault made is not known either.
-* The wreck's outline now stays up to 4.5 seconds after the last hit; the recordings say 2.1 to 4.1. Not looked at in a
-  running window: checked by tests and in pictures drawn without one.
+* For QA: the cap is 76 only after a turn that moved Tiam II's growth to a second region (35 dice of 240 in the port), and
+  back at 80 a turn later. A single comparison can read 80 in one game and 76 in the other, whichever way round.
+* The original was not run for this: the rule is read from its code and fits QA's one picture.
 
 ## Traps
 
-* QA's count is of the thin beams alone (looks 101, 102 and 106), found by a line finder: fireballs hide many of them.
-* `MOO3_RE/sw84`: `cnt.py` sets the shots shown beside the recordings by who fires at whom, `beams.py` counts beams,
-  `tac_probe.rs` and `tania_film.rs` are the probes (examples of `moo3-net` and `moo3-client`).
-* The sources here have Windows line ends: a script that edits them must keep those.
+* A figure one below or above after a turn can be `Region::remembered`: print it with each region's people first.
+* The probe and the save are in `MOO3_RE/tiam` (`tiam_probe.rs`, an example of `moo3-sim`).
