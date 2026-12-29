@@ -1,9 +1,10 @@
-# Handoff: build queues just after loading early saves (row 7.14), 2026-12-28
+# Handoff: areas in progress under INCOME SOURCES (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
+([build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
+[the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
 [what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
 [a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
 [how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
@@ -150,18 +151,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/early-save-build-queues.md). Display only: turn rules, dice and network protocol are unchanged.
+[Plan and figures](docs/plans/income-sources-in-progress.md). Display only: turn rules, dice and network protocol are unchanged.
 
-* **Evon and Ithkul turn 5 are chance.** The viceroy queues one more area as the loaded turn opens, by dice. With 20 of 60
-  dice the port gives every one of the original's figures, a turn later too for the Evon.
-* **A second area of the same kind in one region shows its own turns left** (Ithkul turn 4: 3, not 1).
-* **The top bar cuts each planet's industry to a whole number** (Evon turn 1: 47, not 48). Food and minerals are still rounded.
+* **The small ECONOMICS panel lists every kind of area in progress** under INCOME SOURCES. QA's Ithkul save of turn 6 shows
+  Government x 1 IP beside its four built rows, as the original does. Recreation had the same gap.
+* Built government and recreation stay off the small panel, and spaceports off both, as in the original (`0x5780e0`).
 
 ## Left
 
-* For QA: compare a loaded save's production, expenses and Colony Ship turns only where both games queued the same kind of
-  area. Turns left on second areas can be checked again; where they still differ with the same queue, it is something new.
+* QA has not yet looked at the save again in a build with this.
 
 ## Traps
 
-* Equal figures on every reopening do not rule chance out: both games repeat their dice after a load.
+* A changed file moved into place with `mv` keeps its older time, and Cargo then builds without it: `touch` it.
+* `MOO3_RE/income88/pic.sh EXE NAME clicks...` pictures a client on that save. `--click 731,522 --click 555,577
+  --click 70,380,double` opens the home planet from the opening SitRep, by way of the PLANETS list.
