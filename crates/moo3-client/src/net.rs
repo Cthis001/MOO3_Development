@@ -879,7 +879,7 @@ fn seat(i: usize) -> LobbyChoice {
     }
 }
 
-/// Host a game at `at`, a listener or a relay: players are seated as they come (up to the
+/// Host the game `game` as the player `name` at `at`, a listener or a relay: players are seated as they come (up to the
 /// game's eight empires), chat lines are passed on to everyone, and
 /// [`LobbyOrder::Launch`] starts the game. `listing`, when given, tells the
 /// local network of it, through the game too ([`Door`]). With `resume`, the saved
@@ -894,7 +894,7 @@ pub fn host_lobby(
     versions: Versions,
     settings: Settings,
     seed: u64,
-    name: String,
+    (name, game): (String, String),
     mut listing: Option<Listing>,
     resume: Option<SaveGame>,
 ) -> LobbyTask {
@@ -1010,7 +1010,8 @@ pub fn host_lobby(
                     let save = resume
                         .as_ref()
                         .map(|r| reseat(r, (&clients, &addresses), &assigned));
-                    let started = save.ok_or_else(String::new).and_then(|save| {
+                    let started = save.ok_or_else(String::new).and_then(|mut save| {
+                        save.start.game.clone_from(&game);
                         let mut seats = Vec::new();
                         for (mut conn, client, _) in guests.drain(..) {
                             // Each gets no orders but their own.
@@ -1115,6 +1116,7 @@ pub fn host_lobby(
                     .and_then(|mut start| {
                         let own = |race| senate_pick(&senate, race);
                         moo3_sim::start::by_race(&mut start.empires, own);
+                        start.game.clone_from(&game);
                         let mut seats = Vec::new();
                         for (mut conn, client, _) in guests.drain(..) {
                             conn.send(&Message::StartGame(start.clone())).map_err(net)?;
@@ -2641,7 +2643,7 @@ mod tests {
             versions(),
             settings,
             seed,
-            "Ann".into(),
+            named("Ann"),
             None,
             None,
         );
@@ -2699,6 +2701,7 @@ mod tests {
         assert_eq!(them.start.seed, seed);
         assert_eq!((me.empire, them.empire), (1, 2));
         assert_eq!(me.start.settings, later);
+        assert_eq!(them.start.game, "Ann's game");
         let empires: Vec<_> = me
             .start
             .empires
@@ -2795,7 +2798,7 @@ mod tests {
             versions(),
             settings_of(20),
             5,
-            "Ann".into(),
+            named("Ann"),
             Some(Listing::open(listed_at, info).0),
             None,
         );
@@ -2908,6 +2911,7 @@ mod tests {
                 [0; 32],
                 [0; 32],
                 StartGame {
+                    game: String::new(),
                     settings: settings_of(20),
                     seed: 1,
                     empires: Vec::new(),
@@ -2943,6 +2947,7 @@ mod tests {
         let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
         let host = Connection::from_stream(listener.accept().unwrap().0).unwrap();
         let start = StartGame {
+            game: String::new(),
             settings: settings_of(20),
             seed: 1,
             empires: Vec::new(),
@@ -3070,6 +3075,7 @@ mod tests {
     /// The door of a game of two people.
     fn door_at(entrance: Entrance) -> Door {
         let start = StartGame {
+            game: String::new(),
             settings: settings_of(20),
             seed: 1,
             empires: Vec::new(),
@@ -3159,6 +3165,7 @@ mod tests {
         let joined = Joined {
             empire: me,
             start: StartGame {
+                game: String::new(),
                 settings: settings_of(20),
                 seed: 1,
                 empires: Vec::new(),
@@ -3677,7 +3684,7 @@ mod tests {
             versions(),
             settings_of(20),
             5,
-            "Ann".into(),
+            named("Ann"),
             None,
             None,
         );
@@ -3700,6 +3707,11 @@ mod tests {
         }
     }
 
+    /// The host `name` and the game they host.
+    fn named(name: &str) -> (String, String) {
+        (name.into(), format!("{name}'s game"))
+    }
+
     fn started(t: &LobbyTask) -> Joined {
         match wait_for(t, |e| matches!(e, LobbyEvent::Started(_))) {
             LobbyEvent::Started(j) => *j,
@@ -3714,7 +3726,7 @@ mod tests {
             JoinAt::Address(a) => JoinAt::Address(a.clone()),
             JoinAt::Room(r) => JoinAt::Room(r.clone()),
         };
-        let host = host_lobby(at, versions(), settings_of(20), 5, "Ann".into(), None, None);
+        let host = host_lobby(at, versions(), settings_of(20), 5, named("Ann"), None, None);
         let to = way_in(&host);
         let (again, later) = (copy(&to), copy(&to));
         let bo = join_lobby(to, versions(), "Bo".into());
@@ -4222,6 +4234,7 @@ mod tests {
     fn a_saved_game_resumes_over_the_network() {
         // A two-person game of two turns, saved.
         let start = StartGame {
+            game: String::new(),
             settings: Settings {
                 galaxy: String::new(),
                 lanes: None,
@@ -4278,7 +4291,7 @@ mod tests {
             versions(),
             start.settings.clone(),
             1,
-            "Cy".into(),
+            named("Cy"),
             None,
             Some(save.clone()),
         );
@@ -4339,6 +4352,7 @@ mod tests {
         assert_eq!((me.waiting, them.waiting), (None, waiting(2)));
         assert_eq!(me.turns.len(), 2);
         assert_eq!(me.start, them.start);
+        assert_eq!(them.start.game, "Cy's game", "both saves keep it");
         assert_eq!(me.turns, them.turns);
         assert!(me.stored.is_some());
         assert_eq!(me.stored, them.stored);

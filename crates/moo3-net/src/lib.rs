@@ -164,8 +164,9 @@ pub use turn::{
 /// 89 a planet won in a ground battle works for its old owner to the turn's end, when the
 /// ownership check hands it over, and a lost capital is replaced as the next turn opens;
 /// 90 an auto-run game starts with the player's empire as the computer's, whose orders
-/// come before the player's own on turn 1 and on the auto-run turn.
-pub const PROTOCOL: u16 = 90;
+/// come before the player's own on turn 1 and on the auto-run turn;
+/// 91 the start message and the saves tell the network game's name.
+pub const PROTOCOL: u16 = 91;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

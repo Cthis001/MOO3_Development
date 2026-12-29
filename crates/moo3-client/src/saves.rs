@@ -233,6 +233,33 @@ pub fn read(path: &Path) -> Result<SaveGame, String> {
     SaveGame::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Whether `path` is one of the original game's saves.
+pub fn is_original(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("gam"))
+}
+
+/// What RESUME GAME takes from the save at `path` (`0x4b0ae0`): the network
+/// game's name, empty if it was none, and the first empire's, which is a
+/// person's whoever saved it.
+pub fn network_names(path: &Path) -> Result<(String, String), String> {
+    if is_original(path) {
+        let file = path.display().to_string();
+        let data = std::fs::read(path).map_err(|e| format!("{file}: {e}"))?;
+        let header = moo3_data::gam::Save::parse(&file, &data).and_then(|s| s.header(&file));
+        let header = header.map_err(|e| e.to_string())?;
+        let first = header.players.into_iter().next();
+        return Ok((header.note, first.map_or_else(String::new, |p| p.empire)));
+    }
+    let start = read(path)?.start;
+    let first = start.people.iter().map(|p| usize::from(p.1)).min();
+    let first = first
+        .and_then(|slot| slot.checked_sub(1))
+        .and_then(|i| start.empires.get(i));
+    let name = first.map_or_else(String::new, |e| e.name.clone());
+    Ok((start.game, name))
+}
+
 /// The autosaves' folder in the saves folder, and what LOAD GAME puts
 /// before their names (the original's network load reads its autosaves by
 /// `AutoSaveHistory:` too, `0x4a97b0`).
@@ -488,7 +515,7 @@ pub fn list_originals(dir: &Path) -> Vec<Saved> {
         for p in entries.flatten().map(|e| e.path()) {
             if p.is_dir() && d == dir {
                 dirs.push(p);
-            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gam")) {
+            } else if is_original(&p) {
                 paths.push(p);
             }
         }
@@ -1008,6 +1035,7 @@ mod tests {
 
     fn save(turns: usize) -> SaveGame {
         let start = StartGame {
+            game: String::new(),
             settings: Settings {
                 galaxy: String::new(),
                 lanes: None,
@@ -1039,6 +1067,22 @@ mod tests {
             s.record(&[], t as u64);
         }
         s
+    }
+
+    #[test]
+    fn a_saves_network_names_are_the_games_and_its_first_empires() {
+        let d = scratch("names");
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("ours.moo3save");
+        let mut s = save(1);
+        s.start.game = "GAME1516".into();
+        // The second empire's player saved it, the first's is a person too.
+        s.start.people = vec![(0, 2, "me".into()), (1, 1, "you".into())];
+        write(&path, &s).unwrap();
+        let names = network_names(&path).unwrap();
+        assert_eq!(names, ("GAME1516".into(), "E0".into()));
+        assert!(network_names(&d.join("none.moo3save")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

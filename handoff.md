@@ -1,9 +1,10 @@
-# Handoff: the computer's own orders under auto-run (row 9.100), 2026-12-29
+# Handoff: RESUME GAME opens LOAD GAME in MULTI-PLAYER SETUP (row 7.14), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
+([the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
+[a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
 [editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
 [a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
 [a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
@@ -161,37 +162,39 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/auto-run-computer-orders.md); what the original does, order by order, is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Auto-run's turns".
+[Plan and outcome](docs/plans/7.14-resume-game-panel.md); what the original does is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Multi-player setup".
 
-* **With auto-run on, the computer now gives all its orders for the player's empire on turn 1 and on the auto-run turn**,
-  and the player's come on top. Before, only the advisers did. On turn 1 the scouts are formed and sent before the player
-  touches anything; on the auto-run turn the task forces then lose the computer's duties.
-* The empire is made as the computer's, so it also starts with a computer's ship designs, and without the task forces a person starts with.
-* Auto-run to turn 2 counts. Ctrl+2 makes the next turn the auto-run turn, with all that belongs to it.
-* A turn rule: protocol 90, a new order (`Command::ShareTurn`), `rules-90.moo3save`. Games begun before play on as they did.
+* **RESUME GAME opens the LOAD GAME panel** over MULTI-PLAYER SETUP. LOAD, or a double click, fills GAME PARAMETERS in,
+  and CREATE hosts the save. The games box lists no saves any more.
+* **The names come from the save**: Player Name is its first empire's, Game Name the network game's, or `GAME` and a
+  number if it has none. The player keeps that name afterwards. That, and Escape doing nothing over the panel, are the
+  original's own (bugs 215 and 216, kept).
+* Each opening of GAME PARAMETERS or SELECTED GAME INFO fills the names in anew, with the cursor in no box.
+* **A save holds the network game's name**: save version 23, protocol 91, `rules-91.moo3save`. No turn rule changed.
+
+## For QA, between two PCs
+
+The same new build on both: an older one is refused (protocol 91).
+
+1. RESUME GAME shows LOAD GAME: your own saves, then the autosaves. CANCEL leaves the screen as it was; Escape does nothing.
+2. Host a new game called, say, TEST; let the other PC join, play a turn, SAVE GAME on both and leave.
+3. On the host: RESUME GAME, LOAD that save. Game Name is TEST, Player Name the first empire's. CREATE, let the other join
+   by LAN and then once by IP Address, LAUNCH, play a turn: both have the empires they had.
+4. The same from the other PC's save: it hosts, Game Name is TEST there too.
+5. A save made by an older build, or a single-player one, gets GAME and a number.
+6. LOAD, then CANCEL, LAN or IP Address, then CREATE GAME: a new game, not the save.
+7. DELETE GAME there deletes a save of the port's after the question. The original's saves cannot be deleted, on purpose.
 
 ## Left
 
-* Row 9.100 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-* Seen while reading, not looked into: in the original a person's own AI player also notes the stances it sees
-  (order 31) and moves the border policy after a changed one (`0x6378f0`); `ai::advisers` does not call `border_policies`.
-
-## For QA
-
-New games on the newest build, auto-run set on START NEW GAME (OPTIONS):
-
-1. Auto-run 5: on turn 1, before END TURN, FLEETS shows two scout task forces already sent, no colony task force formed by the
-   military, and Ship Design has more designs than in a game without auto-run.
-2. Give an order on turn 1 (a new task force from the reserve, a design) and end the turn: it is carried out.
-3. Turns 2 to 4 end by themselves; turn 5 waits. Its task forces go on along their routes but have no computer's duty.
-4. Ctrl+2 while turns run: the next turn waits.
-5. SAVE GAME on turn 1 and load it: the scouts are still sent, and the game is the player's from then. The autosave of turn 1
-   opens as a game without auto-run does: that is the original's own.
-6. Auto-run 0: turn 1 is as it was.
+* The other multiplayer leftovers are for later threads: a watcher's health bars and "WAITING ON OTHER COMBATS"
+  (`SCHDEPEN`), section 5 of [the plan](docs/project-plan.md).
+* Tried here with two windows on one PC only (port 25711): the original's own LAN save hosted, joined by address, a turn
+  played, and the guest's autosave opened again with its game's name.
 
 ## Traps
 
-* A person's turn that the computer opens is looked at through `Session::view`; `Session::state` has none of its orders yet.
-* `MOO3_RE/autorun2` has the script that records every order of the running original (`trace.py`, a breakpoint at `0x6faf70`)
-  and `game.sh`, which plays a new game to a turn with it attached.
+* `--host ADDRESS:PORT` opens this screen only with `--multiplayer`; with `--menu` it hosts a new game at once.
+* The kept-saves test (`moo3-net --test saves`) takes a quarter of an hour in a debug build on this PC.
+* `MOO3_RE/resume_panel` has `rp.py`, which drives two client windows, and `orig.py`, which clicks through the original.

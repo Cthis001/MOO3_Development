@@ -51,7 +51,8 @@ pub struct HeaderPlayer {
 pub struct Header {
     /// The two numbers that open it (1 and 1 in the samples).
     pub version: (i32, i32),
-    /// A string, empty in the samples.
+    /// The network game's name (`0x4b15c0` writes it from `0x9d9148+0x28`);
+    /// empty in a single-player save.
     pub note: String,
     /// The six settings that follow (`0x602d50` fields `+0x20` to
     /// `+0x30`), copied to globals on load (`0x4b19b0`): `+0x20` to
