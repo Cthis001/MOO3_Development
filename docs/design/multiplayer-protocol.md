@@ -343,10 +343,11 @@ first. Until protocol 40 a turn with only such battles went straight on.
     * In a relay's room no look is needed first, as only one machine can open the room. While it cannot be
       opened, the answer of a host in it counts, and not that the room is there: a relay may keep that of a host asleep. The question is
       asked again, first after 3 s, while the earlier ones wait (`ask_in_room`), and a relay that cannot be reached or says nothing
-      counts as no network yet. The relay closes the room of a host that has left, so while the room is open its host is waited
+      for 10 s counts as no network yet; one that is only slower than usual does not. The relay closes the room of a host that has left, so while the room is open its host is waited
       for up to the 60 s, however busy its computer is. One that did not stand still waits only a few seconds there.
     * A host that is just leaving can answer when its players have lost it already. So it shuts its door before it lets go of them,
-      and an answer counts only if there is one again a second later (`Way::knock`). A connection that leads to itself, as one to a closed port of the same machine can, is none.
+      and an answer counts only if there is one again a second later (`Way::still_there`). If the relay is too slow for that question it is
+      asked again, and the answer counts in the end unless the room has closed. A connection that leads to itself, as one to a closed port of the same machine can, is none.
   * A host that stood still (4.17, `Awake`) and has lost its last player looks for them before it goes
     on. It shuts its port or room and leaves the network's list, then knocks for up to 15 s at
     the game's port where its players were (at all of them at once), or in the room, where only a
