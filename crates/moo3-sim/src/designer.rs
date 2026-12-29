@@ -1367,6 +1367,44 @@ impl Draft {
         d
     }
 
+    /// A finished design as the designer works on it (`0x5099a0`): its
+    /// parts as they are, but of its frame (hull size and style, armor class
+    /// and thickness) only what the catalog has, by technology. What the empire has
+    /// not researched is left out and counts for nothing.
+    pub fn of_design(catalog: &Catalog, made: &ShipDesign) -> Self {
+        let mut d = Self {
+            design: ShipDesign {
+                hull: Tag::default(),
+                hull_style: Tag::default(),
+                hull_style_code: Tag::default(),
+                armor_thickness: Tag::default(),
+                armor_class: Tag::default(),
+                frame: Vec::new(),
+                ..made.clone()
+            },
+            hull: None,
+            style: None,
+            mission: Some(made.mission),
+        };
+        recompute(&mut d.design);
+        for part in made.frame.iter().filter_map(|c| base_of(&c.item)) {
+            let at = |list: &[Component]| {
+                list.iter()
+                    .position(|c| base_of(&c.item).is_some_and(|b| b.code == part.code))
+            };
+            if let Some(i) = at(&catalog.hulls) {
+                d.set_hull(catalog, i);
+            } else if let Some(i) = at(&catalog.styles) {
+                d.set_style(catalog, i);
+            } else if let Some(i) = at(&catalog.armors) {
+                d.frame_from(&catalog.armors, i);
+            } else if let Some(i) = at(&catalog.thicknesses) {
+                d.frame_from(&catalog.thicknesses, i);
+            }
+        }
+        d
+    }
+
     /// Put a frame part in place of the one of its class, last in the
     /// frame, and name it in the design's header (`0x5088b0`, `0x5089c0`,
     /// `0x508ae0`, `0x508be0`).
@@ -2726,6 +2764,31 @@ mod tests {
     fn tags_are_right_aligned() {
         assert_eq!(&tag("Hull05").0, b"  Hull05");
         assert_eq!(&tag("UniSpace").0, b"UniSpace");
+    }
+
+    /// `0x5099a0`: armor not in the catalog drops out of the working copy.
+    #[test]
+    fn a_working_copy_leaves_out_unknown_armor() {
+        let c = catalog();
+        let mut made = Draft::new(&c, 3, 4);
+        assert!(made.set_style(&c, 0) && made.set_hull(&c, 0));
+        made.set_mission(0);
+        assert_eq!(Draft::of_design(&c, &made.design), made);
+        let half = ships::Fixed(1 << 15);
+        made.set_frame(Component {
+            class: tag("ArmorThk"),
+            item: Item::ArmorThickness {
+                base: base("ArmorThk", "Half", 1),
+                values: [half, half, n(0)],
+            },
+        });
+        assert_eq!(made.design.totals[total::ARMOR], n(5));
+        let d = Draft::of_design(&c, &made.design).design;
+        assert_eq!(d.totals[total::ARMOR], n(10));
+        assert_eq!(d.totals[total::DEFLECTS], n(2));
+        assert_eq!(d.items.len(), made.design.items.len());
+        assert_eq!(d.armor_thickness, Tag::default());
+        assert!(d.frame.iter().all(|c| c.class != tag("ArmorThk")));
     }
 
     #[test]
