@@ -1162,6 +1162,7 @@ mod tests {
     fn a_recorded_game_replays_to_the_same_state() {
         let mut s = session(true);
         let start = moo3_net::StartGame {
+            game: String::new(),
             settings: moo3_net::Settings {
                 galaxy: String::new(),
                 lanes: None,
@@ -1195,6 +1196,7 @@ mod tests {
     fn recorded(s: &mut Session) {
         let people = s.player.map(|me| (0, me.0 as u8, "Me".into()));
         let start = moo3_net::StartGame {
+            game: String::new(),
             settings: moo3_net::Settings::new("", None, 2),
             seed: 5,
             empires: Vec::new(),

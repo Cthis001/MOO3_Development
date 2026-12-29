@@ -242,6 +242,7 @@ fn main() -> ExitCode {
         None => {
             let state = GameState::with_empires(args.seed, &config, &empires);
             let start = moo3_net::StartGame {
+                game: String::new(),
                 settings,
                 seed: args.seed,
                 empires: empires.clone(),

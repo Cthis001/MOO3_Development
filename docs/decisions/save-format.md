@@ -123,6 +123,9 @@ A save lists a network game's people, but not where they played from:
 those the players come from then. Saves written before 2026-12-25 still hold them until
 saved again.
 
+Since version 23 (protocol 91, 2026-12-29) a save has the network game's name (`StartGame::game`), as the
+original's header does. RESUME GAME fills it in; an older or single-player save has none.
+
 ## When a rule changes
 
 `crates/moo3-net/tests/saves/` keeps a save written by each build's rules,

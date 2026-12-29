@@ -7,6 +7,7 @@ use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
 use crate::scroll_bar::{Bar, Fit};
 use moo3_data::layout::{Layout, Tag};
+use std::path::{Path, PathBuf};
 
 /// The screen's layout.
 pub const LAYOUT: &str = "multiPlr";
@@ -380,16 +381,16 @@ pub struct SeatShown {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Host a game named `game` as `name`; with `resume`, the saved game
-    /// of that name goes on. With `relay`, players come in by a room on it.
+    /// in that file goes on. With `relay`, players come in by a room on it.
     Create {
         name: String,
         game: String,
-        resume: Option<String>,
+        resume: Option<PathBuf>,
         relay: Option<String>,
     },
-    /// List the saved games (RESUME GAME): the window fills
-    /// [`Setup::saves`].
-    ListSaves,
+    /// Open the LOAD GAME panel (RESUME GAME, `0x4f1510`): what is loaded
+    /// there comes back by [`Setup::resume_save`].
+    OpenSaves,
     /// Start the hosted game with whoever has joined.
     Launch,
     /// Join the game at `address` as `name`.
@@ -409,6 +410,23 @@ pub enum Action {
     Back,
 }
 
+/// `word` and a number from 0 to 9999, from the clock: what the original calls
+/// a player with no `defaultNetworkName` (`Name`, `0x4f15e0`) and a new network
+/// game (`GAME`, `0x4ef840`).
+pub fn numbered(word: &str) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let n = now.map_or(0, |d| d.subsec_micros() % 10_000);
+    format!("{word}{n}")
+}
+
+/// The saved game LOAD GAME gave to go on with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resumed {
+    pub path: PathBuf,
+    /// Its network game's name; empty for a single-player game.
+    pub game: String,
+}
+
 /// The screen's state.
 #[derive(Debug, Clone)]
 pub struct Setup {
@@ -416,6 +434,9 @@ pub struct Setup {
     pub octets: [TextField; 4],
     pub room_code: TextField,
     pub relay: TextField,
+    /// The name the player last used (`0x97a0b4`, `defaultNetworkName`):
+    /// each panel opens with it, and what was typed there before is gone.
+    pub name: String,
     pub your_name: TextField,
     pub player_name: TextField,
     pub game_name: TextField,
@@ -440,10 +461,8 @@ pub struct Setup {
     pub picked: Option<usize>,
     /// The first row the games box shows.
     pub games_bar: Bar,
-    /// Saved games (name and turns played), listed in place of the games
-    /// found while `Some`, and the one picked to resume.
-    pub saves: Option<Vec<(String, u32)>>,
-    pub resume: Option<String>,
+    /// The saved game CREATE hosts again, if one was loaded.
+    pub resume: Option<Resumed>,
     /// A game is being hosted or joined: the buttons that start one are
     /// off, and LAUNCH is on for the host.
     pub hosting: bool,
@@ -462,8 +481,8 @@ pub const CHAT_CHARS: usize = 255;
 pub const SHOWN_LINES: usize = 8;
 
 impl Setup {
-    /// The screen for the player `name`, whose own game would be `game`.
-    pub fn new(name: &str, game: &str) -> Setup {
+    /// The screen for the player `name`.
+    pub fn new(name: &str) -> Setup {
         let octet = || TextField {
             max: 3,
             digits: true,
@@ -474,9 +493,10 @@ impl Setup {
             octets: [octet(), octet(), octet(), octet()],
             room_code: TextField::new(ROOM_CODE),
             relay: TextField::new(255),
+            name: name.to_owned(),
             your_name: TextField::with(name, NAME_CHARS),
             player_name: TextField::with(name, NAME_CHARS),
-            game_name: TextField::with(game, NAME_CHARS),
+            game_name: TextField::new(NAME_CHARS),
             chat: TextField::new(CHAT_CHARS),
             panel: None,
             for_picked: false,
@@ -486,7 +506,6 @@ impl Setup {
             games: Vec::new(),
             picked: None,
             games_bar: Bar::default(),
-            saves: None,
             resume: None,
             hosting: false,
             joining: false,
@@ -561,8 +580,41 @@ impl Setup {
     /// No saved game goes on: CANCEL and each choice of the radio empty the
     /// save's name, so that CREATE GAME makes a new game (`0x4ef4e0`).
     fn forget_save(&mut self) {
-        self.saves = None;
         self.resume = None;
+    }
+
+    /// GAME PARAMETERS opens (`0x4ef840`), with the name last used, and the
+    /// saved game's or a new number for the game's. The cursor is in no box.
+    fn open_create(&mut self) {
+        let saved = self.resume.as_ref().map(|r| r.game.clone());
+        let game = saved.filter(|g| !g.is_empty());
+        self.game_name = TextField::with(&game.unwrap_or_else(|| numbered("GAME")), NAME_CHARS);
+        self.player_name = TextField::with(&self.name, NAME_CHARS);
+        self.panel = Some(Panel::Create);
+        self.focus = None;
+    }
+
+    /// SELECTED GAME INFO opens, about the game picked in the list or the
+    /// address typed (`0x4f0160`, `0x4efeb0`).
+    fn open_join(&mut self, for_picked: bool) {
+        self.your_name = TextField::with(&self.name, NAME_CHARS);
+        self.panel = Some(Panel::Join);
+        self.for_picked = for_picked;
+        self.focus = None;
+    }
+
+    /// LOAD GAME gave the save `path` (`0x4f1da0`), of the network game `game`
+    /// (empty for none) whose first empire is `name`: CREATE hosts it. The
+    /// player goes by that name from here on (`0x4b1b11`), whoever's it was.
+    pub fn resume_save(&mut self, path: &Path, game: &str, name: &str) {
+        self.resume = Some(Resumed {
+            path: path.to_owned(),
+            game: game.to_owned(),
+        });
+        if !name.trim().is_empty() {
+            self.name = name.trim().to_owned();
+        }
+        self.open_create();
     }
 
     /// The top-right panel goes, and a game can be hosted again (`0x4ef4e0`).
@@ -725,12 +777,16 @@ impl Setup {
             } else if name.is_empty() {
                 self.say("Type your name first.");
             } else {
+                self.name.clone_from(&name);
                 return Some(Action::JoinRoom { relay, code, name });
             }
             return None;
         }
         match self.join_address() {
-            Some(address) if !name.is_empty() => Some(Action::Join { address, name }),
+            Some(address) if !name.is_empty() => {
+                self.name.clone_from(&name);
+                Some(Action::Join { address, name })
+            }
             Some(_) => {
                 self.say("Type your name first.");
                 None
@@ -761,10 +817,11 @@ impl Setup {
             self.say("Type the relay's address first, beside the room's code.");
             return None;
         }
+        self.name.clone_from(&name);
         Some(Action::Create {
             name,
             game,
-            resume: self.resume.clone(),
+            resume: self.resume.as_ref().map(|r| r.path.clone()),
             relay,
         })
     }
@@ -784,10 +841,8 @@ impl Setup {
             (None, "RBtnR002") => {
                 self.connect = Connect::Address;
                 self.forget_save();
-                self.panel = Some(Panel::Join);
-                self.for_picked = false;
+                self.open_join(false);
                 self.no_hosting = true;
-                self.focus = None;
                 None
             }
             // Typing an address does not choose IP Address.
@@ -808,19 +863,13 @@ impl Setup {
                 });
                 None
             }
-            (None, "createR" | "resumeR") if self.no_hosting => None,
+            (None, "createR" | "resumeR") if self.no_hosting || self.hosting => None,
             (None, "createR") => {
-                self.panel = Some(Panel::Create);
-                self.focus = Some(Field::PlayerName);
+                self.open_create();
                 None
             }
             (None, "resumeR") if self.hosting || self.joining => None,
-            (None, "resumeR") if self.saves.is_some() => {
-                self.forget_save();
-                self.say("A new game, then.");
-                None
-            }
-            (None, "resumeR") => Some(Action::ListSaves),
+            (None, "resumeR") => Some(Action::OpenSaves),
             (None, "ChatMsgR") => {
                 self.focus = Some(Field::Chat);
                 None
@@ -860,40 +909,16 @@ impl Setup {
         self.focus = Some(field);
     }
 
-    /// The saved games to choose from (RESUME GAME).
-    pub fn show_saves(&mut self, saves: Vec<(String, u32)>) {
-        if saves.is_empty() {
-            self.say("There are no saved games.");
-            return;
-        }
-        self.say("Pick a saved game, then CREATE GAME to host it.");
-        self.saves = Some(saves);
-        self.resume = None;
-    }
-
-    /// A click on row `i` of the games found (or of the saved games).
+    /// A click on row `i` of the games found.
     /// While hosting the rows are the players, whose empire boxes open
     /// lists of their own.
     pub fn pick_game(&mut self, i: usize) -> Option<Action> {
         if self.hosting {
             return None;
         }
-        if let Some(saves) = &self.saves {
-            if let Some((name, _)) = saves.get(i) {
-                let name = name.clone();
-                self.say(format!(
-                    "{name} goes on with as many players as it had. CREATE GAME to host it."
-                ));
-                self.resume = Some(name);
-                self.panel = Some(Panel::Create);
-                self.focus = Some(Field::PlayerName);
-            }
-            return None;
-        }
         if i < self.games.len() {
             self.picked = Some(i);
-            self.for_picked = true;
-            self.panel = Some(Panel::Join);
+            self.open_join(true);
         }
         None
     }
@@ -967,7 +992,7 @@ impl Setup {
 
     /// The games box's rows, each its template (in the same file) and what
     /// it shows: while hosting the players, the host first (`0x4f0d30`);
-    /// else the saved games or the games found (`0x4f08d0`).
+    /// else the games found (`0x4f08d0`).
     pub fn rows(&self) -> Vec<(&'static str, View)> {
         let row = |words: String, lit: bool| {
             let mut v = View::default();
@@ -996,14 +1021,6 @@ impl Setup {
                 ("txtSrvEn", v)
             };
             return self.players.iter().enumerate().map(player).collect();
-        }
-        if let Some(saves) = &self.saves {
-            // Turns are shown from 1, as the game counts them.
-            let save = |(name, turns): &(String, u32)| {
-                let words = format!("{name}, turn {}", turns + 1);
-                ("txtEntry", row(words, self.resume.as_ref() == Some(name)))
-            };
-            return saves.iter().map(save).collect();
         }
         let game = |(i, g): (usize, &Listed)| {
             let state = if g.playing { ", in play" } else { "" };
@@ -1200,7 +1217,7 @@ mod tests {
     /// Tab goes round the four boxes.
     #[test]
     fn an_address_is_typed_box_by_box() {
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         assert_eq!(s.typed_address(), None);
         // The screen opens on LAN with the panel empty; IP Address shows
         // SELECTED GAME INFO, and no box has the focus.
@@ -1232,7 +1249,7 @@ mod tests {
 
     #[test]
     fn typing_over_a_full_address_spoils_no_other_box() {
-        let mut s = Setup::new("Ann", "Ann's game").with_address("192.168.86.71");
+        let mut s = Setup::new("Ann").with_address("192.168.86.71");
         s.click("RBtnR002", "IP Address", None);
         s.click("0", "", None);
         assert_eq!(typed(&mut s, "192.168.86.180"), None);
@@ -1261,7 +1278,7 @@ mod tests {
             assert_eq!(at("createR"), at("resumeR"));
             at("createR")
         };
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         s.click("2", "", None);
         assert_eq!((s.connect, s.panel), (Connect::Lan, None));
         assert!(!grey(&s));
@@ -1286,26 +1303,26 @@ mod tests {
 
     #[test]
     fn the_last_address_fills_the_boxes_and_is_kept() {
-        let s = Setup::new("Ann", "Ann's game").with_address("192.168.86.71");
+        let s = Setup::new("Ann").with_address("192.168.86.71");
         assert_eq!(s.typed_address(), Some(format!("192.168.86.71:{PORT}")));
         assert_eq!(s.address_kept(), "192.168.86.71");
         // The original's fresh file: empty boxes.
-        let s = Setup::new("Ann", "Ann's game").with_address("...");
+        let s = Setup::new("Ann").with_address("...");
         assert_eq!(s.typed_address(), None);
         assert_eq!(s.address_kept(), "...");
         assert_eq!(
-            Setup::new("Ann", "Ann's game")
-                .with_address("10.0")
-                .address_kept(),
+            Setup::new("Ann").with_address("10.0").address_kept(),
             "10.0.."
         );
     }
 
     #[test]
     fn create_then_launch() {
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         assert_eq!(s.click("createR", "CREATE GAME", None), None);
-        assert_eq!(s.panel, Some(Panel::Create));
+        assert_eq!((s.panel, s.focus), (Some(Panel::Create), None));
+        assert!(is_numbered(&s.game_name.text), "{}", s.game_name.text);
+        s.game_name = TextField::with("Ann's game", NAME_CHARS);
         let grey = |s: &Setup| s.panel_content().unwrap().1.buttons;
         assert_eq!(grey(&s), [("launchR".to_owned(), 3)].into());
         assert!(!s.content().view.buttons.contains_key("createR"));
@@ -1335,25 +1352,65 @@ mod tests {
         );
     }
 
+    /// Whether `game` is the name a new game gets: GAME and a number.
+    fn is_numbered(game: &str) -> bool {
+        let n = game.strip_prefix("GAME").unwrap_or("x");
+        !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+    }
+
+    /// As watched in the original: LOAD in the panel fills GAME PARAMETERS
+    /// from the save, and each opening does so anew.
     #[test]
-    fn resume_game_lists_the_saves_and_hosts_one() {
-        let mut s = Setup::new("Ann", "Ann's game");
+    fn resume_game_opens_load_game_and_hosts_the_save() {
+        let mut s = Setup::new("Ann");
+        let resume = s.click("resumeR", "RESUME GAME", None);
+        assert_eq!(resume, Some(Action::OpenSaves));
+        assert_eq!((s.panel, &s.resume), (None, &None), "nothing yet");
+        s.resume_save(Path::new("Ours.moo3save"), "GAME1516", "KLACKON ");
+        assert_eq!((s.panel, s.focus), (Some(Panel::Create), None));
+        assert_eq!(s.player_name.text, "KLACKON");
+        assert_eq!(s.game_name.text, "GAME1516");
+        assert!(s.rows().is_empty(), "the games box lists no saves");
+        s.focus_on(Field::GameName);
+        typed(&mut s, "x");
+        s.focus_on(Field::PlayerName);
+        typed(&mut s, "x");
+        assert_eq!(s.click("createR", "CREATE GAME", None), None);
+        assert_eq!(s.player_name.text, "KLACKON");
+        assert_eq!(s.game_name.text, "GAME1516");
+        let create = |resume: Option<PathBuf>, game: &str| {
+            Some(Action::Create {
+                name: "KLACKON".into(),
+                game: game.into(),
+                resume,
+                relay: None,
+            })
+        };
         assert_eq!(
-            s.click("resumeR", "RESUME GAME", None),
-            Some(Action::ListSaves)
+            s.click("createR", "CREATE", Some(Panel::Create)),
+            create(Some("Ours.moo3save".into()), "GAME1516")
         );
-        s.show_saves(Vec::new());
-        assert!(s.saves.is_none());
-        assert_eq!(s.lines.last().unwrap(), "There are no saved games.");
-        s.show_saves(vec![("Ours".into(), 4), ("Old".into(), 0)]);
-        assert_eq!(s.rows()[0].1.texts["name"], "Ours, turn 5");
-        assert!(s.rows()[0].1.tiles.is_empty());
-        s.pick_game(0);
-        assert_eq!(s.resume.as_deref(), Some("Ours"));
-        assert_eq!(s.panel, Some(Panel::Create));
-        assert_eq!(s.rows()[0].1.tiles["txtEntry"], "c4white_semi");
-        // A long list scrolls by its bar.
-        s.saves = Some((0..12).map(|n| (format!("{n}"), n)).collect());
+        // A single-player save has no game's name: it gets a number.
+        s.resume_save(Path::new("Alone.moo3save"), "", "");
+        assert!(is_numbered(&s.game_name.text), "{}", s.game_name.text);
+        assert_eq!(s.player_name.text, "KLACKON", "no name: the last stays");
+        // While a game is hosted neither button does anything.
+        s.hosting = true;
+        assert_eq!(s.click("resumeR", "RESUME GAME", None), None);
+    }
+
+    /// A long list of games scrolls by its bar, and a click picks what is
+    /// there.
+    #[test]
+    fn the_games_box_scrolls() {
+        let mut s = Setup::new("Ann");
+        let game = |n: usize| Listed {
+            name: format!("{n}"),
+            address: format!("10.0.0.{n}:{PORT}"),
+            players: String::new(),
+            playing: false,
+        };
+        assert!(s.found((0..12).map(game).collect()));
         assert_eq!(s.games_click([295.0, 205.0], [304.0, 210.0]), None);
         // Five of the 22 pixels its thumb can go: 7 of the 30 below, so the
         // third game is a little higher.
@@ -1363,20 +1420,7 @@ mod tests {
         s.games_wheel(-4);
         s.games_wheel(1);
         s.games_click([20.0, 35.0], [304.0, 210.0]);
-        assert_eq!(s.resume.as_deref(), Some("2"));
-        s.resume = Some("Ours".into());
-        assert_eq!(
-            s.click("createR", "CREATE", Some(Panel::Create)),
-            Some(Action::Create {
-                name: "Ann".into(),
-                game: "Ann's game".into(),
-                resume: Some("Ours".into()),
-                relay: None,
-            })
-        );
-        // A second click goes back to a new game.
-        assert_eq!(s.click("resumeR", "RESUME GAME", None), None);
-        assert!(s.saves.is_none() && s.resume.is_none());
+        assert_eq!(s.picked, Some(2));
     }
 
     /// QA, 2026-12-25: a cancelled RESUME GAME hosted the save again
@@ -1384,14 +1428,15 @@ mod tests {
     #[test]
     fn cancel_forgets_the_saved_game() {
         let picked = || {
-            let mut s = Setup::new("Ann", "Ann's game");
-            s.show_saves(vec![("Ours".into(), 4)]);
-            s.pick_game(0);
+            let mut s = Setup::new("Ann");
+            s.resume_save(Path::new("Ours.moo3save"), "Ours", "Bo");
             s
         };
         let new_game = |s: &mut Setup| {
-            assert!(s.saves.is_none() && s.rows().is_empty());
+            assert_eq!(s.resume, None);
             s.click("createR", "CREATE GAME", None);
+            assert_eq!(s.player_name.text, "Bo", "the name stays");
+            assert!(is_numbered(&s.game_name.text), "{}", s.game_name.text);
             match s.click("createR", "CREATE", Some(Panel::Create)) {
                 Some(Action::Create { resume, .. }) => assert_eq!(resume, None),
                 other => panic!("{other:?}"),
@@ -1418,18 +1463,20 @@ mod tests {
         new_game(&mut s);
         let mut s = picked();
         s.click("RBtnR002", "", None);
-        assert!(s.saves.is_none() && s.resume.is_none());
+        assert_eq!(s.resume, None);
+        assert_eq!(s.your_name.text, "Bo");
         s.click("closeR", "CANCEL", Some(Panel::Join));
         new_game(&mut s);
-        // CREATE GAME alone does not: the save picked stays.
+        // CREATE GAME and RESUME GAME alone do not: the save picked stays.
         let mut s = picked();
         s.click("createR", "CREATE GAME", None);
-        assert_eq!(s.resume.as_deref(), Some("Ours"));
+        s.click("resumeR", "RESUME GAME", None);
+        assert_eq!(s.resume.unwrap().path, Path::new("Ours.moo3save"));
     }
 
     #[test]
     fn chat_lines_are_sent_and_shown() {
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         s.click("ChatMsgR", "", None);
         let grey = |s: &Setup| s.content().view.buttons.get("SendMsgR") == Some(&3);
         // Without a game there is nobody to send to: the words stay.
@@ -1466,7 +1513,7 @@ mod tests {
         };
         let bo = listed("Bo's game", "10.0.0.2:25790", false);
         let cy = listed("Cy's game", "10.0.0.3:25711", true);
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), None);
         assert!(s.found(vec![bo.clone()]));
         s.pick_game(0);
@@ -1505,7 +1552,7 @@ mod tests {
 
     #[test]
     fn tab_goes_round_the_boxes_of_a_group() {
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         let mut round = |from| {
             s.focus_on(from);
             s.key(&Key::Tab);
@@ -1521,7 +1568,7 @@ mod tests {
 
     #[test]
     fn the_host_lists_its_players_and_changes_their_saved_empires() {
-        let mut s = Setup::new("Cy", "Cy's game");
+        let mut s = Setup::new("Cy");
         s.hosting = true;
         s.players = vec![
             SeatShown {
@@ -1566,7 +1613,7 @@ mod tests {
 
     #[test]
     fn the_screen_offers_lan_and_ip_address_only() {
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         assert!(s.content().view.hide.iter().any(|h| h == ROOM_BUTTON));
         for name in [ROOM_BUTTON, ROOM_BOX, RELAY_BOX] {
             assert_eq!(s.click(name, "", None), None);
@@ -1576,14 +1623,14 @@ mod tests {
 
     #[test]
     fn a_host_is_told_which_port_to_open() {
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         s.hosted("Ann's game", "0.0.0.0:25711", PORT);
         assert!(s.hosting);
         assert!(s.lines[1].contains("LAUNCH"));
         assert!(s.lines[2].contains("UDP port 25711"), "{}", s.lines[2]);
         assert!(s.lines[3].contains("open TCP port 25711"), "{}", s.lines[3]);
         // Nobody searches for a game joined by its address.
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         s.click("RBtnR002", "IP Address", None);
         s.hosted("Ann's game", "0.0.0.0:25711", PORT);
         assert!(!s.lines.iter().any(|l| l.contains("UDP")));
@@ -1592,7 +1639,7 @@ mod tests {
     /// The room codes' own rules, which wait behind [`ROOM_CODES`].
     #[test]
     fn a_room_is_opened_and_joined_by_its_code() {
-        let mut s = Setup::new("Ann", "Ann's game");
+        let mut s = Setup::new("Ann");
         (s.connect, s.panel) = (Connect::Room, Some(Panel::Join));
         s.focus_on(Field::RoomCode);
         assert_eq!(typed(&mut s, "k7q2mxz"), None);
@@ -1614,6 +1661,7 @@ mod tests {
             })
         );
         s.click("createR", "CREATE GAME", None);
+        s.game_name = TextField::with("Ann's game", NAME_CHARS);
         assert_eq!(
             s.click("createR", "CREATE", Some(Panel::Create)),
             Some(Action::Create {
@@ -1631,7 +1679,7 @@ mod tests {
         assert_eq!(s.room_code.text, "ABC234");
         assert_eq!(s.panel, Some(Panel::Create));
         // The kept relay fills its box; the end of a long one shows.
-        let s = Setup::new("Ann", "Ann's game").with_relay("a-very-long-name.relay.example.org");
+        let s = Setup::new("Ann").with_relay("a-very-long-name.relay.example.org");
         let view = s.content().view;
         assert_eq!(view.texts[RELAY_BOX], "e.relay.example.org");
     }

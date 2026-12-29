@@ -66,7 +66,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// older saves have no limit.
 /// Version 22 added the state before the last turn ([`SaveGame::stored`]);
 /// older saves have none.
-pub(crate) const VERSION: u16 = 22;
+/// Version 23 added the network game's name ([`StartGame::game`]); older
+/// saves have none.
+pub(crate) const VERSION: u16 = 23;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -456,6 +458,7 @@ mod tests {
 
     fn start() -> StartGame {
         StartGame {
+            game: String::new(),
             settings: Settings {
                 galaxy: String::new(),
                 lanes: None,
@@ -531,12 +534,17 @@ mod tests {
         let r = state.advance(std::slice::from_ref(&b));
         save.record(&[b], r.hash.full);
         assert_eq!(save.waiting, None);
-        // Version 19 was the same but for these, the stored state and the
-        // scheduler's time, the last of the settings.
+        // Version 19 was the same but for these, the stored state, the game's
+        // name and the scheduler's time, the last of the settings.
         let mut old = without[..without.len() - 2].to_vec();
         let mut settings = Writer::default();
         crate::lobby::put_settings(&mut settings, &start().settings);
-        old.remove(8 + 2 + 32 + 32 + settings.0.len() - 1);
+        let at = 8 + 2 + 32 + 32;
+        let (mut full, mut nameless) = (Writer::default(), Writer::default());
+        crate::lobby::put_start_game(&mut full, &start());
+        crate::lobby::put_start_game_of(&mut nameless, &start(), true, true);
+        old.splice(at..at + full.0.len(), nameless.0);
+        old.remove(at + settings.0.len() - 1);
         old[8..10].copy_from_slice(&19u16.to_le_bytes());
         let old = SaveGame::decode(&old).unwrap();
         assert_eq!((old.waiting, old.turns.len()), (None, 1));

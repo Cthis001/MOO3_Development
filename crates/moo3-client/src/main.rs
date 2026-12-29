@@ -445,14 +445,17 @@ fn import_game(
 ) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
     let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut settings = moo3_net::Settings::new("A", None, DIFFICULTY);
+    let mut game = String::new();
     // The save's own combat timer and combats per turn (`0x4b19b0`).
     let header = moo3_data::gam::Save::parse("save", &data).and_then(|s| s.header("save"));
     if let Ok(h) = header {
         settings.combat_timer = combat_minutes(h.settings[0]);
         // -1 is no limit (`0x4b1a28`).
         settings.combats = u32::try_from(h.settings[5]).ok();
+        game = h.note;
     }
     let mut start = moo3_net::StartGame {
+        game,
         settings,
         seed: 0,
         empires: Vec::new(),
@@ -499,27 +502,17 @@ fn import_game(
     Ok((state, player, record))
 }
 
-/// The saved game named `name` in RESUME GAME's list, to host again: the
-/// port's, or one of the original's (in `originals`) with every person in
-/// it.
+/// The saved game at `path`, to host again: the port's, or one of the
+/// original's with every person in it.
 fn hosted_save(
-    name: &str,
-    originals: Option<&std::path::Path>,
+    path: &std::path::Path,
     install: Option<&str>,
 ) -> Result<moo3_net::SaveGame, String> {
     use moo3_client::saves;
-    let path = saves::path_of(&saves::dir(), name);
-    if path.exists() {
-        return saves::read(&path);
+    if !saves::is_original(path) {
+        return saves::read(path);
     }
-    let found = originals
-        .into_iter()
-        .flat_map(saves::list_originals)
-        .find(|s| s.name == name);
-    let Some(found) = found else {
-        return saves::read(&path);
-    };
-    let (state, _, mut save) = import_game(&found.path, install, None)?;
+    let (state, _, mut save) = import_game(path, install, None)?;
     save.start.people = state
         .empires
         .iter()
@@ -934,6 +927,7 @@ fn menu_game(
     let player = state.empires.get(1).map(|e| e.id);
     let v = versions(install.as_ref());
     let start = moo3_net::StartGame {
+        game: String::new(),
         settings,
         seed,
         empires,
@@ -2803,15 +2797,6 @@ fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
 /// The name of a player who gave none on the command line.
 const PLAYER_NAME: &str = "Player";
 
-/// `word` and a number from 0 to 9999, from the clock: what the original calls
-/// a player with no `defaultNetworkName` (`Name`, `0x4f15e0`) and a new network
-/// game (`GAME`, `0x4ef840`).
-fn numbered(word: &str) -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-    let n = now.map_or(0, |d| d.subsec_micros() % 10_000);
-    format!("{word}{n}")
-}
-
 /// MULTI-PLAYER SETUP for the player `name`, its address boxes filled
 /// with the last address used (`lastIPAddress`, `0x4f19e0`) and its relay
 /// box with the last relay. Without a name from the command line, the last
@@ -2822,10 +2807,10 @@ fn setup_screen(name: &str) -> moo3_client::setup::Setup {
     let kept = moo3_client::options::Options::load(&moo3_client::options::path());
     let name = match kept.network_name.as_str() {
         _ if name != PLAYER_NAME => name.to_owned(),
-        "" | PLAYER_NAME => numbered("Name"),
+        "" | PLAYER_NAME => moo3_client::setup::numbered("Name"),
         last => last.to_owned(),
     };
-    moo3_client::setup::Setup::new(&name, &numbered("GAME"))
+    moo3_client::setup::Setup::new(&name)
         .with_address(&kept.last_ip_address)
         .with_relay(&kept.relay)
 }
@@ -2838,11 +2823,7 @@ fn keep_address(setup: &moo3_client::setup::Setup) {
     let (address, relay) = (setup.address_kept(), setup.relay.text.trim());
     let path = moo3_client::options::path();
     let mut kept = moo3_client::options::Options::load(&path);
-    let name = if setup.hosting || setup.panel == Some(moo3_client::setup::Panel::Create) {
-        setup.player_name.text.trim()
-    } else {
-        setup.your_name.text.trim()
-    };
+    let name = setup.name.as_str();
     if kept.last_ip_address != address || kept.relay != relay || kept.network_name != name {
         kept.network_name = name.to_owned();
         kept.last_ip_address = address;
@@ -5287,10 +5268,32 @@ impl Hud {
         if let Some(list) = self.list(state, player, queued) {
             out.extend(list.pictures(&mut painter));
         }
+        out.extend(self.over_all(&mut painter));
         transform(&mut out, scale, at);
         self.assets = Some(assets);
         self.fonts = fonts;
         out
+    }
+
+    /// LOAD GAME opens, from the main menu or MULTI-PLAYER SETUP's RESUME GAME.
+    fn open_load(&mut self) {
+        use moo3_client::saves::{dir, Mode, Panel};
+        let panel = Panel::open(Mode::Load, dir(), "");
+        self.saves = Some(panel.with_originals(self.originals.clone()));
+    }
+
+    /// LOAD in the panel over MULTI-PLAYER SETUP (`0x449690`, `0x4f1da0`): the
+    /// panel goes and the save waits for CREATE. Whether that screen is up.
+    fn resume_save(&mut self, path: &std::path::Path) -> bool {
+        let Some(setup) = &mut self.setup else {
+            return false;
+        };
+        match moo3_client::saves::network_names(path) {
+            Ok((game, name)) => setup.resume_save(path, &game, &name),
+            Err(e) => setup.say(e),
+        }
+        self.saves = None;
+        true
     }
 
     /// A click on the setup screen: what it asks for waits in
@@ -5300,6 +5303,9 @@ impl Hud {
         use moo3_client::setup::Field;
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        if self.panel_click(q) {
+            return;
+        }
         if let Some((i, a)) = self.seat_box(q) {
             if !right {
                 self.open_list(ListBox::Seat(i), &a);
@@ -16862,13 +16868,7 @@ impl App {
                     self.start_game(choice, &name, &choices);
                 }
             }
-            FrontAct::Menu(Choice::LoadGame) => {
-                use moo3_client::saves::{self, Mode, Panel};
-                self.hud.saves = Some(
-                    Panel::open(Mode::Load, saves::dir(), "")
-                        .with_originals(self.hud.originals.clone()),
-                );
-            }
+            FrontAct::Menu(Choice::LoadGame) => self.hud.open_load(),
             FrontAct::Menu(Choice::Options) => {
                 self.hud.options = Some(
                     moo3_client::options::Screen::new(&self.hud.settings)
@@ -17109,21 +17109,7 @@ impl App {
                 return;
             };
             match action {
-                Action::ListSaves => {
-                    let originals = self.hud.originals.as_deref();
-                    let dir = moo3_client::saves::dir();
-                    let saves = moo3_client::saves::list(&dir)
-                        .into_iter()
-                        .chain(moo3_client::saves::list_autosaves(&dir))
-                        .chain(
-                            originals
-                                .into_iter()
-                                .flat_map(moo3_client::saves::list_originals),
-                        )
-                        .map(|s| (s.name, s.turns))
-                        .collect();
-                    setup.show_saves(saves);
-                }
+                Action::OpenSaves => self.hud.open_load(),
                 Action::Create {
                     name,
                     game,
@@ -17132,16 +17118,13 @@ impl App {
                 } => {
                     let resume = match resume {
                         None => None,
-                        Some(n) => {
-                            let originals = self.hud.originals.as_deref();
-                            match hosted_save(&n, originals, self.host.install.as_deref()) {
-                                Ok(save) => Some(save),
-                                Err(e) => {
-                                    setup.say(e);
-                                    continue;
-                                }
+                        Some(path) => match hosted_save(&path, self.host.install.as_deref()) {
+                            Ok(save) => Some(save),
+                            Err(e) => {
+                                setup.say(e);
+                                continue;
                             }
-                        }
+                        },
                     };
                     if let Some(relay) = relay {
                         keep_address(setup);
@@ -17152,7 +17135,7 @@ impl App {
                             versions(install.as_ref()),
                             self.host.settings.clone(),
                             self.host.seeds.next_game(),
-                            name,
+                            (name, game),
                             None,
                             resume,
                         ));
@@ -17188,7 +17171,7 @@ impl App {
                                 versions(install.as_ref()),
                                 self.host.settings.clone(),
                                 self.host.seeds.next_game(),
-                                name,
+                                (name, game),
                                 listing,
                                 resume,
                             ));
@@ -17572,6 +17555,8 @@ impl App {
                         }
                     },
                 },
+                // Over MULTI-PLAYER SETUP it is hosted, not played alone.
+                Act::Load(path) if self.hud.resume_save(&path) => None,
                 Act::Load(path) => {
                     self.load_save(path.to_string_lossy().into_owned());
                     None
@@ -19014,6 +18999,11 @@ impl ApplicationHandler for App {
                     // Shift, Num Lock and the like: not Escape.
                     return;
                 }
+                if key.is_none() && self.hud.setup.is_some() {
+                    // MULTI-PLAYER SETUP presses its own BACK, which the panel
+                    // covers (`0x4eef70`; `docs/original-bugs.md`, 215).
+                    return;
+                }
                 let act = self.hud.saves.as_mut().and_then(|p| p.key(key.as_ref()));
                 self.hud.save_acts.extend(act);
                 self.save_acts();
@@ -19463,6 +19453,7 @@ fn run() -> ExitCode {
             .flatten();
         let v = versions(install.as_ref());
         let start = moo3_net::StartGame {
+            game: String::new(),
             settings,
             seed: args.seed,
             empires,
@@ -19739,11 +19730,7 @@ fn run() -> ExitCode {
                     }
                 }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::LoadGame)) => {
-                    use moo3_client::saves::{self, Mode, Panel};
-                    hud.saves = Some(
-                        Panel::open(Mode::Load, saves::dir(), "")
-                            .with_originals(hud.originals.clone()),
-                    );
+                    hud.open_load();
                 }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::Options)) => {
                     hud.options = Some(
@@ -19844,6 +19831,9 @@ fn run() -> ExitCode {
                         Err(e) => eprintln!("error: saving: {e}"),
                     },
                     (Act::Close, _) => hud.saves = None,
+                    (Act::Load(path), _) => {
+                        hud.resume_save(&path);
+                    }
                     _ => {}
                 }
             }
@@ -24584,7 +24574,7 @@ mod tests {
         assert!(!hud.fo_bills.menu_open());
 
         hud.open = None;
-        let mut setup = Setup::new("Cy", "Cy's game");
+        let mut setup = Setup::new("Cy");
         setup.hosting = true;
         let seat = |name: &str, person: usize| SeatShown {
             name: name.into(),
@@ -24618,6 +24608,40 @@ mod tests {
             }]
         );
         assert!(hud.list(&state, me, &[]).is_none());
+    }
+
+    /// LOAD in the panel RESUME GAME opens hands the save to MULTI-PLAYER
+    /// SETUP; with that screen down it does not.
+    #[test]
+    fn a_save_loaded_over_the_setup_screen_waits_for_create() {
+        use moo3_client::setup::{Panel, Setup};
+        let d = std::env::temp_dir().join(format!("moo3-resume-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("ours.moo3save");
+        let start = moo3_net::StartGame {
+            game: "GAME1516".into(),
+            settings: moo3_net::Settings::new("", Some(12), 2),
+            seed: 3,
+            empires: Vec::new(),
+            people: Vec::new(),
+        };
+        let save = moo3_net::SaveGame::new([0; 32], [0; 32], start);
+        moo3_client::saves::write(&path, &save).unwrap();
+        let (mut hud, ..) = bare_map();
+        assert!(!hud.resume_save(&path), "no setup screen");
+        hud.setup = Some(Setup::new("Cy"));
+        hud.open_load();
+        assert!(hud.resume_save(&path) && hud.saves.is_none());
+        let setup = hud.setup.as_ref().unwrap();
+        assert_eq!(setup.panel, Some(Panel::Create));
+        assert_eq!(setup.game_name.text, "GAME1516");
+        // One that cannot be read is told, and the one before stays.
+        hud.open_load();
+        assert!(hud.resume_save(&d.join("none.moo3save")) && hud.saves.is_none());
+        let setup = hud.setup.as_ref().unwrap();
+        assert_eq!(setup.resume.as_ref().unwrap().path, path);
+        assert!(setup.lines.last().unwrap().contains("none"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -25786,6 +25810,7 @@ mod tests {
         let me = Some(EmpireId(1));
         let turn = moo3_net::SaveGame::new([0; 32], [0; 32], {
             moo3_net::StartGame {
+                game: String::new(),
                 settings: moo3_net::Settings::new("A", None, DIFFICULTY),
                 seed: 3,
                 empires: Vec::new(),
@@ -26455,6 +26480,7 @@ mod tests {
         // A save keeps what was seen.
         let mut record = moo3_net::SaveGame::new([0; 32], [0; 32], {
             moo3_net::StartGame {
+                game: String::new(),
                 settings: moo3_net::Settings::new("A", None, DIFFICULTY),
                 seed: 3,
                 empires: Vec::new(),

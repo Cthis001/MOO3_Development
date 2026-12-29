@@ -214,6 +214,7 @@ mod tests {
 
     fn start() -> StartGame {
         StartGame {
+            game: String::new(),
             settings: Settings {
                 galaxy: String::new(),
                 lanes: None,

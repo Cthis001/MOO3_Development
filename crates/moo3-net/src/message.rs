@@ -486,6 +486,7 @@ mod tests {
             }),
             Message::ChooseRace,
             Message::StartGame(crate::lobby::StartGame {
+                game: "GAME1516".into(),
                 settings: crate::lobby::Settings {
                     galaxy: String::new(),
                     lanes: None,
