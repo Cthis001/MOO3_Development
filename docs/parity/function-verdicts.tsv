@@ -1468,8 +1468,8 @@ addr	row	verdict	port	note
 0x68ebb0	9.94	N/A		tLeaderMain constructor.
 0x711f30	9.94	N/A		Lays a list's items out in rows (AUTOSTCK). Screen layout.
 0x458180	9.94	N/A		Research tab: draws the six school lines from the screen's copy of the sliders.
-0x458320	9.94	Gap		Research tab, a school's slider thumb: on release the share is trunc((left + 7) / 74 x 100), and a press on the track moves it 5 pixels towards the pointer, again after 0.5 s and then every 0.1 s. research.md says neither is ported. A screen control: rating 3, and one for the thread that checks controls.
-0x458560	9.94	Gap		Research tab, a school's lock: toggled and written straight to the school, with no order. The sim keeps the lock and the screen shows it, but a click does nothing in the port. Rating 3; one for the thread that checks controls.
+0x458320	9.94	Covered	moo3-client/src/school_slider.rs	Closed since (PR 570): the thumb's share is cut as in the original.
+0x458560	9.94	Covered	moo3-client/src/main_screen.rs	Closed since (PR 570): a click locks the school.
 0x45b860	9.94	N/A		Opens the technology screen and copies the sliders and locks into the screen's helper.
 0x55fe20	9.94	Covered	moo3-sim/src/projects.rs	A project's funding set to 0 kills it: everything back to 0, and after an overrun a new cost, share and overrun roll. Rows 9.95 to 9.98.
 0x5c1670	9.94	Covered	moo3-sim/src/senate_ai.rs	A computer's ballot in a senate election: for itself or an ally among the two leaders.
@@ -1502,9 +1502,9 @@ addr	row	verdict	port	note
 0x4d74d0	9.94	Covered	moo3-client/src/battle_panel.rs	Battle screen: the halt button.
 0x4d7510	9.94	Covered	moo3-client/src/battle_panel.rs	Battle screen: the retreat button.
 0x4d77c0	9.94	Covered	moo3-client/src/battle_panel.rs	Battle screen: the patrol button.
-0x4d7f00	9.94	Gap		Battle screen: the follow key, which makes the camera follow the selected task forces. The port's camera has no follow keys (plan 9.29). Battle work (8.1).
-0x4d8020	9.94	Gap		Battle screen: the key that takes the camera through the task forces one by one. Not in the port (plan 9.29). Battle work (8.1).
-0x4d8250	9.94	Gap		Battle screen: the number key of a group already selected brings the camera over it. Not in the port (plan 9.29). Battle work (8.1).
+0x4d7f00	9.94	Covered	moo3-client/src/battle_controls.rs	Closed since (PR 669): the camera follows the selected task forces.
+0x4d8020	9.94	Covered	moo3-client/src/battle_controls.rs	Closed since (PR 669): the key takes the camera through the task forces.
+0x4d8250	9.94	Covered	moo3-client/src/battle_controls.rs	Closed since (PR 669): the number of a selected group brings the camera over it.
 0x4d9070	9.94	N/A		Space combat screen: sets its mouse pointers.
 0x4d9f00	9.94	Covered	moo3-sim/src/battle.rs	Space combat screen, each frame: moves the combat on through its stages.
 0x4dbb70	9.94	N/A		tGameStateStarMapTest: a developer's galaxy test screen.
@@ -1514,14 +1514,14 @@ addr	row	verdict	port	note
 0x524f00	9.94	Covered	moo3-sim/src/battle_map.rs	Places the other side's task forces at the start of a battle.
 0x5256d0	9.94	Covered	moo3-sim/src/battle_map.rs	Places a side's task forces at the start of a battle.
 0x530280	9.94	Covered	moo3-client/src/battle_view.rs	Gives missiles their trails.
-0x530c60	9.94	Gap		Lays a task force's ships out in its three rings (wedge or circle, with spacing). In the port's rules a task force moves as one point; only the picture draws formations, with the test screen's shapes. Battle work (8.1), row 9.13.
+0x530c60	9.94	Covered	moo3-client/src/ranks.rs	Closed since (PRs 692, 732): ships are drawn in the original's rings. Drawing only.
 0x532700	9.94	Covered	moo3-client/src/battle_view.rs	The battle camera, each frame.
 0x532de0	9.94	Covered	moo3-sim/src/battle.rs	Moves the ships each frame of the fight.
 0x534a40	9.94	Covered	moo3-sim/src/battle_orders.rs	The Move and Patrol orders.
 0x5389b0	9.94	Covered	moo3-client/src/battle_view.rs	How many battle sounds may play at once.
 0x539450	9.94	Covered	moo3-client/src/battle_view.rs	Adds an explosion picture (ExploB).
-0x53cf90	9.94	Gap		Marks an enemy as seen once detection finds it; until then its health bar and the object stay hidden. The port shows both sides everything (row 9.68). Battle work (8.1).
-0x53dd20	9.94	Gap		The event that sets a ring's formation shape and spacing in a real battle. Not traced and not in the port's rules (row 9.13). Battle work (8.1).
+0x53cf90	9.94	Covered	moo3-sim/src/battle.rs	Closed since (row 9.68, protocol 63): enemies are hidden until detected.
+0x53dd20	9.94	Covered	moo3-client/src/ranks.rs	Closed since (PRs 692, 732): rings stand in circles and close up. Drawing only.
 0x53e1c0	9.94	N/A		Handler of the coordinate-combat event, kind 0. The two-machine shooting protocol; the port has no need of it.
 0x53e2b0	9.94	N/A		The same, kind 1.
 0x53e350	9.94	N/A		The same, kind 2.
@@ -1557,7 +1557,7 @@ addr	row	verdict	port	note
 0x5ab040	9.94	Covered	moo3-client/src/battle_view.rs	Draws a planet in a battle.
 0x5ab4c0	9.94	N/A		Draws warp-out pictures from a list nothing fills, so the original never shows them.
 0x5ae730	9.94	Covered	moo3-sim/src/battle_map.rs	Path finder: keeps every second cell of the way.
-0x5aef10	9.94	Gap		Tests a line against the battle's obstacles, for the line of fire and the path finder's other task forces. The port uses it for planets only (rows 9.12, 9.13). Battle work (8.1).
+0x5aef10	9.94	Covered	moo3-sim/src/battle_ways.rs	Closed since (protocols 72, 80, 87): planets and task forces are obstacles.
 0x5b0680	9.94	Covered	moo3-sim/src/battle_ways.rs	Path finder: marks every obstacle on the cells, planets and other task forces.
 0x5b1100	9.94	Covered	moo3-sim/src/battle_ways.rs	Path finder: whether anything stands on the straight line.
 0x5fb750	9.94	N/A		Reads a missile chassis modification from a design file. File reading.

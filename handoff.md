@@ -1,9 +1,10 @@
-# Handoff: how long our fleet lasts at Tania (row 8.1), 2026-12-29
+# Handoff: the plan's open rows checked, 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
+([how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
+[a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
 [areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
 [build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
 [the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
@@ -153,26 +154,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.1-fleet-lasts-at-tania.md). Network protocol 87, `PastRules::covers_apart`.
+[Plan](docs/plans/plan-check-2026-12-29.md). Notes only: no game code, no test run, no game played.
 
-* **Our fleet now lasts as long as in the original from every side** (1.5 seconds off on average, 2.5 before; chance alone gives
-  up to 1.9). It lasted too long because the enemy reached it too late, not because it stops.
-* **The fleet's stops were no fault.** Recordings with a row every 1.5 seconds cannot show a stop, and moons near its way
-  make most of them. In the 17 battles that can be compared the original stops in 6, the port in 6.0.
-* Four rules traced: carriers fly round what is in the way, ways go round a task force's ships, the first ways ignore other
-  task forces, and carriers pick the original's hiding places when the enemy starts in the south.
-* Pinell keeps its results: 12 of 12 won without orders, 24 of 24 retreats won with 57 ships away (56 once).
+* Rows 7.4, 7.8, 7.14, 8.1 to 8.12, 9.10, 9.12 and 9.13 were set against the code, the merged PRs and QA's
+  reports. **Done now:** 8.3, 8.5, 8.6, 8.8, 9.10 and 9.12. The others say exactly what is left.
+* Nine Gap verdicts in `docs/parity/function-verdicts.tsv` were closed by later PRs and say so. Three are
+  left: `0x61ca30` (on purpose), `0x693ee0` (bug 136) and `0x4d94e0` (the battle screen's set-up).
 
 ## Left
 
-* The planet at Tania falls some 3.3 seconds off the original by side (2.5 before; chance gives up to 2.8), mostly from -x+y, where
-  there are only four recordings. More recordings from there would tell.
-* That the ships' middle is still [0, 0] at the first plan is inferred from the recordings and the order of the code; where it is
-  set up was not read.
+The ordered list is section 5 of [the plan](docs/project-plan.md), one thread each. In short:
+
+1. QA: a whole game to a win and to a loss (7.8).
+2. QA, then perhaps code: diplomacy over many turns (8.4). QA is counting unasked proposals.
+3. Code: edit a design on CURRENT DESIGNS (8.7).
+4. Code: a battle in real time on a slow computer (8.1).
+5. Code and QA: conquered planets change hands at the end of the turn (8.2).
+6. Code: the computer's own orders on turn 1 and the auto-run turn (9.100).
+7. Code and QA: multiplayer's leftovers.
+8. Code: small faults of drawing and keys.
+9. Research: strike bombardment power, Tania's planet.
 
 ## Traps
 
-* Before counting how often something happens in the recordings in `MOO3_RE/watch90`, look at their time steps: files `r*` and
-  some `s*` have gaps of 1.5 seconds. `tania91_moonstops.py` leaves those out and matches on side and moons.
-* `stops.py` there reads `p_all.jsonl` whatever file it is given.
-* `tania91_build.sh NAME` builds only the probe, in one to two minutes, in a folder of its own.
+* A row's older "Left" can be settled further on in the same row. The first sentences of 7.14 and 8.1 now
+  hold what counts.
+* The small faults of 7.14 come from older handoffs; no fix was found for them, but none was looked at in a
+  running game here. Check each in both games before changing code.
