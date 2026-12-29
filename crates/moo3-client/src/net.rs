@@ -4455,6 +4455,11 @@ mod tests {
 
     /// The two people's machines, each with the turn ended.
     fn battle_turns(start: &GameState) -> [NetTurns; 2] {
+        battle_turns_with(start, [None, None])
+    }
+
+    /// [`battle_turns`], with an order from each.
+    fn battle_turns_with(start: &GameState, orders: [Option<Command>; 2]) -> [NetTurns; 2] {
         let (a, b) = (start.empires[1].id, start.empires[2].id);
         let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
         let addr = host.local_addr().unwrap();
@@ -4470,8 +4475,9 @@ mod tests {
             NetTurns::spawn(Role::Host(seats), a.0 as u8, start, None),
             NetTurns::spawn(Role::Guest(conn), b.0 as u8, start, None),
         ];
-        for (t, e) in turns.iter_mut().zip([a, b]) {
-            let mine = CommandBuffer::new(Issuer::Empire(e), start.turn);
+        for ((t, e), order) in turns.iter_mut().zip([a, b]).zip(orders) {
+            let mut mine = CommandBuffer::new(Issuer::Empire(e), start.turn);
+            mine.commands.extend(order);
             t.end_turn(start.clone(), mine);
         }
         turns
@@ -4566,6 +4572,43 @@ mod tests {
         assert_eq!(results[0].1.hash, again.2.hash);
         assert_eq!(results[0].2, results[1].2);
         assert!(turns[0].heard().iter().any(|h| h.text == "a moment"));
+    }
+
+    /// A player whose empire falls as the turn ends fights its battles first,
+    /// with everyone else; then they leave, and the game goes on.
+    #[test]
+    fn a_player_who_falls_fights_the_turns_battles_first() {
+        let start = battle_game();
+        let [a, b] = [1, 2].map(|i| start.empires[i].id);
+        // Whatever an empire falls by, the turn finds it at its end. One that
+        // resigns needs no planets for it.
+        let mut turns = battle_turns_with(&start, [None, Some(Command::Resign)]);
+        for t in &turns {
+            let shown = first_shown(t);
+            // The turn as it now stands ends their game, and is not over.
+            assert!(shown.1.victory.deaths.iter().any(|d| d.empire == b));
+            assert!(!shown.2.schedule.is_empty());
+        }
+        for _ in 0..moo3_net::PHASES {
+            for t in &turns {
+                t.battle_step(BattleStep::Done);
+            }
+            for t in &turns {
+                until(t, &mut None, |n| *n == BattleNews::PhaseOver);
+            }
+        }
+        let [host, guest] = turns.each_mut().map(|t| t.wait().unwrap().unwrap());
+        assert_eq!(host.0.state_hash(), guest.0.state_hash());
+        let died = |s: &GameState| s.victory.deaths.iter().filter(|d| d.empire == b).count();
+        assert_eq!([&host.0, &guest.0].map(died), [1, 1]);
+        // They leave at once; the one left plays on.
+        let [mut ann, bo] = turns;
+        drop(bo);
+        let mine = CommandBuffer::new(Issuer::Empire(a), host.0.turn);
+        ann.end_turn(host.0.clone(), mine);
+        let next = ann.wait().unwrap().unwrap().0;
+        assert_eq!(next.turn, host.0.turn + 1);
+        assert_eq!(died(&next), 1);
     }
 
     /// A ground battle between two people: nobody hears how it ends before

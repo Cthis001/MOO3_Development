@@ -1,7 +1,5 @@
 # Handoff: planets bombed empty (row 9.99), 2026-12-29
 
-Moved here from the root when the next thread replaced it.
-
 ## What this thread did
 
 [Plan and figures](../../plans/empty-planets.md).

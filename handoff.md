@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([planets bombed empty](docs/handoffs/empty-planets/handoff.md),
+([the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
+[planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
 [the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
 [a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
