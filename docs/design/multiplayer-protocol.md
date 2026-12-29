@@ -335,7 +335,10 @@ first. Until protocol 40 a turn with only such battles went straight on.
     again. Nothing is said at that port, so no seat is taken.
   * A host that stood still (4.17, `Awake`) and has lost its last player looks for them before it goes
     on. It shuts its port or room and leaves the network's list, then knocks for up to 15 s at
-    the game's port where its players were, or in the room, where only a host's answer counts. If
+    the game's port where its players were (at all of them at once), or in the room, where only a
+    host's answer counts. The 15 s run from when this machine has a network, 60 s at most. A host answers a
+    knock at any time, also in a turn: its door has a thread of its own (`Doorman`), and who says hello
+    there waits for the turn's end to be seated. If
     one of them hosts now, its network game ends as a woken guest's does. If not, it opens again and says
     that it was away. In a turn it looks before the turn is played (`TurnError::Alone`).
   * Catching up (9.33): with `PlayerJoined` each player sends the new

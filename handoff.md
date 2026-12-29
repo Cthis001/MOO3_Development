@@ -1,9 +1,10 @@
-# Handoff: how many beams Tania shows (part of row 8.1), 2026-12-28
+# Handoff: a woken host always learns whether the others play on (row 4.17), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
+([how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
+[enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
 [a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
 [a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
 [the big words over a space battle](docs/handoffs/battle-words/handoff.md),
@@ -136,28 +137,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and measurements](docs/plans/beams-from-the-south-west.md). QA counted 603 to 640 beams in the port and 769 to 817 in
-the original when the enemy starts in the south-west. **Both games fire the same number**; the port did not draw them all.
-Drawing only: no rule, dice, save or protocol change, and 96 battles have the same shots and lengths as before.
+[Plan and causes](docs/plans/host-knock-answered.md). No message and no turn rule changed, so the protocol number stays:
+82 is still free.
 
-* **A lost ship or fighter stays in the picture until the shot that ended it is shown**, up to two seconds after the rules have it
-  lost, and is shot at until then (`volleys::shown_until`, `View::leaves`). The port took it away at once, and with it an
-  eighth of all shots: 1115 a battle were shown before, 1254 now, 1257 in the original's recordings.
-* **A shot's clock starts in the first picture it is in** (`0x52aec1`, `View::begin_shots`). On a slow computer a beam of a quarter
-  second was dim or gone before it was drawn.
-* Orders, bars and ship counts still go by the rules' moment (`View::ends`, `here`); the picture and the sound of a ship's end go
-  by `leaves`.
+`a_room_counts_as_taken_when_its_host_answers` failed 2 times in 61 on a busy PC. The game could go wrong the same way, and
+in one worse, so the game is fixed and not only the test:
+
+* **Through a relay a host answered at its room only between turns.** A host waiting for another player's orders was
+  taken for nobody, every time. Its door now has a thread of its own (`Doorman` in `net.rs`) that answers at any time.
+* **The answer had 3 seconds.** On a loaded PC it took up to 1.9 against 0.1 alone; one held back for 4 seconds was never
+  heard. A knock at a room now waits as long as the woken host looks.
+* **By address** a host in a turn was always found, as the system takes the connection. What could go wrong was a network slow to
+  come back after the sleep: the 15 seconds now count from when there is one, a minute at most. All machines are
+  knocked at at once.
+* A host whose friends are really gone looks for 15 seconds as before, and up to a minute only without a network.
+
+The five tests of a sleeping host ran 200 times on a loaded PC (25 at once beside 60 busy programs) without a failure. The counts for
+all client network tests are in the pull request of this row.
 
 ## Left
 
-* QA has to count anew. QA's five samples were one battle, and one with few beams: 714 are fired in it, 765 on average over 13
-  dice. How many pictures a second QA's computer draws is not known, so how much of QA's gap the second fault made is not known either.
-* The wreck's outline now stays up to 4.5 seconds after the last hit; the recordings say 2.1 to 4.1. Not looked at in a
-  running window: checked by tests and in pictures drawn without one.
+* **Over the internet by address, a player behind a home router** who has not opened the game's port cannot be reached by the
+  woken host, which then thinks nobody plays on. Nobody can join that player's game either. Seen from the code, not tried.
+* A woken *guest* asks only once whether the host is still there (`Successor::host_is_there`): with its network not yet back it
+  can host a second game unawares.
+* A real sleep of the host between two PCs is still to be tried. What [the sleeping host](docs/handoffs/host-slept/handoff.md)
+  lists under "Left" still stands.
 
 ## Traps
 
-* QA's count is of the thin beams alone (looks 101, 102 and 106), found by a line finder: fireballs hide many of them.
-* `MOO3_RE/sw84`: `cnt.py` sets the shots shown beside the recordings by who fires at whom, `beams.py` counts beams,
-  `tac_probe.rs` and `tania_film.rs` are the probes (examples of `moo3-net` and `moo3-client`).
-* The sources here have Windows line ends: a script that edits them must keep those.
+* `moo3-net`'s `saves` tests take over ten minutes in a debug build. They do not hang.
