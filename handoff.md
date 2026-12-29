@@ -1,9 +1,10 @@
-# Handoff: a young colony's expenses and most people (row 7.14), 2026-12-28
+# Handoff: "GENERAL RETREAT!" pulses from the click (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
+([a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
+[how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
 [a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
 [clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
 [how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
@@ -140,22 +141,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and numbers](docs/plans/young-colony-figures.md), on the original's turn 6 save with the colony Tiam II.
+[Plan](docs/plans/battle-words-at-once.md), after [the big words](docs/plans/battle-words-pulse.md) (PR 756). Client only: no
+turn rule, order, protocol or save change.
 
-* **EXPENSES 136 against 130 AU is chance.** The viceroy may put a ship in the military queue as a loaded turn opens, in both
-  games. With such dice the port shows the original's 136 and 117, and 201, 189 and 192 a turn later.
-* **Most people 76 against 80 was a rule the port had left out.** The growth spill asks every region how full it is first, so
-  an empty one remembers what it holds for no species until the next turn starts, also when growth moves in. The port did so
-  for migration's settlers only ([population.md](docs/reverse-engineering/population.md), "What an empty region remembers").
-* **Network protocol 82**; 83 is the next free number. Earlier saves go by `PastRules::spills_forget`.
+* **"GENERAL RETREAT!" pulses from the click on.** QA saw it hold for 1.2 seconds first: the window stood still while the
+  turn was played again with the retreat. That now runs on its own thread (`Session::begin_replay`). The battle
+  holds its moment until the outcome is in, and the words pulse on (`View::held`).
+* A press or key meanwhile waits for the outcome first, as before. The other battle orders and the scheduler's
+  missions still hold the window while the turn is played again.
+* **The words are not narrower than they were.** A 1280x800 window shows the 4:3 screen with bars at its sides; made 800x600
+  for comparing, everything in it is squeezed to 5/6 across and keeps its height. The words measure 602 that way (QA: 600)
+  and 723 in an 800x600 window (the original: 718). To compare widths, cut the bars off first or use a 4:3 window.
+* **VICTORY!, DEFEAT! and DRAW growing in is the original's own** (`0x4d8af0`): full size after 0.25 seconds. QA's film at 10
+  frames a second showed VICTORY! at full size at once; leave it unless a faster film says otherwise.
 
 ## Left
 
-* For QA: the cap is 76 only after a turn that moved Tiam II's growth to a second region (35 dice of 240 in the port), and
-  back at 80 a turn later. A single comparison can read 80 in one game and 76 in the other, whichever way round.
-* The original was not run for this: the rule is read from its code and fits QA's one picture.
+* The words end some 5 pixels further right than the original's (757, not 752): a few letters, "T!" most, stand closer there.
+* The countdown's pulse in its last ten seconds is tested, not looked at in a running window.
+* The Combat Scheduler's timer turns red for its last seconds and does not pulse. Whether the original's does was not read.
 
 ## Traps
 
-* A figure one below or above after a turn can be `Region::remembered`: print it with each region's people first.
-* The probe and the save are in `MOO3_RE/tiam` (`tiam_probe.rs`, an example of `moo3-sim`).
+* `W89=800x600 python MOO3_RE/battlectl/live.py EXE words89 words89.py --load .../k200.moo3save --battle space` presses GENERAL
+  RETREAT and prints the words' red and place over time, in a window of the size given.

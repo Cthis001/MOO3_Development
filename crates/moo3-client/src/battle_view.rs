@@ -408,6 +408,11 @@ pub struct View {
     pub detail: Option<usize>,
     /// When the general retreat was last called, in seconds.
     called: Option<f32>,
+    /// The turn is being played again with an order: the battle holds its
+    /// moment until the new outcome takes this one's place.
+    pub held: bool,
+    /// Seconds held since the general retreat, in which its words pulse on.
+    held_for: f32,
     models: BTreeMap<Pose, Option<Solid>>,
     pictures: BTreeMap<String, Option<Image>>,
 }
@@ -804,6 +809,8 @@ impl View {
             hover: None,
             detail: None,
             called: None,
+            held: false,
+            held_for: 0.0,
             models: BTreeMap::new(),
             pictures: BTreeMap::new(),
         };
@@ -1074,6 +1081,7 @@ impl View {
         }
         if !going.is_empty() {
             self.called = Some(self.time);
+            self.held_for = 0.0;
         }
         going
     }
@@ -1098,7 +1106,7 @@ impl View {
             loud: true,
             colour: BEATEN,
             size: RETREAT_POINTS,
-            lit: pulsing(self.time - called),
+            lit: pulsing(self.time - called + self.held_for),
         })
     }
 
@@ -1314,6 +1322,7 @@ impl View {
         self.hover = from.hover;
         self.detail = from.detail;
         self.called = from.called;
+        self.held_for = from.held_for;
         self.selected.clone_from(&from.selected);
         self.aim = from.aim;
         self.controls = from.controls.clone();
@@ -1507,7 +1516,12 @@ impl View {
 
     /// Let `seconds` go by.
     pub fn advance(&mut self, seconds: f32) {
-        if !self.paused {
+        if self.paused {
+            return;
+        }
+        if self.held {
+            self.held_for += seconds;
+        } else {
             self.time = (self.time + seconds).min(self.closes_at());
         }
     }
@@ -1517,7 +1531,14 @@ impl View {
     /// stays the same nothing on the screen moves.
     pub fn look(&self) -> ([f32; 6], Option<usize>) {
         let [x, y] = self.focus;
-        let at = [self.time, x, y, self.zoom, self.above, self.turn];
+        let at = [
+            self.time + self.held_for,
+            x,
+            y,
+            self.zoom,
+            self.above,
+            self.turn,
+        ];
         (at, self.hover)
     }
 
@@ -2614,6 +2635,27 @@ pub(crate) mod tests {
         };
         let steps = [0.02, 0.32, 0.37, 0.42, 0.72, 0.77, 0.82].map(&mut lit);
         assert_eq!(steps, [90., 30., 25., 35., 95., 100., 90.].map(Some));
+        // They pulse on while the battle holds its moment for the turn to be
+        // played again, and go on from there in the battle it gives.
+        let mut old = battle();
+        old.film.decided = Some(3_000);
+        old.film.length = 4_000;
+        old.time = 1.25;
+        old.call_off(EmpireId(1));
+        old.held = true;
+        let look = old.look();
+        old.advance(0.32);
+        assert_eq!(old.time, 1.25);
+        assert_ne!(old.look(), look);
+        let lit = |v: &View| v.retreat_words().map(|w| (w.lit * 100.0).round());
+        assert_eq!(lit(&old), Some(30.0));
+        next.carry(&old);
+        assert_eq!(
+            (next.held, next.time, lit(&next)),
+            (false, 1.25, Some(30.0))
+        );
+        next.advance(0.05);
+        assert_eq!(lit(&next), Some(25.0));
         // It is going already, so there is nobody to call.
         next.time = 5.0;
         assert!(next.call_off(EmpireId(1)).is_empty());

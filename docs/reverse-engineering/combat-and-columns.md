@@ -1756,7 +1756,7 @@ watch, 2 cede):
   the words at the end (`results`), red (20 of 31) and 50 points (`0x906088`).
   The layout has no word wrap (flag `0x200`), so it stays on one line, wider
   than its rect: only `/p` breaks these words, as in DRAW `/p`TIME OUT. It
-  is there with the click; the port draws it before it plays the turn again.
+  is there with the click; the port plays the turn again behind it, holding the battle.
   The first GroupRetreat to finish takes it away (`0x546290`), or the words at
   the end take its place. That is so in a battle the player controls too.
 
