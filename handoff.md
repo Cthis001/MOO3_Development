@@ -1,9 +1,10 @@
-# Handoff: how long the battle at Tania lasts (part of row 8.1), 2026-12-28
+# Handoff: the armor Ship Design opens on (part of row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
+([how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
+[the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
 [a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
 ["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
 [GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
@@ -146,23 +147,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.1-tania-battle-length.md). Network protocol 85 (83 was never used).
+[Plan and figures](docs/plans/design-armor-not-researched.md). The network protocol stays.
 
-* **The port's battle does not end too soon.** Most of the length is the side the enemy starts on, and by side both games lost
-  the fleet at the same time. GENERAL RETREAT makes no difference in either.
-* **The planet fell too late, now mended.** Enemy fighters beside our fleet now and then break off to the planet. That comes from a fault in the
-  original's way finding, which the port now copies, and from going round where the ships are, a second behind their task
-  force. The planet goes before the fleet about as often as recorded (9 of 35, original 8, before 1.4).
-* Battles nobody watches are untouched. Turns played before keep the old way (`PastRules::ways_without_leftovers`).
+* **Ship Design leaves out armor the empire has not researched** as it opens a design, on NEW DESIGN and
+  CURRENT DESIGNS, as the original does. Evon turn 20 opens on "Titanium", 10 AU, 100 points, 2.00, ship 308 AU.
+  Trilarian turn 41 and Klackon turn 200 open as before.
+* SELECTED ITEM INFORMATION then names the thickness last put in a design, "No Armor" as a rule, though the
+  class counts in full. That is the original's own fault, kept (bug 208).
 
 ## Left
 
-* **Our fleet now lasts 3 to 6 seconds longer than recorded** when the enemy starts at +x+y, +x-y or -x+y. Few recordings (4 to 6 a side), but
-  a little more than chance gives. Something else keeps it alive too long.
-* **Our fleet stops on its way** in the original too (3 of 13 early recordings), but more often in the port (106 of 160). Not explained.
-* Task forces' own ways still go round each other's own places, not the ships'. The original uses the ships' there too.
+* A hull size or class the empire has not researched drops out the same way. No save shows one, so what the
+  boxes then say (the port: their first line) was not compared.
+* CURRENT DESIGNS was not compared with the original's screen for such a design; it follows the code.
 
 ## Traps
 
-* Compare battles by the side the enemy starts on, never all together; `MOO3_RE/watch90/cmp.py` does it from recordings and port runs.
-* The recorder (`watch90/rec_t.py`) pauses about every 4 seconds, for up to 1.5. Count orders between the gaps, not lists.
+* A new game gives Very Light Armor by dice, so the same premade design opens differently from game to game.
