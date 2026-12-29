@@ -7,7 +7,8 @@ question unanswered for 10 seconds.
 ## Causes, each shown with the old code
 
 1. **A relay that takes connections but says nothing** used up the 15 seconds: 10 for opening the room and 10 for the
-   question. The guest then went on alone, with the same message as in the failure.
+   question. The guest then went on alone, with the same message as in the failure. A first
+   fix that only restarted the clock when a connection failed left 2 seconds when the relay woke at 13; one run in 40 showed it.
 2. **The time counted from when the PC had a network**, not from when it reached the relay. If that came late, 3
    seconds were left for the answer.
 3. **The question was asked once.** One lost answer used up all the time that was left.
@@ -19,7 +20,8 @@ three is likely and not proven.
 ## Steps
 
 1. A test for each of the three.
-2. A relay that is not reached, or does not answer, counts as no network yet: the 15 seconds start when it does, a minute at most.
+2. A relay that is not reached, or does not answer, counts as no network yet: the time for an answer starts when a question is in the
+   room. The relay itself is waited for a minute at most.
 3. In a room the question is asked again every 3 seconds, and the ones before go on waiting.
 4. The tests say when a guest went on, and their own room is opened again if a busy PC holds it up.
 5. Runs under load, protocol document, plan row, handoff.

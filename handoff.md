@@ -1,9 +1,10 @@
-# Handoff: the Victory screen has a policy the turn it is picked (part of row 7.14), 2026-12-28
+# Handoff: a woken guest and a slow relay (row 4.20), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-(["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
+([Victory has a policy the turn it is picked](docs/handoffs/victory-policies/handoff.md),
+["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
 [GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
 [a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
 [a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
@@ -144,24 +145,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/victory-policies-at-once.md). Client only: no turn rule, order, protocol or save change.
+[Plan and causes](docs/plans/silent-relay.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
 
-* **Victory's OVERVIEW has the player's own policies the turn they are picked.** QA saw "Peace And Prosperity" there after
-  picking Limited War on Finance, where the original says "Limited War". The original does an order at once on the
-  player's own game (`0x6faf70`); the port's screen read the game without the waiting orders.
-* Government Type and Forced Labor Policy had the same fault and are right now too. All three were watched in the running original on
-  the Ithkul turn 10 save.
-* The Ithkul saves hold Peace And Prosperity (turns 1 and 10 read), and both games show that until a policy is picked. The
-  Klackon turn 200 save opens on the New Orions, whose Holy War is in the save, so it agreed all along.
+* `a_woken_player_finds_its_room_late` failed once in 60 repeats of the build's tests. **The game was at fault**, only through a relay: a
+  relay slow to answer used up the 15 seconds a woken guest looks for the others, and it went on alone.
+* The 15 seconds now count from when the relay answers (a minute at most), and the question in the room is repeated
+  every 3 seconds. The woken host looks the same way.
+* If the relay itself is gone, a woken player waits up to a minute before going on alone, as without a network.
+* Play by address did not have these faults.
 
 ## Left
 
-* The other items of QA's Ithkul report are not looked at here: Nasak IV's Government DEA on turn 5, the "Government x1 IP"
-  source on turn 6 and an Industry DEA's turns left on turn 4, and the research split on turn 1.
-* Other lines that a waiting order should change at once may exist on other screens; only Victory's OVERVIEW was gone through.
+* Why connections on one PC stayed unanswered for 10 seconds under load is not known. If a network test times out again, look
+  at the time in its message first.
+* What [the woken guest](docs/handoffs/guest-slept/handoff.md) lists under "Left" still stands, a real sleep between two PCs first.
 
 ## Traps
 
-* When QA says a screen differs, ask what was clicked before it: the save alone showed the same words in both games.
-* `MOO3_RE/mpe91`: `orig.py start`, `s0.py` to `s5.py` pick the policies in the original and picture Victory after each;
-  `port.sh` does the same in the port without a window.
+* A question left waiting in a room is answered in its turn: a stand-in host in a test has to serve every caller, not two.
+* Work on all processors, and even the lowest priority, did not bring this out. A relay that says nothing (`woken_in_a_room`) does.

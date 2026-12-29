@@ -3317,7 +3317,10 @@ mod tests {
             news.extend(turns.news());
             thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(news, [News::Left { empire: 1 }, News::Alone { open: true }]);
+        // On a busy computer another program can have the port by now, which
+        // the player hears too.
+        assert_eq!(news[0], News::Left { empire: 1 });
+        assert!(matches!(news[1], News::Alone { .. }), "{news:?}");
     }
 
     /// The host leaves just as a player's computer has woken: that player and
