@@ -16088,8 +16088,13 @@ impl App {
         if passed >= STEP {
             self.battle_step = Some(now);
             let was = view.time;
+            view.advance(moo3_client::battle_view::goes_on(
+                passed,
+                self.net.is_some(),
+            ));
+            // The camera goes a little way a picture however slow it is, so
+            // a held key does not throw it across the field.
             let seconds = passed.as_secs_f32().min(0.25);
-            view.advance(seconds);
             let drive = battle_controls::Drive::of(self.held.step(), edge);
             view.steer(drive, seconds);
             // What moves under a still pointer changes what it is on.
@@ -16565,6 +16570,9 @@ impl App {
         if let Some((_, report)) = self.session.finish_replay(wait) {
             self.autosave();
             self.show_turn(&report);
+            // Putting the turn in place takes nothing off the battle.
+            let now = std::time::Instant::now();
+            self.battle_step = self.battle_step.map(|_| now);
             self.refresh();
         }
     }

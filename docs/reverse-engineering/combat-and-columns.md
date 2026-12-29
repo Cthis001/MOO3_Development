@@ -681,6 +681,20 @@ by default, and 120 with no timer (-1 / 2 is below 120). A played combat
 has the whole timer, or no limit. When the time is up the combat ends
 (`+0x1a4`, `+0x1b5`).
 
+**A battle's clocks** (2026-12-29). The main loop moves three on before each picture
+(`0x461c50`): `0x9c7098` by all the time gone by (`0x76c140`), `0x9c5d28` by at most 0.1
+seconds (`0x76c170` with `0x8fc108`), and `0x9bff18` like the first, set to the host's now and
+then in a network game (`0x4a5f10`). A battle with a person in it (`0x46b380`) gets all three
+(`0x46c203`, `0x5301c0`: `+4`, `+8`, `+0xc`). Its rules, flight and time limit go by the first
+(`0x46caa0`, `0x532bc0`), so a slow computer's battle jumps but never slows down; the shots and
+explosions as drawn and VICTORY! growing in go by the second. One without a person has a
+clock of its own, 16 times as fast, or 128 (`0x46c296`, `0x46c2b9`; `0x532b50`).
+In the port a watched battle goes on by all the time gone by too (`battle_view::goes_on`; at most
+0.25 seconds a picture until 2026-12-29, which was slow motion below 4 pictures a second). Its
+own, in a game played alone: a gap over 10 seconds, a computer that slept, does not count, nor
+does putting the turn in place that was played again for an order. The camera goes at most
+0.25 seconds a picture.
+
 **In the port** (`battle::time_limit`, `GalaxyConfig::combat_timer`,
 kept in `Fleets::combat_timer` and hashed): auto-resolved battles stop
 at half the timer, at least two minutes. The resolver keeps its own
