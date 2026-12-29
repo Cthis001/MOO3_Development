@@ -1168,9 +1168,25 @@ pub fn pieces(
         out.extend(panel.pieces(all, at, &catalog, &nd.chassis_options, names, paint));
     }
     if let Some(strut) = find(all, STRUTS[kind]) {
-        out.extend(screen::lay_out(strut, at, &View::default(), paint));
+        let parts = screen::lay_out(strut, at, &View::default(), paint);
+        out.extend(unsqueezed(parts));
     }
     out
+}
+
+/// A strut's halves at their own size: it is narrower than its picture, and
+/// the original leaves out the middle, so the line down it lies on the
+/// panel's edge.
+fn unsqueezed(mut parts: Vec<Placed>) -> Vec<Placed> {
+    let left = parts.iter().map(|p| p.at[0]).fold(f32::MAX, f32::min);
+    for p in &mut parts {
+        let (wide, room) = (p.image.width, p.size[0].round() as u32);
+        if wide > room {
+            let from = if p.at[0] > left { wide - room } else { 0 };
+            p.image = p.image.crop(from, 0, room, p.image.height);
+        }
+    }
+    parts
 }
 
 /// The button that opens panel `kind`, and where it is.
@@ -1356,3 +1372,28 @@ pub fn key(key: &Key, state: &GameState, player: Option<EmpireId>, nd: &mut NewD
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The strut's picture is 50 wide and its place 42: both ends stay whole.
+    #[test]
+    fn a_strut_leaves_out_its_middle() {
+        let mut image = crate::image::Image::new(50, 1);
+        for x in [3, 38] {
+            image.rgba[x * 4] = 255;
+        }
+        let parts = unsqueezed(Placed::nine_slice(&image, [100.0, 0.0], [42.0, 1.0]));
+        let mut lit = Vec::new();
+        for p in &parts {
+            assert_eq!(p.image.width as f32, p.size[0]);
+            for (x, c) in p.image.rgba.chunks(4).enumerate() {
+                if c[0] == 255 {
+                    lit.push(p.at[0] as usize + x);
+                }
+            }
+        }
+        assert_eq!(lit, [103, 130]);
+    }
+}
