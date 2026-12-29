@@ -1,9 +1,10 @@
-# Handoff: which planet of a system the computers bomb (row 9.99), 2026-12-29
+# Handoff: the ring round a planet's picture (row 7.14), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
+([which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
+[a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
 [the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
@@ -174,32 +175,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/bombing-order.md). The order computers bomb a system's planets in is a rule of the original's,
-not chance: the same turn, star, empires and figures always give the same planet. The port had the rule and its dice right, but
-three of the figures it draws by wrong. Found in the original's code and checked against its saves:
+[Plan and outcome](docs/plans/7.14-value-rings.md). Client only: no turn rule and no `PROTOCOL` change.
 
-* **Orbital ships guard only their own planet.** The port had them guard every planet of the system.
-* **A planet is worth what its last turn left it**, which the original's saves hold (`+0x168`). The port worked it out as the
-  battle started, after people had grown and moved. Now kept in `Standing::worth`.
-* **Large weights run over** (original bug 221, kept): the draw squares them in 32 bits.
+* **The Planets list's ring** shows the planet's value (a twentieth for each 50 points), as the original's does, not people over most people.
+* **The planet screen's ring** shows the same figure, and both the value as the last turn left it (`planet_value::kept_value`, the figure PR 799
+  keeps), not worked out anew. A planet that lost its owner keeps its last value (Alzirr I), natives have none.
+* **The star system screen's ring** is the same in both games: 15 pictures that turn, seen at two moments. Nothing changed there.
 
-At Achird the port now bombs the planet the original bombed in 109 turns of 109, 52 before; in the long game 70 stars and turns of
-104 match, 68 before, none lost. Protocol 101, `rules-101.moo3save`; earlier games keep the old rule
-(`PastRules::stations_guard_all`).
+## Checked
+
+QA's six planets on the KLACKON turn 200 save have the original's rings (a test, and a picture of the list and of Achird I). One turn played from
+the original's saves, seven pairs: 1,881 of 2,046 owned planets have the next save's ring, the others are one picture off; all 114 of nobody's match.
+That was counted before PR 799 was merged in, with the value kept at the same step of the turn.
 
 ## For QA
 
-From `qaB70_empty_planet_t221.gam`, only END TURN: Achird I falls on turn 222, then mostly IV, III, and later II and VI, in both games.
+The six planets of 2026-12-29 in the Planets list, both games, just loaded and after END TURN.
 
 ## Left
 
-* **Other uses of the same figures**, not changed or checked: the New Orions' strike and the garrisons still work a planet's worth
-  out as the game stands, and `planet_defences` leaves the orbital ships out where the original adds them (planet slot `0xf4`).
-* Urna I in those saves belongs to an empire but stays struck on the original's every turn; in the port the count runs down.
+* The [last thread's](docs/handoffs/bombing-order/handoff.md) "Left" still stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* To compare targets, play one turn from each of the original's saves and look at which planets are struck, not whole games: one
-  other choice early changes every later one.
-* `MOO3_RE/bomb101`: `zz_bomb.rs` does that (`run.sh OUT DIRS [STAR]`, `sum.sh OUT`).
+* Two threads kept the same figure of the original's (`+0x168`) on the same day. Look at open pull requests again before opening one.
