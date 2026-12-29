@@ -1,9 +1,10 @@
-# Handoff: how long the battle at Tania lasts (part of row 8.1), 2026-12-28
+# Handoff: what follows a retreat from an assault (parts of rows 8.1 and 8.2), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
+([how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
+[the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
 [a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
 ["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
 [GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
@@ -146,23 +147,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.1-tania-battle-length.md). Network protocol 85 (83 was never used).
+[Plan and figures](docs/plans/8.1-after-a-retreat.md). Network protocol 86, for QA's landing save of turn 202 (Pinell IV, 57 ships).
 
-* **The port's battle does not end too soon.** Most of the length is the side the enemy starts on, and by side both games lost
-  the fleet at the same time. GENERAL RETREAT makes no difference in either.
-* **The planet fell too late, now mended.** Enemy fighters beside our fleet now and then break off to the planet. That comes from a fault in the
-  original's way finding, which the port now copies, and from going round where the ships are, a second behind their task
-  force. The planet goes before the fleet about as often as recorded (9 of 35, original 8, before 1.4).
-* Battles nobody watches are untouched. Turns played before keep the old way (`PastRules::ways_without_leftovers`).
+* **Fighters stay when their carrier gets away.** They fight on and can still win the battle, so GENERAL RETREAT there is
+  VICTORY 0 / 57 as in the original, not DEFEAT.
+* **Ships that got away still bombard and land** after a battle their side won, so the troops take the planet and the
+  bombardment page lists all 57 ships.
+* Turns played before keep the old way (`PastRules::retreats_take_all`).
 
 ## Left
 
-* **Our fleet now lasts 3 to 6 seconds longer than recorded** when the enemy starts at +x+y, +x-y or -x+y. Few recordings (4 to 6 a side), but
-  a little more than chance gives. Something else keeps it alive too long.
-* **Our fleet stops on its way** in the original too (3 of 13 early recordings), but more often in the port (106 of 160). Not explained.
-* Task forces' own ways still go round each other's own places, not the ships'. The original uses the ships' there too.
+* The rule is read from the original's code and QA's saves; a battle in the running original was not recorded for it.
+* QA has not yet played the save again in a build with this.
+* From the thread before: our fleet at Tania lasts 3 to 6 seconds longer than recorded from three sides
+  ([its handoff](docs/handoffs/tania-battle-length/handoff.md)).
 
 ## Traps
 
-* Compare battles by the side the enemy starts on, never all together; `MOO3_RE/watch90/cmp.py` does it from recordings and port runs.
-* The recorder (`watch90/rec_t.py`) pauses about every 4 seconds, for up to 1.5. Count orders between the gaps, not lists.
+* With only some ships told to go, a battle with nobody in reach stands still until its time runs out, in the original too.
+* `MOO3_RE/retreat85/zz_pinell.rs` plays the save with a retreat at a chosen time and many dice: put it into
+  `crates/moo3-sim/tests/`, and take it out before committing.
+* A task force's fighters are task forces of their own in the original (kind 3). Rules that name "task forces" often mean kind 1 only.
