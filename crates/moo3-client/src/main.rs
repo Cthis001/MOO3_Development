@@ -5599,7 +5599,8 @@ impl Hud {
     /// The galaxy map comes up, after a turn and on a load (`0x450220`).
     /// It asks for its Master's notes, and the SitRep opens when they are
     /// gone (manager `+8`), if it has anything to show and the option says
-    /// so; but an election comes first.
+    /// so; but an election comes first. On turn 1 with the notes on it stays
+    /// shut, after them too: the original forgets it there (`0x4516b0`).
     fn galaxy_opens(&mut self, state: &GameState, player: Option<EmpireId>) {
         self.notes_asked = None;
         // The map asks before the SitRep opens, and only now, so a screen
@@ -5612,8 +5613,9 @@ impl Hud {
         if !self.sitrep_news() && self.open.as_deref() == Some(main_screen::SITREP) {
             self.open = None;
         }
-        if self.sitrep_due(player) && !main_screen::election_waits(state, player) {
-            let turn = i64::from(state.turn) + 1;
+        let turn = i64::from(state.turn) + 1;
+        let forgotten = turn == 1 && self.settings.masters_notes;
+        if self.sitrep_due(player) && !forgotten && !main_screen::election_waits(state, player) {
             self.notes.off = !self.settings.masters_notes;
             if self.notes.open(0, turn).is_some() {
                 self.notes_bar = Bar::default();
@@ -7995,6 +7997,14 @@ impl Hud {
             .filter(|s| u32::from(s.field_global) == me.0)
             .map_or_else(Vec::new, |s| s.items);
         self.sitrep = moo3_client::sitrep::from_save(state, &self.names, &items, me);
+    }
+
+    /// The first map of a game made here or over the network: what was told
+    /// as the galaxy aged once (`0x4c68e0`) is turn 1's SitRep.
+    fn opening_news(&mut self, session: &Session) {
+        let (state, me) = (session.view(), session.player);
+        self.saved_sitrep(session.record.as_ref(), None, state, me);
+        self.galaxy_opens(state, me);
     }
 
     /// The Master's notes' screen number for what is up.
@@ -17123,10 +17133,10 @@ impl App {
         self.open_view();
     }
 
-    /// The SitRep of a game that opens with no turn played.
+    /// The SitRep of a game that opens with no turn played, and the galaxy
+    /// map, which brings it up if it has anything.
     fn opening_news(&mut self) {
-        let (record, me) = (self.session.record.as_ref(), self.session.player);
-        self.hud.saved_sitrep(record, None, self.session.view(), me);
+        self.hud.opening_news(&self.session);
     }
 
     /// In a network game, keeps which Master's notes the player has seen as
@@ -25239,7 +25249,8 @@ mod tests {
     fn the_sitrep_waits_behind_a_note_only_with_news() {
         use moo3_sim::reports::kind::SPECIAL_DISCOVERED;
         for news in [false, true] {
-            let (mut hud, state) = notes_game();
+            let (mut hud, mut state) = notes_game();
+            state.turn = 1;
             hud.settings.sitrep_every_turn = true;
             let kinds: &[&str] = if news { &[SPECIAL_DISCOVERED] } else { &[] };
             let (session, report) = told(&state, kinds);
@@ -25252,6 +25263,45 @@ mod tests {
             assert_eq!(hud.notes.showing(), None);
             let sitrep = news.then_some(main_screen::SITREP);
             assert_eq!(hud.open.as_deref(), sitrep);
+        }
+    }
+
+    /// A new game's first map: news from its making opens the SitRep, but
+    /// not with the notes on, nor behind them (`0x4516b0`).
+    #[test]
+    fn a_new_games_news_opens_the_sitrep_unless_notes_are_on() {
+        use moo3_sim::reports::kind::FIRST_CONTACT;
+        for (notes, news) in [(false, false), (false, true), (true, true)] {
+            let (mut hud, mut state) = notes_game();
+            hud.settings.sitrep_every_turn = true;
+            hud.settings.masters_notes = notes;
+            state.reports.clear();
+            if news {
+                let told = moo3_sim::reports::Report::new(EmpireId(1), FIRST_CONTACT);
+                state.reports.push(told);
+            }
+            let mut session = Session::new(state, Some(EmpireId(1)));
+            session.keep(moo3_net::SaveGame::new(
+                [0; 32],
+                [0; 32],
+                moo3_net::StartGame {
+                    game: String::new(),
+                    settings: moo3_net::Settings::new("A", None, DIFFICULTY),
+                    seed: 3,
+                    empires: Vec::new(),
+                    people: Vec::new(),
+                },
+            ));
+            hud.opening_news(&session);
+            assert_eq!(hud.sitrep.len(), usize::from(news));
+            let up = (news && !notes).then_some(main_screen::SITREP);
+            assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (up, false));
+            if notes {
+                hud.ask_notes(session.view(), session.player);
+                assert_eq!(hud.notes.showing().map(|n| n.number), Some(1));
+                press_button(&mut hud);
+                assert_eq!((hud.notes.showing(), hud.open.as_deref()), (None, None));
+            }
         }
     }
 
@@ -25958,7 +26008,8 @@ mod tests {
                 people: Vec::new(),
             }
         });
-        // A new game has nothing to tell.
+        // On a later turn with nothing to tell it stays shut.
+        state.turn = 1;
         hud.saved_sitrep(Some(&turn), None, &state, me);
         hud.galaxy_opens(&state, me);
         assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (None, false));
