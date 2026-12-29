@@ -606,7 +606,7 @@ fn measure<T>(
     rows
 }
 
-fn root<'a>(layouts: &'a Layouts, name: &str) -> Option<(&'a Layout, &'a Node)> {
+pub(crate) fn root<'a>(layouts: &'a Layouts, name: &str) -> Option<(&'a Layout, &'a Node)> {
     let layout = layouts.get(&name.to_ascii_lowercase())?;
     let node = layout.nodes.iter().find(|n| n.kind == Kind::Rect)?;
     Some((layout, node))

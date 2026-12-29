@@ -46,8 +46,9 @@
 //! ships and bases taken away, so that an assault there is always won and
 //! the bombardment phase opens. `--battle invaded` is the other way
 //! round: the nearest other empire's troops stand on a planet of the
-//! player's (at `--battle-star N`, else the colony with the fewest
-//! people), so the next turn fights for it. A staged game is not the
+//! player's, so the next turn fights for it: the one `--battle-planet`
+//! names (`--battle-planet "Sol III"`, or `--battle-planet capital`), else
+//! the colony with the fewest people, at `--battle-star N` if given. A staged game is not the
 //! game its save would replay, so it cannot be saved; it cannot be
 //! played over the network either.
 
@@ -74,7 +75,7 @@ use moo3_client::{
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
-use moo3_sim::staging::Staging;
+use moo3_sim::staging::{Site, Staging};
 use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, TurnReport};
 use open_list::ListBox;
 use winit::application::ApplicationHandler;
@@ -84,7 +85,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended|invaded [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended|invaded [--battle-star N] [--battle-planet NAME|capital]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -139,9 +140,31 @@ struct Args {
     battle: Option<Staging>,
     /// `--battle-star`: where to stage it.
     battle_star: Option<u32>,
+    /// `--battle-planet`: which of the player's planets is landed on.
+    battle_planet: Option<String>,
     /// `--battle-time`: how far into a battle a screenshot is, in seconds,
     /// or how long the ships on its screens have been turning.
     battle_time: f32,
+}
+
+/// Where `--battle-planet` has the enemy land: `capital`, or a planet by the
+/// name the game shows, in any case.
+fn landing_site(state: &GameState, name: &str) -> Result<Site, String> {
+    let wanted = name.trim().to_lowercase();
+    if wanted == "capital" {
+        return Ok(Site::Capital);
+    }
+    let systems = (0..).zip(&state.galaxy.systems);
+    let mut planets = systems.flat_map(|(at, s)| {
+        let planets = s.iter().flat_map(|s| s.planets.iter().enumerate());
+        planets.map(move |(i, p)| (at, i, p.orbit))
+    });
+    planets
+        .find(|&(at, i, _)| {
+            moo3_client::main_screen::planet_name(state, at as usize, i).to_lowercase() == wanted
+        })
+        .map(|(at, _, orbit)| Site::Planet(moo3_core::StarId(at), orbit))
+        .ok_or_else(|| format!("no planet is called {name}"))
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -175,6 +198,7 @@ fn parse_args() -> Result<Args, String> {
         seed_given: false,
         battle: None,
         battle_star: None,
+        battle_planet: None,
         battle_time: 0.0,
     };
     let mut it = std::env::args().skip(1);
@@ -247,6 +271,7 @@ fn parse_args() -> Result<Args, String> {
                         .map_err(|e| format!("--battle-star: {e}"))?,
                 )
             }
+            "--battle-planet" => args.battle_planet = Some(value("--battle-planet")?),
             "--battle-time" => {
                 args.battle_time = value("--battle-time")?
                     .parse()
@@ -325,6 +350,14 @@ fn parse_args() -> Result<Args, String> {
     }
     if args.battle_star.is_some() && args.battle.is_none() {
         return Err("--battle-star needs --battle".into());
+    }
+    if args.battle_planet.is_some() {
+        if args.battle != Some(Staging::Invaded) {
+            return Err("--battle-planet needs --battle invaded".into());
+        }
+        if args.battle_star.is_some() {
+            return Err("--battle-planet and --battle-star cannot go together".into());
+        }
     }
     if args.battle.is_some() && args.load.is_none() && args.galaxy.is_none() {
         // With no galaxy chosen a new game is the test galaxy: stars with
@@ -4505,7 +4538,7 @@ impl Hud {
     }
 
     /// A click on the ground combat phase's page.
-    fn invasion_click(&mut self, q: [f32; 2], player: Option<EmpireId>) {
+    fn invasion_click(&mut self, q: [f32; 2], state: &GameState, player: Option<EmpireId>) {
         use moo3_client::orbital::Click;
         // The panel between the phases is up.
         if self.resolving.is_some() {
@@ -4533,7 +4566,7 @@ impl Hud {
                 self.commit_ground(ceded);
                 let battle = self.invasion.commit(i);
                 let open = moo3_client::ground_window::Window::open;
-                self.ground = battle.zip(player).map(|(b, me)| open(b, me));
+                self.ground = battle.zip(player).map(|(b, me)| open(state, b, me));
                 self.ground_phase_goes_on();
             }
             Some(Click::Scroll(down)) => self.invasion.scroll(if down { 1 } else { -1 }),
@@ -8530,7 +8563,7 @@ impl Hud {
             return (true, None);
         }
         if self.invasion.up && self.ground.is_none() {
-            self.invasion_click(q, player);
+            self.invasion_click(q, state, player);
             return (true, None);
         }
         if self.ground.is_some() {
@@ -11153,10 +11186,7 @@ impl Hud {
             out.extend(content_pictures(panel, gw::OVERVIEW_AT, &tab, painter));
             let areas = moo3_client::screen::areas(panel, gw::OVERVIEW_AT, &View::default());
             if let Some(list) = areas.iter().find(|a| a.name == gw::UNIT_LIST) {
-                for [[x, y], size] in window.detail_lines(list.size) {
-                    let at = [list.at[0] + x, list.at[1] + y];
-                    moo3_client::screen::row_shown(gw::UNIT_LIST, at, size, list);
-                }
+                out.extend(window.units_drawn(strings, &self.all, list, painter));
             }
             let list = areas.iter().find(|a| a.name == gw::OVERVIEW_LIST);
             for (name, [x, y], words) in window.overview(strings) {
@@ -15806,7 +15836,9 @@ impl App {
             return true;
         }
         if let Some(window) = &mut self.hud.ground {
-            window.wheel(far);
+            let (scale, at) = self.hud.fit;
+            let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+            window.wheel(q, far);
             return true;
         }
         if self.hud.task_force.is_some() {
@@ -19609,7 +19641,13 @@ fn run() -> ExitCode {
             let star = args.battle_star.map(moo3_core::StarId);
             let staged = attacker
                 .ok_or_else(|| "no empire to attack with".to_owned())
-                .and_then(|a| moo3_sim::staging::stage_battle(&mut state, a, star, staging));
+                .and_then(|a| match &args.battle_planet {
+                    Some(name) => {
+                        let site = landing_site(&state, name)?;
+                        moo3_sim::staging::stage_landing(&mut state, a, site)
+                    }
+                    None => moo3_sim::staging::stage_battle(&mut state, a, star, staging),
+                });
             match staged {
                 Ok(b) => {
                     eprintln!(
@@ -25648,7 +25686,7 @@ mod tests {
             .into_iter()
             .find(|p| matches!(hud.invasion.click(*p), Some(Click::Commit(0))))
             .unwrap();
-        hud.invasion_click(commit, Some(me));
+        hud.invasion_click(commit, &state, Some(me));
         assert_eq!(
             std::mem::take(&mut hud.steps_out),
             [BattleStep::CommitGround(at)]
@@ -25656,7 +25694,7 @@ mod tests {
         assert!(!hud.invasion.rows[0].done);
         hud.battle_news(&BattleNews::GroundCommitted(at, 1), &state);
         // Only the first counts.
-        hud.invasion_click(commit, Some(me));
+        hud.invasion_click(commit, &state, Some(me));
         assert!(hud.steps_out.is_empty() && !hud.invasion.all_done());
         hud.battle_news(&BattleNews::GroundOver(at), &state);
         // Its last battle ends the player's phase, and the panel waits.
@@ -25672,6 +25710,7 @@ mod tests {
         use moo3_client::ground_window::Window;
         use moo3_client::invasion::Invasion;
         use moo3_client::orbital::Click;
+        let state = GameState::new(5, &Default::default());
         let me = EmpireId(1);
         let mut other = ground_battle();
         other.star = moo3_core::StarId(4);
@@ -25686,10 +25725,10 @@ mod tests {
         };
         for i in [0, 1] {
             let control = find(&hud, Click::Control(i, true));
-            hud.invasion_click(control, Some(me));
+            hud.invasion_click(control, &state, Some(me));
         }
         hud.invasion.commit(0).unwrap();
-        hud.ground = Some(Window::open(&all[0], me));
+        hud.ground = Some(Window::open(&state, &all[0], me));
         hud.ground = None;
         hud.invasion.close();
         hud.ground_phase_goes_on();
@@ -25698,10 +25737,10 @@ mod tests {
         assert!(hud.invasion.rows[1].control && !hud.invasion.rows[1].shown);
         // NEXT PHASE asks about it.
         let next = find(&hud, Click::NextPhase);
-        hud.invasion_click(next, Some(me));
+        hud.invasion_click(next, &state, Some(me));
         assert!(std::mem::take(&mut hud.invasion.asking));
         let commit = find(&hud, Click::Commit(1));
-        hud.invasion_click(commit, Some(me));
+        hud.invasion_click(commit, &state, Some(me));
         assert!(hud.invasion.up && hud.ground.is_some());
         // DONE.
         hud.ground = None;
@@ -25712,7 +25751,7 @@ mod tests {
         hud.invasion = Invasion::new(&all[..1], me, &Default::default());
         hud.ground_phase_up();
         let commit = find(&hud, Click::Commit(0));
-        hud.invasion_click(commit, Some(me));
+        hud.invasion_click(commit, &state, Some(me));
         assert!(!hud.in_phase() && hud.ground.is_none());
     }
 
@@ -25736,7 +25775,7 @@ mod tests {
             hud.invasion.shared = true;
             hud.enter_phase(2);
             hud.invasion.rows[0].control = true;
-            hud.ground = hud.invasion.commit(0).map(|b| Window::open(b, me));
+            hud.ground = hud.invasion.commit(0).map(|b| Window::open(&state, b, me));
             let told = |hud: &Hud| hud.ground.as_ref().unwrap().report().is_some();
             hud.ground_fought(&state);
             assert!(!told(&hud), "the other has yet to commit");
