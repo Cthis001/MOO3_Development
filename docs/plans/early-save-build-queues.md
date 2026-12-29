@@ -43,6 +43,7 @@ network protocol stays as it is.
   the first one's turns; the original strikes out each entry a line has taken. The queue itself was right. That explains
   other turns on queued second areas wherever both are of one kind in one region.
 * **Evon turn 1, 47 against 48: a fault.** The home planet makes 47.78 industry. The top bar rounded it; the original cuts
-  each planet's industry (`0x699570`) and rounds only food and minerals.
+  each planet's industry (`0x699570`) and rounds only food and minerals. With it the later Evon saves read as the
+  original's too: 113, 122, 135 and 145 on turns 20, 25, 30 and 35 (before: 113, 123, 137, 147).
 
 The probe and the saves are in `MOO3_RE/queue87` (`queue_probe.rs`, and `dice_patch.py` for the other dice).
