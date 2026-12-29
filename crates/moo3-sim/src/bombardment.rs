@@ -173,10 +173,13 @@ pub fn buildings(planet: &Planet) -> usize {
     planet.buildings.len() + planet.body.regions.iter().map(of).sum::<usize>()
 }
 
-/// The task forces of `side` at `star` that did not get away.
+/// The task forces of `side` at `star`. Those that got away from the battle are
+/// still there and take part: the original asks only whether one was destroyed
+/// (`0x525c70`), or not even that (`0x479bf0`, `0x637770`).
 fn task_forces(state: &GameState, side: &[EmpireId], star: StarId) -> Vec<TaskForceId> {
+    let away = |t: &crate::fleet::TaskForce| t.blocked && state.past.retreats_take_all;
     let all = state.fleets.task_forces.iter();
-    all.filter(|t| t.active() && t.travel.is_none() && !t.blocked && t.star == star)
+    all.filter(|t| t.active() && t.travel.is_none() && !away(t) && t.star == star)
         .filter(|t| side.contains(&t.owner))
         .map(|t| t.id)
         .collect()
@@ -568,6 +571,80 @@ pub fn phase(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A task force that got away from the battle bombards and lands with the
+    /// rest. Until network protocol 85 it had no part in either.
+    #[test]
+    fn task_forces_that_got_away_take_part() {
+        use crate::fleet::{Rings, Ship, TaskForce};
+        use crate::ground::{GroundForce, Trooper};
+        use moo3_core::ShipId;
+        let me = EmpireId(0);
+        let star = StarId(5);
+        let ship = |id: u32| Ship {
+            id: ShipId(id),
+            owner: me,
+            design: 0,
+            star,
+            task_force: Some(TaskForceId(id)),
+            gone: false,
+            regroup: 0,
+            settle: None,
+            people: None,
+            orbit: None,
+        };
+        let force = |id: u32, blocked: bool| TaskForce {
+            id: TaskForceId(id),
+            owner: me,
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star,
+            rings: Rings {
+                core: vec![ShipId(id)],
+                ..Default::default()
+            },
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            expedition: false,
+            duty: None,
+            last_star: None,
+            blocked,
+            fresh: false,
+            strike_orbit: None,
+            landings: 0,
+            troops: vec![GroundForce {
+                empire: me,
+                units: vec![Trooper::default(); 8],
+                breaking: false,
+                kind: 0,
+                formed: None,
+                fought: false,
+                name: String::new(),
+            }],
+        };
+        for (past, there) in [(false, 2), (true, 1)] {
+            let mut s = GameState::new(1, &crate::GalaxyConfig::default());
+            s.past.retreats_take_all = past;
+            s.fleets.ships = vec![ship(0), ship(1)].into();
+            s.fleets.task_forces = vec![force(0, false), force(1, true)].into();
+            let place = Place {
+                by: me,
+                side: &[me],
+                star,
+                orbit: 1,
+                carrying: 0,
+                offered: true,
+            };
+            let f = place.figures(&s);
+            assert_eq!((f.ships, f.carriers, f.landers), (there, there, there));
+        }
+    }
 
     #[test]
     fn a_quarter_of_the_task_forces_land_at_a_press() {

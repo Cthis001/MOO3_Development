@@ -1,9 +1,10 @@
-# Handoff: a woken guest and a slow relay (row 4.20), 2026-12-28
+# Handoff: what follows a retreat from an assault (parts of rows 8.1 and 8.2), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
+([a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
+[how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
 [the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
 [a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
 ["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
@@ -147,22 +148,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and causes](docs/plans/silent-relay.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
+[Plan and figures](docs/plans/8.1-after-a-retreat.md). Network protocol 86, for QA's landing save of turn 202 (Pinell IV, 57 ships).
 
-* `a_woken_player_finds_its_room_late` failed once in 60 repeats of the build's tests. **The game was at fault**, only through a relay: a
-  relay slow to answer used up the 15 seconds a woken guest looks for the others, and it went on alone.
-* The 15 seconds now count from when the relay answers (a minute at most), and the question in the room is repeated
-  every 3 seconds. The woken host looks the same way.
-* If the relay itself is gone, a woken player waits up to a minute before going on alone, as without a network.
-* Play by address did not have these faults.
+* **Fighters stay when their carrier gets away.** They fight on and can still win the battle, so GENERAL RETREAT there is
+  VICTORY 0 / 57 as in the original, not DEFEAT.
+* **Ships that got away still bombard and land** after a battle their side won, so the troops take the planet and the
+  bombardment page lists all 57 ships.
+* Turns played before keep the old way (`PastRules::retreats_take_all`).
 
 ## Left
 
-* Why connections on one PC stayed unanswered for 10 seconds under load is not known. If a network test times out again, look
-  at the time in its message first.
-* What [the woken guest](docs/handoffs/guest-slept/handoff.md) lists under "Left" still stands, a real sleep between two PCs first.
+* The rule is read from the original's code and QA's saves; a battle in the running original was not recorded for it.
+* QA has not yet played the save again in a build with this.
+* From the thread before: our fleet at Tania lasts 3 to 6 seconds longer than recorded from three sides
+  ([its handoff](docs/handoffs/tania-battle-length/handoff.md)).
 
 ## Traps
 
-* A question left waiting in a room is answered in its turn: a stand-in host in a test has to serve every caller, not two.
-* Work on all processors, and even the lowest priority, did not bring this out. A relay that says nothing (`woken_in_a_room`) does.
+* With only some ships told to go, a battle with nobody in reach stands still until its time runs out, in the original too.
+* `MOO3_RE/retreat85/zz_pinell.rs` plays the save with a retreat at a chosen time and many dice: put it into
+  `crates/moo3-sim/tests/`, and take it out before committing.
+* A task force's fighters are task forces of their own in the original (kind 3). Rules that name "task forces" often mean kind 1 only.

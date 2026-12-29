@@ -940,8 +940,8 @@ Two places call planet slot 316 (`0x6a5880`) with a strength:
 
 **Power** (`0x525c70`). A query object (`0x5a7a80`, kind 7 at `+4`, its
 total at `+0x60` from 0) visits every ship of each of the side's task
-forces that is at the planet (`+0x1a` 1) and not retreating (`+0x1e`
-0), once per ship in a stack (`+0x20`), and every combat item of the
+forces (combat object kind `+0x1a` 1) that was not destroyed in the battle (`+0x1e`
+0; one that got away, `+0x20`, counts too), once per ship in a stack (`+0x20`), and every combat item of the
 ship answers it (slot 5):
 
 * a weapon (`tSC_Weapon`, one per mount, built in `0x520260` from the
@@ -1032,6 +1032,14 @@ owner and the attacker hear of the first bombardment of the turn only.
   runs with their orders each turn, not only after a battle;
 * the port's landing and bombardment from the star system screen, ordered before
   the turn, stay.
+
+**Task forces that got away take part.** None of it asks whether one retreated from the
+battle its side won: not the power (`0x525c70`), nor the page's ships and troops
+(`0x479bf0`), nor the landing (`0x637660`, `0x637770`). They only leave when the next
+turn moves them. QA saw it at Pinell IV on 2026-12-28 (saves `AFTER_item2` and
+`AFTER_item3` of turn 203): with 18 of 57 ships away, and with all 57, the page lists 57 ships
+and the transports land. The port left them out until network protocol 85
+(`PastRules::retreats_take_all`).
 
 ## The ground combat phase (plan 9.61)
 

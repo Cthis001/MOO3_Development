@@ -110,7 +110,7 @@ pub struct CombatShip {
     pub planet: bool,
     /// The task force it fights in, numbered within the battle. `None`
     /// for a planet and for a ship in no task force, which cannot
-    /// retreat; a fighter has its carrier's.
+    /// retreat; a fighter has its carrier's, but stays when the carrier goes.
     pub group: Option<u32>,
     /// It got away from the battle: it neither fires nor is fired at.
     pub retreated: bool,
@@ -435,6 +435,16 @@ impl Ground {
         } = self
         {
             x.stops_when_decided();
+        }
+    }
+
+    /// As until network protocol 85 ([`Tactics::takes_fighters_away`]).
+    fn takes_fighters_away(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.takes_fighters_away();
         }
     }
 
@@ -1453,6 +1463,7 @@ pub fn resolve_on(
     // Once decided, or out of time, it goes on for a while.
     let goes_on = ground.tactics().is_some_and(Tactics::goes_on);
     let mut over: Option<i64> = None;
+    let fighters_leave = ground.tactics().map_or(true, Tactics::fighters_leave);
     let mut timed_out = false;
     let mut harmless = false;
     loop {
@@ -1508,14 +1519,17 @@ pub fn resolve_on(
             ground.film((&ships, &flying), &full, t, film);
         }
         // Task forces that have had their fifteen seconds are away
-        // (`tSCD_TaskForceRetreat`), their fighters with them.
+        // (`tSCD_TaskForceRetreat`). The fighters they have out are task
+        // forces of their own (kind 3), which nobody tells to go: they fight
+        // on, and can still win it.
+        let goes = |s: &CombatShip| fighters_leave || !s.fighter;
         for side in 0..2u8 {
             if watch.away_at[usize::from(side)] != Some(t) {
                 continue;
             }
             watch.away_at[usize::from(side)] = None;
             for (i, s) in ships.iter_mut().enumerate() {
-                if s.side == side && s.can_leave() && s.alive() {
+                if s.side == side && s.can_leave() && s.alive() && goes(s) {
                     s.retreated = true;
                     if let Some(film) = film.as_deref_mut() {
                         film.note(t, Happening::Away { who: i });
@@ -1526,7 +1540,7 @@ pub fn resolve_on(
         while let Some(i) = watch.told.iter().position(|w| w.2 == t) {
             let (side, group, _) = watch.told.remove(i);
             for (i, s) in ships.iter_mut().enumerate() {
-                if s.side == side && s.group == Some(group) && s.alive() {
+                if s.side == side && s.group == Some(group) && s.alive() && goes(s) {
                     s.retreated = true;
                     if let Some(film) = film.as_deref_mut() {
                         film.note(t, Happening::Away { who: i });
@@ -3210,6 +3224,9 @@ pub fn fight_scheduled_battles(
             }
             if state.past.battles_stop_when_decided {
                 ground.stops_when_decided();
+            }
+            if state.past.retreats_take_all {
+                ground.takes_fighters_away();
             }
             if (led || played) && !state.past.fighters_fly_straight {
                 let sizes = sizes_of(state, c.star, plan.at);
