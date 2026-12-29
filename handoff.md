@@ -1,9 +1,10 @@
-# Handoff: editing a design from CURRENT DESIGNS (row 8.7), 2026-12-29
+# Handoff: the computer's own orders under auto-run (row 9.100), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
+([editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
+[a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
 [a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
 [other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
 [the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
@@ -159,25 +160,37 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/edit-current-designs.md); what the original does is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Ship Design: editing on CURRENT DESIGNS (8.7)".
+[Plan](docs/plans/auto-run-computer-orders.md); what the original does, order by order, is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Auto-run's turns".
 
-* **A design picked on CURRENT DESIGNS can be edited** with the item buttons, `+`, `-` and REMOVE ITEM. CONFIRM DESIGN adds it
-  as a new design; the old one, ships flying with it and ships being built stay as they are. It is an ordinary new design
-  to the rules: no new order, turn rule, save or protocol change (protocol 89 was not used).
-* Leaving a changed design asks before it is lost, from either tab, FLEETS and CLOSE.
-* The parts list names the armor thickness for designs whose own is not researched, as QA saw on the Evon save
-  (`original-bugs.md`, 213). The original shows leftover memory there, sometimes `#`; the port never does.
-* REMOVE ITEM is grey on Life Support and the other required systems, on either tab. It was lit there and did nothing.
-* An open item panel greys the Hide Obsolete box, and the join between panel and button lies over both.
+* **With auto-run on, the computer now gives all its orders for the player's empire on turn 1 and on the auto-run turn**,
+  and the player's come on top. Before, only the advisers did. On turn 1 the scouts are formed and sent before the player
+  touches anything; on the auto-run turn the task forces then lose the computer's duties.
+* The empire is made as the computer's, so it also starts with a computer's ship designs, and without the task forces a person starts with.
+* Auto-run to turn 2 counts. Ctrl+2 makes the next turn the auto-run turn, with all that belongs to it.
+* A turn rule: protocol 90, a new order (`Command::ShareTurn`), `rules-90.moo3save`. Games begun before play on as they did.
 
 ## Left
 
-* Row 8.7 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Row 9.100 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Seen while reading, not looked into: in the original a person's own AI player also notes the stances it sees
+  (order 31) and moves the border policy after a changed one (`0x6378f0`); `ai::advisers` does not call `border_policies`.
+
+## For QA
+
+New games on the newest build, auto-run set on START NEW GAME (OPTIONS):
+
+1. Auto-run 5: on turn 1, before END TURN, FLEETS shows two scout task forces already sent, no colony task force formed by the
+   military, and Ship Design has more designs than in a game without auto-run.
+2. Give an order on turn 1 (a new task force from the reserve, a design) and end the turn: it is carried out.
+3. Turns 2 to 4 end by themselves; turn 5 waits. Its task forces go on along their routes but have no computer's duty.
+4. Ctrl+2 while turns run: the next turn waits.
+5. SAVE GAME on turn 1 and load it: the scouts are still sent, and the game is the player's from then. The autosave of turn 1
+   opens as a game without auto-run does: that is the original's own.
+6. Auto-run 0: turn 1 is as it was.
 
 ## Traps
 
-* For QA: "Titanium #" and "Titanium No Armor" on the Evon save are the same fault of the original, and which one shows
-  depends on what was opened before. It is not a difference to report.
-* Scripts that click through both games on this PC are in `MOO3_RE/curedit`: `orig.py` for the original, `port/live.py` for
-  the port. Use a release build for the port: a debug build falls behind the clicks, and the pictures then look like faults.
+* A person's turn that the computer opens is looked at through `Session::view`; `Session::state` has none of its orders yet.
+* `MOO3_RE/autorun2` has the script that records every order of the running original (`trace.py`, a breakpoint at `0x6faf70`)
+  and `game.sh`, which plays a new game to a turn with it attached.

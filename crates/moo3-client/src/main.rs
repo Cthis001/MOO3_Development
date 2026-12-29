@@ -536,14 +536,15 @@ type Loaded = (
 );
 
 /// Saves the turn the game is at by itself in `dir`
-/// ([`moo3_client::saves::autosave`], [`save_of`]); a staged battle is not saved, as its save would not play it again. When it
+/// ([`moo3_client::saves::autosave`], [`Session::save_opening`]); a staged battle is not saved, as its save would not play it again. When it
 /// fails the game goes on.
 fn autosave(
     dir: Option<&std::path::Path>,
     session: &Session,
     notes: &moo3_sim::masters_notes::MastersNotes,
 ) {
-    let (Some(dir), Some(record), false) = (dir, save_of(session, notes), session.staged) else {
+    let record = session.save_opening().map(|s| with_notes(s, notes));
+    let (Some(dir), Some(record), false) = (dir, record, session.staged) else {
         return;
     };
     // The original counts turns from 1.
@@ -582,9 +583,16 @@ fn save_of(
     session: &Session,
     notes: &moo3_sim::masters_notes::MastersNotes,
 ) -> Option<moo3_net::SaveGame> {
-    let mut save = session.save()?;
+    session.save().map(|s| with_notes(s, notes))
+}
+
+/// `save` with the Master's `notes` seen.
+fn with_notes(
+    mut save: moo3_net::SaveGame,
+    notes: &moo3_sim::masters_notes::MastersNotes,
+) -> moo3_net::SaveGame {
     save.notes = notes.saved();
-    Some(save)
+    save
 }
 
 /// Whether a run saves its turns by itself: every one with a window, and
@@ -922,6 +930,11 @@ fn menu_game(
     // The player's own race picks (RACE PICKS), if any.
     if let Some(e) = empires.first_mut() {
         e.picks = picks;
+        // Auto-run has the computer play it from before the galaxy is made
+        // (`0x4aab60`), so it gets a computer's own ship designs too.
+        if choices.auto_run > 1 {
+            e.controller = Controller::Ai;
+        }
     }
     let own = |race| moo3_client::choose_race::senate_pick(&races.senate, race);
     moo3_sim::start::by_race(&mut empires, own);
@@ -17015,10 +17028,12 @@ impl App {
         self.played();
         self.hud.new_game_notes(Some(&record));
         self.session.keep(record);
+        // Auto-run: the computer plays the player's empire up to that turn.
+        if choices.auto_run > 1 {
+            self.session.run_until(choices.auto_run);
+        }
         self.hud.list_fleets(self.session.view());
         self.autosave();
-        // Auto-run: the computer plays the player's empire up to that turn.
-        self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
         self.net = None;
         self.hud.leave_game();
         self.opening_news();
@@ -19809,6 +19824,9 @@ fn run() -> ExitCode {
                         session = Session::new(state, me);
                         hud.new_game_notes(Some(&record));
                         session.keep(record);
+                        if choices.auto_run > 1 {
+                            session.run_until(choices.auto_run);
+                        }
                         hud.list_fleets(session.view());
                         autosave(auto_dir, &session, &hud.notes);
                         player = me;
@@ -26554,5 +26572,52 @@ mod tests {
         for _ in 0..2 {
             state.advance(&[]);
         }
+    }
+
+    /// With auto-run the player's empire is made as the computer's, as the
+    /// original makes it: with a computer's own ship designs. On turn 1 its
+    /// scouts are on their way before the player gives an order.
+    #[test]
+    fn an_auto_run_game_starts_with_the_computers_orders() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let races = moo3_client::choose_race::Races::load(&install).unwrap();
+        let choice = moo3_sim::empire::race_choice(0, 0);
+        let made = |auto_run| {
+            let choices = moo3_client::new_game::Choices {
+                auto_run,
+                ..Default::default()
+            };
+            let me = (choice, "Testers", Default::default());
+            menu_game(None, 9, &races, me, None, &choices).unwrap()
+        };
+        let (plain, me, _) = made(0);
+        let (state, _, record) = made(4);
+        let me = me.unwrap();
+        let mine = |s: &GameState| s.empires[me.0 as usize].clone();
+        assert_eq!(mine(&state).name, "Testers");
+        assert!(mine(&state).designs.len() > mine(&plain).designs.len());
+        let again = start_state_from(&record.start, None, None).unwrap();
+        assert_eq!(again.state_hash(), state.state_hash());
+        let sent = |s: &GameState| {
+            let tfs = s.fleets.task_forces.iter();
+            tfs.filter(|t| t.owner == me && t.duty.is_some()).count()
+        };
+        let plain = Session::new(plain, Some(me));
+        assert_eq!(sent(plain.view()), 0);
+        let mut s = Session::new(state, Some(me));
+        s.run_until(4);
+        assert!(sent(s.view()) > 0);
+        for turn in 1..=4 {
+            assert_eq!(s.auto_running(), (2..4).contains(&turn));
+            let report = s.end_turn();
+            let theirs = report.rejected.iter();
+            let theirs = theirs.filter(|r| r.issuer == moo3_sim::Issuer::Empire(me));
+            assert_eq!(theirs.count(), 0, "turn {turn}: {:?}", report.rejected);
+        }
+        assert_eq!(mine(&s.state).controller, Controller::Human);
+        assert_eq!(sent(s.view()), 0, "the duties end with it");
     }
 }

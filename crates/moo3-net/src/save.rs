@@ -18,7 +18,7 @@ use crate::lobby::{get_start_game_of, put_start_game, StartGame};
 use crate::message::Digest;
 use crate::wire::{Reader, WireError, Writer};
 use moo3_core::EmpireId;
-use moo3_sim::{CommandBuffer, GameState, Issuer, PastRules};
+use moo3_sim::{Command, CommandBuffer, GameState, Issuer, PastRules};
 
 const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 2 added the events, victories and combat timer to the
@@ -212,13 +212,38 @@ impl SaveGame {
     }
 
     /// The save as the player of `empire` gets it: the waiting orders are
-    /// secret until the turn, so only their own player has them.
+    /// secret until the turn, so only their own player has them. Those that
+    /// follow the computer's ([`Command::ShareTurn`]) are for the game of one
+    /// player alone.
     pub fn for_empire(&self, empire: EmpireId) -> SaveGame {
         let mut save = self.clone();
+        let shared = |c: &Command| matches!(c, Command::ShareTurn { .. });
         if self.saved_by() != Some(empire) {
             save.waiting = None;
+        } else if let Some(b) = &mut save.waiting {
+            if b.commands.iter().any(shared) {
+                b.commands.clear();
+            }
         }
         save
+    }
+
+    /// The waiting orders as the turn takes them: a [`Command::ShareTurn`]
+    /// ahead of them is the system's.
+    pub fn waiting_buffers(&self) -> Vec<CommandBuffer> {
+        let Some(b) = &self.waiting else {
+            return Vec::new();
+        };
+        let shared = |c: &Command| matches!(c, Command::ShareTurn { .. });
+        let (system, own) = b.commands.iter().cloned().partition(shared);
+        let buffer = |issuer, commands| CommandBuffer {
+            issuer,
+            turn: b.turn,
+            commands,
+        };
+        let mut all = vec![buffer(Issuer::System, system), buffer(b.issuer, own)];
+        all.retain(|b| b.issuer != Issuer::System || !b.commands.is_empty());
+        all
     }
 
     /// Rebuild the game: `build` turns the start message into the first

@@ -160,8 +160,11 @@ pub use turn::{
 /// where the original has them, and ways go round where a task force's ships are, which
 /// nobody knows when the first ones are planned;
 /// 88 what an empire sees of others' task forces is worked out once, as the turn ends,
-/// along lanes explored at both ends, and at a star only where it can see on from there.
-pub const PROTOCOL: u16 = 88;
+/// along lanes explored at both ends, and at a star only where it can see on from there;
+/// 90 an auto-run game starts with the player's empire as the computer's, whose orders
+/// come before the player's own on turn 1 and on the auto-run turn (89 is another
+/// change's).
+pub const PROTOCOL: u16 = 90;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
