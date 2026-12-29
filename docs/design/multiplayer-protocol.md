@@ -330,9 +330,18 @@ first. Until protocol 40 a turn with only such battles went straight on.
   * A guest that was itself given up (4.15) does not host a second game. Its
     connection knows whether this machine stood still (its "still here" thread went
     round late, by either clock) or heard nothing for as long as a host waits
-    (`Connection::given_up`). If so, and the old host's port or room still answers, the
+    (`Connection::given_up`). If so it looks for the others' game before it takes over (`Look`, 4.18), as a
+    woken host does, for 15 s from when it has a network and 60 s at most. If somebody hosts, the
     others play on without it: its network game ends, with the same box and how to join
-    again. Nothing is said at that port, so no seat is taken.
+    again. No seat is taken by asking. One that heard nothing but did not stand still asks once, when it has a
+    network: most likely its host is the one that is gone.
+    * Left alone, it looks first and opens the game after.
+    * With others after it in the line of new hosts it opens the game after one knock, since they wait only 15 s for it,
+      and goes on knocking at the machines that are not its own while it waits. If one answers and nobody has come, it closes again.
+    * One before it in the line is joined as in any take-over. A new host that no longer waits for players answers
+      as to one who comes back, or refuses the name ("empire 3"), and the woken guest knows that the game has gone on.
+    * In a relay's room no look is needed first, as only one machine can open the room. While it cannot be
+      opened, the answer of a host in it counts, and not that the room is there: a relay may keep that of a host asleep.
   * A host that stood still (4.17, `Awake`) and has lost its last player looks for them before it goes
     on. It shuts its port or room and leaves the network's list, then knocks for up to 15 s at
     the game's port where its players were (at all of them at once), or in the room, where only a

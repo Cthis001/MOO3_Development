@@ -1,9 +1,10 @@
-# Handoff: a woken host always learns whether the others play on (row 4.17), 2026-12-28
+# Handoff: a woken guest never hosts a second game (row 4.18), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
+([a woken host always learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
+[clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
 [how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
 [enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
 [a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
@@ -138,33 +139,36 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and causes](docs/plans/host-knock-answered.md). No message and no turn rule changed, so the protocol number stays:
-82 is still free.
+[Plan and causes](docs/plans/guest-slept.md); how it works is in
+[multiplayer-protocol.md](docs/design/multiplayer-protocol.md). Client `net.rs` only. No message and no turn rule
+changed, so the protocol number stays.
 
-`a_room_counts_as_taken_when_its_host_answers` failed 2 times in 61 on a busy PC. The game could go wrong the same way, and
-in one worse, so the game is fixed and not only the test:
+It could happen, in three ways, each now a test that failed on the old code:
 
-* **Through a relay a host answered at its room only between turns.** A host waiting for another player's orders was
-  taken for nobody, every time. Its door now has a thread of its own (`Doorman` in `net.rs`) that answers at any time.
-* **The answer had 3 seconds.** On a loaded PC it took up to 1.9 against 0.1 alone; one held back for 4 seconds was never
-  heard. A knock at a room now waits as long as the woken host looks.
-* **By address** a host in a turn was always found, as the system takes the connection. What could go wrong was a network slow to
-  come back after the sleep: the 15 seconds now count from when there is one, a minute at most. All machines are
-  knocked at at once.
-* A host whose friends are really gone looks for 15 seconds as before, and up to a minute only without a network.
+* **The network was not back yet.** A woken guest asked once, at once, and then hosted a second copy, by address and through a
+  relay. It now looks as the woken host does: 15 seconds from when it has a network, a minute at most.
+* **Another player had taken over while it slept.** It asked only the old host. First in the line of new hosts it hosted
+  beside the new one; later in the line it was not understood by the new host, and hosted alone after 15 seconds. It
+  now asks the others' machines too, and a new host that has gone on ends its search.
+* **A relay's room counted as a host** even when its host slept. Now a host has to answer in it.
 
-The five tests of a sleeping host ran 200 times on a loaded PC (25 at once beside 60 busy programs) without a failure. The counts for
-all client network tests are in the pull request of this row.
+A woken guest with other players left opens the game after one knock, as before, because they wait only 15 seconds for it, and goes
+on asking while it waits. A guest whose host has gone but which did not sleep itself still asks once.
 
 ## Left
 
-* **Over the internet by address, a player behind a home router** who has not opened the game's port cannot be reached by the
-  woken host, which then thinks nobody plays on. Nobody can join that player's game either. Seen from the code, not tried.
-* A woken *guest* asks only once whether the host is still there (`Successor::host_is_there`): with its network not yet back it
-  can host a second game unawares.
-* A real sleep of the host between two PCs is still to be tried. What [the sleeping host](docs/handoffs/host-slept/handoff.md)
-  lists under "Left" still stands.
+* A real sleep of a guest, or of a host, between two PCs is still to be tried with this build.
+* **A network away for more than a minute** after the sleep, or one that seems to be there but passes nothing for over 15
+  seconds, still ends in a second game. So does a break between two PCs that are both awake: neither can tell it from the
+  other having gone.
+* A woken guest that finds itself alone waits about 15 to 18 seconds before it is told, where it waited 3 at most.
+* In a relay game of three whose host sleeps, the room stays held on the relay, so the other two cannot open it: one is told that
+  the others play on, and the other may play on alone. Read in the code, not tried.
+* What [the woken host](docs/handoffs/host-knock-answered/handoff.md) lists about home routers still stands.
 
 ## Traps
 
+* On one PC every player has the same address, so a knock at the old host's port can reach a new host. `take_over` does not
+  knock at an address where a player before it in the line may be waiting. Tests that need two machines use 127.0.0.1 and
+  127.0.0.2 (Windows and Linux only) with `Successor::open_at`.
 * `moo3-net`'s `saves` tests take over ten minutes in a debug build. They do not hang.
