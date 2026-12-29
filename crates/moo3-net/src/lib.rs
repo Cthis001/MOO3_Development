@@ -175,8 +175,10 @@ pub use turn::{
 /// empty in the battle add nothing to a bombardment;
 /// 96 a splinter colony of its finder's own people is the finder's from the next
 /// ownership check, which tells of the new colony (95 was given to other work);
-/// 97 allies at a star with an enemy fight it in one battle together, not in one each.
-pub const PROTOCOL: u16 = 97;
+/// 97 allies at a star with an enemy fight it in one battle together, not in one each;
+/// 99 the battles of a star are planned before the first is fought, and a task force
+/// that got away from one is not in the next (98 was given to other work).
+pub const PROTOCOL: u16 = 99;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

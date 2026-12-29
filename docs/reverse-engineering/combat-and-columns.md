@@ -2107,7 +2107,7 @@ objects, and every side owning one of them is marked as defending
 marked 3 holding the planets.
 
 **In the port** (`moo3_sim::battle_missions`, `battle::plan`): all of the
-above, before each battle in `fight_battles`. What is simpler or a guess:
+above, the choices before all battles in `fight_battles` and the pairing before each. What is simpler or a guess:
 
 * the strengths leave out the technology factor, which is 1 (bug 77);
 * the target's planets are the ones of the enemy's empires in the
@@ -2339,6 +2339,27 @@ client's `scheduler::waits`. In a network game the host's word that a battle is
 over reaches every machine (`BattleNews::Settled`). Not ported: within a group
 the original puts the battles in an order drawn from a table by the battle's
 number; here they stay in the order of the empires.
+
+### A star's later battles (2026-12-29)
+
+All of a turn's battles are planned before the first is fought. The find-battles step (`0x4d0a50`) fills each side's task
+forces, the open missions and the computer's choices, and ends with `0x474fe0`, which counts every battle's strengths
+(`0x471710` with 1, kept at combat `+0x130`). Nothing counts those again. So:
+
+* **The strength shown** for a star's second battle has the ships the first one cost, lost or away (bug 219). While
+  it waits the row says "???"; after that it shows the old count.
+* **When a battle is over** (`0x468970`) `0x471710` runs once more, with 0, into `+0x158`: ships that are alive, in task
+  forces not marked as got away (`+0x2c`), and the system ships. A finished row shows that over the first count.
+* **Who fights.** Setting a battle up (`0x46bf70`) makes an object for each task force of its list by `0x5256d0`, which
+  passes over one marked as got away. System ships are gathered anew (`0x46bd90`).
+* **Won at once** (`0x467680`) asks for the number of task forces in the planet's side's list (`+0x74`, `+0xc4`), which an
+  earlier battle does not change.
+* A side with nothing left loses at the first look; with both sides empty the one that looks first wins (`0x544d10`
+  asks for the enemy before itself).
+
+The port: `battle::found` (before all battles), `battle::still_at` (as one starts and ends), `Scheduled::left`. Until
+protocol 98 it did all of it battle by battle, and ships that had got away fought again
+(`PastRules::later_battles_anew`).
 
 ## Battle sounds (pass 206)
 

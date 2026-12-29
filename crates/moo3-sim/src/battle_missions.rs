@@ -272,8 +272,12 @@ pub struct Scheduled {
     pub ships: [usize; 2],
     /// The strength the scheduler shows (`0x471710`), for each empire of
     /// each side in the order of `sides`: its ships and system ships, and for the owner of a planet under assault
-    /// the planet itself and its orbital ships.
+    /// the planet itself and its orbital ships. Counted before any of the
+    /// star's battles, so a later one has the ships an earlier one cost.
     pub strength: [Vec<usize>; 2],
+    /// The same counted again once the battle is over, without the ships lost
+    /// and the task forces that got away, in this battle or one before it.
+    pub left: [Vec<usize>; 2],
     /// The missions each side may take.
     pub open: [Open; 2],
     /// The computer's mission for each side.
