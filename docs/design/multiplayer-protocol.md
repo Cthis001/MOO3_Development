@@ -330,7 +330,7 @@ first. Until protocol 40 a turn with only such battles went straight on.
   * A guest that was itself given up (4.15) does not host a second game. Its
     connection knows whether this machine stood still (its "still here" thread went
     round late, by either clock) or heard nothing for as long as a host waits
-    (`Connection::given_up`). If so it looks for the others' game before it takes over (`Look`, 4.18), as a
+    (`Connection::given_up`). If so it looks for the others' game before it takes over (`Look`, 4.20), as a
     woken host does, for 15 s from when it has a network and 60 s at most. If somebody hosts, the
     others play on without it: its network game ends, with the same box and how to join
     again. No seat is taken by asking. One that heard nothing but did not stand still asks once, when it has a

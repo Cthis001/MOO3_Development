@@ -1,4 +1,4 @@
-# Handoff: a woken guest never hosts a second game (row 4.18), 2026-12-28
+# Handoff: a woken guest never hosts a second game (row 4.20), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in

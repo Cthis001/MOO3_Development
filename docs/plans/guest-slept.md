@@ -1,4 +1,4 @@
-# Plan: a woken guest never hosts a second game (row 4.18)
+# Plan: a woken guest never hosts a second game (row 4.20)
 
 A guest whose computer slept was given up by its host. On losing the connection it asks **once** whether the host is still
 there (`Successor::host_is_there`) and otherwise takes over the game. Read in the code while the woken host was
