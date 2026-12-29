@@ -1,9 +1,10 @@
-# Handoff: the armor Ship Design opens on (part of row 7.14), 2026-12-28
+# Handoff: build queues just after loading early saves (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
+([the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
+[what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
 [a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
 [how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
 [the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
@@ -149,20 +150,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/design-armor-not-researched.md). The network protocol stays.
+[Plan and figures](docs/plans/early-save-build-queues.md). Display only: turn rules, dice and network protocol are unchanged.
 
-* **Ship Design leaves out armor the empire has not researched** as it opens a design, on NEW DESIGN and
-  CURRENT DESIGNS, as the original does. Evon turn 20 opens on "Titanium", 10 AU, 100 points, 2.00, ship 308 AU.
-  Trilarian turn 41 and Klackon turn 200 open as before.
-* SELECTED ITEM INFORMATION then names the thickness last put in a design, "No Armor" as a rule, though the
-  class counts in full. That is the original's own fault, kept (bug 208).
+* **Evon and Ithkul turn 5 are chance.** The viceroy queues one more area as the loaded turn opens, by dice. With 20 of 60
+  dice the port gives every one of the original's figures, a turn later too for the Evon.
+* **A second area of the same kind in one region shows its own turns left** (Ithkul turn 4: 3, not 1).
+* **The top bar cuts each planet's industry to a whole number** (Evon turn 1: 47, not 48). Food and minerals are still rounded.
 
 ## Left
 
-* A hull size or class the empire has not researched drops out the same way. No save shows one, so what the
-  boxes then say (the port: their first line) was not compared.
-* CURRENT DESIGNS was not compared with the original's screen for such a design; it follows the code.
+* For QA: compare a loaded save's production, expenses and Colony Ship turns only where both games queued the same kind of
+  area. Turns left on second areas can be checked again; where they still differ with the same queue, it is something new.
 
 ## Traps
 
-* A new game gives Very Light Armor by dice, so the same premade design opens differently from game to game.
+* Equal figures on every reopening do not rule chance out: both games repeat their dice after a load.

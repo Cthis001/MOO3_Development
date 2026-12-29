@@ -487,11 +487,7 @@ impl PlanetScreen {
                 r.text("DEAStatR", g.list_or("DEABS", usize::from(queued), or));
                 r.lit("RgDEATmp", picked(line));
                 r.act = Some(Act::Structure(line));
-                let mine = |i: &BuildItem| {
-                    i.building.is_none() && i.region == Some(n) && i.design == u16::from(z.kind)
-                };
-                let k = p.improvement_queue.iter().position(mine);
-                let k = k.filter(|_| queued).unwrap_or(usize::MAX);
+                let k = queued_at(p, place).unwrap_or(usize::MAX);
                 progress(&mut r, k, [232.0, 20.0]);
                 rows.push(r);
             }
@@ -688,6 +684,22 @@ fn density(r: &Region) -> usize {
     usize::try_from(i64::from(r.ecosystem) + 2)
         .unwrap_or(2)
         .min(4)
+}
+
+/// Where in the improvement queue the area zoned at `place` is, if it is
+/// queued. Two of a kind in one region take their entries in turn: the
+/// original strikes out the entry a line has taken (`0x5815e0`).
+pub(super) fn queued_at(p: &Planet, place: usize) -> Option<usize> {
+    let z = p.zones.get(place).filter(|z| z.state == zoning::QUEUED)?;
+    let same = |o: &&zoning::Zone| (o.kind, o.region, o.state) == (z.kind, z.region, z.state);
+    let before = p.zones[..place].iter().filter(same).count();
+    let queue = p.improvement_queue.iter().enumerate();
+    queue
+        .filter(|(_, i)| {
+            i.building.is_none() && i.region == Some(z.region) && i.design == u16::from(z.kind)
+        })
+        .nth(before)
+        .map(|(k, _)| k)
 }
 
 /// Whether PLANETARY lists a queued improvement (`0x583430`): every one but an

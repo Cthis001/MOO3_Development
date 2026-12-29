@@ -1591,7 +1591,9 @@ and goes up again, to 1: 0.8 seconds a pulse. Ported (`main_screen::pulse`).
   from planet slot `0x2d0` for food, and `+0x28` and `+0x08` + `+0x18` for
   minerals. The text is red when the first is below the second. Ported
   (`main_screen::production`, `needs`), as is `IndProdT`, which sums
-  planet slot `0x2d4` (the port rounds each planet's industry).
+  planet slot `0x2d4` (`0x699570`): each planet's industry cut to a
+  whole number (`0x6f3b30`), where food and minerals are rounded
+  (`0x6f3b50`). The Evon's 47.78 on turn 1 reads 47.
 
 * `PPntPrdT` sums planet slot `0x30c` (`0x69b4e0`): slot `0x5b4`
   (`0x6a12a0`, build points bought in `OverDriveProd` tiers from the
@@ -2324,7 +2326,14 @@ drop-down `0x583270`):
   a fertility icon (`ico_fertility00` to `04`) and the `PLFRT` word, its
   people, its buildings and its areas (`DEANM` names, each with its
   output), then the places zoned for it and not built
-  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left). No line
+  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left). The turns
+  come from a table of the first four queue entries (slot `0x31c`,
+  `0x69b660`: kind, region, the turns of everything up to it, its
+  progress). A line takes the first one of its kind and region and strikes
+  it out (`0x5815e0`), so a second area of that kind there shows its own
+  turns. The original also calls the table's fourth area "Planned", lets a
+  place only planned take an entry, and has no turns for a fifth area; the
+  port does not copy those. No line
   parts the blocks (Achird I's whole list scrolled through in the original,
   QA 342).
 - The drop-down lists `DEATP` 1 to 7 as `PLTDEACF` ("%DEA%, %cost% PP",
