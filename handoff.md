@@ -1,9 +1,10 @@
-# Handoff: planets bombed empty (row 9.99), 2026-12-29
+# Handoff: the last turn's battles before the game ends (rows 5.7, 9.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([battles in a network game](docs/handoffs/network-battles/handoff.md),
+([planets bombed empty](docs/handoffs/empty-planets/handoff.md),
+[battles in a network game](docs/handoffs/network-battles/handoff.md),
 [the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
 [a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
 [what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
@@ -171,35 +172,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/empty-planets.md).
+[Plan and outcome](docs/plans/last-turn-battles.md). Client only: no turn rule and no `PROTOCOL` change.
 
-* **Achird I is lost in the original too.** In QA's `qaB70_empty_planet_t221.gam` it is not empty: 0.16 people are left,
-  shown as 0. Played on in the original it was gone on the very next turn in 19 games of 19; in the port in 82% of 60. The
-  rule already matched, and QA's report could not be reproduced.
-* **A planet nobody owns stays struck** (original bug 219, kept). Migrants never choose it from another planet again. The port
-  let the count run down after five turns.
-* **Forces that got away from a battle no longer keep colony ships from landing** there that turn. One turn from each of the
-  original's saves, the port now settles 58 of the 99 bombed planets the original settles; it was 9.
-* Protocol 98, `rules-98.moo3save`; earlier games keep the old rules (`PastRules::nobodys_planets_calm`,
-  `retreated_keep_away`).
+* **On the turn the game ends, the player now goes through its battles first**, as in the original: the space combat, bombardment
+  and ground phases, then the film, then the end game screen. The port worked the turn out in the right order, but opened the end
+  over the scheduler.
+* It holds for **every end**: revolt, bankruptcy, no people left, conquest, resigning, the Senate, the Antaran technologies, the last
+  rival gone. The Senate's and the Antaran X film of a turn waits for its battles too.
+* **What the player does in those battles counts.** The end is read off the turn as their orders leave it.
+* **A network game** had the right order already, and stays in step when a player falls (new test).
 
 ## For QA
 
-* **Achird I from that save:** expect it gone at turn 222 in both games. If the original keeps it again, send its save of
-  turn 222 and every click after LOAD, battles included.
-* **A planet bombed empty:** nobody's, and migrants do not come back. A colony ship settles it, also on the turn an enemy
-  fleet there retreats.
-* A save from before this build still loads.
+* `scheduler\kl206.gam`, END TURN: the panel, SPACE COMBAT PHASE, BOMBARDMENT PHASE, the film, "Your empire has fallen: Revolt".
+* A turn with a Senate film and a battle of the player's: the film comes after the battle.
 
 ## Left
 
-* **The order in which computers bomb a system's planets.** At Achird the original's go I, IV, III, then II and VI, nearly the
-  same in every game; the port's I, VI, III, II, IV. Not looked into: how a computer picks its target.
-* 41 of the 99 colony landings above that the port does not make. Not traced.
+* Seen in the same save beside QA's pictures, not looked into: Enemy Strength at Solocka is 0 where the original shows 1; Tania's
+  two rows stand the other way round (known, from the battles thread); three planets are left to bombard where the original has at
+  least four, others among them. Chance or a rule: check over many dice first.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* "0 / 64" people on screen can hide a fraction (0.16 here). Read the save.
-* Planets nobody owns have no turn of their own: whatever an empire's turn counts down stands still there.
-* `MOO3_RE/empty98`: `zz_achird.rs` (the probe), `res/` (the original's turns 222 to 228 from that save), `batch2.sh`
-  (plays four copies at once; start them all before any loads).
+* `App` cannot be made in a test; what a turn shows when belongs in `Hud` (`end_of_turn`, `turn_ends`), which can.
+* A person's orders in a battle play the turn again (`Session::replay_turn`): read nothing off a turn before the phases are over.

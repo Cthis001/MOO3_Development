@@ -76,6 +76,12 @@ port makes in `GameState::deaths`. Still different:
 
 ## The end game screen
 
+**When**: only the playing state reads `0x9eb991`, as it comes back once
+the turn is over (`0x4d0280`), so the turn's space battles, bombardments
+and ground battles (steps 8 to 13) are all gone through first, whatever the
+game ends by. The deaths are found in step 14, after them. Ported as
+`Hud::end_of_turn` in the client (2026-12-29).
+
 The local player's end, by death (`0x9c04a4 = 2`), its own win (0) or
 another's (1), sets `0x9eb991`; the playing state then gives way to
 `tGameStateEndGame` (`0x4b9970`). A fallen player leaves a network game

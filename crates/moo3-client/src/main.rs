@@ -1581,6 +1581,9 @@ struct Hud {
     /// The movie the last turn ended with for the player, not yet played
     /// ([`TurnReport::movie`]).
     turn_movie: Option<&'static str>,
+    /// A turn was played here, and what ends it, its movie and the end of
+    /// the game, has yet to come ([`Hud::end_of_turn`]).
+    turn_ending: bool,
     /// The ground battle window, while it is up, and the orders its READY
     /// gave (and other clicks that give more than one order).
     ground: Option<moo3_client::ground_window::Window>,
@@ -3239,6 +3242,7 @@ impl Hud {
                 .map(|r| moo3_data::rules::radio::load(&r))
                 .unwrap_or_default(),
             turn_movie: None,
+            turn_ending: false,
             ground: None,
             ground_orders: Vec::new(),
             withdrawn: Vec::new(),
@@ -4482,11 +4486,64 @@ impl Hud {
         self.new_game_notes(None);
         self.front = Some(Front::Menu);
         self.game_left = true;
+        self.turn_ending = false;
     }
 
     /// The scheduler is up, in one of its three phases.
     fn in_phase(&self) -> bool {
         self.scheduling || self.orbital.up || self.invasion.up
+    }
+
+    /// Whether the player is done with the last turn's battles, on to the
+    /// panel after them. The original decides who has won or fallen as the
+    /// galaxy ages, step 14 of the turn (`0x4ac190`), and looks at it once
+    /// the turn is over (`0x4d0280`): after the space battles, the
+    /// bombardments and the ground battles, whatever the game ends by.
+    fn battles_over(&self) -> bool {
+        !self.in_phase()
+            && self.battle.is_none()
+            && self.ground.is_none()
+            && self.resolving.is_none()
+    }
+
+    /// The end of a turn played here ([`Hud::turn_ends`]), once the player is
+    /// done with its battles: their orders play it again, so who won or fell
+    /// is known only then. `None` while it waits, and when it has come.
+    fn end_of_turn(&mut self, session: &Session) -> Option<Vec<&'static str>> {
+        // Auto-run waits for nobody.
+        let over = session.auto_running() || self.battles_over();
+        if !self.turn_ending || session.replaying() || !over {
+            return None;
+        }
+        self.turn_ending = false;
+        Some(match session.before_last() {
+            Some(before) => self.turn_ends(session, before),
+            None => Vec::new(),
+        })
+    }
+
+    /// The last turn is over: the movies to play, and the end game screen
+    /// comes up behind them once the game is decided for this player (won,
+    /// lost, or their empire gone).
+    fn turn_ends(&mut self, session: &Session, before: &GameState) -> Vec<&'static str> {
+        use moo3_client::end_game::Ending;
+        // The turn's own movie first: the original plays it as the turn
+        // ends (the senate convening, an Antaran X artifact).
+        let mut movies: Vec<_> = self.turn_movie.take().into_iter().collect();
+        let ending = session.player.and_then(|me| {
+            let now = &session.state.victory;
+            Some((me, Ending::of(&before.victory, now, me)?))
+        });
+        if let Some((me, ending)) = ending {
+            movies.push(ending.movie());
+            self.open_end_game(ending, before, session.view(), me);
+            // A fallen player leaves a network game at once (`0x4b9970`);
+            // the others play on.
+            if matches!(ending, Ending::Fallen(_)) {
+                self.game_left = true;
+            }
+        }
+        movies
     }
 
     /// One of those phases has the window: what is drawn and what takes the
@@ -5741,6 +5798,7 @@ impl Hud {
         self.history_pick = None;
         self.matrix_empire = None;
         self.waiting = false;
+        self.turn_ending = false;
         self.scheduling = false;
         self.schedule.clear();
         self.orbital = Default::default();
@@ -16919,31 +16977,13 @@ impl App {
         }
     }
 
-    /// After a turn: the ending's movie and the end game screen once the
-    /// game is decided for this player (won, lost, or their empire gone).
-    fn ending_movie(&mut self, before: &GameState) {
-        // The turn's own movie first: the original plays it as the turn
-        // ends (the senate convening, an Antaran X artifact).
-        if let Some(name) = self.hud.turn_movie.take() {
-            self.play_movies(&[name]);
+    /// The end of a turn played here, once the player is done with its
+    /// battles ([`Hud::end_of_turn`]).
+    fn end_of_turn(&mut self) {
+        if let Some(movies) = self.hud.end_of_turn(&self.session) {
+            self.play_movies(&movies);
+            self.refresh();
         }
-        let Some(me) = self.session.player else {
-            return;
-        };
-        use moo3_client::end_game::Ending;
-        let now = &self.session.state.victory;
-        let Some(ending) = Ending::of(&before.victory, now, me) else {
-            return;
-        };
-        self.play_movies(&[ending.movie()]);
-        self.hud
-            .open_end_game(ending, before, self.session.view(), me);
-        // A fallen player leaves a network game at once (`0x4b9970`); the
-        // others play on.
-        if matches!(ending, Ending::Fallen(_)) {
-            self.hud.game_left = true;
-        }
-        self.refresh();
     }
 
     /// Move the movie on: its sound starts with its clock (waiting for
@@ -17762,6 +17802,10 @@ impl App {
         if self.session.playing() {
             return;
         }
+        // Nor does one whose end has yet to come.
+        if self.hud.turn_ending {
+            return;
+        }
         if self.net.as_ref().is_some_and(|net| net.busy) {
             return;
         }
@@ -17806,7 +17850,7 @@ impl App {
         if !self.session.playing() {
             return;
         }
-        let Some((before, report)) = self.session.finish_turn(false) else {
+        let Some((_, report)) = self.session.finish_turn(false) else {
             use winit::event_loop::ControlFlow;
             let soon = std::time::Instant::now() + std::time::Duration::from_millis(30);
             let at = match event_loop.control_flow() {
@@ -17825,7 +17869,8 @@ impl App {
         if !self.hud.scheduling && self.hud.battle.is_none() {
             self.hud.resolve(main_screen::RESOLVING_SPACE);
         }
-        self.ending_movie(&before);
+        self.hud.turn_ending = true;
+        self.end_of_turn();
         self.refresh();
     }
 
@@ -18458,7 +18503,10 @@ impl App {
                 self.hud.ended.clear();
                 self.hud.turn_done(&self.session, &report);
                 self.refresh();
-                self.ending_movie(&before);
+                // Its battles were over before the turn came.
+                let movies = self.hud.turn_ends(&self.session, &before);
+                self.play_movies(&movies);
+                self.refresh();
             }
             // The game stays open, to be saved or played on here.
             Some(Err(e)) => {
@@ -18783,6 +18831,7 @@ impl App {
         self.tick_alarm(event_loop);
         self.tick_schedule_clock(event_loop);
         self.tick_resolving(event_loop);
+        self.end_of_turn();
         self.play_clips(event_loop);
         self.turn_models(event_loop);
         self.move_map(event_loop);
@@ -25803,6 +25852,68 @@ mod tests {
         let commit = find(&hud, Click::Commit(0));
         hud.invasion_click(commit, &state, Some(me));
         assert!(!hud.in_phase() && hud.ground.is_none());
+    }
+
+    /// Who won or fell shows once the player is done with the turn's battles,
+    /// and by the turn as their orders left it.
+    #[test]
+    fn the_game_ends_after_the_turns_battles() {
+        use moo3_client::ground_window::Window;
+        let me = EmpireId(1);
+        let setups = ["Ann", "Bo"].map(|name| moo3_sim::EmpireSetup {
+            name: name.into(),
+            controller: moo3_sim::empire::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let state = GameState::with_empires(7, &GalaxyConfig::default(), &setups);
+        let over = |hud: &Hud| matches!(hud.front, Some(Front::End(_)));
+        let mut hud = Hud::load(None, 1, None);
+        let mut session = Session::new(state.clone(), Some(me));
+        let report = session.end_turn();
+        hud.turn_done(&session, &report);
+        hud.turn_ending = true;
+        // One phase after the other, and the panel between them.
+        hud.scheduling = true;
+        assert_eq!(hud.end_of_turn(&session), None);
+        // An order in the battle: the turn played again ends otherwise.
+        let (_, report) = session.replay_turn(vec![Command::Resign]).unwrap();
+        hud.turn_again(&session, &report);
+        assert_eq!(hud.end_of_turn(&session), None);
+        hud.scheduling = false;
+        hud.orbital.up = true;
+        assert_eq!(hud.end_of_turn(&session), None);
+        hud.orbital.up = false;
+        hud.invasion.up = true;
+        assert_eq!(hud.end_of_turn(&session), None);
+        hud.invasion.up = false;
+        hud.ground = Some(Window::open(&state, &ground_battle(), me));
+        assert_eq!(hud.end_of_turn(&session), None);
+        hud.ground = None;
+        hud.resolve(main_screen::RESOLVING_BOMBARDMENTS);
+        assert_eq!(hud.end_of_turn(&session), None);
+        assert!(!over(&hud));
+        hud.resolving = None;
+        let defeat = vec![moo3_client::movie::DEFEAT];
+        assert_eq!(hud.end_of_turn(&session), Some(defeat));
+        assert!(over(&hud) && hud.game_left);
+        // Once only, and not for a game that was left.
+        assert_eq!(hud.end_of_turn(&session), None);
+        hud.turn_ending = true;
+        hud.leave_game();
+        assert_eq!(hud.end_of_turn(&session), None);
+        // A win waits the same.
+        let mut session = Session::new(state, Some(EmpireId(2)));
+        session.end_turn();
+        session.state.victory.win(Some(EmpireId(2)), 0, 0);
+        hud.turn_ending = true;
+        hud.scheduling = true;
+        assert_eq!(hud.end_of_turn(&session), None);
+        hud.scheduling = false;
+        assert_eq!(hud.end_of_turn(&session).map(|m| m.len()), Some(1));
+        assert!(over(&hud));
     }
 
     /// Whoever leads their side sees the battle's report once the host says
