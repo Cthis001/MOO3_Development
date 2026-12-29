@@ -13781,8 +13781,35 @@ fn migrants_stay_away_from_a_struck_planet() {
         let regions = &planet_at(s, home, orbit).body.regions;
         regions.iter().any(|r| r.population > Fixed::ZERO)
     };
+    let mut old = s.clone();
     assert!(came(&mut calm));
-    assert!(!came(&mut s));
+    // Only an empire's planets count it down, in its turn (`0x699100`): one
+    // nobody owns stays struck for good.
+    for _ in 0..12 {
+        assert!(!came(&mut s));
+        assert_eq!(planet_at(&mut s, home, orbit).standing.struck, 5);
+    }
+    // Until network protocol 97 every planet's ran down.
+    let past = moo3_sim::PastRules {
+        nobodys_planets_calm: true,
+        ..Default::default()
+    };
+    for left in (0..5).rev() {
+        old.advance_by(&[], past);
+        assert_eq!(planet_at(&mut old, home, orbit).standing.struck, left);
+    }
+}
+
+/// An empire's planet counts the turns since it was struck down.
+#[test]
+fn an_owned_planet_calms_down_after_a_strike() {
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    planet_at(&mut s, star, orbit).standing.struck = 5;
+    for left in [4, 3, 2, 1, 0, 0] {
+        s.advance(&[]);
+        assert_eq!(planet_at(&mut s, star, orbit).standing.struck, left);
+    }
 }
 
 /// A new colony's growth settles the planet's empty regions, one lot a

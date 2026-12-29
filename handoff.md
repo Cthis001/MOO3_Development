@@ -1,9 +1,10 @@
-# Handoff: battles in a network game (rows 8.1 and 8.2), 2026-12-29
+# Handoff: planets bombed empty (row 9.99), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
+([battles in a network game](docs/handoffs/network-battles/handoff.md),
+[the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
 [a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
 [what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
 [the power of the New Orions' strike](docs/handoffs/new-orions-strike-power/handoff.md),
@@ -170,39 +171,35 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/multiplayer-battle-leftovers.md). Each rule was read in the original's code first.
+[Plan and figures](docs/plans/empty-planets.md).
 
-* **A player who only watches a battle of a network game sees no health bars**, whether or not they have a side in it. In control
-  they do, and so does a watcher in a game alone.
-* **SPACE does not pause a network battle.** It presses the command panel's button under the pointer, as the original's does
-  anywhere. In a game alone the port's own pause stays.
-* **"WAITING ON OTHER COMBATS"** shows on a battle that shares a task force with an earlier one, until that one is over: strengths
-  "???", choices grey, no COMMIT. In a game alone too. CEDE ALL still commits it.
-* **Two allies at a star with an enemy fight one battle together**; the port gave each its own. Protocol 97,
-  `rules-97.moo3save`; earlier games keep the old rule (`PastRules::allies_battle_apart`).
+* **Achird I is lost in the original too.** In QA's `qaB70_empty_planet_t221.gam` it is not empty: 0.16 people are left,
+  shown as 0. Played on in the original it was gone on the very next turn in 19 games of 19; in the port in 82% of 60. The
+  rule already matched, and QA's report could not be reproduced.
+* **A planet nobody owns stays struck** (original bug 219, kept). Migrants never choose it from another planet again. The port
+  let the count run down after five turns.
+* **Forces that got away from a battle no longer keep colony ships from landing** there that turn. One turn from each of the
+  original's saves, the port now settles 58 of the 99 bombed planets the original settles; it was 9.
+* Protocol 98, `rules-98.moo3save`; earlier games keep the old rules (`PastRules::nobodys_planets_calm`,
+  `retreated_keep_away`).
 
-## For QA, in two windows
+## For QA
 
-One hosts, one joins, at war with each other, both with warships at one star.
-
-* One takes Control Combat, the other Watch: bars only for the one in control. The panel at the bottom keeps its small ones.
-* SPACE with the pointer on the field: the clock runs on in both windows. On GENERAL RETREAT: the retreat is called. In a one-player
-  game SPACE still pauses.
-* A computer empire hostile to both at the same star: the second row reads WAITING ON OTHER COMBATS in both windows, takes no click,
-  and opens for choices once the first battle is over. CEDE CONTROL AND COMMIT ALL ends the phase all the same.
-* The two players allied against that computer empire: one row, both names under FRIENDLY PLAYERS, one battle.
-* A ground battle between the two players (not touched here, never tested by QA).
+* **Achird I from that save:** expect it gone at turn 222 in both games. If the original keeps it again, send its save of
+  turn 222 and every click after LOAD, battles included.
+* **A planet bombed empty:** nobody's, and migrants do not come back. A colony ship settles it, also on the turn an enemy
+  fleet there retreats.
 * A save from before this build still loads.
 
 ## Left
 
-* A side whose ships all got away from the first battle may still be counted in the next one's strength (seen once: "0 / 2", then
-  "Allied Strength: 2"). The original leaves out a task force that got away (`0x471710`); not looked into.
-* The original draws the order of battles that share task forces from a table; the port keeps the empires' order.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* **The order in which computers bomb a system's planets.** At Achird the original's go I, IV, III, then II and VI, nearly the
+  same in every game; the port's I, VI, III, II, IV. Not looked into: how a computer picks its target.
+* 41 of the 99 colony landings above that the port does not make. Not traced.
 
 ## Traps
 
-* `--battle` cannot go with a network game. This thread staged one with a scratch patch of `network_state` that both windows ran
-  (`MOO3_RE/mp97/scratch2.py`, then `run5.py war` or `run5.py allies`); it is not in the repository.
-* A computer empire has no warships on turn 0. The scratch patch gives it a planet at the star instead.
+* "0 / 64" people on screen can hide a fraction (0.16 here). Read the save.
+* Planets nobody owns have no turn of their own: whatever an empire's turn counts down stands still there.
+* `MOO3_RE/empty98`: `zz_achird.rs` (the probe), `res/` (the original's turns 222 to 228 from that save), `batch2.sh`
+  (plays four copies at once; start them all before any loads).

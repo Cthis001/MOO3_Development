@@ -29,7 +29,8 @@ a staffing fraction that scales capacity, not as a worker count.
 
 In order:
 
-1. A short counter at `+0x78` counts down.
+1. A short counter at `+0x78` (turns since the planet was struck) counts down. A planet
+   nobody owns has no planet turn, so there it stands still.
 2. **Regions** (`0x6a5760`): each region's slot 65 (`0x6c12c0`) removes
    destroyed economy areas and finished buildings. Then the planet removes
    finished planet-wide buildings.

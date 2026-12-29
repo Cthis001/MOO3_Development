@@ -188,17 +188,19 @@ pub struct EmpireView<'a> {
 
 /// The empires whose ships are at a star and can keep others from
 /// settling there: those of task forces not on a lane, and system ships.
+/// With each, whether it is a task force that got away from this turn's
+/// battle ([`crate::fleet::TaskForce::blocked`]).
 fn guards<'a>(
     fleets: &'a Fleets,
     empires: &'a [EmpireView<'_>],
     star: moo3_core::StarId,
-) -> impl Iterator<Item = EmpireId> + 'a {
+) -> impl Iterator<Item = (EmpireId, bool)> + 'a {
     let forces = fleets
         .task_forces
         .iter()
         .filter(move |t| t.active() && t.travel.is_none() && t.star == star)
-        .map(|t| t.owner);
-    forces.chain(system_guards(fleets, empires, star))
+        .map(|t| (t.owner, t.blocked));
+    forces.chain(system_guards(fleets, empires, star).map(|o| (o, false)))
 }
 
 /// The empires with system ships at a star.
@@ -237,13 +239,16 @@ pub(crate) fn treaty(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> Option<
 /// Whether another empire's ships keep `owner`'s colony task forces from
 /// landing at a star (`0x49c6c0`). A full ally's ships never do. A
 /// defensive ally's do only when it has a planet there and `owner` has
-/// none. Anyone else's do, at war or not.
+/// none. Anyone else's do, at war or not. A task force that got away from
+/// this turn's battle keeps nobody away (`+0x2c`), unless `past`
+/// ([`crate::PastRules::retreated_keep_away`]).
 fn kept_away(
     fleets: &Fleets,
     systems: &[Option<StarSystem>],
     empires: &[EmpireView<'_>],
     diplomacy: &Diplomacy,
     (star, owner): (moo3_core::StarId, EmpireId),
+    past: bool,
 ) -> bool {
     let holds = |e: EmpireId| {
         systems
@@ -251,8 +256,9 @@ fn kept_away(
             .and_then(|s| s.as_ref())
             .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(e)))
     };
-    guards(fleets, empires, star).any(|other| {
+    guards(fleets, empires, star).any(|(other, away)| {
         other != owner
+            && (past || !away)
             && match treaty(diplomacy, owner, other) {
                 Some(FULL_ALLIANCE) => false,
                 Some(DEFENSIVE_ALLIANCE) => holds(other) && !holds(owner),
@@ -288,6 +294,7 @@ pub fn land_colonies(
     races: &RaceRules,
     colonists: &Colonists,
     diplomacy: &Diplomacy,
+    past: bool,
 ) -> (Vec<crate::reports::Report>, Vec<Landed>) {
     use crate::reports::{kind, Report, Value};
     let mut reports = Vec::new();
@@ -301,7 +308,7 @@ pub fn land_colonies(
             continue;
         }
         let owner = tf.owner;
-        if kept_away(fleets, systems, empires, diplomacy, (star, owner)) {
+        if kept_away(fleets, systems, empires, diplomacy, (star, owner), past) {
             continue;
         }
         let Some(empire) = empires.get(owner.0 as usize) else {
@@ -502,16 +509,25 @@ pub fn planet_exists(systems: &[Option<StarSystem>], star: StarId, orbit: u8) ->
 /// Whether another empire keeps `empire` from settling planets at `star`
 /// with its system ships (`0x6dc090`): it has a task force there, or
 /// system ships of its own, and is not a full ally. Here a defensive ally
-/// always does.
+/// always does. A task force that got away from this turn's battle counts
+/// only when it is a defensive ally's, unless `past`
+/// ([`crate::PastRules::retreated_keep_away`]).
 pub(crate) fn contested(
     fleets: &Fleets,
     empires: &[EmpireView<'_>],
     diplomacy: &Diplomacy,
     empire: EmpireId,
     star: moo3_core::StarId,
+    past: bool,
 ) -> bool {
-    guards(fleets, empires, star)
-        .any(|o| o != empire && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE))
+    guards(fleets, empires, star).any(|(o, away)| {
+        o != empire
+            && match treaty(diplomacy, empire, o) {
+                Some(FULL_ALLIANCE) => false,
+                Some(DEFENSIVE_ALLIANCE) => true,
+                _ => past || !away,
+            }
+    })
 }
 
 /// The empires with system ships at each star, by star, each once: what
@@ -563,6 +579,7 @@ pub fn land_system_ships(
     races: &RaceRules,
     colonists: &Colonists,
     diplomacy: &Diplomacy,
+    past: bool,
 ) -> Vec<crate::reports::Report> {
     use crate::reports::{kind, Report, Value};
     let mut reports = Vec::new();
@@ -579,7 +596,7 @@ pub fn land_system_ships(
             let s = &fleets.ships[i];
             (s.owner, s.star, s.design, s.people)
         };
-        if contested(fleets, empires, diplomacy, owner, star) {
+        if contested(fleets, empires, diplomacy, owner, star, past) {
             continue;
         }
         fleets.ships[i].settle = None;
@@ -819,13 +836,13 @@ mod tests {
         ] {
             s.diplomacy.relations[0].treaty = kind.map(|k| Message::new(k, me, other, 3, false));
             let kept = |systems: &[Option<StarSystem>]| {
-                kept_away(&fleets, systems, &empires, &s.diplomacy, (star, me))
+                kept_away(&fleets, systems, &empires, &s.diplomacy, (star, me), false)
             };
             let got = [
                 kept(&free),
                 kept(&theirs),
                 kept(&both),
-                contested(&fleets, &empires, &s.diplomacy, me, star),
+                contested(&fleets, &empires, &s.diplomacy, me, star, false),
             ];
             assert_eq!(got, want, "{kind:?}");
             let shut = |systems: &[Option<StarSystem>]| {
@@ -846,6 +863,48 @@ mod tests {
         }
         // My own ships never keep me away.
         fleets.ships = vec![ship(me)].into();
-        assert!(!contested(&fleets, &empires, &s.diplomacy, me, star));
+        assert!(!contested(&fleets, &empires, &s.diplomacy, me, star, false));
+
+        // Another's task force does, until it gets away from a battle there. A
+        // defensive ally's still keeps my system ships from settling.
+        fleets.ships = Vec::new().into();
+        for (away, kind, past, want) in [
+            (false, None, false, [true, true]),
+            (true, None, false, [false, false]),
+            (true, None, true, [true, true]),
+            (true, Some(DEFENSIVE_ALLIANCE), false, [false, true]),
+        ] {
+            fleets.task_forces = vec![crate::fleet::TaskForce {
+                id: moo3_core::TaskForceId(0),
+                owner: other,
+                name: String::new(),
+                mission: 0,
+                size: 0,
+                stealth: 0,
+                star,
+                rings: Default::default(),
+                travel: None,
+                route: Vec::new(),
+                colonize: None,
+                disbanded: false,
+                disbanding: false,
+                scrapping: false,
+                expedition: false,
+                duty: None,
+                last_star: None,
+                blocked: away,
+                fresh: false,
+                strike_orbit: None,
+                landings: 0,
+                troops: Vec::new(),
+            }]
+            .into();
+            s.diplomacy.relations[0].treaty = kind.map(|k| Message::new(k, me, other, 3, false));
+            let got = [
+                kept_away(&fleets, &free, &empires, &s.diplomacy, (star, me), past),
+                contested(&fleets, &empires, &s.diplomacy, me, star, past),
+            ];
+            assert_eq!(got, want, "{away} {kind:?} {past}");
+        }
     }
 }

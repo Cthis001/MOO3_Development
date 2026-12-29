@@ -128,3 +128,85 @@ fn struck_planets() {
         }
     }
 }
+
+/// Every owned planet with fewer than a third of a person in the saves of
+/// `MOO3_COMPARE_DIR`, as the save's bytes have it: what the original keeps
+/// (docs/plans/empty-planets.md). `EMPTY_STAR` names a star to print whole.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn empty_planets() {
+    let paths = saves();
+    if paths.is_empty() {
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let only = std::env::var("EMPTY_STAR").ok();
+    for path in &paths {
+        let data = std::fs::read(path).unwrap();
+        let name = path.display().to_string();
+        let Ok(save) = moo3_data::gam::Save::parse(&name, &data) else {
+            continue;
+        };
+        let (Ok(raw), Ok(game)) = (
+            save.galaxy(&name),
+            GameState::from_original(&data, &name, &config),
+        ) else {
+            println!("{name}: not read");
+            continue;
+        };
+        println!("{name} T{}", game.turn + 1);
+        for (star, system) in raw.stars.iter().zip(&game.galaxy.systems) {
+            let planets = system.iter().flat_map(|s| &s.planets);
+            for (i, (r, p)) in star.planets.iter().zip(planets).enumerate() {
+                let whole = only.as_deref() == Some(star.name.as_str());
+                let people: i64 = r.regions.iter().map(|r| r.field_10).sum();
+                let few = p.owner.is_some_and(|o| o != moo3_sim::guardian::GUARDIAN)
+                    && people * 3 < 1 << 16;
+                if !(few || whole) {
+                    continue;
+                }
+                let regions: Vec<_> = r
+                    .regions
+                    .iter()
+                    .map(|r| {
+                        let areas: Vec<_> = r.activities.iter().flatten().map(|a| a.kind).collect();
+                        (r.field_08, r.field_10 as f64 / 65536.0, r.field_18, areas)
+                    })
+                    .collect();
+                println!(
+                    "  {} {} owner {:?} struck {} 148 {:?} 164 {} 1a8 {} colony {} read {} regions {:?}",
+                    star.name,
+                    i + 1,
+                    p.owner.map(|o| o.0),
+                    r.body.field_18[0] as i8,
+                    r.field_148,
+                    r.field_164,
+                    r.field_1a8,
+                    r.colony.is_some(),
+                    people_of(p),
+                    regions
+                );
+            }
+        }
+    }
+}
+
+fn people_of(p: &Planet) -> String {
+    let holders: Vec<_> = p
+        .body
+        .regions
+        .iter()
+        .map(|r| r.holder.map(|h| h.0))
+        .collect();
+    format!(
+        "{} {holders:?}",
+        (people(p) * Fixed::from_int(1000)).round()
+    )
+}
