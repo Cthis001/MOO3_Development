@@ -47,6 +47,8 @@ const WEAPON_BOXES: [&str; 3] = ["RBtnR001", "RBtnR003", "RBtnR002"];
 const COLLATERAL: &str = "ClltDmgR";
 /// The battle intensity's radio group has no name of its own.
 const INTENSITY: &str = "EUINRect@13,61";
+const INTENSITY_LOW: &str = "RBtnR001";
+const INTENSITY_HIGH: &str = "RBtnR002";
 pub const PLAN: &str = "BttlPlnR";
 
 /// The DETAILS tab's panel, in the overview's place.
@@ -675,6 +677,30 @@ impl Window {
     /// ([`group_at`]). READY gives the orders, and the battle should be
     /// fought with them. The plan box has a list ([`Window::plan_list`]).
     pub fn click(&mut self, (group, rect): (&str, &str)) -> Option<[Command; 2]> {
+        // The boxes and lights go on answering once the orders are in, and
+        // change nothing then, as the original's.
+        if group == WEAPONS {
+            if let Some(i) = WEAPON_BOXES.iter().position(|b| *b == rect) {
+                self.special[i] = !self.special[i];
+            }
+        }
+        if group == INTENSITY {
+            // Either lights whatever the plan fixes (`0x700c80`); only
+            // picking a plan sets the light back. The battle takes the
+            // plan's or the roll all the same (original bug 67).
+            self.high = match rect {
+                INTENSITY_HIGH => true,
+                INTENSITY_LOW => false,
+                _ => self.high,
+            };
+        }
+        if group == COLLATERAL {
+            // The buttons are numbered from 1, low to high.
+            let n = rect.strip_prefix("RBtnR").and_then(|n| n.parse().ok());
+            if let Some(n @ 1..=3) = n {
+                self.collateral = n - 1;
+            }
+        }
         // After the battle DONE closes the window ([`Window::closes`]).
         if self.sent || self.report.is_some() {
             return None;
@@ -698,18 +724,6 @@ impl Window {
         }
         if rect == TO_DETAILS || rect == TO_OVERVIEW {
             self.details = rect == TO_DETAILS;
-        }
-        if group == WEAPONS {
-            if let Some(i) = WEAPON_BOXES.iter().position(|b| *b == rect) {
-                self.special[i] = !self.special[i];
-            }
-        }
-        if group == COLLATERAL {
-            // The buttons are numbered from 1, low to high.
-            let n = rect.strip_prefix("RBtnR").and_then(|n| n.parse().ok());
-            if let Some(n @ 1..=3) = n {
-                self.collateral = n - 1;
-            }
         }
         None
     }
@@ -1264,10 +1278,11 @@ pub fn map_parts(wide: f32, share: f32) -> [(f32, f32); 2] {
 /// The weapon or collateral panel around the point `p`, by name.
 pub fn group_at(areas: &[crate::screen::Area], p: [f32; 2]) -> &'static str {
     let inside = |n: &str| areas.iter().any(|a| a.name == n && a.contains(p));
-    [WEAPONS, COLLATERAL]
-        .into_iter()
-        .find(|n| inside(n))
-        .unwrap_or_default()
+    let named = [WEAPONS, COLLATERAL].into_iter().find(|n| inside(n));
+    // The intensity's buttons are the only ones outside the named groups,
+    // and stand a pixel above their own.
+    let intensity = || inside(INTENSITY_LOW) || inside(INTENSITY_HIGH);
+    named.unwrap_or_else(|| if intensity() { INTENSITY } else { "" })
 }
 
 #[cfg(test)]
@@ -1632,6 +1647,32 @@ mod tests {
             let [c, _] = w.content(&state, &strings);
             assert_eq!(c.view.radio[INTENSITY], lit, "plan {p}");
         }
+        // High and Low answer a click whatever the plan fixes, for either
+        // side as the window opens, and a picked plan sets the light back.
+        let install = moo3_data::Install::from_env().unwrap().unwrap();
+        let files = crate::assets::Assets::layouts(&install).unwrap();
+        let mut all = files.iter().flat_map(|(_, f)| &f.layouts);
+        let layout = all.find(|l| l.name == LAYOUT).unwrap();
+        let parts = crate::screen::areas(layout, [0.0, 0.0], &Default::default());
+        let push = |w: &mut Window, p| {
+            let hit = crate::screen::hit(&parts, p).unwrap();
+            assert_eq!(w.click((group_at(&parts, p), &hit.name)), None);
+            w.high
+        };
+        let (high, low) = ([690.0, 119.5], [750.0, 130.0]);
+        for who in [me, them] {
+            let mut w = Window::open(&state, &record, who);
+            let plans = w.plans(&state);
+            for (i, p) in plans.into_iter().enumerate() {
+                w.pick_plan(&state, i);
+                assert!(push(&mut w, high) && !push(&mut w, low), "plan {p}");
+                assert!(push(&mut w, high) && push(&mut w, high), "plan {p}");
+                assert_eq!(w.plan, p);
+                w.pick_plan(&state, i);
+                let fixed = limits[usize::from(p)].intensity;
+                assert_eq!(w.high, fixed != Intensity::Low, "plan {p}");
+            }
+        }
         w.pick_plan(&state, now + 1);
         let mut press = |group, rect| w.click((group, rect));
         assert_eq!(press("WpnAuthR", "RBtnR002"), None);
@@ -1652,6 +1693,9 @@ mod tests {
                 }
             ]
         );
+        // The lights go on answering after READY, which orders once.
+        assert!(push(&mut w, high) && !push(&mut w, low));
+        assert_eq!(w.click(("", READY)), None);
         // The DETAILS tab lists the units one by one and gives the picked
         // one's figures.
         let mut d = Window::open(&state, &record, them);

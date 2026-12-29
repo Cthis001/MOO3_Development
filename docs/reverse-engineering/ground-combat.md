@@ -513,6 +513,12 @@ of its default orders (`0x595080`, the only place that sets it). The
 window writes its choice to `+0x260` or `+0x264`, and the order's handler
 (`0x59c6c0`) then writes the roll over it: original bug 67.
 
+**The buttons themselves** always answer. A radio button let go sets its group's value (`0x700c80`, `0x700fb0`) and asks nobody:
+the intensity's group has no callback, and nothing greys a button for a plan. Only picking a plan that fixes its intensity sets
+the light back (`0x440690`). READY hands the lit one to `0x5995d0`, where a fixed plan keeps its own. Seen in the original for
+both sides (2026-12-29): High lights on Limited Resistance, which fixes Low, and Low on the defender's Surprise, which fixes High.
+After READY the whole box goes on answering and changes nothing.
+
 **No one minds.** The help for the three weapons speaks of political
 repercussions, and `0x5bed30` has the chances for `MoralOutrage` rows 2 to
 4 (nuclear, chemical, biological: the people killed, twice and three times
