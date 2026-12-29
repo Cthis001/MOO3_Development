@@ -3,7 +3,8 @@
 Found by PR 569: a task force made this turn is gone after a save and a load.
 `SaveGame` holds the orders of the turns played, and nothing of the turn being
 planned: those orders are in `Session::queued` only. The original does an order
-at once, so its saves hold them.
+at once, so its saves were thought to hold them. They do not (seen 2026-12-29,
+bug 217 of [`original-bugs.md`](../original-bugs.md)); the port keeps them all the same.
 
 ## Steps
 

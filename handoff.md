@@ -1,9 +1,10 @@
-# Handoff: no difficulty bonus under auto-run (rows 9.100 and 7.8), 2026-12-29
+# Handoff: the power of the New Orions' strike (rows 7.4 and 9.13), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([whole games against the original's](docs/handoffs/whole-games/handoff.md),
+([no difficulty bonus under auto-run](docs/handoffs/auto-run-difficulty/handoff.md),
+[whole games against the original's](docs/handoffs/whole-games/handoff.md),
 [small faults of drawing and keys](docs/handoffs/small-drawing-key-faults/handoff.md),
 [RESUME GAME opens LOAD GAME](docs/handoffs/resume-game-panel/handoff.md),
 [the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
@@ -165,30 +166,37 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and findings](docs/plans/auto-run-difficulty-modifiers.md).
+[Plan and figures](docs/plans/strike-power.md).
 
-* **On Medium and harder, a person's empire under auto-run no longer gets the computer players'
-  `DifficultyModifiers`**, as in the original (`0x685450`): the local player's slot never does. Computer empires do, and so does the empire of a
-  player who left a network game, from the turn the host hands it over. Easy games are as they were.
-* The mark is `Empire::auto_run`, made by `StartGame::new_game` for a person whose empire starts as the computer's; gone
-  once anyone is given the empire. Protocol 93, `rules-93.moo3save`. Auto-run games begun before keep the bonus.
-* `SaveGame::replay_started` no longer plays a start again that is the same as one it has tried.
+The three strikes the original's saves hold (turns 46, 60 and 68 of the long game) now leave the people the original's
+do, to the last digit of the food they need. The old note (26,897 against 44,000) had compared two different sets of ships,
+which are dice. Three rules did differ, all behind protocol 94 (`rules-94.moo3save`); saves of earlier builds load by the old ones:
+
+* **A planet's caves make no room on its moons.** The moon's share of the most people reads the empire's lists only
+  (`0x6b1e30`). Planets with caves and a moon hold a little fewer people than before.
+* **The New Orions' strike bombards once** with the power of all its task forces, and is told once (`0x637080`).
+* **A missile rack fired empty in the battle adds nothing** to the bombardment after it (`0x525c70`), for every empire.
+
+A task force marked `+0x75` has no ships left, so it never counted when battles are found: nothing to port.
 
 ## For QA
 
-* New Human game, Medium or harder, one computer player, auto-run to 50, in the port (a build of protocol 93 on) and the original: a few games each. Compare the player's
-  empire at the end: production, population, planets, treasury, unrest. It should no longer be ahead of the original's as a group; one game alone proves nothing.
-* The same on Easy: as before.
-* A save made during auto-run with an earlier build still loads. Ctrl+2 during auto-run and the auto-run turn hand the empire over as before.
-* A network game on Medium with two players, where one closes the game: the other plays on, and "reverting to AI" is told as before.
+* **Most people** on planets with caves and a moon, in the Planets list and in SURVEY, against the original with the same save.
+* **A New Orions strike** (they answer a declaration of war after some turns): one SitRep line for the bombardment of a planet, not
+  one for each task force. How many people die is partly dice.
+* **A bombardment after a battle** with missile ships whose racks ran empty in it: it does less than one by the same ships
+  where nobody fought them. In a played battle, watch that the racks have fired all they have first.
+* A save from before this build still loads, with the same turn and empire figures.
 
 ## Left
 
+* How long the planet at Tania lasts (8.1): more recordings of the original.
 * Technology levels come out about 4% higher than the original's 50 turns on from its saves of turns 150 and 200.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `tests/saves.rs` takes 8 minutes unoptimised: use `cargo test --release -p moo3-net --test saves`.
-* In the original's player table 3 is a computer this machine runs and 4 one another machine runs, not a kind of person.
-* The original's network machines disagree about the bonus once a player has dropped out (`original-bugs.md`); the port follows its host.
+* Which ships the New Orions send is dice: compare a strike by many dice and look for the original's figure among them, not
+  by one turn. `bio_food_needed` of the struck planet the turn after is a figure without dice.
+* The ships that struck at turn 46 are worked out from the losses; the save does not say which went.
+* The measuring tests of this thread are in `MOO3_RE/strike93/tests` (copy one into `crates/moo3-sim/tests` to use it).

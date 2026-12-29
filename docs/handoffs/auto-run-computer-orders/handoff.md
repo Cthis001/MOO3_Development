@@ -181,13 +181,15 @@ what they list under "Left", as do the older ones they name.
 
 New games on the newest build, auto-run set on START NEW GAME (OPTIONS):
 
-1. Auto-run 5: on turn 1, before END TURN, FLEETS shows two scout task forces already sent, no colony task force formed by the
+1. Auto-run 5: on turn 1, before END TURN, clicking the fleet at the home star lists two scout task forces already sent ("0 Recon Det", "1 Recon Det", with an ETA), no colony task force formed by the
    military, and Ship Design has more designs than in a game without auto-run.
 2. Give an order on turn 1 (a new task force from the reserve, a design) and end the turn: it is carried out.
 3. Turns 2 to 4 end by themselves; turn 5 waits. Its task forces go on along their routes but have no computer's duty.
 4. Ctrl+2 while turns run: the next turn waits.
-5. SAVE GAME on turn 1 and load it: the scouts are still sent, and the game is the player's from then. The autosave of turn 1
-   opens as a game without auto-run does: that is the original's own.
+5. SAVE GAME on turn 1 and load it (LOAD GAME or `--load`): the scouts are still sent, and the game is the player's from
+   then. The original forgets them, as it does every order given before a save (bug 217, corrected). The autosave of turn 1
+   opens as a game without auto-run does: that is the original's own. QA's `t1_ar5.moo3save` showed no scouts because the
+   game in it was started without auto-run: byte 121 is 0, and 1 in an auto-run game of a HUMAN player (2026-12-29).
 6. Auto-run 0: turn 1 is as it was.
 
 ## Traps
