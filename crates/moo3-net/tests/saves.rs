@@ -275,6 +275,9 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         if !past.loads_without_picks {
             state.empires[1].treasury += 20;
         }
+        if !past.loads_ruins_by_slot {
+            state.empires[1].treasury += 300;
+        }
         Ok(state)
     };
     let all = moo3_sim::PastRules::ALL;
@@ -285,7 +288,9 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
     assert!(!bare.before_seen_stances);
     let plain = all.into_iter().find(|p| p.loads_without_picks).unwrap();
     assert!(!plain.loads_without_effects);
-    for past in [today, plain, bare, seen, before] {
+    let by_slot = all.into_iter().find(|p| p.loads_ruins_by_slot).unwrap();
+    assert!(!by_slot.loads_without_picks);
+    for past in [today, by_slot, plain, bare, seen, before] {
         let mut state = start(past).unwrap();
         let mut save = SaveGame::new([1; 32], [2; 32], self::start());
         save.original = Some(Vec::new());

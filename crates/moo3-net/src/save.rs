@@ -313,6 +313,7 @@ impl SaveGame {
             // The newest build of each other start, the newest first.
             let starts: &[fn(&PastRules) -> bool] = match self.original {
                 Some(_) => &[
+                    |p| p.loads_ruins_by_slot,
                     |p| p.loads_without_picks,
                     |p| p.loads_without_effects,
                     |p| p.before_seen_stances,

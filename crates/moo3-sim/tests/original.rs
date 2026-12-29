@@ -2570,6 +2570,36 @@ fn a_saved_empire_keeps_its_custom_picks() {
     }
 }
 
+/// The research expected next turn as a save opens, beside the original's
+/// Technology screen (QA, 2026-12-28): 5 of it is a found ruin's. The ruin a
+/// computer empire found is that empire's too, by its place in the port. The
+/// saves are in `MOO3_COMPARE_DIR`.
+#[test]
+fn a_saved_empire_has_what_its_ruins_give() {
+    let shown = [
+        ("qaB_cust_t1.gam", 36),
+        ("qaB_cust_t2.gam", 50),
+        ("qaB_cust_t4.gam", 48),
+        ("qaB_cust_t5.gam", 48),
+    ];
+    for (name, expected) in shown {
+        let Some(state) = save_named(name) else {
+            continue;
+        };
+        let id = |n: &str| state.empires.iter().find(|e| e.name == n).unwrap().id;
+        let (me, other) = (id("KLACKON"), id("Enotrik"));
+        let estimate = moo3_sim::spending::research_estimate(&state, me);
+        assert_eq!(estimate, expected, "{name}");
+        let ruins = moo3_sim::specials::ruin_effects(&state.galaxy.systems);
+        let finders: Vec<_> = ruins.iter().map(|r| r.0).collect();
+        assert_eq!(finders, [other, me], "{name}");
+        for (finder, entry) in ruins {
+            let e = state.empire(finder).unwrap();
+            assert_eq!(e.own_effects, [entry], "{name}");
+        }
+    }
+}
+
 /// Achird I: its star, and itself.
 fn achird(state: &moo3_sim::GameState) -> (usize, &moo3_sim::system::Planet) {
     let at = state.galaxy.names.iter().position(|n| n == "Achird");
