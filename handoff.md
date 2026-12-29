@@ -1,9 +1,10 @@
-# Handoff: "GENERAL RETREAT!" pulses from the click (part of row 8.1), 2026-12-28
+# Handoff: the Victory screen has a policy the turn it is picked (part of row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
+(["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
+[GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
 [a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
 [a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
 [how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
@@ -143,29 +144,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/battle-words-at-once.md), after [the big words](docs/plans/battle-words-pulse.md) (PR 756). Client only: no
-turn rule, order, protocol or save change.
+[Plan](docs/plans/victory-policies-at-once.md). Client only: no turn rule, order, protocol or save change.
 
-* **"GENERAL RETREAT!" pulses from the click on.** QA saw it hold for 1.2 seconds first: the window stood still while the
-  turn was played again with the retreat. That now runs on its own thread (`Session::begin_replay`). The battle
-  holds its moment until the outcome is in, and the words pulse on (`View::held`).
-* A press or key meanwhile waits for the outcome first, as before. The other battle orders and the scheduler's
-  missions still hold the window while the turn is played again.
-* **The words are not narrower than they were.** A 1280x800 window shows the 4:3 screen with bars at its sides; made 800x600
-  for comparing, everything in it is squeezed to 5/6 across and keeps its height. The words measure 602 that way (QA: 600)
-  and 723 in an 800x600 window (the original: 718). To compare widths, cut the bars off first or use a 4:3 window.
-* **VICTORY!, DEFEAT! and DRAW growing in is the original's own** (`0x4d8af0`): full size after 0.25 seconds. QA's film at 10
-  frames a second showed VICTORY! at full size at once; leave it unless a faster film says otherwise.
+* **Victory's OVERVIEW has the player's own policies the turn they are picked.** QA saw "Peace And Prosperity" there after
+  picking Limited War on Finance, where the original says "Limited War". The original does an order at once on the
+  player's own game (`0x6faf70`); the port's screen read the game without the waiting orders.
+* Government Type and Forced Labor Policy had the same fault and are right now too. All three were watched in the running original on
+  the Ithkul turn 10 save.
+* The Ithkul saves hold Peace And Prosperity (turns 1 and 10 read), and both games show that until a policy is picked. The
+  Klackon turn 200 save opens on the New Orions, whose Holy War is in the save, so it agreed all along.
 
 ## Left
 
-* The words end some 5 pixels further right than the original's (757, not 752): a few letters, "T!" most, stand closer there.
-* The countdown's pulse in its last ten seconds is tested, not looked at in a running window.
-* The Combat Scheduler's timer turns red for its last seconds and does not pulse. Whether the original's does was not read.
-* From the thread before: a watched battle at Tania may be over too soon, and our fleet stops on its way there
-  ([its handoff](docs/handoffs/general-retreat-at-tania/handoff.md)).
+* The other items of QA's Ithkul report are not looked at here: Nasak IV's Government DEA on turn 5, the "Government x1 IP"
+  source on turn 6 and an Industry DEA's turns left on turn 4, and the research split on turn 1.
+* Other lines that a waiting order should change at once may exist on other screens; only Victory's OVERVIEW was gone through.
 
 ## Traps
 
-* `W89=800x600 python MOO3_RE/battlectl/live.py EXE words89 words89.py --load .../k200.moo3save --battle space` presses GENERAL
-  RETREAT and prints the words' red and place over time, in a window of the size given.
+* When QA says a screen differs, ask what was clicked before it: the save alone showed the same words in both games.
+* `MOO3_RE/mpe91`: `orig.py start`, `s0.py` to `s5.py` pick the policies in the original and picture Victory after each;
+  `port.sh` does the same in the port without a window.
