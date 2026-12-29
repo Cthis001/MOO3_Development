@@ -1,9 +1,10 @@
-# Handoff: the home planet's research points as a save opens (row 7.14), 2026-12-29
+# Handoff: a woken player and a host on a busy computer (row 4.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
+([the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
+[the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
 [areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
@@ -155,21 +156,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/loaded-research-points.md). No code changed.
+[Plan and causes](docs/plans/busy-room.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
 
-* **61 against 69 research points at turn 52 is chance.** The viceroy queues improvements by dice as the loaded turn opens, and
-  the research share follows from the queue. With 56 of 300 dice the port gives the original's 61 and its expenses, 1068;
-  with other dice the original itself gives the port's 69 and 1084.
-* Turn 59 agrees in both games: 111 points and 438 AU.
+* `a_woken_player_waits_for_a_slow_room` and `..._silent_relay` failed in 3 of 60 repeats on a PC at full load. **The game was at
+  fault**: it gave the host in a relay's room 15 seconds to answer and then went on alone, though the relay still had the room open.
+* A relay closes the room of a host that has left. So a woken player now waits while the room is open, a minute at most, and a
+  question that is cut off is asked again. Only the relay saying that there is no such room means that nobody is there.
+* One who did not sleep and only stopped hearing the host still waits only a few seconds.
+* Play by address did not have this: there the system answers, however busy the game is.
 
 ## Left
 
-* Turn 58 (61 against 76) was not checked, for want of its save. With it, `MOO3_RE/research89` answers in a few minutes.
-* The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
+* If the host sleeps too and the relay keeps its room, a woken player now waits a minute, before 15 seconds, and then goes on alone.
+* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
 
 ## Traps
 
-* For QA: compare a loaded save's Research Points and expenses only where both games queued the same item. PLANETARY
-  INFRASTRUCTURE shows it. Test Tubes do not depend on the dice and can always be compared.
-* `many.py SAVE SEEDS` in `MOO3_RE/research89` loads a save in a copy of the original with other dice and pictures the home
-  planet, some 35 seconds each. The copy (`orig/`) was deleted: copy the install again, with `showCinematics=0`.
+* `pin.py` in `MOO3_RE/tools_scratch` with 14 copies on two processors and 16 busy loops shows this fault with the old code, but not in every
+  round. A stand-in host that answers late (`answer_late`) shows it every time: write that test first.
