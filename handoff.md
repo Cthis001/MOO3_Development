@@ -158,7 +158,7 @@ what they list under "Left", as do the older ones they name.
 
 [Plan and causes](docs/plans/busy-room.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
 
-* `a_woken_player_waits_for_a_slow_room` and `..._silent_relay` failed in 3 of 60 repeats on a PC at full load. **The game was at
+* `a_woken_player_waits_for_a_slow_room` and `..._silent_relay` failed in 2 of the 30 repeats of a build on a PC at full load (3 failures). **The game was at
   fault**: it gave the host in a relay's room 15 seconds to answer and then went on alone, though the relay still had the room open.
 * A relay closes the room of a host that has left. So a woken player now waits while the room is open, a minute at most, and a
   question that is cut off is asked again. Only the relay saying that there is no such room means that nobody is there.
