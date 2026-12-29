@@ -1,9 +1,10 @@
-# Handoff: the Victory screen has a policy the turn it is picked (part of row 7.14), 2026-12-28
+# Handoff: the Technology screen's figures on a loaded save (part of row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-(["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
+([a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
+["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
 [GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
 [a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
 [a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
@@ -144,24 +145,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/victory-policies-at-once.md). Client only: no turn rule, order, protocol or save change.
+[Plan](docs/plans/loaded-ruins-research.md). Network protocol 84 (83 is kept for how long Tania's battle lasts).
 
-* **Victory's OVERVIEW has the player's own policies the turn they are picked.** QA saw "Peace And Prosperity" there after
-  picking Limited War on Finance, where the original says "Limited War". The original does an order at once on the
-  player's own game (`0x6faf70`); the port's screen read the game without the waiting orders.
-* Government Type and Forced Labor Policy had the same fault and are right now too. All three were watched in the running original on
-  the Ithkul turn 10 save.
-* The Ithkul saves hold Peace And Prosperity (turns 1 and 10 read), and both games show that until a policy is picked. The
-  Klackon turn 200 save opens on the New Orions, whose Holy War is in the save, so it agreed all along.
+* **"Research points expected next turn" is right as an original save opens**: 36, 50, 48 and 48 on QA's custom Klackon saves
+  (5 less before). It was not the custom picks: a ruin the player has found gives 5 research a turn, and a loaded game had that
+  only from its first turn on.
+* **Computer empires now get the 5 from ruins they found before the save.** The save names the finder by slot; the port read it
+  as its own empire number, so they got nothing for as long as the ruin lasted. Games begun before play on the old way
+  (`PastRules::loads_ruins_by_slot`).
+* **The turn 1 research split is chance**, in both games: the save holds an even split and the ministry nudges it by dice as
+  turn 1 opens. Later turns keep the player's split and agree. Do not reopen it from one game's difference.
 
 ## Left
 
-* The other items of QA's Ithkul report are not looked at here: Nasak IV's Government DEA on turn 5, the "Government x1 IP"
-  source on turn 6 and an Industry DEA's turns left on turn 4, and the research split on turn 1.
-* Other lines that a waiting order should change at once may exist on other screens; only Victory's OVERVIEW was gone through.
+* The other items of QA's Ithkul report: Nasak IV's Government DEA on turn 5, the "Government x1 IP" source on turn 6 and an
+  Industry DEA's turns left on turn 4.
+* Checked on the loaded state, not in a running window; the screen shows that same figure.
 
 ## Traps
 
-* When QA says a screen differs, ask what was clicked before it: the save alone showed the same words in both games.
-* `MOO3_RE/mpe91`: `orig.py start`, `s0.py` to `s5.py` pick the policies in the original and picture Victory after each;
-  `port.sh` does the same in the port without a window.
+* `crates/moo3-sim/tests/original.rs` takes one folder in `MOO3_COMPARE_DIR`, not a list split by `;`: with two it skips and
+  passes. A pass in 0.00 seconds has checked nothing. The new test, `a_saved_empire_has_what_its_ruins_give`, needs
+  `MOO3_RE/custom_picks/qa`.
+* Numbers of empires inside an original save are slots (1 up for people, 24 to 31 for eight computers, 32 the Guardian). In a game
+  with one person slot 1 happens to be the port's empire 1, which hides a missing `of_slot`.
