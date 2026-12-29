@@ -526,6 +526,13 @@ impl Ground {
         }
     }
 
+    /// As until network protocol 86 ([`Map::cover_apart`]).
+    fn covers_apart(&mut self) {
+        if let Self::Map { map, .. } = self {
+            map.cover_apart();
+        }
+    }
+
     /// Ways of one cell are that cell twice ([`wings::Wings::leftovers`]).
     fn ways_without_leftovers(&mut self) {
         if let Self::Map {
@@ -1357,6 +1364,7 @@ fn lay_out_with(
             if ships[i].cover {
                 piece.cover = Some(crate::battle_map::Cover::default());
             }
+            piece.system = ships[i].group.is_some_and(|g| g & SYSTEM_SHIPS != 0);
             piece
         });
     }
@@ -3241,6 +3249,9 @@ pub fn fight_scheduled_battles(
             }
             if state.past.ways_without_leftovers {
                 ground.ways_without_leftovers();
+            }
+            if state.past.covers_apart {
+                ground.covers_apart();
             }
         }
         let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;

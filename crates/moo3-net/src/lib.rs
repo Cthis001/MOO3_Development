@@ -155,8 +155,11 @@ pub use turn::{
 /// what its list held before, and ways go round the ships, not their task force;
 /// 86 a task force that gets away from a space battle leaves the fighters it has out
 /// behind, which can still win it, and it bombards and lands with the rest of its side
-/// after a battle that side won.
-pub const PROTOCOL: u16 = 86;
+/// after a battle that side won;
+/// 87 in a space battle those on cover orders fly round what is in their way and hide
+/// where the original has them, and ways go round where a task force's ships are, which
+/// nobody knows when the first ones are planned.
+pub const PROTOCOL: u16 = 87;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

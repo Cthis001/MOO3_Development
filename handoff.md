@@ -1,9 +1,10 @@
-# Handoff: areas in progress under INCOME SOURCES (row 7.14), 2026-12-28
+# Handoff: how long our fleet lasts at Tania (row 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
+([areas in progress under INCOME SOURCES](docs/handoffs/income-sources-in-progress/handoff.md),
+[build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
 [the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
 [what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
 [a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
@@ -151,18 +152,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/income-sources-in-progress.md). Display only: turn rules, dice and network protocol are unchanged.
+[Plan and figures](docs/plans/8.1-fleet-lasts-at-tania.md). Network protocol 87, `PastRules::covers_apart`.
 
-* **The small ECONOMICS panel lists every kind of area in progress** under INCOME SOURCES. QA's Ithkul save of turn 6 shows
-  Government x 1 IP beside its four built rows, as the original does. Recreation had the same gap.
-* Built government and recreation stay off the small panel, and spaceports off both, as in the original (`0x5780e0`).
+* **Our fleet now lasts as long as in the original from every side** (1.5 seconds off on average, 2.5 before; chance alone gives
+  up to 1.9). It lasted too long because the enemy reached it too late, not because it stops.
+* **The fleet's stops were no fault.** Recordings with a row every 1.5 seconds cannot show a stop, and moons near its way
+  make most of them. In the 17 battles that can be compared the original stops in 6, the port in 6.0.
+* Four rules traced: carriers fly round what is in the way, ways go round a task force's ships, the first ways ignore other
+  task forces, and carriers pick the original's hiding places when the enemy starts in the south.
+* Pinell keeps its results: 12 of 12 won without orders, 24 of 24 retreats won with 57 ships away (56 once).
 
 ## Left
 
-* QA has not yet looked at the save again in a build with this.
+* The planet at Tania falls some 3.3 seconds off the original by side (2.5 before; chance gives up to 2.8), mostly from -x+y, where
+  there are only four recordings. More recordings from there would tell.
+* That the ships' middle is still [0, 0] at the first plan is inferred from the recordings and the order of the code; where it is
+  set up was not read.
 
 ## Traps
 
-* A changed file moved into place with `mv` keeps its older time, and Cargo then builds without it: `touch` it.
-* `MOO3_RE/income88/pic.sh EXE NAME clicks...` pictures a client on that save. `--click 731,522 --click 555,577
-  --click 70,380,double` opens the home planet from the opening SitRep, by way of the PLANETS list.
+* Before counting how often something happens in the recordings in `MOO3_RE/watch90`, look at their time steps: files `r*` and
+  some `s*` have gaps of 1.5 seconds. `tania91_moonstops.py` leaves those out and matches on side and moons.
+* `stops.py` there reads `p_all.jsonl` whatever file it is given.
+* `tania91_build.sh NAME` builds only the probe, in one to two minutes, in a folder of its own.
