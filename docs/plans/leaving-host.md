@@ -1,0 +1,26 @@
+# Plan: a woken player and a host that is just leaving (row 4.20)
+
+`net::tests::a_woken_player_takes_over_with_the_others` failed once on GitHub's Windows machine (the run of PR 773): the woken
+player, first in line to host, stopped with "the others went on without this computer", though the host had left.
+
+## Cause
+
+A host's turn thread dropped its players' connections first and its door after them. A player who had just woken knocks as soon as it
+loses the host. If it came in between, the door still answered, and the player took the host for one that plays on.
+On a slow computer players can meet this. Shown with the old code in two ways:
+
+* With 20 ms between the two, the test fails every time (9 of 9 with 20, 100 and 300 ms), at the same place with the same message.
+* Without any change, 12 copies on two processors with 4 busy loops: 14 of 36 fail.
+
+## Steps
+
+1. A leaving host shuts its door before it lets go of its players.
+2. That does not cover a host whose program is ended from outside. So an answer to a knock counts only if there is one again a second
+   later (`STILL_THERE`, in `Way::knock`), for ports and rooms, woken guests and woken hosts. Who is really given up hears it a
+   second later than before.
+3. A test in which the host takes the knock and is then gone.
+4. The other sleep and wake tests read for the same weakness. The tests that open a relay's room
+   themselves try again when a busy PC holds it up, and one no longer counts on the relay answering within 3 seconds.
+5. Repeats on two processors, protocol document, plan row, handoff.
+
+No message changes, so `PROTOCOL` stays.

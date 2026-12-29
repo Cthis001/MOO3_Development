@@ -1,9 +1,10 @@
-# Handoff: the armor Ship Design opens on (part of row 7.14), 2026-12-28
+# Handoff: a woken player and a host that is just leaving (row 4.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
+([the armor Ship Design opens on](docs/handoffs/ship-design-armor/handoff.md),
+[what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
 [a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
 [how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
 [the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
@@ -149,20 +150,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/design-armor-not-researched.md). The network protocol stays.
+[Plan and causes](docs/plans/leaving-host.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
 
-* **Ship Design leaves out armor the empire has not researched** as it opens a design, on NEW DESIGN and
-  CURRENT DESIGNS, as the original does. Evon turn 20 opens on "Titanium", 10 AU, 100 points, 2.00, ship 308 AU.
-  Trilarian turn 41 and Klackon turn 200 open as before.
-* SELECTED ITEM INFORMATION then names the thickness last put in a design, "No Armor" as a rule, though the
-  class counts in full. That is the original's own fault, kept (bug 208).
+* `a_woken_player_takes_over_with_the_others` failed once on GitHub's Windows machine. **The game was at fault**: a host that left
+  hung up on its players before it shut its door. A player just woken knocked in between, took the host for one that plays
+  on, and its network game ended with "the others went on without this computer".
+* A leaving host now shuts its door first, and an answer to a knock counts only if there is one again a second later. That holds for
+  ports and relays, for woken guests and woken hosts.
+* The other sleep and wake tests were read for the same weakness and repeated under load. The two that knock at a relay's room got more
+  time for a busy relay.
 
 ## Left
 
-* A hull size or class the empire has not researched drops out the same way. No save shows one, so what the
-  boxes then say (the port: their first line) was not compared.
-* CURRENT DESIGNS was not compared with the original's screen for such a design; it follows the code.
+* One of about 470 passing runs of that test took 18 seconds instead of 10. It was not seen again and is not explained.
+* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
 
 ## Traps
 
-* A new game gives Very Light Armor by dice, so the same premade design opens differently from game to game.
+* Load on all 20 processors did not bring this out (120 old runs passed). **Two processors for 12 copies and 4 busy loops did**: 14 of
+  36 old runs failed. Pin the processors (`SetProcessAffinityMask`; children inherit it) before believing that a network test is sound.
