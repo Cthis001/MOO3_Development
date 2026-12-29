@@ -4,6 +4,10 @@
 //!
 //! `MOO3_INSTALL_DIR=... CONQUERED_SAVE=qaB_conquered_orig_t203.gam cargo test
 //! --release -p moo3-sim --test conquered_planet -- --ignored --nocapture`
+//!
+//! `pinell_iv_falls_again` plays that turn from the save before it
+//! (`LANDING_SAVE=qaB_landing_orig_t202.gam`, with `CONQUERED_SAVE`), by the
+//! rules of today and of network protocol 88, over other dice.
 
 #![allow(clippy::unwrap_used)]
 
@@ -19,6 +23,104 @@ fn planet(s: &GameState) -> &Planet {
     &s.galaxy.systems[AT.0].as_ref().unwrap().planets[AT.1]
 }
 
+fn config(install: &moo3_data::install::Install) -> moo3_sim::GalaxyConfig {
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    }
+}
+
+/// Sets what each empire takes that turn against the original's next save.
+/// The troops are put down on the planet, with no space battle or bombardment
+/// before them.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR, LANDING_SAVE and CONQUERED_SAVE"]
+fn pinell_iv_falls_again() {
+    use moo3_sim::ground::{unit, GroundForce, Siege, Trooper, UnitRows, CONQUERED};
+    let (Some(Ok(install)), Ok(before), Ok(after)) = (
+        moo3_data::install::Install::from_env(),
+        std::env::var("LANDING_SAVE"),
+        std::env::var("CONQUERED_SAVE"),
+    ) else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR, LANDING_SAVE and CONQUERED_SAVE");
+        return;
+    };
+    let config = config(&install);
+    let load = |p: &str| GameState::from_original(&std::fs::read(p).unwrap(), p, &config).unwrap();
+    let (mut start, fell) = (load(&before), load(&after));
+    let (loser, winner) = (planet(&start).owner.unwrap(), planet(&fell).owner.unwrap());
+    let orbit = planet(&start).orbit;
+    let star = moo3_core::StarId(AT.0 as u32);
+    println!("loser {loser:?} winner {winner:?}");
+    let show = |what: &str, s: &GameState| {
+        let e = |id: moo3_core::EmpireId| {
+            let e = s.empires.iter().find(|e| e.id == id).unwrap();
+            let planets = s.galaxy.systems.iter().flatten().flat_map(|s| &s.planets);
+            let own = planets.filter(|p| p.owner == Some(id));
+            let product: i64 = own.map(|p| p.economy.gross_product).sum();
+            (e.ledger.taxes, product, e.research, e.capital)
+        };
+        let p = planet(s);
+        println!(
+            "{what:<10} loser {:?} winner {:?} planet product {} state {} owner {:?}",
+            e(loser),
+            e(winner),
+            p.economy.gross_product,
+            p.worst_unrest(),
+            p.owner
+        );
+    };
+    show("t202", &start);
+    show("original", &fell);
+    let elite = Trooper {
+        rows: UnitRows {
+            kind: unit::BATTLEOID,
+            level: 5,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    start.skip.space_battles = true;
+    let p = &mut start.galaxy.systems[AT.0].as_mut().unwrap().planets[AT.1];
+    p.troops.push(GroundForce {
+        empire: winner,
+        units: vec![elite; 150],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: false,
+        name: String::new(),
+    });
+    let mut quiet = start.clone();
+    quiet.skip.ground_battles = true;
+    start.ground.sieges.push(Siege {
+        star,
+        orbit,
+        turns: 0,
+    });
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    let past = builds.find(|p| p.conquests_in_battle).unwrap();
+    for seed in 0..4 {
+        for (what, from, rules) in [
+            ("no battle", &quiet, Default::default()),
+            ("today", &start, Default::default()),
+            ("as in 88", &start, past),
+        ] {
+            let mut s = from.clone();
+            s.seed = s.seed.wrapping_add(seed * 7919);
+            let r = s.advance_by(&[], rules);
+            assert!(r
+                .ground
+                .iter()
+                .all(|g| g.star != star || g.result == CONQUERED));
+            show(what, &s);
+        }
+    }
+}
+
 #[test]
 #[ignore = "measuring tool: needs MOO3_INSTALL_DIR and CONQUERED_SAVE"]
 fn a_planet_just_conquered() {
@@ -29,13 +131,7 @@ fn a_planet_just_conquered() {
         eprintln!("skipped: set MOO3_INSTALL_DIR and CONQUERED_SAVE");
         return;
     };
-    let rules = install.rules().unwrap().game_rules().unwrap();
-    let designs = install.ship_designs().unwrap();
-    let config = moo3_sim::GalaxyConfig {
-        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
-        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
-        ..Default::default()
-    };
+    let config = config(&install);
     let data = std::fs::read(&path).unwrap();
     let load = |d: &[u8]| GameState::from_original(d, &path, &config).unwrap();
     let state = load(&data);

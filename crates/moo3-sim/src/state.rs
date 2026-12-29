@@ -477,12 +477,79 @@ pub struct PastRules {
     /// their scan gets to, by how things stand when they are asked and not
     /// when the turn ended ([`crate::sight`]). As until network protocol 87.
     pub sees_unexplored_lanes: bool,
+    /// A planet won in a ground battle is the winner's from the battle on,
+    /// not from the turn's ownership check ([`GameState::revolts`]), and an
+    /// invader's hold on its first region does not put that check off. A region
+    /// of an owned planet left empty is the owner's again, whoever holds it. An
+    /// empire that lost its capital is without one until the ground battles
+    /// of the turn after. As until network protocol 88.
+    pub conquests_in_battle: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 56] = [
+    pub const ALL: [PastRules; 57] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -541,6 +608,7 @@ impl PastRules {
             retreats_take_all: false,
             covers_apart: false,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -600,6 +668,7 @@ impl PastRules {
             retreats_take_all: false,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -659,6 +728,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -718,6 +788,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -777,6 +848,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -836,6 +908,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -895,6 +968,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -954,6 +1028,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1013,6 +1088,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1072,6 +1148,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1131,6 +1208,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1190,6 +1268,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1249,6 +1328,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1308,6 +1388,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1367,6 +1448,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1426,6 +1508,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1485,6 +1568,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1544,6 +1628,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1603,6 +1688,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1662,6 +1748,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1721,6 +1808,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1780,6 +1868,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1839,6 +1928,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1898,6 +1988,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1957,6 +2048,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2016,6 +2108,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2075,6 +2168,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2134,6 +2228,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2193,6 +2288,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2252,6 +2348,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2311,6 +2408,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2370,6 +2468,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2429,6 +2528,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2488,6 +2588,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2547,6 +2648,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2606,6 +2708,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2665,6 +2768,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2724,6 +2828,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2783,6 +2888,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2842,6 +2948,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2901,6 +3008,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2960,6 +3068,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3019,6 +3128,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3078,6 +3188,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3137,6 +3248,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3196,6 +3308,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3255,6 +3368,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3314,6 +3428,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3373,6 +3488,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3432,6 +3548,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3491,6 +3608,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3550,6 +3668,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3609,6 +3728,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3668,6 +3788,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3727,6 +3848,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3786,6 +3908,7 @@ impl PastRules {
             retreats_take_all: true,
             covers_apart: true,
             sees_unexplored_lanes: true,
+            conquests_in_battle: true,
         },
     ];
 
@@ -4783,6 +4906,13 @@ impl GameState {
     /// first if `start_forces` (a new game or a loaded turn-1 save), once
     /// what their units cost is kept.
     fn open_turn_forming(&mut self, start_forces: bool) {
+        // Every AI player, a person's own too, starts by looking for a capital
+        // where the old one is gone (`0x654780`). The original undoes that
+        // with the rest of what they did (`0x4b0070`) and does it again after
+        // the ground battles; the port lets it stand.
+        if !self.past.conquests_in_battle {
+            self.replace_capitals();
+        }
         self.tidy_targets();
         let people: Vec<EmpireId> = self
             .empires
@@ -4808,6 +4938,15 @@ impl GameState {
         }
         for id in people {
             self.advise(id);
+        }
+    }
+
+    /// Every empire whose capital is no longer its own gets another
+    /// ([`crate::capital`]).
+    fn replace_capitals(&mut self) {
+        for (i, star, orbit) in crate::capital::moves(self) {
+            self.empires[i].home = Some(star);
+            self.empires[i].capital = Some(orbit);
         }
     }
 
@@ -5089,10 +5228,7 @@ impl GameState {
                     self.capture_technologies(&report.ground);
                     // The turn's last state step (slot 18): every empire's
                     // capital check.
-                    for (i, star, orbit) in crate::capital::moves(self) {
-                        self.empires[i].home = Some(star);
-                        self.empires[i].capital = Some(orbit);
-                    }
+                    self.replace_capitals();
                 }
                 Phase::Bombardment => {
                     crate::ground::bombard_planets(self);
@@ -5387,6 +5523,7 @@ impl GameState {
                 // Kept for exactly those whose turn opened as a
                 // person's, also when they left since.
                 viceroys_ran: kept_upkeep.iter().any(|k| k.0 == e.id),
+                conquests_in_battle: past.conquests_in_battle,
                 owners_work_moons: past.before_prompt_footing,
                 owners_judge_sites: past.owners_judge_sites,
                 // Paid with the orders (`pay_budget_items`), which do
@@ -6309,7 +6446,12 @@ impl GameState {
                 p.standing.struck = p.standing.struck.saturating_sub(1);
             }
         }
-        crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth, self.past.crumbs_stay);
+        crate::homeworld::apply_growth(
+            &mut self.galaxy.systems,
+            &growth,
+            self.past.crumbs_stay,
+            self.past.conquests_in_battle,
+        );
         // What the planet screen shows of it.
         let planets = self.galaxy.systems.iter_mut().flatten();
         for (planet, deltas) in planets.flat_map(|s| &mut s.planets).zip(&growth) {
@@ -6470,6 +6612,9 @@ impl GameState {
                 if p.migration_targets == 0 || fresh.contains(&(star, p.orbit)) {
                     continue;
                 }
+                if crate::breakaway::invaded(p) && !self.past.conquests_in_battle {
+                    continue;
+                }
                 let Some(e) = self.empire(owner) else {
                     continue;
                 };
@@ -6530,6 +6675,7 @@ impl GameState {
             past: self.past.holders_limits_whole,
             crumbs_stay: self.past.crumbs_stay,
             spills_forget: self.past.spills_forget,
+            conquests_in_battle: self.past.conquests_in_battle,
         };
         let (seed, key) = (self.seed, self.turn_key());
         crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {

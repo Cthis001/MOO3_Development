@@ -1,9 +1,10 @@
-# Handoff: a battle in real time on a slow computer (row 8.1), 2026-12-29
+# Handoff: a conquered planet changes hands at the end of the turn (row 8.2), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
+([a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
+[a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
 [other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
 [the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
 [the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
@@ -158,26 +159,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.1-battle-on-a-slow-computer.md); the original's clocks are in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md), "A battle's clocks". No turn rule, order,
-protocol or save changes.
+[Plan and figures](docs/plans/8.2-planet-changes-hands.md); the original's code is in
+[`ground-combat.md`](docs/reverse-engineering/ground-combat.md), "Whose region is it". Network protocol 89; older games
+keep the older rule (`PastRules::conquests_in_battle`).
 
-* **A watched battle ran in slow motion below 4 pictures a second**: it went on by at most 0.25 seconds a picture. The
-  original's goes on by all the time gone by, so the port's does now (`battle_view::goes_on`).
-* Over the network the host always kept real time, so a slow player's picture fell behind it; now it keeps up. How a
-  battle comes out never went by the pictures, only by the orders.
-* The port's own, in a game played alone: a gap over 10 seconds (the computer slept) and putting the turn in place after an
-  order do not count. The camera still goes at most 0.25 seconds a picture (0.1 in the original).
+* **A planet won in a ground battle works for its old owner to the end of that turn**: income, growth, unrest, queues,
+  orbitals and capital. The ownership check then hands it over (`breakaway.rs`, `conquer`).
+* **A region left empty stays with the invader who holds it.** The port gave it back to the planet's owner.
+* An invader on a planet's first region puts the rest of that check off (original bug 214, kept).
+* A lost capital is replaced as the next turn opens.
+* `moo3-client --battle invaded` (with `--load` or `--galaxy`) puts 150 of the nearest empire's troops on the player's
+  smallest colony, or at `--battle-star N`.
+
+## For QA
+
+1. Start with `--battle invaded --load SAVE` on a save with two planets or more. The start-up line names the star and orbit.
+2. Note Tax Income and the planet's figures, end the turn and fight the ground battle. The planet is the enemy's when the
+   turn is over; the SitRep has the ground battle's line and none for the lost planet, as in the original.
+3. The turn's money still counts the planet; from the next turn it does not.
+4. With `--battle-star` at the capital: the next turn opens with another capital, or the game is lost with the last planet.
 
 ## Left
 
-* SPACE stops the picture for one player in a network battle too, while the host's clock goes on. It is the port's own
-  key; nothing falls out of step, but that player sees the battle late from then on. Read in the code, not tried.
-* The planet attacked on the bombardment screen (`App::play_siege`) has the same 0.25 seconds; what the original does
-  there was not read.
-* The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
+* A computer landing on the player by itself has not been seen in either game.
+* A conquered planet of the Guardian was not looked up in the original; it passes as before.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* To slow a client down from outside, stop and resume its process twice a second: `slow91.py` with `live.py` in
-  `MOO3_RE/battlectl`. Read the countdown against real time.
+* `GameState::past` cannot be set from an integration test: play old rules with `advance_by`.
+* Three builds at once run this PC out of memory ("paging file is too small", os error 1455). It is no fault of the
+  code: build with `-j 4`.

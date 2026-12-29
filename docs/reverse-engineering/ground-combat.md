@@ -734,13 +734,34 @@ climate class (`0x6b1430` over `0x6ca7d0`;
 * Nothing new is built in a region an invader holds (`0x651800`, `0x64f7d0`).
 
 Ported on the region itself (`Region::holder`, `held_by`), loaded from the
-original's saves too. The port gives a conquered planet over in the ground
-combat step, not at the later check of the same turn. What would show of it is
-kept back until that check (`Ground::fallen`, 2026-12-25): no unrest is rolled
-or told there that turn, so every region taken is at Unrest2 after it, and
-whether anyone lives there, or all are in revolt, is asked from the next turn
-on (the check either hands a planet over or asks that, never both). Left: the
-turn's income and growth there are the new owner's.
+original's saves too. Until network protocol 88 the port gave a conquered planet
+over in the ground combat step and kept back what would show of it
+(`Ground::fallen`).
+
+**When it changes hands (row 8.2, 2026-12-29).** Only the ownership check
+(`0x69c8b0`, called by `0x403a50` late in the ageing step) gives a conquered
+planet to its winner. The battle marks regions and nothing more. In between, the
+planet is the old owner's in everything:
+
+* Its income, upkeep, growth, unrest and migration of that turn are the old
+  owner's. Its queues, orbitals and seats of government stand until the check, and
+  the war loss is worked out then, with the value the planet has then.
+* The old owner's capital is still the capital at the capital check of the ground
+  combat step (`0x6549d0`), so an empire that lost it is without one until its
+  computer player next runs (`0x654780`), or the person's turn opens.
+* A planet whose *first* region an invader holds gets no other check: it does not
+  revolt, die out or stop being a migration target until the invader has all of it
+  or is gone (original bug 214).
+* A region that empties keeps its owner while the planet has one (`0x6be030` looks
+  at planet `+0x14`). The port gave an emptied region back to the planet's owner,
+  so an invader could lose what it held and a won planet was not wholly won.
+
+Ported in `breakaway.rs` (`GameState::revolts`, `conquer`) and
+`migration::add` since protocol 89; `PastRules::conquests_in_battle` is the
+older rule. Set against the original's saves of turns 202 and 203 (Pinell IV,
+QA's KLACKON game, probe `pinell_iv_falls_again`): the planet's product on the
+turn it fell is 288 in the original, 235 to 311 over four seeds here, and was 1,198
+to 1,258 before. The winner's taxes are now those of a turn without the battle.
 
 **What such a region earns.** The planet's sums take every region: none of
 them asks whose it is (region slot 25 is asked only by the scrapping step

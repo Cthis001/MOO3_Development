@@ -1367,23 +1367,28 @@ pub(crate) fn grow(
 /// Adds [`grow`]'s changes to the regions through region slot 13
 /// (`0x6bccc0`, [`crate::migration::add`]): one left with next to no one is
 /// empty and forgets whose people they were. `crumbs_stay` is
-/// [`crate::PastRules::crumbs_stay`].
+/// [`crate::PastRules::crumbs_stay`], `freed`
+/// [`crate::PastRules::conquests_in_battle`].
 pub(crate) fn apply_growth(
     systems: &mut [Option<StarSystem>],
     deltas: &[Vec<Fixed>],
     crumbs_stay: bool,
+    freed: bool,
 ) {
     let planets = systems.iter_mut().flatten().flat_map(|s| &mut s.planets);
     for (planet, deltas) in planets.zip(deltas) {
+        let free = freed || planet.owner.is_none();
         for (region, &d) in planet.body.regions.iter_mut().zip(deltas) {
             if !crumbs_stay && region.population > Fixed::ZERO {
-                crate::migration::add(region, d);
+                crate::migration::add(region, free, d);
                 continue;
             }
             region.population = (region.population + d).max(Fixed::ZERO);
             if region.population == Fixed::ZERO {
                 region.people = None;
-                region.holder = None;
+                if free {
+                    region.holder = None;
+                }
             }
         }
     }
@@ -1737,6 +1742,8 @@ pub(crate) struct EmpireEconomy<'a> {
     /// Its viceroys have set this turn's tax rates already, as a person's
     /// do when their turn opens ([`run_viceroys`]).
     pub viceroys_ran: bool,
+    /// [`crate::PastRules::conquests_in_battle`].
+    pub conquests_in_battle: bool,
     /// An earlier build's rule ([`crate::PastRules::before_prompt_footing`]).
     pub owners_work_moons: bool,
     /// Another ([`crate::PastRules::owners_judge_sites`]).
@@ -1795,6 +1802,7 @@ fn economies<'a>(state: &'a crate::GameState, effects: &'a [Vec<Entry>]) -> Vec<
             holdings: &e.holdings,
             kept_orders: &e.kept_orders,
             viceroys_ran: false,
+            conquests_in_battle: state.past.conquests_in_battle,
             owners_work_moons: state.past.before_prompt_footing,
             owners_judge_sites: state.past.owners_judge_sites,
             military_grants: 0,
@@ -3795,6 +3803,7 @@ pub(crate) fn produce(
         let meal = crate::harvesters::feed(
             &mut planet.body.regions,
             crate::migration::people_of(&info),
+            empire.conquests_in_battle,
             &gov.unrest_bad,
             worth,
         );
@@ -4053,7 +4062,7 @@ mod tests {
                 planets: vec![planet],
             })];
             let shrink = Fixed::parse_decimal("-0.0073").unwrap();
-            apply_growth(&mut systems, &[vec![shrink; 2]], crumbs_stay);
+            apply_growth(&mut systems, &[vec![shrink; 2]], crumbs_stay, false);
             let regions = &systems[0].as_ref().unwrap().planets[0].body.regions;
             [0, 1].map(|i| (regions[i].population > Fixed::ZERO, regions[i].holder))
         };

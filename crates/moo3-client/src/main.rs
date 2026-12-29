@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade|undefended|invaded [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -44,7 +44,10 @@
 //! defender's home planet; the bombardment phase follows it if it is won
 //! (row 8.2). `--battle undefended` is an invasion with the defender's
 //! ships and bases taken away, so that an assault there is always won and
-//! the bombardment phase opens. A staged game is not the
+//! the bombardment phase opens. `--battle invaded` is the other way
+//! round: the nearest other empire's troops stand on a planet of the
+//! player's (at `--battle-star N`, else the colony with the fewest
+//! people), so the next turn fights for it. A staged game is not the
 //! game its save would replay, so it cannot be saved; it cannot be
 //! played over the network either.
 
@@ -81,7 +84,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended|invaded [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -229,9 +232,10 @@ fn parse_args() -> Result<Args, String> {
                     "space" => Staging::Space,
                     "invade" => Staging::Invade,
                     "undefended" => Staging::Undefended,
+                    "invaded" => Staging::Invaded,
                     v => {
                         return Err(format!(
-                            "--battle takes space, invade or undefended, not {v}"
+                            "--battle takes space, invade, undefended or invaded, not {v}"
                         ))
                     }
                 })
@@ -19513,6 +19517,7 @@ fn run() -> ExitCode {
                             Staging::Space => "a space battle",
                             Staging::Invade => "an invasion",
                             Staging::Undefended => "an undefended invasion",
+                            Staging::Invaded => "an enemy landing",
                         },
                         b.star.0,
                         state
