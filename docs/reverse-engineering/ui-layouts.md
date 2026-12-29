@@ -5574,6 +5574,17 @@ has that list, so in NEW DESIGN it returns at once.
   last design's name (`SysCorOut098` in cthis's turn-26 screenshot), the bucket its
   parts with the first line picked, and CONFIRM DESIGN (`SDButn06`) is
   shown. CLEAR QUEUED (`ClrQuedB`) is hidden (`+0x9c`).
+- **The copy leaves out what the empire has not researched** (`0x5099a0`,
+  both tabs, 2026-12-28). Each frame part (hull size, hull style, armor class,
+  thickness) is looked up in the catalog by its technology (`+0x10`) and put in
+  from there; one not found is dropped, and the totals are worked out without
+  it. The other parts are copied as they are. The Evon save of turn 20 knows
+  No Armor and Light Armor only, so its "Defense Base" (Very Light) opens as
+  "Titanium", 10 AU, 100 points, deflection 2.00, 308 AU; with Very Light known
+  (Trilarian turn 41) it is 8 AU, 50, 1.00, 305 AU. SELECTED ITEM INFORMATION
+  names the class and thickness last put in any design (`+0x130`, `+0x12c`):
+  No Armor on NEW DESIGN, as `0x4ff1e0` puts the first in; on CURRENT DESIGNS
+  that of the design picked before (`original-bugs.md`, 208).
 - CURRENT DESIGNS (flag 0): the three drop-downs are the filters (Ship
   Size, Mission, Stealth, all ALL); `0x517cd0` fills `SR000000` with a
   `CurrentDesignEntry` for each design the filters let through

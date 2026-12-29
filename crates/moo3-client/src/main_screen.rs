@@ -3928,6 +3928,9 @@ pub struct NewDesign {
     /// for. Its words stay until a line is lit again (`0x516630`), on both
     /// tabs ([`NewDesign::light`], [`light_current`]).
     pub pane: Option<(Box<moo3_data::ShipDesign>, usize)>,
+    /// The armour class and thickness last put in a design on either tab
+    /// (`+0x130`, `+0x12c`), which the pane names ([`NewDesign::told`]).
+    pub last_armour: Vec<moo3_data::ships::Component>,
     /// The fighter and missile chassis options turned on: they stay on
     /// when WEAPONS is opened again (`original-bugs.md`).
     pub chassis_options: [Vec<usize>; 2],
@@ -3963,11 +3966,25 @@ impl NewDesign {
     /// in SELECTED ITEM INFORMATION. Past the end of the parts there is none
     /// to light, and the old words stay.
     pub fn light(&mut self) {
-        if let Some(d) = &self.draft {
-            if self.part_pick < bucket_len(&d.design) {
-                self.pane = Some((Box::new(d.design.clone()), self.part_pick));
+        if let Some(d) = self.draft.as_ref().map(|d| d.design.clone()) {
+            let told = self.told(d);
+            if self.part_pick < bucket_len(&told) {
+                self.pane = Some((Box::new(told), self.part_pick));
             }
         }
+    }
+
+    /// Design `d` as SELECTED ITEM INFORMATION tells of it (`0x500b80`): an
+    /// armour class or thickness it lacks is named after the one last put in
+    /// a design, though it counts for nothing in the figures.
+    fn told(&mut self, mut d: moo3_data::ShipDesign) -> moo3_data::ShipDesign {
+        for last in &mut self.last_armour {
+            match d.frame.iter().find(|c| c.class == last.class) {
+                Some(own) => *last = own.clone(),
+                None => d.frame.push(last.clone()),
+            }
+        }
+        d
     }
 
     /// The design shown whole again (`0x516b40`): the parts, the details
@@ -5541,12 +5558,35 @@ pub fn light_current(
     picks: CurrentPicks,
     nd: &mut NewDesign,
 ) {
+    // The screen opened on NEW DESIGN, which put its armour in first.
+    if nd.last_armour.is_empty() {
+        let mut opening = NewDesign::default();
+        seed_new_design(state, player, &mut opening);
+        nd.last_armour = opening.last_armour;
+    }
     let design = picked_design(state, player, picks);
     if let Some(d) = design.and_then(|(_, d)| d.data.as_deref()) {
-        if picks.part < bucket_len(d) {
-            nd.pane = Some((Box::new(d.clone()), picks.part));
+        let told = nd.told(work_copy(state, player, d));
+        if picks.part < bucket_len(&told) {
+            nd.pane = Some((Box::new(told), picks.part));
         }
     }
+}
+
+/// Design `d` of the empire shown as both design tabs show it, without
+/// armour the empire has not researched (`0x5099a0`).
+fn work_copy(
+    state: &GameState,
+    player: Option<EmpireId>,
+    d: &moo3_data::ShipDesign,
+) -> moo3_data::ShipDesign {
+    shown_empire(state, player)
+        .and_then(|id| state.empire(id))
+        .and_then(|e| design_catalog(state, e))
+        .map_or_else(
+            || d.clone(),
+            |(catalog, _)| moo3_sim::designer::Draft::of_design(&catalog, d).design,
+        )
 }
 
 /// The same for CURRENT DESIGNS' picked design and part, before anything
@@ -5569,6 +5609,9 @@ pub fn current_design_info(
     let Some(d) = design else {
         return Vec::new();
     };
+    let mut opening = NewDesign::default();
+    seed_new_design(state, player, &mut opening);
+    let d = &opening.told(work_copy(state, player, d));
     match bucket_lines(names, d).get(picks.part) {
         Some(l) => item_info(names, d, l.item),
         None => Vec::new(),
@@ -5627,7 +5670,8 @@ pub const CONFIRM_AT: &str = "_confirm@273,399";
 /// `0x90b084` set): a copy of the empire's last design, obsolete ones
 /// included (`0x5092b0(0, -1, -1, -1)`, `0x5099a0`), its size, class and
 /// mission in the boxes, that design's own name, and the armour line
-/// picked.
+/// picked. Armour the empire has not researched is left out
+/// ([`moo3_sim::designer::Draft::of_design`]).
 pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
     *nd = NewDesign {
         started: true,
@@ -5642,6 +5686,9 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     let Some((catalog, _)) = design_catalog(state, e) else {
         return;
     };
+    // An empty design comes first, with the first of each (`0x4ff1e0`).
+    let first = [catalog.armors.first(), catalog.thicknesses.first()];
+    nd.last_armour = first.into_iter().flatten().cloned().collect();
     let Some(last) = e
         .designs
         .iter()
@@ -5651,22 +5698,9 @@ pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut New
     else {
         return;
     };
-    let design = last.clone();
-    let same = |list: &[moo3_data::ships::Component], tag: &moo3_data::ships::Tag| {
-        list.iter().position(|c| {
-            moo3_sim::designer::base_of(&c.item).is_some_and(|b| b.application == *tag)
-        })
-    };
-    let hull = same(&catalog.hulls, &last.hull);
-    let style = same(&catalog.styles, &last.hull_style);
-    let d = moo3_sim::designer::Draft {
-        design,
-        hull,
-        style,
-        mission: Some(last.mission),
-    };
-    nd.hull = hull.unwrap_or(0);
-    nd.style = style.unwrap_or(0);
+    let d = moo3_sim::designer::Draft::of_design(&catalog, last);
+    nd.hull = d.hull.unwrap_or(0);
+    nd.style = d.style.unwrap_or(0);
     nd.mission = last.mission;
     nd.name = NameBox::of(&last.name);
     nd.draft = Some(d);
@@ -6034,7 +6068,8 @@ pub fn current_design_view(
         grey_part_buttons(&mut v, None);
         return Some((v, Table::new("SDBucket", &[0], &[]), tab, list, line, None));
     };
-    let (bucket, part) = show_design(&mut v, names, d, Some(picks.part));
+    let d = work_copy(state, player, d);
+    let (bucket, part) = show_design(&mut v, names, &d, Some(picks.part));
     Some((v, bucket, tab, list, line, part))
 }
 
@@ -10396,6 +10431,92 @@ pub(crate) mod tests {
             let (n, name) = r[0].split_at(2);
             n.parse::<u32>().is_ok() && name.starts_with(' ')
         }));
+    }
+
+    /// Armour the empire has not researched drops out of a design as either
+    /// tab opens it (`0x5099a0`), and the pane names the thickness last put
+    /// in, as QA saw on the Evon save of turn 20.
+    #[test]
+    fn armour_not_researched_drops_out_of_a_design_opened() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let design = state.fleet_rules.as_ref().unwrap().design.clone().unwrap();
+        let mut parts = design.tech.applications.iter();
+        let very_light = parts
+            .find(|a| a.string_key.trim().eq_ignore_ascii_case("TAVLTARM"))
+            .map(|a| a.type_id.clone())
+            .unwrap();
+        let research = &state.races.as_ref().unwrap().research;
+        let mut rows = research.applications.iter();
+        let place = rows.position(|a| a.id == very_light).unwrap();
+        let know = |state: &mut GameState, known: bool| {
+            let app = &mut state.empires.iter_mut().find(|e| e.id == EmpireId(1));
+            let app = &mut app.as_mut().unwrap().tech.apps[place];
+            if known {
+                let mut p = app.project.unwrap_or_default();
+                p.state = moo3_sim::projects::state::COMPLETE;
+                app.project = Some(p);
+            } else {
+                app.project = None;
+            }
+        };
+        let figures = |state: &GameState| {
+            let mut nd = NewDesign::default();
+            seed_new_design(state, me, &mut nd);
+            assert_eq!(nd.name.field.text, "Defense Base");
+            let pane = pane_info(&names, &nd).unwrap();
+            let words = bucket_lines(&names, &nd.draft.as_ref().unwrap().design)[0]
+                .words
+                .clone();
+            let picks = CurrentPicks {
+                design: usize::MAX,
+                ..CurrentPicks::default()
+            };
+            let now = current_design_view(state, me, &names, picks).unwrap();
+            assert_eq!(now.1.rows[0][0], words);
+            nd.pane = None;
+            light_current(state, me, picks, &mut nd);
+            assert_eq!(pane_info(&names, &nd).unwrap(), pane);
+            assert_eq!(current_design_info(state, me, &names, picks), pane);
+            let told: Vec<String> = pane.into_iter().map(|l| l.1).skip(1).collect();
+            (words, told)
+        };
+        let e = state.empire(EmpireId(1)).unwrap();
+        let none = part_name(&names, &design_catalog(&state, e).unwrap().0.thicknesses[0]);
+        know(&mut state, true);
+        assert_eq!(
+            figures(&state),
+            (
+                "ArmTitan VLtArmor".to_owned(),
+                ["8 AU", "VLtArmor", "50", "1.00"].map(str::to_owned).into()
+            )
+        );
+        know(&mut state, false);
+        assert_eq!(
+            figures(&state),
+            (
+                "ArmTitan".to_owned(),
+                ["10 AU", none.as_str(), "100", "2.00"]
+                    .map(str::to_owned)
+                    .into()
+            )
+        );
+        // It can be confirmed so, and the order takes it.
+        let mut nd = NewDesign::default();
+        seed_new_design(&state, me, &mut nd);
+        let order = new_design_click(4, &state, me, &mut nd);
+        let Some(Command::AddDesign { data }) = order else {
+            panic!("{:?}", nd.asks)
+        };
+        let made = moo3_data::ShipDesign::parse("order", &data).unwrap();
+        assert!(made
+            .frame
+            .iter()
+            .all(|c| c.class.as_str().trim() != "ArmorThk"));
     }
 
     /// With no design to work on, right after CONFIRM DESIGN, the item
