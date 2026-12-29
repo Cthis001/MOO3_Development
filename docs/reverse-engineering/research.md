@@ -182,6 +182,10 @@ pass 199).
    by a roll of 1 to 3, minus 2: so by -1, 0 or +1. The result is at least
    0 and, unless it is 80 or more, at most 50.
 
+Six of the technologies that are rolled need no research, so an empire knows them on turn 1 or never: `VLtArmor`,
+`LitArmor`, `ECM_1`, `ECCM_1`, `SpinlMnt` and `FtrWpn07`. Players roll like computers. 145 new games of the original and
+1,600 of the port agree race by race ([figures](../plans/starting-technologies.md)).
+
 ## Application projects
 
 A project (`tApplicationResearchProgress`, made by `0x55e400`) holds, for

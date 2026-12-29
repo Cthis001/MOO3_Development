@@ -1,9 +1,10 @@
-# Handoff: a new game's report on turn 1 (rows 8.8 and 8.12), 2026-12-29
+# Handoff: the technologies a new game starts with (row 8.12), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
+([a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
+[what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
 [the power of the New Orions' strike](docs/handoffs/new-orions-strike-power/handoff.md),
 [no difficulty bonus under auto-run](docs/handoffs/auto-run-difficulty/handoff.md),
 [whole games against the original's](docs/handoffs/whole-games/handoff.md),
@@ -168,33 +169,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/turn-1-sitrep.md).
+No fault, and no code changed. [Figures](docs/plans/starting-technologies.md).
 
-* **A new game opens the SitRep on turn 1 when there is news**, as the original does. The port always worked the news out
-  while it made the game, but nothing opened the report; only its button did. With MASTER'S NOTES on, the original does
-  not open it on turn 1, not even after the note's CLOSE, and nor does the port (`Hud::opening_news`, `Hud::galaxy_opens`).
-* **The odds are the original's.** 118 fresh games of the original (small cluster, three computer players) against 600 of the
-  port: news for the player in 52% and 57%, pairs of empires in contact 1.28 and 1.44 a game, leaders 16% and 16%, a found
-  technology 6% and 10%, a second colony 3% and 3%. All within chance.
-* **A technology an event gives is told once**, by the event's own line. The port also told it as a finished project
-  (`0x55fdf0` with 0), on later turns too.
-* **A splinter colony of the finder's own people becomes the finder's at the next ownership check**, which tells of the
-  new colony. In the home system that is turn 1: the colony starts with no output and the empire's planet tax rate, as in
-  the original's first saves. Protocol 96, `rules-96.moo3save`; earlier games keep the old rule
-  (`PastRules::splinters_join_at_once`).
+* **The armor a new game starts with is chance in both games.** Very Light Armor, Light Armor, ECM I, ECCM I, Spinal Mount
+  and Fighter Mass Driver are rolled for each empire by its race's chance: 89% for a Nommo, 73% for a Human.
+* **The odds are the same**: 145 new games of the original against 1,600 of the port agree for each of the six, for Very
+  Light and Light Armor together, and for each race. Players get the same odds as computers.
+* **What QA saw is one roll.** A player without Very Light Armor gets Titanium "No Armor", 10 AU and 100 points (bug 208, kept).
+  That is about 1 Nommo game in 9, in the port too.
 
 ## For QA
 
-New games on a small cluster with three computer players, auto-run 0:
-
-* **MASTER'S NOTES off:** the SitRep opens on turn 1 in about half the games, with contact, a leader, a technology or a new
-  colony. The others stay on the map; that is right.
-* **MASTER'S NOTES on:** it does not open on turn 1, nor after CLOSE. Its button shows the lines.
-* **"While exploring a new system the ... technology has been discovered"** comes alone, without a second line that the
-  project is complete. Later random events that give a technology too.
-* **A second planet in the home system** (about 1 game in 30): the report tells of the new colony, and it has no output on turn 1.
-* The same in a network game, for each player, and when a turn 1 save is loaded.
-* A save from before this build still loads.
+* Compare starting technologies only over many games, or load one game's save in both. Four more Nommo starts will most
+  often all have Very Light Armor; any mix of the six is right.
+* Improved Thrusters needs Energy level 5, so nobody has it at the start but by an early find. That is rare in both
+  games (2 of 530 empires, 14 of 6,400).
 
 ## Left
 
@@ -202,6 +191,6 @@ New games on a small cluster with three computer players, auto-run 0:
 
 ## Traps
 
-* Three games say little: the same set-up gives contact in none or in several. Count at least 50.
-* The original remembers the number of computer players between games, so a script that clicks START NEW GAME must set it
-  each time. Scripts that make many new games in the original: `MOO3_RE/turn1news` (`run.sh`, `t1.py`).
+* Set races side by side: a Human's chance is 73% and a Psilon's 89%, so a mix of races shows differences that are none.
+* The probe and its counting scripts are in `MOO3_RE/starttech` (`zz_techs.rs`, `count3.py`). It reads the original's first
+  saves in `MOO3_RE/turn1news`; a later save has the same tree.
