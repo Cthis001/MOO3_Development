@@ -190,7 +190,7 @@ and the planet has an owner (`+0x14`). Two places post it:
   carry troops: the player's own landing;
 * `0x637770`, an AI method that walks a list of task forces and lands
   every one that belongs to the given empire (`0x49a520`) and is not
-  busy (`+0x75`).
+  finished (`+0x75`).
 
 Planets with landed troops of another empire then take part in the
 ground combat set-up of the turn (step 10). Fleet mission kinds other than 1 (settle)
@@ -972,8 +972,8 @@ ship answers it (slot 5):
   `+0x118`);
 * shields, armor, the hull and fighter bays add nothing.
 
-Ported as `Design::bombard` (from the design, so a rack counts while it
-has missiles in the design) and `ground::bombard_strength`. The order is
+Ported as `Design::bombard`, less the racks a ship fired empty in the
+battle before (`Fleets::emptied`, since protocol 94), and `ground::bombard_strength`. The order is
 `Bombard` (a task force of the issuer's at the planet, level 1 to 4, not
 its own planet), kept on `Ground::bombardments` and carried out in the
 turn's bombardment step (`ground::bombard_planets`, after space combat,

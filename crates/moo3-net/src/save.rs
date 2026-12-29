@@ -347,6 +347,7 @@ impl SaveGame {
                     |p| p.before_kept_orders,
                 ],
                 None => &[
+                    |p| p.moons_share_specials,
                     |p| p.cuts_star_specials,
                     |p| p.spills_forget,
                     |p| p.crumbs_stay,

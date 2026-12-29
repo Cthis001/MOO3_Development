@@ -2029,7 +2029,7 @@ Defend, Hold, Intercept and Assault. With none open it is 5.
 The planet returned is the target's (step 8) in every case after it.
 
 **The New Orions' choice.** Their first task force at the star that is
-not busy (`+0x75`), not moving (`0x49a520`) and has duty 5 at a planet
+not finished (`+0x75`), not moving (`0x49a520`) and has duty 5 at a planet
 that exists gives an aim: its planet (`+0x24` to `+0x26`) and empire
 (`+0x27`). The advantage they need is 0.9 throughout.
 
@@ -2098,7 +2098,8 @@ above, before each battle in `fight_battles`. What is simpler or a guess:
   system in the order they came to have them, their value from `planet_value`, their weights at most
   100,000,000, so the squares cannot overflow;
 * the port's task forces have no exploring duty, so step 4 clears none;
-* busy task forces (`+0x75`) are not known and count;
+* finished task forces (`+0x75`) need no check: the flag marks one with no
+  ships left (`0x49a340`, `0x49a400`, `0x49bb90`), which brings none;
 * the New Orions' duty names a star and an empire, not a planet, so their
   aim's planet is the first of that empire's at the star;
 * the dice are the original's (`Dice::of_battle`, since protocol 50), so a
@@ -2621,17 +2622,13 @@ from the global generator. `battle::tests` checks both rules
 to beat the planet before the first look.
 
 Since then the shooting goal's 1.5-second ticks and the rest of "How the
-computer's fleets fight" are ported (row 8.1). Still open: the bombardment
-power after the strike (`ai.md`,
-"After the strike": the port's 26,897 against about 44,000). The one-turn
+computer's fleets fight" are ported (row 8.1). So is the
+bombardment power after the strike (`ai.md`, "After the strike"). The one-turn
 compare (`driver.sh compare`, longrun saves) gives the same counts before
 and after.
 
 ## Open items
 
-- The bombardment power after a strike (`0x475bd0`, `0x525c70`,
-  `0x637080`): the port's 26,897 against about 44,000 (`ai.md`, "After
-  the strike").
 - The shield soak formula: which of the hit's factors are weapon-type
   modifiers (for example armor piercing against shields) is not yet tied to
   a sheet column.
