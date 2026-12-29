@@ -1,9 +1,10 @@
-# Handoff: the home planet's research points as a save opens (row 7.14), 2026-12-29
+# Handoff: other empires' fleets on the star map (row 7.14), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
+([the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
+[the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
 [areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
@@ -155,21 +156,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/loaded-research-points.md). No code changed.
+[Plan and figures](docs/plans/7.14-fleets-on-the-map.md); the rule is in
+[`ai.md`](docs/reverse-engineering/ai.md), "What an empire sees". Network protocol 88.
 
-* **61 against 69 research points at turn 52 is chance.** The viceroy queues improvements by dice as the loaded turn opens, and
-  the research share follows from the queue. With 56 of 300 dice the port gives the original's 61 and its expenses, 1068;
-  with other dice the original itself gives the port's 69 and 1084.
-* Turn 59 agrees in both games: 111 points and 438 AU.
+* **The map drew other empires' fleets too soon.** The original sees along a lane only with both its ends explored; the port
+  wanted one. It also marks the fleets at the star its scan goes on from, not the one it gets to (original bug 209, kept),
+  and works all this out once, as the turn ends.
+* It happened on loaded saves and in the port's own turns. Only the map and the computers' defence planning go by this scan.
+* `Fleets::seen` keeps who sees each task force, read from the original's saves too. Older games keep the older rule
+  (`PastRules::sees_unexplored_lanes`).
+* In 74 of the original's saves 45,453 of 45,469 answers agree.
 
 ## Left
 
-* Turn 58 (61 against 76) was not checked, for want of its save. With it, `MOO3_RE/research89` answers in a few minutes.
+* Nothing known on this. QA can load turns 28, 50 and 59 again, and look at the map after a turn of its own.
 * The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* For QA: compare a loaded save's Research Points and expenses only where both games queued the same item. PLANETARY
-  INFRASTRUCTURE shows it. Test Tubes do not depend on the dice and can always be compared.
-* `many.py SAVE SEEDS` in `MOO3_RE/research89` loads a save in a copy of the original with other dice and pictures the home
-  planet, some 35 seconds each. The copy (`orig/`) was deleted: copy the install again, with `showCinematics=0`.
+* A test that moves a foreign task force by hand must empty `fleets.seen`, or the scan of the last turn's end still counts.
+* A fleet that shows on the map in neither game may still be on its way: the original's own FLEETS and FORCES do not go by
+  the scan, so do not take them as proof of what the map should show.
+* `task_force_sight` (ignored test) sets the port against the bits in any folder of saves in seconds once built.

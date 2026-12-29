@@ -453,14 +453,10 @@ pub fn seen_task_forces(
     state: &GameState,
     viewer: Option<EmpireId>,
 ) -> Vec<&moo3_sim::fleet::TaskForce> {
-    use moo3_sim::sight;
-    let scan = viewer.map(|v| (v, sight::of_empire(state, v)));
-    let sees = |t: &moo3_sim::fleet::TaskForce| {
-        scan.as_ref()
-            .is_none_or(|(v, s)| t.owner == *v || s.sees(t, sight::cloaked(state, t)))
-    };
+    let sees = viewer.map(|v| moo3_sim::sight::seen_by(state, v));
     let forces = state.fleets.task_forces.iter();
-    forces.filter(|t| t.active() && sees(t)).collect()
+    let shown = forces.filter(|t| t.active() && sees.as_ref().is_none_or(|sees| sees(t)));
+    shown.collect()
 }
 
 /// The contested-system grey, `(15, 15, 15)` of 31 (`0x769330`).

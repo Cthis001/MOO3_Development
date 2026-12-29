@@ -1030,20 +1030,31 @@ turn.
   sees every one (`0x4a3030`). Then it goes out from each of its systems
   (`0x4a33c0`, `0x4a31e0`) with a range (system slot `0x218`, `0x6dc3d0`)
   of 140 plus the `OffSensr` of its planet, the best of its planets
-  (`0x6af060`), in the units of a lane's cost. It takes only lanes it
-  knows, never off-road ones, and goes on to the next star when the lane
-  costs no more than what is left. On a lane it sees a task force when the
+  (`0x6af060`), in the units of a lane's cost. It takes only lanes with
+  both ends explored, never off-road ones: `0x4a3110` asks a lane for its
+  mark of one explored end (slot 4) and for that of both (slot 6). A new
+  lane has bit 0 set in both (`0x6dc990`), so the New Orions, slot 0, know
+  every lane. It goes on to the next star when the lane costs no more than
+  what is left, but never back by the lane it came by. Each time it goes
+  on it marks the task forces at the star it goes on *from*, not at the one
+  it gets to (`0x4a3338` passes the wrong star to `0x4a2d10`; original bug
+  209). So at a star it reaches it sees them only if the range left takes it
+  on by another lane. On a lane it sees a task force when the
   range covers the whole lane, or more of it than the task force is away
   from that end (`0x4a2da0`). A task force whose ships all have `Cloaking`
   above 1 is seen only at the empire's own stars (`0x49e590`). The saves
-  keep the masks (task force `+0x1c`). Against 72 of them, of 744 task
-  forces on a lane to one of an empire's stars the port has 730 right: all
-  466 the original sees, and 14 it does not. All 258 at such a star are
-  right. An outpost with no planet of the empire's makes a system too, whose
-  range is 0 (`0x6dc3d0` starts there and only planets raise it): it sees the
-  task forces at its own star. Over all stars and empires of the 71 saves of
-  the long game the port now has 894 of the 910 sightings and about 20 the
-  original does not (plan 9.37). The player's map goes by the same masks
+  keep the masks (task force `+0x1c`). An outpost with no planet of the
+  empire's makes a system too, whose range is 0 (`0x6dc3d0` starts there and
+  only planets raise it): it sees the task forces at its own star. So does a
+  system the empire lost its last region in and still lists. The scan is the
+  first thing the ageing of the galaxy does, so a star explored or a region
+  settled later that turn shows nothing until the next (`Fleets::seen` keeps
+  the masks). Over all stars and empires, the 71 saves of the long game and
+  QA's three of turns 28, 50 and 59 (2026-12-29, `task_force_sight` test):
+  every one of the 11,655 task forces the original does not see at a star,
+  463 of the 464 it does, 32,731 of the 32,745 it does not see on a lane and
+  604 of the 605 it does. Most of the 16 left are along a lane explored later
+  in that turn, which a finished save cannot tell apart. The player's map goes by the same masks
   ([`fog-of-war.md`](fog-of-war.md), "Task forces on the map").
 * **Its own task forces.** These are placed at their destination
   (`0x49de00`), at the turn they get there (`0x49cc80`). One whose duty

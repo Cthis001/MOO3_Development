@@ -473,12 +473,75 @@ pub struct PastRules {
     /// forces where they are themselves, the first ones too. As until network
     /// protocol 86.
     pub covers_apart: bool,
+    /// Empires see along every lane with one end explored and at every star
+    /// their scan gets to, by how things stand when they are asked and not
+    /// when the turn ended ([`crate::sight`]). As until network protocol 87.
+    pub sees_unexplored_lanes: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 55] = [
+    pub const ALL: [PastRules; 56] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -536,6 +599,7 @@ impl PastRules {
             ways_without_leftovers: false,
             retreats_take_all: false,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -594,6 +658,7 @@ impl PastRules {
             ways_without_leftovers: false,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -652,6 +717,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -710,6 +776,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -768,6 +835,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -826,6 +894,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -884,6 +953,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -942,6 +1012,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1000,6 +1071,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1058,6 +1130,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1116,6 +1189,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1174,6 +1248,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1232,6 +1307,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1290,6 +1366,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1348,6 +1425,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1406,6 +1484,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1464,6 +1543,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1522,6 +1602,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1580,6 +1661,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1638,6 +1720,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1696,6 +1779,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1754,6 +1838,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1812,6 +1897,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1870,6 +1956,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1928,6 +2015,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1986,6 +2074,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2044,6 +2133,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2102,6 +2192,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2160,6 +2251,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2218,6 +2310,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2276,6 +2369,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2334,6 +2428,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2392,6 +2487,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2450,6 +2546,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2508,6 +2605,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2566,6 +2664,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2624,6 +2723,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2682,6 +2782,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2740,6 +2841,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2798,6 +2900,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2856,6 +2959,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2914,6 +3018,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2972,6 +3077,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3030,6 +3136,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3088,6 +3195,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3146,6 +3254,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3204,6 +3313,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3262,6 +3372,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3320,6 +3431,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3378,6 +3490,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3436,6 +3549,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3494,6 +3608,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3552,6 +3667,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3610,6 +3726,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3668,6 +3785,7 @@ impl PastRules {
             ways_without_leftovers: true,
             retreats_take_all: true,
             covers_apart: true,
+            sees_unexplored_lanes: true,
         },
     ];
 
@@ -3938,6 +4056,9 @@ impl GameState {
             crate::original::fleets(&players, &g, &mut e, &rules.weapons, &races).map_err(err)?;
         crate::original::guardian(&players, &g, &mut galaxy, &mut fleets);
         fleets.combat_timer = config.combat_timer;
+        if past.sees_unexplored_lanes {
+            fleets.seen.clear();
+        }
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
             let player = players.iter().find(|p| p.slot == slot);
@@ -4607,6 +4728,7 @@ impl GameState {
             state.past.unrest_before_work = past.unrest_before_work;
             state.past.crumbs_stay = past.crumbs_stay;
             state.past.spills_forget = past.spills_forget;
+            state.past.sees_unexplored_lanes = past.sees_unexplored_lanes;
             state.age_galaxy(&mut Steps::default(), None);
             state.past = PastRules::default();
             state.opening = false;
@@ -5508,6 +5630,11 @@ impl GameState {
 
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) {
+        // First of all, what every empire sees (`0x4a38f0`).
+        self.fleets.seen = match self.past.sees_unexplored_lanes {
+            true => Vec::new(),
+            false => crate::sight::scan(self),
+        };
         // Each empire's own modifier list empties first (slot 49,
         // `0x6781f0`), taking what specials found last turn gave.
         for e in &mut self.empires {
