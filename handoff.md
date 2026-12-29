@@ -1,9 +1,10 @@
-# Handoff: a woken guest never hosts a second game (row 4.20), 2026-12-28
+# Handoff: GENERAL RETREAT at Tania (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
+([a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
+[a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
 [how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
 [a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
 [clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
@@ -141,36 +142,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and causes](docs/plans/guest-slept.md); how it works is in
-[multiplayer-protocol.md](docs/design/multiplayer-protocol.md). Client `net.rs` only. No message and no turn rule
-changed, so the protocol number stays.
+[Plan and findings](docs/plans/8.1-general-retreat-at-tania.md). Notes only: no rule, protocol or save changed.
 
-It could happen, in three ways, each now a test that failed on the old code:
-
-* **The network was not back yet.** A woken guest asked once, at once, and then hosted a second copy, by address and through a
-  relay. It now looks as the woken host does: 15 seconds from when it has a network, a minute at most.
-* **Another player had taken over while it slept.** It asked only the old host. First in the line of new hosts it hosted
-  beside the new one; later in the line it was not understood by the new host, and hosted alone after 15 seconds. It
-  now asks the others' machines too, and a new host that has gone on ends its search.
-* **A relay's room counted as a host** even when its host slept. Now a host has to answer in it.
-
-A woken guest with other players left opens the game after one knock, as before, because they wait only 15 seconds for it, and goes
-on asking while it waits. A guest whose host has gone but which did not sleep itself still asks once.
+* **QA saw a ship left at Tania after GENERAL RETREAT that flew home in the original.** There is no such ship in either game.
+  All ten of our ships there are system ships, which cannot retreat, so the button does nothing there; all ten are lost. The 1 left of
+  11 in the scheduler is the planet.
+* **The "15 Col Det" is a new colony ship**, formed that turn. Both games have two after the turn: one settles at
+  Tania, one is bound for Persea. FLEETS shows both in the port too, the second as `Tania -> Persea (7)`, just below the first page of the list.
+* Read again in the code: a task force that does retreat goes back to the star it last left, as in the port.
 
 ## Left
 
-* A real sleep of a guest, or of a host, between two PCs is still to be tried with this build.
-* **A network away for more than a minute** after the sleep, or one that seems to be there but passes nothing for over 15
-  seconds, still ends in a second game. So does a break between two PCs that are both awake: neither can tell it from the
-  other having gone.
-* A woken guest that finds itself alone waits about 15 to 18 seconds before it is told, where it waited 3 at most.
-* In a relay game of three whose host sleeps, the room stays held on the relay, so the other two cannot open it: one is told that
-  the others play on, and the other may play on alone. Read in the code, not tried.
-* What [the woken host](docs/handoffs/host-knock-answered/handoff.md) lists about home routers still stands.
+* **A watched battle at Tania may be over too soon.** With the enemy starting at +x, where QA's film seems to have it, the port decides
+  after 34 to 39 seconds (10 of 10 dice); QA's one film of the original at about 60. From the corners beside it the port
+  needs 51 to 64, and a film does not say for sure where the enemy started. Next: record several watched battles of the running
+  original with their starting places, and set them beside the port's by side.
+* **While watched, our fleet stops for one to three seconds** on its way in 59 of 96 dice, and never in 40 battles nobody
+  watched. The original's film shows no stop. Not traced; look at this first.
+* A retreat ordered by a person flies away from the enemy in the port and straight ahead in the original. That was chosen in PR 330.
 
 ## Traps
 
-* On one PC every player has the same address, so a knock at the old host's port can reach a new host. `take_over` does not
-  knock at an address where a player before it in the line may be waiting. Tests that need two machines use 127.0.0.1 and
-  127.0.0.2 (Windows and Linux only) with `Successor::open_at`.
-* `moo3-net`'s `saves` tests take over ten minutes in a debug build. They do not hang.
+* The scheduler's strength counts a planet as 1. Do not read what is left as a ship.
+* Compare task forces after a turn by their orders in the save, not by the first line with the same name.
+* `MOO3_RE/retreat81`: `zz_retreat.rs` (put it in `crates/moo3-sim/tests`) plays the save with orders and prints both games' task
+  forces and the fleet's steps; `watched96.txt` has the 96 dice.
