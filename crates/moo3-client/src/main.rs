@@ -414,12 +414,7 @@ fn start_state_by(
             state.fleets.relist();
             Ok(state)
         }
-        None => Ok(GameState::with_empires_by(
-            start.seed,
-            &config,
-            &start.empires,
-            past,
-        )),
+        None => Ok(start.new_game(&config, past)),
     }
 }
 
@@ -935,10 +930,7 @@ fn menu_game(
     }
     let own = |race| moo3_client::choose_race::senate_pick(&races.senate, race);
     moo3_sim::start::by_race(&mut empires, own);
-    let state = GameState::with_empires(seed, &config, &empires);
     // Slot 0 is the New Orions; the player's empire is slot 1.
-    let player = state.empires.get(1).map(|e| e.id);
-    let v = versions(install.as_ref());
     let start = moo3_net::StartGame {
         game: String::new(),
         settings,
@@ -946,6 +938,9 @@ fn menu_game(
         empires,
         people: vec![(0, 1, name.to_owned())],
     };
+    let state = start.new_game(&config, moo3_sim::PastRules::default());
+    let player = state.empires.get(1).map(|e| e.id);
+    let v = versions(install.as_ref());
     Ok((
         state,
         player,
@@ -26757,6 +26752,10 @@ mod tests {
         let me = me.unwrap();
         let mine = |s: &GameState| s.empires[me.0 as usize].clone();
         assert_eq!(mine(&state).name, "Testers");
+        assert_eq!(
+            [mine(&state).auto_run, mine(&plain).auto_run],
+            [true, false]
+        );
         assert!(mine(&state).designs.len() > mine(&plain).designs.len());
         let again = start_state_from(&record.start, None, None).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
@@ -26777,6 +26776,7 @@ mod tests {
             assert_eq!(theirs.count(), 0, "turn {turn}: {:?}", report.rejected);
         }
         assert_eq!(mine(&s.state).controller, Controller::Human);
+        assert!(!mine(&s.state).auto_run);
         assert_eq!(sent(s.view()), 0, "the duties end with it");
     }
 }

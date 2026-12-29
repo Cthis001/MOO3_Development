@@ -478,7 +478,10 @@ own modifier list (`+0x54`) and adds, in order:
 * for a slot that is not the local person and whose player type
   (`[0x9d8d94+4]`) is above 2, the `DifficultyModifiers` row for the
   game's difficulty (`0x9c7100`, 0 to 3; set from the new-game screen,
-  `0x4be430`).
+  `0x4be430`). So a person's empire under auto-run, whose type is 3 too, gets
+  none, and that of a player who left a network game does, on the host
+  ([who gets them, case by case](../plans/auto-run-difficulty-modifiers.md)).
+  The port: `Empire::auto_run`, protocol 93.
 
 It runs in the aging step after the events and the senate (see
 `orders-espionage-aging.md`, step 14).

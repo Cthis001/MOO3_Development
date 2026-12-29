@@ -1,9 +1,10 @@
-# Handoff: whole games against the original's (rows 7.8 and 7.4), 2026-12-29
+# Handoff: no difficulty bonus under auto-run (rows 9.100 and 7.8), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([small faults of drawing and keys](docs/handoffs/small-drawing-key-faults/handoff.md),
+([whole games against the original's](docs/handoffs/whole-games/handoff.md),
+[small faults of drawing and keys](docs/handoffs/small-drawing-key-faults/handoff.md),
 [RESUME GAME opens LOAD GAME](docs/handoffs/resume-game-panel/handoff.md),
 [the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
 [a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
@@ -164,31 +165,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/whole-games-auto-run.md).
+[Plan and findings](docs/plans/auto-run-difficulty-modifiers.md).
 
-* **The player's empire under auto-run does as well as in the original.** 60 games in the port against 22 in the original and three of
-  QA's, same set-up: gross product, population, planets, treasury and technology match from turn 25 on, and the original's own
-  saves grow alike when played on in the port. QA's low port games are chance: the original has games as bad.
-* **Games that never end** are those where nobody drew a seat in the Senate (19 of 60) or the votes never suffice. The seat is a coin toss in the original too.
-* **One fault, fixed**: a new galaxy had about one black hole, one neutron star and one wormhole too few. The original rounds the
-  count up. New games only: protocol 92, `rules-92.moo3save`. Games begun before keep their galaxy.
+* **On Medium and harder, a person's empire under auto-run no longer gets the computer players'
+  `DifficultyModifiers`**, as in the original (`0x685450`): the local player's slot never does. Computer empires do, and so does the empire of a
+  player who left a network game, from the turn the host hands it over. Easy games are as they were.
+* The mark is `Empire::auto_run`, made by `StartGame::new_game` for a person whose empire starts as the computer's; gone
+  once anyone is given the empire. Protocol 93, `rules-93.moo3save`. Auto-run games begun before keep the bonus.
+* `SaveGame::replay_started` no longer plays a start again that is the same as one it has tried.
 
 ## For QA
 
-* `Saves\qa_saves_v13\whole_games\senate_win_port` on the share: `senate_win_13_t174.moo3save` and `..._t175.moo3save`, a Human game that wins
-  the Senate on turn 176. They load in builds of protocol 92 on. On turn 175 **vote for your own empire**, then END TURN;
-  without the vote nobody wins. Then compare the winning pages with the original's.
+* New Human game, Medium or harder, one computer player, auto-run to 50, in the port (a build of protocol 93 on) and the original: a few games each. Compare the player's
+  empire at the end: production, population, planets, treasury, unrest. It should no longer be ahead of the original's as a group; one game alone proves nothing.
+* The same on Easy: as before.
+* A save made during auto-run with an earlier build still loads. Ctrl+2 during auto-run and the auto-run turn hand the empire over as before.
+* A network game on Medium with two players, where one closes the game: the other plays on, and "reverting to AI" is told as before.
 
 ## Left
 
-* On Medium and harder, an auto-run player gets the computers' `DifficultyModifiers` in the port but not in the original (`0x685450`).
 * Technology levels come out about 4% higher than the original's 50 turns on from its saves of turns 150 and 200.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `production_points` counts only what the queues can take, so it depends on the moment. The original's autosave has the player's
-  empire after its advisers filled the queues: compare with `GameState::opened_for`, or use gross product.
-* A copy of the original that starts minimizes the others, and they may lose their drawing: start all copies before any plays.
-* `MOO3_RE/whole92` has `batche.sh` (rounds of six games to turn 101 in the original, about 4 minutes a round), `batch.sh` (whole games) and the
-  games' saves in `games/`; its scripts need copies of the install as `o1` to `o6`.
+* `tests/saves.rs` takes 8 minutes unoptimised: use `cargo test --release -p moo3-net --test saves`.
+* In the original's player table 3 is a computer this machine runs and 4 one another machine runs, not a kind of person.
+* The original's network machines disagree about the bonus once a player has dropped out (`original-bugs.md`); the port follows its host.

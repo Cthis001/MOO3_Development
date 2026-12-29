@@ -341,8 +341,10 @@ pub fn slave_oppression(tables: &GovernmentTables, species: i64, government: u8)
 ///   counts the turns since, from 0; it starts at 5), its row picked by
 ///   whether the new government is in the old one's series (`+0x98`);
 /// * `DifficultyModifiers` for the game's difficulty (`0x9c7100`, 0 to
-///   3), for computer empires only (a slot that is not the local person
-///   and whose player type is above 2).
+///   3), for computer empires only (a slot that is not the local person's
+///   and whose player type is above 2). The local person's never gets
+///   it, nor under auto-run, when its type is a computer's
+///   ([`crate::Empire::auto_run`]).
 pub fn empire_modifiers(
     tables: &GovernmentTables,
     s: &EmpireSettings,
@@ -393,6 +395,7 @@ pub struct EmpireSettings {
     pub change_turns: u32,
     /// Whether that change left its series (`+0x98`).
     pub other_series: bool,
+    /// A computer player's, and not a person's under auto-run.
     pub computer: bool,
     pub difficulty: usize,
 }

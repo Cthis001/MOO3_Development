@@ -253,6 +253,10 @@ These original faults are corrected:
   compare thread found this missing from the list (2026-12-17).
 * A player who drops out of the original's network game cannot come back while it runs: a LAN search still
   finds the game, but whoever joins gets no seat and no word. The port lets them back in (4.7, 4.12).
+* A player who drops out of a network game on Medium or harder makes the machines left disagree (`0x685450`, `0x4c6ac0`): only
+  the host notes that the empire is a computer's now, so its game gives the empire the difficulty's modifiers and the other
+  guests' games do not. Read from the code, not seen running. In the port every machine follows the host's rule
+  ([case by case](plans/auto-run-difficulty-modifiers.md)).
 * Ground combat radio lines whose tags `RadioShowTags.txt` misnames (`RSEDWO01` to `03` for the files
   `RSEDWW01` to `03`, `ESUARMW3` for `RSUARMW3`, Infantry's repeated `RSUINFW2` where `RSUINFW3` exists, Spread
   Defense's copied `RSTFR*` where `RSTSDW01`, `02`, `RSTSDL01`, `02` exist) are silent in the original. cthis decided

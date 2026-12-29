@@ -489,12 +489,78 @@ pub struct PastRules {
     /// rounding up ([`crate::Galaxy::generate`]). About the start of a game.
     /// As until network protocol 91.
     pub cuts_star_specials: bool,
+    /// Under auto-run the player's empire gets `DifficultyModifiers` as a
+    /// computer player's does: it has no [`crate::Empire::auto_run`]. About the
+    /// start of a game. As until network protocol 92.
+    pub auto_run_gets_bonus: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 58] = [
+    pub const ALL: [PastRules; 59] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -555,6 +621,7 @@ impl PastRules {
             sees_unexplored_lanes: false,
             conquests_in_battle: false,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -616,6 +683,7 @@ impl PastRules {
             sees_unexplored_lanes: false,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -677,6 +745,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -738,6 +807,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -799,6 +869,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -860,6 +931,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -921,6 +993,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -982,6 +1055,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1043,6 +1117,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1104,6 +1179,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1165,6 +1241,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1226,6 +1303,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1287,6 +1365,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1348,6 +1427,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1409,6 +1489,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1470,6 +1551,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1531,6 +1613,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1592,6 +1675,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1653,6 +1737,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1714,6 +1799,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1775,6 +1861,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1836,6 +1923,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1897,6 +1985,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1958,6 +2047,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2019,6 +2109,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2080,6 +2171,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2141,6 +2233,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2202,6 +2295,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2263,6 +2357,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2324,6 +2419,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2385,6 +2481,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2446,6 +2543,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2507,6 +2605,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2568,6 +2667,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2629,6 +2729,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2690,6 +2791,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2751,6 +2853,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2812,6 +2915,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2873,6 +2977,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2934,6 +3039,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2995,6 +3101,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3056,6 +3163,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3117,6 +3225,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3178,6 +3287,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3239,6 +3349,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3300,6 +3411,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3361,6 +3473,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3422,6 +3535,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3483,6 +3597,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3544,6 +3659,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3605,6 +3721,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3666,6 +3783,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3727,6 +3845,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3788,6 +3907,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3849,6 +3969,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3910,6 +4031,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3971,6 +4093,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
         PastRules {
             migration_by_star: true,
@@ -4032,6 +4155,7 @@ impl PastRules {
             sees_unexplored_lanes: true,
             conquests_in_battle: true,
             cuts_star_specials: true,
+            auto_run_gets_bonus: true,
         },
     ];
 
@@ -9044,6 +9168,7 @@ impl GameState {
             if let Command::HandOver { empire, controller } = c {
                 if let Some(e) = self.empire_mut(*empire) {
                     e.controller = *controller;
+                    e.auto_run = false;
                 }
                 if *controller == Controller::Human {
                     self.end_duties(*empire);
@@ -9248,6 +9373,7 @@ impl GameState {
                 self.kept_upkeep.extend(cost.copied());
                 if let Some(e) = self.empire_mut(id) {
                     e.controller = controller;
+                    e.auto_run &= controller == Controller::Ai;
                 }
             }
             if scraps {
@@ -9483,6 +9609,7 @@ impl GameState {
                     .empire_mut(*empire)
                     .ok_or(Rejection::NoSuchEmpire(*empire))?;
                 e.controller = *controller;
+                e.auto_run = false;
                 Ok(())
             }
             // [`Self::hand_over_empires`] does it as the turn ends.
@@ -12679,7 +12806,7 @@ fn government_effects(
             oppression: e.oppression,
             change_turns: e.government_turns,
             other_series: e.other_series,
-            computer: e.controller == Controller::Ai,
+            computer: e.controller == Controller::Ai && !e.auto_run,
             difficulty: rules.difficulty,
         },
     )

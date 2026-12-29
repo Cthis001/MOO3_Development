@@ -167,8 +167,10 @@ pub use turn::{
 /// come before the player's own on turn 1 and on the auto-run turn;
 /// 91 the start message and the saves tell the network game's name;
 /// 92 a new galaxy's black holes, neutron stars and wormholes are counted by rounding up,
-/// as the original does.
-pub const PROTOCOL: u16 = 92;
+/// as the original does;
+/// 93 a person's empire under auto-run gets none of the computer players' modifiers for the
+/// difficulty.
+pub const PROTOCOL: u16 = 93;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

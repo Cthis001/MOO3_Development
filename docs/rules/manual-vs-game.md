@@ -302,7 +302,7 @@ tested in the running game except the first.
 | Default sub-light speed 500 | Not found. The original's own designs take the engine's top speed times the mission's `Speed` share; in the designer a person types the speed |
 | Leaders cost "up to 10%" | Nothing was found that charges for leaders. `CostandValue` has a `Leaders` row (0.05), but no code that asks for a rate from that table asks for it |
 | "Fixed interest rates" in untimed games | Debt costs a fixed 8% a turn, and savings earn nothing (pass 103, `economy-turn.md`, "Debt interest") |
-| Whether difficulty bonuses apply only to AI empires | Yes: `DifficultyModifiers` are added only for computer players ([`government-unrest-research.md`](../reverse-engineering/government-unrest-research.md)) |
+| Whether difficulty bonuses apply only to AI empires | Yes: `DifficultyModifiers` are added only for computer players, and not for a person's empire under auto-run ([`government-unrest-research.md`](../reverse-engineering/government-unrest-research.md)) |
 
 ## What this means for the rewrite
 

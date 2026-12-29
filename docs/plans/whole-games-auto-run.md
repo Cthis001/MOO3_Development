@@ -54,6 +54,7 @@ New games only, protocol 92; it changes whole games too little to see.
 * The original gives `DifficultyModifiers` to no empire in the local player's slot, auto-run or not
   (`0x685450`: the slot is not the local person's and the player's type is above 2). The port goes by who gives the orders, so on Medium and harder an
   auto-run empire gets the computers' bonus. On Easy the row does nothing, so these games are not touched by it.
+  Followed and fixed since: [auto-run-difficulty-modifiers.md](auto-run-difficulty-modifiers.md), protocol 93.
 * From the original's saves of turns 150 and 200, technology levels come out about 4% higher in the port 50 turns on, in all 20 empires. In whole
   games there is no such difference.
 

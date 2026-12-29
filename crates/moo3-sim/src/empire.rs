@@ -149,6 +149,12 @@ pub struct Empire {
     pub id: EmpireId,
     pub name: String,
     pub controller: Controller,
+    /// The computer plays this empire for the game's own player, who started
+    /// the game with auto-run: it goes without what computer players get for the
+    /// difficulty ([`crate::government::empire_modifiers`]). Gone once anyone is
+    /// given the empire. The empire of a player who left a network game does not
+    /// have it: to the host that one is a computer player's.
+    pub auto_run: bool,
     /// False once the empire is eliminated or has resigned.
     pub alive: bool,
     /// The starting star, if the galaxy had room for one; the capital's
@@ -517,6 +523,7 @@ impl Empire {
             id,
             name,
             controller,
+            auto_run: false,
             alive: true,
             home,
             race,
@@ -628,6 +635,10 @@ impl StableHash for Empire {
         h.value(&self.id);
         h.str(&self.name);
         h.u8(self.controller.code());
+        // Only an auto-run is hashed, so other games hash as before.
+        if self.auto_run {
+            h.u8(0x72);
+        }
         h.bool(self.alive);
         h.u8(self.race);
         // Only another's people are hashed, so other games hash as before.
