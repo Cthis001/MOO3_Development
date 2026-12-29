@@ -597,3 +597,23 @@ fn shields_and_auto_build_are_remembered() {
         assert_eq!(d.figures(), d.of_engine(c.engines.len() - 1));
     }
 }
+
+/// The strut's picture is 50 wide and its place 42: both ends stay whole.
+#[test]
+fn a_strut_leaves_out_its_middle() {
+    let mut image = crate::image::Image::new(50, 1);
+    for x in [3, 38] {
+        image.rgba[x * 4] = 255;
+    }
+    let parts = unsqueezed(Placed::nine_slice(&image, [100.0, 0.0], [42.0, 1.0]));
+    let mut lit = Vec::new();
+    for p in &parts {
+        assert_eq!(p.image.width as f32, p.size[0]);
+        for (x, c) in p.image.rgba.chunks(4).enumerate() {
+            if c[0] == 255 {
+                lit.push(p.at[0] as usize + x);
+            }
+        }
+    }
+    assert_eq!(lit, [103, 130]);
+}
