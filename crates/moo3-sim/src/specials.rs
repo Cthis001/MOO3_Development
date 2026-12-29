@@ -899,10 +899,12 @@ pub fn native(people: crate::system::People) -> bool {
 ///   people (slot `0x30`), whoever lived there before;
 /// * else, when the finder's class is below 4, its people settle that
 ///   region with `MaxPop` (region slot `0x38`: its owner, race and people
-///   added), which makes the planet its colony at the turn's ownership
-///   check; `MaxPop` becomes 0. The port gives the planet to the finder
-///   at once, unless another empire holds it (the original would mix the
-///   two races; the port keeps one per planet);
+///   added), which makes a planet nobody owns its colony at the next
+///   ownership check ([`crate::migration::claimant`]); `MaxPop` becomes 0.
+///   Another empire's planet is left alone (the original would mix the two
+///   races; the port keeps one per planet). By `at_once`
+///   ([`crate::PastRules::splinters_join_at_once`]) the planet is the
+///   finder's from here on;
 /// * else the special loses its name.
 ///
 /// The finder is told of the natives (`SPLINCOL`, the species and the
@@ -911,9 +913,10 @@ pub fn native(people: crate::system::People) -> bool {
 pub fn splinter(
     planet: &mut Planet,
     index: usize,
-    finder: moo3_core::EmpireId,
+    (finder, own): (moo3_core::EmpireId, Option<crate::system::People>),
     finder_class: u8,
     class_of: &dyn Fn(i64) -> u8,
+    at_once: bool,
 ) -> Settled {
     let n = planet.body.regions.len();
     if n == 0 {
@@ -957,7 +960,13 @@ pub fn splinter(
         settled = Settled::Natives(best.1);
         (Tag::new("spMagnt"), Tag::new("spMagntD"))
     } else if finder_class < 4 {
-        if planet.owner.is_none() || planet.owner == Some(finder) {
+        if planet.owner.is_none() && !at_once {
+            if let Some(r) = planet.body.regions.get_mut(start) {
+                r.people = own;
+                r.holder = Some(finder);
+                crate::migration::add(r, true, max_pop);
+            }
+        } else if planet.owner.is_none() || planet.owner == Some(finder) {
             if planet.owner.is_none() {
                 planet.keep_target_of(finder);
             }
@@ -1119,6 +1128,7 @@ pub fn pay(
     table: &[moo3_data::rules::specials::planet::EffectRow],
     systems: &mut [Option<StarSystem>],
     races: Option<&crate::homeworld::RaceRules>,
+    splinters_at_once: bool,
     rng: &mut GameRng,
 ) -> Vec<crate::reports::Report> {
     use crate::reports::{kind, Report, Value};
@@ -1192,7 +1202,14 @@ pub fn pay(
                         .find(|h| h.species == species)
                         .map_or(7, |h| crate::population::climate_class(tables, &body, h))
                 };
-                let settled = splinter(planet, index, id, finder_class, &class_of);
+                let settled = splinter(
+                    planet,
+                    index,
+                    (id, own),
+                    finder_class,
+                    &class_of,
+                    splinters_at_once,
+                );
                 if unowned && planet.owner == Some(id) {
                     crate::migration::rename(&mut planet.body.regions, None, own);
                 }
@@ -1550,6 +1567,7 @@ pub(crate) mod tests {
             &[],
             &mut [],
             None,
+            false,
             &mut rng,
         );
         assert_eq!(m.artifacts.holders[usize::from(k)], vec![finder]);
@@ -1738,6 +1756,7 @@ pub(crate) mod tests {
             &[],
             &mut [],
             None,
+            false,
             &mut GameRng::new(1),
         );
         assert!(fog.found.is_empty() && events.active.is_empty());
@@ -1967,6 +1986,7 @@ pub(crate) mod tests {
             &table,
             &mut [],
             None,
+            false,
             &mut GameRng::new(1),
         );
         let effects: Vec<_> = events.active.iter().map(|e| &e.effect).collect();
@@ -2005,23 +2025,40 @@ pub(crate) mod tests {
             _ => Fixed::ZERO,
         };
         let none = |_: i64| 7u8;
-        // A finder who can live here takes the planet: region 5 % 3.
+        let own = crate::system::People {
+            species: 1,
+            race: 4,
+        };
+        let finder_is = finder;
+        let finder = (finder, Some(own));
+        // A finder who can live here has its people in region 5 % 3, and
+        // the planet waits for the ownership check to be its colony.
         let mut p = colony(3, 2, 5);
-        splinter(&mut p, 0, finder, 3, &none);
-        assert_eq!(p.owner, Some(finder));
+        splinter(&mut p, 0, finder, 3, &none, false);
+        assert_eq!(p.owner, None);
+        let r = &p.body.regions[2];
+        assert_eq!((r.holder, r.people), (Some(finder_is), Some(own)));
+        assert_eq!(r.population, Fixed::from_int(2));
+        assert_eq!(max_pop(&p), Fixed::ZERO);
+        assert_eq!(crate::migration::claimant(&p.body.regions), Some(finder_is));
+        // Until network protocol 95 it took the planet at once.
+        let mut p = colony(3, 2, 5);
+        splinter(&mut p, 0, finder, 3, &none, true);
+        let finder_owns = Some(finder_is);
+        assert_eq!(p.owner, finder_owns);
         assert_eq!(p.body.regions[2].population, Fixed::from_int(2));
         assert_eq!(max_pop(&p), Fixed::ZERO);
         assert_eq!(p.specials[0].name, Tag::new("spSplnt"));
         // Another empire's planet keeps its people.
         let mut p = colony(3, 2, 5);
         p.owner = Some(moo3_core::EmpireId(1));
-        splinter(&mut p, 0, finder, 3, &none);
+        splinter(&mut p, 0, finder, 3, &none, false);
         assert_eq!(p.owner, Some(moo3_core::EmpireId(1)));
         assert_eq!(p.body.regions[2].population, Fixed::ZERO);
         // Natives who like it better: 3 x 2 / 3 regions each.
         let natives = |s: i64| if s == 12 || s == 13 { 1 } else { 5 };
         let mut p = colony(5, 3, 0);
-        splinter(&mut p, 0, finder, 3, &natives);
+        splinter(&mut p, 0, finder, 3, &natives, false);
         assert_eq!(p.owner, None);
         assert_eq!(max_pop(&p), Fixed::from_int(2));
         assert_eq!(p.specials[0].name, Tag::new("spMagnt"));
@@ -2040,7 +2077,7 @@ pub(crate) mod tests {
         }
         // Nobody: it loses its name.
         let mut p = colony(3, 2, 0);
-        splinter(&mut p, 0, finder, 4, &|_| 4);
+        splinter(&mut p, 0, finder, 4, &|_| 4, false);
         assert_eq!((p.owner, p.specials[0].name), (None, Tag([0; 8])));
         assert_eq!(max_pop(&p), Fixed::from_int(2));
     }

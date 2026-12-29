@@ -172,8 +172,10 @@ pub use turn::{
 /// difficulty;
 /// 94 what is on a planet itself, such as caves, adds no room to its moons' shares of the
 /// limit, the New Orions' strike bombards once with all it has, and missile racks fired
-/// empty in the battle add nothing to a bombardment.
-pub const PROTOCOL: u16 = 94;
+/// empty in the battle add nothing to a bombardment;
+/// 96 a splinter colony of its finder's own people is the finder's from the next
+/// ownership check, which tells of the new colony (95 was given to other work).
+pub const PROTOCOL: u16 = 96;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

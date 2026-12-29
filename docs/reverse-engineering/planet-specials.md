@@ -461,8 +461,14 @@ turns it into the port's empire (`original::finders`, protocol 84).
   `EffectTable` rows in `RaceRules::special_events`); `EvLdrEnt` is the
   port's `events::Effect::Hire` (`leaders::hire`).
 * A splinter colony's discovery (`specials::splinter`, when the finders
-  are paid) gives the planet and the start region's people to a finder
-  who can live there at once, unless another empire holds it. Natives
+  are paid) puts the people of a finder who can live there in the start
+  region, unless another empire holds the planet. A planet nobody owns
+  is theirs from the next ownership check, which tells `NewColony`: for
+  a find in the home system that is as the game is made, so the colony
+  opens turn 1 with no output yet and the planet share of the taxes, as
+  the original's first saves show. Until network protocol 95 the port
+  gave the planet at once and told nothing
+  (`PastRules::splinters_join_at_once`). Natives
   settle as in the original (pass 163): each of their regions names
   them (`Region::people`, a `People` of their species and race 0) and
   the planet stays nobody's. They grow there by their own species'
