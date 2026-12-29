@@ -330,3 +330,100 @@ fn galaxies() {
         }
     }
 }
+
+/// What each empire's production is made of, as `name value` lines.
+fn parts(kind: &str, game: &str, state: &GameState) {
+    use moo3_sim::shipyard::points_left;
+    use moo3_sim::spending::{planet_spending, CATEGORIES};
+    for e in state.empires.iter().filter(|e| e.alive && e.id.0 > 0) {
+        let all = state.galaxy.systems.iter().flatten();
+        let planets: Vec<_> = all
+            .flat_map(|s| &s.planets)
+            .filter(|p| p.owner == Some(e.id))
+            .collect();
+        let sum = |f: &dyn Fn(&moo3_sim::system::Planet) -> i64| -> f64 {
+            planets.iter().map(|p| f(p)).sum::<i64>() as f64
+        };
+        let gross = sum(&|p| p.economy.gross_product).max(1.0);
+        let mut out = vec![
+            ("planets".to_owned(), planets.len() as f64),
+            ("gross".to_owned(), gross),
+            ("industry".to_owned(), sum(&|p| p.economy.industry.trunc())),
+            ("research".to_owned(), sum(&|p| p.economy.research.trunc())),
+            ("points".to_owned(), sum(&|p| planet_spending(state, p).1)),
+            (
+                "left_ships".to_owned(),
+                sum(&|p| points_left(&p.ship_queue)),
+            ),
+            (
+                "left_planet".to_owned(),
+                sum(&|p| points_left(&p.planet_queue)),
+            ),
+            (
+                "left_improve".to_owned(),
+                sum(&|p| points_left(&p.improvement_queue)),
+            ),
+            ("balance".to_owned(), sum(&|p| p.budget.balance)),
+        ];
+        for k in 0..CATEGORIES {
+            let share = sum(&|p| p.economy.gross_product * i64::from(p.budget.shares[k]));
+            out.push((format!("share{k}"), share / gross));
+        }
+        let regions = || planets.iter().flat_map(|p| &p.body.regions);
+        for kind in 0..8 {
+            let name = moo3_sim::economy::AreaKind::from_code(kind);
+            let n = regions()
+                .flat_map(|r| r.areas.0)
+                .filter(|a| a.is_some() && *a == name)
+                .count();
+            if let Some(name) = name {
+                out.push((format!("{name:?}"), n as f64));
+            }
+        }
+        for (name, value) in out {
+            let turn = state.turn + 1;
+            println!("{kind}\t{game}\t{turn}\t{}\t{name}\t{value:.2}", e.id.0);
+        }
+    }
+}
+
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR; run with --ignored --nocapture"]
+fn production_parts() {
+    let turns = [2, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100];
+    let last: u32 = number("MOO3_TURNS", 100);
+    if std::env::var("MOO3_COMPARE_DIR").is_ok() {
+        let config = common::config();
+        for path in common::saves() {
+            let game = path.parent().and_then(|p| p.file_name()).unwrap();
+            let mut state = common::load(&path, &config);
+            if turns.contains(&(state.turn + 1)) {
+                parts("orig", &game.to_string_lossy(), &state);
+                state.empires[1].controller = Controller::Ai;
+                parts("orig_ai", &game.to_string_lossy(), &state);
+            }
+        }
+    }
+    let (config, playable) = set_up("D");
+    let (games, next) = (number("MOO3_GAMES", 60u64), AtomicUsize::new(1));
+    std::thread::scope(|scope| {
+        for _ in 0..number("MOO3_THREADS", 7) {
+            scope.spawn(|| loop {
+                let n = next.fetch_add(1, Ordering::Relaxed) as u64;
+                if n > games {
+                    break;
+                }
+                let mut state = new_game(&config, &playable, n);
+                while state.turn + 1 < last && !state.victory.over() {
+                    state.advance(&[]);
+                    if turns.contains(&(state.turn + 1)) {
+                        // The original's autosave has the player's empire as
+                        // its advisers leave it, before the computer orders.
+                        let me = state.empires[1].id;
+                        parts("port", &n.to_string(), &state.opened_for(me));
+                    }
+                }
+            });
+        }
+    });
+}
