@@ -2354,6 +2354,18 @@ pub struct Conflict {
     pub allies: [Vec<EmpireId>; 2],
 }
 
+impl Conflict {
+    /// Every empire of each side, the main one first.
+    pub fn sides(&self) -> [Vec<EmpireId>; 2] {
+        let main = [self.empires.0, self.empires.1];
+        [0, 1].map(|i| {
+            std::iter::once(main[i])
+                .chain(self.allies[i].iter().copied())
+                .collect()
+        })
+    }
+}
+
 /// What a battle's missions do with it (pass 209).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
@@ -2502,6 +2514,7 @@ fn plan(
         targets: aimed,
         came,
         person,
+        waits: Vec::new(),
     };
     if person {
         let mut order: Vec<(usize, usize)> = (0..2)
@@ -2693,8 +2706,9 @@ fn joiners(
 /// (not passing through on a lane, nor waiting in reserve: [`in_reserve`])
 /// and the empires whose colonies are there, in id order, and one conflict
 /// for each hostile pair, the lower id first, with the allies that join it
-/// ([`joiners`]). Allies at a star with an enemy so fight in each other's
-/// battles as well as their own. Stars in id order.
+/// ([`joiners`]). Battles whose sides are allies of each other are then one
+/// ([`merge`]): two allies at a star with an enemy fight it together, once.
+/// Stars in id order.
 ///
 /// Which planets the original counts is decided by two planet methods
 /// (`+0x12c` and a check of the planet's items) that are not traced yet;
@@ -2724,6 +2738,7 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
     let mut out = Vec::new();
     for (star, empires) in present {
         let empires: Vec<EmpireId> = empires.into_iter().collect();
+        let first = out.len();
         for (n, &a) in empires.iter().enumerate() {
             for &b in &empires[n + 1..] {
                 if state.diplomacy.hostile(a, b) {
@@ -2735,6 +2750,77 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
                 }
             }
         }
+        if !state.past.allies_battle_apart {
+            let here = out.split_off(first);
+            out.extend(merge(&state.diplomacy, here));
+        }
+    }
+    out
+}
+
+/// `0x473010`: of a star's battles, two are one when the first sides are
+/// friends (one empire or allies, `0x5be220`), the second sides too, and
+/// everyone on one side is hostile to everyone on the other (`0x5be180`); or,
+/// when neither pair of sides are friends, when each side is friends with
+/// the other battle's opposite one. The later battle's empires join the
+/// earlier, and the search starts again.
+fn merge(diplomacy: &crate::diplomacy::Diplomacy, mut battles: Vec<Conflict>) -> Vec<Conflict> {
+    let friends = |a: &[EmpireId], b: &[EmpireId]| {
+        a.iter()
+            .all(|&x| b.iter().all(|&y| x == y || diplomacy.allied(x, y)))
+    };
+    let foes = |a: &[EmpireId], b: &[EmpireId]| {
+        a.iter()
+            .all(|&x| b.iter().all(|&y| x == y || diplomacy.hostile(x, y)))
+    };
+    // Whether the two are one, and if so whether the sides are crossed.
+    let one = |x: &Conflict, y: &Conflict| {
+        let (x, y) = (x.sides(), y.sides());
+        match (friends(&x[0], &y[0]), friends(&x[1], &y[1])) {
+            (true, true) => (foes(&x[0], &y[1]) && foes(&x[1], &y[0])).then_some(false),
+            (false, false) => (friends(&x[0], &y[1]) && friends(&x[1], &y[0])).then_some(true),
+            _ => None,
+        }
+    };
+    loop {
+        let found = (0..battles.len()).find_map(|i| {
+            (i + 1..battles.len()).find_map(|j| Some((i, j, one(&battles[i], &battles[j])?)))
+        });
+        let Some((i, j, crossed)) = found else {
+            return battles;
+        };
+        let theirs = battles.remove(j).sides();
+        for (side, joining) in theirs.into_iter().enumerate() {
+            let side = side ^ usize::from(crossed);
+            for e in joining {
+                if !battles[i].sides().iter().flatten().any(|&o| o == e) {
+                    battles[i].allies[side].push(e);
+                }
+            }
+        }
+    }
+}
+
+/// Which earlier battles each battle waits for (`0x472820`): those that share
+/// a task force with it, on either side. The original lets the computer's own
+/// battles run as soon as they can, so through one of those a battle waits
+/// for what that one waits for. System ships and planets hold nothing up.
+/// `forces` are each battle's task forces, and whether a person is in it.
+fn waits(forces: &[(Vec<u32>, bool)]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for (n, (mine, _)) in forces.iter().enumerate() {
+        let mut on = std::collections::BTreeSet::new();
+        for (m, (theirs, person)) in forces[..n].iter().enumerate() {
+            if !mine.iter().any(|t| theirs.contains(t)) {
+                continue;
+            }
+            if *person {
+                on.insert(m);
+            } else {
+                on.extend(out[m].iter().copied());
+            }
+        }
+        out.push(on.into_iter().collect());
     }
     out
 }
@@ -2940,16 +3026,28 @@ pub fn fight_scheduled_battles(
 ) -> (Vec<BattleRecord>, Vec<crate::battle_missions::Scheduled>) {
     let orders = std::mem::take(&mut state.fleets.battle_orders);
     let mut records = Vec::new();
-    let mut schedule = Vec::new();
+    let mut schedule: Vec<crate::battle_missions::Scheduled> = Vec::new();
+    // Before any is fought: what each holds up is settled when they are found.
+    let forces: Vec<(Vec<u32>, bool)> = conflicts
+        .iter()
+        .map(|c| {
+            let sides = c.sides();
+            let ships = sides.iter().flat_map(|s| ships_at(state, c.star, s));
+            let forces = ships.filter_map(|i| state.fleets.ships[i].task_force);
+            let person = sides.iter().flatten().any(|&o| {
+                state
+                    .empire(o)
+                    .is_some_and(|e| e.controller == crate::Controller::Human)
+            });
+            (forces.map(|t| t.0).collect(), person)
+        })
+        .collect();
+    let waits = waits(&forces);
     let mut arsenals: std::collections::BTreeMap<EmpireId, crate::planet_combat::Arsenal> =
         std::collections::BTreeMap::new();
     for (n, c) in conflicts.iter().enumerate() {
         let (a, b) = c.empires;
-        let [with_a, with_b] = &c.allies;
-        let owners: [Vec<EmpireId>; 2] = [
-            std::iter::once(a).chain(with_a.iter().copied()).collect(),
-            std::iter::once(b).chain(with_b.iter().copied()).collect(),
-        ];
+        let owners = c.sides();
         let sides = [0, 1].map(|i| ships_at(state, c.star, &owners[i]));
         let mut planets: [Vec<(EmpireId, usize)>; 2] = [0, 1].map(|i| {
             owners[i]
@@ -2969,7 +3067,13 @@ pub fn fight_scheduled_battles(
             &planets,
             (&orders.missions, &orders.aims),
         );
-        schedule.push(plan.scheduled.clone());
+        schedule.push(crate::battle_missions::Scheduled {
+            waits: waits[n]
+                .iter()
+                .map(|&m| [conflicts[m].empires.0, conflicts[m].empires.1])
+                .collect(),
+            ..plan.scheduled.clone()
+        });
         // A battle is at one planet, which is all of the system there is on
         // the map (`0x46b480`).
         let today = !state.past.guns_fire_when_ready;
@@ -4198,6 +4302,106 @@ mod tests {
         );
     }
 
+    /// Two allies at a star with an enemy fight it once, whichever ids they
+    /// have; an ally who stays out of a battle keeps their own.
+    #[test]
+    fn allies_fight_in_one_battle() {
+        use crate::diplomacy::{
+            Diplomacy, Message, Relation, Stance, FULL_ALLIANCE, NON_AGGRESSION_PACT,
+        };
+        let e = EmpireId;
+        let found = |treaties: &[(u32, u32, u8)], here: &[u32]| {
+            let diplomacy = Diplomacy {
+                relations: treaties
+                    .iter()
+                    .map(|&(a, b, kind)| Relation {
+                        empires: (e(a), e(b)),
+                        stance: Stance::Treaty,
+                        contact: 1,
+                        relation: 0,
+                        base: 0,
+                        change: 0,
+                        war_turns: 0,
+                        peace_turns: 0,
+                        sides: Default::default(),
+                        war_declaration: None,
+                        peace: None,
+                        treaty: Some(Message::new(kind, e(a), e(b), 3, false)),
+                        pronouncements: Vec::new(),
+                        trade: Vec::new(),
+                        trade_mult: Fixed::ONE,
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let present: Vec<EmpireId> = here.iter().map(|&i| e(i)).collect();
+            let mut battles = Vec::new();
+            for (n, &a) in present.iter().enumerate() {
+                for &b in present[n + 1..]
+                    .iter()
+                    .filter(|&&b| diplomacy.hostile(a, b))
+                {
+                    battles.push(Conflict {
+                        star: StarId(1),
+                        empires: (a, b),
+                        allies: joiners(&diplomacy, &present, (a, b)),
+                    });
+                }
+            }
+            merge(&diplomacy, battles)
+                .iter()
+                .map(|c| c.sides().map(|s| s.iter().map(|i| i.0).collect::<Vec<_>>()))
+                .collect::<Vec<_>>()
+        };
+        let one = |a: &[u32], b: &[u32]| vec![[a.to_vec(), b.to_vec()]];
+        // The sides the same way round, and the other way.
+        let ally = |a, b| (a, b, FULL_ALLIANCE);
+        assert_eq!(found(&[ally(2, 3)], &[1, 2, 3]), one(&[1], &[2, 3]));
+        assert_eq!(found(&[ally(1, 3)], &[1, 2, 3]), one(&[1, 3], &[2]));
+        // Two pairs of allies.
+        assert_eq!(
+            found(&[ally(1, 2), ally(3, 4)], &[1, 2, 3, 4]),
+            one(&[1, 2], &[3, 4])
+        );
+        // No friends: a battle each.
+        assert_eq!(found(&[], &[1, 2, 3]).len(), 3);
+        // 3 is at peace with 2, so it looks on.
+        assert_eq!(
+            found(&[ally(1, 3), (2, 3, NON_AGGRESSION_PACT)], &[1, 2, 3]),
+            one(&[1], &[2])
+        );
+    }
+
+    #[test]
+    fn a_battle_waits_for_those_its_task_forces_are_in() {
+        let (person, computer) = (true, false);
+        let list = |b: &[(&[u32], bool)]| {
+            let forces: Vec<_> = b.iter().map(|(t, p)| (t.to_vec(), *p)).collect();
+            waits(&forces)
+        };
+        // Only for earlier ones, and only over a shared task force.
+        assert_eq!(
+            list(&[(&[1, 2], person), (&[1, 3], person), (&[4], person)]),
+            [vec![], vec![0], vec![]]
+        );
+        // For each of them.
+        assert_eq!(
+            list(&[(&[1, 2], person), (&[1, 3], person), (&[2, 3], person)]),
+            [vec![], vec![0], vec![0, 1]]
+        );
+        // A computer's own is fought at once, or after what it waits for.
+        assert_eq!(
+            list(&[(&[1, 2], person), (&[2, 3], computer), (&[3, 4], person)]),
+            [vec![], vec![0], vec![0]]
+        );
+        assert_eq!(
+            list(&[(&[1, 2], computer), (&[2], person)]),
+            [vec![], vec![]]
+        );
+        // Without a task force nothing is held up.
+        assert_eq!(list(&[(&[], person), (&[], person)]), [vec![], vec![]]);
+    }
+
     /// Empire 3 joins empire 1 against empire 2: both lose a ship to it,
     /// and each counts its own losses.
     #[test]
@@ -4280,23 +4484,24 @@ mod tests {
             relation(1, 3, Stance::Treaty, Some(pact)),
             relation(2, 3, Stance::War, None),
         ];
+        // One battle for the two allies; as until protocol 96, one each.
+        let both = [
+            ((e(1), e(2)), [vec![e(3)], vec![]]),
+            ((e(2), e(3)), [vec![], vec![e(1)]]),
+        ];
+        let sides = |s: &crate::GameState| -> Vec<_> {
+            let found = find_battles(s).into_iter();
+            found.map(|c| (c.empires, c.allies)).collect()
+        };
+        s.past.allies_battle_apart = true;
+        assert_eq!(sides(&s), both);
+        s.past.allies_battle_apart = false;
+        assert_eq!(sides(&s), both[..1]);
         let found = find_battles(&s);
-        let sides: Vec<_> = found.iter().map(|c| (c.empires, &c.allies)).collect();
-        assert_eq!(
-            sides,
-            [
-                ((e(1), e(2)), &[vec![e(3)], vec![]]),
-                ((e(2), e(3)), &[vec![], vec![e(1)]]),
-            ]
-        );
         let records = fight_battles(&mut s, &found);
-        // The first battle leaves nobody to face empire 2 in the second,
-        // which it wins without a fight.
-        assert_eq!(records.len(), 2, "{records:?}");
-        assert_eq!((records[1].winner, records[1].lost), (Some(e(2)), [0, 0]));
+        assert_eq!(records.len(), 1, "{records:?}");
         let r = &records[0];
         assert_eq!((r.ships, r.lost, r.winner), ([2, 1], [2, 0], Some(e(2))));
-        assert!(records[1].casualties.is_empty());
         assert!(
             r.casualties.iter().all(|c| c.1 == 100),
             "{:?}",

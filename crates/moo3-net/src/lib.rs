@@ -172,8 +172,9 @@ pub use turn::{
 /// difficulty;
 /// 94 what is on a planet itself, such as caves, adds no room to its moons' shares of the
 /// limit, the New Orions' strike bombards once with all it has, and missile racks fired
-/// empty in the battle add nothing to a bombardment.
-pub const PROTOCOL: u16 = 94;
+/// empty in the battle add nothing to a bombardment;
+/// 97 allies at a star with an enemy fight it in one battle together, not in one each.
+pub const PROTOCOL: u16 = 97;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

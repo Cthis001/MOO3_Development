@@ -11,7 +11,10 @@
 //! at once, one to watch or control when its battle view closes. A finished
 //! row is the `resEntry` of the `combatResults` layout (`0x482a80`).
 
+use std::collections::BTreeSet;
+
 use moo3_core::{EmpireId, StarId};
+use moo3_net::Meeting;
 use moo3_sim::battle::BattleRecord;
 use moo3_sim::battle_missions::Scheduled;
 use moo3_sim::empire::Controller;
@@ -150,6 +153,25 @@ pub fn rows(schedule: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
             })
         })
         .collect()
+}
+
+/// Whether row `i` waits for another battle to be over (`0x4748d0`): one
+/// before it that a task force of it is in too ([`Scheduled::waits`]). `over`
+/// is what the host of a network game has told of as over: there a battle can
+/// wait for one the player is not in, which has no row. None in a game alone.
+pub fn waits(rows: &[Row], i: usize, over: Option<&BTreeSet<Meeting>>) -> bool {
+    let Some(row) = rows.get(i).filter(|r| !r.done) else {
+        return false;
+    };
+    row.battle.waits.iter().any(|&empires| {
+        let star = row.battle.star;
+        let its = |r: &&Row| r.battle.star == star && r.battle.empires == empires;
+        match (rows.iter().find(its), over) {
+            (Some(r), _) if r.done => false,
+            (_, Some(over)) => !over.contains(&Meeting { star, empires }),
+            (row, None) => row.is_some(),
+        }
+    })
 }
 
 /// What a click on the screen does.
@@ -339,6 +361,10 @@ pub const WORDS: [(&str, &str); 8] = [
 /// The status of a battle everyone on the player's side has committed to
 /// and that is not over (`SCHINPRG`).
 pub const IN_PROGRESS: (&str, &str) = ("SCHINPRG", "IN PROGRESS");
+/// The status of a battle that [`waits`] for another (`SCHDEPEN`).
+pub const WAITING: (&str, &str) = ("SCHDEPEN", "WAITING ON OTHER COMBATS");
+/// The strengths of such a battle's sides, which the other may change.
+const UNKNOWN: &str = "???";
 
 /// What the screen shows besides its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -669,6 +695,24 @@ pub fn progress_content(
     (c, names)
 }
 
+/// A row whose battle [`waits`] for another, committed to or not
+/// (`0x47ff30`): as one in progress, over a white tile, and neither side's
+/// strength is told.
+pub fn waiting_content(
+    state: &GameState,
+    row: &Row,
+    labels: &[String; 5],
+    words: &str,
+) -> (ScreenContent, Vec<Name>) {
+    let (mut c, names) = progress_content(state, row, labels, words);
+    let v = &mut c.view;
+    v.tiles.insert("StatusR".into(), "c4white_semi".into());
+    for side in ["FriendsR/@105,4", "HostileR/@105,4"] {
+        v.texts.insert(side.into(), UNKNOWN.into());
+    }
+    (c, names)
+}
+
 /// What came of a battle, as the badge says it: an index into [`WORDS`],
 /// and the badge.
 fn result(record: Option<&BattleRecord>, side: usize) -> (usize, &'static str) {
@@ -802,6 +846,7 @@ mod tests {
     fn battle(open: [bool; 5]) -> Scheduled {
         Scheduled {
             person: true,
+            waits: Vec::new(),
             star: StarId(3),
             empires: [EmpireId(1), EmpireId(2)],
             sides: [vec![EmpireId(1)], vec![EmpireId(2), EmpireId(4)]],
@@ -833,6 +878,50 @@ mod tests {
         was[0].done = true;
         let again = rows(&[b], EmpireId(4), &was);
         assert_eq!((again[0].mode, again[0].done), (Mode::Control, true));
+    }
+
+    /// A battle waits until the ones it hangs on are over; in a network game
+    /// also for one the player is not in, once the host has told of it.
+    #[test]
+    fn a_battle_waits_for_the_others() {
+        let first = battle([true; 5]);
+        let mut second = battle([true; 5]);
+        second.empires = [EmpireId(1), EmpireId(5)];
+        second.sides = [vec![EmpireId(1)], vec![EmpireId(5)]];
+        second.waits = vec![first.empires];
+        let both = [first.clone(), second.clone()];
+        let mut all = rows(&both, EmpireId(1), &[]);
+        assert_eq!([0, 1].map(|i| waits(&all, i, None)), [false, true]);
+        all[0].done = true;
+        assert!(!waits(&all, 1, None));
+        // Empire 5 has the second battle alone.
+        let theirs = rows(&both, EmpireId(5), &[]);
+        assert_eq!(theirs.len(), 1);
+        let mut over = BTreeSet::new();
+        assert!(waits(&theirs, 0, Some(&over)));
+        over.insert(Meeting::of(&first));
+        assert!(!waits(&theirs, 0, Some(&over)));
+        // One that is over itself waits for nothing.
+        all[0].done = false;
+        all[1].done = true;
+        assert!(!waits(&all, 1, None));
+    }
+
+    #[test]
+    fn a_waiting_row_tells_no_strengths() {
+        let state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        let labels = ["Attack", "Hold", "Retreat", "Bombard", "Invade"].map(String::from);
+        let row = rows(&[battle([true; 5])], EmpireId(1), &[]).remove(0);
+        let (c, _) = waiting_content(&state, &row, &labels, WAITING.1);
+        let v = &c.view;
+        assert_eq!(v.texts["StatusR"], "WAITING ON OTHER COMBATS");
+        assert_eq!(v.tiles["StatusR"], "c4white_semi");
+        assert_eq!(v.fades["StatusR"], 0.5);
+        for side in ["FriendsR/@105,4", "HostileR/@105,4"] {
+            assert_eq!(v.texts[side], "???");
+        }
+        assert!(v.hide.contains(&"CommitR".to_owned()));
+        assert_eq!((v.buttons["ParModeR"], v.buttons["CmbtActR"]), (3, 3));
     }
 
     /// SYSTEM VIEW is lit by a row on Assault Planet, puts the system in the
