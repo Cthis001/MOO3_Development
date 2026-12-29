@@ -1,9 +1,10 @@
-# Handoff: the ring round a planet's picture (row 7.14), 2026-12-29
+# Handoff: a woken player and a slow relay on a busy PC (row 4.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
+([the ring round a planet's picture](docs/handoffs/value-rings/handoff.md),
+[which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
 [a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
 [the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
@@ -175,28 +176,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/7.14-value-rings.md). Client only: no turn rule and no `PROTOCOL` change.
+[Plan and causes](docs/plans/slow-way.md). Client `net.rs`; no message or turn rule changed, so `PROTOCOL` stays. Three tests failed on a PC at full
+load; two showed faults of the game, only in games through a relay:
 
-* **The Planets list's ring** shows the planet's value (a twentieth for each 50 points), as the original's does, not people over most people.
-* **The planet screen's ring** shows the same figure, and both the value as the last turn left it (`planet_value::kept_value`, the figure PR 799
-  keeps), not worked out anew. A planet that lost its owner keeps its last value (Alzirr I), natives have none.
-* **The star system screen's ring** is the same in both games: 15 pictures that turn, seen at two moments. Nothing changed there.
+* **A host's answer was forgotten.** An answer counts once it is given again a second later. When the relay was too slow for that second
+  question, the first answer was dropped, and after a minute the woken player went on alone though the host had answered, several times over.
+* **A player who had been there all the time waited a minute** for a silent host, not some seconds, when the relay took over 3 seconds to
+  let them in: that was taken for a network that was away. Only a question that fails counts as that now.
+* `a_room_counts_as_taken_when_its_host_answers` gave the relay 6 seconds, which says nothing about the game. The tests now ask again
+  until the relay lets them in, and check that no question is given up before the relay's own 10 seconds are over.
+* The stand-in host of these tests stopped at the first caller who had left again; the game passes over them, and so does it now.
 
 ## Checked
 
-QA's six planets on the KLACKON turn 200 save have the original's rings (a test, and a picture of the list and of Achird I). One turn played from
-the original's saves, seven pairs: 1,881 of 2,046 owned planets have the next save's ring, the others are one picture off; all 114 of nobody's match.
-That was counted before PR 799 was merged in, with the value kept at the same step of the turn.
-
-## For QA
-
-The six planets of 2026-12-29 in the Planets list, both games, just loaded and after END TURN.
+The seven sleep, wake, room and rejoin tests, the three above and three more of the same kind: 60 of 60 each, 20 programs at once with 40 busy
+loops, the PC at 100%. Under processors starved on purpose, where the old code failed 3 of 5 and 3 of 3, `asks_again_when_cut_off` passed 18 of 18.
+`a_host_in_a_turn_answers_a_knock`, repeated as well, failed 40 of 60 at first: its other player never said that they were there, as a real one
+does, and was given up after 15 seconds. Now 60 of 60.
 
 ## Left
 
-* The [last thread's](docs/handoffs/bombing-order/handoff.md) "Left" still stands.
+* A relay that says nothing for over 10 seconds still counts as out of reach, and a player then looks for up to a minute.
+* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
+* The [last thread's](docs/handoffs/value-rings/handoff.md) "Left" still stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Two threads kept the same figure of the original's (`+0x168`) on the same day. Look at open pull requests again before opening one.
+* Busy loops of the same priority hardly ever show these faults (0 of 200 runs). Two loops of **high** priority on two processors, with 5 to 10
+  copies of the test on the same two, show them at once: every trip then takes 2 to 10 seconds. `MOO3_RE/tools_scratch/starve.py`.

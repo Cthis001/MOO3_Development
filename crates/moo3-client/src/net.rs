@@ -3700,7 +3700,9 @@ mod tests {
         for entrance in [Entrance::Port(port), Entrance::Room(room)] {
             let way = entrance.way().unwrap();
             let state = two_people();
-            let (role, _guest) = host_of_two();
+            let (role, mut guest) = host_of_two();
+            // Else the host gives it up while a slow computer knocks.
+            guest.stay_heard();
             let door = Some(Box::new(door_at(entrance)));
             let mut turns = NetTurns::spawn_with(role, 1, &state, door, None);
             let mine = CommandBuffer::new(Issuer::Empire(EmpireId(1)), state.turn);
