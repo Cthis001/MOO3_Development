@@ -15549,6 +15549,31 @@ fn staged_landings_take_a_colony() {
     assert_ne!(owner, Some(me));
 }
 
+/// An enemy landing can be staged on the capital or on a planet named, and
+/// on no planet that is not the player's.
+#[test]
+fn a_landing_is_staged_where_asked() {
+    use moo3_sim::staging::{stage_landing, Site};
+    let game = staging_game();
+    let me = moo3_core::EmpireId(1);
+    let e = game.empire(me).unwrap();
+    let seat = (e.home.unwrap(), e.capital.unwrap());
+    let landed = |site| {
+        let mut s = game.clone();
+        let staged = stage_landing(&mut s, me, site)?;
+        let at = (staged.star, staged.orbit.unwrap());
+        let system = s.galaxy.systems[at.0 .0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == at.1).unwrap();
+        assert!(planet.owner == Some(me) && planet.troops.iter().any(|f| f.empire != me));
+        Ok::<_, String>(at)
+    };
+    assert_eq!(landed(Site::Capital), Ok(seat));
+    assert_eq!(landed(Site::Planet(seat.0, seat.1)), Ok(seat));
+    let theirs = game.empires.iter().find(|e| e.id.0 == 2).unwrap();
+    let theirs = Site::Planet(theirs.home.unwrap(), theirs.capital.unwrap());
+    assert!(landed(theirs).is_err());
+}
+
 /// A star nobody else holds, or an attacker that is not alive, is refused.
 #[test]
 fn staging_refuses_what_cannot_be_fought() {

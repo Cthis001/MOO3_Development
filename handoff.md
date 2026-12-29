@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the power of the New Orions' strike](docs/handoffs/strike-power/handoff.md),
+([what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
+[the power of the New Orions' strike](docs/handoffs/new-orions-strike-power/handoff.md),
 [no difficulty bonus under auto-run](docs/handoffs/auto-run-difficulty/handoff.md),
 [whole games against the original's](docs/handoffs/whole-games/handoff.md),
 [small faults of drawing and keys](docs/handoffs/small-drawing-key-faults/handoff.md),

@@ -1143,6 +1143,7 @@ place (`TrnsCntT`, `0x599ef0`), and nothing is ever written after "Notes:" (`Mes
   from the seed table at the planet's number, so a save gives the same one each time, and another than the port's.
   QA's Limited Resistance on the surface and Trap underground are two draws: `A_TR` has `BG` 1, the attacker's own
   battleground, `A_LR` 0.
+  The window does not open on it, though: see "The defender's window" below (original bug 218).
 
 The port: `Hud::ground_phase_goes_on`. In a network game a player whose battles are all over is done with the phase and
 gets the panel; in the original the page stays while battles between others go on.
@@ -1279,6 +1280,35 @@ Ported as `destroy.rs` (`can_destroy`, `GameState::destroy_planet`), the
 `Body::destroyed`, which saved games load. In the client both attacks are
 clicks on the star system screen ([`ui-layouts.md`](ui-layouts.md), "System panel
 buttons").
+
+## The defender's window (8.2, 2026-12-29)
+
+Read in the code and seen in the original: in a private copy the player's number (`*0x9d8d94 + 2`) was set to the
+defender's before COMMIT, on QA's KLACKON save of turn 202 at Pinell IV.
+
+* **Headings.** ATTACKER and DOMINANT ARMY RACE are the attacker's whoever looks (`0x442d60` fills `AttackrT` and `DomRaceT`
+  from battle `+0x54`), and so are ATTACKING and DEFENDING under the map. A defender reads "ATTACKER: KLACKON" over a list of
+  "Defender ..." plans. Nothing on the page names the defender's own army.
+* **Sides.** OUR FORCES, OURS and "Ours" of the preferences are the viewer's side, by `0x599c40` (is the player at the PC the
+  attacker). All boxes are open to a defender, and READY writes to their side (`0x441970`).
+* **The plan box opens two lines below the plan drawn** (`0x442d60`; original bug 218), for both sides. `0x599550` counts the
+  side's allowed plans from Surrender to the drawn one, that one included, and the count is used as a place counted from 0 in a list
+  without Surrender (`0x5997a0`). Setting it calls the list's own handler (`0x440690`), so the plan is ordered
+  (`+0x250`, `+0x254`) and lights its intensity if it fixes one. Read from memory: drawn 10 became 12 for the attacker (Limited
+  Resistance, Low lit), drawn 35 became 37 for the defender (Surprise, High lit). AI Control keeps the plan drawn.
+* **DETAILS.** A unit is its number and type, "434 Mobile" (`0x59e5c0`); the number is the empire's own count of units built
+  (`+0x400` of the empire), which the port does not keep: it counts the side's units there. Forces are "58 Mobile Army". Militia are a
+  force called "Unknown" (`0x59d4d0` with no name), numbered from 1 over all regions (`0x596a40`).
+  The list is a tree of `GroundCombat_Phase2Details_Template` lines, 15 high, black: the heading over it, then OURS, THEIRS, forces and
+  units, each depth 6 further in (8, 14, 20), a branch's first line right under its heading and the others one pixel lower. Only a
+  heading's arrow folds it (`0x440e70`), its words do nothing. A picked unit has a light ground. The wheel over the list scrolls it.
+* **OVERVIEW** falls from before to after as the report plays, each figure cut to a whole number (`0x595670`, `0x5957a0`):
+  beaten militia of 10 worth 80 pass "0/7" shortly before the end and end at "0/0".
+* **The scheduler's row** has the player's empire on the left under FRIENDLY PLAYERS and the attacker on the right.
+* From the code alone: the radio report (`0x599f00`), the account's ten lines (`0x5978a0`), the result (turned round for a
+  defender) and the SitRep's `GSSRDef` lines are as the port had them.
+
+The port: `ground_window::Window::open`, `rows` and `units_drawn`.
 
 ## The radio report (pass 207)
 
