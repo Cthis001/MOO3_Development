@@ -12906,7 +12906,7 @@ impl Hud {
         else {
             return out;
         };
-        let worth = moo3_sim::planet_value::planet_value(state, g.star, p).total();
+        let worth = moo3_sim::planet_value::kept_value(state, g.star, p);
         if let Some(ring) = painter.picture(&format!("ring_{:02}", worth.min(1000) / 50)) {
             out.push(Placed::at(ring, area.at));
         }

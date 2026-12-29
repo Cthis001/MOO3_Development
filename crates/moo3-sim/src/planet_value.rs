@@ -211,6 +211,15 @@ pub fn planet_value(state: &GameState, star: usize, planet: &Planet) -> PlanetVa
     Valuer::new(state).value(star, planet)
 }
 
+/// A planet's value as its last turn left it, which the rings round its
+/// pictures show (planet slot `0x45c`, `0x6a6cd0`). A planet that lost its
+/// owner keeps its last one, natives have 0. Until a turn has kept one
+/// ([`crate::classes::Standing::worth`]) it is worked out as things stand.
+pub fn kept_value(state: &GameState, star: usize, planet: &Planet) -> u32 {
+    let kept = planet.standing.worth;
+    kept.unwrap_or_else(|| planet_value(state, star, planet).total())
+}
+
 /// What a planet is worth to any empire, as goods in a message (planet
 /// slot 282, `0x6a7a70`):
 ///
