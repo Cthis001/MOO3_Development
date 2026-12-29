@@ -191,7 +191,7 @@ of the planet:
 
 The pull is −999 when the planet was struck in the last few turns or is
 destroyed (body slot 8, planet `+0x78`: the countdown a bombardment sets,
-−1 when destroyed; plan 9.6), when it has already taken more than both arrival limits, or when it has people and
+−1 when destroyed; plan 9.6; it stands still while nobody owns the planet), when it has already taken more than both arrival limits, or when it has people and
 no region that is empty or holds the migrants' own people. A sum below
 −500 after the jumps ends the count early.
 
