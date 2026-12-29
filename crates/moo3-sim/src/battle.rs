@@ -3414,6 +3414,15 @@ pub fn fight_scheduled_battles(
             let owner = state.fleets.ships[i].owner;
             *had.entry(owner).or_insert(Fixed::ZERO) += *hull;
             if ship.alive() {
+                let (id, design) = (state.fleets.ships[i].id, state.fleets.ships[i].design);
+                let empire = state.empires.iter().find(|e| e.id == owner);
+                let design = empire.and_then(|e| e.designs.get(usize::from(design)));
+                let ammo: Vec<u32> = ship.racks.iter().map(|r| r.ammo).collect();
+                let empty = design.map_or(Fixed::ZERO, |d| d.emptied(&ammo));
+                state.fleets.emptied.remove(&id);
+                if empty > Fixed::ZERO && !state.past.empty_racks_bombard {
+                    state.fleets.emptied.insert(id, empty);
+                }
                 if ship.retreated {
                     record.retreated[side] += 1;
                     if let Some(ally) = record.ally_mut(side, owner) {

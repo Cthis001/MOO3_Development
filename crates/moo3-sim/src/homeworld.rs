@@ -95,6 +95,9 @@ pub struct RaceRules {
     /// The share of a building's price pulling it down pays back
     /// (`CostandValue` `ScrapVal`, row 0).
     pub scrap_value: Fixed,
+    /// An earlier build's rule, set while a turn of its day is played again
+    /// ([`crate::PastRules::moons_share_specials`]).
+    pub moons_share_specials: bool,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -165,6 +168,7 @@ impl RaceRules {
             interest: rules.interest,
             special_events: rules.planet_specials.effects.clone(),
             scrap_value: rules.scrap_values[0],
+            moons_share_specials: false,
         }
     }
 
@@ -555,8 +559,8 @@ impl RaceInfo<'_> {
     /// The limit with the `MaxPop` modifiers (add sums and multipliers)
     /// and the `MnMaxPop` add sums of `mods`, and the moons' climate
     /// classes shifted by the `TFormRin` level in them (empire slot
-    /// `0x358`). The original reads the moons' share from the empire's
-    /// own lists only; the port gives both the same list.
+    /// `0x358`). Both read the same list here; a turn gives the
+    /// moons the empire's own only ([`RaceInfo::region_limits`]).
     pub fn limit_with(
         &self,
         tables: &PopulationTables,
@@ -580,17 +584,25 @@ impl RaceInfo<'_> {
     /// which only an empire's planets run, adds it as a `MaxPop`
     /// multiplier); and the `MaxPop` entries of the region's own specials
     /// and buildings count ([`crate::planet_buildings::region_list`]).
+    /// `mods` is what the planet's own figure reads, `asker` what the moons'
+    /// shares do: the asking empire's own lists only (`0x6b1e30`), without
+    /// what is on the planet.
     pub fn region_limits(
         &self,
         rules: &RaceRules,
         planet: &Planet,
         mods: &Modifiers,
+        asker: &Modifiers,
     ) -> Vec<Fixed> {
+        let moons = match rules.moons_share_specials {
+            true => mods,
+            false => asker,
+        };
         let lists = region_lists(rules, planet);
         self.region_limits_as(
             &rules.population,
             planet,
-            (mods, mods),
+            (mods, moons),
             &lists,
             planet.owner.is_some(),
         )
@@ -1070,6 +1082,9 @@ pub(crate) struct PlanetLists {
     /// Whether the asker's `MaxPop` and `MnMaxPop` count in the planet's own
     /// figure, not in its moons' shares alone ([`PlanetLists::terms`]).
     whole: bool,
+    /// Whether the planet's own list counts in its moons' shares too
+    /// ([`RaceRules::moons_share_specials`]).
+    moons_share: bool,
     /// The asking empire's technologies for the moons' shares, where it is
     /// not the empire at the head of the chain ([`PlanetLists::asked_by`]).
     visitor: Option<Vec<Entry>>,
@@ -1108,6 +1123,7 @@ impl PlanetLists {
             copies,
             owned,
             whole: planet.owner.is_some(),
+            moons_share: rules.moons_share_specials,
             visitor: None,
         }
     }
@@ -1167,7 +1183,10 @@ impl PlanetLists {
             .map(|(_, e)| *e)
     }
 
-    /// What `info`'s people read here. On a planet nobody owns the asking
+    /// What `info`'s people read here. What is on the planet itself, such as
+    /// its caves' `MaxPop`, counts in its own figure and not in the moons'
+    /// shares: they read the asking empire's lists only (`0x6b1e30`, which
+    /// asks the empire's slot `0xb8`). On a planet nobody owns the asking
     /// empire's technologies count for the moons' shares of the limit
     /// (`0x6b1e30`), but its `MaxPop` and `MnMaxPop` not for the planet's own
     /// figure (`0x6bc420` adds them for the Guardian's planets only, and
@@ -1183,9 +1202,11 @@ impl PlanetLists {
         match &self.visitor {
             Some(effects) => {
                 mods.0.extend_from_slice(effects);
-                mods.0.extend_from_slice(&self.chain.0[self.asker..]);
             }
-            None => mods.0.extend_from_slice(&self.chain.0),
+            None => mods.0.extend_from_slice(&self.chain.0[..self.asker]),
+        }
+        if self.moons_share {
+            mods.0.extend_from_slice(&self.chain.0[self.asker..]);
         }
         let mut own = self.row(info);
         own.0.extend(self.own_chain());
@@ -1501,7 +1522,8 @@ pub(crate) fn area_sites(
     owners: bool,
 ) -> AreaSites {
     let tables = &rules.population;
-    let limits = info.region_limits(rules, planet, mods);
+    let asker = without_planet(rules, mods, planet);
+    let limits = info.region_limits(rules, planet, mods, &asker);
     let spaceport = Tag::new("SpcePort");
     let spaceports = mods
         .level(spaceport)
@@ -1623,7 +1645,7 @@ pub(crate) fn colony_regions(
     planet: &Planet,
 ) -> (Vec<ColonyRegion>, Fixed) {
     let tables = &rules.population;
-    let limits = info.region_limits(rules, planet, mods);
+    let limits = info.region_limits(rules, planet, mods, mods);
     let cx = Context {
         dea: &rules.dea,
         base: &rules.base_values,
@@ -1767,6 +1789,32 @@ fn planet_modifiers(
             .extend_from_slice(crate::planet_buildings::values(&rules.research, id));
     }
     mods
+}
+
+/// What the moons' shares of the limit read of [`planet_modifiers`]: only
+/// what is not on the planet itself.
+fn without_planet(rules: &RaceRules, mods: &Modifiers, planet: &Planet) -> Modifiers {
+    let read = ["MaxPop", "MnMaxPop", "TFormRin"].map(Tag::new);
+    let mut left: Vec<Entry> = mods
+        .0
+        .iter()
+        .filter(|e| read.contains(&e.tag))
+        .copied()
+        .collect();
+    let specials = crate::specials::planet_effects(planet);
+    let buildings = planet.buildings.iter();
+    let buildings = buildings.flat_map(|&id| crate::planet_buildings::values(&rules.research, id));
+    for own in planet
+        .event_effects
+        .iter()
+        .chain(&specials)
+        .chain(buildings)
+    {
+        if let Some(at) = left.iter().rposition(|e| e == own) {
+            left.remove(at);
+        }
+    }
+    Modifiers(left)
 }
 
 /// An owned planet's modifiers as they stand, for what reads them outside

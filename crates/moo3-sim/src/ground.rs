@@ -1578,7 +1578,8 @@ pub fn bombard_strength(power: Fixed, level: u8) -> u32 {
 }
 
 /// What a task force's ships still flying bombard with together
-/// (`0x525c70`).
+/// (`0x525c70`), without the missile racks they fired empty in the battle
+/// before.
 pub fn bombard_power(state: &crate::GameState, tf: &crate::fleet::TaskForce) -> Fixed {
     let Some(empire) = state.empire(tf.owner) else {
         return Fixed::ZERO;
@@ -1590,8 +1591,11 @@ pub fn bombard_power(state: &crate::GameState, tf: &crate::fleet::TaskForce) -> 
         .chain(&tf.rings.pickets)
         .filter_map(|id| state.fleets.ships.get(id.0 as usize))
         .filter(|s| !s.gone)
-        .filter_map(|s| empire.designs.get(usize::from(s.design)))
-        .fold(Fixed::ZERO, |a, d| a + d.bombard)
+        .filter_map(|s| Some((s, empire.designs.get(usize::from(s.design))?)))
+        .fold(Fixed::ZERO, |a, (s, d)| {
+            let empty = state.fleets.emptied.get(&s.id).copied();
+            a + d.bombard - empty.unwrap_or(Fixed::ZERO)
+        })
 }
 
 /// The turn's bombardment step: each ordered bombardment whose task force
@@ -1601,23 +1605,38 @@ pub fn bombard_power(state: &crate::GameState, tf: &crate::fleet::TaskForce) -> 
 /// and then its people (see [`bombard_population`]), then the full
 /// strength wears the troops down ([`bombard_troops`]). A planet's own
 /// empire cannot bombard it.
+///
+/// The New Orions' strike ([`crate::military_ai::smackdown_arrival`]) is an
+/// order for each of its task forces, but hits the planet once, with the
+/// power of them all (`0x637080`), and is told once.
 pub fn bombard_planets(state: &mut crate::GameState) {
     let orders = std::mem::take(&mut state.ground.bombardments);
-    for (n, order) in orders.into_iter().enumerate() {
-        let index = order.task_force.0 as usize;
-        let Some(tf) = state.fleets.task_forces.get(index) else {
+    let strikes = !state.past.strikes_apart;
+    let together = |a: &Bombardment, b: &Bombardment| {
+        let what = |o: &Bombardment| (o.empire, o.star, o.orbit, o.level);
+        let strike = strikes && a.empire == crate::empire::NEW_ORIONS && a.level != DESTROY;
+        strike && what(a) == what(b)
+    };
+    for (n, orders) in orders.chunk_by(together).enumerate() {
+        let (order, mut power) = (&orders[0], None);
+        let destroy = order.level == DESTROY;
+        for o in orders {
+            let index = o.task_force.0 as usize;
+            let Some(tf) = state.fleets.task_forces.get(index) else {
+                continue;
+            };
+            if tf.owner != o.empire || !tf.active() || tf.travel.is_some() || tf.star != o.star {
+                continue;
+            }
+            // The ships that could may have been lost in battle since.
+            if destroy && !crate::destroy::carries_destroyer(state, tf) {
+                continue;
+            }
+            power = Some(power.unwrap_or(Fixed::ZERO) + bombard_power(state, tf));
+        }
+        let Some(power) = power else {
             continue;
         };
-        if tf.owner != order.empire || !tf.active() || tf.travel.is_some() || tf.star != order.star
-        {
-            continue;
-        }
-        let power = bombard_power(state, tf);
-        let destroy = order.level == DESTROY;
-        // The ships that could may have been lost in battle since.
-        if destroy && !crate::destroy::carries_destroyer(state, tf) {
-            continue;
-        }
         let strength = bombard_strength(power, order.level);
         let mut rng = state.rng(crate::state::streams::BOMBARD, n as u64);
         let at = (order.star, order.orbit);

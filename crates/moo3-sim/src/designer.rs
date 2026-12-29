@@ -3528,6 +3528,15 @@ mod tests {
         assert_eq!((*per_rack, standard.count), (4, 2));
         assert_eq!(chassis.tags, [tag("TASkin")]);
         assert_eq!(chassis.warhead.tags, [tag("TAHot")]);
+        // It bombards as one rack, and only while it has missiles left: a rack
+        // fired empty in a battle adds nothing (`0x525c70`).
+        let made = crate::fleet::Design::from_data(&d.design, &[]);
+        let near = crate::combat::Weapon::from_warhead(&chassis.warhead).near_damage;
+        assert!(near > Fixed::ZERO);
+        assert_eq!((made.bombard, made.combat.racks.len()), (near, 2));
+        assert_eq!(made.emptied(&[4, 4]), Fixed::ZERO);
+        assert_eq!(made.emptied(&[1, 1]), Fixed::ZERO);
+        assert_eq!(made.emptied(&[0, 0]), near);
         // A missile takes 3, doubled by the modification, halved by the
         // chassis; a rack of four has room for five.
         assert_eq!(standard.amount, n(15));

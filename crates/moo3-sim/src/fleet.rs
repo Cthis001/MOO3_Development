@@ -193,6 +193,30 @@ impl CombatProfile {
 }
 
 impl Design {
+    /// What of [`Self::bombard`] is gone once `ammo` is left in the ship's
+    /// racks ([`CombatProfile::racks`]). The copies of one rack are one rack
+    /// to the original, with one ammunition (`tSC_MissileRack` `+0x8`).
+    pub(crate) fn emptied(&self, ammo: &[u32]) -> Fixed {
+        use moo3_data::ships::Item;
+        let mut ammo = ammo.iter();
+        let items = self.data.iter().flat_map(|d| &d.items);
+        items.fold(Fixed::ZERO, |total, c| match &c.item {
+            Item::MissileRack {
+                standard,
+                number,
+                chassis,
+            } => {
+                let copies = ammo.by_ref().take(standard.count as usize);
+                let left = copies.fold(0, |a, &n| a.max(n));
+                if *number == 0 || left > 0 {
+                    return total;
+                }
+                total + crate::combat::Weapon::from_warhead(&chassis.warhead).near_damage
+            }
+            _ => total,
+        })
+    }
+
     /// As until network protocol 72: a ship's guns with the shots and fire
     /// delay of their `WeaponsTable` rows, whatever their mounts and
     /// modifications.
@@ -887,6 +911,12 @@ pub struct Fleets {
     /// rings only as the turn ends; empty between turns.
     #[serde(skip)]
     pub fallen: Vec<(TaskForceId, u8, u16)>,
+    /// What the missile racks each ship fired empty in this turn's space
+    /// battles would have added to a bombardment ([`Design::bombard`]): a
+    /// rack answers only while it has missiles left. Every battle starts
+    /// with full racks; empty between turns.
+    #[serde(skip)]
+    pub emptied: std::collections::BTreeMap<ShipId, Fixed>,
 }
 
 impl Fleets {
@@ -2460,6 +2490,7 @@ mod tests {
             seen: Vec::new(),
             places: Default::default(),
             fallen: Vec::new(),
+            emptied: Default::default(),
         };
         let mut rng = GameRng::new(5);
         // Six draws over four ships: four go, then the rings are empty.
@@ -2487,6 +2518,7 @@ mod tests {
             seen: Vec::new(),
             places: Default::default(),
             fallen: Vec::new(),
+            emptied: Default::default(),
         };
         let mut drawn = None;
         for seed in 0..50 {
@@ -2571,6 +2603,7 @@ mod tests {
             seen: Vec::new(),
             places: Default::default(),
             fallen: Vec::new(),
+            emptied: Default::default(),
         };
         assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
         fleets.cap_troops(0, &d);

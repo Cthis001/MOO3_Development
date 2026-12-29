@@ -468,12 +468,17 @@ impl<'a> Valuer<'a> {
                 } else {
                     races.people(who)
                 }?;
-                let mut mods = people.modifiers(effects);
+                let asker = people.modifiers(effects);
+                let mut mods = asker.clone();
                 mods.0.extend(planet.event_effects.iter().copied());
                 mods.0.extend(crate::specials::planet_effects(planet));
                 let class =
                     crate::population::climate_class(tables, &planet.body, people.habitability);
-                seen.push((who, class, people.region_limits(races, planet, &mods)));
+                seen.push((
+                    who,
+                    class,
+                    people.region_limits(races, planet, &mods, &asker),
+                ));
                 Some(seen.len() - 1)
             });
             let (class, limit) = at.map_or((7, Fixed::ZERO), |at| {

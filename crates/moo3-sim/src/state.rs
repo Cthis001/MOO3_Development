@@ -493,12 +493,91 @@ pub struct PastRules {
     /// computer player's does: it has no [`crate::Empire::auto_run`]. About the
     /// start of a game. As until network protocol 92.
     pub auto_run_gets_bonus: bool,
+    /// What a planet's own list adds to `MaxPop`, as its caves do, counts in
+    /// its moons' shares of the limit too, not in its own figure alone
+    /// ([`crate::RaceRules::moons_share_specials`]). As until network
+    /// protocol 93. The start of a game ([`GameState::with_empires_by`])
+    /// goes by it too.
+    pub moons_share_specials: bool,
+    /// Each task force of the New Orions' strike bombards its planet by
+    /// itself, not the side once with all it has
+    /// ([`crate::ground::bombard_planets`]). As until network protocol 93.
+    pub strikes_apart: bool,
+    /// The missile racks a ship fired empty in the battle count in what it
+    /// bombards with after it ([`crate::ground::bombard_power`]). As until
+    /// network protocol 93.
+    pub empty_racks_bombard: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 59] = [
+    pub const ALL: [PastRules; 60] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -560,6 +639,9 @@ impl PastRules {
             conquests_in_battle: false,
             cuts_star_specials: false,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -622,6 +704,9 @@ impl PastRules {
             conquests_in_battle: false,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -684,6 +769,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -746,6 +834,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -808,6 +899,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -870,6 +964,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -932,6 +1029,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -994,6 +1094,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1056,6 +1159,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1118,6 +1224,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1180,6 +1289,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1242,6 +1354,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1304,6 +1419,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1366,6 +1484,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1428,6 +1549,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1490,6 +1614,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1552,6 +1679,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1614,6 +1744,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1676,6 +1809,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1738,6 +1874,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1800,6 +1939,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1862,6 +2004,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1924,6 +2069,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1986,6 +2134,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2048,6 +2199,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2110,6 +2264,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2172,6 +2329,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2234,6 +2394,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2296,6 +2459,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2358,6 +2524,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2420,6 +2589,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2482,6 +2654,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2544,6 +2719,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2606,6 +2784,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2668,6 +2849,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2730,6 +2914,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2792,6 +2979,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2854,6 +3044,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2916,6 +3109,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2978,6 +3174,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3040,6 +3239,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3102,6 +3304,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3164,6 +3369,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3226,6 +3434,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3288,6 +3499,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3350,6 +3564,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3412,6 +3629,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3474,6 +3694,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3536,6 +3759,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3598,6 +3824,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3660,6 +3889,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3722,6 +3954,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3784,6 +4019,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3846,6 +4084,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3908,6 +4149,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3970,6 +4214,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: true,
@@ -4032,6 +4279,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: true,
@@ -4094,6 +4344,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
         PastRules {
             migration_by_star: true,
@@ -4156,6 +4409,9 @@ impl PastRules {
             conquests_in_battle: true,
             cuts_star_specials: true,
             auto_run_gets_bonus: true,
+            moons_share_specials: true,
+            strikes_apart: true,
+            empty_racks_bombard: true,
         },
     ];
 
@@ -5107,6 +5363,7 @@ impl GameState {
             state.past.crumbs_stay = past.crumbs_stay;
             state.past.spills_forget = past.spills_forget;
             state.past.sees_unexplored_lanes = past.sees_unexplored_lanes;
+            state.read_races_by(past);
             state.age_galaxy(&mut Steps::default(), None);
             state.past = PastRules::default();
             state.opening = false;
@@ -5115,6 +5372,7 @@ impl GameState {
         // military's turn step (`0x6383b0`), once the ships' cost in the
         // reserve is kept.
         state.open_turn_forming(!past.starts_in_task_forces);
+        state.read_races_by(PastRules::default());
         state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state
@@ -5423,9 +5681,22 @@ impl GameState {
     /// was played by them.
     pub fn advance_by(&mut self, orders: &[CommandBuffer], past: PastRules) -> TurnReport {
         self.past = past;
+        self.read_races_by(past);
         let report = self.advance(orders);
         self.past = PastRules::default();
+        self.read_races_by(self.past);
         report
+    }
+
+    /// Have the race rules read as `past` has them
+    /// ([`RaceRules::moons_share_specials`]).
+    fn read_races_by(&mut self, past: PastRules) {
+        let by = past.moons_share_specials;
+        if let Some(races) = self.races.as_mut() {
+            if races.moons_share_specials != by {
+                Arc::make_mut(races).moons_share_specials = by;
+            }
+        }
     }
 
     /// Run one turn. `orders` may come in any order; they are sorted by
@@ -5532,6 +5803,7 @@ impl GameState {
                 Phase::Bombardment => {
                     crate::ground::bombard_planets(self);
                     report.attacks = crate::bombardment::phase(self, &report.battles, &planned);
+                    self.fleets.emptied.clear();
                 }
                 Phase::EmpirePhases => {
                     steps.at(Step::Fighting, &self.reports);

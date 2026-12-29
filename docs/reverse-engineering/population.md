@@ -75,7 +75,9 @@ in the race table.
   the empire's `TFormRin` level (empire slot `0x358`; see
   [`terraforming.md`](terraforming.md)) but never below 1, so Paradise
   counts as Sweet Spot on a moon. The moon reads `MaxPop` add sums from
-  the asking empire's own lists only. So a barren moon with two regions
+  the asking empire's own lists only: what is on the planet itself, such
+  as its caves (`spCave`, `MaxPop` +2), adds nothing there (the port
+  since protocol 94). So a barren moon with two regions
   adds `2 / size` to every region of its planet.
 
 The `MaxPop` add sum and multipliers for the planet's figure come from
@@ -453,8 +455,5 @@ from turn 31 to 98.
 
 - The galaxy-wide home-system choice and swap, once the region evaluation
   (`0x6c1ea0`) can be ported with the DEA formulas.
-- The port reads the modifiers from one list for the planet's figure
-  and its moons' (the original reads the moons' `MaxPop` from the
-  empire's own lists only).
 - Migration and its target planets are ported
   ([`migration.md`](migration.md)).

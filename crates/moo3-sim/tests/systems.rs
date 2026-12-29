@@ -371,7 +371,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         // On an owned planet a region with a poorer ecosystem holds
         // fewer; on one nobody owns every region holds the same.
         let none = moo3_sim::modifiers::Modifiers::default();
-        let limits = race.region_limits(&races, hw, &none);
+        let limits = race.region_limits(&races, hw, &none, &none);
         assert!(limits.iter().all(|l| *l <= limit));
         let poorest = hw.body.regions.iter().map(|r| r.ecosystem).min().unwrap();
         for (r, l) in hw.body.regions.iter().zip(&limits) {
@@ -380,7 +380,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         }
         let mut free = hw.clone();
         free.owner = None;
-        let limits = race.region_limits(&races, &free, &none);
+        let limits = race.region_limits(&races, &free, &none, &none);
         assert!(limits.iter().all(|l| *l == limit));
         // `MaxPop` adds to every region's base, `MnMaxPop` raises the floor.
         let mut more = moo3_sim::modifiers::Modifiers::default();
@@ -404,8 +404,8 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         let race = races.race(0).unwrap();
         let mut built = hw.clone();
         built.body.regions[0].buildings.push(metroplex);
-        let before = race.region_limits(&races, hw, &none);
-        let after = race.region_limits(&races, &built, &none);
+        let before = race.region_limits(&races, hw, &none, &none);
+        let after = race.region_limits(&races, &built, &none, &none);
         assert!(after[0] > before[0]);
         assert_eq!(after[1..], before[1..]);
         // The template's economy areas are in place and the planet produces.
@@ -3180,6 +3180,119 @@ fn task_forces_bombard_planets() {
     };
     assert_eq!(told(me, moo3_sim::reports::kind::WE_BOMBARDED), 1);
     assert_eq!(told(owner, moo3_sim::reports::kind::THEY_BOMBARDED), 1);
+}
+
+/// The first of the builds before a strike bombarded once with all it has.
+fn strikes_apart() -> moo3_sim::PastRules {
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    builds.find(|p| p.strikes_apart).unwrap()
+}
+
+/// The New Orions' strike bombards its planet once, with what all its task
+/// forces have together (`0x637080`), and is told once. Until network protocol
+/// 93 each task force did so by itself, as any other empire's orders still do.
+#[test]
+fn a_strike_bombards_once_with_all_it_has() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (start, first, second, star, orbit) = invasion_setup(Vec::new());
+    let me = start.empires[1].id;
+    let orions = start.empires[0].id;
+    // Regions share a strength of 3 x regions - 1: too little for one round
+    // of 5 a region from either task force, enough from both.
+    let run = |by, rules: moo3_sim::PastRules| {
+        let mut s = start.clone();
+        s.skip.space_battles = true;
+        // Orders are taken from people only.
+        s.empires[0].controller = moo3_sim::Controller::Human;
+        let regions = planet_at(&mut s, star, orbit).body.regions.len() as i64;
+        let mut designs = s.empires[1].designs.clone();
+        for d in &mut designs {
+            d.bombard = Fixed::ZERO;
+        }
+        for tf in [first, second] {
+            let force = &mut s.fleets.task_forces[tf.0 as usize];
+            force.owner = by;
+            force.rings.core.truncate(1);
+            force.rings.escorts.clear();
+            force.rings.pickets.clear();
+            let ship = force.rings.core[0].0 as usize;
+            let of = &mut designs[usize::from(s.fleets.ships[ship].design)];
+            of.bombard = Fixed::from_int(3 * regions);
+            let force = &s.fleets.task_forces[tf.0 as usize];
+            let rings = [
+                &force.rings.core,
+                &force.rings.escorts,
+                &force.rings.pickets,
+            ];
+            let ids: Vec<_> = rings.into_iter().flatten().copied().collect();
+            for id in ids {
+                s.fleets.ships[id.0 as usize].owner = by;
+            }
+        }
+        let slot = s.empires.iter().position(|e| e.id == by).unwrap();
+        s.empires[slot].designs = designs;
+        let mut b = CommandBuffer::new(Issuer::Empire(by), 0);
+        for task_force in [first, second] {
+            b.push(Command::Bombard {
+                task_force,
+                star,
+                orbit,
+                level: 4,
+            });
+        }
+        let r = s.advance_by(&[b], rules);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let kind = moo3_sim::reports::kind::WE_BOMBARDED;
+        let told = r
+            .reports
+            .iter()
+            .filter(|x| x.empire == by && x.kind == kind);
+        let people = planet_at(&mut s, star, orbit).body.regions.iter();
+        let people = people.fold(Fixed::ZERO, |a, r| a + r.population);
+        (told.count(), people)
+    };
+    let (once, struck) = run(orions, Default::default());
+    let (apart, spared) = run(orions, strikes_apart());
+    assert_eq!((once, apart), (1, 2));
+    assert!(struck < spared, "{struck} {spared}");
+    assert_eq!(run(me, Default::default()).0, 2);
+}
+
+/// What is on a planet itself, such as its caves' `MaxPop`, makes room in the
+/// planet's own figure and not in its moons' shares: a moon reads the asking
+/// empire's lists only (`0x6b1e30`). Until network protocol 93 it counted
+/// there too.
+#[test]
+fn a_planets_caves_make_no_room_on_its_moons() {
+    let (mut s, _, _, star, orbit) = invasion_setup(Vec::new());
+    let them = s.empires[2].id;
+    let room = |s: &moo3_sim::GameState| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let p = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        s.planet_room(p, them, None)
+    };
+    let caves = moo3_sim::modifiers::Entry {
+        tag: moo3_sim::modifiers::Tag::new("MaxPop"),
+        op: moo3_sim::modifiers::Combine::Add,
+        value: Fixed::from_int(2),
+    };
+    // What the caves add with a moon and without one.
+    let mut added = |moon: bool, past: bool| {
+        let p = planet_at(&mut s, star, orbit);
+        let body = p.body.clone();
+        p.moons = if moon { vec![body] } else { Vec::new() };
+        p.event_effects.clear();
+        let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
+        races.moons_share_specials = past;
+        let before = room(&s);
+        planet_at(&mut s, star, orbit).event_effects.push(caves);
+        room(&s) - before
+    };
+    let alone = added(false, false);
+    assert!(alone > Fixed::ZERO);
+    assert_eq!(added(true, false), alone);
+    assert_eq!(added(false, true), alone);
+    assert!(added(true, true) > alone);
 }
 
 /// Troops aboard a task force land on a colony where it is, and the task

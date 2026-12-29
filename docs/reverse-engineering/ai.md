@@ -2810,19 +2810,17 @@ come from what the battles leave behind.
     hull 5) and orbit 5's `SpaceBas` and `BeamBase`; the port's battle
     destroyed the ship and beat all three planets, so every one lost its
     bases. Which ships and planets a real-time battle destroys is 5.11.
-  * the people: the bombardment killed more in the original. With the
-    same strike (2 `Orion IF`, 2 `Orion CR`, 1 `Orion Big LR`: power
-    26,897, so 447 rounds of `0.02 x density` a region), the save's
-    people fit 734 rounds, region by region (from 274 to 300 more than
-    the port's, except one region the port's collateral hit). That is a
-    power of about 44,000: the port's plus one `Orion IF` and one
-    `Orion Big LR`. Not explained: `0x525c70` counts each stack's
-    components times its ship count (as the port does), and the strike
-    calls `0x637720` once at level 4 (`0x637080`, the New Orions'
-    branch). `0x475bd0`, which calls it for each battle, has two callers,
-    read for row 9.94: `0x4869b4` is the scheduler's CEDE ALL button
-    (`0x486980`) and `0x4b6cef` is in `0x4b6c80`, the step for a player
-    who dropped out of a network game. Neither explains the extra power.
+  * the people: the bombardment killed more in the original. Explained
+    2026-12-29 ([plan](../plans/strike-power.md)): which ships strike is
+    dice, and the original's losses fit five `Orion IF`, not the port's
+    five of three kinds. Three rules differed, all ported with
+    protocol 94. The strike (`0x637080`) bombards once at level 4 with the
+    whole side's power and is told once, not once for each task force; a
+    missile rack fired empty in the battle adds nothing (`0x525c70`); and
+    a planet's caves make no room on its moons
+    ([`population.md`](population.md)). The strikes of turns 46, 60 and 68
+    now leave the people the original's do, to the last digit of the
+    food they need.
 * **Neea, turn 68.** Not the strike: at star 37 the port's dice made two
   of JR-483-KAIC's planets (orbits 4 and 5) revolt and join Neea, the
   original's only one, so the port's Neea holds an extra planet in revolt
