@@ -36,6 +36,8 @@ pub const ENTRY_SIZE: [f32; 2] = [745.0, 90.0];
 /// frame at 11, 6, the list at 2, 63 in it and the box 25 down the list.
 pub const LIST_AT: [f32; 2] = [20.0, 94.0];
 pub const STEP: f32 = 97.0;
+/// That box: the pointer is on the list anywhere in it.
+pub const LIST_BOX: [[f32; 2]; 2] = [[13.0, 94.0], [759.0, 393.0]];
 /// As many rows as the box holds.
 pub const SHOWN: usize = 4;
 /// NEXT PHASE and CEDE CONTROL AND COMMIT ALL REMAINING BATTLES, on the
@@ -230,6 +232,10 @@ pub struct Phase {
     /// The row picked (`0x958710`), and the first one the list shows.
     pub picked: usize,
     pub first: usize,
+    /// The row with the outline. A press puts it on the picked one, and Up
+    /// and Down move it alone (`0x705520`): SYSTEM VIEW stays with the row
+    /// pressed.
+    pub outlined: usize,
     /// A row has been pressed. The top one is picked from the start, but only
     /// a press lights SYSTEM VIEW (`0x484940`).
     pub pressed: bool,
@@ -244,6 +250,16 @@ pub struct Phase {
 }
 
 impl Phase {
+    /// Up or Down with the pointer on the list of `rows`: the outline goes a
+    /// row, and the list with it once it is out of sight (`0x705260`).
+    pub fn outline_by(&mut self, by: isize, rows: usize) {
+        let to = self.outlined.checked_add_signed(by).filter(|i| *i < rows);
+        if let Some(to) = to {
+            self.outlined = to;
+            self.first = self.first.clamp((to + 1).saturating_sub(SHOWN), to);
+        }
+    }
+
     /// How SYSTEM VIEW stands: lit while the row pressed last is on Assault
     /// Planet and not yet committed.
     pub fn system_button(&self, rows: &[Row]) -> SystemButton {
@@ -994,6 +1010,27 @@ mod tests {
         assert!(c.view.hide.contains(&"CommitR".to_owned()));
         assert_eq!(c.view.buttons["ParModeR"], 3);
         assert_eq!(c.view.fades["StatusR"], 0.5);
+    }
+
+    /// Up and Down move the outline and not the row SYSTEM VIEW is for.
+    #[test]
+    fn up_and_down_move_the_outline() {
+        let mut p = Phase::default();
+        p.outline_by(-1, 6);
+        assert_eq!((p.outlined, p.first), (0, 0));
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            p.outline_by(1, 6);
+            seen.push((p.outlined, p.first));
+        }
+        assert_eq!(seen, [(1, 0), (2, 0), (3, 0), (4, 1), (5, 2), (5, 2)]);
+        assert_eq!(p.picked, 0);
+        (0..4).for_each(|_| p.outline_by(-1, 6));
+        assert_eq!((p.outlined, p.first), (1, 1));
+        // Scrolled away from, it comes back into view.
+        p.first = 2;
+        p.outline_by(1, 9);
+        assert_eq!((p.outlined, p.first), (2, 2));
     }
 
     #[test]

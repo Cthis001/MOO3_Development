@@ -166,6 +166,8 @@ enum Act {
     /// The arrow of a force's branch: folds it up or opens it.
     Fold(ForcePick),
     Structure(structures::Line),
+    /// The PLANETARY: heading of the same list.
+    Planetary,
     /// An offer of the open build list, and how many.
     Build(economics::Choice, u8),
     /// A number in an available item's branch.
@@ -795,7 +797,7 @@ impl PlanetScreen {
             }
             // The regions and structures are picked as the button is let go.
             let rows = l.spots.iter();
-            let rows = rows.filter(|s| matches!(s.0, Act::Structure(_)));
+            let rows = rows.filter(|s| matches!(s.0, Act::Structure(_) | Act::Planetary));
             screen::shown(rows.map(|&(_, at, size)| screen::row("StructureR", at, size)));
         }
         if let Some(menu) = self.menu_box(g, &layers) {
@@ -1042,6 +1044,7 @@ impl PlanetScreen {
                 Some(i) => drop(self.folded.remove(i)),
                 None => self.folded.push(f),
             },
+            Act::Planetary => self.pick_planetary(),
             Act::Structure(line) => {
                 self.pick_line(g, line);
                 self.scroll.remove(TEXT_LIST);

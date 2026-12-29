@@ -64,6 +64,9 @@ enum Last {
 pub(super) struct Foot {
     asks: Asks,
     last: Last,
+    /// The PLANETARY: heading was clicked: no line is picked any more and the
+    /// planet's own block is lit, but all else stays as the last line left it.
+    planetary: bool,
 }
 
 /// Where the panel goes, and the bar that ties it to its heading.
@@ -237,6 +240,7 @@ impl PlanetScreen {
     pub(super) fn pick_line(&mut self, g: &Game, line: Line) {
         self.line = Some(line);
         self.foot.last = Last::Picked;
+        self.foot.planetary = false;
         match line {
             Line::Region(_) => self.foot.asks = Asks::Add,
             Line::Request(..) => self.foot.asks = Asks::Change,
@@ -253,6 +257,11 @@ impl PlanetScreen {
         }
     }
 
+    /// A click on the PLANETARY: heading (`0x5802b0`).
+    pub(super) fn pick_planetary(&mut self) {
+        self.foot.planetary = true;
+    }
+
     /// A kind picked in the box, which works out anew whether the foot's
     /// button works.
     pub(super) fn pick_offer(&mut self, i: usize) {
@@ -267,7 +276,15 @@ impl PlanetScreen {
             let figures = moo3_sim::homeworld::region_figures(g.state, p);
             offer_index(g, self.offer) == 0 && figures.first().is_some_and(|f| !f.farms_reach)
         };
-        match (self.foot.last, self.line) {
+        let line = match self.foot {
+            Foot {
+                planetary: true,
+                last: Last::Offered,
+                ..
+            } => None,
+            _ => self.line,
+        };
+        match (self.foot.last, line) {
             (Last::Cleared, _) => false,
             (Last::Picked, Some(Line::Region(r))) => room(p, r) > 0 && !barren(),
             (Last::Picked, Some(Line::Request(..))) => !barren(),
@@ -283,7 +300,7 @@ impl PlanetScreen {
     /// Whether REMOVE THIS ITEM works: not for a structure that goes with
     /// its area.
     fn removes(&self, p: &Planet) -> bool {
-        match self.line {
+        match self.line.filter(|_| !self.foot.planetary) {
             None | Some(Line::Region(_) | Line::Special(..)) => false,
             Some(Line::Area(..) | Line::Request(..) | Line::Improvement(_)) => true,
             Some(Line::Building(_, r, k)) => {
@@ -311,7 +328,7 @@ impl PlanetScreen {
         );
         let request = template(g, "Planet_DEARequest_Template")?;
         let improving = template(g, "Planet_EconBuildItem_Template")?;
-        let picked = |line: Line| self.line == Some(line);
+        let picked = |line: Line| self.line == Some(line) && !self.foot.planetary;
         let large = |name: String, icon: &str, line: Option<Line>| {
             let mut r = Row::new(item, 0.0, 30.0);
             r.text("DEANameR", name);
@@ -374,6 +391,7 @@ impl PlanetScreen {
         let mut r = Row::new(head, 0.0, 31.0);
         r.text("RegInfoR", g.word("PSTRPLNT", "PLANETARY:"));
         r.view.hide = ["TrrnTypR", "FertLvlR"].map(String::from).into();
+        r.act = Some(Act::Planetary);
         rows.push(r);
         for (k, s) in p.specials.iter().enumerate().filter(named) {
             let line = Line::Special(None, k as u8);
@@ -493,7 +511,10 @@ impl PlanetScreen {
             }
             blocks.push((Some(n), rows));
         }
-        let lit = self.line.map(Line::region);
+        let lit = match self.foot.planetary {
+            true => Some(None),
+            false => self.line.map(Line::region),
+        };
         let mut out = Vec::new();
         for (region, mut rows) in blocks {
             if lit == Some(region) {
@@ -626,6 +647,8 @@ impl PlanetScreen {
                 // What it does goes by what the foot asks, not by the line:
                 // any line lights its region, which takes the new area.
                 let line = match (self.foot.asks, self.line) {
+                    // The original goes on with the memory of a line let go.
+                    _ if self.foot.planetary => None,
                     (Asks::Add, l) => l.and_then(Line::region).map(ms::StructureLine::Region),
                     (Asks::Change, Some(Line::Request(..)))
                     | (Asks::Replace, Some(Line::Area(..))) => line,

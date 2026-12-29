@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([RESUME GAME opens LOAD GAME in MULTI-PLAYER SETUP](docs/handoffs/resume-game-panel/handoff.md),
+([small faults of drawing and keys](docs/handoffs/small-drawing-key-faults/handoff.md),
+[RESUME GAME opens LOAD GAME](docs/handoffs/resume-game-panel/handoff.md),
 [the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
 [a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
 [editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),

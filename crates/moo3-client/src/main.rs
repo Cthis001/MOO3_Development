@@ -1418,6 +1418,8 @@ struct Hud {
     /// Where the selected star's panel was last laid out (its origin), so
     /// that clicks find its parts.
     panel_at: std::cell::Cell<Option<[f32; 2]>>,
+    /// The bar of that panel's list, for the star it was moved at.
+    panel_bar: Option<(moo3_core::StarId, Bar)>,
     /// The empires that panel lists, as they were when it opened: its star,
     /// the turn and the lines. The original writes them as it makes the panel
     /// (`0x56edc0`) and not again while it is up, so ships put in a task force
@@ -3126,6 +3128,7 @@ impl Hud {
             map_star: None,
             lit_star: None,
             panel_at: Default::default(),
+            panel_bar: None,
             panel_civs: Default::default(),
             end_turn: false,
             sounds: Vec::new(),
@@ -3750,7 +3753,7 @@ impl Hud {
             let origin = sch::row_origin(place);
             out.extend(content_pictures(entry, origin, &content, painter));
             out.extend(self.name_pictures(entry, origin, names, painter));
-            if let Some(l) = layout(sch::OUTLINE).filter(|_| i == phase.picked) {
+            if let Some(l) = layout(sch::OUTLINE).filter(|_| i == phase.outlined) {
                 out.extend(lay_out(
                     l,
                     sch::outline_origin(place),
@@ -3824,6 +3827,7 @@ impl Hud {
         // Whatever is pressed on a row picks it (`0x484940`).
         if let Click::Mode(i, _) | Click::Mission(i, _) | Click::Commit(i) | Click::Row(i) = click {
             self.phase.picked = i;
+            self.phase.outlined = i;
             self.phase.pressed = true;
         }
         match click {
@@ -3864,6 +3868,22 @@ impl Hud {
                 }
             }
         }
+    }
+
+    /// Up or Down with the pointer, at `p` in the window, on the scheduler's
+    /// list.
+    fn schedule_key(&mut self, p: [f32; 2], by: isize) -> bool {
+        use moo3_client::scheduler as sch;
+        let (scale, at) = self.fit;
+        let [corner, size] = sch::LIST_BOX;
+        let q = [0, 1].map(|i| (p[i] - at[i]) / scale - corner[i]);
+        let on = (0..2).all(|i| (0.0..size[i]).contains(&q[i]));
+        let free = !self.phase.asking && self.phase.showing.is_none();
+        let shown = free && self.phase.viewed(&self.schedule).is_none();
+        if on && shown {
+            self.phase.outline_by(by, self.schedule.len());
+        }
+        on && shown
     }
 
     /// The scheduler's list, `by` rows on.
@@ -5428,6 +5448,7 @@ impl Hud {
         if self.selected != star {
             self.selected = star;
             *self.panel_civs.get_mut() = None;
+            self.panel_bar = None;
             star.map(|s| self.star_civs(state, s));
         }
     }
@@ -10662,6 +10683,7 @@ impl Hud {
         if q[1] < lo[1] || q[1] >= hi[1] {
             return None;
         }
+        let id = star;
         let star = star.0 as usize;
         // No panel, nothing on it to click (`0x56edc0`).
         if !main_screen::panel_opens(state, star, player) {
@@ -10680,6 +10702,15 @@ impl Hud {
             } else {
                 self.form_force(state, me, queued, star, Goes::Transport);
             }
+            return Some((true, None));
+        }
+        // The bar of a list longer than its box.
+        let civs = self.star_civs(state, id);
+        let (bar, fit) = self.panel_list(id, &civs, &parts);
+        let list = parts.iter().find(|a| a.name == main_screen::SYSTEM_LIST);
+        let long = fit.filter(|f| !f.fits()).zip(list);
+        if let Some((fit, list)) = long.filter(|(_, l)| scroll_bar::over(l, q)) {
+            self.panel_bar = Some((id, bar.press(q[1] - list.at[1], fit)));
             return Some((true, None));
         }
         (deploy || transport).then_some((true, None))
@@ -11760,10 +11791,11 @@ impl Hud {
             out.extend(office.pieces(p, &self.all, place, &content.view, painter));
             for (panel, at, content) in self.personnel_panels(screen, origin, state, player, queued)
             {
+                out.extend(content_pictures(panel, at, &content, painter));
+                // The strut lies over the box's edge, where the tab joins it.
                 if panel.name == personnel::INSERTION {
                     out.extend(self.insertion_strut(at, painter));
                 }
-                out.extend(content_pictures(panel, at, &content, painter));
                 out.extend(office.pieces(p, &self.all, (panel, at), &content.view, painter));
             }
             out.extend(self.sliding_insertion(screen, origin, painter));
@@ -14067,6 +14099,23 @@ impl Hud {
         Some((true, order))
     }
 
+    /// The bar of the list in `star`'s panel, laid out as `parts`, and how
+    /// its lines `civs` fit it.
+    fn panel_list(
+        &self,
+        star: moo3_core::StarId,
+        civs: &[main_screen::CivLine],
+        parts: &[moo3_client::screen::Area],
+    ) -> (Bar, Option<scroll_bar::Fit>) {
+        let moved = self.panel_bar.filter(|(s, _)| *s == star);
+        let list = parts.iter().find(|a| a.name == main_screen::SYSTEM_LIST);
+        let fit = list.map(|l| {
+            let tall = main_screen::CIV_LINE * civs.len() as f32;
+            scroll_bar::Fit::new(l.size[1], tall).on_track(main_screen::SYSTEM_TRACK)
+        });
+        (moved.map_or(Bar::default(), |(_, b)| b), fit)
+    }
+
     /// The selected star's panel, when no screen covers the map.
     fn system_panel(
         &self,
@@ -14110,11 +14159,16 @@ impl Hud {
         // On whole pixels, as the original's.
         let origin = origin.map(f32::round);
         self.panel_at.set(Some(origin));
-        let content = main_screen::system_content(state, star.0 as usize, player);
-        let mut out = content_pictures(layout, origin, &content, painter);
+        let mut content = main_screen::system_content(state, star.0 as usize, player);
         let civs = self.star_civs(state, star);
-        // The ring round the star, in its holders' colours.
         let parts = moo3_client::screen::areas(layout, origin, &View::default());
+        let (bar, fit) = self.panel_list(star, &civs, &parts);
+        if let Some(fit) = fit.filter(|f| !f.fits()) {
+            main_screen::show_list_bar(&mut content.view);
+            bar.show_thumb(main_screen::SYSTEM_THUMB, fit, &mut content.view);
+        }
+        let mut out = content_pictures(layout, origin, &content, painter);
+        // The ring round the star, in its holders' colours.
         let ring = parts.iter().find(|a| a.name == main_screen::RING);
         let picture = moo3_client::screen::Painter::picture(painter, main_screen::RING_PICTURE);
         if let (Some(at), Some(mut image)) = (ring.map(|a| a.at), picture) {
@@ -14136,11 +14190,12 @@ impl Hud {
                 .next()
                 .and_then(|r| r.position())
                 .unwrap_or([0.0, 0.0]);
-            for (i, civ) in civs.iter().enumerate() {
-                let at = [list.at[0], list.at[1] + main_screen::CIV_LINE * i as f32];
-                if at[1] + 32.0 > list.at[1] + list.size[1] {
-                    break;
-                }
+            let above = fit.map_or(0.0, |f| bar.above(f));
+            let rows = vec![main_screen::CIV_LINE; civs.len()];
+            let mut lines = Vec::new();
+            for (i, down) in scroll_bar::showing(&rows, above, list.size[1]) {
+                let civ = &civs[i];
+                let at = [list.at[0], list.at[1] + down];
                 let o = [at[0] - root[0], at[1] - root[1]];
                 let mut view = View::default();
                 view.texts.insert("SysFrTmp".into(), civ.name.clone());
@@ -14154,7 +14209,7 @@ impl Hud {
                     let down = [0.0, main_screen::FOOT_DOWN];
                     view.nudge.insert(words.into(), down);
                 }
-                out.extend(lay_out(template, o, &view, painter));
+                lines.extend(lay_out(template, o, &view, painter));
                 // The flag in its player colour (`CivIcon`).
                 let name = format!("Graphics/Player Flags/pflag{:02}_g.png", civ.flag);
                 if let Ok(flag) = painter.assets.picture(&name) {
@@ -14163,7 +14218,7 @@ impl Hud {
                     let (w, h) = (flag.width as f32, flag.height as f32);
                     let k = (32.0 / w).min(32.0 / h).min(1.0);
                     let size = [w * k, h * k];
-                    out.push(Placed {
+                    lines.push(Placed {
                         image: flag,
                         at: [
                             at[0] + (32.0 - size[0]) / 2.0,
@@ -14173,6 +14228,7 @@ impl Hud {
                     });
                 }
             }
+            out.extend(scroll_bar::within(lines, list));
         }
         out
     }
@@ -14872,6 +14928,8 @@ struct App {
     /// on with it at the edge.
     pointer_in: bool,
     edge_step: Option<std::time::Instant>,
+    /// When an open list last moved for the pointer near its edge.
+    list_step: Option<std::time::Instant>,
     /// The map's keys held down, and when they last moved it.
     held: moo3_client::hotkeys::HeldKeys<winit::keyboard::PhysicalKey>,
     /// Enter, for Alt+Enter.
@@ -15866,6 +15924,9 @@ impl App {
             || self.hud.slides.as_ref().is_some_and(|s| s.moving());
         let (state, player) = (self.session.view(), self.session.player);
         let took = match self.hud.open.as_deref() {
+            _ if self.hud.scheduling && !covered && by.abs() != scroll_bar::PAGE => {
+                self.hud.schedule_key(self.cursor, by)
+            }
             Some(main_screen::PLANETS_FRAME) if !covered => {
                 self.hud.planets_key(self.cursor, by, state, player)
             }
@@ -15908,6 +15969,28 @@ impl App {
         if self.camera.center != before {
             self.moved_map();
         }
+    }
+
+    /// Scrolls an open drop-down's long list while the pointer is near its top
+    /// or its foot: a pixel of its thumb for each picture the original draws
+    /// (`0x6fde90`), taken as sixty a second.
+    fn scroll_list_edge(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_micros(16_667);
+        let (scale, at) = self.hud.fit;
+        let q = [0, 1].map(|i| (self.cursor[i] - at[i]) / scale);
+        let Some(way) = moo3_client::dropdown::edge(q) else {
+            self.list_step = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        let last = *self.list_step.get_or_insert(now);
+        let steps = (now - last).as_micros() / STEP.as_micros();
+        if steps > 0 {
+            self.list_step = Some(now);
+            moo3_client::dropdown::creep(way * steps.min(6) as f32);
+            self.refresh_soon();
+        }
+        wake_by(event_loop, self.list_step.unwrap_or(now) + STEP);
     }
 
     /// Scrolls the map while the pointer is at the window's edge.
@@ -18645,6 +18728,7 @@ impl App {
         self.poll_turn(event_loop);
         self.tick_help(event_loop);
         self.scroll_at_edge(event_loop);
+        self.scroll_list_edge(event_loop);
         self.drag_map(event_loop);
         self.hold_keys(event_loop);
         self.poll_search(event_loop);
@@ -20029,6 +20113,7 @@ fn run() -> ExitCode {
         pointers: Pointers::default(),
         pointer_in: false,
         edge_step: None,
+        list_step: None,
         held: Default::default(),
         enter: Default::default(),
         held_step: None,
@@ -21485,6 +21570,49 @@ mod tests {
         let name = labels.iter().find(|(k, _)| k.0.contains("Voross"));
         let name = name.expect("its name is written").1;
         assert!(over.iter().any(|p| p.image == *name));
+    }
+
+    /// Six empires at a star are more than its panel's list holds: it has a
+    /// bar, which takes its clicks, and with four there is none.
+    #[test]
+    fn a_long_list_in_the_stars_box_scrolls() {
+        let Some((mut hud, state, me)) = klackon_map() else {
+            return;
+        };
+        let star = star_named(&state, "Achird");
+        let at = moo3_client::scene::star_point(&state, star).unwrap();
+        let mut camera = Camera::new([800.0, 600.0]);
+        camera.center = camera.flat(at);
+        camera.zoom = 6.0;
+        hud.pick_star(&state, Some(star));
+        let line = hud.star_civs(&state, star)[0].clone();
+        let mut last = Vec::new();
+        for (n, long) in [(4, false), (6, true)] {
+            let civs = vec![line.clone(); n];
+            *hud.panel_civs.get_mut() = Some((star, state.turn, civs.clone()));
+            hud.pictures(&state, me, &[], &camera);
+            let panel = &hud.all[&main_screen::SYSTEM_PANEL.to_ascii_lowercase()];
+            let parts = moo3_client::screen::areas(
+                panel,
+                hud.panel_at.get().expect("the panel shows"),
+                &View::default(),
+            );
+            let list = parts.iter().find(|a| a.name == main_screen::SYSTEM_LIST);
+            let list = list.unwrap().clone();
+            let foot = [
+                list.at[0] + list.size[0] - 7.0,
+                list.at[1] + list.size[1] - 5.0,
+            ];
+            for _ in 0..40 {
+                assert_eq!(hud.click(foot, false, &state, me, &[]).0, long);
+            }
+            let (bar, fit) = hud.panel_list(star, &civs, &parts);
+            last.push(bar.above(fit.unwrap()));
+        }
+        assert_eq!(last, [0.0, 6.0 * main_screen::CIV_LINE - 159.0]);
+        hud.pick_star(&state, None);
+        hud.pick_star(&state, Some(star));
+        assert_eq!(hud.panel_bar, None);
     }
 
     /// Tegmine lies under Achird's panel: a click there is the map's, for a

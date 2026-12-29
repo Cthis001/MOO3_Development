@@ -689,6 +689,60 @@ fn a_kind_picked_wakes_the_infrastructure_panels_button() {
     assert_eq!(d.screen.line, Some(Line::Region(1)));
 }
 
+/// The PLANETARY: heading lights its block, lets the picked line go and greys
+/// REMOVE THIS ITEM. All else stays as the line left it (seen in the
+/// original at Achird I).
+#[test]
+fn the_planetary_heading_lets_the_picked_line_go() {
+    use structures::Line;
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let p = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let p = p.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.body.regions[0].areas.0[0] = Some(AreaKind::Mine);
+    p.body.regions[0].marked[0] = None;
+    let mut d = Desk::new(&state, at, &layouts);
+    d.press("PStrBtnR");
+    let other = Desk::new(&state, at, &layouts);
+    let area = Act::Structure(Line::Area(0, 0));
+    d.screen.act(&other.game(), area, false, None);
+    let works = |d: &Desk, name: &str| d.view(2).buttons.get(name) != Some(&3);
+    let told = |d: &Desk| {
+        let v = d.view(2);
+        ["ItmNameR", "ItmQuanR", "EUINRect@57,315", ms::ADD_TO_REGION].map(|n| v.texts[n].clone())
+    };
+    let before = told(&d);
+    assert!(works(&d, ms::REMOVE_STRUCTURE));
+    d.row(|a| a == Act::Planetary);
+    assert_eq!(told(&d), before);
+    assert!(works(&d, ms::ADD_TO_REGION));
+    assert!(!works(&d, ms::REMOVE_STRUCTURE));
+    assert_eq!(d.press(ms::REMOVE_STRUCTURE), Done::Stay);
+    assert!(!matches!(d.press(ms::ADD_TO_REGION), Done::Order(_)));
+    d.screen.act(&other.game(), area, false, None);
+    assert!(works(&d, ms::REMOVE_STRUCTURE));
+}
+
+/// With UNREST open, POPULATION CHANGES is grey and under the box's edge.
+#[test]
+fn the_shut_tab_of_demographic_info_is_grey() {
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    d.press("ToDmInf2");
+    let grey = |d: &Desk| {
+        let v = d.view(2);
+        (v.colours.contains_key("PopChngR"), v.raise.len())
+    };
+    assert_eq!(grey(&d), (false, 0));
+    d.press("UnrestR");
+    assert_eq!(grey(&d), (true, 2));
+    d.press("PopChngR");
+    assert_eq!(grey(&d), (false, 0));
+}
+
 #[test]
 fn the_build_list_orders_moves_and_scraps() {
     let Some((mut state, at, layouts)) = desk() else {

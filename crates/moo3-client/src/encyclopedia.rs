@@ -215,6 +215,9 @@ pub struct Window {
     stands: Option<f32>,
     pub text_bar: Bar,
     pub picked: Option<usize>,
+    /// A search has let go of the lit row: the topic stays, but no list
+    /// lights its row until one is picked (`0x4b7ee0`).
+    unlit: bool,
     /// The keyword box, and whether it takes the keys.
     pub keyword: TextField,
     pub typing: bool,
@@ -292,6 +295,11 @@ impl Window {
         }
     }
 
+    /// The topic whose row is lit.
+    fn lit(&self) -> Option<usize> {
+        self.picked.filter(|_| !self.unlit)
+    }
+
     /// How many pixels of the list are above its box.
     fn above(&self, book: &Book) -> f32 {
         let by_bar = || self.bar.above(self.fit(book));
@@ -329,6 +337,7 @@ impl Window {
             self.listed = Listed::Found(book.find(&self.keyword.text));
             self.bar = Bar::default();
             self.stands = None;
+            self.unlit = true;
         }
     }
 
@@ -352,6 +361,7 @@ impl Window {
     /// Opens topic `i`, its text from the top.
     pub fn pick(&mut self, i: usize) {
         self.picked = Some(i);
+        self.unlit = false;
         self.text_bar = Bar::default();
     }
 
@@ -425,7 +435,7 @@ impl Window {
             let mut put = |image, at, size| {
                 out.extend(clipped(Placed { image, at, size }, list, end));
             };
-            if row.topic.is_some() && row.topic == self.picked {
+            if row.topic.is_some() && row.topic == self.lit() {
                 if let Some(image) = paint.picture(PICKED) {
                     put(image, [list[0], top], [LIST_WIDTH, ROW]);
                 }
@@ -621,6 +631,26 @@ mod tests {
         found.keyword.text = "planet".into();
         found.find(&b);
         assert_eq!(found.above(&b), 0.0);
+    }
+
+    /// The original's list after FIND IT, and TABLE OF CONTENTS after that.
+    #[test]
+    fn a_search_lets_go_of_the_lit_row() {
+        let b = book();
+        let mut w = Window::default();
+        w.pick(1);
+        assert_eq!(w.lit(), Some(1));
+        w.list(Listed::Index, &b);
+        assert_eq!(w.lit(), Some(1));
+        w.find(&b);
+        assert_eq!(w.lit(), Some(1), "nothing is looked for");
+        w.keyword.text = "planet".into();
+        w.find(&b);
+        assert_eq!((w.picked, w.lit()), (Some(1), None));
+        w.list(Listed::Contents, &b);
+        assert_eq!(w.lit(), None);
+        w.pick(1);
+        assert_eq!(w.lit(), Some(1));
     }
 
     /// The wheel moves what the pointer is on, the list or the text.
