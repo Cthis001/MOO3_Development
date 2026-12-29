@@ -1,8 +1,5 @@
 # Handoff: the home planet's research points as a save opens (row 7.14), 2026-12-29
 
-<<<<<<< HEAD
-Status lives in [`docs/project-plan.md`](../../project-plan.md).
-=======
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoffs before
@@ -155,7 +152,6 @@ replaces it; it is not a log. Status lives in
 [first contact](../first-contact/handoff.md),
 [DEA figures](../dea-output-figures/handoff.md)) still stand for
 what they list under "Left", as do the older ones they name.
->>>>>>> origin/main
 
 ## What this thread did
 
