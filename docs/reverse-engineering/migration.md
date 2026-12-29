@@ -82,7 +82,9 @@ a region whose owner has no empire. Otherwise:
 - **Growth of 0.02 or less**: no roll. With `P = trunc(pop × 10)` and
   `N = trunc(trunc(limit × 1000) × 0.0075)` (also a constant), the
   amount is `(P − N) / 10` when `N < P`, which is the people above about
-  three quarters of the limit.
+  three quarters of the limit. An empty region is asked its limit here too, for
+  no species, and keeps the answer until the next turn starts, also for people who
+  move in with pass 2 ([`population.md`](population.md), "What an empty region remembers").
 
 **Pass 2** places each lot. The planet's `mImmgrat` product must not be
 0. Every other region of the planet is weighed (`0x6b6aa0`), the weight

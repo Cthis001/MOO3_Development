@@ -125,8 +125,9 @@ pub struct Region {
     pub kept: [crate::economy::AreaFigures; 3],
     /// The region's specials (region `+0x48`): at most two.
     pub specials: Vec<crate::specials::Special>,
-    /// What the region held for no species when settlers last looked at it
-    /// this turn and found it empty (region `+0xa0`). It answers with this
+    /// What the region held for no species when settlers, or the growth
+    /// spill, last looked at it this turn and found it empty (region
+    /// `+0xa0`). It answers with this
     /// for whoever lives here by now, until the next turn starts: the
     /// original rebuilds its map then (`0x4ac0a0`). It follows from the rest
     /// of the turn, so it is not hashed.

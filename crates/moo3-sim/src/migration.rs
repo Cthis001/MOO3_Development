@@ -40,6 +40,8 @@ pub(crate) struct Cx<'a> {
     pub past: bool,
     /// [`crate::PastRules::crumbs_stay`].
     pub crumbs_stay: bool,
+    /// [`crate::PastRules::spills_forget`].
+    pub spills_forget: bool,
 }
 
 type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
@@ -452,6 +454,10 @@ fn spill_weight<'a>(
 /// then on. This is how a new colony's people spread over its planet.
 /// Natives nobody rules have no owner and send no one.
 ///
+/// An empty region is asked too, for no species, and remembers the answer: one
+/// settled here gives that for its new people until the next turn starts
+/// ([`Region::remembered`]).
+///
 /// `growth` is [`crate::homeworld::grow`]'s; `rng_for` gives each star
 /// its own rolls.
 pub(crate) fn spill(
@@ -478,6 +484,7 @@ pub(crate) fn spill(
         // empire's `GrowPush`.
         let mut sites: Vec<(usize, EmpireId, Site<'_>, i64)> = Vec::new();
         let mut lots = Vec::new();
+        let mut empty = Vec::new();
         for (pi, planet) in system.planets.iter().enumerate() {
             for (ri, region) in planet.body.regions.iter().enumerate() {
                 let Some(e) = holder(planet, region) else {
@@ -497,6 +504,11 @@ pub(crate) fn spill(
                 };
                 let (_, _, site, grow_push) = &mut sites[at];
                 let Some(who) = site.living(planet, ri) else {
+                    // It is asked how full it is like the others
+                    // (`0x6b69f4`), and keeps the answer.
+                    if !cx.spills_forget {
+                        empty.push((pi, ri, site.empty_limit(cx, planet, ri, false)));
+                    }
                     continue;
                 };
                 let Some(limit) = site.limit(cx, planet, who, ri) else {
@@ -520,6 +532,9 @@ pub(crate) fn spill(
                     lots.push((at, ri, who, amount));
                 }
             }
+        }
+        for (pi, ri, limit) in empty {
+            system.planets[pi].body.regions[ri].remembered = Some(limit);
         }
         let mut cache: Vec<Vec<Option<(u8, i64)>>> = system
             .planets
