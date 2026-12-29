@@ -1,9 +1,10 @@
-# Handoff: other empires' fleets on the star map (row 7.14), 2026-12-29
+# Handoff: a battle in real time on a slow computer (row 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
+([other empires' fleets on the star map](docs/handoffs/fleets-on-the-map/handoff.md),
+[the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
 [the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
@@ -156,25 +157,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/7.14-fleets-on-the-map.md); the rule is in
-[`ai.md`](docs/reverse-engineering/ai.md), "What an empire sees". Network protocol 88.
+[Plan and figures](docs/plans/8.1-battle-on-a-slow-computer.md); the original's clocks are in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md), "A battle's clocks". No turn rule, order,
+protocol or save changes.
 
-* **The map drew other empires' fleets too soon.** The original sees along a lane only with both its ends explored; the port
-  wanted one. It also marks the fleets at the star its scan goes on from, not the one it gets to (original bug 209, kept),
-  and works all this out once, as the turn ends.
-* It happened on loaded saves and in the port's own turns. Only the map and the computers' defence planning go by this scan.
-* `Fleets::seen` keeps who sees each task force, read from the original's saves too. Older games keep the older rule
-  (`PastRules::sees_unexplored_lanes`).
-* In 74 of the original's saves 45,453 of 45,469 answers agree.
+* **A watched battle ran in slow motion below 4 pictures a second**: it went on by at most 0.25 seconds a picture. The
+  original's goes on by all the time gone by, so the port's does now (`battle_view::goes_on`).
+* Over the network the host always kept real time, so a slow player's picture fell behind it; now it keeps up. How a
+  battle comes out never went by the pictures, only by the orders.
+* The port's own, in a game played alone: a gap over 10 seconds (the computer slept) and putting the turn in place after an
+  order do not count. The camera still goes at most 0.25 seconds a picture (0.1 in the original).
 
 ## Left
 
-* Nothing known on this. QA can load turns 28, 50 and 59 again, and look at the map after a turn of its own.
+* SPACE stops the picture for one player in a network battle too, while the host's clock goes on. It is the port's own
+  key; nothing falls out of step, but that player sees the battle late from then on. Read in the code, not tried.
+* The planet attacked on the bombardment screen (`App::play_siege`) has the same 0.25 seconds; what the original does
+  there was not read.
 * The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A test that moves a foreign task force by hand must empty `fleets.seen`, or the scan of the last turn's end still counts.
-* A fleet that shows on the map in neither game may still be on its way: the original's own FLEETS and FORCES do not go by
-  the scan, so do not take them as proof of what the map should show.
-* `task_force_sight` (ignored test) sets the port against the bits in any folder of saves in seconds once built.
+* To slow a client down from outside, stop and resume its process twice a second: `slow91.py` with `live.py` in
+  `MOO3_RE/battlectl`. Read the countdown against real time.
