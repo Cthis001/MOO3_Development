@@ -1,9 +1,10 @@
-# Handoff: other empires' fleets on the star map (row 7.14), 2026-12-29
+# Handoff: a woken player and a host on a busy computer (row 4.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](../../project-plan.md). The handoffs before
-([the home planet's research points as a save opens](../loaded-research-points/handoff.md),
+([other empires' fleets on the star map](../other-empires-fleets-on-the-map/handoff.md),
+[the home planet's research points as a save opens](../loaded-research-points/handoff.md),
 [the plan's open rows checked](../plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](../fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](../leaving-host-knock/handoff.md),
@@ -156,25 +157,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](../../plans/7.14-fleets-on-the-map.md); the rule is in
-[`ai.md`](../../reverse-engineering/ai.md), "What an empire sees". Network protocol 88.
+[Plan and causes](../../plans/busy-room.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
 
-* **The map drew other empires' fleets too soon.** The original sees along a lane only with both its ends explored; the port
-  wanted one. It also marks the fleets at the star its scan goes on from, not the one it gets to (original bug 209, kept),
-  and works all this out once, as the turn ends.
-* It happened on loaded saves and in the port's own turns. Only the map and the computers' defence planning go by this scan.
-* `Fleets::seen` keeps who sees each task force, read from the original's saves too. Older games keep the older rule
-  (`PastRules::sees_unexplored_lanes`).
-* In 74 of the original's saves 45,453 of 45,469 answers agree.
+* `a_woken_player_waits_for_a_slow_room` and `..._silent_relay` failed in 2 of the 30 repeats of a build on a PC at full load (3 failures). **The game was at
+  fault**: it gave the host in a relay's room 15 seconds to answer and then went on alone, though the relay still had the room open.
+* A relay closes the room of a host that has left. So a woken player now waits while the room is open, a minute at most, and a
+  question that is cut off is asked again. Only the relay saying that there is no such room means that nobody is there.
+* One who did not sleep and only stopped hearing the host still waits only a few seconds.
+* Play by address did not have this: there the system answers, however busy the game is.
 
 ## Left
 
-* Nothing known on this. QA can load turns 28, 50 and 59 again, and look at the map after a turn of its own.
-* The ordered list of what comes next is still section 5 of [the plan](../../project-plan.md).
+* If the host sleeps too and the relay keeps its room, a woken player now waits a minute, before 15 seconds, and then goes on alone.
+* A real sleep between two PCs is still to be tried ([the woken guest](../guest-slept/handoff.md)).
 
 ## Traps
 
-* A test that moves a foreign task force by hand must empty `fleets.seen`, or the scan of the last turn's end still counts.
-* A fleet that shows on the map in neither game may still be on its way: the original's own FLEETS and FORCES do not go by
-  the scan, so do not take them as proof of what the map should show.
-* `task_force_sight` (ignored test) sets the port against the bits in any folder of saves in seconds once built.
+* `pin.py` in `MOO3_RE/tools_scratch` with 14 copies on two processors and 16 busy loops shows this fault with the old code, but not in every
+  round. A stand-in host that answers late (`answer_late`) shows it every time: write that test first.
