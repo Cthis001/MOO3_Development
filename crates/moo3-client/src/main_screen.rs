@@ -1167,6 +1167,14 @@ pub const FOOT_DOWN: f32 = 4.0;
 
 /// The rects of the scroll bar in `SInfoRct`.
 const LIST_BAR: [&str; 3] = ["@161,15.5", "@161,0", "@161,145"];
+/// Its thumb, and how high the thumb's track is.
+pub const SYSTEM_THUMB: &str = "SInfoThm";
+pub const SYSTEM_TRACK: f32 = 130.0;
+
+/// Shows that bar, for a list longer than its box.
+pub fn show_list_bar(view: &mut View) {
+    view.hide.retain(|h| !LIST_BAR.contains(&h.as_str()));
+}
 
 fn class_at(state: &GameState, star: usize) -> String {
     let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());

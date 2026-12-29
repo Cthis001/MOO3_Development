@@ -269,7 +269,11 @@ The list is made of the box's own picture and its words' own type:
   system view, the planet window's BACK (`PltBackB`), a planet sub-panel. So
   the screen, or the planet's panel alone, closes and its list with it. All read in the code, not watched.
 * The pointer within 9 pixels (`0x934d58`) of a long list's top or bottom
-  edge scrolls it. The port does not do this.
+  edge scrolls it, wherever across the list it is: the thumb goes a pixel for
+  each picture drawn (slot 18, `0x706950`). A long list on DEVELOPMENT PLANS
+  went from end to end in under half a second on this PC, whose menus draw
+  hundreds of pictures a second. The port goes 60 pixels a second
+  (`dropdown::edge`), and by whole lines as ever.
 
 The port has one list open at a time (`open_list.rs` in the client, drawn
 last in `Hud::screens` and `Hud::front_pictures`), drawn and scrolled by
@@ -2410,8 +2414,11 @@ its region without the region's handler touching the words (`0x57f617`).
   to the lit region, which becomes the picked line.
 - A zoned place taken back leaves its words, both buttons grey and no
   particulars (`pic_techwidget`).
-- Not in the port: a click on the PLANETARY: heading, which only lets the
-  picked line go. Where the drop-down wakes the button and the words do not
+- A click on the PLANETARY: heading (`0x5802b0`) lets the picked line go,
+  lights the planet's own block and greys REMOVE THIS ITEM. The particulars,
+  the foot's words and its button stay as the last line left them (seen at
+  Achird I, after a structure and after an area). CHANGE TYPE then looks
+  awake; the port gives no order for it. Where the drop-down wakes the button and the words do not
   fit the line (Replace with a structure picked), the original goes on with
   another line's memory; the port gives no order.
 - **Its colours.** The list's ground is `c4xi_2_1pb`, (168, 188, 213), and a lit
@@ -3628,7 +3635,11 @@ and Page Up and Page Down a press on the track (`0x706c10`). In a list of whole
 lines Page Up and Page Down go a page; Up and Down pick the line before or after
 the picked one and bring it into view (`0x705590`, `0x705520`), or scroll a line
 while none is picked (`0x7075a0`). The port does so in the lists the wheel turns
-(`list_key`); End Game's and the Combat Scheduler's Up and Down only scroll.
+(`list_key`). No line of End Game's list is ever picked (`+0x80` starts at -1,
+`0x704b3d`, and nothing found sets it), so there they scroll. The Combat
+Scheduler's list starts with its first row picked (`0x47fd57`), so there they
+move the outline; the row SYSTEM VIEW and the rest go by (`0x958710`) is still
+the one pressed last, as nothing tells it. Read in the code, not watched.
 
 In an exchange's lists a name that takes two lines makes its row 36 pixels
 high, not 16: a text of more than one line asks for a line more (`0x72bb00`).
@@ -4747,7 +4758,9 @@ the original's screen:
   (`0x706c10`), which does not move the list; an arrow, the wheel or a held
   thumb then puts the list where the thumb says (`0x706950`), and the track
   moves it a box's height from where it stands (`0x704070`). FIND IT goes to
-  the top (`0x4b7890`).
+  the top (`0x4b7890`) and lets the lit row go: the topic stays on the right,
+  but none is lit until one is picked, not even back in the table of contents
+  (`0x4b7af0` lights again only what was lit).
 * The screen behind is dimmed, and a text that fits greys its bar's arrows.
 * The texts hold the line ends of their files (643 of the strings do); the
   original shows none of them, and the port draws them as a blank
@@ -5460,6 +5473,11 @@ left press on it and hides the stars under it from the pointer. Ported
     the original's.
 * `AnimTarg`'s `ANIMBMP` plays `target_lg_galaxy.ifl` (15 frames) at its
   field 6, 0.05 seconds a frame; the port now plays every `ANIMBMP` so.
+* Its list (`SInfoRct`, 159 high) has a bar with a track of 130 once the
+  empires' lines, 37 apart, do not fit: from the fifth on (`SCRRHOOK`,
+  `SInfoThm`). It takes the clicks on it; the rest of the list leaves them to
+  the map. The port's wheel stays the map's there: what the original does with
+  a wheel over a long list was not seen, no save at hand has such a star.
 * The domination ring (`DomRingR`, `pic_dominationring`) is white, and each of
   those three empires colours its part of the star's planets, from the right
   and clockwise (`main_screen::domination_ring`).

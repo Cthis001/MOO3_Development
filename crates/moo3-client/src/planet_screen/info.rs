@@ -45,6 +45,8 @@ const INCOME_STEP: f32 = 24.0;
 
 /// The bars' scale on DEMOGRAPHIC INFO's CURRENT POPULATION.
 const POPULATION_WIDE: f32 = 265.0;
+/// The words of the tab that is shut under them, as the layout has UNREST's.
+const SHUT_TAB: [u8; 3] = [123, 123, 123];
 
 /// A climate's place on the environment map (`0x57e290`), from its
 /// temperature index (10 to 100, across) and atmosphere (10 to 120, up).
@@ -450,6 +452,12 @@ impl PlanetScreen {
             "Planet_DemographicsPopChanges_Panel"
         };
         l.view.open = Some(name.into());
+        // The open tab is over the box, the shut one under its edge and grey.
+        // The layout has them so for POPULATION CHANGES alone.
+        if self.unrest {
+            l.view.raise = ["DemogDst", "UnrestR"].map(String::from).into();
+            l.view.colours.insert("PopChngR".into(), SHUT_TAB);
+        }
         let mut tab = Layer::seated(g, name, l.area("DemogDst")?.at)?;
         if self.unrest {
             let (points, peopled) = moo3_sim::government::unrest_count(regions);

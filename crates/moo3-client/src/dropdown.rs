@@ -247,6 +247,40 @@ pub fn wheel(by: isize) -> bool {
     })
 }
 
+/// How near the top or the foot of a long list the pointer moves it
+/// (`0x934d58`).
+const EDGE: f32 = 9.0;
+
+/// Which way the pointer at `p` moves the open list by being near its top or
+/// its foot (`0x6fde90`): none for a short list, at its end, or while its
+/// thumb is held.
+pub fn edge(p: [f32; 2]) -> Option<f32> {
+    let live = LIVE.with(|l| l.borrow().filter(|_| up()))?;
+    let foot = live.at[1] + live.tall();
+    let across = (live.at[0]..live.at[0] + live.size[0]).contains(&p[0]);
+    if live.last() == 0 || live.held.is_some() || !across {
+        return None;
+    }
+    let [top, long] = live.thumb();
+    let down = top - live.at[1];
+    if (foot - EDGE..foot).contains(&p[1]) {
+        (down < live.tall() - long).then_some(1.0)
+    } else if (live.at[1]..live.at[1] + EDGE).contains(&p[1]) {
+        (down > 0.0).then_some(-1.0)
+    } else {
+        None
+    }
+}
+
+/// The open list's thumb goes `by` pixels, for [`edge`].
+pub fn creep(by: f32) {
+    LIVE.with(|l| {
+        if let Some(live) = l.borrow_mut().as_mut() {
+            live.slide(live.thumb()[0] - live.at[1] + by);
+        }
+    });
+}
+
 impl Dropdown {
     /// The list of the box at `at` of `size`.
     pub fn open(at: [f32; 2], size: [f32; 2], items: Vec<Item>, picked: usize) -> Dropdown {
@@ -610,6 +644,19 @@ pub(crate) mod tests {
         release();
         assert!(!drag([50.0, 0.0]));
         assert_eq!(first(), 25);
+        // The pointer within nine pixels of the top or the foot moves it.
+        assert_eq!(edge([15.0, 295.0]), None, "it is at its end");
+        assert_eq!(edge([15.0, 129.0]), None);
+        assert_eq!(edge([15.0, 128.0]), Some(-1.0));
+        creep(-143.0);
+        assert_eq!(first(), 0);
+        assert_eq!(edge([15.0, 128.0]), None);
+        assert_eq!(edge([15.0, 310.0]), None);
+        assert_eq!(edge([5.0, 315.0]), None);
+        assert_eq!(edge([15.0, 315.0]), Some(1.0));
+        (0..6).for_each(|_| creep(1.0));
+        assert_eq!(first(), 1);
+        creep(143.0);
         // Another box's list has its own top, and so has this one once it
         // has closed.
         assert_eq!(list_of(140.0, 35, 0).first, 0);
