@@ -6583,17 +6583,17 @@ impl GameState {
         let at = system.planets.iter().position(|p| p.orbit == orbit)?;
         self.planet_classes(self.races.as_deref()?, Some((star, at)))
             .first()
-            .map(|&(_, _, c)| c)
+            .map(|&(_, _, c, _)| c)
     }
 
     /// Every owned colony's classes this turn (the planet turn's
     /// `0x6a65b0`, after its value), from what the turn's economy left,
-    /// as `(star, planet index, classes)`; or one planet's alone.
+    /// as `(star, planet index, classes, value)`; or one planet's alone.
     fn planet_classes(
         &self,
         rules: &RaceRules,
         only: Option<(usize, usize)>,
-    ) -> Vec<(usize, usize, [u8; 2])> {
+    ) -> Vec<(usize, usize, [u8; 2], u32)> {
         let now = self.original_turn();
         let values = crate::planet_value::Valuer::new(self);
         let worst_state = |p: &crate::system::Planet| {
@@ -6604,7 +6604,7 @@ impl GameState {
                 .max()
                 .unwrap_or(0)
         };
-        let mut out: Vec<(usize, usize, [u8; 2])> = Vec::new();
+        let mut out: Vec<(usize, usize, [u8; 2], u32)> = Vec::new();
         for (star, system) in self.galaxy.systems.iter().enumerate() {
             let Some(system) = system else { continue };
             for (i, p) in system.planets.iter().enumerate() {
@@ -6655,7 +6655,7 @@ impl GameState {
                     size: u8::try_from(p.body.regions.len()).unwrap_or(u8::MAX),
                     climate,
                 };
-                out.push((star, i, crate::classes::classify(&facts)));
+                out.push((star, i, crate::classes::classify(&facts), facts.value));
             }
         }
         out
@@ -7304,9 +7304,11 @@ impl GameState {
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.
-            for (star, i, classes) in self.planet_classes(rules, None) {
+            for (star, i, classes, value) in self.planet_classes(rules, None) {
                 if let Some(Some(system)) = self.galaxy.systems.get_mut(star) {
-                    system.planets[i].standing.set(classes);
+                    let standing = &mut system.planets[i].standing;
+                    standing.set(classes);
+                    standing.value = value;
                 }
             }
             self.launch_built(&mut income);

@@ -2444,7 +2444,8 @@ where the small panel's was.
   anywhere else (`0x9d9268` is not 0), neither: the galaxy map as it was,
   darkened (`0x44b160`, `0x7770a0(8)`), and the planet alone (`0x571d10`).
   Round the planet's picture is `ring_00` to
-  `ring_20`, a twentieth for each 50 points of the planet's value.
+  `ring_20`, a twentieth for each 50 points of the planet's value
+  (`0x572dbc`; "The value rings" under "Planets screen lines").
 - **Statistics** (`0x572b30`): Planet Size is the size, then its moons
   ("6 / 3"), not regions over size. Population is people over the planet's
   limit, each region by its own people's limit and the empty ones by the
@@ -3873,11 +3874,21 @@ line's bottom border is the next one's top. `0x4c9030` builds a line:
 
 * **Name block** (`0x4c9910`): the planet's name and size; its picture,
   a ball drawn from the planet's small map (next section); the ring round it,
-  `pic_planetringsm_NN` (`0x4c90c0`, `0x4c9120`: a planet figure / 50,
-  none on an empty planet); the habitability arrow `plsHBInd` on the
+  `pic_planetringsm_NN` (`0x4c90c0`, `0x4c9120`: the planet's value over 50,
+  none on an empty planet; "The value rings" below); the habitability arrow `plsHBInd` on the
   bar `pic_habindicator`, at y -3, 1, 7, 16, 26, 35 or 44 for climate
   classes 0-1, 2, ... 7 (`0x4c8f70`); and the colony ship, outpost ship
   and migration marks (`0x4c9180`).
+* **The value rings.** The planets list's ring (`0x4c9164`) and the planet
+  screen's (`0x572dbc`) both ask planet slot `0x45c` (`0x6a6cd0`), which only
+  reads `+0x168`: the planet's value ([`ai.md`](ai.md), "The planet's value")
+  as the last planet turn (`0x699100`) left it. Nothing is worked out for the
+  picture and no scan is asked. A planet nobody owns has no planet turn, so one
+  that lost its owner keeps its last value (Alzirr I on the turn-200 KLACKON
+  save: 51, one twentieth), and natives have 0, a white ring. The blue share is
+  the value over 1000 cut to twentieths, not how full the planet is. No other
+  code uses either set of pictures. In the port `classes::Standing::value`, read
+  from the original's saves too and in no hash.
 * **Who it is to the viewer** (`0x4c9340`): 0 the viewer's, 1 another
   empire's, 2 no one's with the viewer's people on it, 3 no one's with
   people, 4 empty.
@@ -5089,7 +5100,9 @@ in a network game or with none of the player's planets there (slot `0x88`,
   sent and policy marks above say what a colony ship or migration target does.
   The port still adds `(Battle)`, `(Invade)`, `(Bomb)` or `(Destroy)`: no
   counterpart was found in this view for orders the port gives here.
-* The ring round the picked planet turns.
+* The ring round the picked planet turns: 15 pictures (`target_sysLRG.ifl` and
+  the like). In a still each game shows whichever is due: QA's two pictures of
+  Achird I (2026-12-29) are the 6th and the 2nd of `target_sysLRG`, in the same place.
 * Black holes and neutron stars keep the map's picture, four times as
   large; the original draws none.
 

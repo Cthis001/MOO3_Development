@@ -1,9 +1,10 @@
-# Handoff: a star's later battles in one turn (row 8.1), 2026-12-29
+# Handoff: the ring round a planet's picture (row 7.14), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
+([a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
+[the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
 [the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
@@ -173,34 +174,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-later-battles.md). The question was whether a fleet gone after a star's first battle
-still counts in the strength shown for the second. In the original it does (bug 220, kept), and the port now shows the same.
+[Plan and outcome](docs/plans/7.14-value-rings.md). No turn rule and no `PROTOCOL` change.
 
-* **Strengths shown** are counted once, before the star's first battle. After a battle its row has what is left and what was
-  brought, "0 / 2" for a fleet an earlier battle cost.
-* **The battle itself** is fought without them. The port let ships that had got away from the first battle fight in the
-  second; the original does not. Protocol 99, `rules-99.moo3save`; earlier games keep the old rule
-  (`PastRules::later_battles_anew`).
-* **Missions** of the computer for all battles are chosen before the first, as in the original, not after it.
+* **The Planets list's ring** shows the planet's value (a twentieth for each 50 points), as the original's does, not people over most people.
+* **The planet screen's ring** shows the same figure, and both the value as the last turn left it, not worked out anew. A planet that lost its
+  owner keeps its last value (Alzirr I), natives have none.
+* **The star system screen's ring** is the same in both games: 15 pictures that turn, seen at two moments. Nothing changed there.
 
-## Checked in both games
+## Checked
 
-`kl206.gam` (KLACKON T206, `MOO3_RE/revolt98`), END TURN, Tania's two battles committed one after the other. Both games: KLACKON
-2 / 2 against Trghugu 0 / 8, and 1 against Choralax 0. No fleet that fights in both battles was lost in the first here, so this
-does not show bug 220 itself: that is read in the original's code and tested in the port, not watched.
+QA's six planets on the KLACKON turn 200 save have the original's rings (a test, and a picture of the list and of Achird I). One turn played from
+the original's saves, seven pairs: 1,881 of 2,046 owned planets have the next save's ring, the others are one picture off; all 114 of nobody's match.
 
 ## For QA
 
-A star with two battles of one fleet of ours, the fleet lost in the first: the second should still show it in the strength
-brought, and end "0 / N", in both games.
+The six planets of 2026-12-29 in the Planets list, both games, just loaded and after END TURN.
 
 ## Left
 
-* The differences the [last thread](docs/handoffs/last-turn-battles/handoff.md) listed in this save are not explained by this
-  one and are still there: Enemy Strength at Solocka 0 (the original 1), the order of Tania's rows, fewer planets to bombard.
-  At Solocka the original also starts on Assault Planet, the port on Defend Planet, perhaps from the same cause.
+* The [last thread's](docs/handoffs/later-battles/handoff.md) "Left" still stands: Solocka, the order of Tania's rows, planets to bombard.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `Scheduled::strength` is not what fights: `BattleRecord::ships` is. After a star's first battle the two differ.
+* `Standing::value` is for looking at only and is in no hash. A turn rule that needs the value asks `planet_value`.
+* The state has a new field, so the first load of an older long `.moo3save` replays every turn, once.

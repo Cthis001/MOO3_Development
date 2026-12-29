@@ -78,6 +78,13 @@ pub struct Standing {
     /// bug 219). While 2 or more its people are not too few to
     /// keep it ([`crate::breakaway::few_people`]).
     pub struck: u8,
+    /// The planet's value ([`crate::planet_value`]) as its last planet turn
+    /// worked it out (planet `+0x168`), which the rings round its pictures
+    /// show. A planet nobody owns has no planet turn, so a lost one keeps
+    /// what it had; one never owned has 0, as has a destroyed one. Only for
+    /// looking at: the turn works the value out anew where it needs it, so
+    /// this is not hashed.
+    pub value: u32,
     /// The planet was conquered in the turn just played. The original works
     /// out the planet's own unrest state (planet `+0x14c`) before it hands
     /// the planet over and its regions settle, so until the next turn the

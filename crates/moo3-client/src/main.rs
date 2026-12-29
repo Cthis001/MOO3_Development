@@ -12906,7 +12906,8 @@ impl Hud {
         else {
             return out;
         };
-        let worth = moo3_sim::planet_value::planet_value(state, g.star, p).total();
+        // As the planet's last turn left it (planet slot `0x45c`).
+        let worth = p.standing.value;
         if let Some(ring) = painter.picture(&format!("ring_{:02}", worth.min(1000) / 50)) {
             out.push(Placed::at(ring, area.at));
         }

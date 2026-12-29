@@ -178,6 +178,7 @@ impl GameState {
         planet.economy = Default::default();
         planet.tax_rate = Fixed::ZERO;
         planet.budget = Default::default();
+        planet.standing.value = 0;
         let body = &mut planet.body;
         body.destroyed = true;
         [body.temperature_index, body.atmosphere] = CLIMATE;

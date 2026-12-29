@@ -8112,10 +8112,11 @@ pub fn planet_line(
         v.shift
             .insert("plsHBInd".into(), [0.0, habitability_arrow(c) - 28.0]);
     }
-    // The ring round the picture: how full the planet is, in twentieths
-    // (`0x4c9120`, `pic_planetringsm_NN`); none on an empty planet.
-    if people > 0.0 && most > 0.0 {
-        let n = ((people / most * 20.0) as usize).min(19);
+    // The ring round the picture: the planet's value, a picture for each 50
+    // points (`0x4c9120`, `pic_planetringsm_NN`), the planet screen's own
+    // figure; none on an empty planet.
+    if people > 0.0 {
+        let n = p.standing.value / 50;
         v.pictures
             .insert("_univalu".into(), format!("pic_planetringsm_{n:02}"));
     }
@@ -8985,6 +8986,38 @@ pub(crate) mod tests {
                 "Dolz II Hostile"
             ]
         );
+    }
+
+    /// The rings QA measured in the original on the same save, as shares of
+    /// 0.40, 0.40, 0.25, 0.30, 0.15 and 0.05. Nobody owns Alzirr I any more:
+    /// it keeps the value its last owner's turn left it.
+    #[test]
+    fn value_rings_match_the_original_on_the_turn_200_save() {
+        let Some((state, me, names)) = turn_200() else {
+            return;
+        };
+        let rings: std::collections::HashMap<String, String> =
+            planets_list(&state, me, &names, PlanetPicks::default())
+                .2
+                .into_iter()
+                .filter_map(|at| {
+                    let v = planet_line(&state, me, &names, at, [0, 0])?.view;
+                    Some((
+                        v.texts["plstRPNa"].clone(),
+                        v.pictures.get("_univalu")?.clone(),
+                    ))
+                })
+                .collect();
+        for (name, ring) in [
+            ("Achird I", 8),
+            ("Alsafi I", 8),
+            ("Algol-A I", 5),
+            ("Alsafi II", 6),
+            ("Al Niyat I", 3),
+            ("Alzirr I", 1),
+        ] {
+            assert_eq!(rings[name], format!("pic_planetringsm_{ring:02}"), "{name}");
+        }
     }
 
     /// QA saw these red, pink and teal in the original. The first two were
