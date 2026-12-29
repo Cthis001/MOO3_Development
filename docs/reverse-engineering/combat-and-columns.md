@@ -2393,7 +2393,10 @@ damage (bug 34).
 (`+0x5c`) and then sends a `tSCD_TaskForceRetreat` event for each task
 force, whose handler (`0x53e660`) marks it away (`+0x20`). Until then
 it fights and is fired at. The player's own retreat order starts the
-same thing (`0x5364e0`). The battle ends (`0x544d10`, checked about
+same thing (`0x5364e0`). Only task forces of kind 1 are ever told to go (the
+computer's `0x5423f0`, the player's `0x4d7550`), and the event marks no other. The
+fighters they have out are task forces of their own (kind 3), so they stay, keep the
+battle on and can still win it. The battle ends (`0x544d10`, checked about
 every 5 seconds; see 5.11 below) when every task force of one side is
 gone or away, and the other side wins.
 
@@ -2432,9 +2435,11 @@ of their own. What differs:
   the star". With allies (pass 191) bug 32 is kept: the side's empire of
   the lowest id is the one compared;
 * ships are counted and estimated one by one; a ship in no task force
-  counts but cannot go, and neither can a planet. Fighters go with
-  their carrier's task force; the estimate leaves them out, as it does
-  in the original as far as it is traced;
+  counts but cannot go, and neither can a planet. The estimate leaves
+  fighters out, as it does in the original as far as it is traced. (Until
+  network protocol 85 they left with their carrier's task force. QA's GENERAL
+  RETREAT at Pinell IV, 2026-12-28, was so a DEFEAT, 0 / 57, where the original has
+  VICTORY, 0 / 57: the fighters beat the planet.);
 * the estimate is taken again at each decision, not on the detection
   AI's own timer;
 * `ColonyShipBlocked` goes to every person with the policy off;

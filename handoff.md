@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
+([the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
+[what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
+[a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
 [how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
 [the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
 [a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
@@ -148,7 +150,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/early-save-build-queues.md). Display only: turn rules, dice and network protocol (85) are unchanged.
+[Plan and figures](docs/plans/early-save-build-queues.md). Display only: turn rules, dice and network protocol are unchanged.
 
 * **Evon and Ithkul turn 5 are chance.** The viceroy queues one more area as the loaded turn opens, by dice. With 20 of 60
   dice the port gives every one of the original's figures, a turn later too for the Evon.

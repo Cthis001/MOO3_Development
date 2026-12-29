@@ -152,8 +152,11 @@ pub use turn::{
 /// 84 a game begun from one of the original's saves knows which computer empires
 /// found its ruins (83 was never used);
 /// 85 in a watched space battle a fighters' way whose end is a cell off starts with
-/// what its list held before, and ways go round the ships, not their task force.
-pub const PROTOCOL: u16 = 85;
+/// what its list held before, and ways go round the ships, not their task force;
+/// 86 a task force that gets away from a space battle leaves the fighters it has out
+/// behind, which can still win it, and it bombards and lands with the rest of its side
+/// after a battle that side won.
+pub const PROTOCOL: u16 = 86;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
