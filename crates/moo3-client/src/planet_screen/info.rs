@@ -499,17 +499,18 @@ fn share(part: Fixed, whole: Fixed) -> f32 {
 }
 
 /// INCOME SOURCES: the planet's areas by kind, built and in its queue,
-/// each kind's picture and count. The small panel leaves out government,
-/// recreation and spaceports (`0x5780e0`), the larger only spaceports.
+/// each kind's picture and count (`0x5780e0`). Of the built ones the small
+/// panel leaves out government and recreation; what is in the queue shows
+/// in both (`0x578540` asks for all of it). Spaceports never show.
 pub(super) fn income<'a>(l: &mut Layer<'a>, planet: &Planet, large: bool) {
     let (built, planned) = ms::area_counts(planet);
-    for (list, counts) in [("DEAsBltR", built), ("DEAsPrgR", planned)] {
+    for (list, counts, all) in [("DEAsBltR", built, large), ("DEAsPrgR", planned, true)] {
         let Some((node, at)) = l.inside(list, "DEACnTmp") else {
             continue;
         };
         let mut y = at[1];
         for (kind, n) in counts.iter().enumerate().filter(|(_, n)| **n > 0) {
-            if matches!(kind, 0 | 8) || !large && matches!(kind, 5 | 7) {
+            if matches!(kind, 0 | 8) || !all && matches!(kind, 5 | 7) {
                 continue;
             }
             let mut view = View::default();

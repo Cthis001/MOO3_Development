@@ -1123,6 +1123,69 @@ fn ground_units_have_the_originals_names_and_words() {
     assert!(!view.texts[TEXT_LIST].is_empty(), "its description");
 }
 
+/// INCOME SOURCES' two lists in a layer: each row's picture and count, the
+/// built areas' first.
+fn income_rows(l: &Layer) -> [Vec<(String, String)>; 2] {
+    ["DEAsBltR", "DEAsPrgR"].map(|list| {
+        let (_, [x, _]) = l.inside(list, "DEACnTmp").unwrap();
+        let rows = l.parts.iter().filter_map(|p| match &p.what {
+            Extra::Row { at, view, .. } if at[0] == x => Some((
+                view.pictures.get("DEAIconT")?.clone(),
+                view.texts.get("DEACnTmp")?.clone(),
+            )),
+            _ => None,
+        });
+        rows.collect()
+    })
+}
+
+/// An area being built shows whatever its kind; a built government or
+/// recreation only on the larger panel. A spaceport never does.
+#[test]
+fn income_sources_show_every_kind_in_progress() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let item = state.ship_item(ME, 0, 1).unwrap();
+    let systems = &mut state.galaxy.systems;
+    let planets = &mut systems[at.0].as_mut().unwrap().planets;
+    let p = planets.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    let kinds = || (1..=8).filter_map(AreaKind::from_code);
+    let mut places = p.body.regions.iter_mut().flat_map(|r| &mut r.areas.0);
+    places.by_ref().for_each(|a| *a = None);
+    let places = p.body.regions.iter_mut().flat_map(|r| &mut r.areas.0);
+    for (place, kind) in places.zip(kinds()) {
+        *place = Some(kind);
+    }
+    let queued = kinds().map(|k| moo3_sim::shipyard::BuildItem {
+        design: k.code().into(),
+        ..item.clone()
+    });
+    p.improvement_queue = queued.collect();
+    assert_eq!(
+        ms::area_counts(p),
+        ([0, 1, 1, 1, 1, 1, 1, 1, 1], [0, 1, 1, 1, 1, 1, 1, 1, 1])
+    );
+    let every = [
+        "ico_plnts_foodprod",
+        "ico_plnts_minprod",
+        "ico_plnts_industry",
+        "Icon_researchpoints",
+        "ico_dea_govt",
+        "ico_dea_military",
+        "ico_dea_rec",
+    ]
+    .map(|icon| (icon.to_owned(), "x 1".to_owned()));
+    let goods = [0, 1, 2, 3, 5].map(|k| every[k].clone());
+
+    let mut d = Desk::new(&state, at, &layouts);
+    let small = income_rows(&d.screen.layers(&d.game())[0]);
+    assert_eq!(small, [goods.to_vec(), every.to_vec()]);
+    d.press("ToPF2Btn");
+    let large = income_rows(&d.screen.layers(&d.game())[1]);
+    assert_eq!(large, [every.to_vec(), every.to_vec()]);
+}
+
 #[test]
 fn the_economics_panel_sets_funding_and_the_gift() {
     let Some((state, at, layouts)) = desk() else {
