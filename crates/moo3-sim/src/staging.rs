@@ -12,7 +12,7 @@ use moo3_core::{EmpireId, StarId, TaskForceId};
 use crate::diplomacy::{Stance, TOTAL_WAR_FRONT};
 use crate::empire::NEW_ORIONS;
 use crate::fleet::{HullKind, Ship, COLONY_TASK_FORCE};
-use crate::ground::{GroundForce, Trooper};
+use crate::ground::{GroundForce, Siege, Trooper};
 use crate::state::GameState;
 
 /// How many of the attacker's task forces are moved.
@@ -20,6 +20,10 @@ pub const TASK_FORCES: usize = 2;
 
 /// Ground units put aboard for an invasion.
 pub const TROOPS: usize = 12;
+
+/// Ground units another empire lands for [`Staging::Invaded`]: enough to win
+/// every region of a small colony in one turn.
+pub const INVADERS: usize = 150;
 
 /// An invasion's escort carries this many times the hull points of the
 /// defender's ships at the star, so it wins the space battle and the
@@ -45,12 +49,16 @@ pub enum Staging {
     /// An invasion nothing stands in the way of ([`clear_the_way`]): an
     /// assault there is won, and the bombardment phase follows.
     Undefended,
+    /// The other way round: another empire's troops, many more than the
+    /// planet can hold off, stand on a planet of the empire that stages it
+    /// ([`stage_landing_on`]). The next turn fights for it.
+    Invaded,
 }
 
 impl Staging {
     /// Whether it brings troops.
     pub fn invades(self) -> bool {
-        self != Staging::Space
+        matches!(self, Staging::Invade | Staging::Undefended)
     }
 }
 
@@ -102,6 +110,9 @@ pub fn stage_battle(
              or --load a save)"
                 .to_owned(),
         );
+    }
+    if staging == Staging::Invaded {
+        return stage_landing_on(state, attacker, star);
     }
     let star = match star {
         Some(s) => s,
@@ -163,7 +174,7 @@ pub fn stage_battle(
         clear_the_way(state, attacker, star, defender);
     }
     let escorts = match staging {
-        Staging::Space => 0,
+        Staging::Space | Staging::Invaded => 0,
         Staging::Invade => {
             let enemy = hull_at(state, defender, star);
             let short = enemy * ESCORT_MARGIN - hull_at(state, attacker, star);
@@ -199,6 +210,68 @@ pub fn stage_battle(
         task_forces: chosen,
         orbit: orbit.filter(|_| staging.invades()),
         escorts,
+    })
+}
+
+/// Puts [`INVADERS`] ground units of the nearest other empire on a planet of
+/// `victim`'s, at `star` if one is given: the one with the fewest people that
+/// is not its capital, else its capital. The two are at war.
+fn stage_landing_on(
+    state: &mut GameState,
+    victim: EmpireId,
+    star: Option<StarId>,
+) -> Result<Staged, String> {
+    let home = nearest_enemy_home(state, victim)?;
+    let by = state.empires.iter().find(|e| e.home == Some(home));
+    let by = by.map(|e| e.id).ok_or("no other empire has a home star")?;
+    let seat = state
+        .empire(victim)
+        .and_then(|e| Some((e.home?, e.capital?)));
+    let stars = (0..).map(StarId).zip(&state.galaxy.systems);
+    let mine = stars
+        .filter(|&(at, _)| star.map_or(true, |s| s == at))
+        .flat_map(|(at, s)| {
+            s.iter()
+                .flat_map(move |s| s.planets.iter().map(move |p| (at, p)))
+        })
+        .filter(|(_, p)| p.owner == Some(victim) && !p.body.regions.is_empty());
+    let (star, orbit) = mine
+        .min_by_key(|&(at, p)| {
+            let regions = p.body.regions.iter();
+            let people = regions.fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
+            (seat == Some((at, p.orbit)), people)
+        })
+        .map(|(at, p)| (at, p.orbit))
+        .ok_or_else(|| format!("empire {} owns no planet there", victim.0))?;
+    let system = state.galaxy.systems[star.0 as usize].as_mut();
+    for p in system.into_iter().flat_map(|s| &mut s.planets) {
+        if p.orbit == orbit {
+            p.troops.push(GroundForce {
+                empire: by,
+                units: vec![Trooper::default(); INVADERS],
+                breaking: false,
+                kind: 0,
+                formed: None,
+                fought: false,
+                name: String::new(),
+            });
+        }
+    }
+    let there = |s: &Siege| (s.star, s.orbit) == (star, orbit);
+    if !state.ground.sieges.iter().any(there) {
+        state.ground.sieges.push(Siege {
+            star,
+            orbit,
+            turns: 0,
+        });
+    }
+    make_enemies(state, by, victim);
+    Ok(Staged {
+        star,
+        defender: victim,
+        task_forces: Vec::new(),
+        orbit: Some(orbit),
+        escorts: 0,
     })
 }
 

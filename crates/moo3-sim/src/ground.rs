@@ -1479,9 +1479,10 @@ pub struct Ground {
     pub plans: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, u8)>,
     /// Weapons authorized this turn, for the same step.
     pub weapons: Vec<WeaponsOrder>,
-    /// The planets taken in this turn's battles, until its ownership check:
-    /// the original hands them over only there (`0x69c8b0`), so nothing
-    /// between, nor the check itself, is said or rolled for the new owner.
+    /// By the rules until network protocol 88, which gave a planet to its
+    /// conqueror in the battle ([`crate::state::PastRules::conquests_in_battle`]):
+    /// the planets taken in this turn's battles, until its ownership check, so
+    /// that nothing between is said or rolled for the new owner. Else empty.
     pub fallen: Vec<(moo3_core::StarId, u8)>,
 }
 
@@ -2266,8 +2267,9 @@ const NO_OWNER: u8 = 0xff;
 /// the empire's pool ([`disband_force`]; `0x595400`, `0x5952b0`). Regions change hands as the battle says, each taking
 /// the unrest state the original's `0x6bca90` gives it: a region of the
 /// planet's owner taken by another empire is subjugated, one the owner
-/// takes back goes to unrest 2. A conquest gives the planet to the
-/// attacker, and a third empire's forces there break up. The battlefield
+/// takes back goes to unrest 2. A planet with every region taken is still
+/// its owner's: the turn's ownership check gives it to the attacker
+/// ([`crate::GameState::revolts`]). The battlefield
 /// region then takes each side's collateral damage ([`battle_collateral`], then
 /// [`crate::planet_buildings::collateral`] and [`bombard_population`]).
 /// A planet with no colony or no foreign force left leaves the list; the
@@ -2283,6 +2285,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let rules = &races.ground;
     let seats_go = !state.past.before_lost_seats;
     let empties = !state.past.before_lost_orbitals;
+    let at_once = state.past.conquests_in_battle;
     let waits = !state.past.fallen_settle_at_once;
     let by_target = state.past.older_landings;
     let own_arms = state.past.militia_bear_own_arms;
@@ -2631,7 +2634,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 planet.troops.push(GroundForce { fought, ..force });
             }
         }
-        if outcome.result == CONQUERED {
+        // The planet itself is its owner's until the turn's ownership check
+        // ([`crate::GameState::revolts`]).
+        if outcome.result == CONQUERED && at_once {
             if last_capital {
                 capitals.push((owner, attacker));
             }

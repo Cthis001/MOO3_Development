@@ -534,9 +534,39 @@ impl GameState {
         }
     }
 
+    /// `by` holds every region of a planet of another empire's and gets it, at
+    /// the ownership check (`0x69c8b0`). The old owner loses it as any other
+    /// (`0x6a2c40`), with a war loss: the planet, and its value to it. The New
+    /// Orions mean to punish whoever takes one of theirs (`0x638610`).
+    fn conquer(&mut self, star: StarId, orbit: u8, by: EmpireId) {
+        let system = self.galaxy.systems.get(star.0 as usize);
+        let planet = system
+            .and_then(Option::as_ref)
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit));
+        let Some((planet, owner)) = planet.and_then(|p| Some((p, p.owner?))) else {
+            return;
+        };
+        let value = crate::planet_value::planet_value(self, star.0 as usize, planet).total();
+        if owner == NEW_ORIONS {
+            self.mark_for_smackdown(by);
+        }
+        self.leave(star, orbit, owner, reason::CONQUERED, Some(by));
+        self.diplomacy.record_loss(owner, by, |l| {
+            let value = i32::try_from(value).unwrap_or(i32::MAX);
+            l.planet_value = l.planet_value.saturating_add(value.max(0));
+            l.planets += 1;
+        });
+        self.take(star, orbit, by);
+        if let Some(p) = self.planet_mut(star, orbit) {
+            p.standing.just_fallen = true;
+        }
+    }
+
     /// The planets' ownership check (planet slot 360, `0x69c8b0`, from
     /// each star's end-of-turn step, stars in order and their planets by
-    /// orbit). An owned planet whose people number less than a third
+    /// orbit). One another empire has won every region of is its conqueror's
+    /// from here on ([`conqueror`]). Nothing more is asked of a planet whose
+    /// first region an invader holds ([`invaded`]). An owned planet whose people number less than a third
     /// ([`few_people`]) is lost to no one ([`reason::DEPOPULATED`]);
     /// otherwise one with people whose every region with people is in
     /// revolt breaks away ([`reason::REVOLT`]). A planet nobody owns goes
@@ -549,8 +579,15 @@ impl GameState {
         let mut leaving = Vec::new();
         let mut emptied = Vec::new();
         let mut settled = Vec::new();
+        let mut conquered = Vec::new();
         for (s, system) in self.galaxy.systems.iter().enumerate() {
             for p in system.iter().flat_map(|s| &s.planets) {
+                if invaded(p) && !self.past.conquests_in_battle {
+                    if let Some(by) = conqueror(p) {
+                        conquered.push((StarId(s as u32), p.orbit, by));
+                    }
+                    continue;
+                }
                 if p.owner == Some(crate::guardian::GUARDIAN) {
                     continue;
                 }
@@ -587,6 +624,9 @@ impl GameState {
                     leaving.push((StarId(s as u32), p.orbit));
                 }
             }
+        }
+        for (star, orbit, by) in conquered {
+            self.conquer(star, orbit, by);
         }
         for (star, orbit, e) in settled {
             let own = self.own_people(e);
@@ -668,6 +708,23 @@ pub(crate) fn lose_orbitals(
             s.gone = true;
         }
     }
+}
+
+/// Whether another empire holds an owned planet's first region. The ownership
+/// check (`0x69c8b0`) then only asks whether all of it is taken: while that
+/// lasts the planet neither revolts nor dies out, and stays a migration target
+/// however full it is (original bug 214).
+pub(crate) fn invaded(p: &crate::system::Planet) -> bool {
+    let first = p.body.regions.first();
+    p.owner.is_some() && first.is_some_and(|r| !r.held_by(p.owner))
+}
+
+/// Who takes an invaded planet at the ownership check (`0x69c8b0`): the one
+/// empire that holds every region of it.
+fn conqueror(p: &crate::system::Planet) -> Option<EmpireId> {
+    let by = p.body.regions.first()?.holder?;
+    let all = p.body.regions.iter().all(|r| r.holder == Some(by));
+    all.then_some(by)
 }
 
 /// Whether an owned planet has too few people to keep (`0x69c8b0`): three

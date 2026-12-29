@@ -51,10 +51,12 @@ fn harvesters(regions: &[Region], own: People) -> Option<(People, Fixed, bool)> 
 /// million eaten yields ten times that in food and ten times the rest of 1
 /// in minerals, and a people worth less than 0 is left alone. Those who are
 /// left grow restless by the number of Harvesters. Harvesters who ate
-/// nobody worth 1 or more are angry themselves.
+/// nobody worth 1 or more are angry themselves. `free` is
+/// [`crate::migration::add`]'s.
 pub fn feed(
     regions: &mut [Region],
     own: People,
+    free: bool,
     unrest_bad: &[Fixed],
     worth: impl Fn(People) -> Fixed,
 ) -> Meal {
@@ -87,7 +89,7 @@ pub fn feed(
             } else {
                 fed = true;
             }
-            crate::migration::add(r, -eaten);
+            crate::migration::add(r, free, -eaten);
             left -= eaten;
         }
         if r.population > Fixed::ZERO {
@@ -139,7 +141,7 @@ mod tests {
     fn harvesters_alone_go_hungry() {
         let mut r = planet(&[(None, "3"), (None, "0"), (None, "2")]);
         let before = r.clone();
-        let meal = feed(&mut r, OWN, &bad(), |_| Fixed::ONE);
+        let meal = feed(&mut r, OWN, false, &bad(), |_| Fixed::ONE);
         assert_eq!(r, before);
         let hungry = Fixed::from_int(20);
         assert_eq!(meal.unrest, [(0, hungry), (2, hungry)]);
@@ -154,7 +156,7 @@ mod tests {
             (Some(8), "3"),
             (Some(8), "1"),
         ]);
-        let meal = feed(&mut r, OWN, &bad(), |_| Fixed::ONE);
+        let meal = feed(&mut r, OWN, false, &bad(), |_| Fixed::ONE);
         let eaten = Fixed::from_int(5).div_int(10);
         // The first people are gone, the next give the rest.
         assert_eq!((r[1].population, r[1].people), (Fixed::ZERO, None));
@@ -171,7 +173,7 @@ mod tests {
     fn what_people_are_worth_decides_the_meal() {
         // Worth 0: eaten for minerals, and the Harvesters stay angry.
         let mut r = planet(&[(None, "4"), (Some(2), "2")]);
-        let meal = feed(&mut r, OWN, &bad(), |_| Fixed::ZERO);
+        let meal = feed(&mut r, OWN, false, &bad(), |_| Fixed::ZERO);
         assert_eq!(meal.bio, Fixed::ZERO);
         assert_eq!(
             meal.minerals,
@@ -184,7 +186,7 @@ mod tests {
         // Worth less than 0: neither eaten nor afraid.
         let mut r = planet(&[(None, "4"), (Some(9), "2")]);
         let before = r.clone();
-        let meal = feed(&mut r, OWN, &bad(), |_| -Fixed::ONE);
+        let meal = feed(&mut r, OWN, false, &bad(), |_| -Fixed::ONE);
         assert_eq!(r, before);
         assert_eq!(meal.unrest, [(0, Fixed::from_int(20))]);
     }
@@ -196,6 +198,9 @@ mod tests {
             race: 0,
         };
         let mut r = planet(&[(None, "4"), (Some(9), "2")]);
-        assert_eq!(feed(&mut r, human, &bad(), |_| Fixed::ONE), Meal::default());
+        assert_eq!(
+            feed(&mut r, human, false, &bad(), |_| Fixed::ONE),
+            Meal::default()
+        );
     }
 }
