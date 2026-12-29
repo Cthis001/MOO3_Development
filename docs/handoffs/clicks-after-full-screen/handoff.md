@@ -1,5 +1,7 @@
 # Handoff: clicks after leaving full screen (row 7.15), 2026-12-28
 
+Status lives in [`docs/project-plan.md`](../../project-plan.md).
+
 ## What this thread did
 
 [Plan and findings](../../plans/clicks-after-full-screen.md). Client only: no rule, protocol or save change.

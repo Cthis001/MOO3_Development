@@ -9,16 +9,18 @@
 use moo3_core::EmpireId;
 use moo3_net::{
     client_listen_news, client_say, client_turn_fought, host_listen_news, host_say,
-    host_turn_fought, relay, Awake, BattleMove, BattleNews, BattleSide, BattleStep, Connection,
-    GameInfo, Heard, Host, Listing, Lobby, LobbyChoice, Message, NetError, News, Quiet, Recipients,
-    RelayRoom, SaveGame, SavedTurn, Settings, StartGame, Stored, TurnError, Versions,
+    host_turn_fought, relay, Awake, BattleMove, BattleNews, BattleSide, BattleStep, Caller,
+    Connection, GameInfo, Heard, Host, Listing, Lobby, LobbyChoice, Message, NetError, News, Quiet,
+    Recipients, RelayRoom, SaveGame, SavedTurn, Settings, StartGame, Stored, Ticket, TurnError,
+    Versions,
 };
 use moo3_sim::{Command, CommandBuffer, GameState, StartPreference, TurnReport};
 
 use crate::choose_race::{senate_pick, SenatePicks};
 use std::collections::{BTreeMap, VecDeque};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -114,10 +116,10 @@ impl From<String> for JoinAt {
 enum Entrance {
     Port(std::net::TcpListener),
     Room(RelayRoom),
-    /// Nobody can come in now: it is tried again at `next`.
+    /// Nobody can come in now: it is tried again at `next`, or not for now.
     Shut {
         at: Way,
-        next: Instant,
+        next: Option<Instant>,
     },
 }
 
@@ -143,24 +145,86 @@ impl Way {
     /// Whether another machine takes players here, or for a port on one of
     /// `machines`. This machine's own entrance has to be shut. Nobody is
     /// seated by it.
-    fn taken(&self, machines: &[IpAddr]) -> bool {
-        match self {
-            Way::Port(at) => machines.iter().any(|&m| {
-                let there = SocketAddr::new(m, at.port());
-                std::net::TcpStream::connect_timeout(&there, KNOCK).is_ok()
+    fn knock(&self, machines: &[IpAddr], until: Instant) -> Knock {
+        let there: Vec<SocketAddr> = match self {
+            Way::Port(at) => machines
+                .iter()
+                .map(|&m| SocketAddr::new(m, at.port()))
+                .collect(),
+            Way::Room { relay, .. } => vec![*relay],
+        };
+        if !there.is_empty() && !there.iter().any(has_route) {
+            return Knock::NoNetwork;
+        }
+        let taken = match self {
+            // The system there takes a connection whatever its game is
+            // doing. All at once, so that one that is off costs the others
+            // no time.
+            Way::Port(_) => thread::scope(|s| {
+                let ask = |a| s.spawn(move || TcpStream::connect_timeout(a, KNOCK).is_ok());
+                let asked: Vec<_> = there.iter().map(ask).collect();
+                asked.into_iter().any(|a| a.join().unwrap_or(false))
             }),
             // The relay may keep a room whose host is gone: only a host's
-            // answer counts, which is that this is no way to say hello.
+            // answer counts, which is that this is no way to say hello. It
+            // comes by several trips over the network, so asking again
+            // sooner would only begin them anew; a room that closes
+            // meanwhile ends the wait.
             Way::Room { relay, code } => {
                 let answer = relay::join(*relay, code).and_then(|mut conn| {
                     conn.send(&Message::Heartbeat { seq: 0 })?;
-                    conn.set_timeout(Some(KNOCK));
+                    let left = until.saturating_duration_since(Instant::now());
+                    conn.set_timeout(Some(left.max(KNOCK)));
                     conn.recv()
                 });
                 matches!(answer, Ok(Message::Refused { .. }))
             }
+        };
+        if taken {
+            Knock::Answered
+        } else {
+            Knock::Nobody
         }
     }
+}
+
+/// What came of asking whether another machine hosts ([`Way::knock`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Knock {
+    Answered,
+    Nobody,
+    /// This machine is on no network that leads there.
+    NoNetwork,
+}
+
+/// Whether this machine has a network that leads to `there`. Nothing is
+/// sent.
+fn has_route(there: &SocketAddr) -> bool {
+    let own: IpAddr = match there {
+        SocketAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+        SocketAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+    };
+    UdpSocket::bind((own, 0)).is_ok_and(|s| s.connect(there).is_ok())
+}
+
+/// Knocks (`knock`, told until when it may wait) every `pause` until somebody
+/// answers. Gives up after `look`, which counts from when there is a
+/// network, and after `longest` whatever happens.
+fn somebody_answers(
+    (pause, look, longest): (Duration, Duration, Duration),
+    mut knock: impl FnMut(Instant) -> Knock,
+) -> bool {
+    let longest = Instant::now() + longest;
+    let mut until = Instant::now() + look;
+    while Instant::now() < until {
+        thread::sleep(pause);
+        match knock(until) {
+            Knock::Answered => return true,
+            Knock::Nobody => {}
+            Knock::NoNetwork => until = (Instant::now() + look).min(longest),
+        }
+    }
+    false
 }
 
 impl Entrance {
@@ -183,24 +247,16 @@ impl Entrance {
     /// The next player's connection, if one is there. An error means that
     /// nobody can come in this way any more.
     fn next(&mut self) -> Result<Option<Connection>, NetError> {
+        Ok(self.arrival()?.and_then(|a| a.connection().ok()))
+    }
+
+    /// The next player to come, if one is there, without waiting for them.
+    fn arrival(&mut self) -> Result<Option<Arrival>, NetError> {
         match self {
-            Entrance::Shut { at, next } => {
-                let begun = Instant::now();
-                if begun >= *next {
-                    match at.open() {
-                        Ok(open) => *self = open,
-                        // One that takes long to fail is tried less often.
-                        Err(_) => *next = Instant::now() + OPEN_AGAIN.max(begun.elapsed() * 10),
-                    }
-                }
-                Ok(None)
-            }
-            Entrance::Room(room) => room.poll(),
+            Entrance::Shut { .. } => Ok(None),
+            Entrance::Room(room) => Ok(room.ticket()?.map(Arrival::Room)),
             Entrance::Port(listener) => match listener.accept() {
-                Ok((stream, _)) => {
-                    stream.set_nonblocking(false)?;
-                    Connection::from_stream(stream).map(Some)
-                }
+                Ok((stream, _)) => Ok(Some(Arrival::Port(stream))),
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
                 Err(e) => Err(e.into()),
             },
@@ -208,10 +264,117 @@ impl Entrance {
     }
 }
 
+/// Somebody at an [`Entrance`].
+enum Arrival {
+    Port(TcpStream),
+    Room(Ticket),
+}
+
+impl Arrival {
+    fn connection(self) -> Result<Connection, NetError> {
+        match self {
+            Arrival::Port(stream) => {
+                stream.set_nonblocking(false)?;
+                Connection::from_stream(stream)
+            }
+            Arrival::Room(ticket) => ticket.take(),
+        }
+    }
+}
+
+/// An [`Entrance`] looked after by a thread of its own, whatever the game is
+/// doing: a turn can take minutes, and a host that woke must hear meanwhile
+/// that somebody hosts here ([`Way::knock`]). Who says hello waits for the
+/// game to seat them. It shuts when this is dropped.
+struct Doorman {
+    entrance: Arc<Mutex<Entrance>>,
+    callers: Receiver<Caller>,
+}
+
+/// How often a [`Doorman`] looks.
+const LOOK_OUT: Duration = Duration::from_millis(20);
+/// How many may be about to say hello at once.
+const AT_THE_DOOR: usize = 32;
+
+fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Doorman {
+    fn new(entrance: Entrance) -> Doorman {
+        let entrance = Arc::new(Mutex::new(entrance));
+        let (caller, callers) = channel::<Caller>();
+        let watched = Arc::downgrade(&entrance);
+        // Each caller's thread holds one.
+        let there = Arc::new(());
+        thread::spawn(move || {
+            while let Some(entrance) = watched.upgrade() {
+                Doorman::reopen(&entrance);
+                let arrival = hold(&entrance).arrival();
+                drop(entrance);
+                match arrival {
+                    Ok(Some(a)) if Arc::strong_count(&there) <= AT_THE_DOOR => {
+                        let (caller, there) = (caller.clone(), there.clone());
+                        thread::spawn(move || {
+                            if let Ok(c) = a.connection().and_then(Caller::hear) {
+                                let _ = caller.send(c);
+                            }
+                            drop(there);
+                        });
+                    }
+                    _ => thread::sleep(LOOK_OUT),
+                }
+            }
+        });
+        Doorman { entrance, callers }
+    }
+
+    /// Tries a shut entrance again when it is time.
+    fn reopen(entrance: &Mutex<Entrance>) {
+        let at = match &*hold(entrance) {
+            Entrance::Shut { at, next } if next.is_some_and(|n| Instant::now() >= n) => at.clone(),
+            _ => return,
+        };
+        // This can take long, and the game may shut it for good meanwhile.
+        let opened = at.open();
+        let mut entrance = hold(entrance);
+        if let Entrance::Shut { next: Some(n), .. } = &mut *entrance {
+            match opened {
+                Ok(open) => *entrance = open,
+                Err(_) => *n = Instant::now() + OPEN_AGAIN,
+            }
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        hold(&self.entrance).is_open()
+    }
+
+    /// Shuts the entrance until `next`, or until told again; where it was,
+    /// if it can say.
+    fn shut(&self, next: Option<Instant>) -> Option<Way> {
+        let mut entrance = hold(&self.entrance);
+        let at = entrance.way()?;
+        *entrance = Entrance::Shut {
+            at: at.clone(),
+            next,
+        };
+        Some(at)
+    }
+}
+
+impl Drop for Doorman {
+    fn drop(&mut self) {
+        self.shut(None);
+    }
+}
+
 /// How a player who dropped gets back into a game (plan 4.7): the host
 /// keeps listening, and the game so far, to send a returning player.
 pub struct Door {
-    entrance: Entrance,
+    doorman: Doorman,
+    /// Whether the player was last told that others can come in.
+    told_open: bool,
     host: Host,
     record: SaveGame,
     /// The state before the last turn played, for a returning player to go on
@@ -225,7 +388,7 @@ impl Door {
     /// Tells who searches the local network how many of the game's people
     /// play, so that one who dropped finds it.
     fn list(&mut self, seats: usize) {
-        if let Some(l) = self.listing.as_mut().filter(|_| self.entrance.is_open()) {
+        if let Some(l) = self.listing.as_mut().filter(|_| self.doorman.is_open()) {
             l.update(seats + 1, self.record.start.people.len(), true);
         }
     }
@@ -234,26 +397,21 @@ impl Door {
     /// gone: whether they play on without it. Nobody can come in here while
     /// it looks, nor after if they do; else the door opens again.
     fn went_on(&mut self, machines: &[IpAddr]) -> bool {
-        let Some(at) = self.entrance.way() else {
+        let Some(at) = self.doorman.shut(None) else {
             return false;
         };
+        self.told_open = false;
         if let Some(l) = &mut self.listing {
             l.close();
         }
-        self.entrance = Entrance::Shut {
-            at: at.clone(),
-            next: Instant::now(),
-        };
         // The network may take a while to come back after a sleep, and one
         // who could not open the game before opens it now.
-        let until = Instant::now() + LOOK_FOR_THEM;
-        while Instant::now() < until {
-            thread::sleep(Duration::from_millis(500));
-            if at.taken(machines) {
-                return true;
-            }
+        let times = (KNOCK_AGAIN, LOOK_FOR_THEM, NETWORK_BACK);
+        let went_on = somebody_answers(times, |until| at.knock(machines, until));
+        if !went_on {
+            self.doorman.shut(Some(Instant::now()));
         }
-        false
+        went_on
     }
 
     /// Let a returning player in, if one is at the door: they take the
@@ -262,10 +420,10 @@ impl Door {
     /// how its turn (`state`) stands. The next turn gives them their empire
     /// back. Anyone else is told why not.
     fn admit(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, me: u8, state: &GameState) {
-        let Ok(Some(conn)) = self.entrance.next() else {
+        let Ok(caller) = self.doorman.callers.try_recv() else {
             return;
         };
-        let Ok((mut conn, client, name)) = self.host.admit(conn) else {
+        let Ok((mut conn, client, name)) = self.host.welcome(caller) else {
             return;
         };
         let address = address_of(Some(&conn));
@@ -1007,7 +1165,8 @@ fn with_door(
     (build, data): (moo3_net::Digest, moo3_net::Digest),
 ) -> Joined {
     let mut door = Door {
-        entrance,
+        told_open: entrance.is_open(),
+        doorman: Doorman::new(entrance),
         host,
         record: SaveGame {
             build,
@@ -1225,10 +1384,16 @@ const ALONE: Duration = Duration::from_secs(3);
 /// How long a door that is shut waits at least before it is tried again.
 const OPEN_AGAIN: Duration = Duration::from_secs(1);
 
-/// How long a host that was away looks for its players' game.
+/// How long a host that was away looks for its players' game, once it has a
+/// network. Only a player whose friends are really gone waits so long.
 const LOOK_FOR_THEM: Duration = Duration::from_secs(15);
+/// How long it looks at most, when the network is slow to come back.
+const NETWORK_BACK: Duration = Duration::from_secs(60);
+/// How long it waits from one knock to the next.
+const KNOCK_AGAIN: Duration = Duration::from_millis(500);
 
-/// How long a player who was away knocks at the old host's door.
+/// How long a player who was away knocks at a machine's port, which is one
+/// trip there and back.
 const KNOCK: Duration = Duration::from_secs(3);
 
 /// What stopped the network game of a player the others gave up.
@@ -1279,7 +1444,7 @@ impl TakenOver {
         let _ = told.send(News::Left { empire: self.was });
         match &self.role {
             Role::Host(seats) if seats.is_empty() => {
-                let open = self.door.as_ref().is_some_and(|d| d.entrance.is_open());
+                let open = self.door.as_ref().is_some_and(|d| d.told_open);
                 let _ = told.send(News::Alone { open });
             }
             _ => lines.push(new_host(self.by)),
@@ -1491,7 +1656,7 @@ impl Successor {
                     Ok(at) => {
                         break Entrance::Shut {
                             at,
-                            next: Instant::now() + OPEN_AGAIN,
+                            next: Some(Instant::now() + OPEN_AGAIN),
                         }
                     }
                     Err(_) => return Ok((seats, None, None)),
@@ -1550,7 +1715,8 @@ impl Successor {
             false => Listing::shut(at, info),
         });
         let door = Door {
-            entrance,
+            told_open: entrance.is_open(),
+            doorman: Doorman::new(entrance),
             host,
             record,
             before: self.before.clone(),
@@ -1964,10 +2130,10 @@ impl NetTurns {
                         }
                         let mut opened = false;
                         if let (Role::Host(seats), Some(d)) = (&mut role, &mut door) {
-                            let shut = !d.entrance.is_open();
                             d.admit(seats, empire, &last);
                             d.list(seats.len());
-                            opened = shut && d.entrance.is_open();
+                            opened = !d.told_open && d.doorman.is_open();
+                            d.told_open |= opened;
                         }
                         if let Role::Host(seats) = &mut role {
                             tell_seats(seats, &mut known, &mut away, &told);
@@ -2570,26 +2736,39 @@ mod tests {
     fn woken(state: &GameState) -> (NetTurns, Connection, SocketAddr) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let at = listener.local_addr().unwrap();
-        let guest = Connection::connect(at).unwrap();
-        let conn = Connection::from_stream(listener.accept().unwrap().0).unwrap();
         listener.set_nonblocking(true).unwrap();
+        let (role, guest) = host_of_two();
+        let door = Some(Box::new(door_at(Entrance::Port(listener))));
+        let awake = Awake::after_a_stop();
+        let turns = NetTurns::spawn_awake(role, 1, state, door, None, awake);
+        (turns, guest, at)
+    }
+
+    /// The host of a game of two, and its player's connection.
+    fn host_of_two() -> (Role, Connection) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
+        let conn = Connection::from_stream(listener.accept().unwrap().0).unwrap();
+        let seat = moo3_net::turn::Seat::new(conn, 2);
+        (Role::Host(vec![seat]), guest)
+    }
+
+    /// The door of a game of two people.
+    fn door_at(entrance: Entrance) -> Door {
         let start = StartGame {
             settings: settings_of(20),
             seed: 1,
             empires: Vec::new(),
             people: vec![(0, 1, String::new()), (1, 2, String::new())],
         };
-        let door = Door {
-            entrance: Entrance::Port(listener),
+        Door {
+            told_open: entrance.is_open(),
+            doorman: Doorman::new(entrance),
             host: Host::unlistening(versions()),
             record: SaveGame::new([0; 32], [0; 32], start),
             before: None,
             listing: None,
-        };
-        let role = Role::Host(vec![moo3_net::turn::Seat::new(conn, 2)]);
-        let awake = Awake::after_a_stop();
-        let turns = NetTurns::spawn_awake(role, 1, state, Some(Box::new(door)), None, awake);
-        (turns, guest, at)
+        }
     }
 
     /// The host's computer slept, and its player took over meanwhile: the
@@ -2679,7 +2858,7 @@ mod tests {
     }
 
     /// A relay keeps a room whose host is asleep: only a host that answers
-    /// there counts.
+    /// there counts, and it may take its time.
     #[test]
     fn a_room_counts_as_taken_when_its_host_answers() {
         let relay = moo3_net::Relay::bind("127.0.0.1:0").unwrap().spawn();
@@ -2687,23 +2866,85 @@ mod tests {
         let way = Entrance::Room(RelayRoom::open(relay.local_addr().unwrap()).unwrap())
             .way()
             .unwrap();
-        assert!(!way.taken(&[]), "no such room any more");
+        let soon = Instant::now();
+        let gone = way.knock(&[], soon);
+        assert_eq!(gone, Knock::Nobody, "no such room any more");
         let way = Way::Room {
             relay: room.relay(),
             code: room.code().to_owned(),
         };
-        assert!(!way.taken(&[]), "nobody answers");
+        assert_eq!(way.knock(&[], soon), Knock::Nobody, "nobody answers");
         let host = thread::spawn(move || {
             let mut host = Host::unlistening(versions());
             // The one who asked before has gone.
             for _ in 0..2 {
                 if let Ok(conn) = room.next_player() {
+                    thread::sleep(KNOCK + Duration::from_secs(1));
                     let _ = host.admit(conn);
                 }
             }
         });
-        assert!(way.taken(&[]));
+        assert_eq!(way.knock(&[], in_a_minute()), Knock::Answered);
         host.join().unwrap();
+    }
+
+    fn in_a_minute() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    /// A host waiting for another player's orders tells who knocks that it is
+    /// there, by its port and through a relay, also while somebody else says
+    /// nothing at the door. Who says hello then is seated after the turn.
+    #[test]
+    fn a_host_in_a_turn_answers_a_knock() {
+        let relay = moo3_net::Relay::bind("127.0.0.1:0").unwrap().spawn();
+        let room = RelayRoom::open(relay.local_addr().unwrap()).unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        port.set_nonblocking(true).unwrap();
+        for entrance in [Entrance::Port(port), Entrance::Room(room)] {
+            let way = entrance.way().unwrap();
+            let state = two_people();
+            let (role, _guest) = host_of_two();
+            let door = Some(Box::new(door_at(entrance)));
+            let mut turns = NetTurns::spawn_with(role, 1, &state, door, None);
+            let mine = CommandBuffer::new(Issuer::Empire(EmpireId(1)), state.turn);
+            turns.end_turn(state.clone(), mine);
+            let come = || match &way {
+                Way::Port(at) => Connection::connect(at).unwrap(),
+                Way::Room { relay, code } => relay::join(*relay, code).unwrap(),
+            };
+            let _silent = come();
+            let here = ["127.0.0.1".parse().unwrap()];
+            assert_eq!(way.knock(&here, in_a_minute()), Knock::Answered);
+            // The port's knock proves only that the system is there.
+            let mut asks = come();
+            asks.send(&Message::Heartbeat { seq: 0 }).unwrap();
+            assert!(matches!(asks.recv(), Ok(Message::Refused { .. })));
+            assert!(turns.poll().is_none(), "the turn waits for the other");
+        }
+    }
+
+    /// The time a woken host looks counts from when it has a network again,
+    /// but not for ever.
+    #[test]
+    fn a_woken_host_waits_for_its_network() {
+        let ms = Duration::from_millis;
+        let mut knocks = 0;
+        let answers = somebody_answers((ms(20), ms(50), ms(60_000)), |_| {
+            knocks += 1;
+            match knocks {
+                ..=20 => Knock::NoNetwork,
+                _ => Knock::Answered,
+            }
+        });
+        assert!(answers && knocks == 21);
+        assert!(!somebody_answers((ms(1), ms(50), ms(60_000)), |_| {
+            Knock::Nobody
+        }));
+        let begun = Instant::now();
+        let never = |_| Knock::NoNetwork;
+        assert!(!somebody_answers((ms(1), ms(50), ms(200)), never));
+        assert!(begun.elapsed() >= ms(200));
     }
 
     /// The host's machine goes: the other two go on with the first of

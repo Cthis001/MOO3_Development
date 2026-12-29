@@ -193,16 +193,24 @@ impl RelayRoom {
     /// [`crate::Host::admit`].
     pub fn next_player(&mut self) -> Result<Connection, NetError> {
         let body = read_blob(&mut self.control)?;
-        let ticket = Reader::new(&body).u32()?;
-        let mut s = connect(self.relay)?;
-        ask(&mut s, TAKE, &self.code, ticket)?;
-        Connection::from_stream(s)
+        let ticket = Ticket {
+            relay: self.relay,
+            code: self.code.clone(),
+            number: Reader::new(&body).u32()?,
+        };
+        ticket.take()
     }
 
     /// The next player's connection if one is waiting, without waiting for
     /// one. A player who left again is passed over. An error means that the
     /// room is closed.
     pub fn poll(&mut self) -> Result<Option<Connection>, NetError> {
+        Ok(self.ticket()?.and_then(|t| t.take().ok()))
+    }
+
+    /// [`poll`](Self::poll) in two steps: that a player waits is known at
+    /// once, and their connection may take a while to come.
+    pub fn ticket(&mut self) -> Result<Option<Ticket>, NetError> {
         if self.spoke.elapsed() >= KEEP_OPEN {
             self.control.write_all(&[0])?;
             self.spoke = Instant::now();
@@ -214,12 +222,28 @@ impl RelayRoom {
             return Err(refused("the relay closed the room"));
         }
         let body = read_greeting(&self.control)?;
-        let ticket = Reader::new(&body).u32()?;
-        let taken = connect(self.relay).and_then(|mut s| {
-            ask(&mut s, TAKE, &self.code, ticket)?;
-            Connection::from_stream(s)
-        });
-        Ok(taken.ok())
+        Ok(Some(Ticket {
+            relay: self.relay,
+            code: self.code.clone(),
+            number: Reader::new(&body).u32()?,
+        }))
+    }
+}
+
+/// A player waiting in a host's room.
+#[derive(Debug)]
+pub struct Ticket {
+    relay: SocketAddr,
+    code: String,
+    number: u32,
+}
+
+impl Ticket {
+    /// The player's connection; an error if they have left again.
+    pub fn take(&self) -> Result<Connection, NetError> {
+        let mut s = connect(self.relay)?;
+        ask(&mut s, TAKE, &self.code, self.number)?;
+        Connection::from_stream(s)
     }
 }
 
