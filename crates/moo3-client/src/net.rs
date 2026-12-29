@@ -156,7 +156,22 @@ impl Way {
     /// Whether another machine takes players here, or for a port on one of
     /// `machines`. This machine's own entrance has to be shut. Nobody is
     /// seated by it.
+    ///
+    /// A host that is just leaving can still answer when its players have
+    /// lost it already: so an answer counts only if there is one again after
+    /// [`STILL_THERE`].
     fn knock(&self, machines: &[IpAddr], until: Instant) -> Knock {
+        let patience = until.saturating_duration_since(Instant::now());
+        match self.knock_once(machines, until) {
+            Knock::Answered => {
+                thread::sleep(STILL_THERE);
+                self.knock_once(machines, Instant::now() + patience)
+            }
+            other => other,
+        }
+    }
+
+    fn knock_once(&self, machines: &[IpAddr], until: Instant) -> Knock {
         let there: Vec<SocketAddr> = match self {
             Way::Port(at) => machines
                 .iter()
@@ -1517,6 +1532,9 @@ const LOOK: (Duration, Duration, Duration) = (KNOCK_AGAIN, LOOK_FOR_THEM, NETWOR
 /// trip there and back, and waits before asking again in a relay's room.
 const KNOCK: Duration = Duration::from_secs(3);
 
+/// How long after a first answer a host has to answer again ([`Way::knock`]).
+const STILL_THERE: Duration = Duration::from_secs(1);
+
 /// What stopped the network game of a player the others gave up.
 pub const GIVEN_UP: &str = "the others went on without this computer";
 
@@ -2383,6 +2401,10 @@ impl NetTurns {
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             }
+            // The door shuts before the players lose this host: one who looks
+            // for it then must not find it still there.
+            drop(door);
+            drop(role);
         });
         NetTurns {
             jobs,
@@ -3381,6 +3403,25 @@ mod tests {
         }
     }
 
+    /// A host that is just leaving still takes a connection when its players
+    /// have lost it: the first in line, just woken, hosts all the same.
+    #[test]
+    fn a_woken_player_does_not_mistake_a_leaving_host() {
+        let state = three_people();
+        let (listener, host, mut turns) = woken_guest((&state, &[1, 2, 3]), 2, None, |_| {});
+        let port = listener.local_addr().unwrap().port();
+        drop(host);
+        // The knock, and then the host is gone.
+        drop(listener.accept().unwrap());
+        drop(listener);
+        let begun = Instant::now();
+        while TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(turns.poll().is_none(), "it gave up");
+            assert!(begun.elapsed().as_secs() < 60, "not opened");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// A player left alone who cannot open the game while the old host's
     /// port is held opens it once it is free.
     #[test]
@@ -3414,17 +3455,18 @@ mod tests {
     #[test]
     fn a_room_counts_as_taken_when_its_host_answers() {
         let relay = moo3_net::Relay::bind("127.0.0.1:0").unwrap().spawn();
-        let room = RelayRoom::open(relay.local_addr().unwrap()).unwrap();
-        let way = Entrance::Room(RelayRoom::open(relay.local_addr().unwrap()).unwrap())
+        let room = open_room(relay.local_addr().unwrap());
+        let way = Entrance::Room(open_room(relay.local_addr().unwrap()))
             .way()
             .unwrap();
-        let soon = Instant::now();
-        let gone = way.knock(&[], soon);
+        let gone = way.knock(&[], in_a_minute());
         assert_eq!(gone, Knock::Nobody, "no such room any more");
         let way = Way::Room {
             relay: room.relay(),
             code: room.code().to_owned(),
         };
+        // Longer than the relay needs to let it in, on a busy computer too.
+        let soon = Instant::now() + KNOCK * 2;
         assert_eq!(way.knock(&[], soon), Knock::Nobody, "nobody answers");
         answer_late(room, KNOCK + Duration::from_secs(1));
         assert_eq!(way.knock(&[], in_a_minute()), Knock::Answered);
@@ -3440,7 +3482,7 @@ mod tests {
     #[test]
     fn a_host_in_a_turn_answers_a_knock() {
         let relay = moo3_net::Relay::bind("127.0.0.1:0").unwrap().spawn();
-        let room = RelayRoom::open(relay.local_addr().unwrap()).unwrap();
+        let room = open_room(relay.local_addr().unwrap());
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         port.set_nonblocking(true).unwrap();
         for entrance in [Entrance::Port(port), Entrance::Room(room)] {
