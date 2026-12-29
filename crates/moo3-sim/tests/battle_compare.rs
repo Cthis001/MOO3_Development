@@ -62,7 +62,8 @@ fn battles_against_the_next_save() {
                     battles_stop_when_decided: past,
                     moons_keep_no_lookout: past,
                     planets_face_north: past,
-                    forces_keep_places: past || last,
+                    forces_keep_places: past,
+                    ways_without_leftovers: past || last,
                     ..Default::default()
                 };
                 let report = played.advance_by(&[], rules);

@@ -46,6 +46,9 @@ struct Way {
     told: bool,
     plan_at: i64,
     plans: u32,
+    /// What [`Field::way`] left in the second place of its list, once it has
+    /// planned.
+    second: Option<Point>,
 }
 
 /// Where the fighters that left a piece at one time are, all together.
@@ -135,8 +138,9 @@ impl Wing {
         self.at.map(Fixed::floor)
     }
 
-    /// Plan its way, or go on to the next place of it.
-    fn steer(&mut self, field: &Field, t: i64, rng: &mut GameRng) {
+    /// Plan its way, or go on to the next place of it. `last` is as in
+    /// [`Wings`].
+    fn steer(&mut self, field: &Field, last: &mut Point, t: i64, rng: &mut GameRng) {
         let (here, goal) = (self.place(), on_map(self.goal).map(Fixed::floor));
         let Some(way) = &mut self.way else {
             return;
@@ -149,7 +153,19 @@ impl Wing {
                 (way.next, way.told) = (0, false);
             }
             way.plans += 1;
-            way.places = field.way(here, goal);
+            // A new list lies where an older one may have, and half the time
+            // what that held is still there (26 of 58 at Tania).
+            let second = way.second.get_or_insert_with(|| {
+                if field.leftovers && rng.range_i64(0, 2) == 0 {
+                    *last
+                } else {
+                    [0, 0]
+                }
+            });
+            way.places = field.way(here, goal, second);
+            if let Some(&p) = way.places.get(1) {
+                *last = p;
+            }
         }
         if let Some(&p) = way.places.get(way.next) {
             let off = (p[0] - here[0]).pow(2) + (p[1] - here[1]).pow(2);
@@ -206,8 +222,8 @@ impl Wing {
     }
 
     /// A tenth of a second goes by.
-    pub(super) fn step(&mut self, field: &Field, t: i64, rng: &mut GameRng) {
-        self.steer(field, t, rng);
+    pub(super) fn step(&mut self, field: &Field, last: &mut Point, t: i64, rng: &mut GameRng) {
+        self.steer(field, last, t, rng);
         self.fly();
     }
 }
@@ -217,6 +233,16 @@ impl Wing {
 pub(super) struct Wings {
     /// The planets and moons, and how far round they close the way.
     pub bodies: Vec<(Point, i64)>,
+    /// As in [`Field`]; and task forces stand in the way where their
+    /// [`Self::ships`] are.
+    pub leftovers: bool,
+    /// The second place of the last way planned that had one.
+    pub last: Point,
+    /// Where the ships of each piece are, taken together. They fly to their
+    /// places by themselves (`0x528cb0`), so in a moving task force they are a
+    /// second's way behind it, and what stands in a way is the middle of the
+    /// ships (`0x5af6a0`, `0x532de0`), not the task force's own.
+    pub ships: Vec<[Fixed; 2]>,
     /// Dice of their own, so that filming a battle changes nothing in it.
     pub rng: GameRng,
     pub all: BTreeMap<Key, Wing>,
@@ -226,8 +252,25 @@ impl Wings {
     pub(super) fn new(bodies: Vec<(Point, i64)>, rng: GameRng) -> Self {
         Self {
             bodies,
+            leftovers: true,
+            last: [0, 0],
+            ships: Vec::new(),
             rng,
             all: BTreeMap::new(),
+        }
+    }
+
+    /// A tenth of a second goes by for the ships.
+    pub(super) fn trail(&mut self, map: &Map) {
+        let places = map.pieces.iter().map(|p| p.place().map(Fixed::from_int));
+        if self.ships.len() != map.pieces.len() {
+            self.ships = places.collect();
+            return;
+        }
+        for (ship, place) in self.ships.iter_mut().zip(places) {
+            for k in 0..2 {
+                ship[k] += ((place[k] - ship[k]) * Fixed::from_int(STEP)).div_int(100);
+            }
         }
     }
 
@@ -268,6 +311,7 @@ pub(super) fn mark_of(wing: &Wing) -> Mark {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::battle_map::Piece;
 
     fn long(from: Point, way: &[Point]) -> f64 {
         let all: Vec<Point> = std::iter::once(from).chain(way.iter().copied()).collect();
@@ -282,20 +326,21 @@ mod tests {
         let field = |forces| Field {
             bodies: &bodies,
             forces,
+            leftovers: true,
         };
         // To a fleet beside the planet, seen from this side: straight at it,
         // to the cell nearest the place ahead of it.
         let fleet = [[4_675, 0]];
-        let way = field(&fleet).way([21_741, -19_228], [4_854, 241]);
+        let way = field(&fleet).way([21_741, -19_228], [4_854, 241], &mut [0, 0]);
         assert_eq!(way, [[4_800, 0]]);
         // To the planet itself: round to an open cell near it.
         let from = [28_607, -25_600];
-        let way = field(&fleet).way(from, [179, 241]);
+        let way = field(&fleet).way(from, [179, 241], &mut [0, 0]);
         let end = way[way.len() - 1];
         assert!(end == [1_200, 1_200] || end == [1_800, 600], "{way:?}");
         // To a fleet behind the planet.
         let from = [-31_875, 0];
-        let way = field(&[]).way(from, [4_854, 241]);
+        let way = field(&[]).way(from, [4_854, 241], &mut [0, 0]);
         assert!(way.len() > 2, "{way:?}");
         // It may end a cell short, so against straight ahead to that.
         let more = long(from, &way) - long(from, &way[way.len() - 1..]);
@@ -303,6 +348,75 @@ mod tests {
         for p in &way {
             assert!(p[0] * p[0] + p[1] * p[1] >= closes(6).pow(2), "{way:?}");
         }
+    }
+
+    /// Three ways to a fleet that flies off, read out of the running original
+    /// at Tania. The end is a cell off, and what stood second in the list
+    /// before comes first: nothing yet, so the middle of the map, or a place of
+    /// the way before.
+    #[test]
+    fn a_way_of_one_cell_starts_with_a_leftover() {
+        let bodies = [([0, 0], closes(6))];
+        let ways = [
+            (
+                [10_972, 5_570],
+                [11_024, 6_180],
+                [10_550, 5_472],
+                [0, 0],
+                [10_800, 5_400],
+            ),
+            (
+                [-1_957, -6_201],
+                [-1_798, -6_350],
+                [-1_687, -6_260],
+                [0, 0],
+                [-1_800, -6_000],
+            ),
+            (
+                [960, 3_101],
+                [939, 3_418],
+                [913, 3_449],
+                [600, 3_000],
+                [1_200, 3_000],
+            ),
+        ];
+        for (from, goal, fleet, before, cell) in ways {
+            let way = |leftovers| {
+                let field = Field {
+                    bodies: &bodies,
+                    forces: &[fleet],
+                    leftovers,
+                };
+                let mut second = before;
+                let way = field.way(from, goal, &mut second);
+                assert_eq!(second, cell);
+                way
+            };
+            assert_eq!(way(true), [before, cell]);
+            assert_eq!(way(false), [cell, cell]);
+        }
+    }
+
+    /// The ships of a task force under way are a second behind it, and catch
+    /// up when it stands.
+    #[test]
+    fn ships_trail_their_force_by_a_second() {
+        let piece = |x| Piece::new(0, [x, 0], Fixed::from_int(5), 0);
+        let mut map = Map::new(vec![piece(0)]);
+        let mut wings = Wings::new(Vec::new(), GameRng::new(1));
+        wings.trail(&map);
+        assert_eq!(wings.ships, [[Fixed::ZERO; 2]]);
+        for k in 1..=100 {
+            map.pieces[0] = piece(k * 40);
+            wings.trail(&map);
+        }
+        // 400 a second.
+        let behind = 4_000 - wings.ships[0][0].floor();
+        assert!((355..=365).contains(&behind), "{behind}");
+        for _ in 0..100 {
+            wings.trail(&map);
+        }
+        assert!(4_000 - wings.ships[0][0].floor() <= 1);
     }
 
     fn mark_at(at: Point, speed: i64) -> Mark {
@@ -325,8 +439,9 @@ mod tests {
             let field = Field {
                 bodies,
                 forces: &forces,
+                leftovers: true,
             };
-            wing.step(&field, t, &mut rng);
+            wing.step(&field, &mut [0, 0], t, &mut rng);
             let at = wing.place();
             for &(c, r) in bodies {
                 let off = (at[0] - c[0]).pow(2) + (at[1] - c[1]).pow(2);
@@ -357,10 +472,11 @@ mod tests {
         let field = Field {
             bodies: &[],
             forces: &[],
+            leftovers: true,
         };
         let mut far = Vec::new();
         for t in (0..800).step_by(STEP as usize) {
-            wing.step(&field, t, &mut rng);
+            wing.step(&field, &mut [0, 0], t, &mut rng);
             let p = wing.place();
             far.push((p[0] as f64).hypot(p[1] as f64 - 6_000.0));
         }
