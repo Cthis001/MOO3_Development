@@ -183,8 +183,10 @@ pub use turn::{
 /// that got away from one is not in the next;
 /// 101 a computer that chooses a planet to assault counts orbitals only for their own
 /// planet, goes by the planets' worth as their last turn left it and draws with the
-/// original's 32 bit squares (100 was given to other work).
-pub const PROTOCOL: u16 = 101;
+/// original's 32 bit squares (100 was given to other work);
+/// 106 the clean-up of what a person's kept spending shares build comes out of their
+/// own money when the viceroy splits the rest (102 to 105 were given to other work).
+pub const PROTOCOL: u16 = 106;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
