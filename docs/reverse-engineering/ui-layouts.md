@@ -5604,7 +5604,7 @@ has that list, so in NEW DESIGN it returns at once.
   what was in that memory. Picked one after the other in the original
   (2026-12-29), the Evon designs read "Titanium No Armor" at first, then
   "Titanium #" and "Titanium # #" for the same designs. The port names the
-  thickness last put in, as the pane does (212).
+  thickness last put in, as the pane does (213).
 - CURRENT DESIGNS (flag 0): the three drop-downs are the filters (Ship
   Size, Mission, Stealth, all ALL); `0x517cd0` fills `SR000000` with a
   `CurrentDesignEntry` for each design the filters let through
@@ -6416,17 +6416,17 @@ two tabs share one design to work on (`0x958e7c`; `0x958e80` says there is one).
   CONFIRMED is not seen. Only with nothing in the list (NONE) does the strip stay up,
   with no design to work on, until a filter finds one.
 - **Another pick** drops the changes without asking and does not clear `0x90b080`: CONFIRM
-  DESIGN stays lit over an unchanged design (`original-bugs.md`, 209).
+  DESIGN stays lit over an unchanged design (`original-bugs.md`, 210).
 - **YES for the tab that is open** clears `0x90b080` but draws nothing: CONFIRM DESIGN
   stays lit until the next drawing.
 - **An empty list** picks nothing. The design worked on stays and can be changed and
   confirmed. CLEAR QUEUED goes (`0x517cd0`), and the next drawing shows it again with no
-  design to clear (210).
+  design to clear (211).
 - **Under an open item panel** (`0x51b170`, `0x9d9368`) the NEW DESIGN tab, Hide Obsolete,
   MARK OBSOLETE, +, -, REMOVE ITEM and CONFIRM DESIGN are grey, and a click on a design does
   nothing. The filters work, but the list they build has no line lit, the design worked on
   stays, and `0x958e88` keeps the old line's number. MARK OBSOLETE, once the panel is shut,
-  marks the design on that line of the new list (211).
+  marks the design on that line of the new list (212).
 
 Port: `NewDesign::current`, `pick_current`, `show_whole`, `Hud::refill_designs`,
 `design_panels::cover_list`. The order is the same `AddDesign`.

@@ -161,7 +161,12 @@ empire sees"). It runs for all 32 empires as a turn ends, computers and
 people alike, and sets their bits in each task force's `+0x1c`. The galaxy
 map draws a task force when the player's bit is set (`0x5667b0` asks
 `0x49e4f0`), so the port's map goes by `moo3_sim::sight` too
-(`scene::seen_task_forces`).
+(`scene::seen_task_forces`). A fleet on its way shows only along a lane
+with both ends explored, and only once a turn has ended since they were
+(until network protocol 87 the port wanted one end, and drew fleets too
+soon). Only four places ask `0x49e4f0`: the map, the computers' military
+(`0x631dd0`), the setter itself (`0x49e520`) and star slot 60 (`0x6d7eb0`). FLEETS, the
+system view's FORCES (`0x58b060`) and SitRep do not depend on it.
 
 The star panel does not ask: it counts every task force at the star, whoever
 sees it (`0x56fb15`). The port does the same (`main_screen::system_civs`;

@@ -3998,7 +3998,7 @@ impl NewDesign {
     /// one last put in a design. The parts' first line reads so too: the
     /// original leaves the name out of a new design's memory (`0x49e830`), so
     /// that shows what lay there, mostly the design's before
-    /// (`original-bugs.md`, 212).
+    /// (`original-bugs.md`, 213).
     fn named(&self, mut d: moo3_data::ShipDesign) -> moo3_data::ShipDesign {
         for last in &self.last_armour {
             if !d.frame.iter().any(|c| c.class == last.class) {

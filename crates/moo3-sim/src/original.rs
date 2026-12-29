@@ -1830,6 +1830,8 @@ fn last_ledger(planet: &mut Planet, c: &gam::Colony) {
 /// attacks at `+0x27` (no sample has one). Deep-space positions (none
 /// in the samples) are taken as at the star of their `+0x18`.
 ///
+/// `+0x1c` has a bit for each empire that sees it ([`Fleets::seen`]).
+///
 /// The Guardian's ships are read by [`guardian`]. A design that does not read is an error.
 pub fn fleets(
     players: &[Player],
@@ -1952,6 +1954,10 @@ pub fn fleets(
                 };
                 empire.settling.retain(|&p| Some(p) != t.colonize);
                 fleets.task_forces.push(t);
+                // Who sees it (`+0x1c`), a bit for each slot.
+                let slots = (0..32u8).filter(|s| f.field_c[0] & (1 << s) != 0);
+                let seen = slots.filter_map(empires_slots(&empires.slots));
+                fleets.seen.push(seen.map(crate::sight::bit).sum());
             }
         }
         // How long its list is, the empty places too. The original names
@@ -1999,6 +2005,7 @@ pub fn fleets(
                 strike_orbit: None,
                 landings: 0,
             });
+            fleets.seen.push(crate::sight::bit(id));
             expeditions.push(Expedition {
                 task_force: tf,
                 empire: id,

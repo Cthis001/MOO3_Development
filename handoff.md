@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
+([other empires' fleets on the star map](docs/handoffs/fleets-on-the-map/handoff.md),
+[the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
 [the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
@@ -164,7 +165,7 @@ what they list under "Left", as do the older ones they name.
   to the rules: no new order, turn rule, save or protocol change (protocol 89 was not used).
 * Leaving a changed design asks before it is lost, from either tab, FLEETS and CLOSE.
 * The parts list names the armor thickness for designs whose own is not researched, as QA saw on the Evon save
-  (`original-bugs.md`, 212). The original shows leftover memory there, sometimes `#`; the port never does.
+  (`original-bugs.md`, 213). The original shows leftover memory there, sometimes `#`; the port never does.
 * REMOVE ITEM is grey on Life Support and the other required systems, on either tab. It was lit there and did nothing.
 * An open item panel greys the Hide Obsolete box, and the join between panel and button lies over both.
 

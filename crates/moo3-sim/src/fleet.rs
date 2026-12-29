@@ -873,6 +873,12 @@ pub struct Fleets {
     /// Task forces on their military's list twice, until the computer
     /// players have given their orders ([`Fleets::relist`]).
     pub listed_twice: Vec<TaskForceId>,
+    /// The empires that see each task force, by its id, a bit each: what the
+    /// scan of the last turn's end found ([`crate::sight::scan`]; task force
+    /// `+0x1c`). One made since has no entry: only its owner sees it. Empty
+    /// before the first scan, and in games by older rules
+    /// ([`crate::state::PastRules::sees_unexplored_lanes`]).
+    pub seen: Vec<u32>,
     /// How many places each empire's list of task forces has, the empty
     /// ones too ([`Fleets::places_of`]).
     pub places: std::collections::BTreeMap<EmpireId, u32>,
@@ -1120,6 +1126,10 @@ impl StableHash for Fleets {
         for (&e, &places) in &self.places {
             h.u32(e.0);
             h.u32(places);
+        }
+        // None by the older rules, whose hashes stay as they were.
+        for &seen in &self.seen {
+            h.u32(seen);
         }
     }
 }
@@ -2447,6 +2457,7 @@ mod tests {
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
+            seen: Vec::new(),
             places: Default::default(),
             fallen: Vec::new(),
         };
@@ -2473,6 +2484,7 @@ mod tests {
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
+            seen: Vec::new(),
             places: Default::default(),
             fallen: Vec::new(),
         };
@@ -2556,6 +2568,7 @@ mod tests {
             combat_timer: None,
             battle_orders: Default::default(),
             listed_twice: Vec::new(),
+            seen: Vec::new(),
             places: Default::default(),
             fallen: Vec::new(),
         };
