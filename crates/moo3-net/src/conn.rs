@@ -248,9 +248,21 @@ impl Line {
     }
 }
 
+/// Whether a new connection leads to itself. When this machine calls a port
+/// of its own where nobody listens, the system can happen to call from that
+/// very port, and the call then answers itself: about 1 in 7,000 did on a
+/// busy Windows PC.
+pub fn met_itself(stream: &TcpStream) -> bool {
+    matches!((stream.local_addr(), stream.peer_addr()), (Ok(me), Ok(there)) if me == there)
+}
+
 impl Connection {
     pub fn connect(addr: impl ToSocketAddrs) -> Result<Self, NetError> {
-        Self::from_stream(TcpStream::connect(addr)?)
+        let stream = TcpStream::connect(addr)?;
+        if met_itself(&stream) {
+            return Err(io::Error::from(io::ErrorKind::ConnectionRefused).into());
+        }
+        Self::from_stream(stream)
     }
 
     pub fn from_stream(stream: TcpStream) -> Result<Self, NetError> {
