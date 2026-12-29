@@ -88,8 +88,9 @@ and keeping every earlier layout readable (a second history beside
 A save made before END TURN also holds the orders given since the last turn
 (`SaveGame::waiting`, version 20, 2026-12-25), as END TURN would have sent
 them. They are not played on load: they wait again, and the screens show them
-as before (`Session::keep`, `Session::view`). The original does an order at once
-on the player's own game, so its saves hold what the order did.
+as before (`Session::keep`, `Session::view`). The original forgets
+them: its save is the game as the turn opened, one byte from that turn's autosave
+(seen 2026-12-29, bug 217 of [`original-bugs.md`](../original-bugs.md)).
 
 * `Session::save` makes every save the client writes, and `Session::keep` takes
   every record a game starts from. A record put in `Session::record` by hand
