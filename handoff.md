@@ -1,9 +1,10 @@
-# Handoff: the ring round a planet's picture (row 7.14), 2026-12-29
+# Handoff: the Battle Intensity buttons of a ground battle (row 8.2), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
+([the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
+[which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
 [a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
 [the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
@@ -175,28 +176,37 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/7.14-value-rings.md). Client only: no turn rule and no `PROTOCOL` change.
+[Plan and outcome](docs/plans/8.2-battle-intensity-buttons.md). Client only: no turn rule and no `PROTOCOL` change.
 
-* **The Planets list's ring** shows the planet's value (a twentieth for each 50 points), as the original's does, not people over most people.
-* **The planet screen's ring** shows the same figure, and both the value as the last turn left it (`planet_value::kept_value`, the figure PR 799
-  keeps), not worked out anew. A planet that lost its owner keeps its last value (Alzirr I), natives have none.
-* **The star system screen's ring** is the same in both games: 15 pictures that turn, seen at two moments. Nothing changed there.
+* **High and Low answer a click** on GROUND COMBAT: PHASE 2, at once and with every battle plan, for attacker and defender, as in
+  the original. The port never passed a click on to them; "High works after another plan" was the plan lighting High itself.
+* A picked plan that fixes its intensity still sets the light back, and the choice still changes nothing in the battle
+  (original bug 67).
+* **After READY** the intensity, weapons and collateral damage go on answering, and change nothing, as in the original.
 
-## Checked
+## Checked in both games
 
-QA's six planets on the KLACKON turn 200 save have the original's rings (a test, and a picture of the list and of Achird I). One turn played from
-the original's saves, seven pairs: 1,881 of 2,046 owned planets have the next save's ring, the others are one picture off; all 114 of nobody's match.
-That was counted before PR 799 was merged in, with the value kept at the same step of the turn.
+In the original's window (KLACKON turn 202, Pinell IV) as attacker, and as defender with the player's number changed in a private
+copy's memory. In the port by a test that clicks through the real layout with every plan of both sides.
 
 ## For QA
 
-The six planets of 2026-12-29 in the Planets list, both games, just loaded and after END TURN.
+`qaB_landing_orig_t202.gam`, or the save and clicks of `VERIFICATION_B-20261229T221431Z.md`: High lights at the first click, and Low after it.
 
 ## Left
 
-* The [last thread's](docs/handoffs/bombing-order/handoff.md) "Left" still stands.
+* After READY the original also still opens the battle plan list, which changes nothing; the port does not. Not worth a thread.
+* **Unit numbers** on the ground screen: "434 Mobile" in the original, "1 Mobile" in the port. The original's is the empire's own
+  count of units built (`0x59e5c0`), which the port does not keep; it would need a new figure in the state and in loaded saves.
+* **The battle plan the screen opens on** (QA: Limited Resistance against Single Line) is no fault. Both games draw it evenly from 15
+  plans; the original draws from its own table of seeds, so one save always gives the same plan there and another one here
+  ([how](docs/plans/scheduler-goes-on.md)). It has no say in which intensity can be clicked.
+* Not looked into, from QA's `VERIFICATION_B-20261229T222940Z.md`: Lesath IV's production and spending differ on a just loaded
+  turn 5 save (141 against 127 Production Points).
+* What the [last thread](docs/handoffs/planet-value-ring/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Two threads kept the same figure of the original's (`+0x168`) on the same day. Look at open pull requests again before opening one.
+* The intensity's group has no name in the layout, and its buttons share `RBtnR001` and `RBtnR002` with the weapons and the
+  collateral damage: tell them apart by `ground_window::group_at`.
