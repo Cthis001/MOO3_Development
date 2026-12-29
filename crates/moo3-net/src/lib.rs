@@ -158,8 +158,10 @@ pub use turn::{
 /// after a battle that side won;
 /// 87 in a space battle those on cover orders fly round what is in their way and hide
 /// where the original has them, and ways go round where a task force's ships are, which
-/// nobody knows when the first ones are planned.
-pub const PROTOCOL: u16 = 87;
+/// nobody knows when the first ones are planned;
+/// 88 what an empire sees of others' task forces is worked out once, as the turn ends,
+/// along lanes explored at both ends, and at a star only where it can see on from there.
+pub const PROTOCOL: u16 = 88;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
+([other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
+[the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
 [the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
