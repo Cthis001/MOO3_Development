@@ -1,9 +1,10 @@
-# Handoff: areas in progress under INCOME SOURCES (row 7.14), 2026-12-28
+# Handoff: a woken player and a host that is just leaving (row 4.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
+([areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
+[build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
 [the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
 [what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
 [a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
@@ -151,18 +152,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/income-sources-in-progress.md). Display only: turn rules, dice and network protocol are unchanged.
+[Plan and causes](docs/plans/leaving-host.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
 
-* **The small ECONOMICS panel lists every kind of area in progress** under INCOME SOURCES. QA's Ithkul save of turn 6 shows
-  Government x 1 IP beside its four built rows, as the original does. Recreation had the same gap.
-* Built government and recreation stay off the small panel, and spaceports off both, as in the original (`0x5780e0`).
+* `a_woken_player_takes_over_with_the_others` failed once on GitHub's Windows machine. **The game was at fault**: a host that left
+  hung up on its players before it shut its door. A player just woken knocked in between, took the host for one that plays
+  on, and its network game ended with "the others went on without this computer".
+* A leaving host now shuts its door first, and an answer to a knock counts only if there is one again a second later. That holds for
+  ports and relays, for woken guests and woken hosts.
+* `a_host_that_slept_and_was_not_replaced_plays_on` failed once on the build PC with the same message. Most likely, not proven: **a knock
+  at a closed port of the same PC can meet itself** (2 of 13,288 did), as the system calls from the very port it calls. Such a
+  connection no longer counts, for a knock or for joining (`moo3_net::conn::met_itself`).
+* The other sleep and wake tests were read for the same weakness and repeated under load. The two that knock at a relay's room got more
+  time for a busy relay.
 
 ## Left
 
-* QA has not yet looked at the save again in a build with this.
+* One of about 470 passing runs of that test took 18 seconds instead of 10. It was not seen again and is not explained.
+* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
 
 ## Traps
 
-* A changed file moved into place with `mv` keeps its older time, and Cargo then builds without it: `touch` it.
-* `MOO3_RE/income88/pic.sh EXE NAME clicks...` pictures a client on that save. `--click 731,522 --click 555,577
-  --click 70,380,double` opens the home planet from the opening SitRep, by way of the PLANETS list.
+* Load on all 20 processors did not bring this out (120 old runs passed). **Two processors for 12 copies and 4 busy loops did**: 14 of
+  36 old runs failed. Pin the processors (`SetProcessAffinityMask`; children inherit it) before believing that a network test is sound.
+* Windows gives out ports in turn, so a freed one comes back only after about 16,000 others: "another test took the port" is rarely
+  the cause of a failure within seconds.
