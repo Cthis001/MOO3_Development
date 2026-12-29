@@ -41,7 +41,7 @@ const CODE_LEN: usize = 6;
 const KEEP_OPEN: Duration = Duration::from_secs(45);
 /// How long a new connection has to say what it wants, and how long the relay
 /// has to answer.
-const GREETING_TIMEOUT: Duration = Duration::from_secs(10);
+pub const GREETING_TIMEOUT: Duration = Duration::from_secs(10);
 /// Limits so one misbehaving user cannot fill the relay's memory.
 const MAX_ROOMS: usize = 1000;
 const MAX_WAITING: usize = 32;

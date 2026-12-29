@@ -1,9 +1,10 @@
-# Handoff: the Battle Intensity buttons of a ground battle (row 8.2), 2026-12-29
+# Handoff: a woken player and a slow relay on a busy PC (row 4.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
+([the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
+[the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
 [which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
 [a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
 [the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
@@ -176,37 +177,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.2-battle-intensity-buttons.md). Client only: no turn rule and no `PROTOCOL` change.
+[Plan and causes](docs/plans/slow-way.md). Client `net.rs`; no message or turn rule changed, so `PROTOCOL` stays. Three tests failed on a PC at full
+load; two showed faults of the game, only in games through a relay:
 
-* **High and Low answer a click** on GROUND COMBAT: PHASE 2, at once and with every battle plan, for attacker and defender, as in
-  the original. The port never passed a click on to them; "High works after another plan" was the plan lighting High itself.
-* A picked plan that fixes its intensity still sets the light back, and the choice still changes nothing in the battle
-  (original bug 67).
-* **After READY** the intensity, weapons and collateral damage go on answering, and change nothing, as in the original.
+* **A host's answer was forgotten.** An answer counts once it is given again a second later. When the relay was too slow for that second
+  question, the first answer was dropped, and after a minute the woken player went on alone though the host had answered, several times over.
+* **A player who had been there all the time waited a minute** for a silent host, not some seconds, when the relay took over 3 seconds to
+  let them in: that was taken for a network that was away. Only a question that fails counts as that now.
+* `a_room_counts_as_taken_when_its_host_answers` gave the relay 6 seconds, which says nothing about the game. The tests now ask again
+  until the relay lets them in, and check that no question is given up before the relay's own 10 seconds are over.
+* The stand-in host of these tests stopped at the first caller who had left again; the game passes over them, and so does it now.
 
-## Checked in both games
+## Checked
 
-In the original's window (KLACKON turn 202, Pinell IV) as attacker, and as defender with the player's number changed in a private
-copy's memory. In the port by a test that clicks through the real layout with every plan of both sides.
-
-## For QA
-
-`qaB_landing_orig_t202.gam`, or the save and clicks of `VERIFICATION_B-20261229T221431Z.md`: High lights at the first click, and Low after it.
+The seven sleep, wake, room and rejoin tests and six more, among them those above: 60 of 60 each, 20 programs at once with 40 busy
+loops, the PC at 100%. Under processors starved on purpose, where the old code failed (3 of 15, and 3 of 3 for the silent host), `asks_again_when_cut_off` passed 18 of 18.
+`a_host_in_a_turn_answers_a_knock`, repeated as well, failed 40 of 60 at first: its other player never said that they were there, as a real one
+does, and was given up after 15 seconds. Now 60 of 60.
 
 ## Left
 
-* After READY the original also still opens the battle plan list, which changes nothing; the port does not. Not worth a thread.
-* **Unit numbers** on the ground screen: "434 Mobile" in the original, "1 Mobile" in the port. The original's is the empire's own
-  count of units built (`0x59e5c0`), which the port does not keep; it would need a new figure in the state and in loaded saves.
-* **The battle plan the screen opens on** (QA: Limited Resistance against Single Line) is no fault. Both games draw it evenly from 15
-  plans; the original draws from its own table of seeds, so one save always gives the same plan there and another one here
-  ([how](docs/plans/scheduler-goes-on.md)). It has no say in which intensity can be clicked.
-* Not looked into, from QA's `VERIFICATION_B-20261229T222940Z.md`: Lesath IV's production and spending differ on a just loaded
-  turn 5 save (141 against 127 Production Points).
-* What the [last thread](docs/handoffs/planet-value-ring/handoff.md) lists under "Left" stands.
+* A relay that says nothing for over 10 seconds still counts as out of reach, and a player then looks for up to a minute.
+* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
+* The [last thread's](docs/handoffs/battle-intensity/handoff.md) "Left" still stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The intensity's group has no name in the layout, and its buttons share `RBtnR001` and `RBtnR002` with the weapons and the
-  collateral damage: tell them apart by `ground_window::group_at`.
+* Busy loops of the same priority hardly ever show these faults (0 of 168 runs). Two loops of **high** priority on two processors, with 5 to 10
+  copies of the test on the same two, show them at once: every trip then takes 2 to 10 seconds. `MOO3_RE/tools_scratch/starve.py`.
