@@ -385,6 +385,46 @@ impl Drop for Connection {
 /// How long a new connection has to say `Hello`.
 pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A client that has said `Hello` and waits for the host's answer
+/// ([`Host::welcome`]).
+#[derive(Debug)]
+pub struct Caller {
+    conn: Connection,
+    theirs: Versions,
+    name: String,
+}
+
+impl Caller {
+    /// Hear what a new connection says first. Anything but `Hello` is
+    /// answered with a refusal, which tells who only asks that a host is
+    /// here.
+    pub fn hear(mut conn: Connection) -> Result<Caller, NetError> {
+        conn.set_timeout(Some(HELLO_TIMEOUT));
+        match conn.recv()? {
+            Message::Hello {
+                protocol,
+                build,
+                data,
+                name,
+            } => Ok(Caller {
+                conn,
+                theirs: Versions {
+                    protocol,
+                    build,
+                    data,
+                },
+                name,
+            }),
+            other => {
+                let _ = conn.send(&Message::Refused {
+                    reason: "expected Hello".into(),
+                });
+                Err(NetError::Unexpected(Box::new(other)))
+            }
+        }
+    }
+}
+
 /// The host's listening socket.
 #[derive(Debug)]
 pub struct Host {
@@ -440,29 +480,17 @@ impl Host {
 
     /// Run the host side of the handshake on a connection that arrived
     /// another way (through a relay).
-    pub fn admit(&mut self, mut conn: Connection) -> Result<(Connection, u8, String), NetError> {
-        conn.set_timeout(Some(HELLO_TIMEOUT));
-        let (theirs, name) = match conn.recv()? {
-            Message::Hello {
-                protocol,
-                build,
-                data,
-                name,
-            } => (
-                Versions {
-                    protocol,
-                    build,
-                    data,
-                },
-                name,
-            ),
-            other => {
-                let _ = conn.send(&Message::Refused {
-                    reason: "expected Hello".into(),
-                });
-                return Err(NetError::Unexpected(Box::new(other)));
-            }
-        };
+    pub fn admit(&mut self, conn: Connection) -> Result<(Connection, u8, String), NetError> {
+        self.welcome(Caller::hear(conn)?)
+    }
+
+    /// The rest of the handshake with a client that has said `Hello`.
+    pub fn welcome(&mut self, caller: Caller) -> Result<(Connection, u8, String), NetError> {
+        let Caller {
+            mut conn,
+            theirs,
+            name,
+        } = caller;
         if let Some(reason) = self.versions.mismatch(&theirs) {
             let _ = conn.send(&Message::Refused {
                 reason: reason.clone(),

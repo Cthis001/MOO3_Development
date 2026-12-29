@@ -1,9 +1,10 @@
-# Handoff: clicks after leaving full screen (row 7.15), 2026-12-28
+# Handoff: a woken host always learns whether the others play on (row 4.17), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
+([clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
+[how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
 [enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
 [a fleet without orders at Pinell](docs/handoffs/held-fleet-at-pinell/handoff.md),
 [a planet's unrest level is dice](docs/handoffs/unrest-level-dice/handoff.md),
@@ -137,25 +138,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and findings](docs/plans/clicks-after-full-screen.md). Client only: no rule, protocol or save change.
+[Plan and causes](docs/plans/host-knock-answered.md). No message and no turn rule changed, so the protocol number stays:
+82 is still free.
 
-* **Under Wine, clicks and moves were dead after Alt+Enter to full screen and back if the mouse was clicked in full
-  screen.** Wine holds the pointer after a click in a window as large as the screen and did not let go, so its own
-  unseen window took the mouse. The window's size had nothing to do with it. Windows itself has no such fault.
-* **The client now asks for the pointer to be let go on the way back** (`moo3_press_time::free_pointer`, `ClipCursor`
-  with no limits). QA tried the same call in a test build under Wine 9.0: clicks and hover worked.
+`a_room_counts_as_taken_when_its_host_answers` failed 2 times in 61 on a busy PC. The game could go wrong the same way, and
+in one worse, so the game is fixed and not only the test:
+
+* **Through a relay a host answered at its room only between turns.** A host waiting for another player's orders was
+  taken for nobody, every time. Its door now has a thread of its own (`Doorman` in `net.rs`) that answers at any time.
+* **The answer had 3 seconds.** On a loaded PC it took up to 1.9 against 0.1 alone; one held back for 4 seconds was never
+  heard. A knock at a room now waits as long as the woken host looks.
+* **By address** a host in a turn was always found, as the system takes the connection. What could go wrong was a network slow to
+  come back after the sleep: the 15 seconds now count from when there is one, a minute at most. All machines are
+  knocked at at once.
+* A host whose friends are really gone looks for 15 seconds as before, and up to a minute only without a network.
+
+The five tests of a sleeping host ran 200 times on a loaded PC (25 at once beside 60 busy programs) without a failure. The counts for
+all client network tests are in the pull request of this row.
 
 ## Left
 
-* **For QA, on the next build under Wine:** from the default 1280x800 window, Alt+Enter, click a tab, Alt+Enter back;
-  then hover and click other tabs, GAME MENU and a star. Again from 1024x768, twice in a row without a restart, and once
-  on the main menu.
-* No test in the repo fails without the fix: the fault is in Wine, and the tests run on Windows, Linux and macOS.
+* **Over the internet by address, a player behind a home router** who has not opened the game's port cannot be reached by the
+  woken host, which then thinks nobody plays on. Nobody can join that player's game either. Seen from the code, not tried.
+* A woken *guest* asks only once whether the host is still there (`Successor::host_is_there`): with its network not yet back it
+  can host a second game unawares.
+* A real sleep of the host between two PCs is still to be tried. What [the sleeping host](docs/handoffs/host-slept/handoff.md)
+  lists under "Left" still stands.
 
 ## Traps
 
-* "Hover works" after a fault can be the last tab still lit: move to another one.
-* A tab clicked in full screen is what sets the fault off; a round trip without a click proves nothing.
-* `WINEDEBUG=+cursor,+event` shows Wine taking hold (`clipping to`) and letting go (`no longer clipping`).
-* `MOO3_RE/fullkey`: `fixcheck.py` for `live.py` does the round trip with the window at two places. Windows lets a held
-  pointer go by itself when the window changes, so there it passes without the fix too.
+* `moo3-net`'s `saves` tests take over ten minutes in a debug build. They do not hang.
