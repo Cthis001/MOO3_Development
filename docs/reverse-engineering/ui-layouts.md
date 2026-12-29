@@ -5505,8 +5505,10 @@ layout) follows the worst region's state as the top bar's does.
 - The victory overview opens on the first empire of its analysis list ("The
   Victory screen's figures"): the player's own only until it meets the New
   Orions. Military-Political Economy is the empire's war footing,
-  forced labour shows Allowed (not in the sim), Heavy Foot one decimal; the
-  relation lines read N/A for the empire itself.
+  forced labour shows Allowed or Disallowed, Heavy Foot one decimal; the
+  relation lines read N/A for the empire itself. A policy picked this turn
+  (economy, government, labour) shows here at once: `0x6faf70` runs the
+  order on the player's own game (seen).
 
 ### Screenshot audit G part 2 (Shipyards FLEETS)
 

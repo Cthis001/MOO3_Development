@@ -6954,13 +6954,16 @@ fn victory_overview(
             format!("-{r:.2}%")
         };
         texts.push(("IntRateR#2", rate));
-        let gov = t.government as usize;
+        // The player's own policies as last picked: the original does those
+        // orders at once (`0x6faf70`), so this screen has them the same turn.
+        let picked = if them == me { queued } else { &[] };
+        let gov = usize::from(queued_government(picked, t.government));
         let gov = listed(names, "GVTYP", gov, &moo3_sim::government::NAMES);
         texts.push(("GovTypeR#2", gov));
-        let footing = usize::from(t.war_footing);
+        let footing = usize::from(budget_settings(t, picked).0);
         let footing = listed(names, "MECNP", footing, &WAR_FOOTINGS);
         texts.push(("M-PEconR#2", footing));
-        let labour = usize::from(t.no_labourers);
+        let labour = usize::from(queued_labour(picked, t.no_labourers));
         let labour = listed(names, "SLAVE", labour, &["Allowed", "Disallowed"]);
         texts.push(("FLUPolcR#2", labour));
         texts.push(("HFOGLvlR#2", format!("{:.1}", t.heavy_foot.to_f64())));
@@ -10174,6 +10177,22 @@ pub(crate) mod tests {
         let v = seen(&state, &queued);
         assert_eq!(v.texts[ENGAGEMENT_BOX], "Defensive Front");
         assert_eq!(engagement_lines(&names).len(), ENGAGEMENTS);
+        // So do the player's own policies, picked on other screens, but not
+        // in the lines of another empire.
+        let policies = [
+            Command::SetWarFooting { level: 4 },
+            Command::SetWarFooting { level: 2 },
+            Command::SetForcedLabour { allowed: false },
+            Command::SetGovernment { government: 6 },
+        ];
+        let lines = |of, queued: &[Command]| {
+            let v = victory_view(&state, Some(me), of, &names, queued).unwrap();
+            ["M-PEconR#2", "FLUPolcR#2", "GovTypeR#2"].map(|k| v.texts[k].clone())
+        };
+        assert_eq!(lines(me, &[])[..2], ["Peace & Prosperity", "Allowed"]);
+        let picked = ["Limited War", "Disallowed", moo3_sim::government::NAMES[6]];
+        assert_eq!(lines(me, &policies), picked);
+        assert_eq!(lines(them, &policies), lines(them, &[]));
         // A debt shows its own rate, in red.
         state.empires[3].treasury = -1;
         let v = seen(&state, &[]);
