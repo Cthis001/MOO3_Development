@@ -2583,6 +2583,10 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
     and closed by itself. QA's 234 against the port's 712 was that. In the
     port they wait from the first press on the larger ECONOMICS until it
     closes by itself (`PlanetScreen::show`).
+  - *INCOME SOURCES* (`0x5780e0`): a list's rows by area kind, 1 to 7, so a
+    spaceport (8) never shows. A flag leaves out government and recreation;
+    `0x578540` sets it only for the small panel's built list (`DEAsBltR`).
+    What is in progress (`DEAsPrgR`) shows whatever its kind in both panels.
   - *Drag* (`0x7061a0`): the bar is 75 wide, the thumb 18; its middle is the
     value, moved by the pointer's whole pixels, cut to AU (`0x577ae0`). The
     figures follow when it is let go.
