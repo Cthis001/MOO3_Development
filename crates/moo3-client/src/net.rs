@@ -187,7 +187,12 @@ impl Way {
             // doing. All at once, so that one that is off costs the others
             // no time.
             Way::Port(_) => thread::scope(|s| {
-                let ask = |a| s.spawn(move || TcpStream::connect_timeout(a, KNOCK).is_ok());
+                let ask = |a| {
+                    s.spawn(move || {
+                        TcpStream::connect_timeout(a, KNOCK)
+                            .is_ok_and(|c| !moo3_net::conn::met_itself(&c))
+                    })
+                };
                 let asked: Vec<_> = there.iter().map(ask).collect();
                 asked.into_iter().any(|a| a.join().unwrap_or(false))
             }),
