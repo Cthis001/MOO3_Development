@@ -12,7 +12,7 @@ With two busy loops of high priority on the two processors a test runs on, each 
 
 1. **A fault of the game.** An answer counts only if there is one again a second later, since a host that is just leaving can answer.
    When the second question did not get to the relay in time, the first answer was forgotten and the search began again. The log of a
-   failed run has four answers of the host, and then the player goes on alone (64.7 s; 3 of 5 runs).
+   failed run has four answers of the host, and then the player goes on alone (64.7 s; 3 of 15 runs).
 2. **A fault of the game.** A relay that took over 3 seconds to let the player in counted as "no network yet". A player whose network was
    away waits for up to a minute, so one who had been there all the time did too (3 of 3 runs).
 3. **The test's clock.** It gave the relay 6 seconds. The game asks again after `NoNetwork`.

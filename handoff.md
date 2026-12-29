@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ring round a planet's picture](docs/handoffs/value-rings/handoff.md),
+([the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
+[the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
 [which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
 [a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
 [the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
@@ -189,8 +190,8 @@ load; two showed faults of the game, only in games through a relay:
 
 ## Checked
 
-The seven sleep, wake, room and rejoin tests, the three above and three more of the same kind: 60 of 60 each, 20 programs at once with 40 busy
-loops, the PC at 100%. Under processors starved on purpose, where the old code failed 3 of 5 and 3 of 3, `asks_again_when_cut_off` passed 18 of 18.
+The seven sleep, wake, room and rejoin tests and six more, among them those above: 60 of 60 each, 20 programs at once with 40 busy
+loops, the PC at 100%. Under processors starved on purpose, where the old code failed (3 of 15, and 3 of 3 for the silent host), `asks_again_when_cut_off` passed 18 of 18.
 `a_host_in_a_turn_answers_a_knock`, repeated as well, failed 40 of 60 at first: its other player never said that they were there, as a real one
 does, and was given up after 15 seconds. Now 60 of 60.
 
@@ -198,10 +199,10 @@ does, and was given up after 15 seconds. Now 60 of 60.
 
 * A relay that says nothing for over 10 seconds still counts as out of reach, and a player then looks for up to a minute.
 * A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
-* The [last thread's](docs/handoffs/value-rings/handoff.md) "Left" still stands.
+* The [last thread's](docs/handoffs/battle-intensity/handoff.md) "Left" still stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Busy loops of the same priority hardly ever show these faults (0 of 200 runs). Two loops of **high** priority on two processors, with 5 to 10
+* Busy loops of the same priority hardly ever show these faults (0 of 168 runs). Two loops of **high** priority on two processors, with 5 to 10
   copies of the test on the same two, show them at once: every trip then takes 2 to 10 seconds. `MOO3_RE/tools_scratch/starve.py`.
