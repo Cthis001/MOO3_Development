@@ -1,9 +1,10 @@
-# Handoff: how often planets get FLUs (part of row 7.4), 2026-12-28
+# Handoff: a young colony's expenses and most people (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
+([how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
+[a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
 [clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
 [how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
 [enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),
@@ -139,20 +140,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and numbers](docs/plans/flu-rates.md). Notes and a measuring tool only: no rule, protocol or save change.
+[Plan and numbers](docs/plans/young-colony-figures.md), on the original's turn 6 save with the colony Tiam II.
 
-* **QA saw FLUs in the original where the port had none** (turn 6: two areas; turn 38: 20 AU of Economic FLU Production). **It is
-  chance**: the port's rule is the one in the original's code, and its dice give the same in 1.4% and 2.1% of turns from those saves.
-* **The original's saves hold its own count** of the planets that gave labourers each turn. Over 1,275 empire turns 1,169 gave,
-  and the port's odds say 1,218: if anything the original gives slightly fewer, within chance.
-* Where the labourers go, and the empires' own lists, match over the long game too.
+* **EXPENSES 136 against 130 AU is chance.** The viceroy may put a ship in the military queue as a loaded turn opens, in both
+  games. With such dice the port shows the original's 136 and 117, and 201, 189 and 192 a turn later.
+* **Most people 76 against 80 was a rule the port had left out.** The growth spill asks every region how full it is first, so
+  an empty one remembers what it holds for no species until the next turn starts, also when growth moves in. The port did so
+  for migration's settlers only ([population.md](docs/reverse-engineering/population.md), "What an empty region remembers").
+* **Network protocol 82**; 83 is the next free number. Earlier saves go by `PastRules::spills_forget`.
 
 ## Left
 
-* Nothing here. QA's note that Tiam II's population cap is 76 against 80 after turn 6 was not looked into.
+* For QA: the cap is 76 only after a turn that moved Tiam II's growth to a second region (35 dice of 240 in the port), and
+  back at 80 a turn later. A single comparison can read 80 in one game and 76 in the other, whichever way round.
+* The original was not run for this: the rule is read from its code and fits QA's one picture.
 
 ## Traps
 
-* A save of the original holds its dice: the same save played again with the same orders is one sample, not another.
-* `Accounts::field_c8` and `field_00[20]` in a save are counts of the turn just played, so set them against the save before.
-* The tools are in `crates/moo3-sim/tests/flu_rates.rs`; QA's two saves are in `MOO3_RE/flu/qa`.
+* A figure one below or above after a turn can be `Region::remembered`: print it with each region's people first.
+* The probe and the save are in `MOO3_RE/tiam` (`tiam_probe.rs`, an example of `moo3-sim`).

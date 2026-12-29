@@ -13528,6 +13528,69 @@ fn growth_spills_into_empty_regions() {
         .all(|r| r.others().is_none()));
 }
 
+/// A region settled by the growth spill goes by what it held while empty until
+/// the next turn starts: the spill asks every region how full it is first.
+#[test]
+fn a_region_growth_spills_into_remembers_its_empty_limit() {
+    use moo3_core::Fixed;
+    use moo3_sim::{Command, CommandBuffer, Issuer, PastRules};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    let mut t = still_tables();
+    t.stay = [0; moo3_data::rules::migration::SPECIES];
+    t.room = [[3, 2, 1]; 8];
+    set_migration(&mut s, still_tables());
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    s.advance(&[b]);
+    set_migration(&mut s, t);
+    let mut old = s.clone();
+    let settled = |s: &mut moo3_sim::GameState| {
+        let regions = &planet_at(s, home, orbit).body.regions;
+        let lived = |r: &&moo3_sim::system::Region| r.population > Fixed::ZERO;
+        regions.iter().filter(lived).count()
+    };
+    assert_eq!(settled(&mut s), 1);
+    // Turns until the roll sends the growth to an empty region.
+    let mut turns = 0;
+    while settled(&mut s) == 1 {
+        s.advance(&[]);
+        let past = PastRules {
+            spills_forget: true,
+            ..Default::default()
+        };
+        old.advance_by(&[], past);
+        turns += 1;
+        assert!(turns < 20, "nobody moved");
+    }
+    let (p, q) = (
+        planet_at(&mut s, home, orbit).clone(),
+        planet_at(&mut old, home, orbit).clone(),
+    );
+    let kept = |p: &moo3_sim::system::Planet| {
+        let regions = p.body.regions.iter();
+        regions
+            .filter(|r| r.population > Fixed::ZERO)
+            .filter_map(|r| r.remembered)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!((kept(&p).len(), kept(&q).len()), (1, 0));
+    assert_ne!(s.planet_limit(&p), old.planet_limit(&q));
+    // Only the empty limit of that one region is different.
+    let one = p.body.regions.len() as i64;
+    let usual = old.planet_limit(&q).div_int(one);
+    let gap = old.planet_limit(&q) - s.planet_limit(&p);
+    assert_eq!((usual - kept(&p)[0]).round(), gap.round());
+    // The turn after, the region has its people's own limit.
+    set_migration(&mut s, still_tables());
+    s.advance(&[]);
+    let p = planet_at(&mut s, home, orbit).clone();
+    assert!(kept(&p).is_empty());
+}
+
 /// How far `who`'s migrants reach from a star, by today's rules or by those
 /// until network protocol 73.
 fn reach_by(

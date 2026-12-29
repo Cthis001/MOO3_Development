@@ -446,12 +446,72 @@ pub struct PastRules {
     /// ([`GameState::from_original_by`]), as until network protocol 80. This is
     /// about the start of a game, not a turn.
     pub loads_without_picks: bool,
+    /// The growth spill's question how full a region is, which every region is
+    /// asked, leaves nothing in an empty one: settled by the spill that turn, it
+    /// goes by its new people's limit at once
+    /// ([`crate::system::Region::remembered`]). As until network protocol 81.
+    /// The start of a game ([`GameState::with_empires_by`]) goes by it too.
+    pub spills_forget: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 50] = [
+    pub const ALL: [PastRules; 51] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -504,6 +564,7 @@ impl PastRules {
             planets_face_north: false,
             forces_keep_places: false,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -557,6 +618,7 @@ impl PastRules {
             planets_face_north: false,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -610,6 +672,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -663,6 +726,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -716,6 +780,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -769,6 +834,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -822,6 +888,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -875,6 +942,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -928,6 +996,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -981,6 +1050,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1034,6 +1104,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1087,6 +1158,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1140,6 +1212,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1193,6 +1266,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1246,6 +1320,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1299,6 +1374,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1352,6 +1428,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1405,6 +1482,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1458,6 +1536,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1511,6 +1590,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1564,6 +1644,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1617,6 +1698,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1670,6 +1752,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1723,6 +1806,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1776,6 +1860,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1829,6 +1914,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1882,6 +1968,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1935,6 +2022,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1988,6 +2076,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2041,6 +2130,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2094,6 +2184,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2147,6 +2238,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2200,6 +2292,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2253,6 +2346,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2306,6 +2400,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2359,6 +2454,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2412,6 +2508,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2465,6 +2562,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2518,6 +2616,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2571,6 +2670,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2624,6 +2724,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2677,6 +2778,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2730,6 +2832,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2783,6 +2886,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2836,6 +2940,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2889,6 +2994,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2942,6 +3048,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: true,
@@ -2995,6 +3102,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3048,6 +3156,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3101,6 +3210,7 @@ impl PastRules {
             planets_face_north: true,
             forces_keep_places: true,
             loads_without_picks: true,
+            spills_forget: true,
         },
     ];
 
@@ -4033,6 +4143,7 @@ impl GameState {
             state.dice = Some(state.shared_dice());
             state.past.unrest_before_work = past.unrest_before_work;
             state.past.crumbs_stay = past.crumbs_stay;
+            state.past.spills_forget = past.spills_forget;
             state.age_galaxy(&mut Steps::default(), None);
             state.past = PastRules::default();
             state.opening = false;
@@ -5822,6 +5933,7 @@ impl GameState {
             bare,
             past: self.past.holders_limits_whole,
             crumbs_stay: self.past.crumbs_stay,
+            spills_forget: self.past.spills_forget,
         };
         let (seed, key) = (self.seed, self.turn_key());
         crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {
