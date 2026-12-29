@@ -1440,14 +1440,14 @@ pub const SELECTION_CENTRE: [f32; 2] = [182.0, 100.0];
 const HIDDEN: &[&str] = &["GMenuDsp", "ChatDspR", "TFrcsETA"];
 
 /// What an empire's planets produce this turn: food, minerals, industry,
-/// each planet's rounded (`0x450220` rounds each planet's ledger field,
-/// `0x6f3b50`, and sums them).
+/// summed by whole numbers (`0x450220`): each planet's food and minerals
+/// rounded (`0x6f3b50`), its industry cut (`0x699570`, `0x6f3b30`).
 pub fn production(state: &GameState, empire: EmpireId) -> [i64; 3] {
     let mut sum = [0i64; 3];
     for e in owned_ledgers(state, empire) {
         sum[0] += e.bio.round();
         sum[1] += e.minerals.round();
-        sum[2] += e.industry.round();
+        sum[2] += e.industry.trunc();
     }
     sum
 }
@@ -9596,6 +9596,16 @@ pub(crate) mod tests {
         assert_eq!(planet_order(&state, me, 0, (1, 2), &[]), None);
         assert_eq!(planet_order(&state, me, 1, (1, 2), &[]), None);
         assert_eq!(production(&state, me), [24, 0, 14]);
+        // Industry is cut to a whole number, food and minerals are rounded:
+        // the Evon's 47.78 on turn 1 reads 47 (`qaE_evon_t01.gam`).
+        let system = state.galaxy.systems[1].as_mut().unwrap();
+        let home = system.planets.iter_mut().find(|p| p.owner == Some(me));
+        let ledger = &mut home.unwrap().economy;
+        let part = moo3_core::Fixed::from_int(4778).div_int(100);
+        (ledger.bio, ledger.minerals, ledger.industry) = (part, part, part);
+        let whole = production(&state, me);
+        // The other planet makes 12 food and 7 industry.
+        assert_eq!(whole, [12 + 48, 48, 7 + 47]);
     }
 
     #[test]

@@ -345,7 +345,7 @@ first. Until protocol 40 a turn with only such battles went straight on.
       asked again every 3 s while the earlier ones wait (`ask_in_room`), and a relay that cannot be reached or says nothing
       counts as no network yet, so the 15 s run from when it answers.
     * A host that is just leaving can answer when its players have lost it already. So it shuts its door before it lets go of them,
-      and an answer counts only if there is one again a second later (`Way::knock`).
+      and an answer counts only if there is one again a second later (`Way::knock`). A connection that leads to itself, as one to a closed port of the same machine can, is none.
   * A host that stood still (4.17, `Awake`) and has lost its last player looks for them before it goes
     on. It shuts its port or room and leaves the network's list, then knocks for up to 15 s at
     the game's port where its players were (at all of them at once), or in the room, where only a
