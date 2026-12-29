@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([build queues just after loading early saves](docs/handoffs/early-build-queues/handoff.md),
+([areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
+[build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
 [the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
 [what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
 [a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
