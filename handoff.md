@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
+([editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
+[a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
 [a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
 [other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
 [the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
