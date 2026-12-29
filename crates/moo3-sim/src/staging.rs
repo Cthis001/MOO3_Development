@@ -51,7 +51,7 @@ pub enum Staging {
     Undefended,
     /// The other way round: another empire's troops, many more than the
     /// planet can hold off, stand on a planet of the empire that stages it
-    /// ([`stage_landing_on`]). The next turn fights for it.
+    /// ([`stage_landing`]). The next turn fights for it.
     Invaded,
 }
 
@@ -60,6 +60,18 @@ impl Staging {
     pub fn invades(self) -> bool {
         matches!(self, Staging::Invade | Staging::Undefended)
     }
+}
+
+/// Which planet [`stage_landing`] has another empire land on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Site {
+    /// The one with the fewest people, at the star if one is given; the
+    /// capital only if there is no other.
+    Smallest(Option<StarId>),
+    /// The planet at this star and orbit.
+    Planet(StarId, u8),
+    /// The capital.
+    Capital,
 }
 
 /// What [`stage_battle`] set up.
@@ -99,21 +111,10 @@ pub fn stage_battle(
     star: Option<StarId>,
     staging: Staging,
 ) -> Result<Staged, String> {
-    if !state.empire(attacker).is_some_and(|e| e.alive) {
-        return Err(format!("no living empire {}", attacker.0));
-    }
-    // The test galaxy a new game gets with no galaxy chosen has stars but
-    // no planets and no ships: nothing to fight with or over.
-    if state.galaxy.systems.iter().all(Option::is_none) {
-        return Err(
-            "this galaxy has no planets or ships (start one with --galaxy KEY, \
-             or --load a save)"
-                .to_owned(),
-        );
-    }
     if staging == Staging::Invaded {
-        return stage_landing_on(state, attacker, star);
+        return stage_landing(state, attacker, Site::Smallest(star));
     }
+    can_be_staged(state, attacker)?;
     let star = match star {
         Some(s) => s,
         None => nearest_enemy_home(state, attacker)?,
@@ -213,14 +214,31 @@ pub fn stage_battle(
     })
 }
 
-/// Puts [`INVADERS`] ground units of the nearest other empire on a planet of
-/// `victim`'s, at `star` if one is given: the one with the fewest people that
-/// is not its capital, else its capital. The two are at war.
-fn stage_landing_on(
+/// Whether `empire` lives, in a galaxy with something to fight over.
+fn can_be_staged(state: &GameState, empire: EmpireId) -> Result<(), String> {
+    if !state.empire(empire).is_some_and(|e| e.alive) {
+        return Err(format!("no living empire {}", empire.0));
+    }
+    // The test galaxy a new game gets with no galaxy chosen has stars but
+    // no planets and no ships: nothing to fight with or over.
+    if state.galaxy.systems.iter().all(Option::is_none) {
+        return Err(
+            "this galaxy has no planets or ships (start one with --galaxy KEY, \
+             or --load a save)"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+/// Puts [`INVADERS`] ground units of the nearest other empire on the planet
+/// of `victim`'s that `site` names. The two are at war.
+pub fn stage_landing(
     state: &mut GameState,
     victim: EmpireId,
-    star: Option<StarId>,
+    site: Site,
 ) -> Result<Staged, String> {
+    can_be_staged(state, victim)?;
     let home = nearest_enemy_home(state, victim)?;
     let by = state.empires.iter().find(|e| e.home == Some(home));
     let by = by.map(|e| e.id).ok_or("no other empire has a home star")?;
@@ -229,12 +247,16 @@ fn stage_landing_on(
         .and_then(|e| Some((e.home?, e.capital?)));
     let stars = (0..).map(StarId).zip(&state.galaxy.systems);
     let mine = stars
-        .filter(|&(at, _)| star.map_or(true, |s| s == at))
         .flat_map(|(at, s)| {
             s.iter()
                 .flat_map(move |s| s.planets.iter().map(move |p| (at, p)))
         })
-        .filter(|(_, p)| p.owner == Some(victim) && !p.body.regions.is_empty());
+        .filter(|(_, p)| p.owner == Some(victim) && !p.body.regions.is_empty())
+        .filter(|&(at, p)| match site {
+            Site::Smallest(star) => star.map_or(true, |s| s == at),
+            Site::Planet(star, orbit) => (star, orbit) == (at, p.orbit),
+            Site::Capital => seat == Some((at, p.orbit)),
+        });
     let (star, orbit) = mine
         .min_by_key(|&(at, p)| {
             let regions = p.body.regions.iter();
