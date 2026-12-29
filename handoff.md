@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken host always learns](docs/handoffs/host-knock-answered/handoff.md),
+([how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
+[a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
 [clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
 [how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
 [enemy fighters in view after a lost battle](docs/handoffs/fighters-after-a-lost-battle/handoff.md),

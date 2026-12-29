@@ -1,7 +1,5 @@
 # Handoff: a woken host always learns whether the others play on (row 4.17), 2026-12-28
 
-Status lives in [`docs/project-plan.md`](../../project-plan.md).
-
 ## What this thread did
 
 [Plan and causes](../../plans/host-knock-answered.md). No message and no turn rule changed, so the protocol number stays:
