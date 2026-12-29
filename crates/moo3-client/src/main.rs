@@ -18565,10 +18565,13 @@ impl App {
         let act = self.enter.key(enter, key_with(self.hud.keys));
         if act == Act::Switch {
             if let Some(w) = &self.window {
-                w.set_fullscreen(match w.fullscreen() {
-                    Some(_) => None,
-                    None => Some(winit::window::Fullscreen::Borderless(None)),
-                });
+                if w.fullscreen().is_some() {
+                    w.set_fullscreen(None);
+                    // Or no click under Wine reaches the window any more.
+                    moo3_press_time::free_pointer();
+                } else {
+                    w.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+                }
             }
         }
         act != Act::Pass
