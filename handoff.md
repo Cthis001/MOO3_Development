@@ -183,15 +183,22 @@ still counts in the strength shown for the second. In the original it does (bug 
   (`PastRules::later_battles_anew`).
 * **Missions** of the computer for all battles are chosen before the first, as in the original, not after it.
 
+## Checked in both games
+
+`kl206.gam` (KLACKON T206, `MOO3_RE/revolt98`), END TURN, Tania's two battles committed one after the other. Both games: KLACKON
+2 / 2 against Trghugu 0 / 8, and 1 against Choralax 0. No fleet that fights in both battles was lost in the first here, so this
+does not show bug 220 itself: that is read in the original's code and tested in the port, not watched.
+
 ## For QA
 
-KLACKON T206 (`kl206.gam`), END TURN, both games: Tania's two rows before anything is committed, the second again once the
-first is over, and both when done. The numbers brought should be equal in both games; what is left depends on the dice.
+A star with two battles of one fleet of ours, the fleet lost in the first: the second should still show it in the strength
+brought, and end "0 / N", in both games.
 
 ## Left
 
-* Read in the original's code; not watched in the running game. QA's `kl206.gam` (KLACKON T206, two battles at Tania) shows
-  it there: it was not reachable from this PC.
+* The differences the [last thread](docs/handoffs/last-turn-battles/handoff.md) listed in this save are not explained by this
+  one and are still there: Enemy Strength at Solocka 0 (the original 1), the order of Tania's rows, fewer planets to bombard.
+  At Solocka the original also starts on Assault Planet, the port on Defend Planet, perhaps from the same cause.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
