@@ -848,6 +848,7 @@ mod tests {
         Scheduled {
             star: StarId(star),
             person: true,
+            waits: Vec::new(),
             empires: [EmpireId(2), EmpireId(other)],
             sides: [vec![EmpireId(2)], vec![EmpireId(other)]],
             ships: [1, 1],

@@ -393,6 +393,9 @@ pub struct View {
     /// Seconds into the battle.
     pub time: f32,
     pub paused: bool,
+    /// No health bars, whatever is chosen: in a network game someone who only
+    /// watches a battle sees none (`0x4d85b0`).
+    pub no_bars: bool,
     pub(crate) focus: [f32; 2],
     pub(crate) zoom: f32,
     pub(crate) above: f32,
@@ -815,6 +818,7 @@ impl View {
             tracks,
             time: 0.0,
             paused: false,
+            no_bars: false,
             focus: [0.0; 2],
             zoom: START_ZOOM,
             above: START_ABOVE,
@@ -1328,6 +1332,7 @@ impl View {
     pub fn carry(&mut self, from: &View) {
         self.time = from.time;
         self.paused = from.paused;
+        self.no_bars = from.no_bars;
         self.focus = from.focus;
         self.zoom = from.zoom;
         self.above = from.above;
@@ -1916,7 +1921,7 @@ impl View {
         self.wrecks(assets, &mut canvas, &lens);
         self.fire(assets, effects, &mut canvas, &lens, scale);
         // The bars go as the word for the end comes (`0x4d8af0`).
-        if shown.bars && self.result().is_none() {
+        if shown.bars && !self.no_bars && self.result().is_none() {
             self.bars(&mut canvas, &lens, scale);
         }
         if let Some([a, b]) = self.controls.drawn {

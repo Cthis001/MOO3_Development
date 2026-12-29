@@ -1,9 +1,10 @@
-# Handoff: the technologies a new game starts with (row 8.12), 2026-12-29
+# Handoff: battles in a network game (rows 8.1 and 8.2), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
+([the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
+[a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
 [what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
 [the power of the New Orions' strike](docs/handoffs/new-orions-strike-power/handoff.md),
 [no difficulty bonus under auto-run](docs/handoffs/auto-run-difficulty/handoff.md),
@@ -169,28 +170,39 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-No fault, and no code changed. [Figures](docs/plans/starting-technologies.md).
+[Plan and outcome](docs/plans/multiplayer-battle-leftovers.md). Each rule was read in the original's code first.
 
-* **The armor a new game starts with is chance in both games.** Very Light Armor, Light Armor, ECM I, ECCM I, Spinal Mount
-  and Fighter Mass Driver are rolled for each empire by its race's chance: 89% for a Nommo, 73% for a Human.
-* **The odds are the same**: 145 new games of the original against 1,600 of the port agree for each of the six, for Very
-  Light and Light Armor together, and for each race. Players get the same odds as computers.
-* **What QA saw is one roll.** A player without Very Light Armor gets Titanium "No Armor", 10 AU and 100 points (bug 208, kept).
-  That is about 1 Nommo game in 9, in the port too.
+* **A player who only watches a battle of a network game sees no health bars**, whether or not they have a side in it. In control
+  they do, and so does a watcher in a game alone.
+* **SPACE does not pause a network battle.** It presses the command panel's button under the pointer, as the original's does
+  anywhere. In a game alone the port's own pause stays.
+* **"WAITING ON OTHER COMBATS"** shows on a battle that shares a task force with an earlier one, until that one is over: strengths
+  "???", choices grey, no COMMIT. In a game alone too. CEDE ALL still commits it.
+* **Two allies at a star with an enemy fight one battle together**; the port gave each its own. Protocol 97,
+  `rules-97.moo3save`; earlier games keep the old rule (`PastRules::allies_battle_apart`).
 
-## For QA
+## For QA, in two windows
 
-* Compare starting technologies only over many games, or load one game's save in both. Four more Nommo starts will most
-  often all have Very Light Armor; any mix of the six is right.
-* Improved Thrusters needs Energy level 5, so nobody has it at the start but by an early find. That is rare in both
-  games (2 of 530 empires, 14 of 6,400).
+One hosts, one joins, at war with each other, both with warships at one star.
+
+* One takes Control Combat, the other Watch: bars only for the one in control. The panel at the bottom keeps its small ones.
+* SPACE with the pointer on the field: the clock runs on in both windows. On GENERAL RETREAT: the retreat is called. In a one-player
+  game SPACE still pauses.
+* A computer empire hostile to both at the same star: the second row reads WAITING ON OTHER COMBATS in both windows, takes no click,
+  and opens for choices once the first battle is over. CEDE CONTROL AND COMMIT ALL ends the phase all the same.
+* The two players allied against that computer empire: one row, both names under FRIENDLY PLAYERS, one battle.
+* A ground battle between the two players (not touched here, never tested by QA).
+* A save from before this build still loads.
 
 ## Left
 
-* Nothing of this goal. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* A side whose ships all got away from the first battle may still be counted in the next one's strength (seen once: "0 / 2", then
+  "Allied Strength: 2"). The original leaves out a task force that got away (`0x471710`); not looked into.
+* The original draws the order of battles that share task forces from a table; the port keeps the empires' order.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Set races side by side: a Human's chance is 73% and a Psilon's 89%, so a mix of races shows differences that are none.
-* The probe and its counting scripts are in `MOO3_RE/starttech` (`zz_techs.rs`, `count3.py`). It reads the original's first
-  saves in `MOO3_RE/turn1news`; a later save has the same tree.
+* `--battle` cannot go with a network game. This thread staged one with a scratch patch of `network_state` that both windows ran
+  (`MOO3_RE/mp97/scratch2.py`, then `run5.py war` or `run5.py allies`); it is not in the repository.
+* A computer empire has no warships on turn 0. The scratch patch gives it a planet at the star instead.

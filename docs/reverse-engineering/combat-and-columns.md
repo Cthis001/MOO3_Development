@@ -424,15 +424,24 @@ otherwise looks on. Of the rest, allies of the second are asked the same.
 Then those who would meet someone awkward stay out: two candidates of one
 side who are hostile to each other, and two of opposite sides who are not.
 Those who join bring their task forces, system ships and planets, within
-the side's 10 places. Each hostile pair still has a battle of its own, so
-two allies at a star with an enemy fight in two battles.
+the side's 10 places.
+
+**Battles that are one** (`0x473010`, read 2026-12-29). Each hostile pair gives
+a battle, and then those at one star with friends on the same side are put
+together: the first sides are all one empire or allies, the second sides too,
+and all of one side are hostile to all of the other (`0x5be180`). When neither
+pair of sides are friends, the same is asked with one battle's sides swapped
+(there without asking who is hostile). The later battle's empires and task
+forces join the earlier and it is gone; then the search starts again. So two
+allies at a star with an enemy fight it **once, together**. The port fought it
+twice until protocol 97 (`PastRules::allies_battle_apart`).
 
 Afterwards every empire that lost ships counts them against every empire
 of the other side (`0x468970`), and each is told the result with its own
 casualties.
 
-`moo3_sim::battle::find_battles` ports the pairs, `joiners` the allies and
-`ships_at` the limits, with task forces in id order; ships on a lane count only when they
+`moo3_sim::battle::find_battles` ports the pairs, `joiners` the allies,
+`merge` the battles that are one and `ships_at` the limits, with task forces in id order; ships on a lane count only when they
 arrive.
 
 The turn now runs it: `fight_battles` fights each conflict with the
@@ -1387,7 +1396,10 @@ once it has been seen (`+0x21`, set by detection, `0x53cf90`). With
 `f = max(0.08, (zoom - 0.025) / 0.275)` the bar is `270 * f` wide (`280 * f`
 for a planet, `100 * f` for a base) and 6 high, centred `(600 + 600 * t) *
 zoom` pixels below the place, where `t` runs from 0 at the lowest angle to
-1 straight down. A 1 pixel grey frame (132, 132, 132) holds a bar 2 high:
+1 straight down. **In a network game a player who only watches the battle sees
+no bars at all**, of either side: the function returns first when the game is a
+network one (`+0x12d0`) and the player's participation is 1, Watch. Alone, a
+watcher sees them. A 1 pixel grey frame (132, 132, 132) holds a bar 2 high:
 red (20, 0, 0 of 31) under a quarter, yellow (20, 20, 0) under a half, else
 green (0, 20, 0).
 
@@ -1521,7 +1533,11 @@ These are the port's own, not traced:
 * a planet's outline is a quarter wider than the port's own planet, and its
   health bar is just under it;
 * the camera has no follow keys (plan 9.29), so it never follows;
-* a battle can be paused (SPACE), which shows PAUSED at the top;
+* a battle can be paused (SPACE), which shows PAUSED at the top, but not in a
+  network game. The original has no pause: there SPACE (command 0x2d,
+  `0x4d9070`) presses whatever is under the pointer, alone and in a network
+  game, until the battle is decided. In a network game the port's does that with
+  the command panel;
 * a damage number fades by the clock, as it does at 30 frames a second;
 * the light on the ships.
 
@@ -2296,9 +2312,33 @@ Read from the program, not watched in a live game of two people.
 
 The port: `moo3_net::battles` (the host's `Table`),
 [multiplayer-protocol.md](../design/multiplayer-protocol.md) and the client's
-`poll_fight`. Not ported: `SCHDEPEN` "WAITING ON OTHER COMBATS" for a battle
-that hangs on another one (`0x4748d0`), and the scheduler coming back over the
-panel to redraw a battle resolved after CEDE ALL.
+`poll_fight`. Not ported: the scheduler coming back over the panel to redraw a
+battle resolved after CEDE ALL.
+
+### "WAITING ON OTHER COMBATS" (2026-12-29)
+
+* **Which battles wait.** Once a turn's battles are found and those that are one
+  put together, `0x474fe0` groups them by the task forces they share, and
+  `0x472820` has each battle hang on every earlier one of its group that has a
+  task force of its own in it, on either side. Planets and system ships make no
+  battle wait: they are not in those lists yet.
+* **How long.** Until all of those are over (state 7, `0x4748d0`). As a battle
+  ends (`0x468970`) the rows of those it held up are drawn anew.
+* **What the row shows** (`0x47ff30`, `0x481750`): `SCHDEPEN` over the tile
+  `c4white_semi` at half strength, both strengths as "???", both radio groups
+  disabled and no COMMIT. It goes before IN PROGRESS.
+* **Whom it shows to:** everyone in the waiting battle, in a game alone too, and
+  also when the battle waited for is one they are not in.
+* **CEDE ALL commits a waiting battle too** (`0x475350`), and its start does not
+  ask what it waits for.
+* The computers' own battles start as soon as they are free (`0x4b63c0`), so a
+  person never waits for one that waits for nothing itself.
+
+The port: `Scheduled::waits` (worked out in `moo3_sim::battle::waits`) and the
+client's `scheduler::waits`. In a network game the host's word that a battle is
+over reaches every machine (`BattleNews::Settled`). Not ported: within a group
+the original puts the battles in an order drawn from a table by the battle's
+number; here they stay in the order of the empires.
 
 ## Battle sounds (pass 206)
 

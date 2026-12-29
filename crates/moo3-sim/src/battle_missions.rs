@@ -288,6 +288,10 @@ pub struct Scheduled {
     pub came: Came,
     /// A person is in it, so the combat scheduler shows it.
     pub person: bool,
+    /// The battles at the star that must be over before this one starts, by
+    /// their main empires: those before it that a task force of this one is
+    /// in too (`0x472820`). The scheduler shows it as waiting till then.
+    pub waits: Vec<[EmpireId; 2]>,
 }
 
 impl Scheduled {

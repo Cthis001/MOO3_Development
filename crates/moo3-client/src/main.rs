@@ -1549,6 +1549,8 @@ struct Hud {
     shared: bool,
     steps_out: Vec<moo3_net::BattleStep>,
     committed: std::collections::BTreeSet<(moo3_net::Meeting, u8)>,
+    /// The network turn's battles that are over, the player's or not.
+    settled: std::collections::BTreeSet<moo3_net::Meeting>,
     /// The network game's own time limit for the scheduler, in seconds or
     /// -1: the host's option, until the player confirms their own
     /// (`0x4eadb0`, `0x455b70`).
@@ -3176,6 +3178,7 @@ impl Hud {
             shared: false,
             steps_out: Vec::new(),
             committed: Default::default(),
+            settled: Default::default(),
             host_scheduler: None,
             resolving_what: main_screen::RESOLVING_SPACE,
             front: None,
@@ -3730,7 +3733,7 @@ impl Hud {
             rows: self.schedule.len(),
             first: phase.first,
             done: self.schedule.iter().all(|r| r.done),
-            system: phase.system_button(&self.schedule),
+            system: self.system_button(),
         };
         // Nothing of the map shows round the screen.
         out.push(self.blackout());
@@ -3766,7 +3769,11 @@ impl Hud {
                 )
             } else {
                 let names = &self.mission_names;
-                let content = if row.progress {
+                let content = if self.row_waits(i) {
+                    let (key, plain) = sch::WAITING;
+                    let words = self.names.strings.get(key).unwrap_or(plain);
+                    sch::waiting_content(state, row, names, words)
+                } else if row.progress {
                     let (key, plain) = sch::IN_PROGRESS;
                     let words = self.names.strings.get(key).unwrap_or(plain);
                     sch::progress_content(state, row, names, words)
@@ -3822,6 +3829,20 @@ impl Hud {
         self.combat.iter().find(of)
     }
 
+    /// How SYSTEM VIEW stands: grey too for a battle that waits.
+    fn system_button(&self) -> moo3_client::scheduler::SystemButton {
+        if self.row_waits(self.phase.picked) {
+            return moo3_client::scheduler::SystemButton::Off;
+        }
+        self.phase.system_button(&self.schedule)
+    }
+
+    /// Whether row `i` of the scheduler waits for another battle.
+    fn row_waits(&self, i: usize) -> bool {
+        let over = self.shared.then_some(&self.settled);
+        moo3_client::scheduler::waits(&self.schedule, i, over)
+    }
+
     /// A click on the combat scheduler.
     fn schedule_click(&mut self, q: [f32; 2], state: &GameState) {
         use moo3_client::scheduler::{self as sch, Click};
@@ -3852,6 +3873,13 @@ impl Hud {
         let Some(click) = sch::click(q, &self.schedule, self.phase.first) else {
             return;
         };
+        // One that waits takes no choice (`0x47ff30`).
+        let click = match click {
+            Click::Mode(i, _) | Click::Mission(i, _) | Click::Commit(i) if self.row_waits(i) => {
+                Click::Row(i)
+            }
+            click => click,
+        };
         // Whatever is pressed on a row picks it (`0x484940`).
         if let Click::Mode(i, _) | Click::Mission(i, _) | Click::Commit(i) | Click::Row(i) = click {
             self.phase.picked = i;
@@ -3879,7 +3907,7 @@ impl Hud {
             Click::Row(_) => {}
             Click::Scroll(down) => self.scroll_schedule(if down { 1 } else { -1 }),
             Click::SystemView => {
-                let lit = self.phase.system_button(&self.schedule);
+                let lit = self.system_button();
                 self.phase.system = lit == sch::SystemButton::On;
             }
             Click::CedeAll => {
@@ -3980,6 +4008,9 @@ impl Hud {
                 .map(|v| v.seen_by(self.phase.me, self.phase.timer))
                 .map(|v| v.detailed(state, self.settings.lists[5]))
         });
+        if let Some(view) = &mut self.battle {
+            view.no_bars = self.shared && self.watch_only;
+        }
         self.phase.showing = Some(i);
         self.scheduling = false;
     }
@@ -4039,6 +4070,7 @@ impl Hud {
                 }
             }
             BattleNews::Settled(m) => {
+                self.settled.insert(*m);
                 if let Some(i) = at(&self.schedule, m) {
                     self.schedule[i].done = true;
                 }
@@ -4107,6 +4139,7 @@ impl Hud {
         self.steps_out.clear();
         self.mission_out.clear();
         self.committed.clear();
+        self.settled.clear();
         self.combat.clear();
         self.battle = None;
         self.orbital = Default::default();
@@ -16565,6 +16598,13 @@ impl App {
             return;
         };
         match event.logical_key {
+            // In a network game it presses the button under the pointer, as
+            // the original's does anywhere (`0x4d9070`, 0x2d).
+            Key::Named(NamedKey::Space) if self.hud.shared => {
+                if view.result().is_none() && self.on_battle_panel(self.cursor) {
+                    self.battle_click(self.cursor);
+                }
+            }
             // The port's own: the original cannot stop a battle.
             Key::Named(NamedKey::Space) => view.paused = !view.paused,
             Key::Named(NamedKey::Enter) => view.from_above(),
@@ -23654,6 +23694,7 @@ mod tests {
         let state = GameState::with_empires(3, &GalaxyConfig::default(), &empires);
         let battle = Scheduled {
             person: true,
+            waits: Vec::new(),
             star: moo3_core::StarId(3),
             empires: [me, foe],
             sides: [vec![me], vec![foe]],
@@ -25812,6 +25853,7 @@ mod tests {
         let [me, ally, foe] = [1, 2, 3].map(EmpireId);
         let battle = |star: u32, friends: &[EmpireId]| Scheduled {
             person: true,
+            waits: Vec::new(),
             star: moo3_core::StarId(star),
             empires: [me, foe],
             sides: [friends.to_vec(), vec![foe]],
@@ -25850,6 +25892,27 @@ mod tests {
             (r.committed, r.progress, r.done)
         };
         assert_eq!(row(&hud), (true, false, false));
+        // Made to wait for a battle the player is not in, it takes no choice
+        // until that is over.
+        let elsewhere = [ally, EmpireId(4)];
+        hud.schedule[1].battle.waits = vec![elsewhere];
+        let watch = [0, 1].map(|i| {
+            let row = moo3_client::scheduler::LIST_AT[i];
+            row + [90.0, moo3_client::scheduler::STEP + 40.0][i]
+        });
+        hud.schedule_click(watch, &state);
+        assert!(hud.row_waits(1) && hud.schedule[1].mode == Mode::Control);
+        let other = Meeting {
+            star: m.star,
+            empires: elsewhere,
+        };
+        hud.battle_news(&BattleNews::Settled(other), &state);
+        hud.schedule_click(watch, &state);
+        assert!(!hud.row_waits(1) && hud.schedule[1].mode == Mode::Watch);
+        assert_eq!(
+            std::mem::take(&mut hud.steps_out),
+            [commit(m, TakesPart::Watch)]
+        );
         hud.battle_news(&BattleNews::Committed(m, 2), &state);
         assert_eq!(row(&hud), (true, true, false));
         // Nothing to see here: closed at once, and over when the host says.
@@ -26415,6 +26478,35 @@ mod tests {
             hud.watch_only = watch;
             assert!(hud.battle_panel(Some(me)));
             assert!(!hud.battle_panel(Some(other)));
+        }
+        // Who only watches in a network game sees no health bars.
+        use moo3_client::scheduler::{rows, Mode};
+        let foe = EmpireId(2);
+        let battle = moo3_sim::battle_missions::Scheduled {
+            person: true,
+            waits: Vec::new(),
+            star: moo3_core::StarId(0),
+            empires: [me, foe],
+            sides: [vec![me], vec![foe]],
+            ships: [1, 1],
+            strength: [vec![1], vec![1]],
+            open: [[true; 5]; 2],
+            computer: [1, 1],
+            missions: [1, 1],
+            targets: [None; 2],
+            came: moo3_sim::battle_missions::Came::Fought(None),
+        };
+        hud.schedule = rows(&[battle], me, &[]);
+        hud.combat = vec![record];
+        for (shared, mode, none) in [
+            (true, Mode::Watch, true),
+            (true, Mode::Control, false),
+            (false, Mode::Watch, false),
+        ] {
+            hud.shared = shared;
+            hud.schedule[0].mode = mode;
+            hud.open_battle(0, &state);
+            assert_eq!(hud.battle.as_ref().unwrap().no_bars, none);
         }
     }
 
