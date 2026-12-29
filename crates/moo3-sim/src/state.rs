@@ -531,12 +531,89 @@ pub struct PastRules {
     /// ([`crate::battle::fight_scheduled_battles`]). As until network
     /// protocol 98.
     pub later_battles_anew: bool,
+    /// The computer choosing a battle's mission and planet counts every orbital
+    /// ship at the star as strength of its owner's side, not each only for the
+    /// planet it is at, and goes by the planets' worth as the battle starts, not
+    /// as their last turn left it ([`crate::battle_missions::strength`],
+    /// [`crate::classes::Standing::worth`]). As until network protocol 100.
+    pub stations_guard_all: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 64] = [
+    pub const ALL: [PastRules; 65] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -606,6 +683,7 @@ impl PastRules {
             nobodys_planets_calm: false,
             retreated_keep_away: false,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -676,6 +754,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -746,6 +825,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -816,6 +896,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -886,6 +967,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -956,6 +1038,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1026,6 +1109,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1096,6 +1180,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1166,6 +1251,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1236,6 +1322,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1306,6 +1393,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1376,6 +1464,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1446,6 +1535,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1516,6 +1606,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1586,6 +1677,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1656,6 +1748,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1726,6 +1819,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1796,6 +1890,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1866,6 +1961,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1936,6 +2032,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2006,6 +2103,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2076,6 +2174,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2146,6 +2245,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2216,6 +2316,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2286,6 +2387,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2356,6 +2458,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2426,6 +2529,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2496,6 +2600,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2566,6 +2671,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2636,6 +2742,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2706,6 +2813,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2776,6 +2884,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2846,6 +2955,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2916,6 +3026,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2986,6 +3097,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3056,6 +3168,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3126,6 +3239,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3196,6 +3310,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3266,6 +3381,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3336,6 +3452,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3406,6 +3523,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3476,6 +3594,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3546,6 +3665,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3616,6 +3736,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3686,6 +3807,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3756,6 +3878,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3826,6 +3949,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3896,6 +4020,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3966,6 +4091,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4036,6 +4162,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4106,6 +4233,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4176,6 +4304,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4246,6 +4375,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4316,6 +4446,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4386,6 +4517,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4456,6 +4588,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4526,6 +4659,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4596,6 +4730,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4666,6 +4801,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4736,6 +4872,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -4806,6 +4943,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -4876,6 +5014,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -4946,6 +5085,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
         PastRules {
             migration_by_star: true,
@@ -5016,6 +5156,7 @@ impl PastRules {
             nobodys_planets_calm: true,
             retreated_keep_away: true,
             later_battles_anew: true,
+            stations_guard_all: true,
         },
     ];
 
@@ -6321,6 +6462,9 @@ impl GameState {
         let planets = self.galaxy.systems.iter_mut().flatten();
         for p in planets.flat_map(|s| &mut s.planets) {
             p.standing.just_fallen = false;
+            if self.past.stations_guard_all {
+                p.standing.worth = None;
+            }
             // The map is read anew from the snapshot (`0x4ac0a0`), without
             // what its regions remembered.
             for r in &mut p.body.regions {
@@ -6584,6 +6728,27 @@ impl GameState {
         self.planet_classes(self.races.as_deref()?, Some((star, at)))
             .first()
             .map(|&(_, _, c)| c)
+    }
+
+    /// Keep every owned planet's worth until its next turn
+    /// ([`crate::classes::Standing::worth`]). One nobody owns has no turn: it
+    /// keeps what it had.
+    fn keep_worth(&mut self) {
+        let values = crate::planet_value::Valuer::new(self);
+        let worth = |(star, s): (usize, &Option<crate::system::StarSystem>)| -> Vec<u32> {
+            let planets = s.iter().flat_map(|s| &s.planets);
+            let of = |p: &crate::system::Planet| match p.owner {
+                Some(_) => values.value(star, p).total(),
+                None => p.standing.worth.unwrap_or(0),
+            };
+            planets.map(of).collect()
+        };
+        let worths: Vec<Vec<u32>> = self.galaxy.systems.iter().enumerate().map(worth).collect();
+        for (s, worths) in self.galaxy.systems.iter_mut().zip(worths) {
+            for (p, w) in s.iter_mut().flat_map(|s| &mut s.planets).zip(worths) {
+                p.standing.worth = Some(w);
+            }
+        }
     }
 
     /// Every owned colony's classes this turn (the planet turn's
@@ -7301,6 +7466,11 @@ impl GameState {
                 // orders spends it all ([`Self::spend_research`]).
                 e.research = (i.research + extra + ruins).max(0);
                 e.research_brought = 0;
+            }
+            // Late in the planet turn its worth is worked out and kept
+            // (`0x6a79e0`), before the people grow and move.
+            if !self.past.stations_guard_all {
+                self.keep_worth();
             }
             // The planet turn ends with the colonies' classes (`0x6a65b0`),
             // before ships land and settle new ones.

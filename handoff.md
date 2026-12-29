@@ -1,9 +1,10 @@
-# Handoff: a star's later battles in one turn (row 8.1), 2026-12-29
+# Handoff: which planet of a system the computers bomb (row 9.99), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
+([a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
+[the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
 [the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
@@ -173,34 +174,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-later-battles.md). The question was whether a fleet gone after a star's first battle
-still counts in the strength shown for the second. In the original it does (bug 220, kept), and the port now shows the same.
+[Plan and figures](docs/plans/bombing-order.md). The order computers bomb a system's planets in is a rule of the original's,
+not chance: the same turn, star, empires and figures always give the same planet. The port had the rule and its dice right, but
+three of the figures it draws by wrong. Found in the original's code and checked against its saves:
 
-* **Strengths shown** are counted once, before the star's first battle. After a battle its row has what is left and what was
-  brought, "0 / 2" for a fleet an earlier battle cost.
-* **The battle itself** is fought without them. The port let ships that had got away from the first battle fight in the
-  second; the original does not. Protocol 99, `rules-99.moo3save`; earlier games keep the old rule
-  (`PastRules::later_battles_anew`).
-* **Missions** of the computer for all battles are chosen before the first, as in the original, not after it.
+* **Orbital ships guard only their own planet.** The port had them guard every planet of the system.
+* **A planet is worth what its last turn left it**, which the original's saves hold (`+0x168`). The port worked it out as the
+  battle started, after people had grown and moved. Now kept in `Standing::worth`.
+* **Large weights run over** (original bug 221, kept): the draw squares them in 32 bits.
 
-## Checked in both games
-
-`kl206.gam` (KLACKON T206, `MOO3_RE/revolt98`), END TURN, Tania's two battles committed one after the other. Both games: KLACKON
-2 / 2 against Trghugu 0 / 8, and 1 against Choralax 0. No fleet that fights in both battles was lost in the first here, so this
-does not show bug 220 itself: that is read in the original's code and tested in the port, not watched.
+At Achird the port now bombs the planet the original bombed in 109 turns of 109, 52 before; in the long game 70 stars and turns of
+104 match, 68 before, none lost. Protocol 101, `rules-101.moo3save`; earlier games keep the old rule
+(`PastRules::stations_guard_all`).
 
 ## For QA
 
-A star with two battles of one fleet of ours, the fleet lost in the first: the second should still show it in the strength
-brought, and end "0 / N", in both games.
+From `qaB70_empty_planet_t221.gam`, only END TURN: Achird I falls on turn 222, then mostly IV, III, and later II and VI, in both games.
 
 ## Left
 
-* The differences the [last thread](docs/handoffs/last-turn-battles/handoff.md) listed in this save are not explained by this
-  one and are still there: Enemy Strength at Solocka 0 (the original 1), the order of Tania's rows, fewer planets to bombard.
-  At Solocka the original also starts on Assault Planet, the port on Defend Planet, perhaps from the same cause.
+* **Other uses of the same figures**, not changed or checked: the New Orions' strike and the garrisons still work a planet's worth
+  out as the game stands, and `planet_defences` leaves the orbital ships out where the original adds them (planet slot `0xf4`).
+* Urna I in those saves belongs to an empire but stays struck on the original's every turn; in the port the count runs down.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `Scheduled::strength` is not what fights: `BattleRecord::ships` is. After a star's first battle the two differ.
+* To compare targets, play one turn from each of the original's saves and look at which planets are struck, not whole games: one
+  other choice early changes every later one.
+* `MOO3_RE/bomb101`: `zz_bomb.rs` does that (`run.sh OUT DIRS [STAR]`, `sum.sh OUT`).
