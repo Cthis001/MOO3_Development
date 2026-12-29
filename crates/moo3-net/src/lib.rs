@@ -168,10 +168,12 @@ pub use turn::{
 /// 91 the start message and the saves tell the network game's name;
 /// 92 a new galaxy's black holes, neutron stars and wormholes are counted by rounding up,
 /// as the original does;
-/// 93 what is on a planet itself, such as caves, adds no room to its moons' shares of the
+/// 93 a person's empire under auto-run gets none of the computer players' modifiers for the
+/// difficulty;
+/// 94 what is on a planet itself, such as caves, adds no room to its moons' shares of the
 /// limit, the New Orions' strike bombards once with all it has, and missile racks fired
 /// empty in the battle add nothing to a bombardment.
-pub const PROTOCOL: u16 = 93;
+pub const PROTOCOL: u16 = 94;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

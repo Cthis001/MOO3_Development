@@ -21,7 +21,12 @@ use std::sync::Arc;
 
 const TURNS: u32 = 30;
 
+/// The start of the kept game, which begins under auto-run.
 fn start() -> StartGame {
+    start_with(true)
+}
+
+fn start_with(auto_run: bool) -> StartGame {
     StartGame {
         game: "Kept".into(),
         settings: Settings::new("", Some(40), 2),
@@ -30,7 +35,7 @@ fn start() -> StartGame {
             .map(|i| EmpireSetup {
                 name: format!("E{i}"),
                 controller: match i {
-                    0 => Controller::Human,
+                    0 if !auto_run => Controller::Human,
                     _ => Controller::Ai,
                 },
                 start: Default::default(),
@@ -87,7 +92,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         planet_specials: Some(moo3_sim::specials::SpecialRules::new(&g, 1)),
         ..GalaxyConfig::default()
     };
-    let mut state = GameState::with_empires_by(s.seed, &config, &s.empires, past);
+    let mut state = s.new_game(&config, past);
     let ids: Vec<EmpireId> = state.empires.iter().skip(1).map(|e| e.id).collect();
     let mut next = 0;
     for star in (0..state.galaxy.systems.len()).rev() {
@@ -168,10 +173,16 @@ fn played() -> SaveGame {
             });
             orders.push(b);
         }
-        // A second auto-run, as it is since protocol 90: the computer's orders
-        // come first on two turns that the player ends.
-        let shared = [(28, Controller::Ai), (29, Controller::Human)];
-        if turn == shared[0].0 - 1 {
+        // The auto-run the game begins with, and one more, as they are since
+        // protocol 90: the computer's orders come first on two turns that the
+        // player ends, and it plays the turns between.
+        let shared = [
+            (0, Controller::Ai),
+            (2, Controller::Human),
+            (28, Controller::Ai),
+            (29, Controller::Human),
+        ];
+        if turn == shared[2].0 - 1 {
             let mut b = CommandBuffer::new(Issuer::System, state.turn);
             b.push(Command::HandOver {
                 empire: me,
@@ -187,7 +198,7 @@ fn played() -> SaveGame {
             });
             orders.push(b);
         }
-        if !computers.contains(&turn) && turn != gone {
+        if !computers.contains(&turn) && turn != gone && turn != 1 {
             let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
             // Another auto-run would have been stopped here.
             if turn == 20 {
@@ -282,7 +293,7 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         turns: 6,
     };
     let start = |past: moo3_sim::PastRules| {
-        let mut state = first(&self::start());
+        let mut state = first(&start_with(false));
         if !past.before_kept_orders {
             state.empires[1].kept_orders = vec![kept.clone()];
         }
@@ -312,7 +323,7 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
     assert!(!by_slot.loads_without_picks);
     for past in [today, by_slot, plain, bare, seen, before] {
         let mut state = start(past).unwrap();
-        let mut save = SaveGame::new([1; 32], [2; 32], self::start());
+        let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
         save.original = Some(Vec::new());
         for _ in 0..3 {
             let report = state.advance_by(&[], past);
@@ -336,7 +347,7 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
 #[test]
 fn a_game_begun_with_task_forces_formed_loads() {
     let start = |past: moo3_sim::PastRules| {
-        let mut state = first(&self::start());
+        let mut state = first(&start_with(false));
         if past.starts_in_task_forces {
             state.empires[1].maintenance += 6;
         }
@@ -345,7 +356,7 @@ fn a_game_begun_with_task_forces_formed_loads() {
     let mut all = moo3_sim::PastRules::ALL.into_iter();
     let before = all.find(|p| p.starts_in_task_forces).unwrap();
     let mut state = start(before).unwrap();
-    let mut save = SaveGame::new([1; 32], [2; 32], self::start());
+    let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
     for _ in 0..3 {
         let report = state.advance_by(&[], before);
         save.record(&[], report.hash.full);
@@ -358,12 +369,36 @@ fn a_game_begun_with_task_forces_formed_loads() {
     assert!(save.replay_started(start, &|_, _| {}).is_err());
 }
 
+/// An auto-run game begun on a build that gave the player's empire what
+/// computer players get for the difficulty loads from that start.
+#[test]
+fn an_auto_run_game_with_the_computers_bonus_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.auto_run_gets_bonus).unwrap();
+    assert!(!before.cuts_star_specials);
+    let begun = |auto_run, past| first_by(&start_with(auto_run), past);
+    assert!(begun(true, Default::default()).empires[1].auto_run);
+    assert!(!begun(true, before).empires[1].auto_run);
+    let plain = begun(false, Default::default());
+    assert_eq!(plain, begun(false, before));
+    let mut state = begun(true, before);
+    let mut save = SaveGame::new([1; 32], [2; 32], start());
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        save.record(&[], report.hash.full);
+    }
+    assert!(save.replay(first).is_err(), "today's start is another");
+    let again = |past| Ok(first_by(&save.start, past));
+    let (loaded, _) = save.replay_started(again, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
 /// A new game begun on a build that left its homeworlds unstaffed until their
 /// first turn loads from that start, by the newest rules that had it.
 #[test]
 fn a_game_begun_with_unstaffed_homeworlds_loads() {
     let start = |past: moo3_sim::PastRules| {
-        let mut state = first(&self::start());
+        let mut state = first(&start_with(false));
         if past.starts_unstaffed {
             state.empires[1].maintenance += 6;
         }
@@ -373,7 +408,7 @@ fn a_game_begun_with_unstaffed_homeworlds_loads() {
     let before = all.find(|p| p.starts_unstaffed).unwrap();
     assert!(!before.starts_in_task_forces);
     let mut state = start(before).unwrap();
-    let mut save = SaveGame::new([1; 32], [2; 32], self::start());
+    let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
     for _ in 0..3 {
         let report = state.advance_by(&[], before);
         save.record(&[], report.hash.full);

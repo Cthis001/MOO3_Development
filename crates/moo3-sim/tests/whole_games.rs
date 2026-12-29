@@ -143,7 +143,9 @@ fn new_game(config: &GalaxyConfig, playable: &[u8], n: u64) -> GameState {
         })
         .collect();
     moo3_sim::start::by_race(&mut empires, |race| races.start(race));
-    GameState::with_empires(seed, config, &empires)
+    let mut state = GameState::with_empires(seed, config, &empires);
+    state.empires[1].auto_run = true;
+    state
 }
 
 #[test]
@@ -227,6 +229,7 @@ fn played_on() {
                     let mut state = start.clone();
                     // The player's empire stays the computer's.
                     for e in state.empires.iter_mut().filter(|e| e.id.0 != 0) {
+                        e.auto_run = e.controller == Controller::Human;
                         e.controller = Controller::Ai;
                     }
                     let step = die.wrapping_mul(0x9e37_79b9_7f4a_7c15);

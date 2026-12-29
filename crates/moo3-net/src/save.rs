@@ -335,6 +335,7 @@ impl SaveGame {
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), String> {
         let first = start(PastRules::default())?;
+        let mut tried = vec![first.clone()];
         let today = self.replay_told(first, told);
         if today.is_err() {
             // The newest build of each other start, the newest first.
@@ -348,6 +349,7 @@ impl SaveGame {
                 ],
                 None => &[
                     |p| p.moons_share_specials,
+                    |p| p.auto_run_gets_bonus,
                     |p| p.cuts_star_specials,
                     |p| p.spills_forget,
                     |p| p.crumbs_stay,
@@ -361,6 +363,11 @@ impl SaveGame {
                     continue;
                 };
                 let first = start(past)?;
+                // Most games begin alike by the rules of most builds.
+                if tried.contains(&first) {
+                    continue;
+                }
+                tried.push(first.clone());
                 if let Ok(played) = self.replay_told(first, told) {
                     return Ok(played);
                 }
