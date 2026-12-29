@@ -1,9 +1,10 @@
-# Handoff: the plan's open rows checked, 2026-12-29
+# Handoff: the home planet's research points as a save opens (row 7.14), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
+([the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
+[how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
 [a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
 [areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
 [build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
@@ -154,30 +155,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/plan-check-2026-12-29.md). Notes only: no game code, no test run, no game played.
+[Plan and figures](docs/plans/loaded-research-points.md). No code changed.
 
-* Rows 7.4, 7.8, 7.14, 8.1 to 8.12, 9.10, 9.12 and 9.13 were set against the code, the merged PRs and QA's
-  reports. **Done now:** 8.3, 8.5, 8.6, 8.8, 9.10 and 9.12. The others say exactly what is left.
-* Nine Gap verdicts in `docs/parity/function-verdicts.tsv` were closed by later PRs and say so. Three are
-  left: `0x61ca30` (on purpose), `0x693ee0` (bug 136) and `0x4d94e0` (the battle screen's set-up).
+* **61 against 69 research points at turn 52 is chance.** The viceroy queues improvements by dice as the loaded turn opens, and
+  the research share follows from the queue. With 56 of 300 dice the port gives the original's 61 and its expenses, 1068;
+  with other dice the original itself gives the port's 69 and 1084.
+* Turn 59 agrees in both games: 111 points and 438 AU.
 
 ## Left
 
-The ordered list is section 5 of [the plan](docs/project-plan.md), one thread each. In short:
-
-1. QA: a whole game to a win and to a loss (7.8).
-2. QA, then perhaps code: diplomacy over many turns (8.4). QA is counting unasked proposals.
-3. Code: edit a design on CURRENT DESIGNS (8.7).
-4. Code: a battle in real time on a slow computer (8.1).
-5. Code and QA: conquered planets change hands at the end of the turn (8.2).
-6. Code: the computer's own orders on turn 1 and the auto-run turn (9.100).
-7. Code and QA: multiplayer's leftovers.
-8. Code: small faults of drawing and keys.
-9. Research: strike bombardment power, Tania's planet.
+* Turn 58 (61 against 76) was not checked, for want of its save. With it, `MOO3_RE/research89` answers in a few minutes.
+* The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A row's older "Left" can be settled further on in the same row. The first sentences of 7.14 and 8.1 now
-  hold what counts.
-* The small faults of 7.14 come from older handoffs; no fix was found for them, but none was looked at in a
-  running game here. Check each in both games before changing code.
+* For QA: compare a loaded save's Research Points and expenses only where both games queued the same item. PLANETARY
+  INFRASTRUCTURE shows it. Test Tubes do not depend on the dice and can always be compared.
+* `many.py SAVE SEEDS` in `MOO3_RE/research89` loads a save in a copy of the original with other dice and pictures the home
+  planet, some 35 seconds each. The copy (`orig/`) was deleted: copy the install again, with `showCinematics=0`.
