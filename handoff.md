@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
+([GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
+[a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
+[a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
 [how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
 [a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
 [clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
@@ -160,6 +162,8 @@ turn rule, order, protocol or save change.
 * The words end some 5 pixels further right than the original's (757, not 752): a few letters, "T!" most, stand closer there.
 * The countdown's pulse in its last ten seconds is tested, not looked at in a running window.
 * The Combat Scheduler's timer turns red for its last seconds and does not pulse. Whether the original's does was not read.
+* From the thread before: a watched battle at Tania may be over too soon, and our fleet stops on its way there
+  ([its handoff](docs/handoffs/general-retreat-at-tania/handoff.md)).
 
 ## Traps
 

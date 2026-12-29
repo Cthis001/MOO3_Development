@@ -1,5 +1,7 @@
 # Handoff: a young colony's expenses and most people (row 7.14), 2026-12-28
 
+Status lives in [`docs/project-plan.md`](../../project-plan.md).
+
 ## What this thread did
 
 [Plan and numbers](../../plans/young-colony-figures.md), on the original's turn 6 save with the colony Tiam II.
