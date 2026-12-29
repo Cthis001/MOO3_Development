@@ -279,6 +279,7 @@ fn a_resync_rebuilds_the_hosts_game() {
     }
 
     let start = StartGame {
+        game: String::new(),
         settings: Settings {
             galaxy: String::new(),
             lanes: None,
@@ -348,6 +349,7 @@ fn drops_and_host_migration() {
     let mut bo_listener = Host::bind("127.0.0.1:0", versions()).unwrap();
     let bo_addr = bo_listener.local_addr().unwrap().to_string();
     let start = StartGame {
+        game: String::new(),
         settings: Settings {
             galaxy: String::new(),
             lanes: None,

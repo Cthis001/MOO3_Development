@@ -92,7 +92,8 @@ a section in order needs every class it holds.
 
 ## The header (`0x4b1860`)
 
-After the version byte: two integers (the turn, then 1), a string (empty), six
+After the version byte: two integers (the turn, then 1), a string (the network
+game's name, `GAME1516`; empty in a single-player save), six
 settings copied to globals on load by `0x4b19b0` (`600, -1, 20`, two
 bytes `1, 0`, `-1` in the samples), the ship style (`Classic_01`) and the
 language (`English`), then a byte count of players and for each

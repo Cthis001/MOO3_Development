@@ -165,8 +165,9 @@ pub use turn::{
 /// ownership check hands it over, and a lost capital is replaced as the next turn opens;
 /// 90 an auto-run game starts with the player's empire as the computer's, whose orders
 /// come before the player's own on turn 1 and on the auto-run turn;
+/// 91 the start message and the saves tell the network game's name;
 /// 92 a new galaxy's black holes, neutron stars and wormholes are counted by rounding up,
-/// as the original does (91 was set aside for other work).
+/// as the original does.
 pub const PROTOCOL: u16 = 92;
 
 /// The original game's port, so existing firewall rules keep working.

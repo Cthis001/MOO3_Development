@@ -23,6 +23,7 @@ const TURNS: u32 = 30;
 
 fn start() -> StartGame {
     StartGame {
+        game: "Kept".into(),
         settings: Settings::new("", Some(40), 2),
         seed: 5,
         empires: (0..5u8)

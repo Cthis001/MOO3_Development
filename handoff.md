@@ -1,9 +1,11 @@
-# Handoff: the computer's own orders under auto-run (row 9.100), 2026-12-29
+# Handoff: whole games against the original's (rows 7.8 and 7.4), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
+([RESUME GAME opens LOAD GAME in MULTI-PLAYER SETUP](docs/handoffs/resume-game-panel/handoff.md),
+[the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
+[a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
 [editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
 [a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
 [a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
@@ -161,37 +163,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/auto-run-computer-orders.md); what the original does, order by order, is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Auto-run's turns".
+[Plan and figures](docs/plans/whole-games-auto-run.md).
 
-* **With auto-run on, the computer now gives all its orders for the player's empire on turn 1 and on the auto-run turn**,
-  and the player's come on top. Before, only the advisers did. On turn 1 the scouts are formed and sent before the player
-  touches anything; on the auto-run turn the task forces then lose the computer's duties.
-* The empire is made as the computer's, so it also starts with a computer's ship designs, and without the task forces a person starts with.
-* Auto-run to turn 2 counts. Ctrl+2 makes the next turn the auto-run turn, with all that belongs to it.
-* A turn rule: protocol 90, a new order (`Command::ShareTurn`), `rules-90.moo3save`. Games begun before play on as they did.
-
-## Left
-
-* Row 9.100 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-* Seen while reading, not looked into: in the original a person's own AI player also notes the stances it sees
-  (order 31) and moves the border policy after a changed one (`0x6378f0`); `ai::advisers` does not call `border_policies`.
+* **The player's empire under auto-run does as well as in the original.** 60 games in the port against 22 in the original and three of
+  QA's, same set-up: gross product, population, planets, treasury and technology match from turn 25 on, and the original's own
+  saves grow alike when played on in the port. QA's low port games are chance: the original has games as bad.
+* **Games that never end** are those where nobody drew a seat in the Senate (19 of 60) or the votes never suffice. The seat is a coin toss in the original too.
+* **One fault, fixed**: a new galaxy had about one black hole, one neutron star and one wormhole too few. The original rounds the
+  count up. New games only: protocol 92, `rules-92.moo3save`. Games begun before keep their galaxy.
 
 ## For QA
 
-New games on the newest build, auto-run set on START NEW GAME (OPTIONS):
+* `Saves\qa_saves_v13\whole_games\senate_win_port` on the share: `senate_win_13_t174.moo3save` and `..._t175.moo3save`, a Human game that wins
+  the Senate on turn 176. They load in builds of protocol 92 on. On turn 175 **vote for your own empire**, then END TURN;
+  without the vote nobody wins. Then compare the winning pages with the original's.
 
-1. Auto-run 5: on turn 1, before END TURN, FLEETS shows two scout task forces already sent, no colony task force formed by the
-   military, and Ship Design has more designs than in a game without auto-run.
-2. Give an order on turn 1 (a new task force from the reserve, a design) and end the turn: it is carried out.
-3. Turns 2 to 4 end by themselves; turn 5 waits. Its task forces go on along their routes but have no computer's duty.
-4. Ctrl+2 while turns run: the next turn waits.
-5. SAVE GAME on turn 1 and load it: the scouts are still sent, and the game is the player's from then. The autosave of turn 1
-   opens as a game without auto-run does: that is the original's own.
-6. Auto-run 0: turn 1 is as it was.
+## Left
+
+* On Medium and harder, an auto-run player gets the computers' `DifficultyModifiers` in the port but not in the original (`0x685450`).
+* Technology levels come out about 4% higher than the original's 50 turns on from its saves of turns 150 and 200.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A person's turn that the computer opens is looked at through `Session::view`; `Session::state` has none of its orders yet.
-* `MOO3_RE/autorun2` has the script that records every order of the running original (`trace.py`, a breakpoint at `0x6faf70`)
-  and `game.sh`, which plays a new game to a turn with it attached.
+* `production_points` counts only what the queues can take, so it depends on the moment. The original's autosave has the player's
+  empire after its advisers filled the queues: compare with `GameState::opened_for`, or use gross product.
+* A copy of the original that starts minimizes the others, and they may lose their drawing: start all copies before any plays.
+* `MOO3_RE/whole92` has `batche.sh` (rounds of six games to turn 101 in the original, about 4 minutes a round), `batch.sh` (whole games) and the
+  games' saves in `games/`; its scripts need copies of the install as `o1` to `o6`.

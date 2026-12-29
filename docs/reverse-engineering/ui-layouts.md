@@ -3216,13 +3216,27 @@ lines fit; the games' pane's has not.
 The panel's title is drawn above it, level with CONNECTION. The chat box
 (`ChatRect`, a typed line in `ChatMsgR` and `SEND MESSAGE`) shows the
 lobby's status and chat lines. AVAILABLE GAMES (`GamesRct`) lists the LAN
-games found; a click picks one to join. RESUME GAME lists the saved games in the same box instead (a
-second click goes back); one picked, CREATE GAME hosts it, and LAUNCH
-waits until as many players as the save had have joined. That list is the port's:
-the original opens its LOAD GAME panel (`0x4f1510`, `0x44a8d0`), then GAME PARAMETERS
-with the save's game name and its first empire's name (`0x4f1da0`). CANCEL there
-(`0x4ef4e0`), and picking LAN or IP Address, forget the save, so that CREATE GAME
-makes a new game; the port does the same (`Setup::forget_save`). Long lines
+games found; a click picks one to join. LAUNCH waits until as many players
+as a saved game had have joined.
+
+**RESUME GAME** (watched 2026-12-29) opens the LOAD GAME panel of the main menu over the darkened
+screen (`0x4f1510`, `0x44a8d0`, `0x44a480`): the saves of `SaveGameFiles`, then the autosaves
+(`0x4b0ba0`), none of `LanGame`. The buttons under it are dead, and so is Escape (`0x4eef70`,
+[original-bugs.md](../original-bugs.md), 215). CANCEL leaves the screen as it was. LOAD, or a double
+click, sees the network flag (`+0x12d0`), keeps the path and reads the save's header (`0x449690`,
+`0x4f1da0`, `0x4b0ae0`). A frame later GAME PARAMETERS opens (`0x4f1d40`, `0x4ef840`) with:
+
+* Player Name: the name of the save's first empire, which is the player's name from then on
+  (`0x4b1b11`, `defaultNetworkName`; bug 216);
+* Game Name: the header's string, or `GAME` and a number from 0 to 9999 if it is empty, as in a
+  single-player save.
+
+CREATE then hosts the save. Each opening of GAME PARAMETERS or SELECTED GAME INFO fills the names in
+anew: what was typed and not used is gone, and a new game gets another number. No box has the cursor.
+CANCEL there (`0x4ef4e0`), and picking LAN or IP Address, forget the save, so that CREATE GAME makes a
+new game; CREATE GAME alone does not. The port does the same (`Setup::resume_save`,
+`Setup::forget_save`, `saves::network_names`), and keeps the game's name in its own saves
+(`StartGame::game`, save version 23). Long lines
 of the message box wrap: each row grows with its text (`0x4eeb40`). The screen's state
 and its clicks and keys are `moo3_client::setup`. The lobby runs on its
 own thread (`moo3_client::net::host_lobby`, `join_lobby`): players are
@@ -3245,8 +3259,8 @@ turned away (`icon_reject`); `icon_forming`, `icon_progress`,
 `icon_serverIsPlayer` and `icon_serverNotPlayer` were for GameSpy's game
 list.
 
-The port draws the games found, the saved games and the players in the
-original's rows (`txtGmEnt`, `txtEntry`, `txtSrvEn`, 20 pixels each; the
+The port draws the games found and the players in the
+original's rows (`txtGmEnt`, `txtSrvEn`, 20 pixels each; the
 picked one on `c4white_semi`), and the box scrolls (`Setup::rows`). A
 guest has the accepted mark at once, so ACCEPT and DENY are left out. In
 a saved game the menu shows the empire each will take; a click on a line

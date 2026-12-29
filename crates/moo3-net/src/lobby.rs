@@ -141,6 +141,9 @@ pub struct LobbyChoice {
 pub struct StartGame {
     pub settings: Settings,
     pub seed: u64,
+    /// The network game's name, which its saves keep as the original's do
+    /// (the header's string, `0x4b15c0`); empty for a single-player game.
+    pub game: String,
     pub empires: Vec<EmpireSetup>,
     /// `(client, empire slot, address)` for every person.
     pub people: Vec<(u8, u8, String)>,
@@ -352,6 +355,7 @@ impl Lobby {
             });
         }
         Ok(StartGame {
+            game: String::new(),
             settings: self.state.settings.clone(),
             seed,
             empires,
@@ -590,11 +594,12 @@ pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
 
 pub(crate) fn put_start_game(w: &mut Writer, s: &StartGame) {
     put_start_game_of(w, s, true, true);
+    w.string(&s.game);
 }
 
 /// A game start, its empires with or without their flag and colour (saves
 /// before version 3 had none) and their race picks (saves before version
-/// 5 had none).
+/// 5 had none), without the game's name (saves before version 23 had none).
 pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool, picks: bool) {
     put_settings(w, &s.settings);
     w.u64(s.seed);
@@ -647,7 +652,8 @@ fn get_picks(r: &mut Reader) -> Result<Option<Vec<u32>>, WireError> {
 
 /// A game start as a save of `version` wrote it: its settings (see
 /// [`get_settings_of`]), its empires with their flag and colour from
-/// version 3 and their race picks from version 5.
+/// version 3 and their race picks from version 5, and the game's name from
+/// version 23.
 pub(crate) fn get_start_game_of(r: &mut Reader, version: u16) -> Result<StartGame, WireError> {
     let (banners, picks) = (version >= 3, version >= 5);
     let settings = get_settings_of(r, version)?;
@@ -677,7 +683,12 @@ pub(crate) fn get_start_game_of(r: &mut Reader, version: u16) -> Result<StartGam
     for _ in 0..n {
         people.push((r.u8()?, r.u8()?, r.string()?));
     }
+    let game = match version >= 23 {
+        true => r.string()?,
+        false => String::new(),
+    };
     Ok(StartGame {
+        game,
         settings,
         seed,
         empires,
