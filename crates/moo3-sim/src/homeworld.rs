@@ -692,7 +692,7 @@ fn homeworld_orbit(rules: &RaceRules, info: &RaceInfo<'_>, system: &StarSystem) 
 /// The original's fixed-point to int (`0x6f3bb0`): truncate toward zero,
 /// then add 1 when any fraction bit is set. Ceiling for positive values;
 /// a negative value with a fraction comes out one high (-1.5 gives 0).
-fn to_int_up(v: Fixed) -> i64 {
+pub(crate) fn to_int_up(v: Fixed) -> i64 {
     let raw = v.raw();
     raw / 65536 + i64::from(raw & 0xffff != 0)
 }

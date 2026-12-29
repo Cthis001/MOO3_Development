@@ -480,13 +480,22 @@ impl Layout<'_> {
     }
 }
 
-/// `0x6c8610`: `stars / b + d12[roll]`, `b` drawn between the two numbers.
-fn special_count(rng: &mut GameRng, stars: usize, rule: &GalacticSpecial) -> i64 {
+/// `0x6c8610`: `stars / b + d12[roll]`, `b` drawn between the two numbers,
+/// made whole by `0x6f3bb0`: any fraction counts one more. `cuts` drops the
+/// fraction instead ([`crate::PastRules::cuts_star_specials`]).
+fn special_count(rng: &mut GameRng, stars: usize, rule: &GalacticSpecial, cuts: bool) -> i64 {
     let lo = rule.max_number.min(rule.min_number);
     let hi = rule.max_number.max(rule.min_number);
     let b = rng.range_i64(lo, hi).max(1);
     let roll = rng.range_i64(0, 12) as usize;
-    (stars as i64 / b + rule.d12[roll]).max(0)
+    let stars = stars as i64;
+    let count = if cuts {
+        stars / b + rule.d12[roll]
+    } else {
+        let count = Fixed::from_int(stars).div_int(b) + Fixed::from_int(rule.d12[roll]);
+        crate::homeworld::to_int_up(count)
+    };
+    count.max(0)
 }
 
 /// `0x40e880`: wormholes between normal stars, `stars / b + d12` of them.
@@ -495,10 +504,11 @@ fn make_wormholes(
     rule: &GalacticSpecial,
     min_distance: i64,
     rng: &mut GameRng,
+    cuts: bool,
 ) -> Vec<Wormhole> {
     let n = stars.len();
     let mut out: Vec<Wormhole> = Vec::new();
-    let mut left = special_count(rng, n, rule);
+    let mut left = special_count(rng, n, rule, cuts);
     // The data gives the chance of a one-way hole.
     let two_way_pct = 100 - rule.chance.unwrap_or(0);
     let min = Fixed::from_int(min_distance);
@@ -582,6 +592,12 @@ fn make_nebulae(stars: &[Star], rng: &mut GameRng) -> Vec<Nebula> {
 
 impl Galaxy {
     pub fn generate(config: &GalaxyConfig, rng: &mut GameRng) -> Self {
+        Self::generate_by(config, rng, false)
+    }
+
+    /// [`Self::generate`]; `cuts` is
+    /// [`crate::PastRules::cuts_star_specials`].
+    pub(crate) fn generate_by(config: &GalaxyConfig, rng: &mut GameRng, cuts: bool) -> Self {
         let mut layout = Layout {
             config,
             stars: Vec::new(),
@@ -621,7 +637,7 @@ impl Galaxy {
                 .skip(1)
                 .filter(|s| s.kind == StarKind::Normal)
                 .count();
-            let want = (special_count(rng, n, rule).max(at_least) as usize).min(free);
+            let want = (special_count(rng, n, rule, cuts).max(at_least) as usize).min(free);
             let mut made = 0;
             while made < want {
                 let i = rng.range_i64(1, n as i64) as usize;
@@ -636,7 +652,7 @@ impl Galaxy {
             .as_ref()
             .map_or_else(Vec::new, |l| lanes::place(&stars, l, rng));
         let wormholes = config.wormholes.as_ref().map_or_else(Vec::new, |rule| {
-            make_wormholes(&stars, rule, config.wormhole_min_distance, rng)
+            make_wormholes(&stars, rule, config.wormhole_min_distance, rng, cuts)
         });
         let offroad = config
             .offroad
@@ -797,6 +813,28 @@ mod tests {
             g.settings,
             [64, 45, 25, 30, 2, 5, 25, 375, 0, 0, 75, 100, 35, 0, 10]
         );
+    }
+
+    #[test]
+    fn star_specials_are_counted_by_rounding_up() {
+        let mut rule = GalacticSpecial {
+            min_number: 60,
+            max_number: 60,
+            d12: [0; 12],
+            chance: None,
+        };
+        let mut count = |stars, d12: i64, cuts| {
+            rule.d12 = [d12; 12];
+            special_count(&mut GameRng::new(1), stars, &rule, cuts)
+        };
+        // 50 / 60 is a part of one: one more star than the cut gives.
+        assert_eq!((count(50, 0, false), count(50, 0, true)), (1, 0));
+        assert_eq!((count(50, 1, false), count(50, 1, true)), (2, 1));
+        // -0.17 is cut to 0 before the one is added; -1.17 gives 0.
+        assert_eq!((count(50, -1, false), count(50, -1, true)), (1, 0));
+        assert_eq!((count(50, -2, false), count(50, -2, true)), (0, 0));
+        // Without a fraction nothing is added.
+        assert_eq!((count(120, 0, false), count(120, 0, true)), (2, 2));
     }
 
     #[test]

@@ -121,13 +121,21 @@ The counts come from `Specials.txt`, table `Galactic Specials`
 
 ```
 b     = rng[MaxNumber, MinNumber)
-count = stars / b + D12Mod[rng[0, 12)]     (at least 0)
+count = up(stars / b + D12Mod[rng[0, 12)])     (at least 0)
 ```
+
+The sum is fixed point, and `up` is `0x6f3bb0`: cut toward zero, then one
+more when there is any fraction. So 50 stars at 60 to a special give 1, and
+still 1 with a modifier of -1 (-0.17 is cut to 0, then the one is added).
+Until network protocol 91 the port cut the division instead, which made
+about one black hole, one neutron star and one wormhole too few in most
+galaxies; games begun then keep the galaxy they had
+(`PastRules::cuts_star_specials`).
 
 Black holes are at least 1. Stars are then drawn at random, skipping the
 star nearest the centre and any star already special, until each count is
-met. With the shipped numbers a 150-star galaxy gets 1 to 4 black holes
-and 2 to 9 neutron stars.
+met. With the shipped numbers a 150-star galaxy gets 1 to 5 black holes
+and 2 to 10 neutron stars (Average specials).
 
 ## The specials setting (`0x6c7060`)
 
@@ -200,7 +208,7 @@ If the game's varied-lanes setting is on (a global compared with 2), each
 lane gets a level `rng[0, 5)`, walking the stars in order and each star's
 own lanes in order; otherwise every level is 0.
 
-Wormholes: the count is `stars / b + d12[roll]` from the `Wormholes` row
+Wormholes: the count is `up(stars / b + d12[roll])` from the `Wormholes` row
 (the same rule as black holes, `0x6c8610`). Up to one try per star while
 holes remain: pick a random star; skip it unless it is a normal star; list
 every other star farther than the shape row's first `Specials` value (100)

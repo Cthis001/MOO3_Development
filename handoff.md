@@ -1,9 +1,10 @@
-# Handoff: small faults of drawing and keys (rows 7.14 and 8.1), 2026-12-29
+# Handoff: whole games against the original's (rows 7.8 and 7.4), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([RESUME GAME opens LOAD GAME](docs/handoffs/resume-game-panel/handoff.md),
+([small faults of drawing and keys](docs/handoffs/small-drawing-key-faults/handoff.md),
+[RESUME GAME opens LOAD GAME](docs/handoffs/resume-game-panel/handoff.md),
 [the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
 [a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
 [editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
@@ -163,42 +164,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome, fault by fault](docs/plans/small-drawing-key-faults.md); what the original does is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md). Drawing, clicks and keys only: no turn rule, save or protocol changed.
+[Plan and figures](docs/plans/whole-games-auto-run.md).
 
-* **Fixed**: the UNREST and POPULATION CHANGES tabs, a click on the PLANETARY: heading, FIND IT letting the lit row go,
-  drop-downs scrolling near their edges, a bar on a star panel's list from five empires on, the line beside AGENT
-  INSERTION, Up and Down in the Combat Scheduler.
-* **Already the original's**: the lines of LOAD GAME and LOAD DEV PLAN, Victory's headings and forced labour, End Game's
-  Up and Down.
+* **The player's empire under auto-run does as well as in the original.** 60 games in the port against 22 in the original and three of
+  QA's, same set-up: gross product, population, planets, treasury and technology match from turn 25 on, and the original's own
+  saves grow alike when played on in the port. QA's low port games are chance: the original has games as bad.
+* **Games that never end** are those where nobody drew a seat in the Senate (19 of 60) or the votes never suffice. The seat is a coin toss in the original too.
+* **One fault, fixed**: a new galaxy had about one black hole, one neutron star and one wormhole too few. The original rounds the
+  count up. New games only: protocol 92, `rules-92.moo3save`. Games begun before keep their galaxy.
 
-## For QA, screen by screen
+## For QA
 
-Compare with the original on the same save.
-
-1. **Planet, DEMOGRAPHIC INFO, UNREST**: POPULATION CHANGES turns grey and lies under the box's edge; UNREST joins the box.
-2. **Planet, PLANETARY INFRASTRUCTURE**: pick a structure or an area, then click the PLANETARY: heading. The line goes
-   dark, the PLANETARY block lights, REMOVE THIS ITEM greys, and the item's particulars stay.
-3. **Encyclopedia**: pick a topic, type a keyword, FIND IT. No row is lit, nor in TABLE OF CONTENTS or SUBJECT INDEX
-   afterwards, until a topic is picked.
-4. **EMPIRE, DEVELOPMENT PLANS, PLANET CLASSIFICATION**, and any long drop-down: rest the pointer on its last or first
-   row. The list scrolls by itself. The port takes some two seconds from end to end; the original's speed goes with
-   the computer's.
-5. **PERSONNEL, ESPIONAGE, LIST OF SPIES, AGENT INSERTION**: no line between the tab and its box.
-6. **Combat Scheduler** with two battles or more, the pointer on the list: Up and Down move the outline. Which battle
-   SYSTEM VIEW then shows is worth a look in the original: read in its code, not watched.
-7. **A star with five empires or more**: its panel's list has a bar. Not seen in the original here; tell us what the
-   wheel does over it there.
+* `Saves\qa_saves_v13\whole_games\senate_win_port` on the share: `senate_win_13_t174.moo3save` and `..._t175.moo3save`, a Human game that wins
+  the Senate on turn 176. They load in builds of protocol 92 on. On turn 175 **vote for your own empire**, then END TURN;
+  without the vote nobody wins. Then compare the winning pages with the original's.
 
 ## Left
 
-* A panel open inside a department goes at once as the department is left; the original slides it shut first, a
-  quarter of a second (filmed at AGENT INSERTION). Every way out of a department would have to wait for it.
-* The wheel over a star panel's long list turns the map.
-* Seen on the way, not in the list: in PLANETARY INFRASTRUCTURE with an item picked, "Number of this item" stands
-  4 pixels higher in the original.
+* On Medium and harder, an auto-run player gets the computers' `DifficultyModifiers` in the port but not in the original (`0x685450`).
+* Technology levels come out about 4% higher than the original's 50 turns on from its saves of turns 150 and 200.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `MOO3_RE/small714` has `orig.py` and `port.py`, which run the same click files (`o3.py` and on) in both games.
-* `port.py` loses a letter now and then when it types; the old build does too, so it is the script.
+* `production_points` counts only what the queues can take, so it depends on the moment. The original's autosave has the player's
+  empire after its advisers filled the queues: compare with `GameState::opened_for`, or use gross product.
+* A copy of the original that starts minimizes the others, and they may lose their drawing: start all copies before any plays.
+* `MOO3_RE/whole92` has `batche.sh` (rounds of six games to turn 101 in the original, about 4 minutes a round), `batch.sh` (whole games) and the
+  games' saves in `games/`; its scripts need copies of the install as `o1` to `o6`.
