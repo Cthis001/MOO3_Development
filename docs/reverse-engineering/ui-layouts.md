@@ -3808,7 +3808,8 @@ original, 2026-12-29, auto-run to turn 3 and none):
 | 4, after it | 2 | the advisers' alone: 4, 62, 61, 6, 20, 59, 60, 93, 19 |
 
 The autosave of turn 1 is made before the opening's orders: it holds no task force and
-three free ships. A save made by hand later holds what the orders did.
+three free ships. A save made by hand later is the same but for one byte, whatever was
+ordered since (seen 2026-12-29, bug 217), so a game loaded from it has the advisers' orders alone.
 
 **The port** does the same (protocol 90). `menu_game` makes the player's empire the
 computer's when auto-run is on, and it stays so until the auto-run turn. On turn 1
@@ -3818,7 +3819,8 @@ the empire then; `Session` shows the computer's orders carried out from the mome
 turn opens (`GameState::opened_by_computer`). `Command::EndDuties` is the first of the
 person's on the auto-run turn. An autosave leaves the orders out, and one of these turns
 loaded from it has the advisers' alone. A save made by hand keeps a `ShareTurn` ahead of the
-waiting orders, so the computer's stand when it loads. Games begun before play on with
+waiting orders, so the computer's stand when it loads, as the player's own do: the
+original forgets both. Games begun before play on with
 `Command::HandOver`, as they were.
 
 **The turn timer.** Minutes per game turn (`0x9c7124`, 10 by

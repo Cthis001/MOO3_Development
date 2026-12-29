@@ -221,13 +221,13 @@ impl Session {
     }
 
     /// The game as it is now, to save: the turns played, and the orders the
-    /// player has given since, which the original's saves hold done. The
+    /// player has given since, which the original's saves forget. The
     /// other players' network addresses stay out of it: a save may be passed
     /// on, and a game resumed is told where its players are then.
     ///
     /// On a turn the computer gave its orders for first, a
-    /// [`Command::ShareTurn`] stands ahead of the player's and says so: the
-    /// original's save holds what they did too.
+    /// [`Command::ShareTurn`] stands ahead of the player's and says so, so
+    /// that those are kept too.
     pub fn save(&self) -> Option<SaveGame> {
         let mut save = self.record.clone()?;
         for person in &mut save.start.people {
