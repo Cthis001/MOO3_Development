@@ -1,9 +1,10 @@
-# Handoff: battles in a network game (rows 8.1 and 8.2), 2026-12-29
+# Handoff: the last turn's battles before the game ends (rows 5.7, 9.20), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
+([battles in a network game](docs/handoffs/network-battles/handoff.md),
+[the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
 [a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
 [what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
 [the power of the New Orions' strike](docs/handoffs/new-orions-strike-power/handoff.md),
@@ -170,39 +171,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/multiplayer-battle-leftovers.md). Each rule was read in the original's code first.
+[Plan and outcome](docs/plans/last-turn-battles.md). Client only: no turn rule and no `PROTOCOL` change.
 
-* **A player who only watches a battle of a network game sees no health bars**, whether or not they have a side in it. In control
-  they do, and so does a watcher in a game alone.
-* **SPACE does not pause a network battle.** It presses the command panel's button under the pointer, as the original's does
-  anywhere. In a game alone the port's own pause stays.
-* **"WAITING ON OTHER COMBATS"** shows on a battle that shares a task force with an earlier one, until that one is over: strengths
-  "???", choices grey, no COMMIT. In a game alone too. CEDE ALL still commits it.
-* **Two allies at a star with an enemy fight one battle together**; the port gave each its own. Protocol 97,
-  `rules-97.moo3save`; earlier games keep the old rule (`PastRules::allies_battle_apart`).
+* **On the turn the game ends, the player now goes through its battles first**, as in the original: the space combat, bombardment
+  and ground phases, then the film, then the end game screen. The port worked the turn out in the right order, but opened the end
+  over the scheduler.
+* It holds for **every end**: revolt, bankruptcy, no people left, conquest, resigning, the Senate, the Antaran technologies, the last
+  rival gone. The Senate's and the Antaran X film of a turn waits for its battles too.
+* **What the player does in those battles counts.** The end is read off the turn as their orders leave it.
+* **A network game** had the right order already, and stays in step when a player falls (new test).
 
-## For QA, in two windows
+## For QA
 
-One hosts, one joins, at war with each other, both with warships at one star.
-
-* One takes Control Combat, the other Watch: bars only for the one in control. The panel at the bottom keeps its small ones.
-* SPACE with the pointer on the field: the clock runs on in both windows. On GENERAL RETREAT: the retreat is called. In a one-player
-  game SPACE still pauses.
-* A computer empire hostile to both at the same star: the second row reads WAITING ON OTHER COMBATS in both windows, takes no click,
-  and opens for choices once the first battle is over. CEDE CONTROL AND COMMIT ALL ends the phase all the same.
-* The two players allied against that computer empire: one row, both names under FRIENDLY PLAYERS, one battle.
-* A ground battle between the two players (not touched here, never tested by QA).
-* A save from before this build still loads.
+* `scheduler\kl206.gam`, END TURN: the panel, SPACE COMBAT PHASE, BOMBARDMENT PHASE, the film, "Your empire has fallen: Revolt".
+* A turn with a Senate film and a battle of the player's: the film comes after the battle.
 
 ## Left
 
-* A side whose ships all got away from the first battle may still be counted in the next one's strength (seen once: "0 / 2", then
-  "Allied Strength: 2"). The original leaves out a task force that got away (`0x471710`); not looked into.
-* The original draws the order of battles that share task forces from a table; the port keeps the empires' order.
+* Seen in the same save beside QA's pictures, not looked into: Enemy Strength at Solocka is 0 where the original shows 1; Tania's
+  two rows stand the other way round (known, from the battles thread); three planets are left to bombard where the original has at
+  least four, others among them. Chance or a rule: check over many dice first.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `--battle` cannot go with a network game. This thread staged one with a scratch patch of `network_state` that both windows ran
-  (`MOO3_RE/mp97/scratch2.py`, then `run5.py war` or `run5.py allies`); it is not in the repository.
-* A computer empire has no warships on turn 0. The scratch patch gives it a planet at the star instead.
+* `App` cannot be made in a test; what a turn shows when belongs in `Hud` (`end_of_turn`, `turn_ends`), which can.
+* A person's orders in a battle play the turn again (`Session::replay_turn`): read nothing off a turn before the phases are over.

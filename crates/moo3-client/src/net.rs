@@ -4568,6 +4568,53 @@ mod tests {
         assert!(turns[0].heard().iter().any(|h| h.text == "a moment"));
     }
 
+    /// A player whose empire falls as the turn ends fights its battles first,
+    /// with everyone else; then they leave, and the game goes on.
+    #[test]
+    fn a_player_who_falls_fights_the_turns_battles_first() {
+        let mut start = battle_game();
+        let [a, b] = [1, 2].map(|i| start.empires[i].id);
+        // Bo's empire falls to bankruptcy, which the turn finds at its end.
+        let (star, orbit) = {
+            let mut systems = start.galaxy.systems.iter_mut().enumerate();
+            let (i, p) = systems
+                .find_map(|(i, s)| Some((i, s.as_mut()?.planets.first_mut()?)))
+                .unwrap();
+            p.owner = Some(b);
+            (moo3_core::StarId(i as u32), p.orbit)
+        };
+        let e = &mut start.empires[2];
+        (e.home, e.capital) = (Some(star), Some(orbit));
+        (e.bankrupt, e.treasury) = (true, -1_000_000);
+        let mut turns = battle_turns(&start);
+        for t in &turns {
+            let shown = first_shown(t);
+            // The turn as it now stands ends their game, and is not over.
+            assert!(shown.1.victory.deaths.iter().any(|d| d.empire == b));
+            assert!(!shown.2.schedule.is_empty());
+        }
+        for _ in 0..moo3_net::PHASES {
+            for t in &turns {
+                t.battle_step(BattleStep::Done);
+            }
+            for t in &turns {
+                until(t, &mut None, |n| *n == BattleNews::PhaseOver);
+            }
+        }
+        let [host, guest] = turns.each_mut().map(|t| t.wait().unwrap().unwrap());
+        assert_eq!(host.0.state_hash(), guest.0.state_hash());
+        let died = |s: &GameState| s.victory.deaths.iter().filter(|d| d.empire == b).count();
+        assert_eq!([&host.0, &guest.0].map(died), [1, 1]);
+        // They leave at once; the one left plays on.
+        let [mut ann, bo] = turns;
+        drop(bo);
+        let mine = CommandBuffer::new(Issuer::Empire(a), host.0.turn);
+        ann.end_turn(host.0.clone(), mine);
+        let next = ann.wait().unwrap().unwrap().0;
+        assert_eq!(next.turn, host.0.turn + 1);
+        assert_eq!(died(&next), 1);
+    }
+
     /// A ground battle between two people: nobody hears how it ends before
     /// both have committed, and each side's orders count once.
     #[test]
