@@ -1,5 +1,7 @@
 # Handoff: how many beams Tania shows (part of row 8.1), 2026-12-28
 
+Status lives in [`docs/project-plan.md`](../../project-plan.md).
+
 ## What this thread did
 
 [Plan and measurements](../../plans/beams-from-the-south-west.md). QA counted 603 to 640 beams in the port and 769 to 817 in

@@ -1,6 +1,6 @@
 [package]
 name = "moo3-press-time"
-description = "When Windows says a press of the mouse was made; the one crate that calls foreign code."
+description = "When Windows says a press of the mouse was made, and letting the pointer go; the one crate that calls foreign code."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
