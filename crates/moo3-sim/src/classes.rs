@@ -78,6 +78,11 @@ pub struct Standing {
     /// bug 219). While 2 or more its people are not too few to
     /// keep it ([`crate::breakaway::few_people`]).
     pub struck: u8,
+    /// Planet `+0x168`: its value ([`crate::planet_value`]) as its last turn
+    /// left it, before the people grew and moved. A computer goes by it when it
+    /// chooses the planet to assault ([`crate::battle_missions`]). `None` until a turn has
+    /// worked it out.
+    pub worth: Option<u32>,
     /// The planet was conquered in the turn just played. The original works
     /// out the planet's own unrest state (planet `+0x14c`) before it hands
     /// the planet over and its regions settle, so until the next turn the
@@ -135,6 +140,9 @@ impl StableHash for Standing {
         // Hashed only when set, so other games hash as before.
         if self.struck > 0 {
             h.u8(self.struck);
+        }
+        if let Some(worth) = self.worth {
+            h.u32(worth);
         }
     }
 }
