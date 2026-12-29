@@ -720,6 +720,21 @@ impl Lens {
     }
 }
 
+/// How far a battle goes on when `passed` has gone by since it last did.
+///
+/// All of it, however few pictures the computer draws: the original's clock
+/// for a battle's rules has no limit (`0x76c140`), and over the network the
+/// host's does not wait either. In a game played alone (not `shared`) a gap
+/// no drawing takes, a computer that slept, passes the battle by; that is
+/// the port's own, as its pause is.
+pub fn goes_on(passed: std::time::Duration, shared: bool) -> f32 {
+    const SLEPT: std::time::Duration = std::time::Duration::from_secs(10);
+    if !shared && passed > SLEPT {
+        return 0.0;
+    }
+    passed.as_secs_f32()
+}
+
 impl View {
     /// `None` for a battle without a film.
     pub fn new(
@@ -3033,6 +3048,22 @@ pub(crate) mod tests {
         let near = [[0.0, -5.0], [9.0, -1.0]];
         assert_eq!(half(&lens, near, true), Some(near));
         assert_eq!(half(&lens, near, false), None);
+    }
+
+    /// A battle keeps real time with one picture in two seconds as with
+    /// twenty-five in one; only a computer that slept is left out, and not
+    /// over the network, where the host's clock went on.
+    #[test]
+    fn a_slow_computer_plays_a_battle_in_real_time() {
+        use std::time::Duration;
+        for (pictures, each) in [(500, 40), (50, 400), (10, 2000)] {
+            let step = goes_on(Duration::from_millis(each), false);
+            let gone = (0..pictures).fold(0.0, |t, _| t + step);
+            assert!((gone - 20.0).abs() < 0.01, "{each} ms a picture: {gone}");
+        }
+        let slept = Duration::from_secs(600);
+        assert_eq!(goes_on(slept, false), 0.0);
+        assert_eq!(goes_on(slept, true), 600.0);
     }
 
     /// A paused battle looks the same until the camera or the pointer

@@ -1,9 +1,10 @@
-# Handoff: a woken player and a host on a busy computer (row 4.20), 2026-12-29
+# Handoff: a battle in real time on a slow computer (row 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
+([a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
+[other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
 [the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
 [the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
 [how long our fleet lasts at Tania](docs/handoffs/fleet-lasts-at-tania/handoff.md),
@@ -157,21 +158,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and causes](docs/plans/busy-room.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
+[Plan and figures](docs/plans/8.1-battle-on-a-slow-computer.md); the original's clocks are in
+[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md), "A battle's clocks". No turn rule, order,
+protocol or save changes.
 
-* `a_woken_player_waits_for_a_slow_room` and `..._silent_relay` failed in 2 of the 30 repeats of a build on a PC at full load (3 failures). **The game was at
-  fault**: it gave the host in a relay's room 15 seconds to answer and then went on alone, though the relay still had the room open.
-* A relay closes the room of a host that has left. So a woken player now waits while the room is open, a minute at most, and a
-  question that is cut off is asked again. Only the relay saying that there is no such room means that nobody is there.
-* One who did not sleep and only stopped hearing the host still waits only a few seconds.
-* Play by address did not have this: there the system answers, however busy the game is.
+* **A watched battle ran in slow motion below 4 pictures a second**: it went on by at most 0.25 seconds a picture. The
+  original's goes on by all the time gone by, so the port's does now (`battle_view::goes_on`).
+* Over the network the host always kept real time, so a slow player's picture fell behind it; now it keeps up. How a
+  battle comes out never went by the pictures, only by the orders.
+* The port's own, in a game played alone: a gap over 10 seconds (the computer slept) and putting the turn in place after an
+  order do not count. The camera still goes at most 0.25 seconds a picture (0.1 in the original).
 
 ## Left
 
-* If the host sleeps too and the relay keeps its room, a woken player now waits a minute, before 15 seconds, and then goes on alone.
-* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
+* SPACE stops the picture for one player in a network battle too, while the host's clock goes on. It is the port's own
+  key; nothing falls out of step, but that player sees the battle late from then on. Read in the code, not tried.
+* The planet attacked on the bombardment screen (`App::play_siege`) has the same 0.25 seconds; what the original does
+  there was not read.
+* The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `pin.py` in `MOO3_RE/tools_scratch` with 14 copies on two processors and 16 busy loops shows this fault with the old code, but not in every
-  round. A stand-in host that answers late (`answer_late`) shows it every time: write that test first.
+* To slow a client down from outside, stop and resume its process twice a second: `slow91.py` with `live.py` in
+  `MOO3_RE/battlectl`. Read the countdown against real time.
