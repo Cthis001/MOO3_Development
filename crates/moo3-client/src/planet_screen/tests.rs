@@ -616,6 +616,46 @@ fn a_structure_leaves_the_infrastructure_panels_foot_as_it_was() {
     assert_eq!(foot(&d), says("Change", [false, false]));
 }
 
+/// Two areas of a kind on their way in one region each show their own entry
+/// of the queue: the Ithkul's second Industry area has 3 turns left on QA's
+/// turn 4 save (`qaB_ithkul_t04.gam`), not the first one's 1.
+#[test]
+fn two_areas_of_a_kind_on_their_way_show_their_own_turns() {
+    use moo3_sim::zoning::{Zone, OPEN, QUEUED};
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let p = &mut state.galaxy.systems[at.0].as_mut().unwrap().planets;
+    let p = p.iter_mut().find(|p| p.orbit == at.1).unwrap();
+    p.body.regions[3].areas.0 = [None; 3];
+    let zone = |state| Zone {
+        kind: AreaKind::Industry.code(),
+        state,
+        region: 3,
+        ..Zone::default()
+    };
+    // A place only planned takes no entry.
+    p.zones = vec![zone(OPEN), zone(QUEUED), zone(QUEUED)];
+    let kind = u16::from(AreaKind::Industry.code());
+    let cost = Fixed::from_int(150);
+    let mut item = moo3_sim::shipyard::BuildItem::new(kind, 1, cost, Fixed::ZERO, Fixed::ONE);
+    (item.region, item.min_turns) = (Some(3), 2);
+    let mut started = item.clone();
+    (started.progress, started.turns) = (149, 1);
+    p.improvement_queue = vec![started, item];
+    // Money and industry enough that only the least turns count.
+    p.budget.shares = [0, 0, 0, 1000, 0, 0, 0];
+    p.budget.balance = 100_000;
+    p.economy.industry = Fixed::from_int(1000);
+    let p = p.clone();
+    let d = Desk::new(&state, at, &layouts);
+    let turns = |place| {
+        let k = structures::queued_at(&p, place)?;
+        economics::improvement_turns(&d.game(), &p, k)
+    };
+    assert_eq!([0, 1, 2].map(turns), [None, Some(1), Some(3)]);
+}
+
 /// Picking a kind in the box works out anew whether the button works
 /// (`0x583270`), a structure picked or not; it then adds to the region that
 /// is lit.

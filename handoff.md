@@ -1,9 +1,11 @@
-# Handoff: what follows a retreat from an assault (parts of rows 8.1 and 8.2), 2026-12-28
+# Handoff: build queues just after loading early saves (row 7.14), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
+([the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
+[what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
+[a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
 [how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
 [the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
 [a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
@@ -148,24 +150,18 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.1-after-a-retreat.md). Network protocol 86, for QA's landing save of turn 202 (Pinell IV, 57 ships).
+[Plan and figures](docs/plans/early-save-build-queues.md). Display only: turn rules, dice and network protocol are unchanged.
 
-* **Fighters stay when their carrier gets away.** They fight on and can still win the battle, so GENERAL RETREAT there is
-  VICTORY 0 / 57 as in the original, not DEFEAT.
-* **Ships that got away still bombard and land** after a battle their side won, so the troops take the planet and the
-  bombardment page lists all 57 ships.
-* Turns played before keep the old way (`PastRules::retreats_take_all`).
+* **Evon and Ithkul turn 5 are chance.** The viceroy queues one more area as the loaded turn opens, by dice. With 20 of 60
+  dice the port gives every one of the original's figures, a turn later too for the Evon.
+* **A second area of the same kind in one region shows its own turns left** (Ithkul turn 4: 3, not 1).
+* **The top bar cuts each planet's industry to a whole number** (Evon turn 1: 47, not 48). Food and minerals are still rounded.
 
 ## Left
 
-* The rule is read from the original's code and QA's saves; a battle in the running original was not recorded for it.
-* QA has not yet played the save again in a build with this.
-* From the thread before: our fleet at Tania lasts 3 to 6 seconds longer than recorded from three sides
-  ([its handoff](docs/handoffs/tania-battle-length/handoff.md)).
+* For QA: compare a loaded save's production, expenses and Colony Ship turns only where both games queued the same kind of
+  area. Turns left on second areas can be checked again; where they still differ with the same queue, it is something new.
 
 ## Traps
 
-* With only some ships told to go, a battle with nobody in reach stands still until its time runs out, in the original too.
-* `MOO3_RE/retreat85/zz_pinell.rs` plays the save with a retreat at a chosen time and many dice: put it into
-  `crates/moo3-sim/tests/`, and take it out before committing.
-* A task force's fighters are task forces of their own in the original (kind 3). Rules that name "task forces" often mean kind 1 only.
+* Equal figures on every reopening do not rule chance out: both games repeat their dice after a load.

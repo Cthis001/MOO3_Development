@@ -1591,7 +1591,9 @@ and goes up again, to 1: 0.8 seconds a pulse. Ported (`main_screen::pulse`).
   from planet slot `0x2d0` for food, and `+0x28` and `+0x08` + `+0x18` for
   minerals. The text is red when the first is below the second. Ported
   (`main_screen::production`, `needs`), as is `IndProdT`, which sums
-  planet slot `0x2d4` (the port rounds each planet's industry).
+  planet slot `0x2d4` (`0x699570`): each planet's industry cut to a
+  whole number (`0x6f3b30`), where food and minerals are rounded
+  (`0x6f3b50`). The Evon's 47.78 on turn 1 reads 47.
 
 * `PPntPrdT` sums planet slot `0x30c` (`0x69b4e0`): slot `0x5b4`
   (`0x6a12a0`, build points bought in `OverDriveProd` tiers from the
@@ -2324,7 +2326,14 @@ drop-down `0x583270`):
   a fertility icon (`ico_fertility00` to `04`) and the `PLFRT` word, its
   people, its buildings and its areas (`DEANM` names, each with its
   output), then the places zoned for it and not built
-  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left). No line
+  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left). The turns
+  come from a table of the first four queue entries (slot `0x31c`,
+  `0x69b660`: kind, region, the turns of everything up to it, its
+  progress). A line takes the first one of its kind and region and strikes
+  it out (`0x5815e0`), so a second area of that kind there shows its own
+  turns. The original also calls the table's fourth area "Planned", lets a
+  place only planned take an entry, and has no turns for a fifth area; the
+  port does not copy those. No line
   parts the blocks (Achird I's whole list scrolled through in the original,
   QA 342).
 - The drop-down lists `DEATP` 1 to 7 as `PLTDEACF` ("%DEA%, %cost% PP",
@@ -5578,6 +5587,17 @@ has that list, so in NEW DESIGN it returns at once.
   last design's name (`SysCorOut098` in cthis's turn-26 screenshot), the bucket its
   parts with the first line picked, and CONFIRM DESIGN (`SDButn06`) is
   shown. CLEAR QUEUED (`ClrQuedB`) is hidden (`+0x9c`).
+- **The copy leaves out what the empire has not researched** (`0x5099a0`,
+  both tabs, 2026-12-28). Each frame part (hull size, hull style, armor class,
+  thickness) is looked up in the catalog by its technology (`+0x10`) and put in
+  from there; one not found is dropped, and the totals are worked out without
+  it. The other parts are copied as they are. The Evon save of turn 20 knows
+  No Armor and Light Armor only, so its "Defense Base" (Very Light) opens as
+  "Titanium", 10 AU, 100 points, deflection 2.00, 308 AU; with Very Light known
+  (Trilarian turn 41) it is 8 AU, 50, 1.00, 305 AU. SELECTED ITEM INFORMATION
+  names the class and thickness last put in any design (`+0x130`, `+0x12c`):
+  No Armor on NEW DESIGN, as `0x4ff1e0` puts the first in; on CURRENT DESIGNS
+  that of the design picked before (`original-bugs.md`, 208).
 - CURRENT DESIGNS (flag 0): the three drop-downs are the filters (Ship
   Size, Mission, Stealth, all ALL); `0x517cd0` fills `SR000000` with a
   `CurrentDesignEntry` for each design the filters let through
