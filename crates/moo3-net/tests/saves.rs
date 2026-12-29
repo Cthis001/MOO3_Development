@@ -167,6 +167,25 @@ fn played() -> SaveGame {
             });
             orders.push(b);
         }
+        // A second auto-run, as it is since protocol 90: the computer's orders
+        // come first on two turns that the player ends.
+        let shared = [(28, Controller::Ai), (29, Controller::Human)];
+        if turn == shared[0].0 - 1 {
+            let mut b = CommandBuffer::new(Issuer::System, state.turn);
+            b.push(Command::HandOver {
+                empire: me,
+                controller: Controller::Ai,
+            });
+            orders.push(b);
+        }
+        for (_, controller) in shared.into_iter().filter(|s| s.0 == turn) {
+            let mut b = CommandBuffer::new(Issuer::System, state.turn);
+            b.push(Command::ShareTurn {
+                empire: me,
+                controller,
+            });
+            orders.push(b);
+        }
         if !computers.contains(&turn) && turn != gone {
             let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
             // Another auto-run would have been stopped here.

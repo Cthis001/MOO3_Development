@@ -1,9 +1,10 @@
-# Handoff: a conquered planet changes hands at the end of the turn (row 8.2), 2026-12-29
+# Handoff: the computer's own orders under auto-run (row 9.100), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
+([a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
+[editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
 [a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
 [a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
 [other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
@@ -160,34 +161,37 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.2-planet-changes-hands.md); the original's code is in
-[`ground-combat.md`](docs/reverse-engineering/ground-combat.md), "Whose region is it". Network protocol 89; older games
-keep the older rule (`PastRules::conquests_in_battle`).
+[Plan](docs/plans/auto-run-computer-orders.md); what the original does, order by order, is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Auto-run's turns".
 
-* **A planet won in a ground battle works for its old owner to the end of that turn**: income, growth, unrest, queues,
-  orbitals and capital. The ownership check then hands it over (`breakaway.rs`, `conquer`).
-* **A region left empty stays with the invader who holds it.** The port gave it back to the planet's owner.
-* An invader on a planet's first region puts the rest of that check off (original bug 214, kept).
-* A lost capital is replaced as the next turn opens.
-* `moo3-client --battle invaded` (with `--load` or `--galaxy`) puts 150 of the nearest empire's troops on the player's
-  smallest colony, or at `--battle-star N`.
-
-## For QA
-
-1. Start with `--battle invaded --load SAVE` on a save with two planets or more. The start-up line names the star and orbit.
-2. Note Tax Income and the planet's figures, end the turn and fight the ground battle. The planet is the enemy's when the
-   turn is over; the SitRep has the ground battle's line and none for the lost planet, as in the original.
-3. The turn's money still counts the planet; from the next turn it does not.
-4. With `--battle-star` at the capital: the next turn opens with another capital, or the game is lost with the last planet.
+* **With auto-run on, the computer now gives all its orders for the player's empire on turn 1 and on the auto-run turn**,
+  and the player's come on top. Before, only the advisers did. On turn 1 the scouts are formed and sent before the player
+  touches anything; on the auto-run turn the task forces then lose the computer's duties.
+* The empire is made as the computer's, so it also starts with a computer's ship designs, and without the task forces a person starts with.
+* Auto-run to turn 2 counts. Ctrl+2 makes the next turn the auto-run turn, with all that belongs to it.
+* A turn rule: protocol 90, a new order (`Command::ShareTurn`), `rules-90.moo3save`. Games begun before play on as they did.
 
 ## Left
 
-* A computer landing on the player by itself has not been seen in either game.
-* A conquered planet of the Guardian was not looked up in the original; it passes as before.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Row 9.100 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Seen while reading, not looked into: in the original a person's own AI player also notes the stances it sees
+  (order 31) and moves the border policy after a changed one (`0x6378f0`); `ai::advisers` does not call `border_policies`.
+
+## For QA
+
+New games on the newest build, auto-run set on START NEW GAME (OPTIONS):
+
+1. Auto-run 5: on turn 1, before END TURN, FLEETS shows two scout task forces already sent, no colony task force formed by the
+   military, and Ship Design has more designs than in a game without auto-run.
+2. Give an order on turn 1 (a new task force from the reserve, a design) and end the turn: it is carried out.
+3. Turns 2 to 4 end by themselves; turn 5 waits. Its task forces go on along their routes but have no computer's duty.
+4. Ctrl+2 while turns run: the next turn waits.
+5. SAVE GAME on turn 1 and load it: the scouts are still sent, and the game is the player's from then. The autosave of turn 1
+   opens as a game without auto-run does: that is the original's own.
+6. Auto-run 0: turn 1 is as it was.
 
 ## Traps
 
-* `GameState::past` cannot be set from an integration test: play old rules with `advance_by`.
-* Three builds at once run this PC out of memory ("paging file is too small", os error 1455). It is no fault of the
-  code: build with `-j 4`.
+* A person's turn that the computer opens is looked at through `Session::view`; `Session::state` has none of its orders yet.
+* `MOO3_RE/autorun2` has the script that records every order of the running original (`trace.py`, a breakpoint at `0x6faf70`)
+  and `game.sh`, which plays a new game to a turn with it attached.

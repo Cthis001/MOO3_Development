@@ -308,3 +308,47 @@ fn an_empire_handed_over_changes_hands_as_the_turn_ends() {
     assert_eq!(why, [none, Rejection::NotAllowed]);
     assert_eq!(g.empires[1].controller, Controller::Human);
 }
+
+/// A turn a person shares with the computer has all the computer's orders and
+/// then the person's; who has the empire after is as the order says.
+#[test]
+fn a_shared_turn_has_the_computers_orders_and_the_persons() {
+    let me = EmpireId(3);
+    let name = || {
+        let name = "Mine".into();
+        buffer(human(2), 0, vec![Command::SetName { name }])
+    };
+    let share = |empire: EmpireId, controller| {
+        let c = Command::ShareTurn { empire, controller };
+        buffer(Issuer::System, 0, vec![c])
+    };
+    let mut plain = game();
+    let theirs = plain.advance(&[]);
+    for to in [Controller::Ai, Controller::Human] {
+        let mut g = game();
+        // Without the order the person's are refused.
+        let refused = g.clone().advance(&[name()]);
+        assert_eq!(refused.rejected[0].reason, Rejection::IssuerIsAi);
+        let report = g.advance(&[share(me, to), name()]);
+        assert_eq!(report.rejected, []);
+        let given = |r: &moo3_sim::TurnReport| {
+            let mine = r.applied.iter().filter(|(i, _)| *i == human(2));
+            mine.map(|(_, c)| c.clone()).collect::<Vec<_>>()
+        };
+        let mut both = given(&theirs);
+        both.extend(name().commands);
+        assert_eq!(given(&report), both);
+        let e = g.empire(me).unwrap();
+        assert_eq!((e.name.as_str(), e.controller), ("Mine", to));
+    }
+    // Only the system shares a turn, of an empire the computer has.
+    let report = game().advance(&[
+        share(EmpireId(1), Controller::Ai),
+        buffer(human(1), 0, share(me, Controller::Ai).commands),
+    ]);
+    let why: Vec<_> = report.rejected.into_iter().map(|r| r.reason).collect();
+    assert_eq!(
+        why,
+        [Rejection::NoSuchEmpire(EmpireId(1)), Rejection::NotAllowed]
+    );
+}

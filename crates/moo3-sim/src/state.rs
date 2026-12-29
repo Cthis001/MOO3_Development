@@ -4038,6 +4038,12 @@ pub struct GameState {
     /// ([`crate::shipyard::BuildItem::governor`]).
     #[serde(skip)]
     advising: bool,
+    /// The empire whose person's own orders are carried out while the computer
+    /// has it ([`Command::ShareTurn`]): they are a person's all the same (the
+    /// original tells them by the order's second object, which the computer's
+    /// have, `+0x10`).
+    #[serde(skip)]
+    by_hand: Option<EmpireId>,
     /// What each person's units cost when their turn opened, before their
     /// advisers' orders were applied (`+0x2bc` and `+0x2c0`, kept by the
     /// economy turn): the figure their maintenance budget is held against
@@ -4323,6 +4329,7 @@ impl GameState {
             opening: false,
             dice: None,
             advising: false,
+            by_hand: None,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
             loaded: false,
@@ -4816,6 +4823,7 @@ impl GameState {
             opening: false,
             dice: None,
             advising: false,
+            by_hand: None,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
             loaded: false,
@@ -4961,8 +4969,12 @@ impl GameState {
         }
         self.advising = false;
         self.check_treasury(id);
-        // Their planets' viceroys are part of the same run, and make
-        // no kept order.
+        self.viceroys_run(id);
+    }
+
+    /// The viceroys of a person's planets, which are part of their AI player's
+    /// run as the turn opens, and make no kept order.
+    fn viceroys_run(&mut self, id: EmpireId) {
         if let Some(rules) = self.races.clone() {
             if let Some(e) = self.empires.iter().find(|e| e.id == id) {
                 crate::homeworld::run_viceroys(&rules, &mut self.galaxy.systems, e);
@@ -4988,6 +5000,13 @@ impl GameState {
         // As between turns, so that it comes out the same in
         // [`Self::opened_for`].
         let dice = self.dice.take();
+        // On turn 1 the military puts a person's first ships together
+        // (`0x6383b0`), as the computer never does.
+        if let (0, Some(rules)) = (self.turn, self.fleet_rules.clone()) {
+            if let Some(e) = self.empires.iter().find(|e| e.id == id) {
+                crate::fleet::form_starting_task_forces(&rules, &mut self.fleets, e);
+            }
+        }
         self.advise(id);
         self.dice = dice;
         let formed = self.fleets.task_forces.iter().skip(first);
@@ -5007,6 +5026,33 @@ impl GameState {
         seen
     }
 
+    /// The game with the computer's orders for this turn carried out for `id`,
+    /// which it has, before any of the person's who shares the turn with it
+    /// ([`Command::ShareTurn`]): the original gives them as the turn opens
+    /// (`0x4ac4b0`) and does them at once on the player's own game. For looking
+    /// at only, as [`Self::with_orders_shown`]; each task force formed has the
+    /// number the turn's orders name it by.
+    pub fn opened_by_computer(&self, id: EmpireId, controller: Controller) -> GameState {
+        let mut seen = self.clone();
+        let mut made = Made::new(self.fleets.task_forces.len());
+        let orders = ai::orders(self, id);
+        seen.kept_upkeep.push((id, self.unit_upkeep(id)));
+        seen.check_treasury(id);
+        for mut c in orders {
+            let count = seen.fleets.task_forces.len();
+            let _ = seen.carry_out(Issuer::Empire(id), &mut c, &mut made);
+            if c.forms_task_force() && seen.fleets.task_forces.len() == count {
+                seen.fleets.push_none(id);
+            }
+        }
+        seen.viceroys_run(id);
+        if let Some(e) = seen.empire_mut(id) {
+            e.controller = controller;
+        }
+        seen.reports.clone_from(&self.reports);
+        seen
+    }
+
     /// A copy on which orders are carried out as the advisers' own, to see
     /// what they leave.
     pub(crate) fn advised(&self) -> Self {
@@ -5019,8 +5065,14 @@ impl GameState {
     /// computer's always do, a person's while their advisers' orders are
     /// carried out.
     fn governs(&self, id: EmpireId) -> bool {
-        self.advising
-            || self
+        self.advising || self.orders_itself(id)
+    }
+
+    /// Whether an order of `id` is the computer's own: it has the empire, and
+    /// the order is not the person's who shares the turn with it.
+    fn orders_itself(&self, id: EmpireId) -> bool {
+        self.by_hand != Some(id)
+            && self
                 .empire(id)
                 .is_some_and(|e| e.controller == crate::empire::Controller::Ai)
     }
@@ -6309,9 +6361,8 @@ impl GameState {
     /// of its list ([`crate::Empire::settling`]). A person's own orders do
     /// not touch the list.
     fn ask_settling(&mut self, id: EmpireId, star: moo3_core::StarId, orbit: u8) {
-        let advised = self.advising;
+        let theirs = self.governs(id);
         if let Some(e) = self.empire_mut(id) {
-            let theirs = e.controller == crate::empire::Controller::Ai || advised;
             if theirs && !e.settling.contains(&(star, orbit)) {
                 e.settling.push((star, orbit));
             }
@@ -8904,11 +8955,19 @@ impl GameState {
         // does (`0x4c6ac0`), and one who is back has their orders taken.
         let first_new = self.fleets.task_forces.len();
         let mut opened = Vec::new();
+        // Whose computer's orders the person's own follow, and who has the
+        // empire after those of the computer.
+        let mut shared: Vec<(EmpireId, Controller)> = Vec::new();
         for b in orders {
             if b.issuer != Issuer::System || b.turn != self.turn {
                 continue;
             }
             for c in &b.commands {
+                if let Command::ShareTurn { empire, controller } = c {
+                    if self.shares_turn(*empire) && !shared.iter().any(|s| s.0 == *empire) {
+                        shared.push((*empire, *controller));
+                    }
+                }
                 if let Command::SetController { empire, .. } = c {
                     // Refusals are reported with the turn's other orders.
                     let _ = self.apply(b.issuer, c);
@@ -8999,7 +9058,12 @@ impl GameState {
                     Issuer::System => None,
                     Issuer::Empire(id) => match self.empire(id) {
                         Some(e) if !e.alive => Some(Rejection::NoSuchIssuer),
-                        Some(e) if e.controller == Controller::Ai => Some(Rejection::IssuerIsAi),
+                        Some(e)
+                            if e.controller == Controller::Ai
+                                && !shared.iter().any(|s| s.0 == id) =>
+                        {
+                            Some(Rejection::IssuerIsAi)
+                        }
                         Some(_) => None,
                         None => Some(Rejection::NoSuchIssuer),
                     },
@@ -9018,6 +9082,9 @@ impl GameState {
         }
         buffers.sort_by_key(|b| b.issuer);
 
+        // The computer's orders come before those of the person who shares the
+        // turn, who names the task forces they form as their own.
+        let mut before: Option<(Issuer, Made)> = None;
         for b in buffers {
             let scraps = |c: &Command| {
                 matches!(
@@ -9028,7 +9095,11 @@ impl GameState {
             let scraps = b.commands.iter().any(scraps);
             let forbids = |c: &Command| matches!(c, Command::SetForcedLabour { allowed: false });
             let forbids = b.commands.iter().any(forbids);
-            let mut made = Made::new(first_new);
+            let second = before.take().filter(|m| m.0 == b.issuer);
+            let after_computer = second.is_some();
+            let mut made = second.map_or_else(|| Made::new(first_new), |m| m.1);
+            let sharing = shared.iter().find(|s| Issuer::Empire(s.0) == b.issuer);
+            self.by_hand = sharing.filter(|_| after_computer).map(|s| s.0);
             for (id, forces) in &opened {
                 if b.issuer == Issuer::Empire(*id) {
                     made.forces.extend(forces);
@@ -9042,6 +9113,18 @@ impl GameState {
                         command: Some(i),
                         reason,
                     }),
+                }
+            }
+            self.by_hand = None;
+            if let (Some(&(id, controller)), false) = (sharing, after_computer) {
+                before = Some((b.issuer, made));
+                // The viceroys are part of the computer's run as the turn
+                // opens, so they come before the person's orders.
+                self.viceroys_run(id);
+                let cost = upkeep.iter().find(|u| u.0 == id);
+                self.kept_upkeep.extend(cost.copied());
+                if let Some(e) = self.empire_mut(id) {
+                    e.controller = controller;
                 }
             }
             if scraps {
@@ -9246,6 +9329,7 @@ impl GameState {
     /// looking at only: the turn is played from the game itself.
     pub fn with_orders_shown(&self, me: EmpireId, orders: &[Command]) -> GameState {
         let mut seen = self.clone();
+        seen.by_hand = Some(me);
         let mut made = Made::new(self.fleets.task_forces.len());
         for c in orders.iter().filter(|c| c.shows_at_once()) {
             let count = seen.fleets.task_forces.len();
@@ -9256,8 +9340,16 @@ impl GameState {
                 seen.fleets.push_none(me);
             }
         }
+        seen.by_hand = None;
         seen.reports.clone_from(&self.reports);
         seen
+    }
+
+    /// Whether the computer has the living empire `id`, so that a person can
+    /// share a turn with it ([`Command::ShareTurn`]).
+    fn shares_turn(&self, id: EmpireId) -> bool {
+        self.empire(id)
+            .is_some_and(|e| e.alive && e.controller == Controller::Ai)
     }
 
     /// Check and apply one command.
@@ -9275,9 +9367,17 @@ impl GameState {
                 .empire(*empire)
                 .map(|_| ())
                 .ok_or(Rejection::NoSuchEmpire(*empire)),
-            (Issuer::Empire(_), Command::SetController { .. } | Command::HandOver { .. }) => {
-                Err(Rejection::NotAllowed)
-            }
+            // [`Self::apply_orders`] does it with the empire's orders.
+            (Issuer::System, Command::ShareTurn { empire, .. }) => self
+                .shares_turn(*empire)
+                .then_some(())
+                .ok_or(Rejection::NoSuchEmpire(*empire)),
+            (
+                Issuer::Empire(_),
+                Command::SetController { .. }
+                | Command::HandOver { .. }
+                | Command::ShareTurn { .. },
+            ) => Err(Rejection::NotAllowed),
             (Issuer::Empire(id), Command::SetName { name }) => {
                 let name = name.trim();
                 let chars = name.chars().count();
