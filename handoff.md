@@ -1,9 +1,10 @@
-# Handoff: RESUME GAME opens LOAD GAME in MULTI-PLAYER SETUP (row 7.14), 2026-12-29
+# Handoff: small faults of drawing and keys (rows 7.14 and 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
+([RESUME GAME opens LOAD GAME](docs/handoffs/resume-game-panel/handoff.md),
+[the computer's own orders under auto-run](docs/handoffs/auto-run-computer-orders/handoff.md),
 [a conquered planet changes hands at the end of the turn](docs/handoffs/planet-changes-hands/handoff.md),
 [editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
 [a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
@@ -162,39 +163,42 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/7.14-resume-game-panel.md); what the original does is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Multi-player setup".
+[Plan and outcome, fault by fault](docs/plans/small-drawing-key-faults.md); what the original does is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md). Drawing, clicks and keys only: no turn rule, save or protocol changed.
 
-* **RESUME GAME opens the LOAD GAME panel** over MULTI-PLAYER SETUP. LOAD, or a double click, fills GAME PARAMETERS in,
-  and CREATE hosts the save. The games box lists no saves any more.
-* **The names come from the save**: Player Name is its first empire's, Game Name the network game's, or `GAME` and a
-  number if it has none. The player keeps that name afterwards. That, and Escape doing nothing over the panel, are the
-  original's own (bugs 215 and 216, kept).
-* Each opening of GAME PARAMETERS or SELECTED GAME INFO fills the names in anew, with the cursor in no box.
-* **A save holds the network game's name**: save version 23, protocol 91, `rules-91.moo3save`. No turn rule changed.
+* **Fixed**: the UNREST and POPULATION CHANGES tabs, a click on the PLANETARY: heading, FIND IT letting the lit row go,
+  drop-downs scrolling near their edges, a bar on a star panel's list from five empires on, the line beside AGENT
+  INSERTION, Up and Down in the Combat Scheduler.
+* **Already the original's**: the lines of LOAD GAME and LOAD DEV PLAN, Victory's headings and forced labour, End Game's
+  Up and Down.
 
-## For QA, between two PCs
+## For QA, screen by screen
 
-The same new build on both: an older one is refused (protocol 91).
+Compare with the original on the same save.
 
-1. RESUME GAME shows LOAD GAME: your own saves, then the autosaves. CANCEL leaves the screen as it was; Escape does nothing.
-2. Host a new game called, say, TEST; let the other PC join, play a turn, SAVE GAME on both and leave.
-3. On the host: RESUME GAME, LOAD that save. Game Name is TEST, Player Name the first empire's. CREATE, let the other join
-   by LAN and then once by IP Address, LAUNCH, play a turn: both have the empires they had.
-4. The same from the other PC's save: it hosts, Game Name is TEST there too.
-5. A save made by an older build, or a single-player one, gets GAME and a number.
-6. LOAD, then CANCEL, LAN or IP Address, then CREATE GAME: a new game, not the save.
-7. DELETE GAME there deletes a save of the port's after the question. The original's saves cannot be deleted, on purpose.
+1. **Planet, DEMOGRAPHIC INFO, UNREST**: POPULATION CHANGES turns grey and lies under the box's edge; UNREST joins the box.
+2. **Planet, PLANETARY INFRASTRUCTURE**: pick a structure or an area, then click the PLANETARY: heading. The line goes
+   dark, the PLANETARY block lights, REMOVE THIS ITEM greys, and the item's particulars stay.
+3. **Encyclopedia**: pick a topic, type a keyword, FIND IT. No row is lit, nor in TABLE OF CONTENTS or SUBJECT INDEX
+   afterwards, until a topic is picked.
+4. **EMPIRE, DEVELOPMENT PLANS, PLANET CLASSIFICATION**, and any long drop-down: rest the pointer on its last or first
+   row. The list scrolls by itself. The port takes some two seconds from end to end; the original's speed goes with
+   the computer's.
+5. **PERSONNEL, ESPIONAGE, LIST OF SPIES, AGENT INSERTION**: no line between the tab and its box.
+6. **Combat Scheduler** with two battles or more, the pointer on the list: Up and Down move the outline. Which battle
+   SYSTEM VIEW then shows is worth a look in the original: read in its code, not watched.
+7. **A star with five empires or more**: its panel's list has a bar. Not seen in the original here; tell us what the
+   wheel does over it there.
 
 ## Left
 
-* The other multiplayer leftovers are for later threads: a watcher's health bars and "WAITING ON OTHER COMBATS"
-  (`SCHDEPEN`), section 5 of [the plan](docs/project-plan.md).
-* Tried here with two windows on one PC only (port 25711): the original's own LAN save hosted, joined by address, a turn
-  played, and the guest's autosave opened again with its game's name.
+* A panel open inside a department goes at once as the department is left; the original slides it shut first, a
+  quarter of a second (filmed at AGENT INSERTION). Every way out of a department would have to wait for it.
+* The wheel over a star panel's long list turns the map.
+* Seen on the way, not in the list: in PLANETARY INFRASTRUCTURE with an item picked, "Number of this item" stands
+  4 pixels higher in the original.
 
 ## Traps
 
-* `--host ADDRESS:PORT` opens this screen only with `--multiplayer`; with `--menu` it hosts a new game at once.
-* The kept-saves test (`moo3-net --test saves`) takes a quarter of an hour in a debug build on this PC.
-* `MOO3_RE/resume_panel` has `rp.py`, which drives two client windows, and `orig.py`, which clicks through the original.
+* `MOO3_RE/small714` has `orig.py` and `port.py`, which run the same click files (`o3.py` and on) in both games.
+* `port.py` loses a letter now and then when it types; the old build does too, so it is the script.
