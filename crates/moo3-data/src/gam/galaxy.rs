@@ -445,6 +445,7 @@ pub struct Planet {
     pub colony: Option<Colony>,
     pub field_160: u32,
     pub field_164: u16,
+    /// Its value as its last turn worked it out (`0x6a79e0`).
     pub field_168: u32,
     pub field_170: i64,
     pub field_178: u8,

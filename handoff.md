@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
+([which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
+[a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
 [the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
@@ -201,7 +202,7 @@ copy's memory. In the port by a test that clicks through the real layout with ev
   ([how](docs/plans/scheduler-goes-on.md)). It has no say in which intensity can be clicked.
 * Not looked into, from QA's `VERIFICATION_B-20261229T222940Z.md`: Lesath IV's production and spending differ on a just loaded
   turn 5 save (141 against 127 Production Points).
-* What the [last thread](docs/handoffs/later-battles/handoff.md) lists under "Left" stands.
+* What the [last thread](docs/handoffs/bombing-order/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

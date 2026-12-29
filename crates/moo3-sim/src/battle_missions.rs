@@ -15,7 +15,7 @@ use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 
 use crate::diplomacy::{Stance, NO_POLICY};
 use crate::empire::NEW_ORIONS;
-use crate::fleet::duty;
+use crate::fleet::{duty, HullKind};
 use crate::GameState;
 
 /// Attack a planet of the enemy (`SCHACT00`).
@@ -37,9 +37,9 @@ pub type Open = [bool; 5];
 /// The empire the Antarans and the Guardian fight as.
 const MONSTERS: EmpireId = crate::guardian::GUARDIAN;
 
-/// The most a planet's entry weighs in the target draw. The original's
-/// weights are whole numbers it squares; the port holds them here so the
-/// squares cannot overflow.
+/// The most a planet's entry weighed in the target draw until network protocol
+/// 100, so that the squares could not overflow. The original's do
+/// ([`crate::ground::wrapped_pick_by`]).
 const MOST_WEIGHT: i64 = 100_000_000;
 
 /// The dice a side's choice is made with.
@@ -346,7 +346,10 @@ fn task_force_hull(state: &GameState, tf: usize, all: bool) -> Fixed {
 /// forces, the warships only or every ship. The original scales each
 /// empire's ships by the technology factor (`0x631f30`) of every empire
 /// of the other side, but asks each of those empires about itself, so the
-/// factor is always 1 (bug 77); the port leaves it out.
+/// factor is always 1 (bug 77); the port leaves it out. The ships outside task
+/// forces are the empire's system ships there (system slot `0x14c`): an
+/// orbital is in its planet's own list and counts only for that planet
+/// ([`stations`]).
 pub fn strength(state: &GameState, star: StarId, side: &Side, all: bool) -> Fixed {
     let fleets = side
         .task_forces
@@ -360,9 +363,23 @@ pub fn strength(state: &GameState, star: StarId, side: &Side, all: bool) -> Fixe
         .filter(|s| !crate::battle::in_reserve(state, s))
         .filter(|s| side.empires.contains(&s.owner))
         .filter_map(|s| state.design(s.owner, s.design))
+        .filter(|d| d.kind != HullKind::Orbital || state.past.stations_guard_all)
         .filter(|d| all || d.mission < crate::military_ai::WARSHIP_MISSIONS)
         .fold(Fixed::ZERO, |a, d| a + d.combat.defenses.hull);
     fleets + local
+}
+
+/// The hull points of the orbitals at a planet (planet slot `0xf4`,
+/// `0x6a96b0`, over its own list `+0x194`).
+fn stations(state: &GameState, star: StarId, planet: &crate::system::Planet) -> Fixed {
+    state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| !s.gone && Some(s.owner) == planet.owner && s.guards(star, planet.orbit))
+        .filter_map(|s| state.design(s.owner, s.design))
+        .filter(|d| d.kind == HullKind::Orbital)
+        .fold(Fixed::ZERO, |a, d| a + d.combat.defenses.hull)
 }
 
 /// The highest border policy (`0x5be080`) any empire of `me` has towards
@@ -393,14 +410,16 @@ fn at_war(state: &GameState, a: EmpireId, b: EmpireId) -> bool {
 
 /// The planet the side would assault (`0x636880`) and whether it is one
 /// it has the advantage over. For each of the enemy's planets in the
-/// system, with `v` its value times its regions (`0x6a6ce0`), at least
-/// 100, its defence is its defences (`planet_defences`) times the average
-/// technology factor of its owner against the side's empires, plus the
+/// system, with `v` its value as its last turn left it
+/// ([`crate::classes::Standing::worth`]) times its regions (`0x6a6ce0`), at least
+/// 100, its defence is its defences (`planet_defences` and its [`stations`]) times
+/// the average technology factor of its owner against the side's empires, plus the
 /// enemy's strength `e`, and `r` the side's strength `m` over that (2
 /// when it is not above 0). When `r` is above the advantage needed, the
 /// planet goes in the first list with weight `ceil(v x (r - need))`;
 /// else in the second with `ceil(v x r)`, at least 1. Both are squared
-/// lists with a floor of 0.2 of the average; a draw from the first gives
+/// lists with a floor of 0.2 of the average, whose squares run over
+/// ([`crate::ground::wrapped_pick_by`]); a draw from the first gives
 /// an advantage, else one from the second gives a planet only.
 fn target(
     state: &GameState,
@@ -444,7 +463,9 @@ fn target(
                 continue;
             }
             let regions = i64::try_from(planet.body.regions.len()).unwrap_or(0);
-            let value = i64::from(values.value(star.0 as usize, planet).total());
+            let worth = planet.standing.worth;
+            let worth = worth.unwrap_or_else(|| values.value(star.0 as usize, planet).total());
+            let value = i64::from(worth);
             let v = (value * regions).max(100);
             let factor = match research {
                 Some(rules) if !me.empires.is_empty() => {
@@ -458,7 +479,11 @@ fn target(
                 }
                 _ => Fixed::ONE,
             };
-            let defence = crate::military_ai::planet_defences(state, planet) * factor + e;
+            let mut own = crate::military_ai::planet_defences(state, planet);
+            if !state.past.stations_guard_all {
+                own += stations(state, star, planet);
+            }
+            let defence = own * factor + e;
             let r = if defence > Fixed::ZERO {
                 m.checked_div(defence).unwrap_or(Fixed::from_int(2))
             } else {
@@ -467,27 +492,24 @@ fn target(
             let over = r - need;
             if over > Fixed::ZERO {
                 let w = crate::projects::ceil(Fixed::from_int(v) * over);
-                ahead.push((p, w.min(MOST_WEIGHT)));
+                ahead.push((p, w));
             } else {
                 let w = crate::projects::ceil(Fixed::from_int(v) * r).max(1);
-                behind.push((p, w.min(MOST_WEIGHT)));
+                behind.push((p, w));
             }
         }
     }
     let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
-    if !ahead.is_empty() {
-        return (
-            crate::ground::weighted_pick_by(&ahead, floor, |n| dice.roll(n)),
-            true,
-        );
-    }
-    if !behind.is_empty() {
-        return (
-            crate::ground::weighted_pick_by(&behind, floor, |n| dice.roll(n)),
-            false,
-        );
-    }
-    (None, false)
+    let found = !ahead.is_empty();
+    let list = if found { ahead } else { behind };
+    let picked = if state.past.stations_guard_all {
+        let list: Vec<_> = list.iter().map(|&(p, w)| (p, w.min(MOST_WEIGHT))).collect();
+        crate::ground::weighted_pick_by(&list, floor, |n| dice.roll(n))
+    } else {
+        let list: Vec<_> = list.iter().map(|&(p, w)| (p, w as i32)).collect();
+        crate::ground::wrapped_pick_by(&list, floor, |n| dice.roll(n))
+    };
+    (picked, found)
 }
 
 /// The computer's choice of mission for side `me` against `them`
@@ -680,6 +702,81 @@ mod tests {
     use super::*;
 
     const ALL: Open = [true; 5];
+
+    /// An orbital is in its own planet's list: it adds to that planet's defence
+    /// and not to its side's ships, which guard every planet there. Until
+    /// protocol 100 the port had all of them guard every planet.
+    #[test]
+    fn an_orbital_guards_its_own_planet_only() {
+        use crate::fleet::{Design, Ship};
+        let mut s = GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        let ai = crate::empire::Controller::Ai;
+        let mut e = crate::empire::Empire::new(EmpireId(0), String::new(), ai, 0, None);
+        let design = |kind, hull| {
+            let mut combat = crate::fleet::CombatProfile::default();
+            combat.defenses.hull = Fixed::from_int(hull);
+            Design {
+                data: None,
+                name: String::new(),
+                kind,
+                mission: 0,
+                warp_speed: Fixed::ZERO,
+                colony_pods: 0,
+                outpost_pods: 0,
+                troop_capacity: 0,
+                hull_size: 0,
+                bombard: Fixed::ZERO,
+                cost: Fixed::ZERO,
+                deleted: false,
+                obsolete: false,
+                combat: combat.into(),
+            }
+        };
+        e.designs = vec![
+            design(HullKind::System, 300),
+            design(HullKind::Orbital, 900),
+        ];
+        s.empires.push(e);
+        let star = StarId(5);
+        // Two system ships, two orbitals at the planet in orbit 2, one at 4.
+        for (design, orbit) in [
+            (0, None),
+            (0, None),
+            (1, Some(2)),
+            (1, Some(2)),
+            (1, Some(4)),
+        ] {
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+            s.fleets.ships.push(Ship {
+                id,
+                owner: EmpireId(0),
+                design,
+                star,
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+                people: None,
+                orbit,
+            });
+        }
+        let side = Side {
+            empires: vec![EmpireId(0)],
+            ..Default::default()
+        };
+        assert_eq!(strength(&s, star, &side, true), Fixed::from_int(600));
+        let mut planet = crate::specials::tests::planet(1);
+        planet.owner = Some(EmpireId(0));
+        planet.orbit = 2;
+        assert_eq!(stations(&s, star, &planet), Fixed::from_int(1800));
+        planet.orbit = 4;
+        assert_eq!(stations(&s, star, &planet), Fixed::from_int(900));
+        planet.orbit = 3;
+        assert_eq!(stations(&s, star, &planet), Fixed::ZERO);
+        s.past.stations_guard_all = true;
+        assert_eq!(strength(&s, star, &side, true), Fixed::from_int(3300));
+    }
 
     #[test]
     fn a_battles_dice_are_the_originals() {
