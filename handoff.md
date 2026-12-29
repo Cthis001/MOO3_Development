@@ -1,9 +1,10 @@
-# Handoff: a star's later battles in one turn (row 8.1), 2026-12-29
+# Handoff: the Combat Scheduler's rows against the original's (row 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
+([a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
+[the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
 [the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
@@ -173,34 +174,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-later-battles.md). The question was whether a fleet gone after a star's first battle
-still counts in the strength shown for the second. In the original it does (bug 220, kept), and the port now shows the same.
+[Plan and outcome](docs/plans/8.1-scheduler-rows.md). On QA's `kl206.gam` (KLACKON T206) all ten rows of SPACE COMBAT PHASE (who
+fights, their order, both strengths, both missions, the planet to assault) and all five of BOMBARDMENT PHASE, with their
+building counts, are now the original's.
 
-* **Strengths shown** are counted once, before the star's first battle. After a battle its row has what is left and what was
-  brought, "0 / 2" for a fleet an earlier battle cost.
-* **The battle itself** is fought without them. The port let ships that had got away from the first battle fight in the
-  second; the original does not. Protocol 99, `rules-99.moo3save`; earlier games keep the old rule
-  (`PastRules::later_battles_anew`).
-* **Missions** of the computer for all battles are chosen before the first, as in the original, not after it.
+* **A planet's orbital ships** count for its defences, not for the fleet.
+* **A battle needs a fleet** on one side, which is then listed first: no row for Tarsin.
+* **Ships away on an Antaran expedition** do not fight at the star they left.
+* **Buildings and areas destroyed the turn before** are gone when a save of the original's is loaded.
+* **An empire never met** is attacked by a draw with squared weights (9 against 4 for KLACKON).
 
-## Checked in both games
-
-`kl206.gam` (KLACKON T206, `MOO3_RE/revolt98`), END TURN, Tania's two battles committed one after the other. Both games: KLACKON
-2 / 2 against Trghugu 0 / 8, and 1 against Choralax 0. No fleet that fights in both battles was lost in the first here, so this
-does not show bug 220 itself: that is read in the original's code and tested in the port, not watched.
+Protocol 102, `rules-102.moo3save`; earlier games keep the old rules (`PastRules::older_scheduler_rows`,
+`loads_destroyed_buildings`).
 
 ## For QA
 
-A star with two battles of one fleet of ours, the fleet lost in the first: the second should still show it in the strength
-brought, and end "0 / N", in both games.
+`scheduler\kl206.gam`, END TURN: the ten rows in the plan's table, then the five planets to bombard (Solocka II, Voross III,
+Achird VI, Tegmine IV, Enzu II).
 
 ## Left
 
-* The differences the [last thread](docs/handoffs/last-turn-battles/handoff.md) listed in this save are not explained by this
-  one and are still there: Enemy Strength at Solocka 0 (the original 1), the order of Tania's rows, fewer planets to bombard.
-  At Solocka the original also starts on Assault Planet, the port on Defend Planet, perhaps from the same cause.
+* The rules were set against one save. Another late save with many battles would be a good second check.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `Scheduled::strength` is not what fights: `BattleRecord::ships` is. After a star's first battle the two differ.
+* A probe that loads a save of the original's must call `state.fleets.relist()` as the client does (bug 104). Without it
+  computer fleets stay home and the rows are wrong: Pinell had 60 enemy ships instead of 6.
+* The original's draws with the lists of `0x4201c0` mode 2 square the weights. "Plain list" in older notes may be wrong too.

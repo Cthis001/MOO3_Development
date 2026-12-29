@@ -180,8 +180,13 @@ pub use turn::{
 /// emptied, and a task force that got away from a battle keeps no colony ship from
 /// landing there;
 /// 99 the battles of a star are planned before the first is fought, and a task force
-/// that got away from one is not in the next.
-pub const PROTOCOL: u16 = 99;
+/// that got away from one is not in the next;
+/// 102 a battle needs a fleet: planets alone, with their orbital ships, fight nobody,
+/// and ships away on an Antaran expedition fight nowhere; orbital ships count for the
+/// defences of their planet and not for a side's fleet; and a game loaded from one of the
+/// original's saves leaves out the buildings destroyed in the turn before (100 and 101
+/// were given to other work).
+pub const PROTOCOL: u16 = 102;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
