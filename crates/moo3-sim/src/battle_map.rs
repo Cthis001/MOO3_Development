@@ -265,7 +265,10 @@ pub struct Piece {
     path_for: Option<[Fixed; 2]>,
     /// An orbital, which circles its planet ([`circle`]).
     pub circles: bool,
-    /// Its way after an enemy, with [`Map::ways`].
+    /// An empire's system ships, which come after everything else on the
+    /// original's lists.
+    pub system: bool,
+    /// Its way after an enemy or to where it hides, with [`Map::ways`].
     course: Option<Course>,
 }
 
@@ -304,6 +307,8 @@ const MARGIN: i64 = 3_400;
 const CORNER: i64 = 60_000;
 /// How wide a shadow a ship casts (`0x54d020`).
 const SHIP_SHADE: i64 = 1_200;
+/// Where planets and moons come in [`Piece::listed`].
+const LISTED_PLANET: u8 = 1;
 /// How much a ship's and a planet's shadow count (`0x54cdc0`).
 const SHIP_WEIGHT: u8 = 1;
 const PLANET_WEIGHT: u8 = 10;
@@ -330,6 +335,7 @@ impl Piece {
             path: Vec::new(),
             path_for: None,
             circles: false,
+            system: false,
             course: None,
         }
     }
@@ -343,6 +349,17 @@ impl Piece {
 
     pub fn place(&self) -> Point {
         self.at.map(Fixed::floor)
+    }
+
+    /// Where it comes on the original's lists, which go by kind: task forces,
+    /// planets, orbitals, system ships.
+    fn listed(&self) -> u8 {
+        match (self.planet, self.circles, self.system) {
+            (true, ..) => LISTED_PLANET,
+            (_, true, _) => 2,
+            (.., true) => 3,
+            _ => 0,
+        }
     }
 
     /// In 8192nds of a circle: 0 is +y, turning toward -x.
@@ -514,11 +531,19 @@ struct Shade {
     cells: Vec<u8>,
     /// The most shade so far, and the first cell that had it.
     best: (u8, i64),
+    /// The order in which a shadow's corners are looked through for the lowest.
+    corners: [usize; 4],
 }
+
+/// Of a shadow's far corners the original looks at the one on the right first
+/// (`0x54d910`). It matters when both are cut off at the edge of the map.
+const CORNERS: [usize; 4] = [0, 1, 3, 2];
+/// As until network protocol 86.
+const CORNERS_BEFORE: [usize; 4] = [0, 1, 2, 3];
 
 impl Shade {
     /// Over `places` and the middle.
-    fn new(places: &[Point]) -> Self {
+    fn new(places: &[Point], corners: [usize; 4]) -> Self {
         let [x, y] = [0, 1].map(|i| {
             let all = places.iter().map(|p| p[i]);
             let lo = all.clone().fold(0, i64::min) - MARGIN;
@@ -534,6 +559,7 @@ impl Shade {
             far: length([x.1 - x.0, y.1 - y.0].map(Fixed::from_int)).trunc(),
             cells: vec![0; (wide * high) as usize],
             best: (0, 0),
+            corners,
         }
     }
 
@@ -576,8 +602,8 @@ impl Shade {
     /// counts the rows from the map's first, so such a shadow falls in
     /// the wrong place. Kept.
     fn fill(&mut self, strip: [Point; 4], weight: u8) {
-        let mut low = 0;
-        for n in 1..4 {
+        let mut low = self.corners[0];
+        for n in self.corners {
             if strip[n][1] < strip[low][1] {
                 low = n;
             }
@@ -940,7 +966,7 @@ pub struct Map {
     /// How task forces after an enemy find their ways. `None` as until network
     /// protocol 79: they turn in an arc as the battle starts, make for one
     /// place all the time and go round nothing but planets.
-    ways: Option<Ways>,
+    ways: Option<Box<Ways>>,
 }
 
 /// What [`Map::advance`] needs to send task forces after their enemies as the
@@ -955,6 +981,31 @@ struct Ways {
     rng: GameRng,
     /// The pieces still in the battle.
     here: Vec<bool>,
+    /// Where the ships of each piece are, taken together: they fly to their
+    /// places in it by themselves, by a tenth of the way each tenth of a second.
+    /// What stands in the way is they (`0x5af6a0`, `0x532de0`). Nobody has
+    /// worked out where they are when the first ways are planned: all count as
+    /// at [0, 0] then, and so nobody goes round another.
+    ships: Vec<[Fixed; 2]>,
+    /// Those on cover orders go straight to where they hide, round nothing but
+    /// planets, and task forces are in the way where they are themselves, as
+    /// until network protocol 86.
+    covers_apart: bool,
+}
+
+impl Ways {
+    /// A tenth of a second goes by for the ships of `pieces`.
+    fn trail(&mut self, pieces: &[Piece]) {
+        if self.ships.len() != pieces.len() {
+            self.ships = pieces.iter().map(|p| p.at).collect();
+            return;
+        }
+        for (ships, p) in self.ships.iter_mut().zip(pieces) {
+            for k in 0..2 {
+                ships[k] += ((p.at[k] - ships[k]) * Fixed::from_int(STEP)).div_int(100);
+            }
+        }
+    }
 }
 
 /// A period, give or take up to a third of it in tenths of a second: a coin
@@ -1040,12 +1091,27 @@ impl Map {
                 p.heading = crate::battle_ways::START;
             }
         }
-        self.ways = Some(Ways {
+        self.ways = Some(Box::new(Ways {
             bodies,
             played,
             rng,
             here: vec![true; self.pieces.len()],
-        });
+            ships: Vec::new(),
+            covers_apart: false,
+        }));
+    }
+
+    /// Those on cover orders, and what is in the way, are as until network protocol 86
+    /// ([`Ways::covers_apart`]).
+    fn covers_apart(&self) -> bool {
+        self.ways.as_ref().map_or(true, |w| w.covers_apart)
+    }
+
+    /// They are so.
+    pub(crate) fn cover_apart(&mut self) {
+        if let Some(ways) = &mut self.ways {
+            ways.covers_apart = true;
+        }
     }
 
     /// Whether they do.
@@ -1085,8 +1151,12 @@ impl Map {
         });
         let others: Vec<Other> = (self.pieces.iter().enumerate())
             .filter(|&(n, q)| n != i && !q.planet && ways.here.get(n) == Some(&true))
-            .map(|(_, q)| Other {
-                at: q.place(),
+            .map(|(n, q)| Other {
+                at: match ways.ships.get(n) {
+                    _ if ways.covers_apart => q.place(),
+                    Some(at) => at.map(Fixed::floor),
+                    None => [0, 0],
+                },
                 heading: q.heading,
                 speed: q.pace,
                 moves: q.moves(),
@@ -1264,21 +1334,22 @@ impl Map {
             .filter(|q| !q.planet || q.side != side);
         // Whoever the computer leads has been weighed up before, and then
         // counts even when it can do no harm (`+0x83`).
-        let threats: Vec<Point> = here
+        let mut threats: Vec<&Piece> = here
             .clone()
             .filter(|q| q.side != side)
             .filter(|q| q.range > 0 || !(q.planet || q.circles || q.held))
-            .map(Piece::place)
             .collect();
         let ours = here.clone().filter(|q| q.side == side);
-        let mut walls: Vec<(Point, i64, u8)> =
-            ours.map(|q| (q.place(), SHIP_SHADE, SHIP_WEIGHT)).collect();
+        let mut walls: Vec<(u8, (Point, i64, u8))> = ours
+            .map(|q| (q.listed(), (q.place(), SHIP_SHADE, SHIP_WEIGHT)))
+            .collect();
         let weight = match bodies.side {
             None => Some(PLANET_WEIGHT),
             Some(owner) => (owner == side).then_some(SHIP_WEIGHT),
         };
         if let Some(weight) = weight {
-            walls.extend(bodies.all.iter().map(|&(at, wide)| (at, wide, weight)));
+            let all = bodies.all.iter();
+            walls.extend(all.map(|&(at, wide)| (LISTED_PLANET, (at, wide, weight))));
         }
         if walls.is_empty() {
             self.wander(p, rng);
@@ -1286,15 +1357,42 @@ impl Map {
         }
         let places = here.map(Piece::place);
         let places: Vec<Point> = places.chain(bodies.all.iter().map(|b| b.0)).collect();
-        let to = Shade::new(&places).cast(&threats, &walls);
-        self.pieces[p].go(to, false);
+        // Of cells in as much shade the first to be so wins, so it matters
+        // which shadows come first.
+        let corners = if self.covers_apart() {
+            CORNERS_BEFORE
+        } else {
+            threats.sort_by_key(|q| q.listed());
+            walls.sort_by_key(|w| w.0);
+            CORNERS
+        };
+        let threats: Vec<Point> = threats.into_iter().map(Piece::place).collect();
+        let walls: Vec<_> = walls.into_iter().map(|w| w.1).collect();
+        let to = Shade::new(&places, corners).cast(&threats, &walls);
+        self.make_for(p, to);
+    }
+
+    /// Piece `p`, on cover orders, makes for `to`. One movement order is kept
+    /// for all the places it hides at (`0x54c030`, `0x54c1f0`): it goes on as
+    /// it was until it next plans its way.
+    fn make_for(&mut self, p: usize, to: Point) {
+        let apart = self.covers_apart();
+        let p = &mut self.pieces[p];
+        if !apart {
+            (p.goal, p.patrol) = (None, None);
+            p.course
+                .get_or_insert_with(Course::default)
+                .make_for(to.map(Fixed::from_int));
+        } else {
+            p.go(to, false);
+        }
     }
 
     /// A place rolled at random (`0x54be60`).
     fn wander(&mut self, p: usize, rng: &mut GameRng) {
         let mut roll = || rng.range_i64(0, WANDER) - rng.range_i64(0, WANDER);
         let to = [roll(), roll()];
-        self.pieces[p].go(to, false);
+        self.make_for(p, to);
     }
 
     /// [`Map::hide`] as until network protocol 72: behind every armed planet,
@@ -1399,6 +1497,9 @@ impl Map {
                 }
                 self.steer(i, &planets);
                 self.pieces[i].advance(ways.is_some());
+            }
+            if let Some(ways) = &mut ways {
+                ways.trail(&self.pieces);
             }
         }
         self.ways = ways;
@@ -1723,6 +1824,87 @@ mod tests {
         assert!(behind_planet(at), "{at:?}");
         let own = hides_at(Some(0), false);
         assert!(behind_planet(own), "{own:?}");
+    }
+
+    /// The battle at Tania as a recording of the original starts, the enemy in
+    /// the south: its ten task forces, the planet with its two moons, and our
+    /// system ships.
+    fn tania(apart: bool) -> Map {
+        let f = Fixed::from_int;
+        let x = [
+            0, -3_600, 3_600, -7_200, 7_200, -1_800, -5_400, 1_800, -9_000, 5_400,
+        ];
+        let forces = x.iter().enumerate();
+        let mut ships = Piece::new(1, [4_675, 0], f(1_500), 6_000);
+        ships.system = true;
+        let mut pieces = vec![ships];
+        pieces.extend(forces.map(|(n, &x)| {
+            let y = if n < 5 { -31_875 } else { -35_475 };
+            Piece::new(0, [x, y], f(1_500), 6_000)
+        }));
+        pieces.push(Piece::planet(1, [0, 0], 6_000));
+        let moons = [[-7_363, -1_429], [5_571, 12_887]];
+        pieces.extend(moons.map(|at| Piece::planet(1, at, 0)));
+        let mut map = Map::new(pieces);
+        map.bodies = Some(Bodies {
+            all: vec![([0, 0], 1_200), (moons[0], 600), (moons[1], 600)],
+            side: Some(1),
+        });
+        map.finds_ways(Vec::new(), true, GameRng::new(3));
+        if apart {
+            map.cover_apart();
+        }
+        map
+    }
+
+    /// Where the original's carriers first make for in that battle. What they
+    /// hide behind and from is the same for all, but for themselves.
+    #[test]
+    fn carriers_hide_where_the_originals_do() {
+        let first = |n: usize, apart: bool| {
+            let mut map = tania(apart);
+            map.hide(n, &[true; 14], &mut GameRng::new(3));
+            let p = &map.pieces[n];
+            let goal = p.goal.or_else(|| p.course.as_ref().and_then(Course::goal));
+            goal.map(|g| g.map(Fixed::trunc)).unwrap()
+        };
+        assert_eq!(first(1, false), [-12_000, -37_200]);
+        for n in [3, 5, 10] {
+            assert_eq!(first(n, false), [-10_800, -37_200], "force {n}");
+        }
+        assert_eq!(first(9, false), [-7_200, -37_200]);
+        // Until network protocol 86 they made for somewhere else.
+        assert_ne!(first(5, true), [-10_800, -37_200]);
+    }
+
+    /// Nobody goes round another task force on the first way that is planned,
+    /// nor did those on cover orders at all until network protocol 86.
+    #[test]
+    fn those_who_hide_go_round_task_forces_from_their_second_way_on() {
+        let nearest = |far: i64, apart: bool| {
+            let f = Fixed::from_int;
+            let mut hider = Piece::new(0, [-far, 10_000], f(1_500), 1_000);
+            hider.cover = Some(Cover::default());
+            let other = Piece::new(1, [0, 10_000], f(1_500), 1_000);
+            let mut map = Map::new(vec![hider, other]);
+            map.finds_ways(Vec::new(), true, GameRng::new(3));
+            if apart {
+                map.cover_apart();
+            }
+            map.make_for(0, [12_000, 10_000]);
+            (1..=600)
+                .map(|t| {
+                    map.advance(t * STEP);
+                    map.distance(0, 1)
+                })
+                .min()
+                .unwrap()
+        };
+        let near = Fixed::from_int(700);
+        assert!(nearest(12_000, false) > near);
+        assert!(nearest(12_000, true) < near);
+        // Past it before there is a second way.
+        assert!(nearest(1_000, false) < near);
     }
 
     #[test]

@@ -802,6 +802,11 @@ plan a way over cells of 600, as fighters do, every 2.5 seconds, a third more or
 * a task force is nothing to go round if it moves, as fast as this one, facing within
   991 of 8192 of the same way;
 * the straight line is looked at first, and there every task force counts, at 1800;
+* where a task force stands in the way is where its *ships* are, taken together, a second
+  behind it on the move (`+0x26`, see "The ways fighters fly"). When the first ways are planned
+  nobody has worked that out, and all seem to count as at [0, 0]: nobody goes round another then
+  (6 of 6 recorded first ways with a force in line are straight, 218 of 225 later ones are
+  not). Where `+0x26` is first set was not read;
 * every second plan uses the cells of the one before it, and what was closed then
   stays closed. That plan does not start its way anew either: the force flies on to where it
   was going and counts its places from there. This is why the ways recorded jump;
@@ -822,8 +827,10 @@ went round planets alone. At Tania with the enemy in the east our fleet then las
 32.9 seconds (96 dice, 13 of them from there), and now 33.8; in the
 one recording of its last hit from there it lasts 34.1. What is simpler or a guess:
 
-* what a person orders, cover and orbitals still use the older way finding
-  (see "Ways around the planets");
+* what a person orders and orbitals still use the older way finding
+  (see "Ways around the planets"). Cover orders did too until network protocol 87
+  (`PastRules::covers_apart`), and task forces were in the way where they are themselves, in
+  the first ways too ([plan](../plans/8.1-fleet-lasts-at-tania.md));
 * all ships of a task force are at its one place, and fighters fly from
   where their carrier is.
 
@@ -1101,7 +1108,14 @@ corners on the cells and kept within 60000. Every cell in the strip
 owns (owner `0xaa`); behind one its own side has, 1. A cell is
 a byte, so it wraps. The first cell to come out above all others is where
 the task force goes (`0x54c030`, kept on a movement order `0x54ece0` and
-pointed again by `0x54c1f0`).
+pointed again by `0x54c1f0`). It is one order all along, flown as in "The ways task forces
+fly": a new goal does not start the way anew.
+
+What comes first matters, for the first cell wins. Threats and things to hide behind go in the order of
+the game's lists: task forces, planets and moons, orbitals, system ships. A strip's lowest corner is looked
+for in the order near left, near right, far right, far left, so of two far corners cut off at
+the same edge the right one counts. With both, all 81 recorded first goals of the carriers at Tania
+come out; the port had them wrong until network protocol 87 when the enemy started in the south.
 
 **In the port** (`battle_map::{Cover, Map::hide}`, `battle::cover`):
 `CombatShip::cover` marks a ship whose task force has mission 2 to 7,
@@ -1158,7 +1172,7 @@ they move the same way at the same speed: see "The ways task forces fly".
 
 **In the port** (`battle_map::Map::{way, steer}`, `Map::played`, set when
 the battle is filmed; since network protocol 80 only for what a person
-orders, cover and orbitals): steps 1 to 4 for planets, with the port's one
+orders and orbitals, since 87 not for cover): steps 1 to 4 for planets, with the port's one
 planet size (1000), searched to the end in one go (it has no frames to
 spread it over), costs in halves so they stay whole. A task force looks
 for a new way when its goal has moved more than a cell from the one the

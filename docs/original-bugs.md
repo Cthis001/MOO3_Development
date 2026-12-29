@@ -370,6 +370,9 @@ These original faults are corrected:
   game reads the second place of a list that has one, and gets what was in that memory before. That is often
   [0, 0], where the planet stands, so the group goes there and attacks it. The port does the same
   ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "The ways fighters fly").
+* **The first ways in a watched battle go straight through other task forces** (`0x5b0680`, `0x5af6a0`): the first ways are planned before
+  the game has worked out where anybody's ships are, so nobody goes round another task force until the ways after, a few seconds later. The
+  port does the same ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "The ways task forces fly").
 
 ## Dead code, not a fault
 

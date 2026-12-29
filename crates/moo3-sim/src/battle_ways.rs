@@ -469,6 +469,18 @@ impl Course {
         self.look_at = 0;
     }
 
+    #[cfg(test)]
+    pub(crate) fn goal(&self) -> Option<[Fixed; 2]> {
+        self.goal
+    }
+
+    /// Go to a place, with no enemy to look at. A way it is on it keeps until
+    /// it plans anew.
+    pub(crate) fn make_for(&mut self, goal: [Fixed; 2]) {
+        self.goal = Some(goal);
+        self.way.get_or_insert_with(Way::default);
+    }
+
     /// Look at the enemy when it is time to (`0x5505d0`, `0x54fd40`).
     fn look(&mut self, me: &Mover, q: &Quarry, (t, every): (i64, i64), rng: &mut GameRng) {
         if self.look_at > t {
@@ -555,8 +567,8 @@ impl Course {
         };
         if let Some(q) = quarry {
             self.look(me, q, (t, every), rng);
-            self.steer(me, around, (t, every), rng);
         }
+        self.steer(me, around, (t, every), rng);
         self.fly(me)
     }
 }

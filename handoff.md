@@ -1,9 +1,10 @@
-# Handoff: a woken player and a host that is just leaving (row 4.20), 2026-12-29
+# Handoff: how long our fleet lasts at Tania (row 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
+([a woken player and a leaving host](docs/handoffs/leaving-host-knock/handoff.md),
+[areas in progress under INCOME SOURCES](docs/handoffs/areas-in-progress/handoff.md),
 [build queues just after loading early saves](docs/handoffs/early-save-build-queues/handoff.md),
 [the armor Ship Design opens on](docs/handoffs/design-armor-not-researched/handoff.md),
 [what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
@@ -152,27 +153,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and causes](docs/plans/leaving-host.md). Client `net.rs` only; no message or turn rule changed, so the protocol number stays.
+[Plan and figures](docs/plans/8.1-fleet-lasts-at-tania.md). Network protocol 87, `PastRules::covers_apart`.
 
-* `a_woken_player_takes_over_with_the_others` failed once on GitHub's Windows machine. **The game was at fault**: a host that left
-  hung up on its players before it shut its door. A player just woken knocked in between, took the host for one that plays
-  on, and its network game ended with "the others went on without this computer".
-* A leaving host now shuts its door first, and an answer to a knock counts only if there is one again a second later. That holds for
-  ports and relays, for woken guests and woken hosts.
-* `a_host_that_slept_and_was_not_replaced_plays_on` failed once on the build PC with the same message. Most likely, not proven: **a knock
-  at a closed port of the same PC can meet itself** (2 of 13,288 did), as the system calls from the very port it calls. Such a
-  connection no longer counts, for a knock or for joining (`moo3_net::conn::met_itself`).
-* The other sleep and wake tests were read for the same weakness and repeated under load. The two that knock at a relay's room got more
-  time for a busy relay.
+* **Our fleet now lasts as long as in the original from every side** (1.5 seconds off on average, 2.5 before; chance alone gives
+  up to 1.9). It lasted too long because the enemy reached it too late, not because it stops.
+* **The fleet's stops were no fault.** Recordings with a row every 1.5 seconds cannot show a stop, and moons near its way
+  make most of them. In the 17 battles that can be compared the original stops in 6, the port in 6.0.
+* Four rules traced: carriers fly round what is in the way, ways go round a task force's ships, the first ways ignore other
+  task forces, and carriers pick the original's hiding places when the enemy starts in the south.
+* Pinell keeps its results: 12 of 12 won without orders, 24 of 24 retreats won with 57 ships away (56 once).
 
 ## Left
 
-* One of about 470 passing runs of that test took 18 seconds instead of 10. It was not seen again and is not explained.
-* A real sleep between two PCs is still to be tried ([the woken guest](docs/handoffs/guest-slept/handoff.md)).
+* The planet at Tania falls some 3.3 seconds off the original by side (2.5 before; chance gives up to 2.8), mostly from -x+y, where
+  there are only four recordings. More recordings from there would tell.
+* That the ships' middle is still [0, 0] at the first plan is inferred from the recordings and the order of the code; where it is
+  set up was not read.
 
 ## Traps
 
-* Load on all 20 processors did not bring this out (120 old runs passed). **Two processors for 12 copies and 4 busy loops did**: 14 of
-  36 old runs failed. Pin the processors (`SetProcessAffinityMask`; children inherit it) before believing that a network test is sound.
-* Windows gives out ports in turn, so a freed one comes back only after about 16,000 others: "another test took the port" is rarely
-  the cause of a failure within seconds.
+* Before counting how often something happens in the recordings in `MOO3_RE/watch90`, look at their time steps: files `r*` and
+  some `s*` have gaps of 1.5 seconds. `tania91_moonstops.py` leaves those out and matches on side and moons.
+* `stops.py` there reads `p_all.jsonl` whatever file it is given.
+* `tania91_build.sh NAME` builds only the probe, in one to two minutes, in a folder of its own.
