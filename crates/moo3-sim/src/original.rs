@@ -331,6 +331,24 @@ fn special(s: &gam::Special) -> Option<crate::specials::Special> {
     })
 }
 
+/// Who found each ruin (`tSpecRuin` `+0x40`): the save has the finder's slot,
+/// the port its empire. -1, nobody, where the slot has none, so that the ruin
+/// feeds no one.
+pub fn finders(galaxy: &mut Galaxy, of_slot: &dyn Fn(u8) -> Option<EmpireId>) {
+    let planets = galaxy.systems.iter_mut().flatten();
+    let planets = planets.flat_map(|s| &mut s.planets);
+    let specials = planets.flat_map(|p| {
+        let regions = p.body.regions.iter_mut().flat_map(|r| &mut r.specials);
+        p.specials.iter_mut().chain(regions)
+    });
+    for s in specials {
+        if let crate::specials::Extra::Ruins { field_40, .. } = &mut s.extra {
+            let finder = u8::try_from(*field_40).ok().and_then(of_slot);
+            *field_40 = finder.map_or(-1, |e| i64::from(e.0));
+        }
+    }
+}
+
 /// Whether a terraformed climate differs from the planet's own.
 fn terraformed(b: &gam::Body) -> Option<[Fixed; 2]> {
     let own = [

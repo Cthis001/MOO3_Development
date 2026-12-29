@@ -452,12 +452,136 @@ pub struct PastRules {
     /// ([`crate::system::Region::remembered`]). As until network protocol 81.
     /// The start of a game ([`GameState::with_empires_by`]) goes by it too.
     pub spills_forget: bool,
+    /// A game begun from one of the original's saves takes the slot of a found
+    /// ruin's finder for an empire of the port's
+    /// ([`GameState::from_original_by`]), so that computer empires get nothing
+    /// from theirs, as until network protocol 83. This is about the start of a
+    /// game, not a turn.
+    pub loads_ruins_by_slot: bool,
+    /// In a watched or led battle the way of a fighter wing whose end is
+    /// a cell off is that cell twice, and task forces stand in the way
+    /// where they are themselves, as until network protocol 84. It starts
+    /// with what its list held before ([`crate::battle_ways::Field`]), and
+    /// they stand where their ships are, a second behind.
+    pub ways_without_leftovers: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 51] = [
+    pub const ALL: [PastRules; 53] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -511,6 +635,8 @@ impl PastRules {
             forces_keep_places: false,
             loads_without_picks: false,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -565,6 +691,8 @@ impl PastRules {
             forces_keep_places: false,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -619,6 +747,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -673,6 +803,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -727,6 +859,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -781,6 +915,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -835,6 +971,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -889,6 +1027,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -943,6 +1083,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -997,6 +1139,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1051,6 +1195,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1105,6 +1251,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1159,6 +1307,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1213,6 +1363,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1267,6 +1419,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1321,6 +1475,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1375,6 +1531,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1429,6 +1587,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1483,6 +1643,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1537,6 +1699,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1591,6 +1755,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1645,6 +1811,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1699,6 +1867,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1753,6 +1923,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1807,6 +1979,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1861,6 +2035,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1915,6 +2091,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1969,6 +2147,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2023,6 +2203,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2077,6 +2259,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2131,6 +2315,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2185,6 +2371,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2239,6 +2427,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2293,6 +2483,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2347,6 +2539,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2401,6 +2595,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2455,6 +2651,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2509,6 +2707,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2563,6 +2763,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2617,6 +2819,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2671,6 +2875,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2725,6 +2931,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2779,6 +2987,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2833,6 +3043,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2887,6 +3099,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2941,6 +3155,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2995,6 +3211,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3049,6 +3267,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3103,6 +3323,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3157,6 +3379,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
         PastRules {
             migration_by_star: true,
@@ -3211,6 +3435,8 @@ impl PastRules {
             forces_keep_places: true,
             loads_without_picks: true,
             spills_forget: true,
+            loads_ruins_by_slot: true,
+            ways_without_leftovers: true,
         },
     ];
 
@@ -3451,6 +3677,9 @@ impl GameState {
         };
         let mut e = crate::original::empires(&header, &players, records, &g, &races, &mut galaxy);
         let races = e.races.clone();
+        if !past.loads_ruins_by_slot {
+            crate::original::finders(&mut galaxy, &|s| e.of_slot(s));
+        }
         if past.before_kept_orders {
             e.empires.iter_mut().for_each(|x| x.kept_orders.clear());
         }
@@ -3634,6 +3863,9 @@ impl GameState {
                 e.government_effects = government_effects(&races, e);
             }
         }
+        // What found ruins give is among them. Only the research points expected
+        // next turn read it before the turn fills the lists again.
+        state.feed_finders();
         Self::apply_events(&state.events, &mut state.empires, &mut state.galaxy.systems);
         state.pay_discoveries();
         let parties = state.parties(&races);
@@ -5032,6 +5264,17 @@ impl GameState {
         }
     }
 
+    /// Found ruins put what they give on their finders' own lists
+    /// ([`crate::specials::ruin_effects`]), as the galaxy's modifier lists are
+    /// filled again.
+    fn feed_finders(&mut self) {
+        for (id, entry) in crate::specials::ruin_effects(&self.galaxy.systems) {
+            if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
+                e.own_effects.push(entry);
+            }
+        }
+    }
+
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self, steps: &mut Steps, spent: Option<crate::homeworld::Spent>) {
         // Each empire's own modifier list empties first (slot 49,
@@ -5042,13 +5285,8 @@ impl GameState {
         // Random events come before the empires' turns (`0x6baba0`).
         steps.at(Step::Events, &self.reports);
         self.random_events();
-        // Then the galaxy's modifier lists are rebuilt (`0x4ac140`): found
-        // ruins feed their finders.
-        for (id, entry) in crate::specials::ruin_effects(&self.galaxy.systems) {
-            if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
-                e.own_effects.push(entry);
-            }
-        }
+        // Then the galaxy's modifier lists are rebuilt (`0x4ac140`).
+        self.feed_finders();
         steps.at(Step::Expeditions, &self.reports);
         self.expeditions();
         if self.past.disbands_after_battles {

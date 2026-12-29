@@ -365,6 +365,10 @@ These original faults are corrected:
 * **Some shadows fall in the wrong place when a fleet looks for cover** (`0x54d2d0`): a shadow whose lowest
   corner is off the battle's map starts from there but is counted from the map's first row. The port does the
   same ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "Shadows").
+* **Fighters now and then leave a fleet for the middle of the map** (`0x5ae890`): on a way of a single cell the
+  game reads the second place of a list that has one, and gets what was in that memory before. That is often
+  [0, 0], where the planet stands, so the group goes there and attacks it. The port does the same
+  ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "The ways fighters fly").
 
 ## Dead code, not a fault
 

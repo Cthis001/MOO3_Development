@@ -438,6 +438,9 @@ are rebuilt in aging by `0x4ac140` (every system's slot 67), right after
 the random events and after slot 49 empties the empire's list, so the
 ruins' `AddReseE+=5` reaches the research points (empire slot 77) every
 turn until the ruin runs out. That is the one way `AddReseE` counts.
+Loading a game fills the lists too (`0x4ac6c0`), so the research expected
+next turn has the 5 at once. A save holds the finder as a slot; the import
+turns it into the port's empire (`original::finders`, protocol 84).
 
 ## In the port
 

@@ -384,6 +384,14 @@ impl Tactics {
         self.wings = Some(Wings::new(bodies, rng));
     }
 
+    /// Ways of one cell are that cell twice, and forces block where they are
+    /// themselves ([`Wings::leftovers`]).
+    pub(super) fn ways_without_leftovers(&mut self) {
+        if let Some(wings) = &mut self.wings {
+            wings.leftovers = false;
+        }
+    }
+
     /// Bring `map` to `t`, and the fighters with it.
     pub(super) fn fly(
         &mut self,
@@ -401,18 +409,20 @@ impl Tactics {
         let live = |(&k, s): (&usize, &Sortie)| ships[k].present().then_some((s.from, s.since));
         let about: std::collections::BTreeSet<_> = self.sorties.iter().filter_map(live).collect();
         wings.all.retain(|key, _| about.contains(key));
-        if wings.all.is_empty() {
-            map.advance(t);
-            self.wings = Some(wings);
-            return;
-        }
         let alive = alive(ships, of, map.pieces.len());
         while map.now() + STEP <= t {
             let now = map.now() + STEP;
             map.advance(now);
-            let forces: Vec<Point> = (map.pieces.iter().zip(&alive))
-                .filter(|(p, &here)| here && !p.planet)
-                .map(|(p, _)| p.place())
+            wings.trail(map);
+            if about.is_empty() {
+                continue;
+            }
+            let forces: Vec<Point> = (map.pieces.iter().zip(&alive).zip(&wings.ships))
+                .filter(|((p, &here), _)| here && !p.planet)
+                .map(|((p, _), ships)| match wings.leftovers {
+                    true => ships.map(Fixed::floor),
+                    false => p.place(),
+                })
                 .collect();
             for key in &about {
                 let Some(mut wing) = wings.all.remove(key) else {
@@ -427,8 +437,9 @@ impl Tactics {
                 let field = wings::Field {
                     bodies: &wings.bodies,
                     forces: &forces,
+                    leftovers: wings.leftovers,
                 };
-                wing.step(&field, now, &mut wings.rng);
+                wing.step(&field, &mut wings.last, now, &mut wings.rng);
                 wings.all.insert(*key, wing);
             }
         }

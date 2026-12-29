@@ -148,8 +148,12 @@ pub use turn::{
 /// 81 a game begun from one of the original's saves keeps the picks a player's race
 /// was changed with;
 /// 82 a region the growth spill settles goes by what it held while empty until the
-/// next turn starts.
-pub const PROTOCOL: u16 = 82;
+/// next turn starts;
+/// 84 a game begun from one of the original's saves knows which computer empires
+/// found its ruins (83 was never used);
+/// 85 in a watched space battle a fighters' way whose end is a cell off starts with
+/// what its list held before, and ways go round the ships, not their task force.
+pub const PROTOCOL: u16 = 85;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
