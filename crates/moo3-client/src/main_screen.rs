@@ -8116,7 +8116,7 @@ pub fn planet_line(
     // points (`0x4c9120`, `pic_planetringsm_NN`), the planet screen's own
     // figure; none on an empty planet.
     if people > 0.0 {
-        let n = p.standing.value / 50;
+        let n = moo3_sim::planet_value::kept_value(state, star, p) / 50;
         v.pictures
             .insert("_univalu".into(), format!("pic_planetringsm_{n:02}"));
     }

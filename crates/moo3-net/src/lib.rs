@@ -180,8 +180,11 @@ pub use turn::{
 /// emptied, and a task force that got away from a battle keeps no colony ship from
 /// landing there;
 /// 99 the battles of a star are planned before the first is fought, and a task force
-/// that got away from one is not in the next.
-pub const PROTOCOL: u16 = 99;
+/// that got away from one is not in the next;
+/// 101 a computer that chooses a planet to assault counts orbitals only for their own
+/// planet, goes by the planets' worth as their last turn left it and draws with the
+/// original's 32 bit squares (100 was given to other work).
+pub const PROTOCOL: u16 = 101;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

@@ -464,7 +464,7 @@ fn planet(p: &gam::Planet) -> Planet {
         // `+0x78`: turns since it was struck (-1 when destroyed).
         standing: crate::classes::Standing {
             struck: u8::try_from(p.body.field_18[0] as i8).unwrap_or(0),
-            value: p.field_168,
+            worth: Some(p.field_168),
             ..Default::default()
         },
         // `+0x178`, set from the start (`0x693500`).
@@ -1537,7 +1537,7 @@ pub fn empires(
             if let Some(c) = &gp.colony {
                 planet.standing = crate::classes::Standing {
                     struck: planet.standing.struck,
-                    value: planet.standing.value,
+                    worth: planet.standing.worth,
                     classes: c.field_10.map(|v| u8::try_from(v).unwrap_or(0)),
                     since: c.field_78,
                     acquired: c.field_7a[0] != 0,

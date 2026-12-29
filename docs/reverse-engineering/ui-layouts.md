@@ -3887,8 +3887,8 @@ line's bottom border is the next one's top. `0x4c9030` builds a line:
   that lost its owner keeps its last value (Alzirr I on the turn-200 KLACKON
   save: 51, one twentieth), and natives have 0, a white ring. The blue share is
   the value over 1000 cut to twentieths, not how full the planet is. No other
-  code uses either set of pictures. In the port `classes::Standing::value`, read
-  from the original's saves too and in no hash.
+  code uses either set of pictures. In the port `planet_value::kept_value`
+  (`classes::Standing::worth`, read from the original's saves too).
 * **Who it is to the viewer** (`0x4c9340`): 0 the viewer's, 1 another
   empire's, 2 no one's with the viewer's people on it, 3 no one's with
   people, 4 empty.
