@@ -739,23 +739,19 @@ pub fn result_content(
     let v = &mut c.view;
     star(state, row.battle.star, v);
     let me = row.me;
-    // The strength brought, less the ships lost and those that got away: the
-    // original counts again (`0x471710`), and leaves out a task force marked
-    // as got away (`+0x2c`). So "0 / 1" can be a scout that fled.
-    let of = |brought: usize, gone: u32| {
-        let left = brought.saturating_sub(gone as usize);
-        format!("{left} / {brought}")
-    };
+    // The strength left and brought: the original counts again (`0x471710`),
+    // and leaves out a task force marked as got away (`+0x2c`). So "0 / 1"
+    // can be a scout that fled, from this battle or one before it.
+    let (left, brought) = (&row.battle.left, &row.battle.strength);
     // The record's own sides, which may be the other way round.
     let mine = record.and_then(|b| b.side_of(me)).unwrap_or(row.side);
-    let whole = |i: usize, scheduled: usize| {
-        let gone = record.map_or(0, |b| b.lost[i] + b.retreated[i]);
-        of(row.battle.strength_of(scheduled), gone)
+    let whole = |scheduled: usize| {
+        let sum = |of: &[Vec<usize>; 2]| of[scheduled].iter().sum::<usize>();
+        format!("{} / {}", sum(left), sum(brought))
     };
+    v.texts.insert("FriendsR/@169,7".into(), whole(row.side));
     v.texts
-        .insert("FriendsR/@169,7".into(), whole(mine, row.side));
-    v.texts
-        .insert("HostileR/@173,7".into(), whole(1 - mine, 1 - row.side));
+        .insert("HostileR/@173,7".into(), whole(1 - row.side));
     let shares = |i: usize, scheduled: usize| -> Vec<(EmpireId, String)> {
         match record {
             Some(b) => b
@@ -764,9 +760,11 @@ pub fn result_content(
                 .map(|a| {
                     let side = &row.battle.sides[scheduled];
                     let at = side.iter().position(|&e| e == a.empire);
-                    let brought = at.and_then(|n| row.battle.strength[scheduled].get(n));
-                    let brought = brought.copied().unwrap_or(a.ships as usize);
-                    (a.empire, of(brought, a.lost + a.retreated))
+                    let of = |all: &[Vec<usize>; 2]| {
+                        let n = at.and_then(|n| all[scheduled].get(n));
+                        n.copied().unwrap_or_default()
+                    };
+                    (a.empire, format!("{} / {}", of(left), of(brought)))
                 })
                 .collect(),
             None => {
@@ -853,6 +851,7 @@ mod tests {
             ships: [2, 3],
             // Side 0 also has the planet under assault.
             strength: [vec![3], vec![2, 1]],
+            left: [vec![3], vec![2, 1]],
             open: [[false, true, false, true, false], open],
             computer: [3, 1],
             missions: [3, 1],
@@ -1147,7 +1146,8 @@ mod tests {
     fn a_finished_row_counts_what_is_left_of_each_side() {
         let state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
         let words = WORDS.map(|(_, w)| w.to_owned());
-        let row = five_rows().remove(0);
+        let mut row = five_rows().remove(0);
+        row.battle.left = [vec![3], vec![0, 0]];
         // The player is the second side's ally; the record has the sides
         // the other way round.
         let ally = moo3_sim::battle::Ally {
@@ -1190,8 +1190,9 @@ mod tests {
         // scout that fled at Onnahee is "0 / 1", and is alive in the next save.
         b.lost = [0, 0];
         b.allies[0][0].lost = 0;
-        b.retreated = [2, 3];
+        b.retreated = [2, 2];
         b.allies[0][0].retreated = 1;
+        row.battle.left = [vec![0], vec![1, 0]];
         let (c, names) = result_content(&state, &row, Some(&b), &words);
         assert_eq!(c.view.texts["FriendsR/@169,7"], "1 / 3");
         assert_eq!(c.view.texts["HostileR/@173,7"], "0 / 3");
