@@ -52,6 +52,9 @@ const GROUND: &str = "c1viii2_1pb";
 /// The CURRENT DESIGNS tab, greyed while a panel is open, and its words.
 pub const OTHER_TAB: &str = "@189,0";
 pub const OTHER_TAB_WORDS: &str = "@189,0/@17,3";
+/// The NEW DESIGN tab and its words, greyed so on CURRENT DESIGNS.
+pub const NEW_TAB: &str = "@0,0";
+pub const NEW_TAB_WORDS: &str = "@0,0/@31,3";
 
 /// The WEAPONS panel's tabs, in the original's numbers (`0x958ebc`), each
 /// with the strip that joins it to its panel, and where they go.
@@ -1058,20 +1061,37 @@ fn panel_at(design: &Layout, origin: [f32; 2]) -> Option<[f32; 2]> {
 }
 
 /// Greys and lights the screen under an open panel (`0x51b170`): +, - and
-/// REMOVE ITEM, AUTO-BUILD, CONFIRM DESIGN and the CURRENT DESIGNS tab
-/// cannot be used, and the panel's own button is lit.
-pub fn cover(v: &mut View, kind: usize) {
+/// REMOVE ITEM, AUTO-BUILD, CONFIRM DESIGN and the tab that is not open
+/// (`current`: CURRENT DESIGNS is) cannot be used, and the panel's own button
+/// is lit.
+pub fn cover(v: &mut View, kind: usize, current: bool) {
+    let (tab, words) = if current {
+        (NEW_TAB, NEW_TAB_WORDS)
+    } else {
+        (OTHER_TAB, OTHER_TAB_WORDS)
+    };
     let greyed = main_screen::PART_BUTTONS.into_iter().chain([
         main_screen::AUTO_BUILD,
         main_screen::CONFIRM_AT,
-        OTHER_TAB,
+        tab,
     ]);
     for key in greyed {
         v.buttons.insert(key.into(), 3);
     }
-    v.colours
-        .insert(OTHER_TAB_WORDS.into(), screen::GREYED_WORDS);
+    v.colours.insert(words.into(), screen::GREYED_WORDS);
     v.buttons.insert(PANEL_BUTTONS[kind].into(), 2);
+}
+
+/// Greys Hide Obsolete and MARK OBSOLETE in CURRENT DESIGNS' own layout
+/// under an open panel. The list and its filters stay as they are.
+pub fn cover_list(v: &mut View) {
+    for (button, words) in [
+        (main_screen::HIDE_OBSOLETE, "_chStl/@21,1"),
+        (main_screen::MARK_OBSOLETE, "_cbauto/@4,2"),
+    ] {
+        v.buttons.insert(button.into(), 3);
+        v.colours.insert(words.into(), screen::GREYED_WORDS);
+    }
 }
 
 /// The kind of the panel that is there, open or on its way: it covers the
@@ -1110,7 +1130,9 @@ fn sliding(
     Some(aperture.at(way))
 }
 
-/// The open panel's pictures, with its strip and its button over them.
+/// The open panel's pictures over its button, and over both the strut that
+/// joins them, as a department's: it covers the button's arrow and the
+/// panel's edge.
 pub fn pieces(
     all: &Layouts,
     (design, origin): (&Layout, [f32; 2]),
@@ -1130,12 +1152,9 @@ pub fn pieces(
         return Vec::new();
     };
     let mut out = Vec::new();
-    if let Some(strut) = find(all, STRUTS[kind]) {
-        out.extend(screen::lay_out(strut, at, &View::default(), paint));
-    }
     if let Some((button, at)) = button(design, origin, kind) {
         let mut view = View::default();
-        cover(&mut view, kind);
+        cover(&mut view, kind, nd.current);
         out.extend(screen::lay_out_node_at(design, button, at, &view, paint));
     }
     // On its way a panel is only its ground.
@@ -1145,13 +1164,29 @@ pub fn pieces(
             screen::cover_rect(at, size);
             out.extend(Placed::nine_slice(&ground, at, size));
         }
-        return out;
+    } else if let Some(panel) = &nd.panel {
+        out.extend(panel.pieces(all, at, &catalog, &nd.chassis_options, names, paint));
     }
-    let Some(panel) = &nd.panel else {
-        return out;
-    };
-    out.extend(panel.pieces(all, at, &catalog, &nd.chassis_options, names, paint));
+    if let Some(strut) = find(all, STRUTS[kind]) {
+        let parts = screen::lay_out(strut, at, &View::default(), paint);
+        out.extend(unsqueezed(parts));
+    }
     out
+}
+
+/// A strut's halves at their own size: it is narrower than its picture, and
+/// the original leaves out the middle, so the line down it lies on the
+/// panel's edge.
+fn unsqueezed(mut parts: Vec<Placed>) -> Vec<Placed> {
+    let left = parts.iter().map(|p| p.at[0]).fold(f32::MAX, f32::min);
+    for p in &mut parts {
+        let (wide, room) = (p.image.width, p.size[0].round() as u32);
+        if wide > room {
+            let from = if p.at[0] > left { wide - room } else { 0 };
+            p.image = p.image.crop(from, 0, room, p.image.height);
+        }
+    }
+    parts
 }
 
 /// The button that opens panel `kind`, and where it is.
@@ -1168,9 +1203,14 @@ fn button(design: &Layout, origin: [f32; 2], kind: usize) -> Option<(&Node, [f32
     Some((node, area.at))
 }
 
-/// Whether area `a` is one an open panel greys.
-fn greyed(a: &Area) -> bool {
-    a.opens.as_deref() == Some(main_screen::CURRENT_DESIGNS_TAB)
+/// Whether area `a` is one an open panel greys, on CURRENT DESIGNS or not.
+fn greyed(a: &Area, current: bool) -> bool {
+    let tab = if current {
+        main_screen::NEW_DESIGN_TAB
+    } else {
+        main_screen::CURRENT_DESIGNS_TAB
+    };
+    a.opens.as_deref() == Some(tab)
         || a.name == main_screen::AUTO_BUILD
         || [main_screen::CONFIRM_DESIGN, main_screen::REMOVE_ITEM]
             .iter()
@@ -1178,7 +1218,7 @@ fn greyed(a: &Area) -> bool {
         || a.name == "EUINRect" && a.size == [21.0, 21.0]
 }
 
-/// A click at `q` on NEW DESIGN: the four buttons open and shut their
+/// A click at `q` on SHIP DESIGN: the four buttons open and shut their
 /// panels, and an open panel takes what is on it. Whether it was theirs.
 #[allow(clippy::too_many_arguments)]
 pub fn click(
@@ -1205,7 +1245,7 @@ pub fn click(
         let on = screen::hit(&areas, q);
         let tab = |a: &Area| a.opens.as_deref().is_some_and(|o| PANELS.contains(&o));
         return slab.is_some_and(|(at, size)| inside(q, at, size))
-            || on.is_some_and(|a| tab(a) || greyed(a));
+            || on.is_some_and(|a| tab(a) || greyed(a, nd.current));
     }
     if let (Some(panel), Some(d)) = (&mut nd.panel, &mut nd.draft) {
         let options = &mut nd.chassis_options;
@@ -1222,8 +1262,8 @@ pub fn click(
                 }
                 nd.panel = None;
                 nd.part_pick = 0;
-                nd.show_whole();
                 nd.changed = true;
+                nd.show_whole();
                 return true;
             }
             None => {}
@@ -1238,7 +1278,7 @@ pub fn click(
         .as_deref()
         .and_then(|o| PANELS.iter().position(|p| *p == o));
     let Some(kind) = kind else {
-        return nd.panel.is_some() && greyed(on);
+        return nd.panel.is_some() && greyed(on, nd.current);
     };
     // Greyed after CONFIRM DESIGN (`0x516950`).
     if nd.confirmed {

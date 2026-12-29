@@ -1254,8 +1254,8 @@ fn place(
             } else {
                 strip.height / 4
             };
-            // Greyed (the view's button 3, by `parent/name`): the greyed
-            // frames, and grey words as a greyed button's.
+            // Greyed (the view's button 3, by `parent/name` or its name
+            // alone): the greyed frames, and grey words as a greyed button's.
             let bare = parent.split('@').next().unwrap_or(parent);
             // By `parent/name@x,y` where buttons share a name.
             let key = format!("{bare}/{name}");
@@ -1263,6 +1263,7 @@ fn place(
                 .buttons
                 .get(&format!("{key}@{},{}", pos[0], pos[1]))
                 .or_else(|| view.buttons.get(&key))
+                .or_else(|| view.buttons.get(&name))
                 == Some(&3);
             let frame = u32::from(on) + if grey && strip.height >= 4 * h { 2 } else { 0 };
             if grey {

@@ -1,9 +1,10 @@
-# Handoff: a battle in real time on a slow computer (row 8.1), 2026-12-29
+# Handoff: editing a design from CURRENT DESIGNS (row 8.7), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
+([a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
+[a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
 [other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
 [the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
 [the plan's open rows checked](docs/handoffs/plan-rows-checked/handoff.md),
@@ -158,26 +159,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.1-battle-on-a-slow-computer.md); the original's clocks are in
-[`combat-and-columns.md`](docs/reverse-engineering/combat-and-columns.md), "A battle's clocks". No turn rule, order,
-protocol or save changes.
+[Plan](docs/plans/edit-current-designs.md); what the original does is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Ship Design: editing on CURRENT DESIGNS (8.7)".
 
-* **A watched battle ran in slow motion below 4 pictures a second**: it went on by at most 0.25 seconds a picture. The
-  original's goes on by all the time gone by, so the port's does now (`battle_view::goes_on`).
-* Over the network the host always kept real time, so a slow player's picture fell behind it; now it keeps up. How a
-  battle comes out never went by the pictures, only by the orders.
-* The port's own, in a game played alone: a gap over 10 seconds (the computer slept) and putting the turn in place after an
-  order do not count. The camera still goes at most 0.25 seconds a picture (0.1 in the original).
+* **A design picked on CURRENT DESIGNS can be edited** with the item buttons, `+`, `-` and REMOVE ITEM. CONFIRM DESIGN adds it
+  as a new design; the old one, ships flying with it and ships being built stay as they are. It is an ordinary new design
+  to the rules: no new order, turn rule, save or protocol change (protocol 89 was not used).
+* Leaving a changed design asks before it is lost, from either tab, FLEETS and CLOSE.
+* The parts list names the armor thickness for designs whose own is not researched, as QA saw on the Evon save
+  (`original-bugs.md`, 213). The original shows leftover memory there, sometimes `#`; the port never does.
+* REMOVE ITEM is grey on Life Support and the other required systems, on either tab. It was lit there and did nothing.
+* An open item panel greys the Hide Obsolete box, and the join between panel and button lies over both.
 
 ## Left
 
-* SPACE stops the picture for one player in a network battle too, while the host's clock goes on. It is the port's own
-  key; nothing falls out of step, but that player sees the battle late from then on. Read in the code, not tried.
-* The planet attacked on the bombardment screen (`App::play_siege`) has the same 0.25 seconds; what the original does
-  there was not read.
-* The ordered list of what comes next is still section 5 of [the plan](docs/project-plan.md).
+* Row 8.7 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* To slow a client down from outside, stop and resume its process twice a second: `slow91.py` with `live.py` in
-  `MOO3_RE/battlectl`. Read the countdown against real time.
+* For QA: "Titanium #" and "Titanium No Armor" on the Evon save are the same fault of the original, and which one shows
+  depends on what was opened before. It is not a difference to report.
+* Scripts that click through both games on this PC are in `MOO3_RE/curedit`: `orig.py` for the original, `port/live.py` for
+  the port. Use a release build for the port: a debug build falls behind the clicks, and the pictures then look like faults.

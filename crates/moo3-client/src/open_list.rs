@@ -250,7 +250,7 @@ impl Hud {
     }
 
     /// Line `line` of the list of `of` was picked.
-    fn list_pick(
+    pub(crate) fn list_pick(
         &mut self,
         of: ListBox,
         line: usize,
@@ -297,10 +297,8 @@ impl Hud {
                 main_screen::set_design_box(which, line, state, player, &mut self.new_design);
             }
             ListBox::Filter(which) => {
-                main_screen::keep_shown(state, player, &mut self.current_picks);
                 main_screen::pick_filter(which, line, &mut self.current_picks);
-                self.light_current(state, player);
-                self.designs_refilled(state, player);
+                self.refill_designs(state, player, 0);
             }
             ListBox::PlanetSort(i) => {
                 self.planet_sort[i] = line;
