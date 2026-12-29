@@ -1,9 +1,10 @@
-# Handoff: a young colony's expenses and most people (row 7.14), 2026-12-28
+# Handoff: GENERAL RETREAT at Tania (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
+([a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
+[how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
 [a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
 [clicks after leaving full screen](docs/handoffs/clicks-after-full-screen/handoff.md),
 [how many beams Tania shows](docs/handoffs/beams-from-the-south-west/handoff.md),
@@ -140,22 +141,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and numbers](docs/plans/young-colony-figures.md), on the original's turn 6 save with the colony Tiam II.
+[Plan and findings](docs/plans/8.1-general-retreat-at-tania.md). Notes only: no rule, protocol or save changed.
 
-* **EXPENSES 136 against 130 AU is chance.** The viceroy may put a ship in the military queue as a loaded turn opens, in both
-  games. With such dice the port shows the original's 136 and 117, and 201, 189 and 192 a turn later.
-* **Most people 76 against 80 was a rule the port had left out.** The growth spill asks every region how full it is first, so
-  an empty one remembers what it holds for no species until the next turn starts, also when growth moves in. The port did so
-  for migration's settlers only ([population.md](docs/reverse-engineering/population.md), "What an empty region remembers").
-* **Network protocol 82**; 83 is the next free number. Earlier saves go by `PastRules::spills_forget`.
+* **QA saw a ship left at Tania after GENERAL RETREAT that flew home in the original.** There is no such ship in either game.
+  All ten of our ships there are system ships, which cannot retreat, so the button does nothing there; all ten are lost. The 1 left of
+  11 in the scheduler is the planet.
+* **The "15 Col Det" is a new colony ship**, formed that turn. Both games have two after the turn: one settles at
+  Tania, one is bound for Persea. FLEETS shows both in the port too, the second as `Tania -> Persea (7)`, just below the first page of the list.
+* Read again in the code: a task force that does retreat goes back to the star it last left, as in the port.
 
 ## Left
 
-* For QA: the cap is 76 only after a turn that moved Tiam II's growth to a second region (35 dice of 240 in the port), and
-  back at 80 a turn later. A single comparison can read 80 in one game and 76 in the other, whichever way round.
-* The original was not run for this: the rule is read from its code and fits QA's one picture.
+* **A watched battle at Tania may be over too soon.** With the enemy starting at +x, where QA's film seems to have it, the port decides
+  after 34 to 39 seconds (10 of 10 dice); QA's one film of the original at about 60. From the corners beside it the port
+  needs 51 to 64, and a film does not say for sure where the enemy started. Next: record several watched battles of the running
+  original with their starting places, and set them beside the port's by side.
+* **While watched, our fleet stops for one to three seconds** on its way in 59 of 96 dice, and never in 40 battles nobody
+  watched. The original's film shows no stop. Not traced; look at this first.
+* A retreat ordered by a person flies away from the enemy in the port and straight ahead in the original. That was chosen in PR 330.
 
 ## Traps
 
-* A figure one below or above after a turn can be `Region::remembered`: print it with each region's people first.
-* The probe and the save are in `MOO3_RE/tiam` (`tiam_probe.rs`, an example of `moo3-sim`).
+* The scheduler's strength counts a planet as 1. Do not read what is left as a ship.
+* Compare task forces after a turn by their orders in the save, not by the first line with the same name.
+* `MOO3_RE/retreat81`: `zz_retreat.rs` (put it in `crates/moo3-sim/tests`) plays the save with orders and prints both games' task
+  forces and the fleet's steps; `watched96.txt` has the 96 dice.
