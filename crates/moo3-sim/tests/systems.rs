@@ -6499,6 +6499,8 @@ fn real_computer_empires_defend_their_systems() {
             _ => None,
         })
         .expect("a lane to its home");
+    // It was moved by hand since the last scan, so by what one reaches now.
+    s.fleets.seen.clear();
     let coming = |left: i64| {
         let mut s = s.clone();
         for tf in s.fleets.task_forces.iter_mut().filter(|t| t.owner == them) {
@@ -16124,14 +16126,90 @@ fn an_outpost_explores_and_watches_its_star() {
             _ => None,
         })
         .unwrap();
-    assert!(!moo3_sim::sight::of_empire(&s, me).sees(&theirs, false));
+    assert!(!moo3_sim::sight::of_empire(&s, me, false).sees(&theirs, false));
     region(&mut s, Some(me));
-    let sight = moo3_sim::sight::of_empire(&s, me);
+    let sight = moo3_sim::sight::of_empire(&s, me, false);
     assert!(sight.sees(&theirs, false) && sight.sees(&theirs, true));
     assert!(!sight.sees(&near, false));
     assert_eq!(s.fog.claim_owned(&mut s.galaxy), [(me, id)]);
     assert!(s.fog.is_explored(me, id));
     assert!(s.fog.claim_owned(&mut s.galaxy).is_empty(), "only once");
+}
+
+/// What an empire sees is worked out once, as the turn ends (`0x4a38f0`), and
+/// along a lane only when both its ends are explored; the New Orions know
+/// every lane (7.14, QA's turn 28 and 50).
+#[test]
+fn a_fleet_on_its_way_shows_once_the_lane_is_explored() {
+    use moo3_core::{EmpireId, Fixed, StarId};
+    use moo3_sim::sight::seen_by;
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("P{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    s.advance(&[]);
+    let (me, them) = (EmpireId(1), EmpireId(2));
+    // A lane from one of its stars to one it has not explored.
+    let own = |s: &GameState, who, star: StarId| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref();
+        system.is_some_and(|x| x.planets.iter().any(|p| p.owner == Some(who)))
+    };
+    let way = |s: &GameState, who| {
+        let lanes = s.galaxy.lanes.iter();
+        let both = lanes.flat_map(|l| [(l.from, l.to), (l.to, l.from)]);
+        let mut from_home = both.filter(|&(a, b)| own(s, who, a) && !s.fog.is_explored(who, b));
+        from_home.next().expect("an unexplored neighbour")
+    };
+    let coming = |s: &mut GameState, (home, far): (StarId, StarId)| {
+        let mut tf = s.fleets.task_forces[0].clone();
+        tf.id = moo3_core::TaskForceId(s.fleets.task_forces.len() as u32);
+        (tf.owner, tf.star, tf.rings) = (them, far, Default::default());
+        tf.travel = Some(moo3_sim::travel::Leg {
+            to: home,
+            progress: Fixed::from_int(995),
+            total: Fixed::from_int(1000),
+        });
+        s.fleets.task_forces.push(tf.clone());
+        tf
+    };
+    let (home, far) = way(&s, me);
+    let tf = coming(&mut s, (home, far));
+    // Made since the last scan: only its owner sees it.
+    assert!(!s.fleets.seen.is_empty(), "the turn has had its scan");
+    assert!(!seen_by(&s, me)(&tf) && seen_by(&s, them)(&tf));
+    // A scan now would not reach it along a lane it has seen one end of.
+    let sees = |s: &GameState, who, old| moo3_sim::sight::of_empire(s, who, old).sees(&tf, false);
+    assert!(!sees(&s, me, false));
+    assert!(sees(&s, me, true), "as until network protocol 87");
+    // With the other end explored it does, though the last scan stands.
+    let mut galaxy = s.galaxy.clone();
+    assert!(s.fog.explore(&mut galaxy, me, far));
+    s.galaxy = galaxy;
+    assert!(sees(&s, me, false) && !seen_by(&s, me)(&tf));
+    // Bits of the scan are what counts.
+    s.fleets.seen.resize(tf.id.0 as usize + 1, 0);
+    s.fleets.seen[tf.id.0 as usize] = 1 << me.0;
+    assert!(seen_by(&s, me)(&tf));
+
+    // The New Orions need not have explored anything.
+    let orions = moo3_sim::empire::NEW_ORIONS;
+    let systems = s.galaxy.systems.iter_mut().flatten();
+    for p in systems.flat_map(|x| &mut x.planets) {
+        if p.owner == Some(them) {
+            p.owner = Some(orions);
+        }
+    }
+    let ends = way(&s, orions);
+    let tf = coming(&mut s, ends);
+    assert!(moo3_sim::sight::of_empire(&s, orions, false).sees(&tf, false));
 }
 
 /// The SHIP TASK FORCE screen's order makes the task force the player put

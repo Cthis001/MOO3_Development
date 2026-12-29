@@ -6,8 +6,10 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x4a31e0: Lists the systems an empire's ships and planets see, with their range.
+// - 0x4a3110: Lists the lanes the scan may go on by from a star.
+// - 0x4a3710: Lists an empire's systems with how far each sees.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use moo3_core::{EmpireId, Fixed, StarId};
 
@@ -26,9 +28,13 @@ pub const RANGE: i64 = 140;
 pub struct Sight {
     /// For each star the range left there, if the scan gets that far.
     left: Vec<Option<Fixed>>,
+    /// The stars whose task forces it sees from afar, unless cloaked.
+    stars: BTreeSet<StarId>,
     /// The stars where it has a system or a task force: it sees everything
     /// there, cloaked or not (`0x4a3030`). An outpost alone is a system
-    /// too, but its range is 0: only planets have one (`0x6dc3d0`).
+    /// too, and so is a region it lost and still lists
+    /// ([`crate::system::OldClaim`]), but the range of one is 0: only
+    /// planets have one (`0x6dc3d0`).
     at: BTreeSet<StarId>,
     /// The lanes it can see along, by their two ends.
     lanes: BTreeSet<(StarId, StarId)>,
@@ -40,18 +46,35 @@ fn ends(a: StarId, b: StarId) -> (StarId, StarId) {
 
 impl Sight {
     /// The scan from an empire's systems, each with its range, along the
-    /// lanes it `knows` (`0x4a33c0`): on to the next star while the lane's
-    /// cost is no more than the range left.
+    /// `lanes` it can see along (`0x4a33c0`): on to the next star while the
+    /// lane's cost is no more than the range left.
+    ///
+    /// Each time it goes on, the original marks the task forces at the star it
+    /// goes on from, not at the one it gets to (`0x4a3338` passes the wrong
+    /// star to `0x4a2d10`). So it sees those at a star it reaches only if the
+    /// range left takes it on along another lane; not the one it came by,
+    /// which is left out (`0x4a3110`). A bug of the original's, kept. With
+    /// `ends_seen` it sees them at every star it gets to, as until network
+    /// protocol 87.
     pub fn new(
         costs: &TravelCosts,
         galaxy: &Galaxy,
         systems: &[(StarId, Fixed)],
         fleets: impl IntoIterator<Item = StarId>,
         lanes: BTreeSet<(StarId, StarId)>,
+        ends_seen: bool,
     ) -> Self {
+        let mut near: BTreeMap<StarId, Vec<StarId>> = BTreeMap::new();
+        for &(a, b) in &lanes {
+            near.entry(a).or_default().push(b);
+            near.entry(b).or_default().push(a);
+        }
         let mut left: Vec<Option<Fixed>> = vec![None; galaxy.stars.len()];
-        let mut open: Vec<(StarId, Fixed)> = systems.to_vec();
-        while let Some((star, range)) = open.pop() {
+        let mut stars = BTreeSet::new();
+        // Each star to look at, the range left there and where it came from.
+        let mut open: VecDeque<(StarId, Fixed, Option<StarId>)> =
+            systems.iter().map(|&(s, range)| (s, range, None)).collect();
+        while let Some((star, range, from)) = open.pop_front() {
             let Some(best) = left.get_mut(star.0 as usize) else {
                 continue;
             };
@@ -59,19 +82,22 @@ impl Sight {
                 continue;
             }
             *best = Some(range);
-            for &(a, b) in &lanes {
-                let next = match star {
-                    s if s == a => b,
-                    s if s == b => a,
-                    _ => continue,
-                };
+            if ends_seen {
+                stars.insert(star);
+            }
+            for &next in near.get(&star).into_iter().flatten() {
+                if from == Some(next) {
+                    continue;
+                }
                 if let Some(cost) = leg_cost(costs, galaxy, star, next).filter(|&c| c <= range) {
-                    open.push((next, range - cost));
+                    stars.insert(star);
+                    open.push_back((next, range - cost, Some(star)));
                 }
             }
         }
         Self {
             left,
+            stars,
             at: systems.iter().map(|s| s.0).chain(fleets).collect(),
             lanes,
         }
@@ -83,7 +109,7 @@ impl Sight {
     pub fn sees(&self, tf: &TaskForce, cloaked: bool) -> bool {
         let left = |s: StarId| self.left.get(s.0 as usize).copied().flatten();
         let Some(leg) = tf.travel else {
-            return self.at.contains(&tf.star) || (!cloaked && left(tf.star).is_some());
+            return self.at.contains(&tf.star) || (!cloaked && self.stars.contains(&tf.star));
         };
         if cloaked || !self.lanes.contains(&ends(tf.star, leg.to)) {
             return false;
@@ -95,8 +121,10 @@ impl Sight {
     }
 }
 
-/// What `me`'s scan reaches now.
-pub fn of_empire(state: &GameState, me: EmpireId) -> Sight {
+/// What `me`'s scan reaches as things stand now. With `old`, as until
+/// network protocol 87: along every lane with one end explored, and with no
+/// system for a region it only still lists.
+pub fn of_empire(state: &GameState, me: EmpireId, old: bool) -> Sight {
     let costs = state
         .fleet_rules
         .as_deref()
@@ -114,7 +142,9 @@ pub fn of_empire(state: &GameState, me: EmpireId) -> Sight {
             .max();
         let mut bodies = system.iter().flat_map(|s| &s.planets);
         let outpost = bodies.any(|p| p.body.regions.iter().any(|r| r.holder == Some(me)));
-        if let Some(range) = best.or(outpost.then_some(Fixed::ZERO)) {
+        let mut claims = system.iter().flat_map(|s| &s.old_claims);
+        let there = outpost || (!old && claims.any(|c| c.empire == me));
+        if let Some(range) = best.or(there.then_some(Fixed::ZERO)) {
             systems.push((StarId(i as u32), range));
         }
     }
@@ -124,16 +154,66 @@ pub fn of_empire(state: &GameState, me: EmpireId) -> Sight {
         .iter()
         .filter(|t| t.owner == me && t.active() && t.travel.is_none())
         .map(|t| t.star);
-    // A lane slot 4 and 6 both ask for: either end explored, then both.
+    // It asks a lane for both its marks (`0x4a3110`): one end explored
+    // (slot 4), and both (slot 6). A new lane has the New Orions' bit in
+    // each (`0x6dc990` starts both at 1), so they know them all.
     let explored = |s: StarId| state.fog.is_explored(me, s);
     let lanes = galaxy
         .lanes
         .iter()
         .map(|l| ends(l.from, l.to))
         .chain(galaxy.wormholes.iter().map(|w| ends(w.a, w.b)))
-        .filter(|&(a, b)| explored(a) || explored(b))
+        .filter(|&(a, b)| match old {
+            true => explored(a) || explored(b),
+            false => me == crate::empire::NEW_ORIONS || (explored(a) && explored(b)),
+        })
         .collect();
-    Sight::new(&costs, galaxy, &systems, fleets, lanes)
+    Sight::new(&costs, galaxy, &systems, fleets, lanes, old)
+}
+
+/// The bit of an empire in [`crate::fleet::Fleets::seen`].
+pub(crate) fn bit(empire: EmpireId) -> u32 {
+    1u32.checked_shl(empire.0).unwrap_or(0)
+}
+
+/// Every empire's scan, as the galaxy's ageing starts (`0x4a38f0`): for each
+/// task force the empires that see it, its owner's among them (`+0x1c`).
+/// What is explored, settled or built later in the turn shows nothing more
+/// until the next.
+pub(crate) fn scan(state: &GameState) -> Vec<u32> {
+    let forces = &state.fleets.task_forces;
+    let mut seen: Vec<u32> = forces.iter().map(|t| bit(t.owner)).collect();
+    let hidden: Vec<bool> = forces.iter().map(|t| cloaked(state, t)).collect();
+    for e in &state.empires {
+        let sight = of_empire(state, e.id, false);
+        for ((tf, seen), &hidden) in forces.iter().zip(&mut seen).zip(&hidden) {
+            if tf.owner != e.id && tf.active() && sight.sees(tf, hidden) {
+                *seen |= bit(e.id);
+            }
+        }
+    }
+    seen
+}
+
+/// Whether `me` sees a task force, one question for many: by the last scan
+/// ([`scan`]) if there was one, else by what its scan would reach now. The
+/// galaxy map (`0x5667b0`) and the computers' military (`0x631dd0`) both ask.
+pub fn seen_by(state: &GameState, me: EmpireId) -> impl Fn(&TaskForce) -> bool + '_ {
+    let now = state
+        .fleets
+        .seen
+        .is_empty()
+        .then(|| of_empire(state, me, state.past.sees_unexplored_lanes));
+    move |tf: &TaskForce| {
+        tf.owner == me
+            || match &now {
+                Some(sight) => sight.sees(tf, cloaked(state, tf)),
+                None => {
+                    let seen = state.fleets.seen.get(tf.id.0 as usize);
+                    seen.is_some_and(|&s| s & bit(me) != 0)
+                }
+            }
+    }
 }
 
 /// Whether every ship of a task force is cloaked.
@@ -156,8 +236,19 @@ mod tests {
     use crate::travel::Leg;
     use moo3_core::TaskForceId;
 
-    /// Stars 0, 1 and 2 a warp lane of 100 apart in a row, 3 with no lane.
     fn seen(star: u32, travel: Option<(u32, i64, i64)>, cloaked: bool) -> bool {
+        seen_from(RANGE, false, star, travel, cloaked)
+    }
+
+    /// Stars 0, 1 and 2 a warp lane of 100 apart in a row, 3 with no lane,
+    /// seen from star 0 with `range`, by the `old` rule or the original's.
+    fn seen_from(
+        range: i64,
+        old: bool,
+        star: u32,
+        travel: Option<(u32, i64, i64)>,
+        cloaked: bool,
+    ) -> bool {
         let mut galaxy = crate::GameState::new(1, &Default::default()).galaxy;
         let first = galaxy.stars[0].clone();
         galaxy.stars = (0..4)
@@ -181,8 +272,9 @@ mod tests {
         let lanes = [(StarId(0), StarId(1)), (StarId(1), StarId(2))]
             .into_iter()
             .collect();
-        let home = [(StarId(0), Fixed::from_int(RANGE))];
-        let sight = Sight::new(&TravelCosts::default(), &galaxy, &home, [StarId(3)], lanes);
+        let home = [(StarId(0), Fixed::from_int(range))];
+        let costs = TravelCosts::default();
+        let sight = Sight::new(&costs, &galaxy, &home, [StarId(3)], lanes, old);
         sight.sees(
             &TaskForce {
                 id: TaskForceId(0),
@@ -218,9 +310,8 @@ mod tests {
 
     #[test]
     fn a_system_sees_140_along_its_lanes() {
-        // At its own star, at the next (100 away) and not two away.
-        assert!(seen(0, None, false) && seen(1, None, false));
-        assert!(!seen(2, None, false));
+        // At its own star, not two away.
+        assert!(seen(0, None, false) && !seen(2, None, false));
         // Between the next two, up to the 40 left past the first lane.
         assert!(seen(2, Some((1, 65, 100)), false));
         assert!(!seen(2, Some((1, 55, 100)), false));
@@ -228,6 +319,21 @@ mod tests {
         assert!(!seen(1, Some((2, 45, 100)), false));
         // Off the lanes it sees nothing on the way in.
         assert!(!seen(3, Some((0, 1990, 2000)), false));
+    }
+
+    /// The original marks the star it goes on from, not the one it gets to:
+    /// at star 1, 100 away, it sees nothing with 40 left, and all with the 100
+    /// it takes to go on. The lane it came by does not count, so at the end of
+    /// the row it never sees anything.
+    #[test]
+    fn a_star_it_reaches_is_seen_only_when_it_can_go_on() {
+        let at = |range, old, star| seen_from(range, old, star, None, false);
+        assert!(!at(140, false, 1) && !at(199, false, 1) && at(200, false, 1));
+        assert!(!at(200, false, 2) && !at(10_000, false, 2));
+        // As until network protocol 87.
+        assert!(at(140, true, 1) && !at(140, true, 2) && at(200, true, 2));
+        // On its way there, one is seen all the same.
+        assert!(seen_from(199, false, 1, Some((2, 90, 100)), false));
     }
 
     #[test]
