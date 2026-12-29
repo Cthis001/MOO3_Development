@@ -15,8 +15,9 @@
 
 use crate::message::Recipients;
 use crate::wire::{Reader, WireError, Writer};
+use moo3_core::EmpireId;
 use moo3_sim::empire::Banner;
-use moo3_sim::{Controller, EmpireSetup, StartPreference};
+use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, PastRules, StartPreference};
 
 /// The host's client id.
 pub const HOST: u8 = 0;
@@ -147,6 +148,23 @@ pub struct StartGame {
     pub empires: Vec<EmpireSetup>,
     /// `(client, empire slot, address)` for every person.
     pub people: Vec<(u8, u8, String)>,
+}
+
+impl StartGame {
+    /// The first state of the new game this describes, by the rules of
+    /// `config`, as a build with the rules `past` made it.
+    pub fn new_game(&self, config: &GalaxyConfig, past: PastRules) -> GameState {
+        let mut state = GameState::with_empires_by(self.seed, config, &self.empires, past);
+        // A person's empire made as the computer's: auto-run.
+        for &(_, empire, _) in &self.people {
+            let id = EmpireId(empire.into());
+            let e = state.empires.iter_mut().find(|e| e.id == id);
+            if let Some(e) = e.filter(|e| e.controller == Controller::Ai) {
+                e.auto_run = !past.auto_run_gets_bonus;
+            }
+        }
+        state
+    }
 }
 
 /// The lobby as the host keeps it.

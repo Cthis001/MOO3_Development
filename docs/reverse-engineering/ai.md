@@ -7,8 +7,9 @@ ministry is. Nothing here is ported yet, apart from the ruler check
 ## Player types
 
 The game's player table (`[0x9d8d94 + 4]`, one int per slot) holds 0 for
-an empty slot, 2 for a person and 3 for the computer. `0x4adaf0(slot, 3,
-...)` makes a computer empire: the New Orions (`new-orions.md`) and the
+an empty slot, 1 for a person not set up yet, 2 for a person, 3 for the
+computer and 4 for a computer that another machine runs (a guest has every
+computer empire as 4). `0x4adaf0(slot, 3, ...)` makes a computer empire: the New Orions (`new-orions.md`) and the
 quick start's opponents.
 
 ## Every empire has an AI player

@@ -7897,6 +7897,76 @@ fn real_empires_get_government_and_difficulty_modifiers() {
     }
 }
 
+/// Who gets the difficulty's modifiers (`0x685450`): a computer empire and
+/// one whose player left a network game, but not a person's, nor under
+/// auto-run while the computer has it.
+#[test]
+fn an_auto_run_empire_gets_nothing_for_the_difficulty() {
+    use moo3_data::modifier::{Modifier, Op, Value};
+    use moo3_data::rules::RuleSet;
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, Issuer};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let mut races = moo3_sim::RaceRules::new(&g, 2);
+    let hard = Modifier {
+        tag: "MdUnrest".into(),
+        op: Op::Sub,
+        value: Value::Number(77.0),
+    };
+    std::sync::Arc::make_mut(&mut races).government.difficulty =
+        vec![Vec::new(), Vec::new(), vec![hard.clone()]];
+    let hard = moo3_sim::modifiers::Entry::from_data(&hard).unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races),
+        ..GalaxyConfig::default()
+    };
+    let setups =
+        [Controller::Human, Controller::Ai, Controller::Ai].map(|controller| EmpireSetup {
+            name: "E".into(),
+            controller,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+    let mut s = moo3_sim::GameState::with_empires(3, &config, &setups);
+    let plain = s.clone();
+    s.empires[3].auto_run = true;
+    assert_ne!(s.state_hash(), plain.state_hash());
+    let me = s.empires[3].id;
+    let share = |controller| Command::ShareTurn {
+        empire: me,
+        controller,
+    };
+    let seat = |controller| Command::SetController {
+        empire: me,
+        controller,
+    };
+    // Each turn's order, and whether the empire gets them in it.
+    let turns = [
+        (Some(share(Controller::Ai)), false),
+        (None, false),
+        (Some(share(Controller::Human)), false),
+        // The same game played on over a network, where its player leaves
+        // and comes back.
+        (None, false),
+        (Some(seat(Controller::Ai)), true),
+        (None, true),
+        (Some(seat(Controller::Human)), false),
+    ];
+    for (turn, (order, gets)) in turns.into_iter().enumerate() {
+        let mut b = CommandBuffer::new(Issuer::System, s.turn);
+        b.commands.extend(order);
+        let report = s.advance(&[b]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let has = |i: usize| s.empires[i].government_effects.contains(&hard);
+        assert_eq!([has(1), has(2), has(3)], [false, true, gets], "turn {turn}");
+    }
+}
+
 #[test]
 fn real_homeworlds_start_with_buildings() {
     use moo3_sim::modifiers::Tag;
