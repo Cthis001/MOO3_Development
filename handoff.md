@@ -1,9 +1,10 @@
-# Handoff: the Technology screen's figures on a loaded save (part of row 7.14), 2026-12-28
+# Handoff: how long the battle at Tania lasts (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
+([the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
+[a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
 ["GENERAL RETREAT!" pulses from the click](docs/handoffs/general-retreat-pulses/handoff.md),
 [GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
 [a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
@@ -145,27 +146,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/loaded-ruins-research.md). Network protocol 84 (83 is kept for how long Tania's battle lasts).
+[Plan and figures](docs/plans/8.1-tania-battle-length.md). Network protocol 85 (83 was never used).
 
-* **"Research points expected next turn" is right as an original save opens**: 36, 50, 48 and 48 on QA's custom Klackon saves
-  (5 less before). It was not the custom picks: a ruin the player has found gives 5 research a turn, and a loaded game had that
-  only from its first turn on.
-* **Computer empires now get the 5 from ruins they found before the save.** The save names the finder by slot; the port read it
-  as its own empire number, so they got nothing for as long as the ruin lasted. Games begun before play on the old way
-  (`PastRules::loads_ruins_by_slot`).
-* **The turn 1 research split is chance**, in both games: the save holds an even split and the ministry nudges it by dice as
-  turn 1 opens. Later turns keep the player's split and agree. Do not reopen it from one game's difference.
+* **The port's battle does not end too soon.** Most of the length is the side the enemy starts on, and by side both games lost
+  the fleet at the same time. GENERAL RETREAT makes no difference in either.
+* **The planet fell too late, now mended.** Enemy fighters beside our fleet now and then break off to the planet. That comes from a fault in the
+  original's way finding, which the port now copies, and from going round where the ships are, a second behind their task
+  force. The planet goes before the fleet about as often as recorded (9 of 35, original 8, before 1.4).
+* Battles nobody watches are untouched. Turns played before keep the old way (`PastRules::ways_without_leftovers`).
 
 ## Left
 
-* The other items of QA's Ithkul report: Nasak IV's Government DEA on turn 5, the "Government x1 IP" source on turn 6 and an
-  Industry DEA's turns left on turn 4.
-* Checked on the loaded state, not in a running window; the screen shows that same figure.
+* **Our fleet now lasts 3 to 6 seconds longer than recorded** when the enemy starts at +x+y, +x-y or -x+y. Few recordings (4 to 6 a side), but
+  a little more than chance gives. Something else keeps it alive too long.
+* **Our fleet stops on its way** in the original too (3 of 13 early recordings), but more often in the port (106 of 160). Not explained.
+* Task forces' own ways still go round each other's own places, not the ships'. The original uses the ships' there too.
 
 ## Traps
 
-* `crates/moo3-sim/tests/original.rs` takes one folder in `MOO3_COMPARE_DIR`, not a list split by `;`: with two it skips and
-  passes. A pass in 0.00 seconds has checked nothing. The new test, `a_saved_empire_has_what_its_ruins_give`, needs
-  `MOO3_RE/custom_picks/qa`.
-* Numbers of empires inside an original save are slots (1 up for people, 24 to 31 for eight computers, 32 the Guardian). In a game
-  with one person slot 1 happens to be the port's empire 1, which hides a missing `of_slot`.
+* Compare battles by the side the enemy starts on, never all together; `MOO3_RE/watch90/cmp.py` does it from recordings and port runs.
+* The recorder (`watch90/rec_t.py`) pauses about every 4 seconds, for up to 1.5. Count orders between the gaps, not lists.

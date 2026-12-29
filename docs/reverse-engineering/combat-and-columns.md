@@ -1204,6 +1204,21 @@ a task force's is (above), with these differences:
 * the search runs from the goal back to the wing. Every second cell is kept from
   the wing's end, so the way may end a cell short, and `0x5ae890` starts with the
   *second* of those kept, some 1200 ahead of the wing;
+* what blocks the line or a cell is where a task force's *ships* are, taken
+  together (`+0x26`, `0x532de0`, copied to the obstacles by `0x5af6a0` every
+  frame), not the task force's own place (`+0x18`). The ships fly after it by
+  themselves ("Flying to a place"), so on the move they are a second's way
+  behind. Of 163 recorded ways a cell long near our fleet at Tania this puts 132
+  on the right side, the task force's own place 100;
+* when the goal's cell is next to the wing's and the line is blocked, only the
+  wing's own cell is kept, and there is no second. `0x5ae890` reads one all the
+  same, past the end of its list. So the way is *what the list held there
+  before*, then the wing's cell. The list is the wing's own and is never
+  cleared: of 104 such ways at Tania 46 started with the second place of that
+  wing's way before, 32 with [0, 0], the middle of the map, and 26 with a place
+  of another wing's way (a new list lies where an old one was freed). The middle
+  of the map is where the planet stands. A wing sent there leaves the fleet it
+  is beside, soon has the planet nearest and stays at it;
 * a place counts as reached within 224 (100 squared, times 5);
 * only every second plan starts the wing on its new way. The others change the
   list and leave it making for where it was.
@@ -1222,6 +1237,14 @@ Missiles have no place of their own, so a wing after them makes for what they ar
 sent at. In battles nobody watches fighters still fly straight, as the original's
 do, but keep to one target: there the original's computer turns to the nearest
 too, every 3 seconds.
+
+Since network protocol 85 (`PastRules::ways_without_leftovers`) the port has the
+ships' trail (`Wings::ships`: each tenth of a second a tenth of the distance, with
+no turning) and the place left in the list: a wing's own last one, or for its first
+way of a cell [0, 0] or, half the time, what any wing planned last. Until then such a
+way was the wing's cell twice, and no wing ever left a fleet for the planet
+([plan](../plans/8.1-tania-battle-length.md)). A task force's ways go by the
+same code, but none of 4181 recorded orders of our fleet was [0, 0], so theirs are as they were.
 
 ## How a battle is drawn (pass 203)
 

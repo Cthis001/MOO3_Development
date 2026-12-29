@@ -107,6 +107,11 @@ pub(crate) struct Other {
 pub(crate) struct Field<'a> {
     pub bodies: &'a [(Point, i64)],
     pub forces: &'a [Point],
+    /// A way of one cell starts with what its list held second before
+    /// ([`Self::over`]). Otherwise it is that cell twice, as until network
+    /// protocol 84. For task forces it stays so: none was ever seen to have
+    /// such a way.
+    pub leftovers: bool,
 }
 
 /// The cells a way is looked for on.
@@ -250,8 +255,9 @@ impl Field<'_> {
     /// The way from `from` to `to` for fighters: cells of 600, from the one
     /// nearest to where it starts. Only planets close cells to them, and all
     /// the others cost the same. With every second cell kept from the start
-    /// it may end a cell short, as the original's does.
-    pub(crate) fn way(&self, from: Point, to: Point) -> Vec<Point> {
+    /// it may end a cell short, as the original's does. `second` is as in
+    /// [`Self::over`].
+    pub(crate) fn way(&self, from: Point, to: Point, second: &mut Point) -> Vec<Point> {
         let mut cells = Cells::around(from, to, PATH_PAD);
         for &(c, r) in self.bodies {
             cells.mark(c, (r, r, 0));
@@ -259,20 +265,33 @@ impl Field<'_> {
         let (Some(start), Some(end)) = (cells.nearest(from), cells.nearest(to)) else {
             return vec![to];
         };
-        self.over(&cells, start, end)
+        self.over(&cells, (start, end), second)
             .unwrap_or_else(|| vec![cells.at(end)])
     }
 
-    /// The way over `cells`, straight when nothing stands in it.
-    fn over(&self, cells: &Cells, start: i64, end: i64) -> Option<Vec<Point>> {
+    /// The way over `cells`, straight when nothing stands in it. `second` is
+    /// what the list the way is kept in held last in its second place:
+    /// nothing clears it.
+    fn over(
+        &self,
+        cells: &Cells,
+        (start, end): (i64, i64),
+        second: &mut Point,
+    ) -> Option<Vec<Point>> {
         if !self.blocks(cells.at(start), cells.at(end)) {
             return Some(vec![cells.at(end)]);
         }
         let found = cells.search(start, end)?;
         let points: Vec<Point> = found.into_iter().step_by(2).map(|k| cells.at(k)).collect();
         // It starts with the second of them (`0x5ae890` reads `+0xc`), some
-        // 1200 ahead, so that planning anew never turns it back.
-        let ahead = points.get(1).or(points.first());
+        // 1200 ahead, so that planning anew never turns it back. When the end
+        // is no more than a cell off there is only the first, and the original
+        // reads past the end of its list.
+        let ahead = match points.get(1) {
+            None if self.leftovers => Some(&*second),
+            None => points.first(),
+            ahead => ahead,
+        };
         let mut last = *ahead?;
         let mut kept = vec![last];
         for pair in points.windows(2) {
@@ -282,6 +301,7 @@ impl Field<'_> {
             }
         }
         kept.extend(points.last());
+        *second = kept[1];
         Some(kept)
     }
 
@@ -322,7 +342,7 @@ impl Field<'_> {
             let ends = (cells.nearest(from), cells.nearest(to));
             if let (Some(start), Some(end)) = ends {
                 straight = cells.at(end);
-                if let Some(way) = self.over(&cells, start, end) {
+                if let Some(way) = self.over(&cells, (start, end), &mut [0, 0]) {
                     *was = Some(cells);
                     return way;
                 }
@@ -485,6 +505,7 @@ impl Course {
                 let field = Field {
                     bodies: around.bodies,
                     forces: &forces,
+                    leftovers: false,
                 };
                 let has = (me.heading, me.speed);
                 way.places = field.way_among(ends, has, around.others, &mut way.cells);
@@ -684,6 +705,7 @@ mod tests {
         let field = Field {
             bodies: &[],
             forces: &[[0, 6_000]],
+            leftovers: true,
         };
         let stood = Other {
             at: [0, 6_000],

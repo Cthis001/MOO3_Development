@@ -516,6 +516,16 @@ impl Ground {
         }
     }
 
+    /// Ways of one cell are that cell twice ([`wings::Wings::leftovers`]).
+    fn ways_without_leftovers(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.ways_without_leftovers();
+        }
+    }
+
     fn tactics(&self) -> Option<&Tactics> {
         match self {
             Self::Flat(_) => None,
@@ -3211,6 +3221,9 @@ pub fn fight_scheduled_battles(
                 let sizes = sizes.into_iter().map(wings::closes);
                 let bodies = places.iter().copied().zip(sizes).collect();
                 ground.attack_together(bodies, led || played, ai.branch().branch());
+            }
+            if state.past.ways_without_leftovers {
+                ground.ways_without_leftovers();
             }
         }
         let its = |x: &&(usize, EmpireId, usize)| Some(x.2) == plan.at;
