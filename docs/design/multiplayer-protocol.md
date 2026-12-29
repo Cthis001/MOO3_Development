@@ -341,7 +341,9 @@ first. Until protocol 40 a turn with only such battles went straight on.
     * One before it in the line is joined as in any take-over. A new host that no longer waits for players answers
       as to one who comes back, or refuses the name ("empire 3"), and the woken guest knows that the game has gone on.
     * In a relay's room no look is needed first, as only one machine can open the room. While it cannot be
-      opened, the answer of a host in it counts, and not that the room is there: a relay may keep that of a host asleep.
+      opened, the answer of a host in it counts, and not that the room is there: a relay may keep that of a host asleep. The question is
+      asked again every 3 s while the earlier ones wait (`ask_in_room`), and a relay that cannot be reached or says nothing
+      counts as no network yet, so the 15 s run from when it answers.
   * A host that stood still (4.17, `Awake`) and has lost its last player looks for them before it goes
     on. It shuts its port or room and leaves the network's list, then knocks for up to 15 s at
     the game's port where its players were (at all of them at once), or in the room, where only a
