@@ -4455,6 +4455,11 @@ mod tests {
 
     /// The two people's machines, each with the turn ended.
     fn battle_turns(start: &GameState) -> [NetTurns; 2] {
+        battle_turns_with(start, [None, None])
+    }
+
+    /// [`battle_turns`], with an order from each.
+    fn battle_turns_with(start: &GameState, orders: [Option<Command>; 2]) -> [NetTurns; 2] {
         let (a, b) = (start.empires[1].id, start.empires[2].id);
         let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
         let addr = host.local_addr().unwrap();
@@ -4470,8 +4475,9 @@ mod tests {
             NetTurns::spawn(Role::Host(seats), a.0 as u8, start, None),
             NetTurns::spawn(Role::Guest(conn), b.0 as u8, start, None),
         ];
-        for (t, e) in turns.iter_mut().zip([a, b]) {
-            let mine = CommandBuffer::new(Issuer::Empire(e), start.turn);
+        for ((t, e), order) in turns.iter_mut().zip([a, b]).zip(orders) {
+            let mut mine = CommandBuffer::new(Issuer::Empire(e), start.turn);
+            mine.commands.extend(order);
             t.end_turn(start.clone(), mine);
         }
         turns
@@ -4572,21 +4578,11 @@ mod tests {
     /// with everyone else; then they leave, and the game goes on.
     #[test]
     fn a_player_who_falls_fights_the_turns_battles_first() {
-        let mut start = battle_game();
+        let start = battle_game();
         let [a, b] = [1, 2].map(|i| start.empires[i].id);
-        // Bo's empire falls to bankruptcy, which the turn finds at its end.
-        let (star, orbit) = {
-            let mut systems = start.galaxy.systems.iter_mut().enumerate();
-            let (i, p) = systems
-                .find_map(|(i, s)| Some((i, s.as_mut()?.planets.first_mut()?)))
-                .unwrap();
-            p.owner = Some(b);
-            (moo3_core::StarId(i as u32), p.orbit)
-        };
-        let e = &mut start.empires[2];
-        (e.home, e.capital) = (Some(star), Some(orbit));
-        (e.bankrupt, e.treasury) = (true, -1_000_000);
-        let mut turns = battle_turns(&start);
+        // Whatever an empire falls by, the turn finds it at its end. One that
+        // resigns needs no planets for it.
+        let mut turns = battle_turns_with(&start, [None, Some(Command::Resign)]);
         for t in &turns {
             let shown = first_shown(t);
             // The turn as it now stands ends their game, and is not over.
