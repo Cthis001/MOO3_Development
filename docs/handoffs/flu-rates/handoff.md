@@ -14,7 +14,8 @@ Status lives in [`docs/project-plan.md`](../../project-plan.md).
 
 ## Left
 
-* Nothing here. QA's note that Tiam II's population cap is 76 against 80 after turn 6 was not looked into.
+* Nothing here. QA's note that Tiam II's population cap is 76 against 80 after turn 6 was not looked into: done since in
+  [the young colony's figures](../../plans/young-colony-figures.md).
 
 ## Traps
 

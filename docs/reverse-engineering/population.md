@@ -225,6 +225,17 @@ empty; Alzirr II (5 regions) has three (5.39), one that says 6 and one empty:
 | Humanoid | 15.4 + 7 + 2.19 = 24.6 | 25 | 16.2 + 6 + 3.77 = 25.9 | 26 |
 | Geodic | 15.4 + 7 + 7.55 = 30.0 | 30 | 16.2 + 6 + 7.81 = 30.0 | 30 |
 
+**The growth spill leaves the same behind.** Its first pass asks every region an
+empire holds how full it is (`0x6b69f4`), for the region's own species and holder,
+unless it grew by more than 0.02 that turn. An empty region has not, so it keeps
+the answer for no species, and growth that moves in (pass 2, `0x6b6340`) finds it
+there. It is how a young colony spreads, so its most people drop for one turn each
+time. Weighing where the growth goes (`0x6b6b5f`) asks for the settlers' species, not
+the region's, and leaves nothing. Seen on Tiam II of a KLACKON save at turn 6 (QA,
+2026-12-28): 80 just loaded, 76 a turn later, when 0.1 of its people had moved to a
+second region ([plan](../plans/young-colony-figures.md)). In the port since protocol 82;
+until then only migration's settlers counted.
+
 In the port: `Region::remembered`, not hashed, since it follows from the turn.
 
 ## Growth (`0x6bccc0`)

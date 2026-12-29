@@ -384,6 +384,7 @@ fn a_game_carried_on_by_a_newer_build_loads() {
         let past = moo3_sim::PastRules {
             unrest_before_work: true,
             crumbs_stay: true,
+            spills_forget: true,
             ..Default::default()
         };
         first_by(s, past)

@@ -146,8 +146,10 @@ pub use turn::{
 /// 80 task forces in a space battle are given places at their targets anew every
 /// few seconds, go round each other, and turn at once as it starts;
 /// 81 a game begun from one of the original's saves keeps the picks a player's race
-/// was changed with.
-pub const PROTOCOL: u16 = 81;
+/// was changed with;
+/// 82 a region the growth spill settles goes by what it held while empty until the
+/// next turn starts.
+pub const PROTOCOL: u16 = 82;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
