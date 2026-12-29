@@ -1,9 +1,10 @@
-# Handoff: a star's later battles in one turn (row 8.1), 2026-12-29
+# Handoff: the Battle Intensity buttons of a ground battle (row 8.2), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
+([a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
+[the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
 [the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
@@ -173,34 +174,37 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-later-battles.md). The question was whether a fleet gone after a star's first battle
-still counts in the strength shown for the second. In the original it does (bug 220, kept), and the port now shows the same.
+[Plan and outcome](docs/plans/8.2-battle-intensity-buttons.md). Client only: no turn rule and no `PROTOCOL` change.
 
-* **Strengths shown** are counted once, before the star's first battle. After a battle its row has what is left and what was
-  brought, "0 / 2" for a fleet an earlier battle cost.
-* **The battle itself** is fought without them. The port let ships that had got away from the first battle fight in the
-  second; the original does not. Protocol 99, `rules-99.moo3save`; earlier games keep the old rule
-  (`PastRules::later_battles_anew`).
-* **Missions** of the computer for all battles are chosen before the first, as in the original, not after it.
+* **High and Low answer a click** on GROUND COMBAT: PHASE 2, at once and with every battle plan, for attacker and defender, as in
+  the original. The port never passed a click on to them; "High works after another plan" was the plan lighting High itself.
+* A picked plan that fixes its intensity still sets the light back, and the choice still changes nothing in the battle
+  (original bug 67).
+* **After READY** the intensity, weapons and collateral damage go on answering, and change nothing, as in the original.
 
 ## Checked in both games
 
-`kl206.gam` (KLACKON T206, `MOO3_RE/revolt98`), END TURN, Tania's two battles committed one after the other. Both games: KLACKON
-2 / 2 against Trghugu 0 / 8, and 1 against Choralax 0. No fleet that fights in both battles was lost in the first here, so this
-does not show bug 220 itself: that is read in the original's code and tested in the port, not watched.
+In the original's window (KLACKON turn 202, Pinell IV) as attacker, and as defender with the player's number changed in a private
+copy's memory. In the port by a test that clicks through the real layout with every plan of both sides.
 
 ## For QA
 
-A star with two battles of one fleet of ours, the fleet lost in the first: the second should still show it in the strength
-brought, and end "0 / N", in both games.
+`qaB_landing_orig_t202.gam`, or the save and clicks of `VERIFICATION_B-20261229T221431Z.md`: High lights at the first click, and Low after it.
 
 ## Left
 
-* The differences the [last thread](docs/handoffs/last-turn-battles/handoff.md) listed in this save are not explained by this
-  one and are still there: Enemy Strength at Solocka 0 (the original 1), the order of Tania's rows, fewer planets to bombard.
-  At Solocka the original also starts on Assault Planet, the port on Defend Planet, perhaps from the same cause.
+* After READY the original also still opens the battle plan list, which changes nothing; the port does not. Not worth a thread.
+* **Unit numbers** on the ground screen: "434 Mobile" in the original, "1 Mobile" in the port. The original's is the empire's own
+  count of units built (`0x59e5c0`), which the port does not keep; it would need a new figure in the state and in loaded saves.
+* **The battle plan the screen opens on** (QA: Limited Resistance against Single Line) is no fault. Both games draw it evenly from 15
+  plans; the original draws from its own table of seeds, so one save always gives the same plan there and another one here
+  ([how](docs/plans/scheduler-goes-on.md)). It has no say in which intensity can be clicked.
+* Not looked into, from QA's `VERIFICATION_B-20261229T222940Z.md`: Lesath IV's production and spending differ on a just loaded
+  turn 5 save (141 against 127 Production Points).
+* What the [last thread](docs/handoffs/later-battles/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `Scheduled::strength` is not what fights: `BattleRecord::ships` is. After a star's first battle the two differ.
+* The intensity's group has no name in the layout, and its buttons share `RBtnR001` and `RBtnR002` with the weapons and the
+  collateral damage: tell them apart by `ground_window::group_at`.
