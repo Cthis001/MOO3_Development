@@ -1,9 +1,10 @@
-# Handoff: GENERAL RETREAT at Tania (part of row 8.1), 2026-12-28
+# Handoff: "GENERAL RETREAT!" pulses from the click (part of row 8.1), 2026-12-28
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
+([GENERAL RETREAT at Tania](docs/handoffs/general-retreat-at-tania/handoff.md),
+[a woken guest never hosts a second game](docs/handoffs/guest-slept/handoff.md),
 [a young colony's expenses and most people](docs/handoffs/young-colony-figures/handoff.md),
 [how often planets get FLUs](docs/handoffs/flu-rates/handoff.md),
 [a woken host learns whether the others play on](docs/handoffs/host-knock-answered/handoff.md),
@@ -142,28 +143,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and findings](docs/plans/8.1-general-retreat-at-tania.md). Notes only: no rule, protocol or save changed.
+[Plan](docs/plans/battle-words-at-once.md), after [the big words](docs/plans/battle-words-pulse.md) (PR 756). Client only: no
+turn rule, order, protocol or save change.
 
-* **QA saw a ship left at Tania after GENERAL RETREAT that flew home in the original.** There is no such ship in either game.
-  All ten of our ships there are system ships, which cannot retreat, so the button does nothing there; all ten are lost. The 1 left of
-  11 in the scheduler is the planet.
-* **The "15 Col Det" is a new colony ship**, formed that turn. Both games have two after the turn: one settles at
-  Tania, one is bound for Persea. FLEETS shows both in the port too, the second as `Tania -> Persea (7)`, just below the first page of the list.
-* Read again in the code: a task force that does retreat goes back to the star it last left, as in the port.
+* **"GENERAL RETREAT!" pulses from the click on.** QA saw it hold for 1.2 seconds first: the window stood still while the
+  turn was played again with the retreat. That now runs on its own thread (`Session::begin_replay`). The battle
+  holds its moment until the outcome is in, and the words pulse on (`View::held`).
+* A press or key meanwhile waits for the outcome first, as before. The other battle orders and the scheduler's
+  missions still hold the window while the turn is played again.
+* **The words are not narrower than they were.** A 1280x800 window shows the 4:3 screen with bars at its sides; made 800x600
+  for comparing, everything in it is squeezed to 5/6 across and keeps its height. The words measure 602 that way (QA: 600)
+  and 723 in an 800x600 window (the original: 718). To compare widths, cut the bars off first or use a 4:3 window.
+* **VICTORY!, DEFEAT! and DRAW growing in is the original's own** (`0x4d8af0`): full size after 0.25 seconds. QA's film at 10
+  frames a second showed VICTORY! at full size at once; leave it unless a faster film says otherwise.
 
 ## Left
 
-* **A watched battle at Tania may be over too soon.** With the enemy starting at +x, where QA's film seems to have it, the port decides
-  after 34 to 39 seconds (10 of 10 dice); QA's one film of the original at about 60. From the corners beside it the port
-  needs 51 to 64, and a film does not say for sure where the enemy started. Next: record several watched battles of the running
-  original with their starting places, and set them beside the port's by side.
-* **While watched, our fleet stops for one to three seconds** on its way in 59 of 96 dice, and never in 40 battles nobody
-  watched. The original's film shows no stop. Not traced; look at this first.
-* A retreat ordered by a person flies away from the enemy in the port and straight ahead in the original. That was chosen in PR 330.
+* The words end some 5 pixels further right than the original's (757, not 752): a few letters, "T!" most, stand closer there.
+* The countdown's pulse in its last ten seconds is tested, not looked at in a running window.
+* The Combat Scheduler's timer turns red for its last seconds and does not pulse. Whether the original's does was not read.
+* From the thread before: a watched battle at Tania may be over too soon, and our fleet stops on its way there
+  ([its handoff](docs/handoffs/general-retreat-at-tania/handoff.md)).
 
 ## Traps
 
-* The scheduler's strength counts a planet as 1. Do not read what is left as a ship.
-* Compare task forces after a turn by their orders in the save, not by the first line with the same name.
-* `MOO3_RE/retreat81`: `zz_retreat.rs` (put it in `crates/moo3-sim/tests`) plays the save with orders and prints both games' task
-  forces and the fleet's steps; `watched96.txt` has the 96 dice.
+* `W89=800x600 python MOO3_RE/battlectl/live.py EXE words89 words89.py --load .../k200.moo3save --battle space` presses GENERAL
+  RETREAT and prints the words' red and place over time, in a window of the size given.

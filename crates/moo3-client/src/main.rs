@@ -14833,24 +14833,6 @@ impl Grab {
     }
 }
 
-/// A general retreat called and not yet ordered. Its words are drawn first,
-/// as the original shows them at once: playing the turn again with the
-/// order can take a second.
-struct Called {
-    /// The pieces it takes out.
-    going: Vec<usize>,
-    since: std::time::Instant,
-    drawn: bool,
-}
-
-impl Called {
-    /// Whether the order goes out now: a window that is not drawn, as when
-    /// it is minimised, does not hold it up for long.
-    fn due(&self) -> bool {
-        self.drawn || self.since.elapsed() >= std::time::Duration::from_secs(1)
-    }
-}
-
 struct App {
     session: Session,
     /// The saves folder, where each turn is saved by itself
@@ -14929,7 +14911,6 @@ struct App {
     siege_step: Option<std::time::Instant>,
     /// What the mouse button held down in the battle does.
     battle_grab: Option<Grab>,
-    battle_called: Option<Called>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     /// A network turn's battles being fought (plan 4.8).
@@ -16117,12 +16098,7 @@ impl App {
     /// second.
     fn play_battle(&mut self, event_loop: &ActiveEventLoop) {
         const STEP: std::time::Duration = std::time::Duration::from_millis(40);
-        if self.hud.battle.is_none() {
-            self.battle_called = None;
-        }
-        if let Some(called) = self.battle_called.take_if(|c| c.due()) {
-            self.battle_order(&called.going, moo3_client::battle_view::Order::Retreat);
-        }
+        self.finish_replay(false);
         let edge = self.at_edge();
         let Some(view) = &mut self.hud.battle else {
             self.battle_step = None;
@@ -16542,13 +16518,9 @@ impl App {
                 if let Some(me) = me.filter(|_| self.hud.battle_panel(me)) {
                     let view = self.hud.battle.as_mut();
                     let going = view.map(|v| v.call_off(me)).unwrap_or_default();
-                    if !going.is_empty() {
-                        self.battle_called = Some(Called {
-                            going,
-                            since: std::time::Instant::now(),
-                            drawn: false,
-                        });
-                    }
+                    // Its words show at once and pulse while the turn is
+                    // played again, which can take a second.
+                    self.begin_battle_order(&going, Order::Retreat);
                 }
             }
             _ => {
@@ -16570,6 +16542,13 @@ impl App {
     /// turn again with it; the battle goes on from here as it now turns
     /// out.
     fn battle_order(&mut self, pieces: &[usize], order: moo3_client::battle_view::Order) {
+        self.begin_battle_order(pieces, order);
+        self.finish_replay(true);
+    }
+
+    /// [`App::battle_order`], with the turn played again on its own thread:
+    /// the battle holds its moment until [`App::finish_replay`] has it.
+    fn begin_battle_order(&mut self, pieces: &[usize], order: moo3_client::battle_view::Order) {
         let Some(view) = &self.hud.battle else {
             return;
         };
@@ -16597,11 +16576,21 @@ impl App {
             }
             return;
         }
-        let Some((_, report)) = self.session.replay_turn(orders) else {
-            return;
-        };
-        self.autosave();
-        self.show_turn(&report);
+        if self.session.begin_replay(orders) {
+            if let Some(view) = &mut self.hud.battle {
+                view.held = true;
+            }
+        }
+    }
+
+    /// Shows the turn being played again for a battle's order, once it is
+    /// played; with `wait`, waits for it.
+    fn finish_replay(&mut self, wait: bool) {
+        if let Some((_, report)) = self.session.finish_replay(wait) {
+            self.autosave();
+            self.show_turn(&report);
+            self.refresh();
+        }
     }
 
     /// A mission chosen in the scheduler: the turn played again with it,
@@ -18744,6 +18733,17 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // A press or a key goes to the battle as the order given last leaves
+        // it.
+        if matches!(
+            event,
+            WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::CloseRequested
+        ) {
+            self.finish_replay(true);
+        }
         if self.full_screen_key(&event) {
             return;
         }
@@ -18868,9 +18868,6 @@ impl ApplicationHandler for App {
                     }
                     r.set_motion(detail, seconds);
                     r.draw(&self.camera);
-                    if let Some(called) = &mut self.battle_called {
-                        called.drawn = true;
-                    }
                     if std::mem::take(&mut self.picture_due) {
                         if let Err(e) = save_picture(r, &self.camera) {
                             eprintln!("could not save the picture: {e}");
@@ -19994,7 +19991,6 @@ fn run() -> ExitCode {
         report_step: None,
         siege_step: None,
         battle_grab: None,
-        battle_called: None,
         net,
         fight: None,
         lobby: None,

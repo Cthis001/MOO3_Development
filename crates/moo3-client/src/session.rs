@@ -39,6 +39,9 @@ pub struct Session {
     pub staged: bool,
     /// The turn being played on its own thread ([`Session::begin_turn`]).
     playing: Option<Playing>,
+    /// The last turn being played again on its own thread
+    /// ([`Session::begin_replay`]).
+    replaying: Option<Playing>,
     /// The orders that went out over the network with the turn, until it
     /// comes back played.
     sent: Vec<Command>,
@@ -62,6 +65,49 @@ enum Run {
     Played(Box<(GameState, TurnReport)>),
 }
 
+impl Run {
+    /// Plays the turn after `before` with `buffers`.
+    fn begin(before: &GameState, buffers: &[CommandBuffer]) -> Run {
+        let mut state = before.clone();
+        let orders = buffers.to_vec();
+        std::thread::Builder::new()
+            .name("turn".into())
+            // More room than a thread gets by default, to spare.
+            .stack_size(16 << 20)
+            .spawn(move || {
+                let report = state.advance(&orders);
+                (state, report)
+            })
+            .map_or_else(
+                |_| {
+                    let mut state = before.clone();
+                    let report = state.advance(buffers);
+                    Run::Played(Box::new((state, report)))
+                },
+                Run::Thread,
+            )
+    }
+
+    fn is_done(&self) -> bool {
+        match self {
+            Run::Thread(t) => t.is_finished(),
+            Run::Played(_) => true,
+        }
+    }
+
+    /// The state after the turn and its report, once it is played.
+    fn wait(self) -> (GameState, TurnReport) {
+        match self {
+            Run::Played(done) => *done,
+            Run::Thread(t) => match t.join() {
+                Ok(done) => done,
+                // The turn's own panic, here where it would have been.
+                Err(e) => std::panic::resume_unwind(e),
+            },
+        }
+    }
+}
+
 impl Session {
     pub fn new(state: GameState, player: Option<EmpireId>) -> Self {
         let mut session = Session {
@@ -78,6 +124,7 @@ impl Session {
             came_from: None,
             staged: false,
             playing: None,
+            replaying: None,
             sent: Vec::new(),
             stopped: false,
         };
@@ -387,26 +434,10 @@ impl Session {
         if self.playing.is_some() {
             return false;
         }
+        self.finish_replay(true);
         let buffers = self.turn_orders();
         let before = self.state.clone();
-        let mut state = self.state.clone();
-        let orders = buffers.clone();
-        let run = std::thread::Builder::new()
-            .name("turn".into())
-            // More room than a thread gets by default, to spare.
-            .stack_size(16 << 20)
-            .spawn(move || {
-                let report = state.advance(&orders);
-                (state, report)
-            })
-            .map_or_else(
-                |_| {
-                    let mut state = self.state.clone();
-                    let report = state.advance(&buffers);
-                    Run::Played(Box::new((state, report)))
-                },
-                Run::Thread,
-            );
+        let run = Run::begin(&before, &buffers);
         self.playing = Some(Playing {
             before,
             buffers,
@@ -425,24 +456,15 @@ impl Session {
     /// this returns the state before it and its report. `None` while it
     /// is still being played, or when none was begun.
     pub fn finish_turn(&mut self, wait: bool) -> Option<(GameState, TurnReport)> {
-        if let Run::Thread(t) = &self.playing.as_ref()?.run {
-            if !wait && !t.is_finished() {
-                return None;
-            }
+        if !wait && !self.playing.as_ref()?.run.is_done() {
+            return None;
         }
         let Playing {
             before,
             buffers,
             run,
         } = self.playing.take()?;
-        let (after, report) = match run {
-            Run::Played(done) => *done,
-            Run::Thread(t) => match t.join() {
-                Ok(done) => done,
-                // The turn's own panic, here where it would have been.
-                Err(e) => std::panic::resume_unwind(e),
-            },
-        };
+        let (after, report) = run.wait();
         self.state = after;
         if let Some(r) = &mut self.record {
             r.record(&buffers, report.hash.full);
@@ -477,8 +499,22 @@ impl Session {
     /// and the turn's new report; `None` when there is no such turn, or
     /// the computer played it.
     pub fn replay_turn(&mut self, orders: Vec<Command>) -> Option<(GameState, TurnReport)> {
-        let me = self.player?;
-        let (before, mut buffers) = self.last.take()?;
+        if !self.begin_replay(orders) {
+            return None;
+        }
+        self.finish_replay(true)
+    }
+
+    /// Plays the last turn again as [`Session::replay_turn`] does, on its own
+    /// thread: [`Session::finish_replay`] takes the result. The state stays as
+    /// it is until then. One already being played again is waited for first,
+    /// and its orders go in this one too. Returns whether it was begun.
+    pub fn begin_replay(&mut self, orders: Vec<Command>) -> bool {
+        self.finish_replay(true);
+        let (Some(me), Some((before, buffers))) = (self.player, &self.last) else {
+            return false;
+        };
+        let (before, mut buffers) = (before.clone(), buffers.clone());
         let issuer = Issuer::Empire(me);
         match buffers.iter_mut().find(|b| b.issuer == issuer) {
             Some(b) => b.commands.extend(orders),
@@ -490,9 +526,34 @@ impl Session {
                 buffers.push(b);
             }
         }
-        let mut state = before.clone();
-        let report = state.advance(&buffers);
-        self.state = state;
+        let run = Run::begin(&before, &buffers);
+        self.replaying = Some(Playing {
+            before,
+            buffers,
+            run,
+        });
+        true
+    }
+
+    /// Whether the last turn is being played again
+    /// ([`Session::begin_replay`]).
+    pub fn replaying(&self) -> bool {
+        self.replaying.is_some()
+    }
+
+    /// The turn begun with [`Session::begin_replay`], once it is played (with
+    /// `wait`, once it is), as [`Session::finish_turn`] gives a turn.
+    pub fn finish_replay(&mut self, wait: bool) -> Option<(GameState, TurnReport)> {
+        if !wait && !self.replaying.as_ref()?.run.is_done() {
+            return None;
+        }
+        let Playing {
+            before,
+            buffers,
+            run,
+        } = self.replaying.take()?;
+        let (after, report) = run.wait();
+        self.state = after;
         if let Some(r) = &mut self.record {
             r.turns.pop();
             r.record(&buffers, report.hash.full);
@@ -1058,6 +1119,43 @@ mod tests {
         let mut again = start.clone();
         again.advance(&[b]);
         assert_eq!(again.state_hash(), s.state.state_hash());
+    }
+
+    /// On its own thread the turn comes out the same, and an order given
+    /// meanwhile goes in after the first.
+    #[test]
+    fn a_turn_plays_again_on_its_own_thread() {
+        let order = |at| Command::BattleOrder {
+            star: moo3_core::StarId(0),
+            at,
+            who: moo3_sim::battle_orders::Party::Planet(0),
+            order: moo3_sim::battle_orders::Order::Halt,
+        };
+        let (mut s, mut twin) = (session(true), session(true));
+        assert!(!s.begin_replay(vec![order(100)]) && !s.replaying());
+        for t in [&mut s, &mut twin] {
+            t.queue(Command::SetOppression { level: 3 });
+            t.end_turn();
+        }
+        let was = s.state.state_hash();
+        assert!(s.begin_replay(vec![order(100)]));
+        // The state stays until the result is taken.
+        assert!(s.replaying() && s.can_replay());
+        assert_eq!(s.state.state_hash(), was);
+        assert!(s.begin_replay(vec![order(200)]));
+        let (before, report) = s.finish_replay(true).unwrap();
+        assert!(!s.replaying() && s.finish_replay(true).is_none());
+        twin.replay_turn(vec![order(100)]).unwrap();
+        let (then, here) = twin.replay_turn(vec![order(200)]).unwrap();
+        assert_eq!(before.state_hash(), then.state_hash());
+        assert_eq!(report.hash, here.hash);
+        assert_eq!(s.state.state_hash(), twin.state.state_hash());
+        // Ending the next turn waits for one that is still going.
+        s.begin_replay(vec![order(300)]);
+        twin.replay_turn(vec![order(300)]).unwrap();
+        s.end_turn();
+        twin.end_turn();
+        assert_eq!(s.state.state_hash(), twin.state.state_hash());
     }
 
     #[test]
