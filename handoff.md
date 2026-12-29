@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([battles in a network game](docs/handoffs/multiplayer-battle-leftovers/handoff.md),
+([planets bombed empty](docs/handoffs/empty-planets/handoff.md),
+[battles in a network game](docs/handoffs/network-battles/handoff.md),
 [the technologies a new game starts with](docs/handoffs/starting-technologies/handoff.md),
 [a new game's report on turn 1](docs/handoffs/turn-1-sitrep/handoff.md),
 [what a defender sees when an enemy lands](docs/handoffs/enemy-landing-defender/handoff.md),
@@ -172,7 +173,7 @@ what they list under "Left", as do the older ones they name.
 ## What this thread did
 
 [Plan and outcome](docs/plans/8.1-later-battles.md). The question was whether a fleet gone after a star's first battle
-still counts in the strength shown for the second. In the original it does (bug 219, kept), and the port now shows the same.
+still counts in the strength shown for the second. In the original it does (bug 220, kept), and the port now shows the same.
 
 * **Strengths shown** are counted once, before the star's first battle. After a battle its row has what is left and what was
   brought, "0 / 2" for a fleet an earlier battle cost.
@@ -195,4 +196,3 @@ first is over, and both when done. The numbers brought should be equal in both g
 ## Traps
 
 * `Scheduled::strength` is not what fights: `BattleRecord::ships` is. After a star's first battle the two differ.
-* Protocol 98 belongs to the thread "Keep planets bombarded to nobody".

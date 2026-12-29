@@ -2346,7 +2346,7 @@ All of a turn's battles are planned before the first is fought. The find-battles
 forces, the open missions and the computer's choices, and ends with `0x474fe0`, which counts every battle's strengths
 (`0x471710` with 1, kept at combat `+0x130`). Nothing counts those again. So:
 
-* **The strength shown** for a star's second battle has the ships the first one cost, lost or away (bug 219). While
+* **The strength shown** for a star's second battle has the ships the first one cost, lost or away (bug 220). While
   it waits the row says "???"; after that it shows the old count.
 * **When a battle is over** (`0x468970`) `0x471710` runs once more, with 0, into `+0x158`: ships that are alive, in task
   forces not marked as got away (`+0x2c`), and the system ships. A finished row shows that over the first count.

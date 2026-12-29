@@ -1,7 +1,5 @@
 # Handoff: battles in a network game (rows 8.1 and 8.2), 2026-12-29
 
-Moved here from the root when the next thread replaced it.
-
 ## What this thread did
 
 [Plan and outcome](../../plans/multiplayer-battle-leftovers.md). Each rule was read in the original's code first.

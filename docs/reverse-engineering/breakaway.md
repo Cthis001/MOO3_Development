@@ -204,6 +204,10 @@ Run for every planet by its star's last step of the turn (star slot 63,
   (`0x6c0620`: bombardment, ground battles, events, revolts) sets it to 5
   (body slot 7, `0x6af100`) and each planet turn takes one off
   (`0x699100`), so a struck planet keeps its last people for a few turns.
+  That turn is part of an empire's (`0x6b5010`): once nobody owns the planet the
+  counter stands still, and migrants from other planets never choose it again
+  (original bug 219, `PastRules::nobodys_planets_calm`). Colony ships do not ask
+  the counter and settle it.
   Lost with the counter still at 5, the reason is 0, a conquest. The
   constructor sets 0 and `0x6a27a0` (destroyed) -1. In the port
   `classes::Standing::struck`, read from saves too. Its regions

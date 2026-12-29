@@ -74,7 +74,8 @@ pub struct Standing {
     /// all its regions another empire's, `0x69c8b0`).
     pub conquered: bool,
     /// Planet `+0x78` while above 0: turns since it was last struck, from
-    /// [`STRUCK`] down. While 2 or more its people are not too few to
+    /// [`STRUCK`] down, one a turn while an empire owns the planet (original
+    /// bug 219). While 2 or more its people are not too few to
     /// keep it ([`crate::breakaway::few_people`]).
     pub struck: u8,
     /// The planet was conquered in the turn just played. The original works

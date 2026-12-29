@@ -293,7 +293,15 @@ are two such landings, and the rule itself agrees with both:
   traced.
 
 The landing comes after the turn's moves in both, which agrees with the
-second case. Nothing to change in `colonize::{kept_away, contested}`.
+second case.
+
+**Forces that got away (protocol 98).** The port left out the `+0x2c` test: a
+task force that retreated from this turn's battle still stood at the star when
+the colony ships landed, and kept them off. In the original both functions skip
+it. `0x6dc090` then still stops a system ship when the force is a defensive
+ally's (`0x16`). From 19 games played on from one save in the original, colony
+ships settled 99 planets that were bombed empty; the port, one turn from each
+of those saves, settled 9 of them before and 58 since. The other 41 are not traced.
 
 **Landing (`0x49aef0`).** Nothing happens on a planet that is gone or
 guarded by a monster (`ColonyFailedGuardianPlanet`) or that an empire
