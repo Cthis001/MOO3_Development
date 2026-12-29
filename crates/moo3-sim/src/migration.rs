@@ -42,6 +42,8 @@ pub(crate) struct Cx<'a> {
     pub crumbs_stay: bool,
     /// [`crate::PastRules::spills_forget`].
     pub spills_forget: bool,
+    /// [`crate::PastRules::conquests_in_battle`].
+    pub conquests_in_battle: bool,
 }
 
 type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
@@ -117,13 +119,17 @@ pub(crate) fn main_people(regions: &[Region], own: Option<People>) -> Option<Peo
 }
 
 /// Region slot 13 (`0x6be030`): change a region's people. Fewer than the
-/// least a region keeps are gone, and the region forgets who they were.
-pub(crate) fn add(region: &mut Region, amount: Fixed) {
+/// least a region keeps are gone, and the region forgets who they were. It
+/// stays with whoever holds it unless `free`: nobody owns the planet, or it
+/// is played by [`crate::PastRules::conquests_in_battle`].
+pub(crate) fn add(region: &mut Region, free: bool, amount: Fixed) {
     region.population += amount;
     if region.population < crate::colonize::min_population() {
         region.population = Fixed::ZERO;
         region.people = None;
-        region.holder = None;
+        if free {
+            region.holder = None;
+        }
     }
 }
 
@@ -154,9 +160,9 @@ pub fn claimant(regions: &[Region]) -> Option<EmpireId> {
 
 /// People of `who` move into a region (region slots 22 and 13): it is
 /// theirs now.
-fn arrive(region: &mut Region, who: People, own: Option<People>, amount: Fixed) {
+fn arrive(region: &mut Region, free: bool, (who, own): (People, Option<People>), amount: Fixed) {
     region.people = (Some(who) != own).then_some(who);
-    add(region, amount);
+    add(region, free, amount);
 }
 
 /// A planet's lists and what its peoples read from them, worked out as
@@ -572,8 +578,9 @@ pub(crate) fn spill(
                 let planet = &mut system.planets[pi];
                 let own = site.own.filter(|_| planet.owner.is_some());
                 let regions = &mut planet.body.regions;
-                add(&mut regions[ri], -amount);
-                arrive(&mut regions[j], who, own, amount);
+                let free = planet.owner.is_none() || cx.conquests_in_battle;
+                add(&mut regions[ri], free, -amount);
+                arrive(&mut regions[j], free, (who, own), amount);
                 if planet.owner.is_none() && regions[j].population > Fixed::ZERO {
                     regions[j].holder = Some(e);
                 }
@@ -1391,9 +1398,12 @@ fn place<'a>(
                 .get_mut(lot.star)
                 .and_then(Option::as_mut)
                 .and_then(|sys| sys.planets.get_mut(lot.planet))
-                .and_then(|planet| planet.body.regions.get_mut(lot.region));
-            if let Some(source) = source {
-                add(source, -moved);
+                .and_then(|planet| {
+                    let free = planet.owner.is_none() || cx.conquests_in_battle;
+                    Some((planet.body.regions.get_mut(lot.region)?, free))
+                });
+            if let Some((source, free)) = source {
+                add(source, free, -moved);
             }
             let planet = systems
                 .get_mut(s)
@@ -1401,8 +1411,9 @@ fn place<'a>(
                 .and_then(|sys| sys.planets.get_mut(p));
             if let Some(planet) = planet {
                 let own = cx.empire(planet.owner).map(|(i, _)| people_of(&i));
+                let free = planet.owner.is_none() || cx.conquests_in_battle;
                 if let Some(region) = planet.body.regions.get_mut(r) {
-                    arrive(region, lot.who, own, moved);
+                    arrive(region, free, (lot.who, own), moved);
                     if planet.owner.is_none() && region.population > Fixed::ZERO {
                         region.holder = Some(lot.owner);
                     }

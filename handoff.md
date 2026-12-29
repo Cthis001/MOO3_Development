@@ -1,9 +1,10 @@
-# Handoff: editing a design from CURRENT DESIGNS (row 8.7), 2026-12-29
+# Handoff: a conquered planet changes hands at the end of the turn (row 8.2), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
+([editing a design from CURRENT DESIGNS](docs/handoffs/edit-current-designs/handoff.md),
+[a battle in real time on a slow computer](docs/handoffs/battle-on-a-slow-computer/handoff.md),
 [a woken player and a host on a busy computer](docs/handoffs/busy-room/handoff.md),
 [other empires' fleets on the star map](docs/handoffs/other-empires-fleets-on-the-map/handoff.md),
 [the home planet's research points as a save opens](docs/handoffs/loaded-research-points/handoff.md),
@@ -159,25 +160,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/edit-current-designs.md); what the original does is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "Ship Design: editing on CURRENT DESIGNS (8.7)".
+[Plan and figures](docs/plans/8.2-planet-changes-hands.md); the original's code is in
+[`ground-combat.md`](docs/reverse-engineering/ground-combat.md), "Whose region is it". Network protocol 89; older games
+keep the older rule (`PastRules::conquests_in_battle`).
 
-* **A design picked on CURRENT DESIGNS can be edited** with the item buttons, `+`, `-` and REMOVE ITEM. CONFIRM DESIGN adds it
-  as a new design; the old one, ships flying with it and ships being built stay as they are. It is an ordinary new design
-  to the rules: no new order, turn rule, save or protocol change (protocol 89 was not used).
-* Leaving a changed design asks before it is lost, from either tab, FLEETS and CLOSE.
-* The parts list names the armor thickness for designs whose own is not researched, as QA saw on the Evon save
-  (`original-bugs.md`, 213). The original shows leftover memory there, sometimes `#`; the port never does.
-* REMOVE ITEM is grey on Life Support and the other required systems, on either tab. It was lit there and did nothing.
-* An open item panel greys the Hide Obsolete box, and the join between panel and button lies over both.
+* **A planet won in a ground battle works for its old owner to the end of that turn**: income, growth, unrest, queues,
+  orbitals and capital. The ownership check then hands it over (`breakaway.rs`, `conquer`).
+* **A region left empty stays with the invader who holds it.** The port gave it back to the planet's owner.
+* An invader on a planet's first region puts the rest of that check off (original bug 214, kept).
+* A lost capital is replaced as the next turn opens.
+* `moo3-client --battle invaded` (with `--load` or `--galaxy`) puts 150 of the nearest empire's troops on the player's
+  smallest colony, or at `--battle-star N`.
+
+## For QA
+
+1. Start with `--battle invaded --load SAVE` on a save with two planets or more. The start-up line names the star and orbit.
+2. Note Tax Income and the planet's figures, end the turn and fight the ground battle. The planet is the enemy's when the
+   turn is over; the SitRep has the ground battle's line and none for the lost planet, as in the original.
+3. The turn's money still counts the planet; from the next turn it does not.
+4. With `--battle-star` at the capital: the next turn opens with another capital, or the game is lost with the last planet.
 
 ## Left
 
-* Row 8.7 is done. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* A computer landing on the player by itself has not been seen in either game.
+* A conquered planet of the Guardian was not looked up in the original; it passes as before.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* For QA: "Titanium #" and "Titanium No Armor" on the Evon save are the same fault of the original, and which one shows
-  depends on what was opened before. It is not a difference to report.
-* Scripts that click through both games on this PC are in `MOO3_RE/curedit`: `orig.py` for the original, `port/live.py` for
-  the port. Use a release build for the port: a debug build falls behind the clicks, and the pictures then look like faults.
+* `GameState::past` cannot be set from an integration test: play old rules with `advance_by`.
+* Three builds at once run this PC out of memory ("paging file is too small", os error 1455). It is no fault of the
+  code: build with `-j 4`.

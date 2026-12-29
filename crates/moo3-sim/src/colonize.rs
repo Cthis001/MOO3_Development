@@ -77,7 +77,7 @@ fn put_down(
     if let Some(r) = planet.body.regions.get_mut(region) {
         r.people = own;
         r.holder = Some(owner);
-        crate::migration::add(r, population);
+        crate::migration::add(r, true, population);
     }
 }
 

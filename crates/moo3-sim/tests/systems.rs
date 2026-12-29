@@ -9963,6 +9963,123 @@ fn a_planet_just_taken_is_at_unrest_two_and_tells_nobody() {
     assert!(told(&r).contains(&lost));
 }
 
+/// The first of the builds that gave a planet to its conqueror in the ground
+/// battle.
+fn conquests_in_battle() -> moo3_sim::PastRules {
+    let mut builds = moo3_sim::PastRules::ALL.into_iter();
+    let rules = builds.find(|p| p.conquests_in_battle).unwrap();
+    assert!(!rules.sees_unexplored_lanes, "nothing else differs");
+    rules
+}
+
+/// The home planet of empire 2, which has another far off, with 40 units of
+/// empire 1's on it and few people left to fight for it.
+fn about_to_fall() -> (moo3_sim::GameState, moo3_core::StarId, u8) {
+    use moo3_sim::ground::{GroundForce, Siege, Trooper};
+    let (mut s, _, _, star, orbit) = invasion_setup(Vec::new());
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let p = planet_at(&mut s, star, orbit);
+    let home = p.clone();
+    for (i, r) in (0..).zip(&mut p.body.regions) {
+        r.population = moo3_core::Fixed::from_int(i64::from(i < 2));
+    }
+    p.troops = vec![GroundForce {
+        empire: me,
+        units: vec![Trooper::default(); 40],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: false,
+        name: String::new(),
+    }];
+    s.ground.sieges = vec![Siege {
+        star,
+        orbit,
+        turns: 0,
+    }];
+    let homes = [s.empires[1].home, s.empires[2].home];
+    let systems = s.galaxy.systems.iter_mut().enumerate();
+    let mut free = systems
+        .filter(|(i, _)| !homes.contains(&Some(moo3_core::StarId(*i as u32))))
+        .flat_map(|(_, s)| s.iter_mut().flat_map(|s| &mut s.planets))
+        .filter(|p| p.owner.is_none() && !p.body.regions.is_empty());
+    let other = free.next().unwrap();
+    let orbit_there = other.orbit;
+    *other = home;
+    (other.orbit, other.owner) = (orbit_there, Some(them));
+    drop(free);
+    (s, star, orbit)
+}
+
+/// The turn a planet falls it works for its old owner to the end, who pays and
+/// is paid for it and still has its capital there; the ownership check then
+/// hands it over (`0x69c8b0`), and another capital is chosen as the next turn
+/// opens. Until network protocol 88 it was the winner's from the battle on.
+#[test]
+fn a_conquered_planet_works_for_its_old_owner_to_the_turns_end() {
+    use moo3_sim::ground::CONQUERED;
+    let (start, star, orbit) = about_to_fall();
+    let play = |rules: Option<moo3_sim::PastRules>| {
+        let mut s = start.clone();
+        let r = match rules {
+            Some(past) => s.advance_by(&[], past),
+            None => s.advance(&[]),
+        };
+        assert_eq!(r.ground[0].result, CONQUERED);
+        let me = Some(s.empires[1].id);
+        assert_eq!(planet_at(&mut s, star, orbit).owner, me);
+        s
+    };
+    let mut quiet = start.clone();
+    quiet.skip.ground_battles = true;
+    quiet.advance(&[]);
+    let (mut now, past) = (play(None), play(Some(conquests_in_battle())));
+    let taxes = |s: &moo3_sim::GameState| [1, 2].map(|i| s.empires[i].ledger.taxes);
+    let (now_taxes, past_taxes) = (taxes(&now), taxes(&past));
+    assert_eq!(now_taxes[0], taxes(&quiet)[0], "nothing yet for the winner");
+    assert!(past_taxes[0] > now_taxes[0], "{past_taxes:?} {now_taxes:?}");
+    assert!(past_taxes[1] < now_taxes[1], "{past_taxes:?} {now_taxes:?}");
+    // The loser lives on, with its capital on the planet it has left.
+    let e = &now.empires[2];
+    assert!(e.alive && e.capital.is_some());
+    assert_ne!((e.home, e.capital), (Some(star), Some(orbit)));
+    // The battle's place on the list goes with the next turn's battles.
+    assert_eq!(now.ground.sieges.len(), 1);
+    assert!(now.ground.fallen.is_empty());
+    let p = planet_at(&mut now, star, orbit);
+    assert!(p.body.regions.iter().all(|r| r.holder.is_none()));
+    assert!(now.advance(&[]).ground.is_empty());
+    assert!(now.ground.sieges.is_empty());
+}
+
+/// The ownership check looks at a planet's first region to see whether it is
+/// its owner's (`0x69c8b0`). While an invader holds that one, it asks no more
+/// than whether all are taken: the planet is not lost for want of people.
+#[test]
+fn an_invader_on_the_first_region_puts_the_ownership_check_off() {
+    let (mut start, star, orbit) = about_to_fall();
+    start.skip.ground_battles = true;
+    let (me, them) = (start.empires[1].id, start.empires[2].id);
+    let owner = |held: usize, past: bool| {
+        let mut s = start.clone();
+        let p = planet_at(&mut s, star, orbit);
+        assert!(p.body.regions.len() > 2);
+        for r in &mut p.body.regions {
+            r.population = Fixed::ZERO;
+        }
+        let r = &mut p.body.regions[held];
+        (r.holder, r.unrest_state) = (Some(me), 5);
+        match past {
+            true => s.advance_by(&[], conquests_in_battle()),
+            false => s.advance(&[]),
+        };
+        planet_at(&mut s, star, orbit).owner
+    };
+    assert_eq!(owner(0, false), Some(them));
+    assert_eq!(owner(1, false), None);
+    assert_eq!([owner(0, true), owner(1, true)], [None; 2]);
+}
+
 /// A planet taken in a ground battle leaves its owner the same way: its queues
 /// are emptied, the place of a queued area opens, and its orbitals are gone.
 #[test]
@@ -10028,11 +10145,19 @@ fn a_planet_taken_on_the_ground_loses_its_queues_and_orbitals() {
     let mut now = s.clone();
     assert_eq!(now.advance(&[]).ground[0].result, CONQUERED);
     assert_eq!(there(&now)[..2], [false; 2]);
-    assert_eq!(fight_ground_battles(&mut s)[0].result, CONQUERED);
+    // Not in the battle but at the ownership check.
+    let mut held = s.clone();
+    assert_eq!(fight_ground_battles(&mut held)[0].result, CONQUERED);
+    assert_eq!(planet_at(&mut held, star, orbit).owner, Some(them));
+    assert_eq!(there(&held), [true; 5]);
+    s.advance_by(&[], conquests_in_battle());
     assert_eq!(planet_at(&mut s, star, orbit).owner, Some(me));
-    assert_eq!(there(&s), [false, false, true, true, true]);
-    let p = planet_at(&mut s, star, orbit);
-    assert!(p.improvement_queue.is_empty() && p.ship_queue.is_empty() && p.planet_queue.is_empty());
+    assert_eq!(there(&s)[..2], [false; 2]);
+    let p = planet_at(&mut now, star, orbit);
+    // What stands there now the winner's viceroy asked for.
+    let old = |q: &[moo3_sim::shipyard::BuildItem]| q.iter().any(|i| i.cost == 100);
+    assert!(!old(&p.improvement_queue));
+    assert!(p.ship_queue.is_empty() && p.planet_queue.is_empty());
     assert_eq!(p.zones[0], zone(OPEN));
 }
 
@@ -15219,6 +15344,26 @@ fn staged_invasions_land() {
         "{:?}",
         report.ground
     );
+}
+
+/// `--battle invaded`: another empire's troops stand on a colony of the
+/// player's and win it that turn; it is theirs when the turn is over.
+#[test]
+fn staged_landings_take_a_colony() {
+    use moo3_sim::staging::{stage_battle, Staging};
+    let mut s = staging_game();
+    let me = s.empires[1].id;
+    let staged = stage_battle(&mut s, me, None, Staging::Invaded).unwrap();
+    assert_eq!((staged.defender, staged.escorts), (me, 0));
+    let orbit = staged.orbit.unwrap();
+    assert_eq!(planet_at(&mut s, staged.star, orbit).owner, Some(me));
+    let report = s.advance(&[]);
+    let fought = report.ground.iter().find(|g| g.star == staged.star);
+    let g = fought.expect("a ground battle");
+    assert_eq!((g.orbit, g.result), (orbit, moo3_sim::ground::CONQUERED));
+    let owner = planet_at(&mut s, staged.star, orbit).owner;
+    assert_eq!(owner, Some(g.empires[0]));
+    assert_ne!(owner, Some(me));
 }
 
 /// A star nobody else holds, or an attacker that is not alive, is refused.

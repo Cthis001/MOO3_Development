@@ -158,7 +158,9 @@ government moves only when the third argument is 1, which this call does
 not pass.
 
 Ported in `crates/moo3-sim/src/capital.rs`, run for every living empire
-after the turn's ground combat. The capital is `Empire::home` (its star)
+after the turn's ground combat, and again as the next turn opens, where the
+original's computer players look (`0x654780`): a capital lost to a conqueror goes
+only at the ownership check, after the first look. The capital is `Empire::home` (its star)
 and `Empire::capital` (its orbit), the homeworld at the start. The port's
 approximations: political units are the empires owning planets at a
 star (5.10 found the original's star lists hold more, see
