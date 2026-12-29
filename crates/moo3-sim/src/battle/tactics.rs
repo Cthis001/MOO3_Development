@@ -226,6 +226,8 @@ pub struct Tactics {
     before_reaches: bool,
     /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
     stops_when_decided: bool,
+    /// As until network protocol 85 ([`Tactics::takes_fighters_away`]).
+    takes_fighters_away: bool,
     /// The side whose moons keep a lookout too ([`Tactics::moons_look`]).
     moons: Option<u8>,
     /// What the fighters that fire at this moment can hit: the piece they
@@ -344,6 +346,7 @@ impl Tactics {
             before_volleys: false,
             before_reaches: false,
             stops_when_decided: false,
+            takes_fighters_away: false,
             moons: None,
             volley: (0, Vec::new()),
             after: None,
@@ -593,6 +596,18 @@ impl Tactics {
     /// Whether a battle goes on for [`super::CLOSING`] once it is decided.
     pub(super) fn goes_on(&self) -> bool {
         self.ends_by_looks() && !self.stops_when_decided
+    }
+
+    /// As until network protocol 85: the fighters a task force had out left the
+    /// battle with it.
+    pub(super) fn takes_fighters_away(&mut self) {
+        self.takes_fighters_away = true;
+    }
+
+    /// Whether the fighters a task force has out leave with it. In the original
+    /// only the task force is marked away (`0x53e660`).
+    pub(super) fn fighters_leave(&self) -> bool {
+        self.takes_fighters_away
     }
 
     /// Whether a volley's targets are all picked before any of it lands
@@ -2256,6 +2271,44 @@ mod tests {
         assert!(!track.spots[0].near && track.spots.iter().any(|s| s.near));
         // From the first frame after they left.
         assert_eq!(track.first as i64, track.launched / 20 + 1);
+    }
+
+    /// A carrier that gets away leaves its fighters behind, which can still win
+    /// the battle for it.
+    #[test]
+    fn fighters_fight_on_when_their_carrier_is_away() {
+        let bay = crate::battle::BayMount {
+            bay: crate::combat::Bay {
+                weapon: ship(0, 10, 1).mounts[0].weapon,
+                fighter: crate::combat::Defenses::of_craft(f(1_000), &[Fixed::ZERO; 5]),
+            },
+            ready_at: 0,
+        };
+        let mut carrier = ship(0, 0, 1_000_000);
+        carrier.bays = vec![bay; 3];
+        let ships = vec![group(carrier, 1), group(ship(1, 1, 3_000), 2)];
+        let run = |past: bool| {
+            let mut field = ground(&ships, 0, &[], Firing::Ticks, true);
+            field.round(Vec::new(), GameRng::new(5));
+            if past {
+                field.takes_fighters_away();
+            }
+            let lead = Lead {
+                pieces: vec![0],
+                tasks: vec![(500, 0, Task::Retreat)],
+                ..Lead::default()
+            };
+            fight(ships.clone(), field, 60_000, [None; 2], &lead)
+        };
+        for past in [false, true] {
+            let r = run(past);
+            assert!(r.ships[0].alive() && r.ships[0].retreated);
+            assert_eq!(r.ships[1].alive(), past);
+            assert_eq!(r.winner, Some(u8::from(past)));
+            let fighters = || r.ships.iter().filter(|s| s.fighter);
+            assert!(fighters().count() > 0);
+            assert_eq!(fighters().any(|s| s.retreated), past);
+        }
     }
 
     #[test]

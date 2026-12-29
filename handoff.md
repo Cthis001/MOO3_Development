@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken guest and a slow relay](docs/handoffs/slow-relay/handoff.md),
+([what follows a retreat from an assault](docs/handoffs/after-a-retreat/handoff.md),
+[a woken guest and a slow relay](docs/handoffs/silent-relay/handoff.md),
 [how long the battle at Tania lasts](docs/handoffs/tania-battle-length/handoff.md),
 [the Technology screen's figures on a loaded save](docs/handoffs/loaded-ruins-research/handoff.md),
 [a policy on Victory the turn it is picked](docs/handoffs/victory-policies-at-once/handoff.md),
