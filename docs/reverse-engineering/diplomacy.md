@@ -552,6 +552,22 @@ Slot 19 says whether a message lapses once done: true for `Attaboy`,
 `Warning`, `Threat`, `End Their Tribute`, `End Tribute`, `End All Trade
 Agreements` and `End All Treaties` (`0x5b2fa0`), false for the others.
 
+### A proposal nobody answers (row 8.4)
+
+It lives for one turn: read in turn T's diplomacy, on the screen in turn T+1's
+orders, and gone as those orders are settled, since a status above 6 becomes 1
+(no answer) and that is deleted. Nothing is sent back, slot 4 (`0x5b5fb0`) does
+nothing unless the status is 4, so not answering costs nothing beyond what
+reading it cost. Looking at a message changes nothing either: the only order the
+Foreign Office gives about a read message (88, or 89 for a counter-offer) is in
+`0x433210`, the reply button's handler. Nor does it hold the sender back, which
+waits as after any proposal it sent (`proposal_turns`).
+
+Other empires often write several turns running, so an in-box that stays full
+holds a new message each turn. In the long game's saves the Mochlamg's message
+of turn 68 is praise (kind 1) and that of turn 69 a trade offer (kind 29).
+Whether one comes is dice ([figures](../plans/unanswered-messages.md)).
+
 ### Keeping a message (`0x5b2b90`)
 
 | Kind | Kept as |
