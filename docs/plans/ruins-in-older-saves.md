@@ -29,5 +29,5 @@
 ## Checked
 
 On this PC, saves only read: turns 88, 89 and 90 come out as saved, every turn. Of 579 different port saves in `MOO3_RE`, QA's folder and
-`dist`, 159 cover all the rest, which are earlier turns of the same games; 146 of those open. The other 13: six are files of tests on made-up rules, and seven
-were being tried in 366b56f0 as this was written.
+`dist`, 159 cover all the rest, which are earlier turns of the same games; 146 of those open. The other 13: six are files of tests on made-up rules, and 366b56f0
+refuses the other seven too. No parity figure is under its floor.
