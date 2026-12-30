@@ -76,7 +76,8 @@ fn begun(config: &GalaxyConfig, playable: &[u8], n: u64) -> GameState {
     let human: u8 = number("MOO3_RACE", 0);
     // Far apart, as the clock's seeds are.
     let seed = n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    let rival = moo3_sim::start::computer_races(seed, &[human], number("MOO3_COMPUTERS", 1), playable);
+    let rival =
+        moo3_sim::start::computer_races(seed, &[human], number("MOO3_COMPUTERS", 1), playable);
     let mut empires: Vec<_> = std::iter::once(human)
         .chain(rival)
         .map(|race| EmpireSetup {

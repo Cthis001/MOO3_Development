@@ -40,7 +40,12 @@ fn held(state: &GameState, me: EmpireId) -> Held {
     let Some(e) = state.empire(me) else {
         return out;
     };
-    for s in state.fleets.ships.iter().filter(|s| s.owner == me && !s.gone) {
+    for s in state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == me && !s.gone)
+    {
         let Some(d) = e.designs.get(usize::from(s.design)) else {
             continue;
         };
@@ -165,7 +170,11 @@ fn lines(kind: &str, game: &str, die: u64, state: &GameState, before: &[Held]) -
             let _ = write!(out, "\t{v}");
         }
         for m in 0..7 {
-            let n: i64 = now.iter().filter(|(k, _)| k.2 == m).map(|(_, v)| v.0 + v.1).sum();
+            let n: i64 = now
+                .iter()
+                .filter(|(k, _)| k.2 == m)
+                .map(|(_, v)| v.0 + v.1)
+                .sum();
             let _ = write!(out, "\t{n}");
         }
         // Its warships' task forces by what they are to do, and their ships.
@@ -181,7 +190,8 @@ fn lines(kind: &str, game: &str, die: u64, state: &GameState, before: &[Held]) -
         for t in state.fleets.task_forces.iter() {
             if t.owner == me && t.active() && t.mission < 5 {
                 of_kind[kind(t)] += 1;
-                ships[kind(t)] += t.rings.core.len() + t.rings.escorts.len() + t.rings.pickets.len();
+                ships[kind(t)] +=
+                    t.rings.core.len() + t.rings.escorts.len() + t.rings.pickets.len();
                 fresh += usize::from(t.fresh);
             }
         }
@@ -248,7 +258,10 @@ fn turns_of(name: &str) -> Vec<u32> {
 #[ignore = "measuring tool: needs MOO3_INSTALL_DIR and saves; run with --ignored --nocapture"]
 fn saved() {
     let config = common::config();
-    let at: Vec<String> = turns_of("MOO3_AT").iter().map(|t| format!("{t:05}.")).collect();
+    let at: Vec<String> = turns_of("MOO3_AT")
+        .iter()
+        .map(|t| format!("{t:05}."))
+        .collect();
     let mut saves = common::saves();
     saves.retain(|p| at.iter().any(|t| p.to_string_lossy().contains(t)));
     println!("{COLUMNS}");
@@ -260,7 +273,10 @@ fn saved() {
                     let game = path.parent().and_then(|p| p.file_name()).unwrap();
                     let state = common::load(path, &config);
                     let held = all_held(&state);
-                    print!("{}", lines("orig", &game.to_string_lossy(), 0, &state, &held));
+                    print!(
+                        "{}",
+                        lines("orig", &game.to_string_lossy(), 0, &state, &held)
+                    );
                 }
             });
         }
