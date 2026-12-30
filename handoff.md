@@ -216,7 +216,14 @@ Single turns from all the original's saves now agree within chance: 1,912 planet
 
 ## Left
 
-* What builds up over 100 turns to about half a planet an empire, though single turns agree. Where to look first is at the end of the plan.
+* What builds up over 100 turns to about half a planet an empire, though single turns agree. In this order:
+  1. **Play on for 5, 10 and 20 turns instead of 1**, from each of the original's saves of turns 40 to 100, and see how soon the planets fall
+     behind and by which cause. `played_on` does it: `MOO3_FROM`, `MOO3_TURNS`, `MOO3_DICE` and `MOO3_COMPARE_DIR` (its first lines and columns say what
+     it prints). One turn cannot show what an empire carries over: ships queued, money, planets it has scouted.
+  2. **The free planets an empire knows and leaves.** At turn 100 ours know 22.8 (played on) against 17.6, though they have as many free colony ships
+     (1.7 against 1.8). Column `free_known`; `col_sent` and `q_colony` show whether too few are ordered or sent.
+  3. **First colonies at a new star**, the only gain still short in single turns (379 against 390, z -2.7). Column `g_new_star`; `ns.txt` lists the cases and
+     `probes/zz_miss.rs` prints the ships and people of any of them.
 * People a scout finds make their planet a colony a turn later than in the original (rare).
 * What [the thread before](docs/handoffs/idle-fleets-at-home/handoff.md) lists under "Left" stands, but for its line on fewer planets.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
@@ -228,4 +235,5 @@ Single turns from all the original's saves now agree within chance: 1,912 planet
   `crates/moo3-sim/tests/planet_compare.rs` corrects for it.
 * Empire 1 of those games is a person under auto-run. Played one turn from a save it gets no orders: leave it out.
 * Growth of people has a step of 2% by dice. Listing only the cases where the original has more makes it look like a rule.
-* Output, probes and scripts are in `MOO3_RE/planets120`.
+* Output, probes and scripts are in `MOO3_RE/planets120`. The measuring test is `crates/moo3-sim/tests/planet_compare.rs` (`one_turn`, `played_on`,
+  `new_games`); `ot.py`, `prD.py` and `ntD.py` there make the tables of the three from their output. Leave the PC free of builds meanwhile.
