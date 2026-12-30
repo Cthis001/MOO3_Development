@@ -6,13 +6,13 @@ use crate::frame;
 use crate::message::{Digest, Message};
 use crate::session::{DROP_AFTER, HEARTBEAT_EVERY};
 use crate::turn::HOST_QUIET;
-use crate::wait::{readable, Timed};
+use crate::wait::{readable, writable, Timed};
 use crate::wire::WireError;
 use std::fmt;
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Debug)]
@@ -304,7 +304,84 @@ impl Line {
             Err(TryLockError::Poisoned(w)) => w.into_inner(),
             Err(TryLockError::WouldBlock) => return true,
         };
+        // Writing to a machine that has closed can lose the goodbye it sent.
+        if self.goodbye_waits() {
+            return true;
+        }
         frame::write(&mut &self.stream, &Message::Heartbeat { seq }).is_ok()
+    }
+
+    /// Whether the last of what the game has yet to read is a goodbye
+    /// ([`Farewell`]). Nothing is read by it.
+    fn goodbye_waits(&self) -> bool {
+        // Heartbeats of about half an hour.
+        let mut waiting = [0; 1 << 14];
+        if !readable(&self.stream, Duration::ZERO).unwrap_or(false) {
+            return false;
+        }
+        let n = self.stream.peek(&mut waiting).unwrap_or(0);
+        let mut bye = Vec::new();
+        let said = frame::write(&mut bye, &Message::PlayerLeft { empire: 0 });
+        bye.pop();
+        let last = waiting[..n].split_last().map_or(&[][..], |(_, l)| l);
+        said.is_ok() && last.ends_with(&bye)
+    }
+}
+
+/// How long a player who leaves waits at most to say goodbye, and for the host
+/// to have heard it.
+const GOODBYE: Duration = Duration::from_secs(2);
+
+/// Says goodbye on a player's connection from another thread than the game's
+/// ([`Connection::farewell`]).
+#[derive(Debug)]
+pub struct Farewell {
+    line: Weak<Line>,
+    empire: u8,
+}
+
+impl Farewell {
+    /// Tells the host that this player leaves on purpose, and says nothing
+    /// more. Returns once the host has closed the connection, or after
+    /// a few seconds: it may stand still.
+    pub fn say(&self) {
+        let Some(line) = self.line.upgrade() else {
+            return;
+        };
+        let until = Instant::now() + GOODBYE;
+        let writing = loop {
+            match line.writing.try_lock() {
+                Ok(w) => break w,
+                Err(TryLockError::Poisoned(w)) => break w.into_inner(),
+                Err(TryLockError::WouldBlock) if Instant::now() >= until => return,
+                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        };
+        // A host that stands still may have stopped taking anything.
+        if !writable(&line.stream, GOODBYE).unwrap_or(false) {
+            return;
+        }
+        let bye = Message::PlayerLeft {
+            empire: self.empire,
+        };
+        let said = frame::write(&mut &line.stream, &bye);
+        let _ = line.stream.shutdown(std::net::Shutdown::Write);
+        drop(writing);
+        if said.is_err() {
+            return;
+        }
+        // A program that ends with something unread breaks the connection off,
+        // and the host may then lose the goodbye. The game's thread reads.
+        let until = Instant::now() + GOODBYE;
+        while Instant::now() < until {
+            match readable(&line.stream, Duration::from_millis(10)) {
+                Ok(false) => {}
+                Ok(true) if line.stream.peek(&mut [0]).is_ok_and(|n| n > 0) => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => return,
+            }
+        }
     }
 }
 
@@ -384,6 +461,14 @@ impl Connection {
         match thread.spawn(run) {
             Ok(_) => self.heard = Some(stop),
             Err(e) => eprintln!("network: cannot say this machine is there: {e}"),
+        }
+    }
+
+    /// What says goodbye for `empire`'s player on this connection.
+    pub fn farewell(&self, empire: u8) -> Farewell {
+        Farewell {
+            line: Arc::downgrade(&self.line),
+            empire,
         }
     }
 

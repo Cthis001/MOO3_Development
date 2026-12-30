@@ -365,6 +365,12 @@ first. Until protocol 40 a turn with only such battles went straight on.
     one of them hosts now, its network game ends as a woken guest's does. If not, it opens again and says
     that it was away. In a turn it looks before the turn is played (`TurnError::Alone`). It looks once for
     one stop, and not for a player who came in after it (`Awake::settled`).
+  * A player who leaves on purpose says so ([plan](../plans/goodbye-after-a-stop.md)): as they quit the program or go to another game, their
+    machine sends `PlayerLeft` for its own empire and closes (`conn::Farewell`). The host takes them for gone wherever it reads that
+    (`Seat::goodbye`), and one that stood still does not look for its players if all those lost since the stop said goodbye.
+    Writing to a machine that has closed can lose what it had sent. So no heartbeat is sent while a goodbye waits to be
+    read, and a host reads what is there before it sends a turn's first message.
+    A player who is leaving does not take the game over.
   * Catching up (9.33): with `PlayerJoined` each player sends the new
     host the last turn it played (`TurnOrders`, with the turn its game is
     at), and the new host answers with the latest anyone has. A player
@@ -477,7 +483,7 @@ The first message on a new connection is
 | `TurnOk` | H→all | turn |
 | `Desync` | H→all | turn, the empire whose machine differs (number 21) |
 | `Resync` | H→C | turn, compressed save, committed orders |
-| `PlayerLeft` / `PlayerJoined` | H→all | empire |
+| `PlayerLeft` / `PlayerJoined` | H→all; `PlayerLeft` also C→H, for its own empire: goodbye | empire |
 | `Chat` | C→H→recipients | recipients (all, allies, enemies, one empire), text |
 | `Heartbeat` | both | sequence number, for latency display and drop detection |
 | `BattleInput` | C→H | turn, the person's battle orders (a command buffer), and perhaps a step: commit to a battle, close it, done with the phase (4.8) |
