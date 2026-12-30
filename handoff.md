@@ -1,9 +1,10 @@
-# Handoff: the titles while a turn is worked out (row 7.14), 2026-12-29
+# Handoff: a host that stops answering is named, and soon (row 4.21), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
+([the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
+[the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
 [diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
 [what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
 [a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
@@ -181,33 +182,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/turn-titles.md); what the original does and for how long is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "The titles of a turn". Client only: no turn rule, no message, `PROTOCOL` stays.
+[Plan](docs/plans/silent-host.md); the rules are in [multiplayer-protocol.md](docs/design/multiplayer-protocol.md) ("What the players
+are told"). No turn rule and no message changed, `PROTOCOL` stays.
 
-* From END TURN the port shows the original's titles in its order: Processing Turn..., Empire Turn Commands, Receiving Command Keys,
-  Space Combat, Resolving Remaining Space Combats, Space Bombardment, Waiting for Empires, Ground Combat, Aging Galaxy, with the
-  empire's name and "Remaining computer empires" (`turn_titles.rs`).
-* **No turn is longer for it.** The port plays the turn at once, so the titles share the 0.8 seconds its one panel had.
-* "Resolving Remaining ..." pulses, as its layout says; it stood still before.
+* **A guest hears after 10 seconds that the host is not answering**: a line in the chat panel, and "(not answering)" beside the host's
+  name on "Empire Turn Commands". It hears too when the host answers again. The minute before the game goes on without the host stays.
+* **"This computer did not answer" is said only to a computer that stood still.** The guest took a stopped host for one that plays on,
+  since Windows takes a connection for a stopped program too. Now the game has to answer (`ask_at_port`).
+* So a guest with a stopped host takes the game over, as when the host has left. With three players the two who are left play on
+  together; before, each was told that the others played on, and stopped.
+* A computer that was cut off but not asleep, and finds the others playing, is told that it lost touch with the host.
 
 ## Checked
 
-* All client tests, clippy and formatting pass. New tests: the titles' order and lengths, and texts that pulse by their place.
-* Filmed at 800x600 against films of the original: turn 100 shows all nine titles in the original's order, and the map is back in
-  0.92 s (1.19 s in a film of the build before). Turn 1 has no "Resolving", as in the original. KLACKON turn 200: the first titles,
-  the scheduler, then after CEDE CONTROL the last ones and the SitRep.
-* "Remaining computer empires" counts the New Orions, as the original does: 10 at turn 100, where QA's film has 9 or 10.
-* Not tried in a window: network games, auto-run, and the end of a ground combat phase.
+* In two windows on one PC, the host's process stopped for 82 seconds while the guest waited in a turn: the notice is there at 13 seconds;
+  at 75 the guest has turn 2 and the box "Network connection lost."; the woken host is told that the others play on without it.
+* All tests of the client, clippy and formatting pass. New tests: a silent host with one guest and with two, between turns and in one; a host
+  that answers again; a guest that was cut off; the chat panel stays open under the box.
+* The chat panel shut as the turn came, with the words about the lost host in it: it stays open now while the box is up.
 
 ## Left
 
-* The titles are not the port's own steps: it has no such steps to show, and the last ones come when the turn is already played.
-* After the ground combat phase the map comes at once, with no title, where the original has Ground Combat and Aging Galaxy for a moment.
-* A network game says "Empire Turn Commands" until everyone's orders are in, then goes to its battles or the map. The original goes
-  through the same titles there.
+* Between two PCs, and with three windows, it was not played; three players only in a test.
+* On one PC a stopped host keeps the port, so with three players there the first in line cannot take over and is told so.
+* The notice is not shown over a network battle: there only the chat tab blinks.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Two texts can pulse on one screen, but all go by one figure (`Assets::pulse`): the treasury waits while the planet picture is up.
-* `MOO3_RE/turntitles`: `film.py` films the original's window and reads its wait tag from memory (`0x97edd8`), `pfilm.py` films the port's.
+* `MOO3_RE/silent_host/sh.py SECONDS TAG` plays it with two windows of a test build on port 25811 (`DEFAULT_PORT` changed for the build only,
+  never committed).
+* A connection that is taken says nothing about the game behind it, only an answer does.
