@@ -124,7 +124,7 @@ Added since: their designs and starting ships, from the species 19 rows
 of `StartShips.txt` (`FleetRules::start_rows`, `fleet.rs`); their AI
 (plan 5.8, `ai.rs`, `military_ai.rs`), with the smackdown, their
 punishment strike on an empire (`military_ai::smackdown`,
-`military_ai::smackdown_arrival`, `GameState::smackdown_arrivals`); and
+`bombardment::Place::strike`); and
 the Guardian with the planet specials (`moo3_sim::guardian`,
 `moo3_sim::specials`, `tSpecAntaranX` in `antarans.rs`). The reserve cap
 is `military_ai::spare_reserves`.

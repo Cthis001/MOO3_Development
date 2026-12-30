@@ -1061,10 +1061,11 @@ a network game sends them the way it sends battle orders. Each planet has a
 random stream of its own, so attacking one does not change another. The
 owner and the attacker hear of the first bombardment of the turn only.
 
+**The New Orions** have a branch of their own (their punishment, [`ai.md`](ai.md), "The arrival"), in the port
+too since network protocol 112 (`Place::strike`).
+
 **Not as the original yet:**
 
-* the New Orions' own branch (their punishment, [`ai.md`](ai.md)) also
-  runs with their orders each turn, not only after a battle;
 * the port's landing and bombardment from the star system screen, ordered before
   the turn, stay.
 

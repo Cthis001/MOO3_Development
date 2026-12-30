@@ -13,13 +13,15 @@
 //! it, and plays it again with what the person orders instead
 //! ([`Command::OrbitalAttack`](crate::Command::OrbitalAttack)). A computer
 //! winner takes the same step at the planet it won, and attacks no other.
-//! The New Orions' own branch is [`crate::military_ai`]'s.
+//! The New Orions have a branch of their own ([`Place::strike`]).
 
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StarId, StateHasher, TaskForceId};
 
 use crate::battle::BattleRecord;
 use crate::battle_missions::{Came, Scheduled, ASSAULT};
-use crate::fleet::HullKind;
+use crate::diplomacy::Stance;
+use crate::empire::NEW_ORIONS;
+use crate::fleet::{duty, HullKind};
 use crate::ground::{self, FULL_BOMBARDMENT};
 use crate::system::Planet;
 use crate::{Command, Controller, GameState, Issuer};
@@ -368,6 +370,10 @@ impl Place<'_> {
         if bases || armed || owner == self.by {
             return;
         }
+        if self.by == NEW_ORIONS {
+            self.strike(state, owner, rng);
+            return;
+        }
         let gear = ground::equipment(state);
         for look in 0..=PRESSES {
             let Some(p) = self.planet(state) else {
@@ -398,6 +404,48 @@ impl Place<'_> {
                 self.bombard(state, 1, look == 0, rng);
             }
         }
+    }
+
+    /// The New Orions' step at a planet of `owner` they won (`0x637080` for
+    /// empire 0). At the planet they were sent to the punishment is over
+    /// (`tClearOrionSmackdownEvent`, `0x5a6e10`) and the task forces go home at
+    /// once, whether the planet is still that empire's or not.
+    fn strike(&self, state: &mut GameState, owner: EmpireId, rng: &mut GameRng) {
+        let Some((bombards, there, against)) = self.strikes(state, owner) else {
+            return;
+        };
+        if bombards {
+            self.bombard(state, FULL_BOMBARDMENT, true, rng);
+        }
+        if !there {
+            return;
+        }
+        if owner == against {
+            // Theirs to give, so it is never refused.
+            let end = Command::EndSmackdown { target: owner };
+            let _ = state.apply(Issuer::Empire(self.by), &end);
+        }
+        for t in self.all(state) {
+            state.break_up_task_force(t.0 as usize);
+        }
+    }
+
+    /// Whether the New Orions bombard the planet of `owner`, whether it is the
+    /// one they were sent to, and the empire they were sent against. It goes by
+    /// the attack order of the first task force there: they bombard when at war
+    /// with that empire, wherever the planet is, so a strike held up on its way
+    /// does it there too; or at the very planet it was sent to.
+    fn strikes(&self, state: &GameState, owner: EmpireId) -> Option<(bool, bool, EmpireId)> {
+        let first = self.all(state).first()?.0 as usize;
+        let tf = &state.fleets.task_forces[first];
+        let duty = tf.duty.filter(|d| d.kind == duty::ATTACK)?;
+        let against = duty.against?;
+        let relation = state.diplomacy.relation(self.by, against);
+        let at_war = relation.is_some_and(|r| r.stance == Stance::War);
+        // One without a planet was sent to any of that empire's there.
+        let its = |orbit| orbit == self.orbit;
+        let there = duty.target == self.star && tf.strike_orbit.map_or(owner == against, its);
+        Some((at_war || (there && owner == against), there, against))
     }
 
     fn act(&self, state: &mut GameState, act: Act, done: &[Step], rng: &mut GameRng) {
@@ -505,7 +553,8 @@ fn won(
         }
         busy.extend(ours.iter().map(|&e| (b.star, e)));
         let by = leader(state, ours);
-        if let Some(by) = by.filter(|&e| e != crate::empire::NEW_ORIONS) {
+        let apart = |e: EmpireId| e == NEW_ORIONS && state.past.strikes_at_target_only;
+        if let Some(by) = by.filter(|&e| !apart(e)) {
             out.push((by, ours.clone(), b.star, p.orbit));
         }
     }
@@ -649,6 +698,101 @@ mod tests {
             let f = place.figures(&s);
             assert_eq!((f.ships, f.carriers, f.landers), (there, there, there));
         }
+    }
+
+    /// The New Orions' strike bombards the planet of a battle it won on its way
+    /// (Barnard on turn 59 of the original's long game, on the way to Ching)
+    /// as long as they are at war with the empire it is for, and is over only
+    /// at the planet it was sent to. Until network protocol 111 it bombarded
+    /// at that star alone.
+    #[test]
+    fn a_strike_held_up_on_its_way_bombards_there() {
+        use crate::fleet::{Duty, TaskForce};
+        let setup = crate::empire::EmpireSetup {
+            name: "E".into(),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        };
+        let mut game = GameState::with_empires(1, &crate::GalaxyConfig::default(), &[setup]);
+        let (them, other) = (game.empires[1].id, EmpireId(9));
+        game.diplomacy.relations.push(crate::diplomacy::Relation {
+            empires: (NEW_ORIONS, them),
+            stance: Stance::War,
+            contact: 1,
+            relation: 0,
+            base: 0,
+            change: 0,
+            war_turns: 0,
+            peace_turns: 0,
+            sides: Default::default(),
+            war_declaration: None,
+            peace: None,
+            treaty: None,
+            pronouncements: Vec::new(),
+            trade: Vec::new(),
+            trade_mult: Fixed::ONE,
+        });
+        let (on_the_way, target) = (StarId(34), StarId(37));
+        let strikes = |stance, at, orbit, owner| {
+            let mut s = game.clone();
+            for r in &mut s.diplomacy.relations {
+                r.stance = stance;
+            }
+            s.fleets.task_forces = vec![TaskForce {
+                id: TaskForceId(0),
+                owner: NEW_ORIONS,
+                name: String::new(),
+                mission: 0,
+                size: 0,
+                stealth: 0,
+                star: at,
+                rings: Default::default(),
+                travel: None,
+                route: Vec::new(),
+                colonize: None,
+                disbanded: false,
+                disbanding: false,
+                scrapping: false,
+                expedition: false,
+                duty: Some(Duty {
+                    kind: duty::ATTACK,
+                    target,
+                    against: Some(them),
+                }),
+                last_star: None,
+                blocked: false,
+                fresh: false,
+                strike_orbit: Some(4),
+                landings: 0,
+                troops: Vec::new(),
+            }]
+            .into();
+            let place = Place {
+                by: NEW_ORIONS,
+                side: &[NEW_ORIONS],
+                star: at,
+                orbit,
+                carrying: 0,
+                offered: false,
+            };
+            place.strikes(&s, owner)
+        };
+        let (war, peace) = (Stance::War, Stance::Neutral);
+        // On the way: at war only, and the strike goes on.
+        assert_eq!(strikes(war, on_the_way, 4, them), Some((true, false, them)));
+        assert_eq!(
+            strikes(peace, on_the_way, 4, them),
+            Some((false, false, them))
+        );
+        // The planet it was sent to, and another beside it.
+        assert_eq!(strikes(peace, target, 4, them), Some((true, true, them)));
+        assert_eq!(strikes(peace, target, 5, them), Some((false, false, them)));
+        // Someone else's by now: the strike is over all the same.
+        assert_eq!(strikes(peace, target, 4, other), Some((false, true, them)));
+        assert_eq!(strikes(war, target, 4, other), Some((true, true, them)));
     }
 
     #[test]

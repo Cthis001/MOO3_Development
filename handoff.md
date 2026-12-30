@@ -1,9 +1,10 @@
-# Handoff: revolts at Ching (row 9.99), 2026-12-29
+# Handoff: five battles of the long game (row 9.99), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
+([revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
+[diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
 [a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
@@ -187,26 +188,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/ching-revolts.md). One turn rule: protocol 111 (110 was kept free for other work).
+[Plan and outcome](docs/plans/long-game-battles.md). One turn rule: protocol 112.
 
-* **Warships away on an Antaran expedition guard nothing.** The original keeps them on their empire's own list, off the map. The port went on
-  counting them against piracy at the star they had left, so unrest there was too low, turn after turn, and fewer planets revolted
-  (`piracy::ships`, `PastRules::expeditions_guard`).
-* Not chance: no dice go into the unrest score, and the original's saves keep the security figure itself.
+* **The New Orions' punishment strike bombards the planet of any battle it wins** while they are at war with the empire it is for, on its way
+  too, and its ships go home at once when it has reached its planet (`bombardment::Place::strike`,
+  `PastRules::strikes_at_target_only`). Two of the five, Barnard on turn 59 and Proxima on turn 46, were this.
+* **The other three are chance**, and no battles: Sol and Werawaug on turn 37 and Ladon on turn 95 are random events such as earthquakes.
+* No planet had another owner; what differed was whether a planet was struck.
 
 ## For QA
 
-Nothing to click. In a long game with an expedition out, the star it left may now show Piracy among a planet's unrest causes.
+Nothing to click. An empire that declares war on the New Orions may now lose people on a planet between Orion and the one they punish.
 
 ## Left
 
-* The five battles that come out otherwise in the long game's saves (Sol and Werawaug on turn 37, Proxima 46, Barnard 59, Ladon 95), and one the port adds at Ching II
-  on turns 92 and 93. They have nothing to do with this rule; not looked into.
-* What the [last thread](docs/handoffs/two-player-messages/handoff.md) lists under "Left" stands.
+* **At Ching on turns 92 and 93 of the long game** empires 6 and 7 fight with even forces away from the planets, and the port has the other
+  winner than the original, with 60 of 60 dice; the winner then bombards Ching II. Not looked into: the ships are in the plan above.
+* What the [last thread](docs/handoffs/ching-revolts/handoff.md) lists under "Left" stands, but for the five battles.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* An expedition's ships keep the star they left (`Ship::star`) and their task force has no `travel`. Whoever asks which ships are at a star must
-  leave out `TaskForce::expedition` too (`Fleets::away`).
-* The state a region ends the turn in is a throw of dice, so compare the unrest score, which has none, before counting revolts.
+* A planet marked struck with 4 is not always a battle: earthquakes and other random events mark it too. Look whether an enemy is there first.
+* `0x49c460` disbands a task force at once; order 79 (`0x49c1a0`) only marks it for its sector's next turn.
