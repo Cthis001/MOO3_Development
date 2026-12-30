@@ -39,10 +39,27 @@ The player's home is one game's alone, the only one of the 13 with a long siege 
 the original's stand there for 40 to 60 turns. Nine of its fleets attacked a home star with no war (relation Neutral), and three with
 no contact.
 
-**How often it is seen.** In 48 new games of the port at Hard with a player who gives no orders, 36 homes have an attacker by turn 80
-and 12 have none. There are attackers on 1,056 turns in all; on 410 of them the battle is called off, on most others the attacker wins. So
-one game each, as QA had, says nothing: both of QA's pictures come up in the port. The original's games at hand were
-all on auto-run, so its share for a player who gives no orders at Hard was not measured.
+**How often it is seen.** New games as QA plays them (Human, Hard, Cluster Small, 8 computers, no orders, battles ceded), up to turn 80: ten of
+the original, played by a script, and 96 of the port. The error is that of the mean.
+
+| At the player's home star, a game | Original (10) | Port (96) |
+|---|---|---|
+| Turns with attackers | 29.1 ± 5.0 | 25.8 ± 1.5 |
+| of which from an empire that is only Neutral | 17.5 ± 6.0 | 18.6 ± 1.6 |
+| of which from one at war | 14.6 ± 5.5 | 6.6 ± 1.3 |
+| Turns the home is bombarded | 20.4 ± 4.7 | 13.6 ± 1.5 |
+| of which with only Neutral attackers there | 6.2 ± 3.2 | 7.4 ± 1.1 |
+| Longest stay of one Neutral fleet, turns | 15.5 ± 5.8 | 16.9 ± 1.5 |
+| The longest of all | 45 | 48 |
+| Games with no attacker | 0 | 7 |
+
+All within chance. The ten games of the original had attackers on 2, 4, 24, 25, 28, 35, 42, 42, 44 and 45 turns, so one game each says nothing: QA's 11
+and 5 turns are at the low end, its 43 at the high end.
+
+**No war is declared by it.** Of 10 empires that came to the player's home as Neutral in the original, one was at war with the player later, by
+turn 80; in the port 10 of 97. The others attacked and bombarded, some for 40 turns, and stayed Neutral.
+
+**PR 825 did not change it.** By the rules before it (protocol 117) the same 96 games have attackers on 27.0 ± 1.6 turns.
 
 **The fault under auto-run.** Pairing the missions, which calls a battle off, was done only with a person in the battle. Under auto-run the
 original cedes its player's battles (`0x4da610`, `0x475350`), and a ceded battle is paired too. The port took that empire for any other
