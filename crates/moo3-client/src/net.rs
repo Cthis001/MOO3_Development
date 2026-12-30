@@ -4043,7 +4043,9 @@ mod tests {
             };
             let _silent = come();
             let here = ["127.0.0.1".parse().unwrap()];
-            let answer = let_in(|| way.knock(&here, at_length()));
+            // As long as it takes on a very busy computer.
+            let long = Duration::from_secs(300);
+            let answer = let_in(|| way.knock_for(&here, at_length(), long));
             assert_eq!(answer, Knock::Answered);
             // The port's knock proves only that the system is there.
             let mut asks = come();
