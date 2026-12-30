@@ -338,8 +338,9 @@ system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
 * with a colony of its own in the system: × 1.5 when another empire has a
   colony there too, else × 1.2 with another's outpost, else × 0.8;
 * otherwise × 0.5 with another's outpost there, × 0.3 with another's
-  colony, × 0.9 when every lane from the star is known to it (star slot
-  `0x94`), else × 0.5 and a walk along every path of up to 9 steps out
+  colony, × 0.9 when the star is inside it: every lane and wormhole from the
+  star is known to it and enclosed by its systems (star slot `0x94`,
+  `0x6d5740`; lane `+0x08` and `+0x10`), else × 0.5 and a walk along every path of up to 9 steps out
   (star slots `0xb0` and `0xb8`, only into directions that are explored
   and end at its colonies): × 0.3 for each other empire's colony met and
   × 0.6 for each outpost, or with none, × (1 + 0.25 × empty systems + 0.5
@@ -353,6 +354,14 @@ when it has regions on planets nobody owns (`0x138`). So each count above
 goes up once an empire and system however many planets it has there, and a
 full ally's (`0x5be280` test `0x17`) are left out. The port's
 `settling::present`.
+
+Until network protocol 122 the port asked only that the lanes were known, so
+nearly every star in reach counted as inside and the walk hardly ever ran. Of
+the picks of a lone free colony ship in the original's 13 games with 8
+computers, 58 of 532 fell below half of the port's largest worth, which the
+draw never takes; with the enclosed lanes 28 of 538 do
+([plan](../plans/planets-from-turn-100.md)). The planets on the original's own
+list of wanted planets (military `targets`) are those the port weighs.
 
 The base is divided by 4 when the planet's climate class for the race,
 less the empire's `TFormRin` level (empire slot `0x358`), is 4 or 5, and
