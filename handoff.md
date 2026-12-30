@@ -1,9 +1,10 @@
-# Handoff: the even battle at Ching (row 9.99), 2026-12-30
+# Handoff: the ordered share test asks for one dice (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
+([the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
+[computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
 [a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
 [allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
@@ -197,38 +198,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/ching-even-battle.md); write-up "What was destroyed the turn before" in
-[planet-governor.md](docs/reverse-engineering/planet-governor.md). Two turn rules: protocol 117.
+[Plan and outcome](docs/plans/ordered-share-test.md). A test only: no game code, no turn rule, no protocol number.
 
-* **What a revolt, a bombardment or an event destroys on a planet counts for its viceroy until the planet's next turn starts**, as in the
-  original: he does not order the building again at once, and a destroyed area keeps its room
-  (`planet_buildings::Ruin`, `PastRules::ruins_go_at_once`).
-* That was turn 93 at Ching: the port's viceroy rebuilt a government area and Decomposition Centers with the points the original put in a
-  missile ship, which was then ready for the battle and won it. Now the ship is ready, and 6 wins, in 30 of 40 dice (0 before); in the
-  original in 6 of 10, and in the save.
-* **A side in a battle first decides about breaking off as the battle starts, and counts its fighters in flight** in what it can do, as in
-  the original (`battle::Watch::by_all`, `PastRules::retreats_by_ships`; "Retreats" in
-  [combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md)). A carrier stays while its fighters live. The port decided five
-  seconds in and by the ships' guns alone.
-* That was part of turn 92 at Ching. The original's own result there is rare: played on from its save with 35 other dice it comes once, and
-  empire 6 keeps the field in 3.
-
-## For QA
-
-Nothing to click. After a revolt destroys a building, the planet's viceroy orders it again a turn later than before. In a battle, the
-computer's carriers may stay longer, and a side with no chance may turn away in its first seconds.
+* `an_ordered_share_is_spent_and_kept_when_the_turn_is_played` failed on this PC since PR 819, by chance. It wanted 55.5k AU in the bank from
+  every dice it passed on the way to 3777 Production Points, and PR 819 made it pass one that gives 55.6k.
+* Now one dice must give both of the original's figures together. That the ordered 35% is spent and kept is checked on every dice played.
+* It may try up to 40 dice instead of 8, and stops at the first that fits. Of 24 dice 5 fit, so 8 would miss about one time in seven after
+  any change that shifts the dice; 40 about one in ten thousand.
+* No other test in that file has this weakness. All 56 planet screen tests pass on this PC with the original's files.
 
 ## Left
 
-* **Empire 6 keeps the field on turn 92 at Ching** in 3 of 35 in the original and never in the port (0 of 40): after two of its task forces
-  left, 7's force stops about 65 seconds in and does not go for the third. The plan above has the details.
+* What the thread before left: turn 92 at Ching, in [its handoff](docs/handoffs/ching-even-battle/handoff.md).
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A thing in a save marked destroyed is not gone for everyone: some of the original's questions pass over the mark and some do not. The
-  table is in the write-up above.
-* Play the original itself on from a save with other dice before calling a difference a fault: its own save can be the rare one.
-* A battle nobody plays runs about 17 times faster than the clock at `0x9c7098`. The battle's own clock is the double at `*(*(S+0x38)+4)`.
-* A parity floor can fall though a rule is right: its saves are one throw of the dice each. The floor "battle ships" of the long game was set
-  anew here; the original's replays of those battles agree with the port.
+* GitHub has none of the original's files, so tests that need them pass there without checking anything. Run them on this PC with
+  `MOO3_INSTALL_DIR` set.
+* A test that compares a played turn with one figure of the original's must let the dice vary, and must not check the figure on each of them.
