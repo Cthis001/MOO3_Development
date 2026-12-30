@@ -2256,7 +2256,12 @@ pub fn expedition_size(
 /// again just before (slot 112), after the military's new task forces
 /// have taken theirs; the port forms the task forces of `earlier`, the
 /// empire's orders so far this turn, on a copy of the fleets first.
+///
+/// The New Orions send none: `0x653f90` returns at once for slot 0.
 pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Option<Command> {
+    if me == crate::empire::NEW_ORIONS && !state.past.orions_explore {
+        return None;
+    }
     let rules = state.fleet_rules.as_deref()?;
     let e = state.empire(me)?;
     let designs = e.designs.as_slice();

@@ -24,7 +24,7 @@ already above 1. Otherwise it sets the level to 2 and:
 3. star slot 53 (`0x6d7230`): adds the star, and each neighbour across a
    lane that the empire has not explored, to a set the empire keeps
    (empire slot 218, `0x67c900`; the scouts' targets, which the port works
-   out from the lanes each turn, see [`ai.md`](ai.md) "Scouting");
+   out from the lanes and wormholes each turn, see [`ai.md`](ai.md) "Scouting");
 4. star slot 40 (`0x6d5d80`): walks the lanes out to a depth of 10
    through stars the empire knows, updating another pair of lane flags
    (lane `+0x10` and `+0x14`: the enclosed lanes behind the border and

@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
+([computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
+[the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
 [computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
 [a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
@@ -209,7 +210,9 @@ what they list under "Left", as do the older ones they name.
 
 ## Left
 
-* What the thread before left: turn 92 at Ching, in [its handoff](docs/handoffs/ching-even-battle/handoff.md).
+* What the two threads before left: fewer planets for the computers from turn 100 on, in
+  [its handoff](docs/handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
+  [its handoff](docs/handoffs/ching-even-battle/handoff.md).
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
