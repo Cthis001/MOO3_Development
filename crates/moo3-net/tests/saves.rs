@@ -481,6 +481,7 @@ fn a_game_carried_on_by_a_newer_build_loads() {
             technologies_only_traded: true,
             orions_explore: true,
             wormholes_unscouted: true,
+            person_keeps_policies: true,
             ..Default::default()
         };
         first_by(s, past)
