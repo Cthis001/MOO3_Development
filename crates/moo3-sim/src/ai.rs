@@ -918,8 +918,11 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // none across an off-road link). One a scout is sent to leaves the set
     // until that scout's order ends (`0x49bfa0`).
     let mut near = vec![false; state.galaxy.stars.len()];
-    for l in &state.galaxy.lanes {
-        for (a, b) in [(l.from, l.to), (l.to, l.from)] {
+    let lanes = state.galaxy.lanes.iter().map(|l| (l.from, l.to));
+    let holes = state.galaxy.wormholes.iter().map(|w| (w.a, w.b));
+    let holes = holes.filter(|_| !state.past.wormholes_unscouted);
+    for (from, to) in lanes.chain(holes) {
+        for (a, b) in [(from, to), (to, from)] {
             if explored(a.0 as usize) && !explored(b.0 as usize) {
                 near[b.0 as usize] = true;
             }

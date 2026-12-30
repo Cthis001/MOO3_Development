@@ -589,6 +589,9 @@ pub struct PastRules {
     /// ([`crate::ai`], [`crate::military_ai::expedition`]). As until network
     /// protocol 117.
     pub orions_explore: bool,
+    /// Computer empires send no scout to an unexplored star across a
+    /// wormhole ([`crate::ai`]). As until network protocol 117.
+    pub wormholes_unscouted: bool,
 }
 
 impl PastRules {
@@ -676,6 +679,7 @@ impl PastRules {
             homes_unmarked: false,
             technologies_only_traded: false,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -758,6 +762,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -840,6 +845,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -922,6 +928,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1004,6 +1011,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1086,6 +1094,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1168,6 +1177,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1250,6 +1260,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1332,6 +1343,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1414,6 +1426,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1496,6 +1509,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1578,6 +1592,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1660,6 +1675,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1742,6 +1758,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1824,6 +1841,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1906,6 +1924,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1988,6 +2007,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2070,6 +2090,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2152,6 +2173,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2234,6 +2256,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2316,6 +2339,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2398,6 +2422,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2480,6 +2505,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2562,6 +2588,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2644,6 +2671,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2726,6 +2754,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2808,6 +2837,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2890,6 +2920,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2972,6 +3003,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3054,6 +3086,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3136,6 +3169,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3218,6 +3252,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3300,6 +3335,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3382,6 +3418,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3464,6 +3501,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3546,6 +3584,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3628,6 +3667,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3710,6 +3750,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3792,6 +3833,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3874,6 +3916,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3956,6 +3999,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4038,6 +4082,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4120,6 +4165,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4202,6 +4248,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4284,6 +4331,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4366,6 +4414,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4448,6 +4497,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4530,6 +4580,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4612,6 +4663,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4694,6 +4746,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4776,6 +4829,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4858,6 +4912,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4940,6 +4995,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5022,6 +5078,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5104,6 +5161,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5186,6 +5244,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5268,6 +5327,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5350,6 +5410,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5432,6 +5493,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5514,6 +5576,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5596,6 +5659,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5678,6 +5742,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5760,6 +5825,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5842,6 +5908,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5924,6 +5991,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6006,6 +6074,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6088,6 +6157,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6170,6 +6240,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6252,6 +6323,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6334,6 +6406,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6416,6 +6489,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6498,6 +6572,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6580,6 +6655,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6662,6 +6738,7 @@ impl PastRules {
             homes_unmarked: true,
             technologies_only_traded: true,
             orions_explore: true,
+            wormholes_unscouted: true,
         },
     ];
 
