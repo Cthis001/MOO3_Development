@@ -1,9 +1,10 @@
-# Handoff: the money on the turn a revolt starts (row 7.14), 2026-12-30
+# Handoff: computer fleets that stay at a home star (rows 7.4, 7.8), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
+([the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
+[the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
 [computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
 [the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
 [computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
@@ -200,24 +201,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/revolt-turn-taxes.md). Protocol 119.
+[Plan and outcome](docs/plans/idle-fleets-at-home.md). Protocol 121 (120 went to another thread).
 
-* **No money was lost on turn 203.** The treasury, the taxes and the budget agree with the original's, one turn from its own saves and played
-  through from turn 200. What QA read is the estimate beside the treasury.
-* **That estimate forgot planets that left as the turn ended.** The original keeps the gross product its planets made as they worked until the
-  empire's next turn; the port added up the planets it still held. It now reads the kept figure: turn 203 gives -3.1k to +5.9k (original
-  -2.5k to +4.8k, before -20.7k to -10.1k).
-* **Budgets, the turns until the treasury runs dry and the worth of trades read the same figure** (`GameState::gross_product`,
-  `PastRules::budgets_by_held_planets`). It matters only to an empire in debt or nearly out of money. No save at hand shows a difference, so
-  that part rests on the original's code.
+* **A computer fleet that sits at a player's home for many turns with "no combat occurred" is the original's own rule.** It was sent to attack,
+  is too weak to assault the planet, blockades instead, and the planet's side defends: the battle is called off each turn. No war is needed.
+  Of 3,878 attackers in the original's saves as many stay from one turn to the next as in the port, some for 40 to 60 turns.
+* **Under auto-run the port fought all of the player's battles.** The original cedes them, so they too may be called off, and it tells the
+  player of battles at planets. Now the port does (`GameState::pairs_missions`, `PastRules::auto_run_battles_unpaired`): 207 battles called
+  off against 203 in the original, 0 before.
+* **Computers weigh the player's empire by the difficulty under auto-run too**, from the original's code. No save at hand is above Easy, so
+  no figure shows it.
 
 ## For QA
 
-At 20% and 30% from turn 200, the change in brackets on turn 203 should be about -3k to +6k, and on turn 204, if the empire lives, about -35k to
--21k. An older save opens with its old budget rule, but shows the new estimate.
+Not a fault: enemy fleets waiting at the home star with "no combat occurred", at war or not. In a quarter of new games at Hard nobody
+comes by turn 80, so two games side by side will often differ. A game on auto-run now has such lines too, and lines about its planets.
 
 ## Left
 
+* Six late turns of one game where the original's planet is "defended and lost" and the port's "had no defences", and 8 draws against 2:
+  see the end of the plan.
+* A player who gives no orders at Hard was not measured in the original over many games.
 * What the threads before left: fewer planets for the computers from turn 100 on, in
   [its handoff](docs/handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
   [its handoff](docs/handoffs/ching-even-battle/handoff.md).
@@ -225,7 +229,6 @@ At 20% and 30% from turn 200, the change in brackets on turn 203 should be about
 
 ## Traps
 
-* The figure in brackets is an estimate, not the change of the bank. Compare the treasury itself before looking for money.
-* An empire's own sums (`+0x30` to `+0x38`) are of its last turn, not of the planets it holds: `gam` has them as `unit.field_30`.
-* `MOO3_RE/revolt119`: `many.py COPY SEEDS` plays turns 200 to 205 at these taxes in a copy of the original (about 100 s a seed, one copy at a
-  time: two hide each other's windows), `zz_rev.rs` has the comparisons.
+* A save of the original played on with the player as a person is not an auto-run game: battles, orders and scouts differ. The measuring
+  tests take `MOO3_AI=1` for auto-run.
+* `crates/moo3-sim/tests/home_visits_compare.rs` has the measuring tests; their output and scripts are in `MOO3_RE/idle121`.

@@ -2522,8 +2522,9 @@ fn found(
 /// [`crate::battle_missions`]), as it starts: the computer's choices with a
 /// person's in their place. In a battle with a person in it the missions are
 /// paired: the fight may be called off, or, at a planet with no defence base
-/// whose side has no ships here, won by the other side at once. Then the
-/// battle is set up from them (`0x46b480`). `sides` are the ships still there.
+/// whose side has no ships here, won by the other side at once. So are they
+/// in a battle of the game's own player's empire while the computer has it
+/// (`GameState::pairs_missions`). Then the battle is set up from them (`0x46b480`). `sides` are the ships still there.
 fn plan(
     state: &crate::GameState,
     star: StarId,
@@ -2601,7 +2602,7 @@ fn plan(
         person,
         waits: Vec::new(),
     };
-    if person {
+    if state.pairs_missions(owners) {
         let mut order: Vec<(usize, usize)> = (0..2)
             .flat_map(|i| planets[i].iter().map(move |&(_, p)| (p, i)))
             .collect();
@@ -5327,6 +5328,27 @@ mod tests {
         let (fought, schedule) = meeting_with(false, DEFENSIVE_FRONT, [100, 100], None);
         assert_eq!((fought.len(), schedule.len()), (1, 1));
         assert!(!schedule[0].person && b.person);
+    }
+
+    /// Under auto-run the computer has the player's empire, but its battles are
+    /// paired as a person's are, with no scheduler to show; until protocol 119
+    /// they were fought like any two computers'.
+    #[test]
+    fn an_auto_run_empires_battle_may_be_called_off() {
+        use crate::diplomacy::DEFENSIVE_FRONT;
+        let mut s = met(false, DEFENSIVE_FRONT, [100, 100], None);
+        s.empires[2].auto_run = true;
+        let off = |s: &crate::GameState| {
+            let mut s = s.clone();
+            let found = find_battles(&s);
+            let (fought, schedule) = fight_scheduled_battles(&mut s, &found);
+            assert!(!schedule[0].person);
+            fought[0].called_off
+        };
+        assert!(off(&s) && s.plays_as_person(&s.empires[2]));
+        assert!(!s.plays_as_person(&s.empires[1]));
+        s.past.auto_run_battles_unpaired = true;
+        assert!(!off(&s) && !s.plays_as_person(&s.empires[2]));
     }
 
     /// With no planets each side may intercept or hold. On a defensive

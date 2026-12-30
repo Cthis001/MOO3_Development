@@ -212,8 +212,11 @@ pub use turn::{
 /// 118 the New Orions stay at home: they send no scouts, settlers or Antaran
 /// expeditions; and computer empires' scouts go through wormholes too;
 /// 119 an empire's budget, and what others offer it, go by the gross product its
-/// planets made on its last turn, those it has lost since among them.
-pub const PROTOCOL: u16 = 119;
+/// planets made on its last turn, those it has lost since among them;
+/// 121 under auto-run the player's empire is a person's in its battles, which may
+/// be called off, and to the computer empires that choose whom to attack (120
+/// was given to other work).
+pub const PROTOCOL: u16 = 121;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
