@@ -1,9 +1,10 @@
-# Handoff: five battles of the long game (row 9.99), 2026-12-29
+# Handoff: who the military grants help on turn 101 (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+([five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
+[saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
@@ -190,27 +191,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/long-game-battles.md). One turn rule: protocol 112.
+[Plan and outcome](docs/plans/turn-101-military-grants.md). No rule changed and protocol 113 was not used.
 
-* **The New Orions' punishment strike bombards the planet of any battle it wins** while they are at war with the empire it is for, on its way
-  too, and its ships go home at once when it has reached its planet (`bombardment::Place::strike`,
-  `PastRules::strikes_at_target_only`). Two of the five, Barnard on turn 59 and Proxima on turn 46, were this.
-* **The other three are chance**, and no battles: Sol and Werawaug on turn 37 and Ladon on turn 95 are random events such as earthquakes.
-* No planet had another owner; what differed was whether a planet was struck.
+* On turn 101 of QA's `qaB_mid_t100.gam` game the grants finish a space base at Urna III in the port and a building at Urna V in the original.
+  That is chance. The original, played 13 times from that turn, finishes the base in 7 and the building at Urna V in 2; the port in 30 and 12 of 60.
+* The original's code for sharing out the grants was read again beside the port: the same step by step.
 
 ## For QA
 
-Nothing to click. An empire that declares war on the New Orions may now lose people on a planet between Orion and the one they punish.
+Nothing to test. Which planet the military grants help can differ on any turn.
 
 ## Left
 
-* **At Ching on turns 92 and 93 of the long game** empires 6 and 7 fight with even forces away from the planets, and the port has the other
-  winner than the original, with 60 of 60 dice; the winner then bombards Ching II. Not looked into: the ships are in the plan above.
-* What the notes on [unspent Unrest money](docs/handoffs/unspent-unrest-money/handoff.md) and [Ching](docs/handoffs/ching-revolts/handoff.md)
-  list under "Left" stands, but for the five battles.
+* What the [last thread](docs/handoffs/long-game-battles/handoff.md) lists under "Left" stands, but for the military grants, which are settled.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A planet marked struck with 4 is not always a battle: earthquakes and other random events mark it too. Look whether an enemy is there first.
-* `0x49c460` disbands a task force at once; order 79 (`0x49c1a0`) only marks it for its sector's next turn.
+* **Change the dice before a save is loaded, not after.** The viceroys queue by dice while it loads, so a new `seed` on the loaded state
+  gives the same queues every time and chance looks like a rule.
