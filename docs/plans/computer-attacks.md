@@ -71,5 +71,5 @@ By turn 122 planets went to an empire at war with the owner 2 times in 9 games o
 times. The counts are small: planets change owner seldom in both, and in 4 of the 9 original games none did, so a game without a capture,
 as QA's was, can happen there too.
 
-**Left.** Computers have about a fifth fewer warships in task forces than the original's (turns 80 and 122), before the change too. Not looked into.
+**Left.** Computers have about a fifth fewer warships in task forces than the original's (turns 80 and 122), before the change too. Done 2026-12-30: [warships in task forces](warships-in-task-forces.md).
 A game begun by an older build keeps its homes as they were made, so QA needs a new game to see the difference.

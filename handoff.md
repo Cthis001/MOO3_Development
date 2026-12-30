@@ -1,9 +1,10 @@
-# Handoff: the even battle at Ching (row 9.99), 2026-12-30
+# Handoff: computer empires' warships in task forces (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
+([the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
+[computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
 [a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
 [allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
@@ -197,38 +198,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/ching-even-battle.md); write-up "What was destroyed the turn before" in
-[planet-governor.md](docs/reverse-engineering/planet-governor.md). Two turn rules: protocol 117.
+[Plan and outcome](docs/plans/warships-in-task-forces.md); write-up "Scouting" and "Antaran expeditions" in
+[ai.md](docs/reverse-engineering/ai.md). Three turn rules, `PROTOCOL` 118:
 
-* **What a revolt, a bombardment or an event destroys on a planet counts for its viceroy until the planet's next turn starts**, as in the
-  original: he does not order the building again at once, and a destroyed area keeps its room
-  (`planet_buildings::Ruin`, `PastRules::ruins_go_at_once`).
-* That was turn 93 at Ching: the port's viceroy rebuilt a government area and Decomposition Centers with the points the original put in a
-  missile ship, which was then ready for the battle and won it. Now the ship is ready, and 6 wins, in 30 of 40 dice (0 before); in the
-  original in 6 of 10, and in the save.
-* **A side in a battle first decides about breaking off as the battle starts, and counts its fighters in flight** in what it can do, as in
-  the original (`battle::Watch::by_all`, `PastRules::retreats_by_ships`; "Retreats" in
-  [combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md)). A carrier stays while its fighters live. The port decided five
-  seconds in and by the ships' guns alone.
-* That was part of turn 92 at Ching. The original's own result there is rare: played on from its save with 35 other dice it comes once, and
-  empire 6 keeps the field in 3.
+* **The New Orions stay at home.** The port had them send warships exploring from turn 2, which shot the computers' scouts, and Antaran
+  expeditions from turn 1. The original leaves empire 0 out of both, and of settling (`PastRules::orions_explore`).
+* **Computers' scouts go through wormholes** to a star they do not know, and come out the same turn (`PastRules::wormholes_unscouted`).
+* In 48 new games of the port against 13 of the original, task forces and the warships in them now agree within chance at every turn looked at
+  (turn 80: 2.4 against 2.8 task forces, 15.3 against 15.8 warships an empire).
 
 ## For QA
 
-Nothing to click. After a revolt destroys a building, the planet's viceroy orders it again a turn later than before. In a battle, the
-computer's carriers may stay longer, and a side with no chance may turn away in its first seconds.
+Nothing to click. It takes no new game to see: in a game carried on, computers' scouts turn up at the far end of wormholes, and the New Orions'
+scouts go home.
 
 ## Left
 
-* **Empire 6 keeps the field on turn 92 at Ching** in 3 of 35 in the original and never in the port (0 of 40): after two of its task forces
-  left, 7's force stops about 65 seconds in and does not go for the third. The plan above has the details.
+* **Computers hold about a tenth fewer planets in new games from turn 100 on** (11.7 against 12.9 an empire). They agree up to turn 80.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A thing in a save marked destroyed is not gone for everyone: some of the original's questions pass over the mark and some do not. The
-  table is in the write-up above.
-* Play the original itself on from a save with other dice before calling a difference a fault: its own save can be the rare one.
-* A battle nobody plays runs about 17 times faster than the clock at `0x9c7098`. The battle's own clock is the double at `*(*(S+0x38)+4)`.
-* A parity floor can fall though a rule is right: its saves are one throw of the dice each. The floor "battle ships" of the long game was set
-  anew here; the original's replays of those battles agree with the port.
+* New games against new games hide a small steady fault. Play the original's turn-1 saves on and compare each game with itself
+  (`warship_compare.rs`, `played_on`), then single turns.
+* A task force's number is not the same in two saves of the original: match by owner, name and mission.
+* `real_computer_empires_send_expeditions` passed on an expedition of the New Orions, which was the fault itself. Check whose it is.
