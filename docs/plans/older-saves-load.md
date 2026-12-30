@@ -32,3 +32,11 @@ but not in 582bcf55 or 639a41e6 (protocols 99 and 101).
   build's own rules, and a first turn that several builds share is played on from only once.
 * The error names the turn of the attempt that got furthest.
 * `past-battles.txt` and its test, and a test that a damaged save is refused at its turn and soon.
+
+## Checked
+
+On copies, in the built game on the original's files:
+
+* PSILON turns 52 and 53, `dea_t201`, all 59 different saves in QA's folder, and 11 saves with a person's battle orders load.
+* Of 197 older saves kept by earlier work, 0847e87e loads 184. All of those load, and 3 it refuses. The other 10 are refused by both.
+* The lines of `past-battles.txt` come out as the builds they stand for wrote them. No rule of today's game changed.

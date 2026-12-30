@@ -269,22 +269,33 @@ fn write_a_save() {
 /// Every kept save loads, whichever build wrote it.
 #[test]
 fn saves_of_earlier_builds_load() {
-    let mut seen = 0;
-    for file in std::fs::read_dir(folder()).unwrap() {
-        let path = file.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !name.ends_with(".moo3save") {
-            continue;
+    // The saves share their few starts, and each tries many.
+    let made = std::sync::Mutex::new(Vec::<(StartGame, moo3_sim::PastRules, GameState)>::new());
+    let begun = |s: &StartGame, past| {
+        let mut made = made.lock().unwrap();
+        let at = made.iter().position(|m| m.0 == *s && m.1 == past);
+        let at = at.unwrap_or_else(|| {
+            made.push((s.clone(), past, first_by(s, past)));
+            made.len() - 1
+        });
+        made[at].2.clone()
+    };
+    let files = std::fs::read_dir(folder()).unwrap();
+    let mut paths: Vec<PathBuf> = files.map(|f| f.unwrap().path()).collect();
+    paths.retain(|p| p.extension().is_some_and(|e| e == "moo3save"));
+    assert!(paths.len() >= 2, "{} saves", paths.len());
+    let wrong = at_once(&paths, |path| {
+        let name = path.display();
+        let save = SaveGame::decode(&std::fs::read(path).unwrap());
+        let save = save.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let start = |past| Ok(begun(&save.start, past));
+        match save.replay_started(start, &|_, _| {}) {
+            Ok((state, _)) if state.turn == TURNS => None,
+            Ok((state, _)) => Some(format!("{name}: turn {}", state.turn)),
+            Err(e) => Some(format!("{name}: {e}")),
         }
-        let save = SaveGame::decode(&std::fs::read(&path).unwrap())
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let start = |past| Ok(first_by(&save.start, past));
-        let played = save.replay_started(start, &|_, _| {});
-        let (state, _) = played.unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(state.turn, TURNS, "{name}");
-        seen += 1;
-    }
-    assert!(seen >= 2, "{seen} saves");
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 const CHANGED: &str = "the turn's rules or the save's layout changed: see \
@@ -713,6 +724,17 @@ fn past_battles() -> PathBuf {
     folder().join("past-battles.txt")
 }
 
+/// What `of` finds wrong with each of `all`, several at a time.
+fn at_once<T: Sync>(all: &[T], of: impl Fn(&T) -> Option<String> + Sync) -> Vec<String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let take = || all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let work = || std::iter::from_fn(take).filter_map(&of).collect::<Vec<_>>();
+    std::thread::scope(|s| {
+        let hands: Vec<_> = (0..4).map(|_| s.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    })
+}
+
 /// The kept hashes: a line for each build's rules, its number and the hash
 /// after each turn.
 fn kept_battles() -> std::collections::BTreeMap<usize, Vec<u64>> {
@@ -753,24 +775,33 @@ fn write_past_battles() {
 fn battles_of_every_earlier_build_load() {
     let kept = kept_battles();
     let all = moo3_sim::PastRules::ALL.len() + 1;
+    let begun = |n| (numbered(n), embattled(&start_with(false), numbered(n)));
+    let starts: Vec<(moo3_sim::PastRules, GameState)> = (1..=all).map(begun).collect();
+    let start = |past| {
+        let made = starts.iter().find(|(p, _)| *p == past);
+        Ok(made.unwrap().1.clone())
+    };
     let wrong = |(&n, hashes): (&usize, &Vec<u64>)| {
         let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
         for &hash in hashes {
             save.record(&[], hash);
         }
         let past = numbered(n);
-        let mut state = embattled(&save.start, past);
+        let mut state = start(past).unwrap_or_else(|e: String| panic!("{e}"));
         for (turn, &hash) in hashes.iter().enumerate() {
             let got = state.advance_by(&[], past).hash.full;
             if got != hash {
                 return Some(format!("rules {n}, turn {}: {got:016x}", turn + 1));
             }
         }
-        let start = |past| Ok(embattled(&save.start, past));
+        // Builds whose battles come to the same share one save.
+        if kept.range(..n).any(|(_, other)| other == hashes) {
+            return None;
+        }
         let loaded = save.replay_started(start, &|_, _| {});
         loaded.err().map(|e| format!("rules {n} do not load: {e}"))
     };
-    let mut wrong: Vec<String> = kept.iter().filter_map(wrong).collect();
+    let mut wrong: Vec<String> = at_once(&kept.iter().collect::<Vec<_>>(), |&l| wrong(l));
     let missing = (1..=all).filter(|n| !kept.contains_key(n));
     wrong.extend(missing.map(|n| format!("rules {n} have no line")));
     assert!(wrong.is_empty(), "{CHANGED}\n{}", wrong.join("\n"));

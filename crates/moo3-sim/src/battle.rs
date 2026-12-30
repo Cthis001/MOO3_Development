@@ -4522,7 +4522,7 @@ mod tests {
     #[test]
     fn a_battle_waits_for_those_its_task_forces_are_in() {
         let (person, computer) = (true, false);
-        let list = |b: &[(&[u32], bool)]| {
+        let list = |b: &[(&[usize], bool)]| {
             let forces: Vec<_> = b.iter().map(|(t, p)| (t.to_vec(), *p)).collect();
             waits(&forces)
         };
