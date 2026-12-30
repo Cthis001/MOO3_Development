@@ -343,8 +343,9 @@ pub struct Empire {
     /// system's planets, `tSystemImp`): the homeworld first. Planets
     /// share food and minerals in this order ([`crate::sharing::hold`]).
     pub holdings: Vec<(u32, Vec<u8>)>,
-    /// The turn's figures the finance ledger shows (not hashed: nothing in
-    /// the game reads them back).
+    /// The turn's figures the finance ledger shows. Of those the game reads
+    /// back, the debt's interest is hashed here, and the gross product and
+    /// trade by [`crate::GameState::state_hash`].
     pub ledger: Ledger,
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought, and after the diplomacy step what the senate's trade and
@@ -498,6 +499,12 @@ pub struct Ledger {
     /// the end of slot 77; order 101 moves a planet's in or out). See
     /// [`crate::gifts`].
     pub planet_gifts: i64,
+    /// The gross product and the trade of the planets it had when they
+    /// worked (`+0x34`, `+0x38`; slots 22 and 23, called by slot 77 alone).
+    /// They stand until its next turn, whatever planets it wins or loses
+    /// meanwhile, and slot 37 reads them.
+    pub gross_product: i64,
+    pub trade: i64,
 }
 
 impl Empire {

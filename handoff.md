@@ -1,9 +1,10 @@
-# Handoff: the even battle at Ching (row 9.99), 2026-12-30
+# Handoff: the money on the turn a revolt starts (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
+([the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
+[computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
 [a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
 [allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
@@ -197,38 +198,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/ching-even-battle.md); write-up "What was destroyed the turn before" in
-[planet-governor.md](docs/reverse-engineering/planet-governor.md). Two turn rules: protocol 117.
+[Plan and outcome](docs/plans/revolt-turn-taxes.md). Protocol 119.
 
-* **What a revolt, a bombardment or an event destroys on a planet counts for its viceroy until the planet's next turn starts**, as in the
-  original: he does not order the building again at once, and a destroyed area keeps its room
-  (`planet_buildings::Ruin`, `PastRules::ruins_go_at_once`).
-* That was turn 93 at Ching: the port's viceroy rebuilt a government area and Decomposition Centers with the points the original put in a
-  missile ship, which was then ready for the battle and won it. Now the ship is ready, and 6 wins, in 30 of 40 dice (0 before); in the
-  original in 6 of 10, and in the save.
-* **A side in a battle first decides about breaking off as the battle starts, and counts its fighters in flight** in what it can do, as in
-  the original (`battle::Watch::by_all`, `PastRules::retreats_by_ships`; "Retreats" in
-  [combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md)). A carrier stays while its fighters live. The port decided five
-  seconds in and by the ships' guns alone.
-* That was part of turn 92 at Ching. The original's own result there is rare: played on from its save with 35 other dice it comes once, and
-  empire 6 keeps the field in 3.
+* **No money was lost on turn 203.** The treasury, the taxes and the budget agree with the original's, one turn from its own saves and played
+  through from turn 200. What QA read is the estimate beside the treasury.
+* **That estimate forgot planets that left as the turn ended.** The original keeps the gross product its planets made as they worked until the
+  empire's next turn; the port added up the planets it still held. It now reads the kept figure: turn 203 gives -3.1k to +5.9k (original
+  -2.5k to +4.8k, before -20.7k to -10.1k).
+* **Budgets, the turns until the treasury runs dry and the worth of trades read the same figure** (`GameState::gross_product`,
+  `PastRules::budgets_by_held_planets`). It matters only to an empire in debt or nearly out of money. No save at hand shows a difference, so
+  that part rests on the original's code.
 
 ## For QA
 
-Nothing to click. After a revolt destroys a building, the planet's viceroy orders it again a turn later than before. In a battle, the
-computer's carriers may stay longer, and a side with no chance may turn away in its first seconds.
+At 20% and 30% from turn 200, the change in brackets on turn 203 should be about -3k to +6k, and on turn 204, if the empire lives, about -35k to
+-21k. An older save opens with its old budget rule, but shows the new estimate.
 
 ## Left
 
-* **Empire 6 keeps the field on turn 92 at Ching** in 3 of 35 in the original and never in the port (0 of 40): after two of its task forces
-  left, 7's force stops about 65 seconds in and does not go for the third. The plan above has the details.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A thing in a save marked destroyed is not gone for everyone: some of the original's questions pass over the mark and some do not. The
-  table is in the write-up above.
-* Play the original itself on from a save with other dice before calling a difference a fault: its own save can be the rare one.
-* A battle nobody plays runs about 17 times faster than the clock at `0x9c7098`. The battle's own clock is the double at `*(*(S+0x38)+4)`.
-* A parity floor can fall though a rule is right: its saves are one throw of the dice each. The floor "battle ships" of the long game was set
-  anew here; the original's replays of those battles agree with the port.
+* The figure in brackets is an estimate, not the change of the bank. Compare the treasury itself before looking for money.
+* An empire's own sums (`+0x30` to `+0x38`) are of its last turn, not of the planets it holds: `gam` has them as `unit.field_30`.
+* `MOO3_RE/revolt119`: `many.py COPY SEEDS` plays turns 200 to 205 at these taxes in a copy of the original (about 100 s a seed, one copy at a
+  time: two hide each other's windows), `zz_rev.rs` has the comparisons.

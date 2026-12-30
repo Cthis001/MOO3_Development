@@ -735,6 +735,18 @@ product, so the treasury gets `round(total gross product x empire
 rate)`; `+0x38` sums slot 23, which is 0 for planets. Ported as
 `empire_taxes`.
 
+Slot 77 alone calls slots 22 and 23, so both sums stand from the planets'
+work until the empire's next turn, whatever planets it wins or loses
+meanwhile. Slots 37 and 38 (`0x577000`, `0x576ff0`) only read them. They are
+the empire's gross product for all that asks for it: what it can draw on
+(slot 274, `0x677e20`), so its budget and the turns until its treasury runs
+dry, the finance adviser's net, the top bar's estimate, and the worth of
+trades and gifts. The saves keep both. In 818 empires of them the taxes
+are exactly `round(+0x34 x rate) + round(+0x38 x rate)`, and in 19, which
+had just won or lost planets, the sums are not those of the planets held.
+Ported as `GameState::gross_product` (protocol 119,
+[plan](../plans/revolt-turn-taxes.md)).
+
 **The system's recipient** (pass 170) is a planet: the first the empire
 has there (system slot 74, `0x6d9d60`, sets the system's `+0x1c` when a
 planet joins and it has none). When that planet is lost, the first left
