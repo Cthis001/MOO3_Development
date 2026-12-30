@@ -2329,6 +2329,11 @@ impl NetTurns {
             let mut machines: BTreeMap<u8, IpAddr> = BTreeMap::new();
             loop {
                 if let Role::Host(seats) = &role {
+                    // Who comes in after a stop has not given this host up,
+                    // and it has looked for those who were there before.
+                    if seats.is_empty() {
+                        awake.settled();
+                    }
                     for s in seats {
                         if let Ok(a) = s.conn.peer() {
                             machines.insert(s.empire, a.ip());
@@ -3461,6 +3466,36 @@ mod tests {
         assert!(std::net::TcpStream::connect(at).is_ok());
     }
 
+    /// A host that slept looks for its players once. One who comes in after
+    /// that and leaves did not give it up: the host is told at once, and its
+    /// door stays open.
+    #[test]
+    fn a_woken_host_looks_for_its_players_once() {
+        let state = two_people();
+        let (turns, guest, at) = woken(&state);
+        let mut news = Vec::new();
+        let mut hear = |n: usize| {
+            let begun = Instant::now();
+            while news.len() < n {
+                assert!(begun.elapsed().as_secs() < 60, "not told: {news:?}");
+                news.extend(turns.news());
+                thread::sleep(Duration::from_millis(5));
+            }
+            std::mem::take(&mut news)
+        };
+        drop(guest);
+        let left = News::Left { empire: 2 };
+        assert_eq!(hear(3), [left, News::Woke, News::Open]);
+        let come = || started(&join_lobby(at.to_string(), versions(), "Bo".into()));
+        let back = News::Back { empire: 2 };
+        let them = come();
+        assert_eq!(hear(1), [back]);
+        drop(them);
+        assert_eq!(hear(1), [left]);
+        let _them = come();
+        assert_eq!(hear(1), [back]);
+    }
+
     /// A guest of a game between `people` (empires, the host's first) that has
     /// just gone on after a long stop: its connection's other end, and its
     /// turns. `set` can change how it goes on without the host.
@@ -4322,7 +4357,8 @@ mod tests {
 
     /// Who comes back hears how the turn stands: who has ended it, who has
     /// left and who came back before them. With two empires free, a name that
-    /// is neither's gets none, and is told whose are free.
+    /// is neither's gets none, and is told whose are free. Ann's computer is
+    /// there all the time: one that stood still looks for its players first.
     #[test]
     fn who_comes_back_hears_how_the_turn_stands() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -4333,7 +4369,10 @@ mod tests {
         let state = build(&players[0].start);
         let mut turns: Vec<NetTurns> = players
             .into_iter()
-            .map(|j| NetTurns::spawn(j.role, j.empire, &state, j.door))
+            .map(|j| {
+                let awake = Awake::always();
+                NetTurns::spawn_awake(j.role, j.empire, &state, j.door, None, awake)
+            })
             .collect();
         let (mut cy, bo) = (turns.remove(2), turns.remove(1));
         let mut ann = turns.remove(0);
