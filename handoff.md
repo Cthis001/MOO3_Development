@@ -208,9 +208,9 @@ what they list under "Left", as do the older ones they name.
 * **A computer fleet that sits at a player's home for many turns with "no combat occurred" is the original's own rule.** It was sent to attack,
   is too weak to assault the planet, blockades instead, and the planet's side defends: the battle is called off each turn. No war is needed.
   Of 3,878 attackers in the original's saves as many stay from one turn to the next as in the port, some for 40 to 60 turns.
-* **So are 40 turns of attacks and bombardment by Neutral empires.** Ten new games of the original at QA's settings, no orders, to turn 80: attackers
-  at the home on 29 turns a game (port 26, 96 games), bombardment on 20 (port 14), a Neutral fleet for up to 45 turns in a row (port 48).
-  Those empires seldom declare war later: 1 of 10, port 10 of 97. PR 825 changed nothing here.
+* **So are 40 turns of attacks and bombardment by Neutral empires.** 22 new games of the original at QA's settings, no orders, to turn 80: attackers
+  at the home on 21 turns a game (port 26, 96 games), bombardment on 15 (port 14), a Neutral fleet for up to 45 turns in a row (port 48).
+  Those empires seldom declare war later: 1 of 20, port 10 of 97. PR 825 changed nothing here.
 * **Under auto-run the port fought all of the player's battles.** The original cedes them, so they too may be called off, and it tells the
   player of battles at planets. Now the port does (`GameState::pairs_missions`, `PastRules::auto_run_battles_unpaired`): 207 battles called
   off against 203 in the original, 0 before.
@@ -226,8 +226,6 @@ orders it is anything from 0 to 50 turns of the first 80 in both games, so two g
 
 * Six late turns of one game where the original's planet is "defended and lost" and the port's "had no defences", and 8 draws against 2:
   see the end of the plan.
-* The original's ten games have more turns with attackers at war (14.6 ± 5.5 against 6.6 ± 1.3) and more bombardment. That is within chance; more
-  games would tell.
 * What the threads before left: fewer planets for the computers from turn 100 on, in
   [its handoff](docs/handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
   [its handoff](docs/handoffs/ching-even-battle/handoff.md).

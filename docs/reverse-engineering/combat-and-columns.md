@@ -2219,8 +2219,8 @@ duty while its star has something to attack. When its side is too weak to
 assault, it blockades or intercepts, the planet's side defends, and the table
 calls the battle off, turn after turn. The original's attackers stay from one
 turn to the next as often as the port's (1,634 and 1,644 of 1,741), some for 40
-to 60 turns, with a war or without. An attack declares no war: in ten new games of
-the original without orders nine of ten Neutral attackers of the player's home
+to 60 turns, with a war or without. An attack declares no war: in 22 new games of
+the original without orders 19 of 20 Neutral attackers of the player's home
 were still Neutral at turn 80, bombardment and all.
 
 **The screen traced again (plan 8.1, 2026-12-22).**

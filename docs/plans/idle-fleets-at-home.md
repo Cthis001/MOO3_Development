@@ -39,24 +39,25 @@ The player's home is one game's alone, the only one of the 13 with a long siege 
 the original's stand there for 40 to 60 turns. Nine of its fleets attacked a home star with no war (relation Neutral), and three with
 no contact.
 
-**How often it is seen.** New games as QA plays them (Human, Hard, Cluster Small, 8 computers, no orders, battles ceded), up to turn 80: ten of
-the original, played by a script, and 96 of the port. The error is that of the mean.
+**How often it is seen.** New games as QA plays them (Human, Hard, Cluster Small, 8 computers, no orders, battles ceded), up to turn 80: 22 of
+the original, played by a script, and 96 of the port. The error is that of the mean. Two of the original's games stopped early, at turns 52 and
+73, and count for what they had.
 
-| At the player's home star, a game | Original (10) | Port (96) |
+| At the player's home star, a game | Original (22) | Port (96) |
 |---|---|---|
-| Turns with attackers | 29.1 ± 5.0 | 25.8 ± 1.5 |
-| of which from an empire that is only Neutral | 17.5 ± 6.0 | 18.6 ± 1.6 |
-| of which from one at war | 14.6 ± 5.5 | 6.6 ± 1.3 |
-| Turns the home is bombarded | 20.4 ± 4.7 | 13.6 ± 1.5 |
-| of which with only Neutral attackers there | 6.2 ± 3.2 | 7.4 ± 1.1 |
-| Longest stay of one Neutral fleet, turns | 15.5 ± 5.8 | 16.9 ± 1.5 |
+| Turns with attackers | 21.3 ± 3.6 | 25.8 ± 1.5 |
+| of which from an empire that is only Neutral | 14.1 ± 3.6 | 18.6 ± 1.6 |
+| of which from one at war | 9.4 ± 3.2 | 6.6 ± 1.3 |
+| Turns the home is bombarded | 15.0 ± 3.1 | 13.6 ± 1.5 |
+| of which with only Neutral attackers there | 5.9 ± 1.9 | 7.4 ± 1.1 |
+| Longest stay of one Neutral fleet, turns | 13.0 ± 3.5 | 16.9 ± 1.5 |
 | The longest of all | 45 | 48 |
-| Games with no attacker | 0 | 7 |
+| Games with no attacker | 3 | 7 |
 
-All within chance. The ten games of the original had attackers on 2, 4, 24, 25, 28, 35, 42, 42, 44 and 45 turns, so one game each says nothing: QA's 11
-and 5 turns are at the low end, its 43 at the high end.
+All within chance. The games of the original had attackers on 0 to 45 turns: seven on 4 or fewer, six on 35 or more. So one game each says
+nothing: QA's 11 and 5 turns are at the low end, its 43 at the high end.
 
-**No war is declared by it.** Of 10 empires that came to the player's home as Neutral in the original, one was at war with the player later, by
+**No war is declared by it.** Of 20 empires that came to the player's home as Neutral in the original, one was at war with the player later, by
 turn 80; in the port 10 of 97. The others attacked and bombarded, some for 40 turns, and stayed Neutral.
 
 **PR 825 did not change it.** By the rules before it (protocol 117) the same 96 games have attackers on 27.0 ± 1.6 turns.
