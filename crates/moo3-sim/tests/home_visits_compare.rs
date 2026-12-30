@@ -10,7 +10,8 @@
 //! battle lines of the player's report. `played_on` plays the saves of the turns
 //! `MOO3_FROM` on for `MOO3_TURNS` turns with `MOO3_DICE` dice. `new_games` plays
 //! `MOO3_GAMES` new games, under auto-run or, with `MOO3_IDLE=1`, with a player
-//! who gives no orders; `MOO3_PAST=N` plays by the Nth of `PastRules::ALL`, the
+//! who gives no orders (a `bomb` line for each report that a planet of the player's
+//! was bombarded: the turn and the star); `MOO3_PAST=N` plays by the Nth of `PastRules::ALL`, the
 //! newest first. `attackers_stay` takes every attacking task force in the
 //! original's saves and says where it is a turn later there and in the port.
 //! `battle_reports` sets the player's lines about battles beside the port's, a
@@ -163,6 +164,10 @@ fn saved() {
         let state = GameState::from_original(&data, &name, &config).unwrap();
         let save = Save::parse(&name, &data).unwrap();
         for i in save.small_sections(&name).unwrap().sit_rep.items {
+            if i.kind == "TheyBombarded" {
+                let star = place(&i.texts).map_or("?".into(), |p| p.to_string());
+                println!("bomb\t{game}\t{}\t{star}\t{:?}", state.turn + 1, i.texts);
+            }
             if i.kind.starts_with("SB") || i.kind.contains("Defenseless") {
                 println!(
                     "#\t{game}\t{}\t{}\t{:x}\t{:x}\t{:?}",
@@ -182,6 +187,18 @@ fn saved() {
     }
 }
 
+/// The star a line of the original's report is about.
+fn place(texts: &[String]) -> Option<u32> {
+    let number = |t: &str, tag: &str| -> Option<u32> {
+        let rest = &t[t.find(tag)? + tag.len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    };
+    texts
+        .iter()
+        .find_map(|t| number(t, "<System>").or_else(|| number(t, "<Planet>").map(|p| p >> 16)))
+}
+
 fn play(kind: &str, game: &str, die: u64, state: &mut GameState, turns: u32) {
     let mut stays = Stays::new();
     let past = match number("MOO3_PAST", 0) {
@@ -199,6 +216,9 @@ fn play(kind: &str, game: &str, die: u64, state: &mut GameState, turns: u32) {
         let mut text = lines(&head, state, &mut stays, &came);
         for r in report.reports.iter().filter(|r| r.empire.0 == 1) {
             let kind = r.kind.to_string();
+            if let ("TheyBombarded", Some(Value::Planet { star, .. })) = (&*kind, &r.value2) {
+                let _ = writeln!(text, "bomb\t{game}\t{}\t{}", state.turn + 1, star.0);
+            }
             if kind.starts_with("SB") || kind.contains("Defenseless") {
                 let _ = writeln!(
                     text,
@@ -402,18 +422,11 @@ fn battle_reports() {
         let data = std::fs::read(&turn.next_file).unwrap();
         let save = Save::parse(&turn.next_file, &data).unwrap();
         let items = save.small_sections(&turn.next_file).unwrap().sit_rep.items;
-        let number = |t: &str, tag: &str| -> Option<u32> {
-            let rest = &t[t.find(tag)? + tag.len()..];
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            digits.parse().ok()
-        };
         let mut theirs: Vec<String> = items
             .iter()
             .filter(|i| of_battle(&i.kind))
             .map(|i| {
-                let place = i.texts.iter().find_map(|t| {
-                    number(t, "<System>").or_else(|| number(t, "<Planet>").map(|p| p >> 16))
-                });
+                let place = place(&i.texts);
                 format!("{}@{}", i.kind, place.map_or("?".into(), |p| p.to_string()))
             })
             .collect();
