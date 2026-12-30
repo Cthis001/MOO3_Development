@@ -56,7 +56,7 @@ use moo3_data::rules::spies::{misc, row, MissionRow, SpyRules, CIRCLES, SKILLS};
 
 use crate::events::Effect;
 use crate::leaders::PlainLeader;
-use crate::modifiers::{Modifiers, Tag};
+use crate::modifiers::{Entry, Modifiers, Tag};
 use crate::reports::{Report, SpyNews, Value};
 
 /// Empire slots the office keeps a value for.
@@ -266,6 +266,20 @@ pub trait Host {
     fn reach(&self, empire: EmpireId) -> Vec<usize>;
     /// One of `empire`'s projects costs half as much again (`0x55fd80`).
     fn sabotage(&mut self, empire: EmpireId, app: usize);
+    /// `tLeaderModifiersEffect` slot 4 (`0x67efd0`): `mods` change a leader
+    /// drawn from the empire's entourage. Gives its name, or nothing when it
+    /// has none.
+    fn strike_leader(
+        &mut self,
+        empire: EmpireId,
+        mods: &[Entry],
+        rng: &mut GameRng,
+    ) -> Option<String>;
+    /// Whether a number times the dagger reaches the effect as a number, as by
+    /// [`crate::state::PastRules::leaders_untouched`].
+    fn dagger_counts(&self) -> bool {
+        false
+    }
     /// `thief` steals one of `victim`'s technologies
     /// (`tStealTechnologyEffect` slot 4, `0x680e00`); the technology, if
     /// any.
@@ -1436,13 +1450,21 @@ fn draw(rules: &SpyRules, circle: u8, black: u8, blue: u8, rng: &mut GameRng) ->
     (rules.missions.get(row)?.class != "NA").then_some(row)
 }
 
-/// `0x6ce9d0`: the text the effect reads, by `DaggerUsage`.
-fn with_dagger(m: &MissionRow, dagger: i64, rng: &mut GameRng) -> String {
-    let n = || moo3_data::rules::diplomacy::atoi(&m.modifiers);
-    match m.dagger {
-        1 => (n() * dagger).to_string(),
-        2 => (n() * rng.range_i64(1, dagger + 1)).to_string(),
-        _ => m.modifiers.clone(),
+/// `0x6ce9d0`: the text the effect reads, by `DaggerUsage`. The original
+/// puts the number itself in the text as one character (`0x6e63d0`), not its
+/// digits, so an effect that reads a number finds none (an original bug, see
+/// `docs/original-bugs.md`). `digits` writes it out, by the older rule.
+fn with_dagger(m: &MissionRow, dagger: i64, digits: bool, rng: &mut GameRng) -> String {
+    let n = moo3_data::rules::diplomacy::atoi(&m.modifiers);
+    let n = match m.dagger {
+        1 => n * dagger,
+        2 => n * rng.range_i64(1, dagger + 1),
+        _ => return m.modifiers.clone(),
+    };
+    if digits {
+        n.to_string()
+    } else {
+        char::from(n as u8).to_string()
     }
 }
 
@@ -1485,7 +1507,7 @@ fn strike(
     }
     let text = match thief {
         Some(t) => t.0.to_string(),
-        None => with_dagger(m, dagger, rng),
+        None => with_dagger(m, dagger, host.dagger_counts(), rng),
     };
     let tech_report = |host: &mut dyn Host, app: usize| {
         if !m.target.is_empty() {
@@ -1544,6 +1566,14 @@ fn strike(
             let capital = host.capital(target);
             r.value1 = capital.map(|(star, orbit)| Value::Planet { star, orbit });
             host.report(r);
+        }
+        // An assassin: its target hears which leader was struck.
+        Effect::Leader(mods) => {
+            let name = host.strike_leader(target, &mods, rng);
+            if let (Some(name), false) = (name, m.target.is_empty()) {
+                let r = Report::new(target, m.target.as_str());
+                host.report(r.value1(Value::Leader(name)));
+            }
         }
         Effect::Planet { .. } => {
             if let (Some((star, orbit)), false) = (at, m.target.is_empty()) {
@@ -2641,6 +2671,9 @@ mod tests {
         met: Vec<(u32, u32)>,
         flags: Vec<(EmpireId, EmpireId, u32)>,
         waits: Vec<(EmpireId, bool, i64)>,
+        /// The leaders struck, and whether a dagger's number counts.
+        struck: Vec<(EmpireId, Vec<Entry>)>,
+        digits: bool,
     }
 
     impl Host for Log {
@@ -2653,6 +2686,18 @@ mod tests {
         }
         fn sabotage(&mut self, empire: EmpireId, app: usize) {
             self.sabotaged.push((empire, app));
+        }
+        fn strike_leader(
+            &mut self,
+            empire: EmpireId,
+            mods: &[Entry],
+            _: &mut GameRng,
+        ) -> Option<String> {
+            self.struck.push((empire, mods.to_vec()));
+            (empire.0 == 1).then(|| "Syn".to_string())
+        }
+        fn dagger_counts(&self) -> bool {
+            self.digits
         }
         fn steal(&mut self, victim: EmpireId, thief: EmpireId, _: &mut GameRng) -> Option<usize> {
             self.stolen.push((victim, thief));
@@ -3037,16 +3082,38 @@ mod tests {
     }
 
     #[test]
+    fn an_assassin_strikes_a_leader_of_the_target() {
+        let m = mission("Kill", 2, 0, "EvLdrMod", 1, "P;LeadLuck+=-125");
+        let mut log = Log::default();
+        for target in [1, 2] {
+            let at = (EmpireId(target), 5, None);
+            strike(&m, at, &[], &mut log, &mut GameRng::new(1)).unwrap();
+        }
+        assert_eq!(log.struck.len(), 2);
+        assert_eq!(log.struck[0].1[0].tag, Tag::new("LeadLuck"));
+        // Empire 2 has no leader, so it hears of nothing.
+        assert_eq!(log.reports.len(), 1);
+        let told = &log.reports[0];
+        assert_eq!((told.empire, told.kind.as_str()), (EmpireId(1), "KillT"));
+        assert_eq!(told.value1, Some(Value::Leader("Syn".into())));
+    }
+
+    #[test]
     fn the_dagger_scales_what_the_effect_reads() {
         let mut m = mission("Cut", 1, 0, "EvShRDly", 1, "3");
         let mut rng = GameRng::new(1);
-        assert_eq!(with_dagger(&m, 4, &mut rng), "3");
+        assert_eq!(with_dagger(&m, 4, true, &mut rng), "3");
+        assert_eq!(with_dagger(&m, 4, false, &mut rng), "3");
         m.dagger = 1;
-        assert_eq!(with_dagger(&m, 4, &mut rng), "12");
+        assert_eq!(with_dagger(&m, 4, true, &mut rng), "12");
+        assert_eq!(with_dagger(&m, 4, false, &mut rng), "\u{c}");
         m.dagger = 2;
         for _ in 0..20 {
-            let v: i64 = with_dagger(&m, 4, &mut rng).parse().unwrap();
+            let v: i64 = with_dagger(&m, 4, true, &mut rng).parse().unwrap();
             assert!([3, 6, 9, 12].contains(&v));
+            // The original's text holds the number as a character: no number.
+            let text = with_dagger(&m, 4, false, &mut rng);
+            assert_eq!(crate::events::strict(&text), None);
         }
     }
 

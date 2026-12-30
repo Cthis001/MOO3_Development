@@ -565,7 +565,8 @@ fn value_written(state: &GameState, names: &Names, kind: &str, v: &Value) -> Wri
                 target: *target,
             })
         }
-        Value::Leader(_) if kind != kind::LEADER_DIED => Some(Link::Leaders),
+        // One who died or was struck down is a plain name (`0x67efd0`).
+        Value::Leader(_) if kind == kind::ENTOURAGE_LEADER => Some(Link::Leaders),
         // The report of a new spy is written before the spy has its place
         // (`0x68a050`), so its link always says 0.
         Value::Spy(_) if kind == SPY_BUILT => Some(Link::Spy(SpyLink::Line(0))),
@@ -1340,6 +1341,7 @@ mod tests {
             kind::NEW_COLONY,
             kind::ENTOURAGE_LEADER,
             kind::LEADER_DIED,
+            "LeaderKilledT",
             kind::FIRST_CONTACT,
             kind::LOSE_CONTACT,
             kind::THEY_BOMBARDED,
@@ -1394,6 +1396,7 @@ mod tests {
         let hired = leads(kind::ENTOURAGE_LEADER, &leader, None);
         assert_eq!(hired, [Some(Link::Leaders)]);
         assert!(leads(kind::LEADER_DIED, &leader, None).is_empty());
+        assert!(leads("LeaderKilledT", &leader, None).is_empty());
         assert_eq!(
             leads(kind::FIRST_CONTACT, &them, None),
             [Some(Link::Diplomacy)]

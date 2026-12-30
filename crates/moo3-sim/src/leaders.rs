@@ -18,7 +18,7 @@
 // - 0x6908a0: Making and hiring leaders, their names, ability, luck and jobs.
 // - 0x691af0: Making and hiring leaders, their names, ability, luck and jobs.
 
-use crate::modifiers::Entry;
+use crate::modifiers::{Combine, Entry};
 use crate::reports::{kind, Report, Value};
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
@@ -163,6 +163,43 @@ pub fn age(entourage: &mut [Option<Entourage>; PLACES]) -> Vec<Entourage> {
         }
     }
     left
+}
+
+/// What an assassin or a random event does (`0x67efd0`): a leader drawn from
+/// the entourage (empire slot 322, `0x67c450`) takes each `LeadLuck` of `mods`
+/// (its slot 25, `0x68f3c0`), so with its luck gone it leaves as the next turn
+/// starts. Gives its name; with nobody to draw from there is no draw.
+///
+/// `LeadAbil` would change its ability, which nothing reads of an entourage
+/// leader and no table asks for.
+pub fn struck(
+    entourage: &mut [Option<Entourage>; PLACES],
+    mods: &[Entry],
+    rng: &mut GameRng,
+) -> Option<String> {
+    let mut there: Vec<&mut Entourage> = entourage.iter_mut().flatten().collect();
+    if there.is_empty() {
+        return None;
+    }
+    let leader = there.swap_remove(rng.range_i64(0, there.len() as i64) as usize);
+    let luck = crate::modifiers::Tag::new("LeadLuck");
+    for m in mods.iter().filter(|m| m.tag == luck) {
+        let (v, was) = (m.value, Fixed::from_int(leader.luck));
+        leader.luck = match m.op {
+            Combine::Set => v.trunc(),
+            Combine::Add => leader.luck + v.trunc(),
+            Combine::Sub => leader.luck - v.trunc(),
+            Combine::Mul => (was * v).trunc(),
+            _ => leader.luck,
+        };
+    }
+    Some(leader.name.trim().to_owned())
+}
+
+/// Whether an empire hears of a leader whose luck ran out: not of one struck
+/// down, of whom it has heard (`0x68e836`: a luck below -5).
+pub fn tells_of_end(leader: &Entourage) -> bool {
+    leader.luck >= -5
 }
 
 /// Names a leader just hired (`0x691b40`, through `0x640030`): a name of
@@ -609,6 +646,39 @@ mod tests {
             name: String::new(),
             weights,
         }
+    }
+
+    #[test]
+    fn a_leader_struck_down_leaves_unreported() {
+        let mut places: [Option<Entourage>; PLACES] = Default::default();
+        let mut rng = GameRng::new(3);
+        let hit = |op, v| Entry {
+            tag: crate::modifiers::Tag::new("LeadLuck"),
+            op,
+            value: Fixed::from_int(v),
+        };
+        let kill = [hit(Combine::Add, -125)];
+        assert_eq!(struck(&mut places, &kill, &mut rng), None);
+        assert_eq!(rng, GameRng::new(3), "nobody to draw");
+        for (i, name) in [(1, "Ann"), (3, "Bo ")] {
+            places[i] = Some(Entourage {
+                leader: i as u16,
+                luck: 60,
+                name: name.into(),
+            });
+        }
+        let name = struck(&mut places, &kill, &mut rng).unwrap();
+        let left = age(&mut places);
+        assert_eq!(left.len(), 1);
+        assert_eq!((left[0].name.trim(), left[0].luck), (name.as_str(), -66));
+        assert!(!tells_of_end(&left[0]));
+        // One with more luck than the blow takes stays; one who runs out of it
+        // turn by turn is told of.
+        let other = places.iter_mut().flatten().next().unwrap();
+        other.luck = 101;
+        struck(&mut places, &[hit(Combine::Sub, 100)], &mut rng).unwrap();
+        assert!(age(&mut places).is_empty());
+        assert!(tells_of_end(&age(&mut places)[0]));
     }
 
     #[test]

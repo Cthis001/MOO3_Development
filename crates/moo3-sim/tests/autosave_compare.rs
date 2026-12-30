@@ -579,3 +579,127 @@ fn spy_fates() {
         );
     }
 }
+
+/// The missions' and spies' reports to each save's person over one turn,
+/// against those in the situation report of the original's next save: per
+/// kind the original's count, the port's mean over `MOO3_SPY_SEEDS` seeds
+/// (8) and how many spreads apart they are. Only the pairs with a spy in
+/// the field that the person owns or suffers count, as no other can have a
+/// mission. `MOO3_SPY_STEP` (1) takes every so-many-th pair. Run as the
+/// probe above, with `spy_reports` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_reports() {
+    let number = |name: &str, or: u64| {
+        let set = std::env::var(name).ok();
+        set.and_then(|s| s.parse().ok()).unwrap_or(or)
+    };
+    let (seeds, step) = (
+        number("MOO3_SPY_SEEDS", 8),
+        number("MOO3_SPY_STEP", 1) as usize,
+    );
+    let saves = common::saves();
+    let config = common::config();
+    let missions = &config.races.as_ref().unwrap().spies.missions;
+    let told: std::collections::BTreeSet<&str> = missions
+        .iter()
+        .flat_map(|m| [m.source.as_str(), m.target.as_str()])
+        .filter(|s| !s.is_empty())
+        .collect();
+    let counts = |kind: &str| told.contains(kind) || kind.starts_with("Spy");
+    let pairs: Vec<&[PathBuf]> = saves.windows(2).step_by(step).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    // Per kind: the original's count, the port's sum, and its sum of
+    // variances; then the pairs and the spies in the field.
+    let all = std::sync::Mutex::new((BTreeMap::<String, [f64; 3]>::new(), [0usize; 3]));
+    let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(pair) = pairs.get(i) else { break };
+                if pair[0].parent() != pair[1].parent() {
+                    continue;
+                }
+                let name = pair[1].display().to_string();
+                let data = std::fs::read(&pair[1]).unwrap();
+                let Ok(save) = moo3_data::gam::Save::parse(&name, &data) else {
+                    continue;
+                };
+                let old = std::fs::read(&pair[0]).unwrap();
+                let turn = |d: &[u8]| {
+                    let s = moo3_data::gam::Save::parse(&name, d).ok()?;
+                    s.turn(&name).ok()
+                };
+                if turn(&old).map(|t| t + 1) != turn(&data) {
+                    continue;
+                }
+                let Ok(start) = GameState::from_original(&old, &name, &config) else {
+                    continue;
+                };
+                let Some(person) = start
+                    .empires
+                    .iter()
+                    .find(|e| e.controller != moo3_sim::Controller::Ai)
+                    .map(|e| e.id)
+                else {
+                    continue;
+                };
+                let (mut own, mut foes) = (0, 0);
+                for s in start.spies.offices.iter().flat_map(|o| &o.spies).flatten() {
+                    if !matches!(s.status, 0 | 4) {
+                        own += usize::from(s.owner == person);
+                        foes += usize::from(s.target == Some(person));
+                    }
+                }
+                if own + foes == 0 {
+                    continue;
+                }
+                let Ok(small) = save.small_sections(&name) else {
+                    continue;
+                };
+                let mut found: BTreeMap<String, [f64; 3]> = BTreeMap::new();
+                for item in small.sit_rep.items.iter().filter(|r| counts(&r.kind)) {
+                    found.entry(item.kind.clone()).or_default()[0] += 1.0;
+                }
+                let mut squares: BTreeMap<String, f64> = BTreeMap::new();
+                for seed in 0..seeds {
+                    let mut played = start.clone();
+                    played.seed = seed * 1000 + i as u64 + 1;
+                    let mut here: BTreeMap<String, f64> = BTreeMap::new();
+                    for r in &played.advance(&[]).reports {
+                        if r.empire == person && counts(r.kind.as_str()) {
+                            *here.entry(r.kind.to_string()).or_default() += 1.0;
+                        }
+                    }
+                    for (kind, n) in here {
+                        found.entry(kind.clone()).or_default()[1] += n / seeds as f64;
+                        *squares.entry(kind).or_default() += n * n / seeds as f64;
+                    }
+                }
+                for (kind, f) in &mut found {
+                    let spread = squares.get(kind).copied().unwrap_or(0.0) - f[1] * f[1];
+                    f[2] = spread * seeds as f64 / (seeds - 1).max(1) as f64;
+                }
+                let mut all = all.lock().unwrap();
+                for (kind, f) in found {
+                    let t = all.0.entry(kind).or_default();
+                    (0..3).for_each(|k| t[k] += f[k]);
+                }
+                all.1[0] += 1;
+                all.1[1] += own;
+                all.1[2] += foes;
+            });
+        }
+    });
+    let (kinds, [pairs, own, foes]) = all.into_inner().unwrap();
+    println!("{pairs} pairs, {seeds} seeds; turns of spies in the field: the person's {own}, in the person {foes}");
+    for (kind, [original, port, spread]) in kinds {
+        // The original's one roll and the port's mean of `seeds` rolls.
+        let sd = (spread * (1.0 + 1.0 / seeds as f64)).sqrt().max(0.5);
+        println!(
+            "  {kind:<26} original {original:>5}  port {port:>7.1}  {:+.1} spreads",
+            (original - port) / sd
+        );
+    }
+}

@@ -39,7 +39,10 @@ An empire has four entourage jobs (empire `+0x23c`).
 **Ageing.** At the start of the empire's turn (slot 44, `0x6736f0`) each
 entourage job, from the last, runs its update (job slot 4, `0x68f970`):
 the leader's slot 27 (`0x68e800`) takes one from its luck; below 0 the
-leader dies (`LeaderDied` to a person) and the job drops it.
+leader dies (`LeaderDied` to a person) and the job drops it. One whose luck
+is below -5 by then was struck down (`EvLdrMod`: an assassin or a random
+event) and leaves without that line, as its empire has heard already
+(`0x68e836`).
 
 **Hiring.** At the end of the empire's turn (slot 335, `0x673250`): count
 the places with a leader; with fewer than 4, roll `0..1000` on the game's

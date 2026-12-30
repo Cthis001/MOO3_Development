@@ -257,7 +257,11 @@ drawn row of class `NA` (none in the shipped table) is no mission.
 reads the row's text (slot 7) as changed by `0x6cea80`: for `SPYMIS26`
 (StealTech) the thief's empire number, otherwise by dagger usage
 (`0x6ce9d0`) the text as it is (0), the number times the spy's dagger
-(1), or times a roll of one to the dagger (2). The row's target report
+(1), or times a roll of one to the dagger (2). The last two write the product
+as one character of that code (`0x6e63d0`), not as digits, so an effect that
+reads a number gets 0: `TrainingDepots`, `SupportDisrupted` and
+`MobilizationCenter` roll the dagger and then do and tell nothing
+([original-bugs.md](../original-bugs.md)). The row's target report
 becomes the effect's report; the effect takes a turn with the first-turn
 flag (slot 4, which posts that report as a random event does), applies
 its modifiers (slot 5) and is deleted.
@@ -283,6 +287,17 @@ slot 49) and refills from events, laws and specials before the economy
 reads them; nothing between the spy step and ageing reads them. So
 `ProductionSabotage`, `CivilTrade`, `CitizenFear` and `RepairFacilities`
 only post their reports (see `docs/original-bugs.md`).
+
+**Assassins** (`LeaderKilledP`, `EvLdrMod`, slot 4 `0x67efd0`, 2026-12-30). The
+target loses 125 of the luck of a leader drawn from its entourage and hears
+`LeaderKilledT` with the name; the leader is gone as the next turn starts. With
+no leader nothing happens, though the owner hears of a success all the same.
+
+**How often** (2026-12-30, `spy_reports` in `autosave_compare.rs`): one turn from
+each of 1,479 saves of the original with a spy in the field, against the reports
+in its next save. Everything the port had a rule for comes as often: buildings
+lost 137 against 139, projects set back 442 against 414, thefts 208 against 203,
+unrest 943 against 922. The two rules above were the exceptions.
 
 **Technology theft** (pass 136; `EvTechXf`, `tStealTechnologyEffect` slot 4,
 `0x680e00`; StealTech is its one row). The effect's `+8` is the victim

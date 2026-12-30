@@ -421,6 +421,17 @@ pub trait Host {
     fn hire(&mut self, empire: EmpireId, rng: &mut GameRng) {
         let _ = (empire, rng);
     }
+    /// Change a leader drawn from the empire's entourage (`0x67efd0`), and
+    /// give its name; nothing when it has none.
+    fn strike_leader(
+        &mut self,
+        empire: EmpireId,
+        mods: &[Entry],
+        rng: &mut GameRng,
+    ) -> Option<String> {
+        let _ = (empire, mods, rng);
+        None
+    }
     /// Post a situation report.
     fn report(&mut self, report: crate::reports::Report) {
         let _ = report;
@@ -458,8 +469,9 @@ pub trait Host {
 /// capital, and planet modifiers to whoever holds the planet by then, with
 /// the planet (both `0x67ebc0`); research and sabotage once for each project
 /// with its technology (`0x67f1e0`, `0x67f9f0`); collateral damage with the
-/// planet hit (`0x67fe00`), and none when there was nothing to hit. Leader
-/// modifiers (which find no leader) and the entourage post none here.
+/// planet hit (`0x67fe00`), and none when there was nothing to hit; leader
+/// modifiers with the leader they struck (`0x67efd0`), and none when the empire
+/// has none. The entourage posts none here.
 pub fn tick(
     events: &mut Events,
     planets: &[Vec<(StarId, u8)>],
@@ -517,6 +529,11 @@ pub fn tick(
                         host.collateral(at, region, strength, class, rng);
                         post(host, e, Some(planet(at)));
                     }
+                }
+            }
+            Effect::Leader(mods) => {
+                if let Some(name) = host.strike_leader(e, mods, rng) {
+                    post(host, e, Some(crate::reports::Value::Leader(name)));
                 }
             }
             Effect::Hire => host.hire(e, rng),
