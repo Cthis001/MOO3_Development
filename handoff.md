@@ -1,9 +1,10 @@
-# Handoff: a player who leaves on purpose says so (row 4.17), 2026-12-30
+# Handoff: a host that leaves on purpose says so (row 4.20), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
+([a player who leaves on purpose says so](docs/handoffs/goodbye-after-a-stop/handoff.md),
+[how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
 [why computer empires held fewer planets](docs/handoffs/planets-build-up/handoff.md),
 [a third empire's fleet at a won planet](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
 [a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
@@ -210,37 +211,38 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/goodbye-after-a-stop.md). QA: after a stop of the host's computer, a guest who quit was told 16 seconds late, and as if
-the host's computer were why. Nobody ever said goodbye: a guest who quit only closed its connection, like one who gives the host up.
+[Plan and outcome](docs/plans/host-says-goodbye.md), pull request 837. The other way round of the thread before: a player whose computer had just stood still
+heard up to 15 seconds late that the host had left, as a host that quit only closed its connections.
 
-* A guest whose player quits or goes to another game now sends `PlayerLeft` for its own empire first (`conn::Farewell`, from `NetTurns`' `Drop`, as the
-  program does not wait for its threads).
-* The host looks for its players after a stop only if one of those lost since did not say goodbye.
-* A guest who is leaving no longer takes the game over for a moment when the host lets go of it.
-* No turn rule changed; the protocol number stays 127.
+* A host whose player quits or goes to another game shuts its door and sends every player `PlayerLeft` for its own empire (`Leaving` in the client's `net.rs`,
+  `conn::Farewell`). It looks for nobody any more.
+* A guest that hears it does not look for that host. Alone it plays on at once. With a third player it still looks for *them*, as they may have taken
+  over while it stood still.
+* It no longer stops with "the others went on without this computer" when the old host's program answers at the same port with another game.
+* `Connection` itself knows a goodbye now, on both sides (`plays_with`, `goodbye`), and sends nothing to a machine whose goodbye waits to be read.
+* No turn rule and no message changed; the protocol number stays.
 
-The other thing QA saw (host stopped for 85 seconds, two players) is by design: the guest has the game, and the host is told to join it.
+**The open question of PR 835 is settled: it is not why the older tests of a woken player fail under load.** Old and new, side by side, fail equally often
+(the plan has the counts).
 
 ## Checked
 
-* Two windows, host stopped for 12 seconds: a guest who quits after it is told in 1.6 seconds, one who quits during it 0.6 seconds after the host goes on; the
-  old code took 19. A guest that is killed still sets off the search (20 seconds), as before.
-* Network tests, also with `starve.py` (8 copies on two processors with two busy loops of high priority). The tests
-  of a woken player and a relay (`a_woken_`) fail now and then under that load. Side by side the old code failed in 10 of 116 copies and the new in 19, six of
-  those in one run. That is taken for chance and not proven: they fail with the same words, at their 15 and 60 second limits, and before a goodbye is said.
+* Two windows, guest stopped for 12 seconds: told 1.3 seconds after the host quits, 18.2 with the old build. A host that is killed still costs the search (18.5).
+* The two new tests fail with the host's goodbye taken out. Network tests of both crates, and the tests of leaving, of hosts and of players 8 at a time under `starve.py`.
 
 ## Left
 
-* The other way round is not done: a guest whose computer has just stood still, and whose host then leaves on purpose, still looks up to 15 seconds for the
-  host before it goes on (row 4.20). A host does not say goodbye.
-* A guest that crashes or is killed after a stop still costs the search. Nothing can tell it from one that gave the host up.
-* Under such load a relay takes so long that a woken player's 60 seconds run out, or players who take over miss each other in their 15. It was so before.
-* Not tried between two PCs with a real sleep, nor through a relay.
-* What [the thread before](docs/handoffs/spy-sabotage/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
-  "Left" stands. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Under heavy load a relay takes so long that a woken player's 60 seconds run out, or players who take over miss each other in their 15. It touches mostly
+  relay games, which are on hold, and was so before 835.
+* A host that crashes or is killed after a guest's stop still costs the search, and so does one that had given the guest up before it quit.
+* A host whose player quits while a guest's computer stands still waits up to 2 seconds for it before the program ends, as a leaving guest does.
+* Not tried between two PCs with a real sleep, nor through a relay; three players only in tests.
+* What [the thread before](docs/handoffs/goodbye-after-a-stop/handoff.md) lists under "Left" stands but for its first point. The ordered list of what
+  comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* On Windows, writing to a program that has ended can throw away what it sent before. So no heartbeat goes out while a goodbye waits to be
-  read (`goodbye_waits`), and a host reads before it sends a turn's first message (`read_seats`). Only load showed this; `starve.py` did at once.
-* `MOO3_RE/goodbye/gb.py CASE TAG` plays it in two windows (test build on port 25811): `after`, `during`, `kill`, `plain`.
+* Copies of a test in one `starve.py` run pass or fail together, as one hold-up of the PC hits them all. So count runs, not copies: one set of 6 pairs of runs
+  said 18 against 6, and 24 pairs said there is no difference. `MOO3_RE/hostbye/pairs.py` runs old and new side by side, `runs.py` lists each run.
+* Three pairs of `starve.py` at once take 12 of the PC's 20 processors. More than that and everything else on it stalls, the two windows' clicks too.
+* `MOO3_RE/hostbye/win/hb.py CASE TAG` plays the host's leaving in two windows (test build on port 25811): `after`, `during`, `kill`, `plain`.

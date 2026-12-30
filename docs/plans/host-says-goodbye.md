@@ -29,3 +29,34 @@ No turn rule changes, so `PROTOCOL` stays.
 
 * A host that gave the guest up (15 seconds of silence) and quits later: no connection is left to say goodbye on. The guest looks, as before.
 * A host that crashes or is killed. A relay's room gets the same code, but is not measured (relay play is on hold).
+
+## Outcome
+
+Two windows on one PC, the guest stopped for 12 seconds, from the host's end to the guest's chat tab:
+
+| | Old | New |
+|---|---|---|
+| Host quits 8 s after the guest goes on | 18.2 s | 1.3 s |
+| Host quits during the stop | nothing 3 s after the guest goes on | told within 3 s of it |
+| Host is killed 8 s after | not played | 18.5 s, the search as before |
+
+Each time the guest is told that the host has disconnected, that the game goes on here alone and that others can join it.
+
+The new tests fail with the host's goodbye taken out. With it, 8 copies at a time on two processors with two busy loops of high priority (`starve.py`) all passed:
+those of leaving, of a leaving or woken host, and of the players' side.
+
+**PR 835 is not why the older tests of a woken player fail under load.** Both programs were run at the same time, each on its own two processors, swapped every
+round (`MOO3_RE/hostbye/pairs.py`):
+
+| Set | Without 835 | With 835 |
+|---|---|---|
+| The first count, in 835's thread | 10 of 116 | 19 of 116 |
+| `a_woken_`, 8 copies, 24 pairs of runs | 16 of 192 | 14 of 192 |
+| `a_woken_player_waits_` (the relay tests), 14 copies, 6 pairs of runs | 6 of 84 | 18 of 84 |
+| The same again, 24 pairs of runs | 122 of 336 | 119 of 336 |
+| `a_woken_player_waits_`, 14 copies, the PC far overloaded | 33 of 42 | 33 of 42 |
+
+In the last set of 24 each program did worse than the other in 5 pairs, and 14 were even. Copies of one run pass or fail together, as one hold-up of the PC hits them all, which is
+why the smaller sets seemed to say something.
+
+They fail as the load makes a relay or a take-over slower than the 15 and 60 seconds the game gives it. That was so before, and is not mended here.
