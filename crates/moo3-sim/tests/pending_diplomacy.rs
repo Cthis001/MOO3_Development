@@ -72,7 +72,7 @@ fn what_waits_in_a_save_changes_hands() {
                         let start = load(from, PastRules::default());
                         let original = load(next, PastRules::default());
                         let (mut today, mut before) = (start.clone(), load(from, old));
-                        today.advance(&[]);
+                        let played = today.advance(&[]);
                         before.advance(&[]);
                         for r in &start.diplomacy.relations {
                             for m in r.sides.iter().flat_map(|s| &s.read) {
@@ -86,6 +86,14 @@ fn what_waits_in_a_save_changes_hands() {
                                     let got = [of(&original), of(&today), of(&before)];
                                     let gift = m.kind == GIFT;
                                     let planet = matches!(i.goods, Goods::Planet { .. });
+                                    if let (true, Goods::Planet { star, .. }) = (gift, i.goods) {
+                                        for b in played.battles.iter().filter(|b| b.star == star) {
+                                            println!(
+                                                "{from}: battle at {star:?} of {:?}",
+                                                b.empires
+                                            );
+                                        }
+                                    }
                                     if gift || planet {
                                         println!(
                                             "{from} kind {} {:?} to {taker:?}: {got:?}",
