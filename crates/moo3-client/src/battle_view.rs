@@ -350,6 +350,7 @@ type Track = (usize, Vec<(WingSpot, f32)>);
 pub struct View {
     film: Film,
     star: StarId,
+    empires: [EmpireId; 2],
     /// The main empire of the side left alone at the end, if one was.
     winner: Option<EmpireId>,
     /// The pieces picked, in the order they were, and an order waiting for
@@ -795,6 +796,7 @@ impl View {
         let mut view = View {
             film,
             star: b.star,
+            empires: b.empires,
             winner: b.winner,
             selected: Vec::new(),
             aim: None,
@@ -1256,6 +1258,11 @@ impl View {
 
     pub fn star(&self) -> StarId {
         self.star
+    }
+
+    /// Whether `b` is the battle shown, maybe as it now turns out.
+    pub fn is_battle(&self, b: &BattleRecord) -> bool {
+        (b.star, b.empires) == (self.star, self.empires)
     }
 
     /// The moment now, in hundredths of a second, until the battle is
