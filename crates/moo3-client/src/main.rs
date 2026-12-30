@@ -70,7 +70,7 @@ use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::scroll_bar::{self, Bar};
 use moo3_client::turning::{self, Part};
 use moo3_client::{
-    battle_controls, battle_panel, choose_race, design_panels, main_screen, personnel,
+    battle_controls, battle_panel, choose_race, design_panels, main_screen, personnel, turn_titles,
 };
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session, Spacing};
 use moo3_core::EmpireId;
@@ -674,12 +674,6 @@ fn load_game(
 /// The difficulty of a game started from the command line (Hard, as the
 /// port has always played).
 const DIFFICULTY: u8 = 2;
-
-/// How long the "Resolving Remaining Space Combats" panel shows after a
-/// turn with no battle for the player, or after NEXT PHASE once the
-/// player's battles are done: the original's shows until every other
-/// battle has resolved (`0x4b6483`), a moment on one machine.
-const RESOLVING_SHOWN: std::time::Duration = std::time::Duration::from_millis(800);
 
 /// The black over the game's screen, but for the bars at the top and the
 /// bottom, behind a screen that covers it.
@@ -1481,8 +1475,19 @@ struct Hud {
     /// With `waiting`: the turn is being played here, on its own thread
     /// (`Session::begin_turn`); the panel says the battles are resolving.
     playing: bool,
+    /// When the turn now worked out was ended: its titles go by it.
+    turn_began: Option<std::time::Instant>,
+    /// The title last drawn over the planet picture, since when one shows, and
+    /// the step of its pulse.
+    title_drawn: std::cell::Cell<Option<turn_titles::Title>>,
+    title_since: std::cell::Cell<Option<std::time::Instant>>,
+    title_step: std::cell::Cell<u128>,
+    /// The ground battles of the turn are over: the titles left come after
+    /// them.
+    ground_over: bool,
     /// Until when the combat scheduler's `waiting` panel shows "Resolving
-    /// Remaining Space Combats" (`SCHWAIT0`): after a turn the player has no
+    /// Remaining Space Combats" (`SCHWAIT0`), and the titles after it
+    /// ([`turn_titles`]): after a turn the player has no
     /// battle to schedule in (`0x47f840`), and after NEXT PHASE or CEDE ALL
     /// once the battles the player chose to see are done (`0x484c60`,
     /// `0x484d20`).
@@ -3176,6 +3181,11 @@ impl Hud {
             net_lost: false,
             game_left: false,
             playing: false,
+            turn_began: None,
+            title_drawn: Default::default(),
+            title_since: Default::default(),
+            title_step: Default::default(),
+            ground_over: false,
             resolving: None,
             loading: None,
             shared: false,
@@ -4265,8 +4275,82 @@ impl Hud {
             self.resolving_what = what;
             return;
         }
-        self.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+        self.turn_began = None;
+        self.ground_over = false;
+        self.resolving = Some(std::time::Instant::now() + turn_titles::AFTER);
         self.resolving_what = what;
+    }
+
+    /// A turn without a battle of the player's to schedule is played: the
+    /// rest of its titles show.
+    fn turn_played(&mut self, battles: bool) {
+        let now = std::time::Instant::now();
+        let since = self.turn_began.map_or(turn_titles::AFTER, |b| now - b);
+        self.ground_over = false;
+        self.resolving = Some(now + turn_titles::left(since, battles));
+        self.resolving_what = main_screen::RESOLVING_SPACE;
+    }
+
+    /// The title over the planet picture, while a turn is played here or its
+    /// last panel shows.
+    fn title(&self) -> Option<turn_titles::Title> {
+        use turn_titles::{Next, Title};
+        if self.waiting && self.shared {
+            return Some(Title::Resolving);
+        }
+        let played = self.resolving.is_some() && !self.waiting;
+        if !(self.waiting && self.playing || played) {
+            return None;
+        }
+        let now = std::time::Instant::now();
+        let left = self.resolving.filter(|_| played);
+        let left = left.map(|until| until.saturating_duration_since(now));
+        let next = if self.in_phase() {
+            Next::Phase
+        } else if self.ground_over {
+            Next::GroundOver
+        } else {
+            Next::Bombardment
+        };
+        let since = self.turn_began.map(|b| now.saturating_duration_since(b));
+        Some(turn_titles::title(since, left, next))
+    }
+
+    /// That title's screen and its words.
+    fn title_view(&self, title: turn_titles::Title, state: &GameState) -> (&'static str, View) {
+        use turn_titles::Title;
+        self.title_drawn.set(Some(title));
+        let words = |key: &str| self.names.strings.get(key).map(str::to_owned);
+        match title {
+            Title::Processing => (main_screen::WAIT_BASE, main_screen::wait_base(&words)),
+            Title::Step {
+                words: name,
+                computers_busy,
+            } => {
+                let view = main_screen::wait_step(state, name, computers_busy, &words);
+                (main_screen::WAIT_PLAYERS, view)
+            }
+            Title::Resolving => {
+                // A turn being played here is at its space battles.
+                let (key, plain) = if self.playing && !self.shared {
+                    main_screen::RESOLVING_SPACE
+                } else {
+                    self.resolving_what
+                };
+                let text = self.names.strings.get(key).unwrap_or(plain).trim();
+                let mut view = View::default();
+                let name = main_screen::WAITING_TEXT;
+                view.texts.insert(name.into(), text.to_owned());
+                let since = self.title_since.get();
+                let since = since.unwrap_or_else(std::time::Instant::now);
+                self.title_since.set(Some(since));
+                let step = since.elapsed().as_millis() / main_screen::PULSE_STEP_MS;
+                self.title_step.set(step);
+                view.dim
+                    .insert(name.into(), main_screen::waiting_pulse(step));
+                (main_screen::WAITING, view)
+            }
+        }
     }
 
     /// Whether the pointer at window point `p` is on an open list or its box.
@@ -4595,6 +4679,7 @@ impl Hud {
         self.invasion = Default::default();
         self.ground = None;
         self.resolve(main_screen::RESOLVING_BOMBARDMENTS);
+        self.ground_over = true;
     }
 
     /// A click on the ground combat phase's page.
@@ -11323,43 +11408,26 @@ impl Hud {
             }
             out.extend(menu);
         }
-        if self.resolving.is_some() && !self.waiting {
-            if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
-                let mut view = View::default();
-                let (key, plain) = self.resolving_what;
-                let text = self.names.strings.get(key).unwrap_or(plain);
-                view.texts
-                    .insert(main_screen::WAITING_TEXT.into(), text.trim().to_owned());
-                out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
-            }
-        }
-        if self.waiting {
-            let (name, view) = if self.playing || self.shared {
-                // The original's turn shows the scheduler's panel while
-                // the battles are fought (`SCHWAIT0`), and to a player
-                // with nothing to do in a phase the others are in.
-                let (key, plain) = if self.shared {
-                    self.resolving_what
-                } else {
-                    main_screen::RESOLVING_SPACE
-                };
-                let text = self.names.strings.get(key).unwrap_or(plain).trim();
-                let mut view = View::default();
-                view.texts
-                    .insert(main_screen::WAITING_TEXT.into(), text.to_owned());
-                (main_screen::WAITING, view)
-            } else {
-                let words = |key: &str| self.names.strings.get(key).map(str::to_owned);
-                let mut view = main_screen::wait_players(
-                    state,
-                    &self.ended,
-                    [&self.players_back, &self.left_said],
-                    &words,
-                );
-                // The chat panel is drawn in its place.
-                view.hide.push("MpyChatR".into());
-                (main_screen::WAIT_PLAYERS, view)
-            };
+        self.title_drawn.set(None);
+        let waited = if let Some(title) = self.title() {
+            Some(self.title_view(title, state))
+        } else if self.waiting {
+            self.title_since.set(None);
+            let words = |key: &str| self.names.strings.get(key).map(str::to_owned);
+            let mut view = main_screen::wait_players(
+                state,
+                &self.ended,
+                [&self.players_back, &self.left_said],
+                &words,
+            );
+            // The chat panel is drawn in its place.
+            view.hide.push("MpyChatR".into());
+            Some((main_screen::WAIT_PLAYERS, view))
+        } else {
+            self.title_since.set(None);
+            None
+        };
+        if let Some((name, view)) = waited {
             if let Some(screen) = self.layout_named(name) {
                 out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
             }
@@ -15443,6 +15511,10 @@ impl App {
         if !hud.main || hud.front.is_some() || hud.battle.is_some() || self.movie.is_some() {
             return;
         }
+        // The planet picture covers it, and its own words pulse.
+        if hud.title_drawn.get().is_some() {
+            return;
+        }
         let Some(since) = hud.debt_since else { return };
         let step = since.elapsed().as_millis() / main_screen::PULSE_STEP_MS;
         if step != hud.debt_step {
@@ -17841,6 +17913,7 @@ impl App {
                 if self.session.begin_turn() {
                     self.hud.waiting = true;
                     self.hud.playing = true;
+                    self.hud.turn_began = Some(std::time::Instant::now());
                 }
             }
         }
@@ -17867,10 +17940,13 @@ impl App {
         self.hud.waiting = false;
         self.hud.playing = false;
         self.hud.turn_done(&self.session, &report);
+        let battles = !report.battles.is_empty() || !report.schedule.is_empty();
         // With no battle of the player's to schedule, the scheduler only
         // says the others' battles are resolving.
         if !self.hud.scheduling && self.hud.battle.is_none() {
-            self.hud.resolve(main_screen::RESOLVING_SPACE);
+            self.hud.turn_played(battles);
+        } else {
+            self.hud.turn_began = None;
         }
         self.hud.turn_ending = true;
         self.end_of_turn();
@@ -18080,14 +18156,41 @@ impl App {
         wake_by(event_loop, next);
     }
 
-    /// Takes the "Resolving Remaining Space Combats" panel down when its
-    /// time is up.
+    /// Shows the next title of the turn when it is due, and lets "Resolving
+    /// Remaining ..." pulse.
+    fn tick_titles(&mut self, event_loop: &ActiveEventLoop) {
+        use std::time::{Duration, Instant};
+        let Some(title) = self.hud.title() else {
+            return;
+        };
+        // Nothing of it shows under one of these.
+        if self.hud.title_drawn.get().is_none() || self.movie.is_some() {
+            return;
+        }
+        if self.hud.title_drawn.get() != Some(title) {
+            self.refresh();
+        } else if let Some(since) = self.hud.title_since.get() {
+            let step = since.elapsed().as_millis() / main_screen::PULSE_STEP_MS;
+            if title == turn_titles::Title::Resolving && step != self.hud.title_step.get() {
+                self.hud.title_step.set(step);
+                if let Some(a) = &mut self.hud.assets {
+                    a.pulse = main_screen::waiting_pulse(step);
+                }
+                self.turn_parts(|p| matches!(p, Part::Pulse { .. }));
+            }
+        }
+        wake_by(event_loop, Instant::now() + Duration::from_millis(10));
+    }
+
+    /// Takes the turn's last title, or the "Resolving Remaining ..." panel,
+    /// down when its time is up.
     fn tick_resolving(&mut self, event_loop: &ActiveEventLoop) {
         let Some(until) = self.hud.resolving else {
             return;
         };
         if std::time::Instant::now() >= until {
             self.hud.resolving = None;
+            self.hud.turn_began = None;
             self.refresh();
         } else {
             wake_by(event_loop, until);
@@ -18834,6 +18937,7 @@ impl App {
         self.tick_alarm(event_loop);
         self.tick_schedule_clock(event_loop);
         self.tick_resolving(event_loop);
+        self.tick_titles(event_loop);
         self.end_of_turn();
         self.play_clips(event_loop);
         self.turn_models(event_loop);

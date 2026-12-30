@@ -196,14 +196,22 @@ impl TextStyle {
 /// A text hook's opacity, field 9 (`+0x94`): the original draws the
 /// words with it (`0x72db40`), and flag `0x1000` makes it pulse. Nearly
 /// every text has 1; "Resolving Remaining Space Combats" (the combat
-/// scheduler's `waiting` panel) has 0.65, so its white shows lavender over
-/// the purple sky.
+/// scheduler's `waiting` panel) has 0.65, where its pulse begins.
 pub fn text_opacity(hook: &Node) -> f32 {
     hook.values
         .get(9)
         .and_then(Value::as_f32)
         .filter(|a| (0.0..1.0).contains(a) && *a > 0.0)
         .unwrap_or(1.0)
+}
+
+/// The most a pulsing text shows: all of it where the hook has the pulse's
+/// flag, as its opacity is then only where the pulse begins.
+fn pulse_opacity(hook: &Node) -> f32 {
+    match hook.values.get(7) {
+        Some(Value::U16(flags)) if flags & 0x1000 != 0 => 1.0,
+        _ => text_opacity(hook),
+    }
 }
 
 /// Whether the original draws a text's words twice, first a dark copy behind
@@ -1729,9 +1737,12 @@ fn place(
                     out.splice(start..start, shadows);
                 }
                 let alpha = text_opacity(hook);
-                if let Some(lit) = view.dim.get(&name) {
+                let lit = view.dim.get(&name);
+                // A rect without a name goes by its place, as its words do.
+                let lit = lit.or_else(|| view.dim.get(&format!("{bare}/{placed}")));
+                if let Some(lit) = lit {
                     for p in &mut out[start..] {
-                        paint.pulse(&mut p.image, text_opacity(hook), *lit);
+                        paint.pulse(&mut p.image, pulse_opacity(hook), *lit);
                     }
                 } else if alpha < 1.0 {
                     for p in &mut out[start..] {
@@ -3483,6 +3494,10 @@ pub(crate) mod tests {
         // The combat scheduler's waiting panel (`SCHWAIT0`).
         h.values[9] = Value::U32(1_059_481_191);
         assert!((text_opacity(&h) - 0.65).abs() < 1e-6);
+        // Pulsing (`0x1000`), it goes up to whole from there.
+        assert!(pulse_opacity(&h) < 1.0);
+        h.values[7] = Value::U16(0x1000);
+        assert_eq!(pulse_opacity(&h), 1.0);
         // None, or 0 (a pulsing text's start), draws whole.
         h.values[9] = Value::U32(0);
         assert_eq!(text_opacity(&h), 1.0);
