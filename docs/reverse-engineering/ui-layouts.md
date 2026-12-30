@@ -4892,6 +4892,48 @@ others gave this machine up (4.15). A player who leaves is a chat line,
 `MLTPLRDC` "has disconnected. Empire is reverting to AI control." after the
 empire's name (`0x4c6ac0`).
 
+### The titles of a turn (7.14, 2026-12-29)
+
+A game for one player shows them too. The turn (`0x4d2390`) goes through its
+steps ([turn-and-multiplayer.md](turn-and-multiplayer.md)), and at most of them puts up the wait
+state (`0x4c3e70`, `tGameStateGenericWait`) with the step's tag, which picks
+the title (`0x4c4510`), until every empire has sent that tag (`0x4d09c0`):
+
+| Step | Tag | Title |
+|---|---|---|
+| 1 | none, the state's kind 0 | "Processing Turn...", on `WaitBase` |
+| 2 | `waitProc` | Empire Turn Commands |
+| 3 | `waitKeys` | Receiving Command Keys |
+| 7 | `scbtInit` | Space Combat |
+| 8 | the Combat Scheduler, or its `waiting` panel | Resolving Remaining Space Combats |
+| 9 | `bombDone` | Space Bombardment |
+| 10 | `gcbtInit`, which `0x4c4510` does not know | Waiting for Empires |
+| 13 | `gcbtDone` | Ground Combat |
+| 14 | `ageGDone` | Aging Galaxy |
+
+Under the title (`0x4c47a0`) the person's empire is green, as is "Remaining computer
+empires: 0"; the count is red while it is above 0. It is all of them for the first
+moments of a step and falls to 0 within a frame or so, except while the
+computers work out their orders; which steps are caught red differs from run to run.
+An empire the computer plays (auto-run) has no line and is one of the count.
+The New Orions are one of it too (kind 3 in the original's memory).
+
+How long, from END TURN, filmed twice. QA, turn 100: Processing 0.5 s, Commands 0.25,
+Keys 0.15, Space Combat 0.2, Resolving 6.5, Bombardment and Waiting a frame or two,
+Ground Combat 0.4, Aging 0.3. KLACKON turn 200 on cthis's PC: Processing 1.3 s, Commands 0.13,
+Keys 0.15, then the turn's orders behind it for 0.45, Space Combat 0.2, then the scheduler.
+Turn 1 takes 1.1 s, with no "Resolving": nobody fights.
+
+The port (`turn_titles.rs`) plays the turn at once on its own thread, so its titles
+go by a clock, in the time its one panel took before: 0.36 s for those up to Space
+Combat, "Resolving" until the turn is played (left out when it is played by then and
+had no battle), and 0.28 s for those after it, so at most 0.8 s once the turn is
+played. A battle of the player's brings the scheduler as soon as the turn is
+played; after the last phase the last titles come out of the 0.8 s its panel had.
+The ground combat phase, which ends by itself, goes to the map with no title, as
+that would make it longer. The count is red for part of Commands and of Space Combat.
+A network game keeps "Empire Turn Commands" until everyone's orders are in.
+
 ### "Resolving Remaining Space Combats" (QA v14, 8.1)
 
 The screen: `CombatSchedulerScreen.dat`'s `waiting` panel, 800 by 600:
@@ -4905,9 +4947,9 @@ the cursors' own object; 4 when `0x97a064`, the CURSOR option, is 1, else
 `SCHWAIT0` "Resolving Remaining Space Combats"; `SCHWAIT1` and
 `SCHWAIT2` say "Bombardments" and "Ground Combats", `SCHWAITG` is
 "WAITING FOR ALLIES". The text hook's field 9 (`+0x94`) is 0.65: it is
-the text's opacity (`0x72db40` draws the words with it; flag `0x1000`
-pulses it between 0.25 and 1), so the white words show lavender. Every
-other text in the game has 1 (a few pulsing ones 0). No counts and no
+the text's opacity (`0x72db40` draws the words with it), and flag `0x1000`,
+which this text has, pulses it between 0.25 and 1 (filmed 2026-12-29: from
+a dim lavender to white and back). So 0.65 is only where the pulse begins. No counts and no
 progress bar.
 
 When it shows. The space phase (`0x47f840`, `0x9d8d94+0xac`'s phase byte
@@ -4951,7 +4993,7 @@ and Blockade Planet; the port's rule is the same. A button with no mission
 of its own is hidden, radio and words both.
 
 The port: `Hud::resolving`, drawn from the install's `waiting` layout and
-`SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
+`SCHWAIT0`, for `turn_titles::AFTER` (0.8 seconds, the titles after it included): after a turn with no
 battle of the player's, and when the space phase ends (NEXT PHASE with every
 battle done, or CEDE ALL). The bombardment phase and a ceded ground combat phase end with
 `SCHWAIT1`; ground combat fought to its last battle ends by itself, with no panel
