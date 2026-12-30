@@ -1,9 +1,10 @@
-# Handoff: BUILD ITEM on a planet's build list (row 7.14), 2026-12-30
+# Handoff: allies side by side in a battle (row 8.1), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
+([BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
+[who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
 [five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
 [saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
@@ -192,22 +193,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/build-item-grey.md). No fault: BUILD ITEM is grey while the planet's queue holds three
-entries, in the original too. QA had looked at Rosa II (three queued) in the port and at Rosa IV (none queued) in the original.
-Clicked through on both planets, the two games do the same. No code of the game changed, only a test:
-`build_item_waits_for_room_in_the_queue`.
+[Plan and outcome](docs/plans/8.1-allied-battle.md); write-up "Allies on one side" in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md). Network protocol 114 (113 is another thread's).
+
+* The original's battle screen knows sides, not empires. An ally's ships, planets and moons are green, are picked with one's own, and take
+  the player's orders; General Retreat and the opening camera go by the side too. The port does the same now, for host, guest and with a
+  computer ally, whose ships held their place before with nobody able to tell them anything.
+* In the original only one of two allied people on Control leads, and the other's clicks do nothing (bug 222). In the port both lead all
+  the side's ships and the later order counts.
+* Someone who only watches while the ally has Control calls off their own ships alone with General Retreat.
+
+## For QA
+
+* The two-player allied battle again, both on Control: the ally's task forces are green in both windows, either player can move or
+  retreat either's ships, and both see it happen.
+* In the original with a computer ally at your side (Control Combat): the ally's ships should be green and follow your orders. This was
+  read from the program's code, not watched.
 
 ## Left
 
-* What [five battles of the long game](docs/handoffs/long-game-battles/handoff.md) lists under "Left" stands, but for the military grants, which are settled.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-* Small differences of drawing seen beside the original on that list, none looked into:
-  * the lines under an opened ship (x 1, x 5, x 10) start 8 pixels too far right, the other lines 2;
-  * a design whose name begins with an odd character (QA's "QAFrig1" of `gs27o.gam`) shows a crossed box there, the original a gap;
-  * Troop Ship's small picture in CURRENT BUILD ORDER at Rosa II is another ship's than in the original.
 
 ## Traps
 
-* Before calling a grey button a fault, look at what is queued and whether both pictures show the same planet: GDP Local and
-  INCOME SOURCES tell planets apart.
-* A viceroy (Planet Econ AI) keeps a homeworld's queue full, so there SCRAP ITEM comes first, in both games.
+* Who may order a piece is decided twice: the client picks by side (`View::ours`, `whose`), and the turn checks again (`counts` in
+  `moo3_sim::battle`). Change both.
+* A side's `held` comes from anyone on it with Control, so whatever may order must cover all the side's ships, or some stand still for good.
