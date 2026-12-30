@@ -310,6 +310,9 @@ the saves of five turns (h2_2 114 and 126, h1_5 106 and 111, h2_1 110 of the com
 games) colony ships settle beside one. Since network protocol 120 it keeps nobody
 off (`PastRules::lost_keep_away`). After turn 80 of 13 games
 the port, one turn from each save, now settles 278 planets, 269 before; the original 281.
+It does not matter whose turn comes first: beside such a force of an empire
+before the lander the original settled 15 planets of 16, beside one of an empire after it 17 of 18.
+The landing's guard (`0x49c6c0`) does not look for ships itself; where the original takes such a force off the star was not traced.
 
 **Landing (`0x49aef0`).** Nothing happens on a planet that is gone or
 guarded by a monster (`ColonyFailedGuardianPlanet`) or that an empire

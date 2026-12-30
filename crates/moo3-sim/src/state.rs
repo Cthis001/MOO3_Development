@@ -620,6 +620,11 @@ pub struct PastRules {
     /// star that turn, also those of empires after its owner
     /// ([`crate::blockade::lifted`]). As until network protocol 119.
     pub landed_blockade: bool,
+    /// To the worth of a planet a colony ship picks, a star is inside an
+    /// empire as soon as the empire knows its lanes, though they need not
+    /// lead only to its own systems ([`crate::frontier::inside`]). As until
+    /// network protocol 119.
+    pub known_is_inside: bool,
 }
 
 impl PastRules {
@@ -714,6 +719,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -803,6 +809,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -892,6 +899,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -981,6 +989,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1070,6 +1079,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1159,6 +1169,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1248,6 +1259,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1337,6 +1349,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1426,6 +1439,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1515,6 +1529,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1604,6 +1619,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1693,6 +1709,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1782,6 +1799,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1871,6 +1889,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1960,6 +1979,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2049,6 +2069,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2138,6 +2159,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2227,6 +2249,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2316,6 +2339,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2405,6 +2429,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2494,6 +2519,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2583,6 +2609,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2672,6 +2699,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2761,6 +2789,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2850,6 +2879,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2939,6 +2969,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3028,6 +3059,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3117,6 +3149,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3206,6 +3239,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3295,6 +3329,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3384,6 +3419,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3473,6 +3509,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3562,6 +3599,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3651,6 +3689,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3740,6 +3779,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3829,6 +3869,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3918,6 +3959,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4007,6 +4049,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4096,6 +4139,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4185,6 +4229,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4274,6 +4319,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4363,6 +4409,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4452,6 +4499,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4541,6 +4589,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4630,6 +4679,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4719,6 +4769,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4808,6 +4859,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4897,6 +4949,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4986,6 +5039,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5075,6 +5129,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5164,6 +5219,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5253,6 +5309,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5342,6 +5399,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5431,6 +5489,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5520,6 +5579,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5609,6 +5669,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5698,6 +5759,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5787,6 +5849,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5876,6 +5939,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5965,6 +6029,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6054,6 +6119,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6143,6 +6209,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6232,6 +6299,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6321,6 +6389,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6410,6 +6479,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6499,6 +6569,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6588,6 +6659,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6677,6 +6749,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6766,6 +6839,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6855,6 +6929,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6944,6 +7019,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7033,6 +7109,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7122,6 +7199,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7211,6 +7289,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7300,6 +7379,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7389,6 +7469,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7478,6 +7559,7 @@ impl PastRules {
             lost_keep_away: true,
             owners_farm: true,
             landed_blockade: true,
+            known_is_inside: true,
         },
     ];
 
