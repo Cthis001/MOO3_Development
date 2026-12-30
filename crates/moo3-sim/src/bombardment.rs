@@ -289,11 +289,16 @@ impl Place<'_> {
         ground::hit_planet(state, self.by, at, strength, false, told, rng);
     }
 
-    /// What the whole side's ships bombard with together.
+    /// What the whole side's ships bombard with together, the system ships that
+    /// were in the battle too.
     fn power(&self, state: &GameState) -> Fixed {
+        let system = match state.past.system_ships_hold_fire {
+            true => Fixed::ZERO,
+            false => ground::system_ships_power(state, self.side, self.star),
+        };
         let tfs = self.all(state).into_iter();
         tfs.map(|t| ground::bombard_power(state, &state.fleets.task_forces[t.0 as usize]))
-            .fold(Fixed::ZERO, |a, p| a + p)
+            .fold(system, |a, p| a + p)
     }
 
     fn can_destroy(&self, state: &GameState) -> bool {

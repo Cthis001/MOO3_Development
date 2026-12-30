@@ -1622,21 +1622,39 @@ pub fn bombard_strength(power: Fixed, level: u8) -> u32 {
 /// (`0x525c70`), without the missile racks they fired empty in the battle
 /// before.
 pub fn bombard_power(state: &crate::GameState, tf: &crate::fleet::TaskForce) -> Fixed {
-    let Some(empire) = state.empire(tf.owner) else {
-        return Fixed::ZERO;
-    };
-    tf.rings
+    let rings = &tf.rings;
+    let ids = rings
         .core
         .iter()
-        .chain(&tf.rings.escorts)
-        .chain(&tf.rings.pickets)
-        .filter_map(|id| state.fleets.ships.get(id.0 as usize))
+        .chain(&rings.escorts)
+        .chain(&rings.pickets);
+    ships_power(state, ids.copied())
+}
+
+/// What some ships bombard with together, those still flying.
+fn ships_power(state: &crate::GameState, ids: impl Iterator<Item = moo3_core::ShipId>) -> Fixed {
+    ids.filter_map(|id| state.fleets.ships.get(id.0 as usize))
         .filter(|s| !s.gone)
-        .filter_map(|s| Some((s, empire.designs.get(usize::from(s.design))?)))
+        .filter_map(|s| Some((s, state.design(s.owner, s.design)?)))
         .fold(Fixed::ZERO, |a, (s, d)| {
             let empty = state.fleets.emptied.get(&s.id).copied();
             a + d.bombard - empty.unwrap_or(Fixed::ZERO)
         })
+}
+
+/// What the system ships of `side` that were in the turn's battles at `star`
+/// bombard with. Each empire's are an ordinary task force in a battle
+/// (`0x525970`, kind 1), so the original's sum (`0x525c70`) has them.
+pub fn system_ships_power(
+    state: &crate::GameState,
+    side: &[moo3_core::EmpireId],
+    star: moo3_core::StarId,
+) -> Fixed {
+    let there = |id: &moo3_core::ShipId| {
+        let ship = state.fleets.ships.get(id.0 as usize);
+        ship.is_some_and(|s| s.star == star && side.contains(&s.owner))
+    };
+    ships_power(state, state.fleets.defended.iter().copied().filter(there))
 }
 
 /// The turn's bombardment step: each ordered bombardment whose task force

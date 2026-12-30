@@ -2910,6 +2910,14 @@ fn is_orbital(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
         .is_some_and(|d| d.kind == crate::fleet::HullKind::Orbital)
 }
 
+/// Whether a ship is one of its empire's system ships at a star.
+fn is_system(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
+    ship.task_force.is_none()
+        && state
+            .design(ship.owner, ship.design)
+            .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
+}
+
 /// Whether a ship waits for a task force. The original keeps such ships on
 /// the empire's own list (`+0x29c`), at no star, so they neither fight nor
 /// are fought. The Guardian's ships stand with the system's.
@@ -2930,13 +2938,7 @@ pub fn in_reserve(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
 fn ships_at(state: &crate::GameState, star: StarId, owners: &[EmpireId]) -> Vec<usize> {
     let here = all_ships_at(state, star, owners);
     let fleets = &state.fleets;
-    let is_system = |i: usize| {
-        let s = &fleets.ships[i];
-        s.task_force.is_none()
-            && state
-                .design(s.owner, s.design)
-                .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
-    };
+    let is_system = |i: usize| is_system(state, &fleets.ships[i]);
     // How many system ships each empire has placed so far.
     let mut placed: std::collections::BTreeMap<EmpireId, usize> = here
         .iter()
@@ -3162,6 +3164,14 @@ pub fn fight_scheduled_battles(
             true => [0, 1].map(|i| ships_at(state, c.star, &owners[i])),
             false => now(state),
         };
+        let system: Vec<moo3_core::ShipId> = sides
+            .iter()
+            .flatten()
+            .map(|&i| &state.fleets.ships[i])
+            .filter(|s| is_system(state, s))
+            .map(|s| s.id)
+            .collect();
+        state.fleets.defended.extend(system);
         let mut planets = [0, 1].map(|i| planets_of(state, c.star, &owners[i]));
         let held = planets.clone();
         let plan = plan(
@@ -4814,6 +4824,54 @@ mod tests {
         let mut quiet = s.diplomacy.clone();
         quiet.note_battles(&[]);
         assert_eq!(quiet, s.diplomacy);
+    }
+
+    /// An empire's system ships are a task force like any other in a battle, and
+    /// bombard the planet with the rest after it: at Urna the six of the empire
+    /// next door kill people on planet I every turn. The page counts only task
+    /// forces' ships (`0x479bf0`). Until network protocol 108 they held fire.
+    #[test]
+    fn system_ships_bombard_the_planet_they_won() {
+        let e = EmpireId;
+        for (past, power) in [(false, 7), (true, 0)] {
+            let assault = Some(crate::battle_missions::ASSAULT);
+            let mut s = met(true, crate::diplomacy::TOTAL_WAR_FRONT, [100, 1], assault);
+            s.past.system_ships_hold_fire = past;
+            for (id, power) in [(1, 7), (2, 100)] {
+                s.empires[id].designs[0].bombard = f(power);
+            }
+            let planet = crate::system::Planet {
+                orbit: 1,
+                owner: Some(e(2)),
+                ..crate::planet_buildings::tests::planet(Vec::new())
+            };
+            let system = crate::system::StarSystem {
+                star: crate::system::StarInfo {
+                    luminosity_class: "V".into(),
+                    spectral: "G2".into(),
+                    temperature: 5800,
+                    luminosity: Fixed::ONE,
+                    mass: Fixed::ONE,
+                    radius: Fixed::ONE,
+                    first_orbit: 1,
+                    age: 1000,
+                },
+                planets: vec![planet],
+                blockaded: Vec::new(),
+                old_claims: Vec::new(),
+            };
+            let star = StarId(s.galaxy.systems.len() as u32);
+            s.galaxy.systems.push(Some(system));
+            s.fleets.ships.iter_mut().for_each(|x| x.star = star);
+            s.fleets.battle_orders.missions[0].star = star;
+            let found = find_battles(&s);
+            let (battles, schedule) = fight_scheduled_battles(&mut s, &found);
+            assert_eq!(battles[0].winner, Some(e(1)));
+            let attacks = crate::bombardment::phase(&mut s, &battles, &schedule);
+            assert_eq!(attacks.len(), 1);
+            assert_eq!((attacks[0].by, attacks[0].power), (e(1), f(power)));
+            assert_eq!(attacks[0].before.ships, 0);
+        }
     }
 
     /// With no weapon on either side the time runs out: nobody wins or
