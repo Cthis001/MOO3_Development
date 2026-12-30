@@ -1684,8 +1684,12 @@ pub(crate) fn troops_on(
     (held, other, theirs, alone)
 }
 
-/// The New Orions' branch of `0x637080`: their attack task forces at the
-/// star of the planet they were sent at. The original runs it after a
+/// The New Orions' attack task forces at their target star with none of the
+/// marked empire's planets left there: they break up. What a strike does to a
+/// planet follows the battle it won ([`crate::bombardment::phase`]).
+///
+/// Until network protocol 111 ([`crate::PastRules::strikes_at_target_only`])
+/// this was their whole branch of `0x637080`. The original runs it after a
 /// battle at a planet, for their task forces there. The port runs it
 /// after the turn's space battles for the stars where the New Orions
 /// fought (`only`), and from their AI each turn for their attack task
@@ -1742,7 +1746,13 @@ pub(crate) fn smackdown_arrival(
         // one that brings them to it.
         let aimed = tfs.iter().find_map(|tf| tf.strike_orbit);
         let mut hit = false;
-        for planet in &system.planets {
+        // What they do to it follows the battle they win there
+        // ([`crate::bombardment::phase`]).
+        let planets = match state.past.strikes_at_target_only {
+            true => &system.planets[..],
+            false => &[],
+        };
+        for planet in planets {
             if aimed.is_some_and(|o| o != planet.orbit) {
                 continue;
             }
