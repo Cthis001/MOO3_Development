@@ -70,6 +70,16 @@ fn migration() -> MigrationTables {
     }
 }
 
+/// moo3-data's made-up rules, read once: an old save tries many starts.
+fn rules() -> &'static moo3_data::rules::GameRules {
+    static RULES: std::sync::OnceLock<moo3_data::rules::GameRules> = std::sync::OnceLock::new();
+    RULES.get_or_init(|| {
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
+        RuleSet::from_dir(&dir).unwrap().game_rules().unwrap()
+    })
+}
+
 /// The first state: on moo3-data's made-up rules, each empire with a few
 /// colonies it gained from the farthest star to the nearest, one planet
 /// marked for migrants, and people on planets nobody owns.
@@ -79,17 +89,15 @@ fn first(s: &StartGame) -> GameState {
 
 /// [`first`] as an earlier build made it.
 fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
-    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
-    let mut races = RaceRules::new(&g, 2);
+    let g = rules();
+    let mut races = RaceRules::new(g, 2);
     Arc::make_mut(&mut races).migration = Some(migration());
     let config = GalaxyConfig {
         star_count: s.settings.stars.unwrap(),
         systems: Some(Arc::new(g.stars.clone())),
         races: Some(races),
-        fleet: Some(Arc::new(FleetRules::new(&g, &Default::default()))),
-        planet_specials: Some(moo3_sim::specials::SpecialRules::new(&g, 1)),
+        fleet: Some(Arc::new(FleetRules::new(g, &Default::default()))),
+        planet_specials: Some(moo3_sim::specials::SpecialRules::new(g, 1)),
         ..GalaxyConfig::default()
     };
     let mut state = s.new_game(&config, past);
@@ -261,19 +269,33 @@ fn write_a_save() {
 /// Every kept save loads, whichever build wrote it.
 #[test]
 fn saves_of_earlier_builds_load() {
-    let mut seen = 0;
-    for file in std::fs::read_dir(folder()).unwrap() {
-        let path = file.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let save = SaveGame::decode(&std::fs::read(&path).unwrap())
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let start = |past| Ok(first_by(&save.start, past));
-        let played = save.replay_started(start, &|_, _| {});
-        let (state, _) = played.unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(state.turn, TURNS, "{name}");
-        seen += 1;
-    }
-    assert!(seen >= 2, "{seen} saves");
+    // The saves share their few starts, and each tries many.
+    let made = std::sync::Mutex::new(Vec::<(StartGame, moo3_sim::PastRules, GameState)>::new());
+    let begun = |s: &StartGame, past| {
+        let mut made = made.lock().unwrap();
+        let at = made.iter().position(|m| m.0 == *s && m.1 == past);
+        let at = at.unwrap_or_else(|| {
+            made.push((s.clone(), past, first_by(s, past)));
+            made.len() - 1
+        });
+        made[at].2.clone()
+    };
+    let files = std::fs::read_dir(folder()).unwrap();
+    let mut paths: Vec<PathBuf> = files.map(|f| f.unwrap().path()).collect();
+    paths.retain(|p| p.extension().is_some_and(|e| e == "moo3save"));
+    assert!(paths.len() >= 2, "{} saves", paths.len());
+    let wrong = at_once(&paths, |path| {
+        let name = path.display();
+        let save = SaveGame::decode(&std::fs::read(path).unwrap());
+        let save = save.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let start = |past| Ok(begun(&save.start, past));
+        match save.replay_started(start, &|_, _| {}) {
+            Ok((state, _)) if state.turn == TURNS => None,
+            Ok((state, _)) => Some(format!("{name}: turn {}", state.turn)),
+            Err(e) => Some(format!("{name}: {e}")),
+        }
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 const CHANGED: &str = "the turn's rules or the save's layout changed: see \
@@ -387,8 +409,10 @@ fn an_auto_run_game_with_the_computers_bonus_loads() {
     let begun = |auto_run, past| first_by(&start_with(auto_run), past);
     assert!(begun(true, Default::default()).empires[1].auto_run);
     assert!(!begun(true, before).empires[1].auto_run);
-    let plain = begun(false, Default::default());
-    assert_eq!(plain, begun(false, before));
+    // Without auto-run that rule alone changes nothing.
+    let mut after = before;
+    after.auto_run_gets_bonus = false;
+    assert_eq!(begun(false, after), begun(false, before));
     let mut state = begun(true, before);
     let mut save = SaveGame::new([1; 32], [2; 32], start());
     for _ in 0..3 {
@@ -545,4 +569,243 @@ fn a_stored_state_that_does_not_fit_is_passed_over() {
         assert_eq!(turns.get(), TURNS as usize);
         assert_eq!(loaded, state);
     }
+}
+
+/// A save that cannot load is refused at the turn that is wrong, and without
+/// playing the whole game once for every earlier build.
+#[test]
+fn a_damaged_save_is_refused_at_its_turn_and_soon() {
+    let mut save = played();
+    save.turns.last_mut().unwrap().hash ^= 1;
+    let begun = |past| Ok(first_by(&start(), past));
+    let later = std::cell::Cell::new(0);
+    let hear = |done, _| later.set(later.get() + u32::from(done > 0));
+    let error = save.replay_started(begun, &hear).unwrap_err();
+    assert!(error.contains(&format!("turn {TURNS} ")), "{error}");
+    assert!(later.get() < 4 * TURNS, "{} turns played", later.get());
+}
+
+/// Turns of [`embattled`]'s game.
+const BATTLE_TURNS: u32 = 6;
+
+/// The rules of the kept saves' game, with a warship of each kind in the
+/// starting fleets.
+fn fleets(s: &StartGame) -> GalaxyConfig {
+    use moo3_sim::fleet::{Design, HullKind, StartRow};
+    let g = rules();
+    let mut races = RaceRules::new(g, 2);
+    Arc::make_mut(&mut races).migration = Some(migration());
+    let mut fleet = FleetRules::new(g, &Default::default());
+    // By ship mission: 2 settler, 1 lookout, 3 guard.
+    let made = [
+        ("Colony", HullKind::Star, 2),
+        ("Scout", HullKind::Star, 1),
+        ("Guard", HullKind::System, 3),
+        ("Special", HullKind::Star, 0),
+    ];
+    let rows = g.starting_ships.designs.iter().zip(made);
+    let row = |(r, (name, kind, mission)): (&moo3_data::rules::fleet::StartDesign, _)| StartRow {
+        design: Some(Design {
+            data: None,
+            name: String::from(name),
+            kind,
+            mission,
+            warp_speed: Fixed::from_int(40),
+            colony_pods: i64::from(name == "Colony"),
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::from_int(50),
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        }),
+        count: r.count,
+        species: r.species,
+        race: r.race,
+    };
+    fleet.start = rows.map(row).collect();
+    GalaxyConfig {
+        star_count: s.settings.stars.unwrap(),
+        systems: Some(Arc::new(g.stars.clone())),
+        races: Some(races),
+        fleet: Some(Arc::new(fleet)),
+        planet_specials: Some(moo3_sim::specials::SpecialRules::new(g, 1)),
+        ..GalaxyConfig::default()
+    }
+}
+
+/// A game of wars from its first turn, on a start as `past` made it: the kept
+/// saves' own game has no space battle, so a rule for those could change
+/// unseen there. Every design has a gun, all the fleets stand at one home star,
+/// where several battles are fought in a turn, and troops have landed on the
+/// person's planet.
+fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::staging::{stage_battle, Staging};
+    let config = fleets(start);
+    let mut s = start.new_game(&config, past);
+    let rules = config.fleet.unwrap();
+    let computers = s.empires.iter().skip(1);
+    for e in computers.filter(|e| e.controller == Controller::Ai) {
+        moo3_sim::fleet::form_starting_task_forces(&rules, &mut s.fleets, e);
+    }
+    let gun = moo3_sim::combat::Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(10),
+        far_damage: Fixed::from_int(10),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        damage_delta: None,
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+        visual: 0,
+    };
+    for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
+        d.combat.mounts = vec![gun];
+        // Without a hull a ship has no strength, and the computer draws no
+        // target for its battle.
+        d.combat.defenses.hull = Fixed::from_int(60);
+        d.bombard = Fixed::from_int(5);
+    }
+    let ids: Vec<EmpireId> = s.empires.iter().skip(1).map(|e| e.id).collect();
+    let star = s.empires[2].home.unwrap();
+    // Guards of the star's owner: two system ships and an orbital one.
+    let owner = &mut s.empires[2];
+    let capital = owner.capital;
+    for (kind, count) in [(HullKind::System, 2), (HullKind::Orbital, 1)] {
+        let mut design = owner.designs[0].clone();
+        design.kind = kind;
+        let index = owner.designs.len() as u16;
+        owner.designs.push(design);
+        for _ in 0..count {
+            let mut ship = s.fleets.ships[0].clone();
+            ship.id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+            (ship.owner, ship.design, ship.star) = (ids[1], index, star);
+            (ship.task_force, ship.gone) = (None, false);
+            ship.orbit = capital.filter(|_| kind == HullKind::Orbital);
+            s.fleets.ships.push(ship);
+        }
+    }
+    for &id in ids.iter().filter(|&&id| id != ids[1]) {
+        stage_battle(&mut s, id, Some(star), Staging::Space).unwrap();
+    }
+    stage_battle(&mut s, ids[0], None, Staging::Invaded).unwrap();
+    s
+}
+
+/// The rules numbered `n` in `past-battles.txt`, the oldest build's 1: those of
+/// [`moo3_sim::PastRules::ALL`] from its end, and today's after them. A new
+/// entry goes in front, so a number stays the same build's.
+fn numbered(n: usize) -> moo3_sim::PastRules {
+    let all = moo3_sim::PastRules::ALL;
+    let past = all.len().checked_sub(n).map(|i| all[i]);
+    past.unwrap_or_default()
+}
+
+/// [`embattled`]'s game by the rules numbered `n`, as a save.
+fn fought(n: usize) -> SaveGame {
+    let past = numbered(n);
+    let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+    let mut state = embattled(&save.start, past);
+    let mut battles = 0;
+    for _ in 0..BATTLE_TURNS {
+        let report = state.advance_by(&[], past);
+        battles += report.battles.len();
+        save.record(&[], report.hash.full);
+    }
+    assert!(battles > 3, "{n}: {battles} battles");
+    save
+}
+
+fn past_battles() -> PathBuf {
+    folder().join("past-battles.txt")
+}
+
+/// What `of` finds wrong with each of `all`, several at a time.
+fn at_once<T: Sync>(all: &[T], of: impl Fn(&T) -> Option<String> + Sync) -> Vec<String> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let take = || all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let work = || std::iter::from_fn(take).filter_map(&of).collect::<Vec<_>>();
+    std::thread::scope(|s| {
+        let hands: Vec<_> = (0..4).map(|_| s.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    })
+}
+
+/// The kept hashes: a line for each build's rules, its number and the hash
+/// after each turn.
+fn kept_battles() -> std::collections::BTreeMap<usize, Vec<u64>> {
+    let text = std::fs::read_to_string(past_battles()).unwrap_or_default();
+    let line = |l: &str| {
+        let mut words = l.split_whitespace();
+        let n = words.next()?.parse().ok()?;
+        let hashes = words.map(|w| u64::from_str_radix(w, 16).unwrap());
+        Some((n, hashes.collect()))
+    };
+    text.lines().filter_map(line).collect()
+}
+
+/// Adds the lines [`past_battles`] lacks, and never changes one: each was
+/// written by the build whose rules it stands for.
+#[test]
+#[ignore = "writes what this build's battles come to for later ones"]
+fn write_past_battles() {
+    let mut kept = kept_battles();
+    for n in 1..=moo3_sim::PastRules::ALL.len() + 1 {
+        kept.entry(n)
+            .or_insert_with(|| fought(n).turns.iter().map(|t| t.hash).collect());
+    }
+    let mut text = String::from(
+        "# The state's hash after each turn of a game full of battles, by each\n\
+         # build's rules, the oldest first: see `embattled` in ../saves.rs.\n",
+    );
+    for (n, hashes) in kept {
+        let words: Vec<String> = hashes.iter().map(|h| format!("{h:016x}")).collect();
+        text += &format!("{n} {}\n", words.join(" "));
+    }
+    std::fs::write(past_battles(), text).unwrap();
+}
+
+/// Games full of battles, played by each earlier build's rules, load: every
+/// turn comes out as that build had it.
+#[test]
+fn battles_of_every_earlier_build_load() {
+    let kept = kept_battles();
+    let all = moo3_sim::PastRules::ALL.len() + 1;
+    let begun = |n| (numbered(n), embattled(&start_with(false), numbered(n)));
+    let starts: Vec<(moo3_sim::PastRules, GameState)> = (1..=all).map(begun).collect();
+    let start = |past| {
+        let made = starts.iter().find(|(p, _)| *p == past);
+        Ok(made.unwrap().1.clone())
+    };
+    let wrong = |(&n, hashes): (&usize, &Vec<u64>)| {
+        let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+        for &hash in hashes {
+            save.record(&[], hash);
+        }
+        let past = numbered(n);
+        let mut state = start(past).unwrap_or_else(|e: String| panic!("{e}"));
+        for (turn, &hash) in hashes.iter().enumerate() {
+            let got = state.advance_by(&[], past).hash.full;
+            if got != hash {
+                return Some(format!("rules {n}, turn {}: {got:016x}", turn + 1));
+            }
+        }
+        // Builds whose battles come to the same share one save.
+        if kept.range(..n).any(|(_, other)| other == hashes) {
+            return None;
+        }
+        let loaded = save.replay_started(start, &|_, _| {});
+        loaded.err().map(|e| format!("rules {n} do not load: {e}"))
+    };
+    let mut wrong: Vec<String> = at_once(&kept.iter().collect::<Vec<_>>(), |&l| wrong(l));
+    let missing = (1..=all).filter(|n| !kept.contains_key(n));
+    wrong.extend(missing.map(|n| format!("rules {n} have no line")));
+    assert!(wrong.is_empty(), "{CHANGED}\n{}", wrong.join("\n"));
 }

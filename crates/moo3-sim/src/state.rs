@@ -6556,6 +6556,10 @@ impl GameState {
                 e.government_effects = government_effects(&races, e);
             }
         }
+        // The build that began the game went by its own rules here too, down to
+        // the first orders of the player's own AI.
+        state.past = past;
+        state.read_races_by(past);
         // What found ruins give is among them. Only the research points expected
         // next turn read it before the turn fills the lists again.
         state.feed_finders();
@@ -6637,6 +6641,8 @@ impl GameState {
         // rate. A save that has them already leaves no free ships to form
         // them from.
         state.open_turn_forming(small.game.turn == 1);
+        state.past = PastRules::default();
+        state.read_races_by(state.past);
         state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         Ok(state)
@@ -7046,9 +7052,11 @@ impl GameState {
         // homeworlds (`0x406820`) and paid at once. No SitRep tells of
         // them: it is shut while the game is made (`0x587990`, opened
         // again by `0x587980` at the end of `0x4c62d0`).
-        state.past.splinters_join_at_once = past.splinters_join_at_once;
+        //
+        // From here on the game goes by the rules of the build that began it.
+        state.past = past;
+        state.read_races_by(past);
         state.pay_discoveries();
-        state.past.splinters_join_at_once = false;
         state.reports.clear();
         // The senate opens (`0x5c1000`): its members make contact.
         if let Some(rules) = state.races.clone() {
@@ -7069,26 +7077,20 @@ impl GameState {
         if !state.empires.is_empty() {
             state.opening = true;
             state.dice = Some(state.shared_dice());
-            state.past.unrest_before_work = past.unrest_before_work;
-            state.past.crumbs_stay = past.crumbs_stay;
-            state.past.spills_forget = past.spills_forget;
-            state.past.splinters_join_at_once = past.splinters_join_at_once;
-            state.past.sees_unexplored_lanes = past.sees_unexplored_lanes;
-            state.read_races_by(past);
             let owners = state.owners();
             state.age_galaxy(&mut Steps::default(), None);
             // A splinter colony of the home system is new this turn.
             if !past.splinters_join_at_once {
                 state.new_rates(&owners);
             }
-            state.past = PastRules::default();
             state.opening = false;
         }
         // The people's starting task forces are formed only now, by the
         // military's turn step (`0x6383b0`), once the ships' cost in the
         // reserve is kept.
         state.open_turn_forming(!past.starts_in_task_forces);
-        state.read_races_by(PastRules::default());
+        state.past = PastRules::default();
+        state.read_races_by(state.past);
         state.dice = None;
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state

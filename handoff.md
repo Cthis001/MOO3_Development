@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([unspent Unrest money and calm planets at Urna](docs/handoffs/turn-108-treasury/handoff.md),
+([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+[unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
@@ -205,7 +206,8 @@ Nothing to click. An empire that declares war on the New Orions may now lose peo
 
 * **At Ching on turns 92 and 93 of the long game** empires 6 and 7 fight with even forces away from the planets, and the port has the other
   winner than the original, with 60 of 60 dice; the winner then bombards Ching II. Not looked into: the ships are in the plan above.
-* What the [last thread](docs/handoffs/turn-108-treasury/handoff.md) lists under "Left" stands, but for the five battles.
+* What the notes on [unspent Unrest money](docs/handoffs/unspent-unrest-money/handoff.md) and [Ching](docs/handoffs/ching-revolts/handoff.md)
+  list under "Left" stands, but for the five battles.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
