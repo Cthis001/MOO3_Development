@@ -1,4 +1,4 @@
-# Handoff: the titles while a turn is worked out (row 7.14), 2026-12-29
+# Handoff: Urna I is bombed every turn (row 9.99), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
@@ -181,33 +181,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/turn-titles.md); what the original does and for how long is in
-[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "The titles of a turn". Client only: no turn rule, no message, `PROTOCOL` stays.
+[Plan and figures](docs/plans/system-ships-bombard.md). A missing rule, not chance: an empire's **system ships** are an ordinary task
+force in a battle, and bomb the planet it won with the rest. The empire next door at Urna has six and no fleet, and bombs Urna I with
+them every turn. The port won the same battle at the same planet, but bombed with a strength of 0.
 
-* From END TURN the port shows the original's titles in its order: Processing Turn..., Empire Turn Commands, Receiving Command Keys,
-  Space Combat, Resolving Remaining Space Combats, Space Bombardment, Waiting for Empires, Ground Combat, Aging Galaxy, with the
-  empire's name and "Remaining computer empires" (`turn_titles.rs`).
-* **No turn is longer for it.** The port plays the turn at once, so the titles share the 0.8 seconds its one panel had.
-* "Resolving Remaining ..." pulses, as its layout says; it stood still before.
+Urna I is now struck on all 8 turns of the replays, and in 5 or 6 of them (dice) as many people die as in the original, to the last
+digit. Protocol 108, `rules-108.moo3save`; earlier games keep the old rule (`PastRules::system_ships_hold_fire`).
 
-## Checked
+It explains none of the other 34 of 104 in the long game: 29 of those are revolts and 5 are battles.
 
-* All client tests, clippy and formatting pass. New tests: the titles' order and lengths, and texts that pulse by their place.
-* Filmed at 800x600 against films of the original: turn 100 shows all nine titles in the original's order, and the map is back in
-  0.92 s (1.19 s in a film of the build before). Turn 1 has no "Resolving", as in the original. KLACKON turn 200: the first titles,
-  the scheduler, then after CEDE CONTROL the last ones and the SitRep.
-* "Remaining computer empires" counts the New Orions, as the original does: 10 at turn 100, where QA's film has 9 or 10.
-* Not tried in a window: network games, auto-run, and the end of a ground combat phase.
+## For QA
+
+From `qaB70_empty_planet_t221.gam`, only END TURN: the people of Urna I go down every turn in both games. A person's system ships count too: after a
+won assault with some of them in it, BOMBARD does more than the listed ships would.
 
 ## Left
 
-* The titles are not the port's own steps: it has no such steps to show, and the last ones come when the turn is already played.
-* After the ground combat phase the map comes at once, with no title, where the original has Ground Combat and Aging Galaxy for a moment.
-* A network game says "Empire Turn Commands" until everyone's orders are in, then goes to its battles or the map. The original goes
-  through the same titles there.
+* **Revolts at Ching** in the long game (turns 61 to 99): 28 planets and turns only in the original against 4 only in the port. That is
+  no chance; the port's unrest there falls too soon.
+* **Five battles** of the long game differ: Sol and Werawaug on turn 37, Proxima 46, Barnard 59, Ladon 95. Since protocol 107 the port
+  also bombs Ching II on turns 92 and 93, the original does not.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Two texts can pulse on one screen, but all go by one figure (`Assets::pulse`): the treasury waits while the planet picture is up.
-* `MOO3_RE/turntitles`: `film.py` films the original's window and reads its wait tag from memory (`0x97edd8`), `pfilm.py` films the port's.
+* A planet's struck count tells what hit it: 4 in the next save is a battle or bombardment, 5 a revolt (after the count ran down).
+* `TurnReport::schedule` has only a person's battles; look at `battles` and `attacks` for those between computers.
+* `MOO3_RE/urna104`: `zz_urna.rs` compares both kinds over a folder of saves (`readme.txt`). The long game's saves were never
+  loaded in between, so do not call `relist()` for them.

@@ -917,6 +917,11 @@ pub struct Fleets {
     /// with full racks; empty between turns.
     #[serde(skip)]
     pub emptied: std::collections::BTreeMap<ShipId, Fixed>,
+    /// The system ships that were in this turn's space battles, the lost ones
+    /// too. Each empire's there are one task force in a battle, and bombard with
+    /// the others after it ([`crate::bombardment::phase`]); empty between turns.
+    #[serde(skip)]
+    pub defended: std::collections::BTreeSet<ShipId>,
 }
 
 impl Fleets {
@@ -2491,6 +2496,7 @@ mod tests {
             places: Default::default(),
             fallen: Vec::new(),
             emptied: Default::default(),
+            defended: Default::default(),
         };
         let mut rng = GameRng::new(5);
         // Six draws over four ships: four go, then the rings are empty.
@@ -2519,6 +2525,7 @@ mod tests {
             places: Default::default(),
             fallen: Vec::new(),
             emptied: Default::default(),
+            defended: Default::default(),
         };
         let mut drawn = None;
         for seed in 0..50 {
@@ -2604,6 +2611,7 @@ mod tests {
             places: Default::default(),
             fallen: Vec::new(),
             emptied: Default::default(),
+            defended: Default::default(),
         };
         assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
         fleets.cap_troops(0, &d);
