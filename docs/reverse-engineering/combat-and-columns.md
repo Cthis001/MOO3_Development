@@ -2047,7 +2047,7 @@ Defend, Hold, Intercept and Assault. With none open it is 5.
     rounded, and a list of two, of the squared kind too (floor 0.2): 1
     with weight `d + 1`, 0 with `4 - d`. Drawing 1 gives code 2. KLACKON's
     `d` is 1, so the weights are 4 and 9 and it holds back 4 times in 13.
-    (Read as a plain list until protocol 101, 2 times in 5. Recorded in the
+    (Read as a plain list until protocol 106, 2 times in 5. Recorded in the
     running original on `kl206.gam`, 2026-12-29: every roll is the port's.)
 12. Found: code 0.
 13. Otherwise code 1 when `M` is above `A x E`, else code 2.

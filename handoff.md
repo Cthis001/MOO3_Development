@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken player and a slow relay on a busy PC](docs/handoffs/slow-relay/handoff.md),
+([the clean-up of a level set by hand](docs/handoffs/kept-share-clean-up/handoff.md),
+[a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
 [the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
 [the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
 [which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
@@ -188,7 +189,7 @@ building counts, are now the original's.
 * **Buildings and areas destroyed the turn before** are gone when a save of the original's is loaded.
 * **An empire never met** is attacked by a draw with squared weights (9 against 4 for KLACKON).
 
-Protocol 102, `rules-102.moo3save`; earlier games keep the old rules (`PastRules::older_scheduler_rows`,
+Protocol 107, `rules-107.moo3save`; earlier games keep the old rules (`PastRules::older_scheduler_rows`,
 `loads_destroyed_buildings`).
 
 ## For QA

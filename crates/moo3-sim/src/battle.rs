@@ -4893,7 +4893,7 @@ mod tests {
         let found = find_battles(&s);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].empires, (e(2), e(1)));
-        // As until protocol 101.
+        // As until protocol 106.
         s.fleets.ships[1].gone = true;
         s.past.older_scheduler_rows = true;
         assert_eq!(find_battles(&s)[0].empires, (e(1), e(2)));

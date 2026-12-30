@@ -2001,11 +2001,7 @@ fn planets(
                 &info,
                 &mods,
                 &filled,
-                (
-                    e.war_footing,
-                    e.spending_policy,
-                    state.past.before_lost_seats,
-                ),
+                (e.war_footing, e.spending_policy, &state.past),
                 &weights,
                 crate::government::kept_shares(&kept, star, planet.orbit),
             );
@@ -2047,9 +2043,7 @@ fn spending_split(
     info: &crate::homeworld::RaceInfo<'_>,
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
-    // `unasked`: an earlier build's rule, by which the clean-up is not
-    // asked about.
-    (footing, policy, unasked): (u8, u8, bool),
+    (footing, policy, past): (u8, u8, &crate::state::PastRules),
     weights: &[[i64; 3]; 3],
     requests: Vec<crate::spending_ai::Request>,
 ) -> crate::spending_ai::Split {
@@ -2106,9 +2100,26 @@ fn spending_split(
     let mb = &rules.military_build;
     let mut pollution = planet.budget.pollution;
     pollution.refresh(l, &rules.base_values, mods);
+    let budget = crate::spending::to_split(&planet.budget, l.gross_product);
+    let asked_building = if past.asked_clean_up_on_top {
+        requests
+            .iter()
+            .filter(|r| (1..=3).contains(&r.category))
+            .map(|r| r.amount(budget))
+            .sum()
+    } else {
+        crate::spending::planned_building(
+            &rules.dea.overdrive_production,
+            build_level,
+            planet,
+            Some(&crate::spending_ai::asked_shares(&requests, budget)),
+            &pollution,
+        )
+    };
     crate::spending_ai::split_and_ask(&SplitInput {
-        budget: crate::spending::to_split(&planet.budget, l.gross_product),
-        cleaned: if unasked {
+        budget,
+        // An earlier build's rule did not ask about the clean-up.
+        cleaned: if past.before_lost_seats {
             i64::MAX
         } else {
             let money = crate::spending::available(&planet.budget, l.gross_product);
@@ -2139,6 +2150,7 @@ fn spending_split(
         terraform_want,
         factory_first,
         requests,
+        asked_building,
     })
 }
 

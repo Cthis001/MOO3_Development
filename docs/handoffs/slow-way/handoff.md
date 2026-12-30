@@ -1,5 +1,7 @@
 # Handoff: a woken player and a slow relay on a busy PC (row 4.20), 2026-12-29
 
+Status lives in [`docs/project-plan.md`](../../project-plan.md).
+
 ## What this thread did
 
 [Plan and causes](../../plans/slow-way.md). Client `net.rs`; no message or turn rule changed, so `PROTOCOL` stays. Three tests failed on a PC at full
@@ -23,8 +25,8 @@ does, and was given up after 15 seconds. Now 60 of 60.
 ## Left
 
 * A relay that says nothing for over 10 seconds still counts as out of reach, and a player then looks for up to a minute.
-* A real sleep between two PCs is still to be tried ([the woken guest](../guest-slept/handoff.md)).
-* The [last thread's](../battle-intensity/handoff.md) "Left" still stands.
+* A real sleep between two PCs is still to be tried ([the woken guest](../../handoffs/guest-slept/handoff.md)).
+* The [last thread's](../../handoffs/battle-intensity/handoff.md) "Left" still stands.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps

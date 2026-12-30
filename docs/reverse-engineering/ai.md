@@ -1191,7 +1191,7 @@ whose target empire it no longer fights, or keeps a quiet front with.
 
 **In the port:** `military_ai::deploy`, called after the ship orders.
 `military_ai::system_guard` is what a system defends itself with (with
-its planets' orbital ships since protocol 102),
+its planets' orbital ships since protocol 107),
 and `military_ai::gathering_systems` the systems fleets gather at; the
 planet governor's "has `MoblCent`" reads the building too.
 `TaskForce::duty` holds order 73's kind, target star and, for an attack,
@@ -2739,7 +2739,7 @@ capital's star from the free starships there, once the orders so far
 this turn have formed theirs on a copy of the fleets (as for an
 expedition), and go out with `FormTaskForceFor` (attack duty against the
 marked empire, its route along known links, none when there is no way).
-The planet's own ships (slot 61) count since protocol 102. A strike that reaches its aim ends with the new order
+The planet's own ships (slot 61) count since protocol 107. A strike that reaches its aim ends with the new order
 `PunishEmpire`; one that does not is still sent and breaks up at the
 turn's end (see below). With no known way to
 the planet's star, the strike takes the shortest way over every link
