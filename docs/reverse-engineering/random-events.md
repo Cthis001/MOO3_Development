@@ -68,7 +68,7 @@ effects act in step 1, the turn after they strike.
 |---|---|---|
 | `EvEmpMod` | `tEmpireModifiersEffect` | Its modifiers on the empire each turn. Modifiers read as comma-separated items, each rolled (`0x418560`: a `(low:high)` range never rolls `high`) |
 | `EvPltMod` | `tPlanetModifiersEffect` | Its modifiers on the planet picked when it struck |
-| `EvLdrMod` | `tLeaderModifiersEffect` | `M;LeadLuck-=100`: the part after `;` read as modifiers for a leader the empire picks (slot 322). That slot looks over the four entourage places but always returns none, so the event does nothing |
+| `EvLdrMod` | `tLeaderModifiersEffect` | `M;LeadLuck-=100`: the part after `;` read as modifiers for a leader drawn from the empire's entourage (slot 322, `0x67c450`; nothing when it has none). The leader's slot 25 (`0x68f3c0`) changes its luck, so it is gone as the next turn starts ([leaders.md](leaders.md), "Ageing"). On the first turn the empire is told, with the leader's name as plain text |
 | `EvResApp` | `tResearchEffect` | That many times: the empire's projects shown or being researched and not known (`0x55bd10` with an allowance of 5 for the first field), a roll among them, and the pick completes at once (`0x55fdf0`, with the completion bonus if it overran) |
 | `EvResSab` | `tResearchSabotageEffect` | The same with an allowance of 1, and the pick costs half as much again (`0x55fd80`) |
 | `EvCollat` | `tCollateralDamageEffect` | `strength,class`: one of the empire's planets (a roll), one of its regions (a roll), and the region's collateral damage (region slot 64) with that strength, as in a bombardment |

@@ -228,8 +228,11 @@ pub use turn::{
 /// 126 an empire may settle from the turn after it has found its neighbours
 /// explored, not the same turn; its colony ships shun a planet beside a star it
 /// has not explored where another empire lives, when it has met the empire of
-/// that place's number; and they weigh planets for the people aboard.
-pub const PROTOCOL: u16 = 126;
+/// that place's number; and they weigh planets for the people aboard;
+/// 127 assassins and the random event strike a leader of the entourage, who is
+/// gone the next turn, and spies no longer hold up or destroy ships and ground
+/// units, as the original's never do.
+pub const PROTOCOL: u16 = 127;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
