@@ -59,7 +59,7 @@ use moo3_data::ships;
 use crate::battle_map::{
     best_range, longest_range, place, start_distance, Map, Piece, Point, FLEE,
 };
-use crate::battle_orders::{BattleOrders, Lead, Order, Party, Task};
+use crate::battle_orders::{Given, Lead, Order, Party, Task};
 use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
@@ -3381,12 +3381,16 @@ pub fn fight_scheduled_battles(
                 held[i] = Some(held[i].map_or(p.at, |h: i64| h.min(p.at)));
             }
         }
-        let leads = |g: &&crate::battle_orders::Given| g.star == c.star;
-        let led = orders
-            .given
-            .iter()
-            .filter(leads)
-            .any(|g| owners.iter().flatten().any(|&o| o == g.by));
+        // An order counts in the battle it was given in.
+        let here = |g: &&Given| {
+            let Some(i) = (0..2).find(|&i| owners[i].contains(&g.by)) else {
+                return false;
+            };
+            let against = |e| owners[1 - i].contains(&e) || state.past.orders_in_every_battle;
+            g.star == c.star && g.against.map_or(true, against)
+        };
+        let given: Vec<Given> = orders.given.iter().filter(here).copied().collect();
+        let led = !given.is_empty();
         let mut map_rng = state.rng(crate::state::streams::COMBAT, (2 << 32) | n as u64);
         let orbits = state
             .galaxy
@@ -3563,7 +3567,7 @@ pub fn fight_scheduled_battles(
         let parties: Vec<(EmpireId, Party)> = (0..ships.len()).map(party).collect();
         let lead = Lead {
             held,
-            ..lead(&ships, &ground, &parties, &orders, c.star)
+            ..lead(&ships, &ground, &parties, &given)
         };
         // Only for someone to watch.
         let watched = owners.iter().flatten().any(|&o| {
@@ -3782,11 +3786,10 @@ fn lead(
     ships: &[CombatShip],
     ground: &Ground,
     parties: &[(EmpireId, Party)],
-    orders: &BattleOrders,
-    star: StarId,
+    given: &[Given],
 ) -> Lead {
     let mut lead = Lead::default();
-    for g in orders.given.iter().filter(|g| g.star == star) {
+    for g in given {
         // Only its owner can tell it anything.
         let Some(i) = parties.iter().position(|&w| w == (g.by, g.who)) else {
             continue;
@@ -5128,6 +5131,89 @@ mod tests {
         s.past.later_battles_anew = true;
         let (_, schedule) = fight_scheduled_battles(&mut s, &found);
         assert_eq!(schedule[1].strength, [[0], [1]]);
+    }
+
+    /// An order counts in the battle it was given in, not in another its
+    /// empire has at that star in the turn.
+    #[test]
+    fn an_order_counts_in_its_own_battle_alone() {
+        use crate::battle_orders::Part;
+        use moo3_core::ShipId;
+        let e = EmpireId;
+        let policy = crate::diplomacy::TOTAL_WAR_FRONT;
+        let mut s = met(true, policy, [30_000, 30_000], None);
+        let (mut third, mut its) = (s.empires[2].clone(), s.fleets.ships[1].clone());
+        (third.id, its.id, its.owner) = (e(3), ShipId(2), e(3));
+        s.empires.push(third);
+        s.fleets.ships.push(its);
+        let mut r = s.diplomacy.relations[0].clone();
+        r.empires = (e(1), e(3));
+        s.diplomacy.relations.push(r);
+        // Strangers to each other, the other two fight as well.
+        let found = find_battles(&s);
+        let found = &found[..2];
+        let pairs: Vec<_> = found.iter().map(|c| c.empires).collect();
+        assert_eq!(pairs, [(e(1), e(2)), (e(1), e(3))]);
+        s.fleets.battle_orders.missions = [2, 3]
+            .map(|against| crate::battle_orders::Chosen {
+                by: e(1),
+                star: StarId(5),
+                against: e(against),
+                mission: crate::battle_missions::INTERCEPT,
+            })
+            .to_vec();
+        // The first is ceded, the second controlled.
+        s.fleets.battle_orders.parts = vec![Part {
+            by: e(1),
+            star: StarId(5),
+            against: e(3),
+            control: true,
+            at: 0,
+        }];
+        let films = |s: &crate::GameState, against: Option<EmpireId>, orders: usize| {
+            let mut s = s.clone();
+            s.fleets.battle_orders.given = vec![
+                Given {
+                    by: e(1),
+                    star: StarId(5),
+                    against,
+                    at: 1,
+                    who: Party::Ship(ShipId(0)),
+                    order: Order::Move([0, 20_000]),
+                };
+                orders
+            ];
+            let (records, _) = fight_scheduled_battles(&mut s, found);
+            [0, 1].map(|n| records[n].film.clone().map(|f| f.frames).unwrap())
+        };
+        let none = films(&s, None, 0);
+        let told = films(&s, Some(e(3)), 1);
+        assert!(told[0] == none[0] && told[1] != none[1]);
+        // Not known, and as until protocol 108: in both.
+        let both = films(&s, None, 1);
+        assert!(both[0] != none[0] && both[1] == told[1]);
+        s.past.orders_in_every_battle = true;
+        assert!(films(&s, Some(e(3)), 1) == both);
+        // It is given in the battle last taken part in at that star.
+        let issuer = crate::Issuer::Empire(e(1));
+        let part = |against| crate::Command::TakePart {
+            star: StarId(5),
+            against: e(against),
+            control: true,
+            at: 0,
+        };
+        let order = |star| crate::Command::BattleOrder {
+            star: StarId(star),
+            at: 1,
+            who: Party::Ship(ShipId(0)),
+            order: Order::Halt,
+        };
+        s.fleets.battle_orders = Default::default();
+        for c in [part(2), order(5), order(6), part(3), order(5)] {
+            s.apply(issuer, &c).unwrap();
+        }
+        let given = s.fleets.battle_orders.given.iter().map(|g| g.against);
+        assert_eq!(given.collect::<Vec<_>>(), [Some(e(2)), None, Some(e(3))]);
     }
 
     /// A person's mission takes the place of the computer's when it is

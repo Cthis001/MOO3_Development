@@ -188,7 +188,7 @@ mod tests {
     }
 
     /// A task force on an Antaran expedition is off the map, so the star it
-    /// left keeps none of its guard (row 9.98's revolts at Ching). Until network
+    /// left keeps none of its guard (the revolts at Ching, row 9.99). Until network
     /// protocol 110 the port counted it there.
     #[test]
     fn ships_on_an_expedition_do_not_guard_the_star_they_left() {
