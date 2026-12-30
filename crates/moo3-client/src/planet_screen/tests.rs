@@ -1162,6 +1162,68 @@ fn build_item_waits_for_room_in_the_queue() {
     }
 }
 
+/// The list's lines stand where the original's do (pictures of Rosa II, QA's
+/// turn 27 save): an item's 8 pixels in and to the scroll bar, its numbers 14
+/// in, starting at its foot, and the next item where it would be anyway.
+#[test]
+fn build_lines_stand_where_the_originals_do() {
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    queue_of_ships(&mut state, at, &[]);
+    let mut d = Desk::new(&state, at, &layouts);
+    d.screen.show_queue(0);
+    let ship = d.acts().into_iter().find_map(|a| match a {
+        Act::Build(c @ economics::Choice::Item(ms::BuildPick::Design(_)), _) => Some(c),
+        _ => None,
+    });
+    d.screen.branch_of(ship.unwrap());
+    let layers = d.screen.layers(&d.game());
+    let list = layers[2].area(ms::BUILD_ITEMS).unwrap();
+    let mut lines = Vec::new();
+    let mut arrows = Vec::new();
+    for p in &layers[2].parts {
+        match &p.what {
+            Extra::Row { node, at, .. } => {
+                let wide = node.size().unwrap()[0];
+                lines.push([at[0] - list.at[0], wide, at[1] - list.at[1]]);
+            }
+            Extra::Arrow(open, at) => arrows.push((*open, at[0] - list.at[0])),
+            _ => {}
+        }
+    }
+    let first = lines.iter().position(|l| l[0] == 14.0).unwrap();
+    let foot = lines[first - 1][2] + 18.0;
+    for (k, l) in lines.iter().enumerate() {
+        let after = k as f32 * 19.0;
+        match k.checked_sub(first).filter(|n| *n < 3) {
+            Some(n) => assert_eq!(*l, [14.0, 160.0, foot + n as f32 * 19.0]),
+            None => assert_eq!(*l, [8.0, 166.0, after]),
+        }
+    }
+    assert!(arrows.contains(&(true, 0.0)) && arrows.contains(&(false, 1.0)));
+}
+
+/// A design's small picture goes by the number kept with it, a Troop Ship's
+/// too: it is its hull's, not a transport's (`0x49f260`, `0x4dfe60`).
+#[test]
+fn a_troop_ship_has_its_hulls_picture() {
+    let Some((state, ..)) = desk() else {
+        return;
+    };
+    let designs = &state.empire(ME).unwrap().designs;
+    let of = |name: &str| designs.iter().find(|d| d.name == name).unwrap();
+    let troop = of("Troop Ship");
+    assert!(troop.troop_capacity > 0);
+    let pictures = ["Scout Ship", "Troop Ship", "Colony Ship"].map(|n| military::graphic(of(n)));
+    assert_eq!(pictures, [1, 2, 3]);
+    assert_eq!(military::ship_icon(6, troop), "GuiIcoInsShp02");
+    // One made up without a design file goes by its hull's place.
+    let mut bare = troop.clone();
+    bare.data = None;
+    assert_eq!(military::graphic(&bare), 2);
+}
+
 #[test]
 fn the_build_list_drops_what_the_planet_has_or_builds() {
     let Some((mut state, at, layouts)) = desk() else {
