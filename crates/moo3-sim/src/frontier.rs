@@ -62,7 +62,25 @@ struct Walker<'a> {
     empires: &'a mut [Empire],
 }
 
-impl Walker<'_> {
+impl<'a> Walker<'a> {
+    fn new(
+        galaxy: &Galaxy,
+        fog: &'a mut Fog,
+        empires: &'a mut [Empire],
+        mut owners: Vec<u64>,
+    ) -> Self {
+        let count = galaxy.lanes.len() + galaxy.wormholes.len();
+        fog.enclosed.resize(count, 0);
+        fog.clear.resize(count, 0);
+        owners.resize(galaxy.stars.len(), 0);
+        Walker {
+            links: links_of(galaxy),
+            owners,
+            fog,
+            empires,
+        }
+    }
+
     fn explored(&self, e: u32, star: usize) -> bool {
         self.fog.is_explored(EmpireId(e), StarId(star as u32))
     }
@@ -368,6 +386,26 @@ pub fn inside(g: &Galaxy, fog: &Fog, me: EmpireId, star: StarId) -> bool {
     })
 }
 
+/// The homes of a new game. The function that makes one (`0x4062d0`) ends
+/// with star slot 38, one empire after another, so each home is a border and
+/// a threatened star from the first turn, and an empire sees the homes made
+/// before its own. The homes must be explored.
+pub fn new_homes(galaxy: &Galaxy, fog: &mut Fog, empires: &mut [Empire]) {
+    let homes: Vec<(u32, usize)> = empires
+        .iter()
+        .filter_map(|e| Some((e.id.0, e.home?.0 as usize)))
+        .filter(|&(e, star)| e < 32 && star < galaxy.stars.len())
+        .collect();
+    // Nothing was near when they were explored.
+    fog.news
+        .retain(|&(e, star)| !homes.contains(&(e.0, star.0 as usize)));
+    let mut w = Walker::new(galaxy, fog, empires, Vec::new());
+    for (e, star) in homes {
+        w.owners[star] |= 1 << e;
+        w.gained(e, star);
+    }
+}
+
 /// Bring the sets and marks up to date after a step of the turn: the stars
 /// explored in it (star slot 52 ends with slot 40), then each star where an
 /// empire lost its last planet (system slot 6, slot 41) or got its first
@@ -386,21 +424,12 @@ pub fn update(
     if news.is_empty() && before == now {
         return;
     }
-    let count = galaxy.lanes.len() + galaxy.wormholes.len();
-    fog.enclosed.resize(count, 0);
-    fog.clear.resize(count, 0);
     let mask = |o: &Vec<Option<EmpireId>>| {
         let ids = o.iter().flatten().filter(|o| o.0 < 64);
         ids.fold(0u64, |m, o| m | 1 << o.0)
     };
-    let mut owners: Vec<u64> = now.iter().map(mask).collect();
-    owners.resize(galaxy.stars.len(), 0);
-    let mut w = Walker {
-        links: links_of(galaxy),
-        owners,
-        fog,
-        empires,
-    };
+    let owners = now.iter().map(mask).collect();
+    let mut w = Walker::new(galaxy, fog, empires, owners);
     for (e, star) in news {
         if e.0 < 32 && (star.0 as usize) < w.links.len() {
             w.look_again(e.0, star.0 as usize);
@@ -524,6 +553,21 @@ mod tests {
         // has gone, until the lanes are looked at again.
         m.own(2, None);
         assert_eq!(m.sets(0), (vec![], vec![0, 3]));
+    }
+
+    #[test]
+    fn a_new_games_homes_are_borders_and_threatened() {
+        // 0 - 1 - 2, each empire at an end with only its home explored.
+        let mut m = Map::new(3, &[(0, 1), (1, 2)], &[0, 1, 2]);
+        for (e, star) in [(0, 0), (1, 2)] {
+            m.fog.explore(&mut m.galaxy, EmpireId(e), StarId(star));
+            m.empires[e as usize].home = Some(StarId(star));
+        }
+        new_homes(&m.galaxy, &mut m.fog, &mut m.empires);
+        assert_eq!(m.sets(0), (vec![0], vec![0]));
+        assert_eq!(m.sets(1), (vec![2], vec![2]));
+        assert_eq!((&m.fog.clear, &m.fog.enclosed), (&vec![0; 2], &vec![0; 2]));
+        assert!(m.fog.news.is_empty());
     }
 
     #[test]

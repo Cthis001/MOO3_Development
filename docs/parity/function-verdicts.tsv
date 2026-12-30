@@ -1127,7 +1127,7 @@ addr	row	verdict	port	note
 0x6d7880	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
 0x6d78e0	8.3	N/A		Returns a field.
 0x6d7920	8.3	Covered	moo3-sim/src/diplomacy.rs	Relations, treaties, agreements, sanctions and what each message does to them.
-0x6d7a40	8.3	N/A		Marks the first fleet at a star and raises that empire's presence figure there by 2. Only the draw of a planet to ask for reads the figure (0x5b9630), and no shipped rule draws one.
+0x6d7a40	8.3	Covered	moo3-sim/src/presence.rs	Marks the first fleet at a star and raises that empire's presence figure there by 2.
 0x6d7ab0	8.3	N/A		Finds, adds or takes off a planet, lane, fleet or ship by number; the port's galaxy is indexed.
 0x6d7cb0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
 0x6d7eb0	8.3	N/A		Passes a call on to every system, planet or lane of a star, or adds up what they answer; the port loops over the planets.
@@ -1440,8 +1440,8 @@ addr	row	verdict	port	note
 0x6d4840	9.94	N/A		tStar constructor.
 0x6d5250	9.94	Covered	moo3-sim/src/spaceports.rs	Star slot 33: puts a port in the star's first trade list and in the furthest it reaches.
 0x6d53c0	9.94	Covered	moo3-client/src/system_screen.rs	Star slot 34: whether the player may rename the star (some planet of theirs there, not a network game).
-0x6d54a0	9.94	N/A		Star slot 32: an empire's presence at a star, read only when a planet is drawn to ask for in diplomacy, which no shipped rule does. Left out on purpose.
-0x6d5560	9.94	N/A		Star slot 31: adds to that presence figure. Same reason.
+0x6d54a0	9.94	Covered	moo3-sim/src/presence.rs	Star slot 32: an empire's presence at a star, read when a computer draws a planet to ask for in an exchange.
+0x6d5560	9.94	Covered	moo3-sim/src/presence.rs	Star slot 31: adds to that presence figure.
 0x6d5be0	9.94	Covered	moo3-sim/src/frontier.rs	Star slot 47: walks on past a star the newcomer has not explored when border and threatened stars are marked.
 0x6d7230	9.94	Covered	moo3-sim/src/fog.rs	Star slot 53: adds the star and its unexplored neighbours to the scouts' targets, which the port works out from the lanes each turn.
 0x6d9700	9.94	Covered	moo3-sim/src/capital.rs	tSystemImp constructor: an empire's system at a star joins the star's list, which the border check reads.

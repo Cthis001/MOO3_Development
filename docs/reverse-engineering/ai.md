@@ -720,7 +720,11 @@ The marks and the sets are kept and change only at these times
 (`moo3_sim::frontier`):
 
 * **An empire gets its first planet at a star** (system slot 74, star slot
-  38 `0x6d5860`; not a new empire's home). Every other empire within the
+  38 `0x6d5860`; the function that makes a new game's homes, `0x4062d0`,
+  ends with the same call for each, one empire after another
+  (`frontier::new_homes`; the port left it out until network protocol 115,
+  see "Homes" below); only an empire that breaks away in a running game
+  gets its capital without it). Every other empire within the
   walk's reach has the `+0x14` bit taken off its lanes around its system,
   along the way the walk came, as far as its own systems and stars it has
   not explored (slot 39 `0x6d5a40`, and slot 47 `0x6d5be0` past a star the
@@ -742,6 +746,14 @@ missed 73 of 180 threatened stars in the saves of turns 30, 60, 85 and
 99. With the marks read from the saves and kept, one turn played from
 eight saves gives the next save's sets exactly (348 threatened and 202
 border stars).
+
+**Homes.** In every one of the original's turn 1 saves looked at, each
+empire's home is in both sets. As computers attack only stars in the *target's*
+threatened set (slot 188), leaving the homes out of a new game made every home
+star safe, and those behind it too, since a way never passes a star of an
+empire without a treaty: at turn 141 of a game with 8 computers no home was in
+either set, and three of its wars had no target within reach at all. The gap
+hid from the save comparisons, as a loaded save brings its sets with it.
 
 **The chance.** `MilitaryAI.txt` `LocalDefensePriority` gives `base`
 (5), `border` (10), `threatened` (10), `home system` (5) and `min systems`

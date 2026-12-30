@@ -10532,6 +10532,45 @@ fn the_old_main_planet_gives_up_its_seat() {
 }
 
 #[test]
+fn a_computer_asks_for_planets_where_it_has_settled() {
+    use moo3_sim::exchange::{planets, Goods};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (me, holder) = (s.empires[0].id, s.empires[1].id);
+    s.empires[1].capital = None;
+    let goods = Goods::Planet { star, orbit };
+    let weight = |s: &moo3_sim::GameState| {
+        let mut list = planets(s, holder, me, me).into_iter();
+        list.find(|e| e.0.goods == goods).unwrap().1
+    };
+    // Its owner has people there, 50 at most; the one who asks has nothing.
+    assert_eq!(s.presence.counts(&s.galaxy, star, holder), 50);
+    assert_eq!(weight(&s), 0);
+    let n = planet_at(&mut s, star, orbit).body.regions.len() as i64;
+    // The first colony there was the owner's, so one of its own counts 1.
+    s.presence.gain(star, holder, true);
+    for _ in 0..25 {
+        s.presence.gain(star, me, true);
+    }
+    // 13 less a region each, twice for a planet of the owner's own people, at
+    // half the owner's figure.
+    assert_eq!(weight(&s), 2 * (13 - n) * 25 / 50);
+    // A technology weighs by how many there are to ask for, not by all the
+    // other knows, so the planet is asked for now and then.
+    let asked = moo3_sim::exchange::technologies(&s, holder, me, me, None);
+    let least = asked.iter().map(|e| e.1).min();
+    assert!(least.is_none_or(|w| w == 10 * asked.len() as i64));
+    let asks = |s: &moo3_sim::GameState| {
+        (0..200u64).any(|seed| {
+            let mut rng = GameRng::new(seed);
+            let made = moo3_sim::exchange::demand(s, me, holder, 1_000_000, &mut rng);
+            made.iter().any(|i| i.goods == goods)
+        })
+    };
+    assert!(asks(&s));
+}
+
+#[test]
 fn a_planet_is_given_away() {
     use moo3_sim::diplomacy::GIFT;
     use moo3_sim::exchange::{planets, Goods};
