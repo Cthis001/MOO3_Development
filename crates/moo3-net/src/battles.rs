@@ -274,6 +274,12 @@ pub trait BattleSide {
     /// Something learned of the other players while the turn waits.
     fn news(&mut self, _: crate::turn::News) {}
 
+    /// The host has said nothing for so long while this client waits for it.
+    fn host_quiet(&mut self, _: Duration) {}
+
+    /// The host has said something.
+    fn host_heard(&mut self) {}
+
     /// The host has lost its last player while the turn's orders come in.
     /// Whether to stop the turn ([`TurnError::Alone`]), to look if they went
     /// on without this machine.
@@ -756,7 +762,9 @@ pub(crate) fn client_round(
         }
         while phase < PHASES && conn.ready(Duration::from_millis(1))? {
             quiet.heard(Instant::now());
-            match conn.recv()? {
+            let m = conn.recv()?;
+            side.host_heard();
+            match m {
                 Message::Chat { to, text } => {
                     if let crate::message::Recipients::One(from) = to {
                         heard.push(Heard { from, text });
@@ -784,9 +792,11 @@ pub(crate) fn client_round(
                 other => return Err(unexpected(other)),
             }
         }
-        if quiet.nothing(Instant::now()) > crate::turn::HOST_SILENCE {
+        let silence = quiet.nothing(Instant::now());
+        if silence > crate::turn::HOST_SILENCE {
             return Err(crate::turn::too_quiet().into());
         }
+        side.host_quiet(silence);
     }
     Ok(())
 }

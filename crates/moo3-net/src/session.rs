@@ -55,6 +55,11 @@ impl Quiet {
         self.looked = now;
         self.quiet
     }
+
+    /// How long it has been so, as of the last look.
+    pub fn so_far(&self) -> Duration {
+        self.quiet
+    }
 }
 
 /// When each connection was last heard from. The caller passes the time,

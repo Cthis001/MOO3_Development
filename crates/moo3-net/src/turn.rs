@@ -170,6 +170,10 @@ pub enum News {
     Left { empire: u8 },
     /// `empire`'s player is back.
     Back { empire: u8 },
+    /// The host, `empire`'s player, has said nothing for [`HOST_QUIET`].
+    Silent { empire: u8 },
+    /// It says something again.
+    Answers { empire: u8 },
     /// The host is gone and nobody else is left: this machine goes on by
     /// itself. `open` when players can join it again.
     Alone { open: bool },
@@ -195,6 +199,9 @@ impl News {
 /// How long a client hears nothing from the host before it counts as gone.
 /// Longer than [`DROP_AFTER`]: without a host the game has to find a new one.
 pub const HOST_SILENCE: Duration = Duration::from_secs(60);
+/// How long it hears nothing before its player is told so
+/// ([`BattleSide::host_quiet`]): five heartbeats missed.
+pub const HOST_QUIET: Duration = Duration::from_secs(10);
 
 /// How long a machine waiting for the others looks for messages before it
 /// looks at what its own player says.
@@ -457,13 +464,18 @@ fn client_recv(
             client_say(conn, to, &text)?;
         }
         if !conn.ready(LOOK)? {
-            if quiet.nothing(Instant::now()) > HOST_SILENCE {
+            let silence = quiet.nothing(Instant::now());
+            if silence > HOST_SILENCE {
                 return Err(too_quiet().into());
             }
+            side.host_quiet(silence);
             continue;
         }
         quiet.heard(Instant::now());
-        match conn.recv()? {
+        // A connection that has closed is no word from the host.
+        let m = conn.recv()?;
+        side.host_heard();
+        match m {
             Message::Chat { to, text } => heard.extend(heard_of(to, text)),
             Message::Heartbeat { .. } => {}
             m => {

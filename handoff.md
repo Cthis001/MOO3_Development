@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
+([a host that stops answering](docs/handoffs/silent-host/handoff.md),
+[a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
 [Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
 [the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
@@ -201,7 +202,7 @@ Do not report these three again. A picture of the original showing one is still 
 
 ## Left
 
-* What the [last thread](docs/handoffs/second-battle-shown/handoff.md) lists under "Left" stands.
+* What the [last thread](docs/handoffs/silent-host/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
