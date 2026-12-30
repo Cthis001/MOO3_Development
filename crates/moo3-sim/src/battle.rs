@@ -2432,9 +2432,14 @@ fn found(
         planets: planets[i].iter().map(|&(_, p)| p).collect(),
     };
     let views = [side(0), side(1)];
+    // Orbital ships are no fleet: they stay with their planet.
+    let fleet = |i: usize| {
+        let mut ships = sides[i].iter().map(|&s| &state.fleets.ships[s]);
+        ships.any(|s| state.past.older_scheduler_rows || !is_orbital(state, s))
+    };
     let open = bm::open(
         [!planets[0].is_empty(), !planets[1].is_empty()],
-        [!sides[0].is_empty(), !sides[1].is_empty()],
+        [fleet(0), fleet(1)],
     );
     // Seeded with the star and the sum of the empires' slots (bytes).
     let sum = owners
@@ -2627,11 +2632,7 @@ fn strengths(
     missions: [u8; 2],
     targets: [Option<usize>; 2],
 ) -> [Vec<usize>; 2] {
-    let orbital = |s: &crate::fleet::Ship| {
-        state
-            .design(s.owner, s.design)
-            .is_some_and(|d| d.kind == crate::fleet::HullKind::Orbital)
-    };
+    let orbital = |s: &crate::fleet::Ship| is_orbital(state, s);
     let ships = &state.fleets.ships;
     let mut out = [0, 1].map(|i| {
         let count = |&e: &EmpireId| {
@@ -2743,23 +2744,22 @@ fn joiners(
     [0, 1].map(|i| sides[i].iter().copied().filter(|&c| fits(i, c)).collect())
 }
 
-/// `0x4d0a50` (find battles): at each star, the empires with ships there
-/// (not passing through on a lane, nor waiting in reserve: [`in_reserve`])
-/// and the empires whose colonies are there, in id order, and one conflict
-/// for each hostile pair, the lower id first, with the allies that join it
-/// ([`joiners`]). Battles whose sides are allies of each other are then one
+/// `0x4d0a50` (find battles): at each star, the empires with a task force or
+/// system ships there (not passing through on a lane, nor waiting in reserve:
+/// [`in_reserve`]) in id order, then those with only planets, and one conflict
+/// for each hostile pair in that order, with the allies that join it
+/// ([`joiners`]). One of the two has ships: planets alone fight nobody, nor do
+/// their orbital ships. Battles whose sides are allies of each other are then one
 /// ([`merge`]): two allies at a star with an enemy fight it together, once.
 /// Stars in id order.
-///
-/// Which planets the original counts is decided by two planet methods
-/// (`+0x12c` and a check of the planet's items) that are not traced yet;
-/// here every owned planet counts.
 pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut present: BTreeMap<StarId, BTreeSet<EmpireId>> = BTreeMap::new();
+    let mut shipped: BTreeSet<(StarId, EmpireId)> = BTreeSet::new();
+    let past = state.past.older_scheduler_rows;
     let fleets = &state.fleets;
     for ship in fleets.ships.iter() {
-        if ship.gone || in_reserve(state, ship) {
+        if ship.gone || in_reserve(state, ship) || !past && is_orbital(state, ship) {
             continue;
         }
         let moving = ship
@@ -2768,6 +2768,7 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
             .is_some_and(|t| t.travel.is_some() || t.expedition);
         if !moving {
             present.entry(ship.star).or_default().insert(ship.owner);
+            shipped.insert((ship.star, ship.owner));
         }
     }
     for (i, system) in state.galaxy.systems.iter().enumerate() {
@@ -2778,9 +2779,14 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
     }
     let mut out = Vec::new();
     for (star, empires) in present {
-        let empires: Vec<EmpireId> = empires.into_iter().collect();
+        let mut empires: Vec<EmpireId> = empires.into_iter().collect();
         let first = out.len();
-        for (n, &a) in empires.iter().enumerate() {
+        let mut fleets = empires.len();
+        if !past {
+            empires.sort_by_key(|&e| !shipped.contains(&(star, e)));
+            fleets = empires.partition_point(|&e| shipped.contains(&(star, e)));
+        }
+        for (n, &a) in empires.iter().enumerate().take(fleets) {
             for &b in &empires[n + 1..] {
                 if state.diplomacy.hostile(a, b) {
                     out.push(Conflict {
@@ -2897,6 +2903,13 @@ pub const MOST_TASK_FORCES: usize = 10;
 /// The most of an empire's system ships that fight (`0x46bd90`).
 pub const MOST_SYSTEM_SHIPS: usize = 18;
 
+/// Whether a ship is one of a planet's orbital ships.
+fn is_orbital(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
+    state
+        .design(ship.owner, ship.design)
+        .is_some_and(|d| d.kind == crate::fleet::HullKind::Orbital)
+}
+
 /// Whether a ship waits for a task force. The original keeps such ships on
 /// the empire's own list (`+0x29c`), at no star, so they neither fight nor
 /// are fought. The Guardian's ships stand with the system's.
@@ -3005,7 +3018,10 @@ fn all_ships_at(state: &crate::GameState, star: StarId, owners: &[EmpireId]) -> 
                 && !s
                     .task_force
                     .and_then(|t| fleets.task_forces.get(t.0 as usize))
-                    .is_some_and(|t| t.travel.is_some())
+                    .is_some_and(|t| {
+                        let away = t.expedition && !state.past.older_scheduler_rows;
+                        t.travel.is_some() || away
+                    })
         })
         .collect()
 }
@@ -4816,6 +4832,105 @@ mod tests {
         assert_eq!((r[0].winner, r[0].called_off), (None, false));
         assert_eq!((r[0].ships, r[0].lost), ([1, 1], [0, 0]));
         assert_eq!(s.fleets.ships.iter().filter(|x| !x.gone).count(), 2);
+    }
+
+    /// Planets alone fight nobody, their orbital ships neither, and whoever
+    /// has a fleet is the first side (KLACKON's turn 206 at Tarsin and Tania).
+    #[test]
+    fn a_battle_needs_a_fleet() {
+        use crate::fleet::{HullKind, Rings, TaskForce};
+        use moo3_core::{ShipId, TaskForceId};
+        let e = EmpireId;
+        let mut s = met(false, crate::diplomacy::TOTAL_WAR_FRONT, [30, 30], None);
+        let star = StarId(5);
+        let orbit = 3;
+        let planets = [(1, 2), (2, orbit)].map(|(owner, orbit)| {
+            let mut p = crate::specials::tests::planet(1);
+            (p.owner, p.orbit) = (Some(e(owner)), orbit);
+            p
+        });
+        let systems = (0..6).map(|n| {
+            (n == star.0).then(|| crate::system::StarSystem {
+                star: crate::system::StarInfo {
+                    luminosity_class: "V".into(),
+                    spectral: "G2".into(),
+                    temperature: 5800,
+                    luminosity: Fixed::ONE,
+                    mass: Fixed::ONE,
+                    radius: Fixed::ONE,
+                    first_orbit: 1,
+                    age: 1000,
+                },
+                planets: planets.to_vec(),
+                blockaded: Vec::new(),
+                old_claims: Vec::new(),
+            })
+        });
+        s.galaxy.systems = systems.collect::<Vec<_>>().into();
+        s.fleets.ships.iter_mut().for_each(|x| x.gone = true);
+        assert!(find_battles(&s).is_empty());
+        // An orbital ship of empire 2 is no fleet, but it is a defence of its
+        // planet alone.
+        let mut orbital = s.empires[2].designs[0].clone();
+        orbital.kind = HullKind::Orbital;
+        s.empires[2].designs.push(orbital);
+        let ship = &mut s.fleets.ships[1];
+        (ship.gone, ship.design, ship.star, ship.orbit) = (false, 1, star, Some(orbit));
+        assert!(find_battles(&s).is_empty());
+        let side = crate::battle_missions::Side {
+            empires: vec![e(2)],
+            ..Default::default()
+        };
+        let strength = |s: &_| crate::battle_missions::strength(s, star, &side, true);
+        assert_eq!(strength(&s), Fixed::ZERO);
+        let hulls = crate::military_ai::orbital_hulls(&s);
+        assert_eq!(hulls.at(e(2), star, orbit), f(30).raw());
+        assert_eq!(hulls.at(e(2), star, orbit + 1), 0);
+        // A system ship is one, and the side that has it comes first.
+        s.fleets.ships[1].design = 0;
+        s.fleets.ships[1].orbit = None;
+        assert_eq!(strength(&s), f(30));
+        let found = find_battles(&s);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].empires, (e(2), e(1)));
+        // As until protocol 106.
+        s.fleets.ships[1].gone = true;
+        s.past.older_scheduler_rows = true;
+        assert_eq!(find_battles(&s)[0].empires, (e(1), e(2)));
+        s.past = Default::default();
+        // Ships away on an expedition fight nowhere.
+        s.fleets.ships[1].gone = false;
+        s.fleets.ships[1].task_force = Some(TaskForceId(0));
+        s.fleets.task_forces.push(TaskForce {
+            id: TaskForceId(0),
+            owner: e(2),
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star,
+            rings: Rings {
+                core: vec![ShipId(1)],
+                ..Rings::default()
+            },
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            scrapping: false,
+            expedition: false,
+            duty: None,
+            last_star: None,
+            blocked: false,
+            fresh: true,
+            strike_orbit: None,
+            landings: 0,
+            troops: Vec::new(),
+        });
+        assert_eq!(ships_at(&s, star, &[e(2)]), [1]);
+        s.fleets.task_forces[0].expedition = true;
+        assert!(ships_at(&s, star, &[e(2)]).is_empty());
     }
 
     /// The scheduler's strength is a ship count, with the assaulted planet

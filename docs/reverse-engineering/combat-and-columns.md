@@ -394,10 +394,15 @@ places and moves the task forces ("Where the sides start").
 ## Finding battles (pass 17)
 
 The turn's find-battles step (`0x4d0a50`) goes star by star. It collects
-the owners of the fleets at the star and the owners of its planets (two
-planet checks, `+0x12c` and one over the planet's items, decide which
-planets count; not traced). With fewer than two empires there is no
-battle. Otherwise, for every pair in order, it asks `0x5be180` whether
+the owners of the fleets at the star and the owners of its planets. An
+empire has a fleet there with a task force that is not away on an Antaran
+expedition, or with system ships (star slot `0x14c`). A planet's orbital
+ships are not among those: they are the planet's (slot 61). The empires
+with a fleet come first in the list, those with only planets after them,
+and the first of a pair is always one with a fleet. So two empires that
+have only planets at a star do not fight, however many bases they have
+(2026-12-29, QA's `kl206.gam`: no row for Tarsin). With fewer than two
+empires there is no battle. For every such pair it asks `0x5be180` whether
 they are hostile and makes a combat record (`0x188` bytes: a combat id,
 the star, a float from the random table, 500 as a fixed value at
 `+0xd8`, and one side entry per empire, flagged for a human player).
@@ -2039,8 +2044,11 @@ Defend, Hold, Intercept and Assault. With none open it is 5.
 10. `B` 3: code 0 when `P` is 0 or the target was found, else code 2.
     The game never sets policy 3 (`DefaultBorderPolicy` has 0 to 2).
 11. `B` 4: `d`, the average `RceDiplo` modifier of the side's empires,
-    rounded, and a plain list of two: 1 with weight `d + 1`, 0 with
-    `4 - d`. Drawing 1 gives code 2.
+    rounded, and a list of two, of the squared kind too (floor 0.2): 1
+    with weight `d + 1`, 0 with `4 - d`. Drawing 1 gives code 2. KLACKON's
+    `d` is 1, so the weights are 4 and 9 and it holds back 4 times in 13.
+    (Read as a plain list until protocol 106, 2 times in 5. Recorded in the
+    running original on `kl206.gam`, 2026-12-29: every roll is the port's.)
 12. Found: code 0.
 13. Otherwise code 1 when `M` is above `A x E`, else code 2.
 
@@ -2196,9 +2204,9 @@ The rows start on Cede Control, as the original's (`0x4746c0`).
   ships in the battle: the live ships of its task forces, less any that
   got away, and its system ships there. When a side's mission is Assault
   Planet, the owner of the planet it attacks gets 1 for the planet and 1
-  for each of the planet's orbital ships. The port does not know which
-  planet an orbital ship is at, so it counts all the owner has at the
-  star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both.
+  for each of the planet's orbital ships, and no other orbital ships count.
+  The port does not know which planet an orbital ship is at, so it counts
+  all the owner has at the star. On QA's turn-200 KLACKON save, Pinell is 11 against 19 in both.
   A finished row counts again by the same rule, so a ship that got away is
   not among those left: QA's notes have DEFEAT, 0/11 and 19/19 there, and
   the port loses 10 with 1 away and the enemy loses none, played,

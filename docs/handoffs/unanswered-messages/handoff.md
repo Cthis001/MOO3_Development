@@ -1,7 +1,5 @@
 # Handoff: diplomacy messages left unanswered (row 8.4), 2026-12-29
 
-Status lives in [`docs/project-plan.md`](../../project-plan.md).
-
 ## What this thread did
 
 [Plan and figures](../../plans/unanswered-messages.md). QA saw a message from the Mochlamg stay in the original's in-box from turn

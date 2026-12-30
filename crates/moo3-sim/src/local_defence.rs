@@ -414,10 +414,10 @@ impl Ctx<'_> {
         let row = if mine.len() == 1 {
             0
         } else {
-            let own = crate::military_ai::planet_defences(state, p);
-            let better = mine
-                .iter()
-                .any(|q| q.orbit != p.orbit && crate::military_ai::planet_defences(state, q) > own);
+            let at = moo3_core::StarId(star as u32);
+            let of = |q: &Planet| crate::military_ai::planet_defences(state, at, q);
+            let own = of(p);
+            let better = mine.iter().any(|q| q.orbit != p.orbit && of(q) > own);
             if better {
                 2
             } else {
@@ -562,11 +562,14 @@ pub(crate) fn most_first<T, K: Ord>(items: &mut [T], key: impl Fn(&T) -> K) {
 /// newest are thus the last of those with no defence.
 pub(crate) fn colonies_by_defence(state: &GameState, me: EmpireId) -> Vec<(usize, &Planet)> {
     let mut colonies = Vec::new();
+    let orbitals = crate::military_ai::orbital_hulls(state);
     for star in state.system_order(me).iter().map(|s| s.0 as usize) {
         let s = state.galaxy.systems.get(star).and_then(Option::as_ref);
         for p in s.iter().flat_map(|s| &s.planets) {
             if p.owner == Some(me) {
-                colonies.push((crate::military_ai::planet_defences(state, p), star, p));
+                let at = moo3_core::StarId(star as u32);
+                let d = crate::military_ai::planet_defences_with(state, at, p, Some(&orbitals));
+                colonies.push((d, star, p));
             }
         }
     }

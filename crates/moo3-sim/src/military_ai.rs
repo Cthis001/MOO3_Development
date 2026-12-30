@@ -2744,7 +2744,7 @@ pub fn system_guard(state: &GameState, me: EmpireId, star: usize) -> Fixed {
         .into_iter()
         .flat_map(|s| &s.planets)
         .filter(|p| p.owner == Some(me))
-        .map(|p| planet_defences(state, p))
+        .map(|p| planet_defences(state, StarId(star as u32), p))
         .min()
         .unwrap_or(Fixed::ZERO);
     ships + weakest
@@ -2754,9 +2754,40 @@ pub fn system_guard(state: &GameState, me: EmpireId, star: usize) -> Fixed {
 /// with every base and 56): its missile, direct fire and fighter bases
 /// (planet slot 373 over its buildings' ` MisBase`, `FireBase` and
 /// `FightBas`) and its planetary shields (`PlanShld`), each `5 x` the
-/// capacity of its owner's largest hull. Slot 61, the planet's own ships
-/// (`+0x194`), has nothing in the port, which keeps no ships at a planet.
-pub(crate) fn planet_defences(state: &GameState, planet: &crate::system::Planet) -> Fixed {
+/// capacity of its owner's largest hull; and the hull points of its orbital
+/// ships (slot 61, `0x6a96b0`, over the planet's own ships at `+0x194`).
+pub(crate) fn planet_defences(
+    state: &GameState,
+    star: StarId,
+    planet: &crate::system::Planet,
+) -> Fixed {
+    planet_defences_with(state, star, planet, None)
+}
+
+/// The hull points of every planet's orbital ships, as raw fixed-point
+/// numbers: for [`planet_defences_with`] over many planets.
+pub(crate) fn orbital_hulls(state: &GameState) -> crate::fleet::Stations {
+    let mut out = crate::fleet::Stations::default();
+    for s in state.fleets.ships.iter().filter(|s| !s.gone) {
+        if let Some(hull) = orbital_hull(state, s) {
+            out.add(s, hull.raw());
+        }
+    }
+    out
+}
+
+fn orbital_hull(state: &GameState, ship: &Ship) -> Option<Fixed> {
+    let design = state.design(ship.owner, ship.design)?;
+    (design.kind == HullKind::Orbital).then_some(design.combat.defenses.hull)
+}
+
+/// [`planet_defences`], with [`orbital_hulls`] when they are at hand.
+pub(crate) fn planet_defences_with(
+    state: &GameState,
+    star: StarId,
+    planet: &crate::system::Planet,
+    orbitals: Option<&crate::fleet::Stations>,
+) -> Fixed {
     let Some(races) = state.races.as_deref() else {
         return Fixed::ZERO;
     };
@@ -2775,10 +2806,22 @@ pub(crate) fn planet_defences(state: &GameState, planet: &crate::system::Planet)
     let per = planet.owner.map_or(Fixed::ZERO, |o| {
         largest_hull_capacity(state, o) * Fixed::from_int(5)
     });
+    let ships = match (planet.owner, orbitals) {
+        _ if state.past.older_scheduler_rows => Fixed::ZERO,
+        (None, _) => Fixed::ZERO,
+        (Some(o), Some(all)) => Fixed::from_raw(all.at(o, star, planet.orbit)),
+        (Some(o), None) => {
+            let ships = state.fleets.ships.iter();
+            ships
+                .filter(|s| !s.gone && s.owner == o && s.guards(star, planet.orbit))
+                .filter_map(|s| orbital_hull(state, s))
+                .fold(Fixed::ZERO, |a, h| a + h)
+        }
+    };
     [bases, shields]
         .iter()
         .filter(|&&n| n > 0)
-        .fold(Fixed::ZERO, |a, &n| a + Fixed::from_int(n) * per)
+        .fold(ships, |a, &n| a + Fixed::from_int(n) * per)
 }
 
 /// The New Orions punish the empire they marked (`0x638630`, the last of
@@ -2878,12 +2921,14 @@ pub fn smackdown(
             .and_then(|o| o.designs.get(usize::from(s.design)))
             .map_or(Fixed::ZERO, |d| d.combat.defenses.hull)
     };
-    let mut goal = planet_defences(state, planet);
+    // On a copy of the ships, but no orbital comes or goes in between.
+    let mut goal = planet_defences(state, star, planet);
     for s in fleets
         .ships
         .iter()
         .filter(|s| s.star == star && !s.gone && s.task_force.is_none())
         .filter(|s| !crate::battle::in_reserve(state, s))
+        .filter(|s| state.past.older_scheduler_rows || orbital_hull(state, s).is_none())
     {
         goal += hull_of(s);
     }

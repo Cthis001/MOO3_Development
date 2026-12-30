@@ -342,8 +342,9 @@ fn task_force_hull(state: &GameState, tf: usize, all: bool) -> Fixed {
 }
 
 /// A side's strength (`0x632550` plus `0x6326e0`): the hull points of its
-/// task forces in the battle and of its ships at the star outside task
-/// forces, the warships only or every ship. The original scales each
+/// task forces in the battle and of its system ships at the star, the
+/// warships only or every ship. Orbital ships count with their planet
+/// ([`target`]). The original scales each
 /// empire's ships by the technology factor (`0x631f30`) of every empire
 /// of the other side, but asks each of those empires about itself, so the
 /// factor is always 1 (bug 77); the port leaves it out. The ships outside task
@@ -479,8 +480,9 @@ fn target(
                 }
                 _ => Fixed::ONE,
             };
-            let mut own = crate::military_ai::planet_defences(state, planet);
-            if !state.past.stations_guard_all {
+            let mut own = crate::military_ai::planet_defences(state, star, planet);
+            // Protocol 101 had them count here alone.
+            if state.past.older_scheduler_rows && !state.past.stations_guard_all {
                 own += stations(state, star, planet);
             }
             let defence = own * factor + e;
@@ -587,8 +589,7 @@ pub fn choose(
     }
     if policy == NO_POLICY {
         let d = diplomatic_modifier(state, &me.empires);
-        let list = [(1u8, d + 1), (0u8, 4 - d)];
-        if crate::foreign_ai::plain_draw_by(&list, |n| dice.roll(n)) == Some(1) {
+        if holds_back(d, state.past.older_scheduler_rows, dice) {
             return (prefer(BLOCKADE, open), planet);
         }
     }
@@ -597,6 +598,21 @@ pub fn choose(
     }
     let code = if m > need * e { INTERCEPT } else { BLOCKADE };
     (prefer(code, open), planet)
+}
+
+/// Whether a side that never met the other holds back, drawn by its average
+/// `RceDiplo` modifier. The list is of the squared kind, like the targets':
+/// a race with 1 holds back 4 times in 13. With `plain` the weights count as
+/// they are.
+fn holds_back(d: i64, plain: bool, dice: &mut Dice) -> bool {
+    let list = [(true, d + 1), (false, 4 - d)];
+    let drawn = if plain {
+        crate::foreign_ai::plain_draw_by(&list, |n| dice.roll(n))
+    } else {
+        let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+        crate::ground::weighted_pick_by(&list, floor, |n| dice.roll(n))
+    };
+    drawn == Some(true)
 }
 
 /// The average `RceDiplo` modifier of a side's empires, rounded.
@@ -786,6 +802,20 @@ mod tests {
         assert_eq!(Dice::of_battle(0, StarId(0), 28).roll(1000), 614);
         // A turn's number is a byte.
         assert_eq!(Dice::of_battle(457, StarId(1), 28).roll(1000), 307);
+    }
+
+    #[test]
+    fn a_side_that_never_met_the_other_draws_as_the_original() {
+        // KLACKON's battles of turn 206 (205 here) with empires it never met,
+        // by star and slots, as recorded in the running original: the roll
+        // after the target's, for a race with `RceDiplo` 1.
+        let battles = [(2, 14), (21, 15), (25, 15), (43, 15), (55, 15), (83, 15)];
+        let back = battles.map(|(star, slots)| {
+            let mut dice = Dice::of_battle(205, StarId(star), slots);
+            dice.roll(1);
+            holds_back(1, false, &mut dice)
+        });
+        assert_eq!(back, [false, false, false, false, true, false]);
     }
 
     #[test]
