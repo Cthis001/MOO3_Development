@@ -317,7 +317,7 @@ first. Until protocol 40 a turn with only such battles went straight on.
     empire they play (`PlayerJoined`). A turn the host left in is played
     again from its start with the new host, whose first turn hands the
     old host's empire to the computer (it has no seat). The chat panel
-    shows "The host left; this empire hosts the game now." from the new
+    shows "The host is gone; this empire hosts the game now." from the new
     host. Once a turn's orders have come, the turn stands even if the
     host goes before the hash check (`client_turn_heard`), so a turn is
     never played twice. A player left alone hosts with no seats and
@@ -335,6 +335,12 @@ first. Until protocol 40 a turn with only such battles went straight on.
     others play on without it: its network game ends, with the same box and how to join
     again. No seat is taken by asking. One that heard nothing but did not stand still asks once, when it has a
     network: most likely its host is the one that is gone.
+    * At a port the system takes a connection also for a game that stands still, so the game has to answer as well (4.21,
+      `ask_at_port`), within 3 s. A port that only takes the call (`Knock::Taken`) counts as a host for a machine that was away, and
+      not for one that was there all the time: that one takes over, as when the host is gone.
+    * Only a machine that stood still is told that it did not answer (`GIVEN_UP`). One that was there and finds the others
+      playing is told that it lost touch with the host (`CUT_OFF`); one that cannot open the port or room because a silent
+      host still holds it is told that.
     * Left alone, it looks first and opens the game after.
     * With others after it in the line of new hosts it opens the game after one knock, since they wait only 15 s for it,
       and goes on knocking at the machines that are not its own while it waits. If one answers and nobody has come, it closes again.
@@ -367,7 +373,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     came to it), so one who comes back, the old host too, knows who hosts
     now and where the others are, and can go on if that host is lost.
   * A guest gives up a host that has said nothing for 60 s
-    (`turn::HOST_SILENCE`). The host sends heartbeats while it waits for
+    (`turn::HOST_SILENCE`). After 10 s (`turn::HOST_QUIET`, 4.21) its player is told that the host is not answering, and
+    when it is heard again (`News::Silent`, `News::Answers`): in the chat panel, and beside the host's name while the turn waits. The host sends heartbeats while it waits for
     commits and while battles are fought.
   * The host passes each `Commit` on as it comes, and `PlayerLeft` and
     `PlayerJoined` when someone leaves or returns (`turn::News`), so every

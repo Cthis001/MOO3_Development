@@ -20,7 +20,7 @@ Planet reads NO COMBAT, and Solocka on Assault Planet VICTORY at once, 7 / 7 aga
 
 ## Left
 
-* What the [last thread](../colony-landing-turn/handoff.md), [bombing at Urna](../system-ships-bombard/handoff.md) and [the scheduler's rows](../scheduler-rows/handoff.md) list under "Left" stands.
+* What the [last thread](../../handoffs/colony-landing-turn/handoff.md), [bombing at Urna](../../handoffs/system-ships-bombard/handoff.md) and [the scheduler's rows](../../handoffs/scheduler-rows/handoff.md) list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps
