@@ -323,6 +323,9 @@ turn. Otherwise every ship in the three rings, in order:
   From a new game's first turn a colony ship sent to a planet of its own system
   so founds the colony on turn 2 at climate classes 0 to 3 (1.1 a pod), and about turns
   6 to 9 at class 4 (0.8), in both games ([plan](../plans/first-turns.md)).
+  Each ship that lands is told, so a poor planet can have a landing line turns before its
+  colony is founded and another when a second ship completes the unit; ships that land
+  together count together ([plan](../plans/colony-landing-turn.md)).
 - with outpost pods (`0x462bc0`): fails if the planet is owned or has
   its outpost already (planet `+0x1a8`); otherwise marks that region as
   the outpost and settles it with `StartingPopulation[class][OutpostShip]`

@@ -1,9 +1,11 @@
-# Handoff: Urna I is bombed every turn (row 9.99), 2026-12-29
+# Handoff: when a landing founds a colony (row 9.72), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
+([Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
+[the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
+[the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
 [diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
 [what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
 [a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
@@ -181,31 +183,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/system-ships-bombard.md). A missing rule, not chance: an empire's **system ships** are an ordinary task
-force in a battle, and bomb the planet it won with the rest. The empire next door at Urna has six and no fleet, and bombs Urna I with
-them every turn. The port won the same battle at the same planet, but bombed with a strength of 0.
+[Plan and outcome](docs/plans/colony-landing-turn.md). No turn rule changed and no new network protocol was needed.
 
-Urna I is now struck on all 8 turns of the replays, and in 5 or 6 of them (dice) as many people die as in the original, to the last
-digit. Protocol 108, `rules-108.moo3save`; earlier games keep the old rule (`PastRules::system_ships_hold_fire`).
-
-It explains none of the other 34 of 104 in the long game: 29 of those are revolts and 5 are battles.
+* QA saw a landing in the port found its colony two turns later, with a second landing line, and one in the original
+  at once. Both games follow one rule, and each sequence comes out of the port: the planet is the empire's once a whole unit
+  of its people lives there.
+* **Port's game:** Eta Serpentis I takes 0.5 a pod. One ship landed on turn 28; a second, a SystemColony ship built on
+  turn 29 at Eta Serpentis II, landed on turn 30, which made the unit. The second line is the second ship's.
+* **Original's game:** Rosa III takes 0.35 a pod, but three colony ships stood at Rosa and landed together: 1.05. The
+  SitRep lists equal lines once. The port, from that very save, does the same on the same turn.
+* New test: `a_poor_planet_takes_two_colony_ships`.
 
 ## For QA
 
-From `qaB70_empty_planet_t221.gam`, only END TURN: the people of Urna I go down every turn in both games. A person's system ships count too: after a
-won assault with some of them in it, BOMBARD does more than the listed ships would.
+To compare landings, count the colony ships at the star first (three at Rosa) and look at the planet's class for the race.
 
 ## Left
 
-* **Revolts at Ching** in the long game (turns 61 to 99): 28 planets and turns only in the original against 4 only in the port. That is
-  no chance; the port's unrest there falls too soon.
-* **Five battles** of the long game differ: Sol and Werawaug on turn 37, Proxima 46, Barnard 59, Ladon 95. Since protocol 107 the port
-  also bombs Ching II on turns 92 and 93, the original does not.
+* The original's "task force has been formed and assigned to land" line on turn 28 was not in QA's picture, which shows
+  the top of the list only. The original's code posts it for the player (`0x6274c0`); scrolling down that list would show it.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A planet's struck count tells what hit it: 4 in the next save is a battle or bombardment, 5 a revolt (after the count ran down).
-* `TurnReport::schedule` has only a person's battles; look at `battles` and `attacks` for those between computers.
-* `MOO3_RE/urna104`: `zz_urna.rs` compares both kinds over a folder of saves (`readme.txt`). The long game's saves were never
-  loaded in between, so do not call `relist()` for them.
+* Two landing lines for one planet are two ships.
+* QA's `port_AutoSave_T30.moo3save` is from a play without the colony order; the pictures are from another.
+* `TurnReport::reports` has a turn's reports, `GameState::reports` is empty after `advance`.
+* A `.moo3save` of another build reads its stored state only in that build: `git archive` it and run the probe there
+  (`MOO3_RE/colony_land`).
