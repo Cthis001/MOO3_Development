@@ -1,7 +1,5 @@
 # Handoff: the Combat Scheduler's rows against the original's (row 8.1), 2026-12-29
 
-Status lives in [`docs/project-plan.md`](../../project-plan.md).
-
 ## What this thread did
 
 [Plan and outcome](../../plans/8.1-scheduler-rows.md). On QA's `kl206.gam` (KLACKON T206) all ten rows of SPACE COMBAT PHASE (who
