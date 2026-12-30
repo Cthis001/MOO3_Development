@@ -3369,7 +3369,10 @@ fn spend_budgets(
             &mut planet.planet_queue,
             bought.planetary_points,
         ));
-        let sites = area_sites(rules, &info, &mods, planet, empire.owners_judge_sites);
+        // An area destroyed since the last turn still takes its room.
+        let seen = crate::planet_buildings::with_ruins(planet);
+        let sites = area_sites(rules, &info, &mods, &seen, empire.owners_judge_sites);
+        drop(seen);
         let zones = planet.zones.clone();
         let (built, dropped) = crate::shipyard::progress_checked(
             &mut planet.improvement_queue,
@@ -4436,6 +4439,7 @@ mod tests {
         Planet {
             migration_targets: 0,
             condemned: Vec::new(),
+            ruins: Vec::new(),
             leader: None,
             name: String::new(),
             moves: Default::default(),

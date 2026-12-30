@@ -27,6 +27,7 @@ use crate::ground::{Trooper, UnitRows};
 use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
 use crate::modifiers::Tag;
+use crate::planet_buildings::Ruin;
 use crate::system::{Body, Planet, Region, StarInfo, StarSystem};
 use crate::targets::Target;
 
@@ -240,6 +241,45 @@ fn region(r: &gam::Region) -> Region {
         kept,
         specials: r.specials.iter().filter_map(special).collect(),
         marked,
+    }
+}
+
+/// What each planet of a save lost in the turn before, by star and orbit
+/// ([`Ruin`]): the planet's and its regions' buildings and the general areas
+/// marked destroyed.
+pub fn ruins(g: &gam::Galaxy) -> Vec<(usize, u8, Vec<Ruin>)> {
+    let lost = |units: &[gam::Unit]| -> Vec<Tag> {
+        let gone = units.iter().filter(|u| u.field_1c[0] != 0);
+        gone.map(|u| tag(u.tag)).collect()
+    };
+    let mut out = Vec::new();
+    for (star, s) in g.stars.iter().enumerate() {
+        for p in &s.planets {
+            let Some(c) = &p.colony else { continue };
+            let mut found: Vec<Ruin> = lost(&c.units).into_iter().map(Ruin::Planet).collect();
+            for (i, r) in (0u8..).zip(&p.regions) {
+                found.extend(lost(&r.units).into_iter().map(|b| Ruin::Region(i, b)));
+                let areas = r.activities[..2].iter().flatten();
+                for a in areas.filter(|a| a.field_0c[0] != 0) {
+                    found.push(Ruin::Area(i, a.kind as u8));
+                }
+            }
+            if !found.is_empty() {
+                out.push((star, p.body.field_0c[1], found));
+            }
+        }
+    }
+    out
+}
+
+/// Puts what [`ruins`] found on the planets made from the save.
+pub fn set_ruins(galaxy: &mut Galaxy, ruins: Vec<(usize, u8, Vec<Ruin>)>) {
+    for (star, orbit, found) in ruins {
+        let system = galaxy.systems.get_mut(star).and_then(Option::as_mut);
+        let mut planets = system.into_iter().flat_map(|s| &mut s.planets);
+        if let Some(p) = planets.find(|p| p.orbit == orbit) {
+            p.ruins = found;
+        }
     }
 }
 
@@ -516,6 +556,7 @@ fn planet(p: &gam::Planet) -> Planet {
         // Set once the empires are known ([`empires`]).
         migration_targets: 0,
         condemned: Vec::new(),
+        ruins: Vec::new(),
         leader: None,
         name: String::new(),
         moves: Default::default(),
