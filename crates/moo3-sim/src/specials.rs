@@ -1404,6 +1404,7 @@ pub(crate) mod tests {
         Planet {
             migration_targets: 0,
             condemned: Vec::new(),
+            ruins: Vec::new(),
             leader: None,
             name: String::new(),
             moves: Default::default(),

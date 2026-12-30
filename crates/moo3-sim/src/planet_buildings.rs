@@ -178,8 +178,58 @@ impl BuildingRule {
     }
 }
 
+/// Something destroyed on a planet since its last turn began. The original
+/// only marks it (building `+0x1c`, area `+0xc`) and clears it away as the
+/// planet's next turn starts (`0x6a5760`). It does nothing any more, but until
+/// then a planet or region still has the building ([`has`], [`place_code`]),
+/// so it is not ordered again, and the area still takes its room and counts
+/// for the governor ([`with_ruins`]). A building lost from an area that stands
+/// leaves none: the area is asked for one that is not marked (`0x669940`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Ruin {
+    /// One of the planet's own buildings.
+    Planet(Tag),
+    /// A building of the region.
+    Region(u8, Tag),
+    /// An area of the region, by its kind.
+    Area(u8, u8),
+}
+
+/// What [`Region::marked`](crate::system::Region) says of an area that
+/// [`with_ruins`] put back: nothing can be built in it.
+const RUINED: u8 = 0xff;
+
+/// `planet` as its governor sees it: with the areas destroyed since its last
+/// turn still in their regions. Their buildings are not put back, as nothing
+/// asks for those.
+pub(crate) fn with_ruins(planet: &Planet) -> std::borrow::Cow<'_, Planet> {
+    let mut out = std::borrow::Cow::Borrowed(planet);
+    for ruin in &planet.ruins {
+        let Ruin::Area(region, kind) = *ruin else {
+            continue;
+        };
+        let region = usize::from(region);
+        let free = planet.body.regions.get(region).is_some();
+        let Some(kind) = AreaKind::from_code(i64::from(kind)).filter(|_| free) else {
+            continue;
+        };
+        let r = &mut out.to_mut().body.regions[region];
+        if let Some(slot) = r.areas.0[..2].iter().position(Option::is_none) {
+            r.areas.0[slot] = Some(kind);
+            r.marked[slot] = Some(RUINED);
+        }
+    }
+    out
+}
+
+/// Whether the area in `slot` of `region` is one [`with_ruins`] put back.
+pub(crate) fn ruined(region: &Region, slot: usize) -> bool {
+    region.marked[slot] == Some(RUINED)
+}
+
 /// Whether `planet` has the building `id` (planet slot 274, `0x6a33a0`):
-/// a seat in one of its areas, else on the planet's own list.
+/// a seat in one of its areas, else on the planet's own list, where one
+/// destroyed since its last turn still is ([`Ruin`]).
 pub fn has(planet: &Planet, id: Tag) -> bool {
     if id == SYSTEM_SEAT || id == IMPERIAL_SEAT {
         return planet
@@ -188,7 +238,7 @@ pub fn has(planet: &Planet, id: Tag) -> bool {
             .iter()
             .any(|r| r.area_buildings.iter().any(|a| a.contains(&id)));
     }
-    planet.buildings.contains(&id)
+    planet.buildings.contains(&id) || planet.ruins.contains(&Ruin::Planet(id))
 }
 
 /// `owner` loses `region`: the system and imperial seats in its general
@@ -286,7 +336,7 @@ fn area_takes(b: &BuildingRule, id: Tag, kind: AreaKind, region: &Region, slot: 
     if b.min_region_pop.is_some_and(|m| region.population < m) {
         return false;
     }
-    if region.areas.0.get(slot).copied().flatten() != Some(kind) {
+    if region.areas.0.get(slot).copied().flatten() != Some(kind) || ruined(region, slot) {
         return false;
     }
     let have = &region.area_buildings[slot];
@@ -348,7 +398,8 @@ pub fn place_code(
         Some(Place::Region) => {
             let mut code = 0;
             for (r, region) in planet.body.regions.iter().enumerate() {
-                if region.buildings.contains(&id) {
+                let ruin = Ruin::Region(r as u8, id);
+                if region.buildings.contains(&id) || planet.ruins.contains(&ruin) {
                     continue;
                 }
                 if b.min_region_pop.is_some_and(|m| region.population < m) {
@@ -781,10 +832,12 @@ pub fn collateral(
         }
         match spot {
             Spot::Planet(i) => {
-                planet.buildings.remove(i);
+                let id = planet.buildings.remove(i);
+                planet.ruins.push(Ruin::Planet(id));
             }
             Spot::Region(i) => {
-                planet.body.regions[region].buildings.remove(i);
+                let id = planet.body.regions[region].buildings.remove(i);
+                planet.ruins.push(Ruin::Region(region as u8, id));
             }
             Spot::Area(s, i) => {
                 planet.body.regions[region].area_buildings[s].remove(i);
@@ -793,6 +846,9 @@ pub fn collateral(
     }
     for slot in (0..2).rev() {
         if areas_gone[slot] {
+            let kind = planet.body.regions[region].areas.0[slot];
+            let ruin = kind.map(|k| Ruin::Area(region as u8, k.code()));
+            planet.ruins.extend(ruin);
             remove_area(planet, region, slot);
         }
     }
@@ -1047,6 +1103,7 @@ pub(crate) mod tests {
         Planet {
             migration_targets: 0,
             condemned: Vec::new(),
+            ruins: Vec::new(),
             leader: None,
             name: String::new(),
             moves: Default::default(),
@@ -1354,6 +1411,43 @@ pub(crate) mod tests {
         assert!(has(&p, SYSTEM_SEAT));
     }
 
+    /// What was destroyed still counts until the planet's next turn: a
+    /// building is not ordered again, and an area keeps its room but takes
+    /// nothing new.
+    #[test]
+    fn ruins_count_until_the_next_turn() {
+        let rule = |id: &str, place| {
+            let mut a = app(id, 1, Vec::new());
+            a.building.place = Some(place);
+            a
+        };
+        let lab = rule("Lab", Place::Planet);
+        let shed = rule("Shed", Place::Region);
+        let farm = rule("Silo", Place::Area(AreaKind::Farm));
+        let rules = ResearchRules::default();
+        let general = [Some(AreaKind::Mine), None, None];
+        let mut p = planet(vec![region(general, 6)]);
+        let f = facts(&[1]);
+        assert_eq!(allowance(&rules, &p, &lab), 1);
+        assert_ne!(place_code(&shed, &p, &W, &f), 0);
+        p.ruins = vec![
+            Ruin::Planet(Tag::new("Lab")),
+            Ruin::Region(0, Tag::new("Shed")),
+            Ruin::Area(0, AreaKind::Farm.code()),
+        ];
+        assert_eq!(allowance(&rules, &p, &lab), 0);
+        assert_eq!(place_code(&shed, &p, &W, &f), 0);
+        let seen = with_ruins(&p);
+        let areas = seen.body.regions[0].areas.0;
+        assert_eq!(areas, [Some(AreaKind::Mine), Some(AreaKind::Farm), None]);
+        assert!(ruined(&seen.body.regions[0], 1) && !ruined(&seen.body.regions[0], 0));
+        assert_eq!(place_code(&farm, &seen, &W, &f), 0);
+        // The planet itself is as it was, and a standing farm takes one.
+        assert_eq!(p.body.regions[0].areas.0, general);
+        p.body.regions[0].areas.0[1] = Some(AreaKind::Farm);
+        assert_ne!(place_code(&farm, &p, &W, &f), 0);
+    }
+
     fn collat_rules(size: i64, chance: i64) -> ResearchRules {
         let mut apps = vec![
             app(
@@ -1383,6 +1477,7 @@ pub(crate) mod tests {
         let mut rng = moo3_core::GameRng::new(4);
         assert_eq!(collateral(&r, &mut p, 0, 3, 1, &mut rng), 1);
         assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
+        assert_eq!(p.ruins, [Ruin::Region(0, Tag::new("Bunker"))]);
         // A chance of 0 never destroys; a building without ` CollatSz` is
         // never a target, and nothing to aim at means no rolls.
         let mut p = planet(vec![region([None; 3], 5)]);

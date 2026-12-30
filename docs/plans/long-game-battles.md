@@ -38,7 +38,7 @@ In the port the strike is now a branch of `bombardment::phase` like any computer
 
 ## Left
 
-**Ching on turns 92 and 93**, the battle the port adds. Not this rule, and not chance: empires 6 and 7 meet there with even
+(Settled since: [the even battle at Ching](ching-even-battle.md).) **Ching on turns 92 and 93**, the battle the port adds. Not this rule, and not chance: empires 6 and 7 meet there with even
 forces (hull 864 and 765). In the original 6 loses nothing and wins on both turns; in the port 7 wins in 60 of 60 dice, stays, and then takes
 on and bombards Ching II. Why the port's battle turns out the other way was not looked into. Three ships against four, away from the planets:
 `SysLcrCar196`, `StrDesSR113`, `StrLcrCar147` against `StrDesSR140`, two `StrFriPtD157`, `StrLcrLR183`.

@@ -273,7 +273,11 @@ pub fn offered(planet: &Planet, kind: u8) -> bool {
         .iter()
         .filter(|i| i.building.is_none() && i.design != 8)
         .count();
-    let built: usize = planet.body.regions.iter().map(areas).sum();
+    let stand = |r: &crate::system::Region| {
+        let ruins = (0..2).filter(|&s| crate::planet_buildings::ruined(r, s));
+        areas(r) - ruins.count()
+    };
+    let built: usize = planet.body.regions.iter().map(stand).sum();
     let mut regions = planet.body.regions.iter().enumerate();
     let room = regions.any(|(i, r)| areas(r) + planned_in(&planet.zones, i) < 2);
     (room && queued + built < places(planet)) || !asked_for(&planet.zones, kind).is_empty()
@@ -492,6 +496,7 @@ pub(crate) mod tests {
         Planet {
             migration_targets: 0,
             condemned: Vec::new(),
+            ruins: Vec::new(),
             leader: None,
             name: String::new(),
             moves: Default::default(),

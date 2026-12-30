@@ -2474,6 +2474,10 @@ kinds 1 and 5, into the goal's `+0xb0` and `+0xb2`). After that it acts
 every 5 seconds (`+0x18`), with the same jitter as the shooting AI: a
 third of the period in tenths and one more, so a coin flip and a roll
 below 18 tenths either way, both from the global generator `0x9d8bf4`.
+The time of the last decision starts at 0 (`0x543320`), by the battle's own
+clock (`*(+0x38)+4`), which starts where the game's stands (32 to 45 in the
+replays of Ching): so **the first decision comes as the battle starts** (the
+port's came five seconds in until protocol 117).
 Each time it runs slots 4, 5 and 6; slot 6 (`0x544340`) calls slot 8
 and then slot 7.
 
@@ -2495,7 +2499,11 @@ missiles in flight). When neither side can, the battle ends
    compared (bug 32).
 3. Summed over the side's task forces that are not gone, retreating or
    away: its ships and its estimated damage (`+0xc8`). The same for the
-   enemy.
+   enemy. **Fighters in flight are task forces too** (kind 3) with an estimate
+   of their own, so their damage is in the sum, though they are not in the
+   count of ships (`0x5a8490`): a carrier stays while its fighters live. The
+   port left them out until protocol 117
+   ([plan](../plans/ching-even-battle.md)).
 4. `R` is the side's damage over the enemy's, or the side's own figure
    when the enemy's is nothing.
 

@@ -428,6 +428,16 @@ impl Ground {
         }
     }
 
+    /// As until network protocol 115 ([`Tactics::retreats_by_ships`]).
+    fn retreats_by_ships(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.retreats_by_ships();
+        }
+    }
+
     /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
     fn stops_when_decided(&mut self) {
         if let Self::Map {
@@ -1062,8 +1072,8 @@ pub struct RetreatRule {
 /// What a side sees when it decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Odds {
-    /// The damage a second its task forces and planets are estimated to
-    /// do, and the enemy's.
+    /// The damage a second its task forces, fighters in flight and planets
+    /// are estimated to do, and the enemy's.
     pub own_damage: Fixed,
     pub enemy_damage: Fixed,
     /// Its ships still fighting, and the enemy's.
@@ -1150,6 +1160,13 @@ struct Watch {
     /// Each entry's estimate, kept from the last time it was above
     /// nothing (`0x552b00` stores `+0xc8` only then).
     estimate: Vec<Fixed>,
+    /// What the fighters each side has in flight are estimated to do: they
+    /// are task forces of their own (kind 3), and the sums (`0x5423f0`) take
+    /// every kind.
+    flying: [Fixed; 2],
+    /// Whether [`Self::flying`] counts and a side first decides as the
+    /// battle starts ([`Tactics::retreats_by_all`]).
+    by_all: bool,
 }
 
 impl Watch {
@@ -1170,6 +1187,8 @@ impl Watch {
             told: Vec::new(),
             estimate: vec![Fixed::ZERO; ships.len()],
             entry,
+            flying: [Fixed::ZERO; 2],
+            by_all: false,
         };
         for side in 0..2u8 {
             let s = usize::from(side);
@@ -1179,6 +1198,17 @@ impl Watch {
             w.check_at[s] = (rules[s].is_some() && can_go).then_some(RETREAT_CHECK);
         }
         w
+    }
+
+    /// The original's way ([`Tactics::retreats_by_all`]). The goal's next
+    /// decision is due five seconds after 0 by the battle's clock, which is
+    /// past that when a battle starts (`0x543320`, `0x5445d0`): the first
+    /// comes at once.
+    fn by_all(&mut self) {
+        self.by_all = true;
+        for at in self.check_at.iter_mut().flatten() {
+            *at = 0;
+        }
     }
 
     /// A ship whose task force has been told to go is out of the counts
@@ -1216,11 +1246,18 @@ impl Watch {
                 *kept = new;
             }
         }
+        self.flying = [Fixed::ZERO; 2];
+        for s in ships.iter().filter(|s| self.by_all && s.fighter) {
+            for m in s.mounts.iter().filter(|_| s.present()) {
+                self.flying[usize::from(s.side)] += damage_rate(&m.weapon, &at);
+            }
+        }
     }
 
-    /// A side's estimates summed over its entries still fighting.
+    /// A side's estimates summed over its entries still fighting and its
+    /// fighters in flight, which nobody tells to go.
     fn damage(&self, ships: &[CombatShip], side: u8) -> Fixed {
-        let mut sum = Fixed::ZERO;
+        let mut sum = self.flying[usize::from(side)];
         for e in 0..self.estimate.len() {
             let fights = self.entry.iter().enumerate().any(|(i, &x)| {
                 x == e && ships[i].side == side && ships[i].present() && !self.going(&ships[i])
@@ -1433,6 +1470,9 @@ pub fn resolve_on(
     let full: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
     let mut gone = vec![false; ships.len()];
     let mut watch = Watch::new(&ships, rules);
+    if ground.tactics().is_some_and(Tactics::retreats_by_all) {
+        watch.by_all();
+    }
     let mut ended_at = 0;
     let mut quiet_from = 0;
     let mut volleys = 0;
@@ -3481,6 +3521,9 @@ pub fn fight_scheduled_battles(
             if state.past.before_reaches {
                 ground.before_reaches();
             }
+            if state.past.retreats_by_ships {
+                ground.retreats_by_ships();
+            }
             if state.past.battles_stop_when_decided {
                 ground.stops_when_decided();
             }
@@ -4331,6 +4374,22 @@ mod tests {
         w.estimate(&ships);
         assert_eq!(w.damage(&ships, 0), one);
         assert_eq!(w.count(&ships, 0), 1);
+        // Fighters in flight count in the damage and not among the ships;
+        // by the rules before they did not count.
+        let mut wing = grouped(0, 2, 5, 0);
+        wing.fighter = true;
+        wing.group = None;
+        ships.push(wing);
+        w.estimate(&ships);
+        assert_eq!((w.damage(&ships, 0), w.count(&ships, 0)), (one, 1));
+        assert_eq!(w.check_at, [Some(RETREAT_CHECK); 2]);
+        w.by_all();
+        assert_eq!(w.check_at, [Some(0); 2]);
+        w.estimate(&ships);
+        assert_eq!(w.damage(&ships, 0), one + one + one);
+        assert_eq!(w.count(&ships, 0), 1);
+        ships.pop();
+        w.estimate(&ships);
         // Told to go, it is out of both sums.
         w.away_at[0] = Some(1);
         assert_eq!((w.damage(&ships, 0), w.count(&ships, 0)), (Fixed::ZERO, 0));

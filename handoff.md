@@ -1,9 +1,10 @@
-# Handoff: computer empires' attacks and trades (rows 7.4 and 7.8), 2026-12-30
+# Handoff: the even battle at Ching (row 9.99), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
+([computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
+[a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
 [allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
 [BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
@@ -196,38 +197,38 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/computer-attacks.md). Network protocol 115, two faults put right, both measured in new games with 8 computers
-(13 of the original's against 24 of the port's):
+[Plan and outcome](docs/plans/ching-even-battle.md); write-up "What was destroyed the turn before" in
+[planet-governor.md](docs/reverse-engineering/planet-governor.md). Two turn rules: protocol 117.
 
-* **In a new game no computer could attack a home star**, nor get past one. The original puts every home among its owner's border and
-  threatened stars as it makes the game (`0x4062d0`); the port did not. Now it does (`frontier::new_homes`, `PastRules::homes_unmarked`).
-  Til-Maul, which sat with 104 warships beside player 2's home for 141 turns, was shut in by this. Attacks set out by turn 122: 54.2 a game
-  now, 55.7 in the original, 41.7 before.
-* **Computers traded technologies only.** In the original their exchanges draw from planets and promises too, and most planets that change owner
-  in peace go that way. They ask for planets where they have settled in the same system (the figure is in `presence.rs`, and is read from the
-  original's saves). The port also weighed technologies far too high. Both are `PastRules::technologies_only_traded` before 115.
-* **A second player changes no rule.** Two idle people shut in more computers than one, as their homes could not be attacked. That is gone too.
+* **What a revolt, a bombardment or an event destroys on a planet counts for its viceroy until the planet's next turn starts**, as in the
+  original: he does not order the building again at once, and a destroyed area keeps its room
+  (`planet_buildings::Ruin`, `PastRules::ruins_go_at_once`).
+* That was turn 93 at Ching: the port's viceroy rebuilt a government area and Decomposition Centers with the points the original put in a
+  missile ship, which was then ready for the battle and won it. Now the ship is ready, and 6 wins, in 30 of 40 dice (0 before); in the
+  original in 6 of 10, and in the save.
+* **A side in a battle first decides about breaking off as the battle starts, and counts its fighters in flight** in what it can do, as in
+  the original (`battle::Watch::by_all`, `PastRules::retreats_by_ships`; "Retreats" in
+  [combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md)). A carrier stays while its fighters live. The port decided five
+  seconds in and by the ships' guns alone.
+* That was part of turn 92 at Ching. The original's own result there is rare: played on from its save with 35 other dice it comes once, and
+  empire 6 keeps the field in 3.
 
 ## For QA
 
-* A new game is needed: the homes of games begun before this build stay as they were. With 8 computers, look whether empires at war with a player
-  next door set out, and whether home stars see battles by turn 80 to 140.
-* A planet that changes owner between two allied computers without a fight is a trade, not a fault. A computer may ask a player for a planet in an
-  exchange, in a system where both have settled.
+Nothing to click. After a revolt destroys a building, the planet's viceroy orders it again a turn later than before. In a battle, the
+computer's carriers may stay longer, and a side with no chance may turn away in its first seconds.
 
 ## Left
 
-* Computers keep about a fifth fewer warships in task forces than the original's in these games (turn 80: 3.9 against 4.9 an empire;
-  turn 122: 9.4 against 11.4), before the change too. The ships at home agree. Not looked into.
-* What the handoffs above list under "Left" stands.
+* **Empire 6 keeps the field on turn 92 at Ching** in 3 of 35 in the original and never in the port (0 of 40): after two of its task forces
+  left, 7's force stops about 65 seconds in and does not go for the third. The plan above has the details.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A game loaded from one of the original's saves brings its sets of stars with it. What goes wrong as a new game is made never shows in a
-  comparison that starts from such a save: play new games in both (`tests/attack_compare.rs`, `new_games`).
-* A planet with a new owner is not always a conquest. The column `peaceful` of that tool counts those got from an empire not at war with the new
-  owner.
-* The original's saves keep every exchange with each item's worths and its weight in the draw (`gam::small::ExchangeItem`), so a rule about them
-  can be checked exactly, without dice.
-* The long game's empire numbers move at turn 67, so match owners by name before counting captures.
+* A thing in a save marked destroyed is not gone for everyone: some of the original's questions pass over the mark and some do not. The
+  table is in the write-up above.
+* Play the original itself on from a save with other dice before calling a difference a fault: its own save can be the rare one.
+* A battle nobody plays runs about 17 times faster than the clock at `0x9c7098`. The battle's own clock is the double at `*(*(S+0x38)+4)`.
+* A parity floor can fall though a rule is right: its saves are one throw of the dice each. The floor "battle ships" of the long game was set
+  anew here; the original's replays of those battles agree with the port.
