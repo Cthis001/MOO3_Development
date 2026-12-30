@@ -307,7 +307,7 @@ of those saves, settled 9 of them before and 58 since. The other 41 are not trac
 battle stays in the empire's list until the next turn ("One with no ship left"
 above), and in the port it still kept landings off. In the original it does not: in
 the saves of five turns (h2_2 114 and 126, h1_5 106 and 111, h2_1 110 of the computer
-games) colony ships settle beside one. Since network protocol 120 it keeps nobody
+games) colony ships settle beside one. Since network protocol 123 it keeps nobody
 off (`PastRules::lost_keep_away`). After turn 80 of 13 games
 the port, one turn from each save, now settles 278 planets, 269 before; the original 281.
 It does not matter whose turn comes first: beside such a force of an empire

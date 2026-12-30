@@ -180,7 +180,7 @@ mod tests {
 
     /// Each empire's turn runs whole before the next one's, so a colony ship
     /// that has landed no longer blockades the empires after its owner, only
-    /// those before. Until network protocol 119 it did all of them.
+    /// those before. Until network protocol 122 it did all of them.
     #[test]
     fn a_landed_colony_ship_blockades_the_empires_before_its_own() {
         let mut state = GameState::new(1, &Default::default());

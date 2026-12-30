@@ -1259,7 +1259,9 @@ computer empire may attack stars it has never seen.
     `SpeciesBaseRel` (`0x9e3844`) kept between -200 and 200.
   * A defensive front halves it. Policy 3 doubles it.
   * Against a person's empire at a difficulty above 1, it is multiplied
-    by the difficulty.
+    by the difficulty. The code asks for the local player's number or
+    type 2, so the player's empire under auto-run counts too (in the port
+    since protocol 121).
   * If this empire already attacks that one (the gather's mask), it is
     doubled.
   * If a star is in the empire's `+0x35c` set it is tripled, or if it is

@@ -538,7 +538,7 @@ mod tests {
 
     /// To a colony ship a star counts as inside its empire only when its
     /// lanes lead to the empire's own systems, not as soon as they are known
-    /// (network protocol 120).
+    /// (network protocol 123).
     #[test]
     fn a_known_star_with_an_open_way_out_is_not_inside_for_settlers() {
         // 0 - 1 - 2 ... - 12, every star explored.

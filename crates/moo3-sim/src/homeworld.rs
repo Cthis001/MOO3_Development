@@ -4308,7 +4308,7 @@ mod tests {
 
     /// Farms can work in a region whose people the climate suits, whoever
     /// owns the planet, and in an empty one if it suits most of the planet's
-    /// people (`0x6c04e0`). Until network protocol 119 it was the owner's
+    /// people (`0x6c04e0`). Until network protocol 122 it was the owner's
     /// race alone that counted.
     #[test]
     fn farms_reach_the_climate_for_those_who_live_in_the_region() {

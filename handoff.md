@@ -1,9 +1,11 @@
-# Handoff: a woken host looks for its players once (row 4.17), 2026-12-30
+# Handoff: how many planets computer empires hold (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
+([computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
+[a woken host looks for its players once](docs/handoffs/looks-once/handoff.md),
+[the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
 [the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
 [the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
 [computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
@@ -202,22 +204,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/looks-once.md). `who_comes_back_hears_how_the_turn_stands` failed once at full load on 99c93d67. It was a fault of
-the game (since row 4.17), and the test left it to the PC's speed whether it showed.
+[Plan and outcome](docs/plans/planets-from-turn-100.md). Protocol 123 (122 went to another thread). Four rules differed and are the original's now:
 
-* A host whose computer stood still for 11 seconds looks, once its last player is lost, whether the players went on without it. That takes 15
-  seconds or more, with its door shut and nothing told. It did so again for the same stop when a player who had come in since left, within a minute.
-* Now a stop is settled while the host has nobody at its table: it looks once, and never for a player who came in after the stop.
-* The old test plays a host that is there all the time, so that is set and not measured. `Awake::after_a_stop`, for tests, no longer
-  notices real stops of a busy PC.
-* No message and no turn rule changed; the protocol number stays 119.
+* A task force wiped out in the turn's battle keeps no colony ship from landing at its star.
+* Whether a region may farm goes by the people who live there, not by the planet's owner.
+* A colony ship that has landed blockades nobody whose empire comes after its owner's: empires take their whole turns in order.
+* For a colony ship's choice a star is inside its empire only when its lanes are enclosed by the empire's systems, not as soon as they are known.
 
-Measured with `starve.py` (12 copies on two processors with two busy loops of high priority): the old code, its host set to have just stood still,
-failed 6 of 12, one with the reported words; the new code passed 12 of 12, and the new test 6 of 6. On the old code the new test fails.
+**The gap is not closed.** New games still have 11.7 planets a computer empire at turn 100 against 12.9; the original's own games played on have 12.3.
+Single turns from all the original's saves now agree within chance: 1,912 planets gained against 1,942, 169 lost against 168.
 
 ## Left
 
-* While a host does look for its players (15 seconds, a minute at most), its player is told nothing until it is done. That is row 4.17's design: it cannot yet
-  say whether they left or gave it up.
-* Not tried between two PCs with a real sleep.
-* What [the thread before](docs/handoffs/right-reason/handoff.md) lists under "Left" stands.
+* What builds up over 100 turns to about half a planet an empire, though single turns agree. Where to look first is at the end of the plan.
+* People a scout finds make their planet a colony a turn later than in the original (rare).
+* What [the thread before](docs/handoffs/idle-fleets-at-home/handoff.md) lists under "Left" stands, but for its line on fewer planets.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+
+## Traps
+
+* From turn 111 on `h3_1`, and from 108 on `h3_2`, hold another game's saves.
+* How often a colony ship has failed to land is not in the original's saves, so one turn from a save runs a turn behind there. `one_turn` in
+  `crates/moo3-sim/tests/planet_compare.rs` corrects for it.
+* Empire 1 of those games is a person under auto-run. Played one turn from a save it gets no orders: leave it out.
+* Growth of people has a step of 2% by dice. Listing only the cases where the original has more makes it look like a rule.
+* Output, probes and scripts are in `MOO3_RE/planets120`.

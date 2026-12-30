@@ -861,7 +861,7 @@ impl Plan<'_> {
             }
             let human = state
                 .empire(other)
-                .is_some_and(|e| e.controller == crate::empire::Controller::Human);
+                .is_some_and(|e| state.plays_as_person(e));
             let difficulty = self.races.difficulty as i64;
             if human && difficulty > 1 {
                 w = w * Fixed::from_int(difficulty);
