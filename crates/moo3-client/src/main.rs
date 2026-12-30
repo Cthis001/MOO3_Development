@@ -1463,6 +1463,8 @@ struct Hud {
     left_said: std::collections::BTreeSet<EmpireId>,
     /// The players who came back, whose empires the next turn gives them.
     players_back: std::collections::BTreeSet<EmpireId>,
+    /// The host's empire while it does not answer.
+    host_silent: Option<EmpireId>,
     /// Since when the chat panel's tab blinks, for a line that came while it
     /// was shut, and whether it is lit now.
     chat_blink: Option<std::time::Instant>,
@@ -3176,6 +3178,7 @@ impl Hud {
             ended: Default::default(),
             left_said: Default::default(),
             players_back: Default::default(),
+            host_silent: None,
             chat_blink: None,
             chat_lit: false,
             net_lost: false,
@@ -5745,8 +5748,9 @@ impl Hud {
     fn turn_done(&mut self, session: &Session, report: &TurnReport) {
         self.follow_new_forces(session);
         self.list_fleets(&session.state);
-        // The map as a turn opens it has the chat panel shut (`0x44f210`).
-        self.chat.open = false;
+        // The map as a turn opens it has the chat panel shut (`0x44f210`), but
+        // for what it says under the box of a lost connection.
+        self.chat.open = self.net_lost;
         // Nor has it a task force box (`0x450220` makes it all anew).
         self.fleet_panel = None;
         moo3_client::thumb::release();
@@ -10461,6 +10465,7 @@ impl Hud {
     /// the original's does (`0x4c6ac0`), once.
     fn player_left(&mut self, state: &GameState, id: EmpireId) {
         self.players_back.remove(&id);
+        self.host_silent = self.host_silent.filter(|h| *h != id);
         if self.left_said.insert(id) {
             let name = empire_name(state, id);
             let (key, plain) = main_screen::PLAYER_LEFT;
@@ -10475,10 +10480,25 @@ impl Hud {
     /// happens now (`lines`), which the original has no words for.
     fn lost_touch(&mut self, lines: &[&str]) {
         self.net_lost = true;
+        self.host_silent = None;
         for l in lines {
             self.chat.note(l);
         }
         self.chat.open = true;
+    }
+
+    /// The host, `id`'s player, has said nothing for a while (`silent`), or
+    /// does again: the chat panel says so, which the original has no words
+    /// for, and the waiting screen beside their name.
+    fn host_word(&mut self, state: &GameState, id: EmpireId, silent: bool) {
+        self.host_silent = silent.then_some(id);
+        let words = match silent {
+            true => main_screen::HOST_SILENT,
+            false => main_screen::HOST_ANSWERS,
+        };
+        self.chat
+            .note(&format!("{} {words}", empire_name(state, id)));
+        self.chat_line();
     }
 
     /// It says too that they are back, once; not of this machine's own
@@ -11418,6 +11438,7 @@ impl Hud {
                 state,
                 &self.ended,
                 [&self.players_back, &self.left_said],
+                self.host_silent,
                 &words,
             );
             // The chat panel is drawn in its place.
@@ -18630,6 +18651,8 @@ impl App {
                 self.hud.ended.clear();
                 if e == moo3_client::net::GIVEN_UP {
                     self.hud.lost_touch(&main_screen::GIVEN_UP_LINES);
+                } else if e == moo3_client::net::CUT_OFF {
+                    self.hud.lost_touch(&main_screen::CUT_OFF_LINES);
                 } else {
                     self.hud.lost_touch(&[
                         &format!("The network game stopped ({e})."),
@@ -18664,6 +18687,12 @@ impl App {
                 News::Ended { .. } => {}
                 News::Left { empire } => {
                     self.hud.player_left(state, EmpireId(empire.into()));
+                }
+                News::Silent { empire } => {
+                    self.hud.host_word(state, EmpireId(empire.into()), true);
+                }
+                News::Answers { empire } => {
+                    self.hud.host_word(state, EmpireId(empire.into()), false);
                 }
                 News::Alone { open } => {
                     self.hud.lost_touch(if open {
@@ -25441,6 +25470,23 @@ mod tests {
         (session, report)
     }
 
+    /// A new turn shuts the chat panel, but not while the box of a lost
+    /// connection is up: what happens now is said there. A host that is lost
+    /// is silent no more.
+    #[test]
+    fn a_lost_connection_keeps_the_chat_panel_open() {
+        let (mut hud, state) = notes_game();
+        let (session, quiet) = told(&state, &[]);
+        hud.host_word(&state, EmpireId(2), true);
+        assert!(hud.host_silent.is_some() && hud.chat_blink.is_some());
+        hud.lost_touch(&main_screen::ALONE_LINES);
+        hud.turn_done(&session, &quiet);
+        assert!(hud.chat.open && hud.host_silent.is_none());
+        hud.net_lost = false;
+        hud.turn_done(&session, &quiet);
+        assert!(!hud.chat.open);
+    }
+
     /// The SitRep comes up after a turn only with a report its filters
     /// show; a turn without news stays on the map (`0x450220`).
     #[test]
@@ -25679,7 +25725,8 @@ mod tests {
         // The waiting screen shows who plays before the turn does.
         let computers = |hud: &Hud, state: &GameState| {
             let changed = [&hud.players_back, &hud.left_said];
-            let v = main_screen::wait_players(state, &hud.ended, changed, &|_| None);
+            let v =
+                main_screen::wait_players(state, &hud.ended, changed, hud.host_silent, &|_| None);
             let count = v.texts.values().find(|t| t.starts_with("Remaining"));
             let n = count.and_then(|t| t.rsplit(' ').next()?.parse().ok());
             n.unwrap_or(0usize)

@@ -4883,6 +4883,7 @@ only then, so the count stays as it is. The chat panel is drawn where that
 screen has its own, and is always up there (the original's set-up of that screen also
 calls `0x44f210`, so it may start shut there: not traced). A player who came back is
 listed as a person at once, though their empire is theirs only when the turn is played.
+A host that has said nothing for 10 seconds is red with "(not answering)" after its name, which is the port's own (4.21).
 
 `NetworkDisconnected_Error` (`FirstMenus.dat`) is a box with OK over the main
 menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection
