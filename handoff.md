@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
+([Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
+[the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
 [the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
 [diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
 [what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
@@ -182,7 +183,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/colony-landing-turn.md). No turn rule changed, so the network protocol stays at 107.
+[Plan and outcome](docs/plans/colony-landing-turn.md). No turn rule changed and no new network protocol was needed.
 
 * QA saw a landing in the port found its colony two turns later, with a second landing line, and one in the original
   at once. Both games follow one rule, and each sequence comes out of the port: the planet is the empire's once a whole unit

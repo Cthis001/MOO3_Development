@@ -978,6 +978,14 @@ ship answers it (slot 5):
   `+0x118`);
 * shields, armor, the hull and fighter bays add nothing.
 
+**System ships count.** Each empire's in the battle (up to 18) are a task force of
+kind 1 too (`0x46bd90`, `0x525970`: `+0x1a` 1, and `+0x1d` 1, so they cannot retreat), and
+their guns and racks answer with the rest. An empire that shares a system with an enemy can so
+bomb it every turn without a fleet: Urna I, turns 221 to 227 of the saves played on from
+`qaB70_empty_planet_t221.gam`. In the port `ground::system_ships_power` over `Fleets::defended`;
+until network protocol 108 they held fire (`PastRules::system_ships_hold_fire`,
+[plan](../plans/system-ships-bombard.md)). Orbital ships are another kind and add nothing.
+
 Ported as `Design::bombard`, less the racks a ship fired empty in the
 battle before (`Fleets::emptied`, since protocol 94), and `ground::bombard_strength`. The order is
 `Bombard` (a task force of the issuer's at the planet, level 1 to 4, not

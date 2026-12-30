@@ -1,7 +1,5 @@
 # Handoff: the titles while a turn is worked out (row 7.14), 2026-12-29
 
-Status lives in [`docs/project-plan.md`](../../project-plan.md).
-
 ## What this thread did
 
 [Plan](../../plans/turn-titles.md); what the original does and for how long is in
@@ -28,7 +26,6 @@ Status lives in [`docs/project-plan.md`](../../project-plan.md).
 * After the ground combat phase the map comes at once, with no title, where the original has Ground Combat and Aging Galaxy for a moment.
 * A network game says "Empire Turn Commands" until everyone's orders are in, then goes to its battles or the map. The original goes
   through the same titles there.
-* The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps
 
