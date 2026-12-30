@@ -160,7 +160,12 @@ impl Way {
     /// The host in a relay's room is waited for until `until`, [`KNOCK`] at
     /// least.
     fn knock(&self, machines: &[IpAddr], until: Instant) -> Knock {
-        match self.knock_once(machines, until) {
+        self.knock_for(machines, until, KNOCK)
+    }
+
+    /// [`knock`](Self::knock), waiting for `port` for the answer at a port.
+    fn knock_for(&self, machines: &[IpAddr], until: Instant, port: Duration) -> Knock {
+        match self.knock_once(machines, until, port) {
             Knock::Answered => self.still_there(machines, until),
             other => other,
         }
@@ -178,7 +183,7 @@ impl Way {
         let sure = until.max(Instant::now() + LOOK_FOR_THEM);
         loop {
             thread::sleep(STILL_THERE);
-            match (self, self.knock_once(machines, Instant::now())) {
+            match (self, self.knock_once(machines, Instant::now(), KNOCK)) {
                 (Way::Room { .. }, Knock::NoNetwork) if Instant::now() < sure => {}
                 (Way::Room { .. }, Knock::NoNetwork) | (_, Knock::Silent | Knock::Taken) => {
                     return Knock::Answered
@@ -188,7 +193,7 @@ impl Way {
         }
     }
 
-    fn knock_once(&self, machines: &[IpAddr], until: Instant) -> Knock {
+    fn knock_once(&self, machines: &[IpAddr], until: Instant, port: Duration) -> Knock {
         let there: Vec<SocketAddr> = match self {
             Way::Port(at) => machines
                 .iter()
@@ -204,7 +209,7 @@ impl Way {
             Way::Port(_) => thread::scope(|s| {
                 let asked: Vec<_> = there
                     .iter()
-                    .map(|a| s.spawn(move || ask_at_port(a)))
+                    .map(|a| s.spawn(move || ask_at_port(a, port)))
                     .collect();
                 asked
                     .into_iter()
@@ -225,7 +230,7 @@ impl Way {
 /// the game stands still. A host's door has a thread of its own ([`Doorman`]),
 /// which says at once that this is no way to say hello, unless its computer is
 /// very busy.
-fn ask_at_port(at: &SocketAddr) -> Knock {
+fn ask_at_port(at: &SocketAddr, wait: Duration) -> Knock {
     let Ok(stream) = TcpStream::connect_timeout(at, KNOCK) else {
         return Knock::Nobody;
     };
@@ -233,7 +238,7 @@ fn ask_at_port(at: &SocketAddr) -> Knock {
         return Knock::Nobody;
     }
     let answer = Connection::from_stream(stream).and_then(|mut conn| {
-        conn.set_timeout(Some(KNOCK));
+        conn.set_timeout(Some(wait));
         conn.send(&Message::Heartbeat { seq: 0 })?;
         conn.recv()
     });
@@ -1658,13 +1663,18 @@ const LOOK: (Duration, Duration, Duration) = (KNOCK_AGAIN, LOOK_FOR_THEM, NETWOR
 /// trip there and back, and waits before asking again in a relay's room.
 const KNOCK: Duration = Duration::from_secs(3);
 
+/// How long the last player left, whose computer was there all the time, waits
+/// for an answer at the lost host's port before it hosts the game itself: as
+/// long as a relay has. The host's computer may be very busy.
+const BUSY_HOST: Duration = relay::GREETING_TIMEOUT;
+
 /// How long after a first answer a host has to answer again ([`Way::knock`]).
 const STILL_THERE: Duration = Duration::from_secs(1);
 
 /// What stopped the network game of a player the others gave up.
 pub const GIVEN_UP: &str = "the others went on without this computer";
-/// The same for a player whose computer was there all the time: the network
-/// between the two was not, or the host stood still and is back.
+/// The same for a player whose computer is not why ([`Connection::did_not_answer`]):
+/// the network between the two was away, or the host stood still and is back.
 pub const CUT_OFF: &str = "this computer lost touch with the host";
 /// Why a player could not go on hosting for the others.
 const HOST_SILENT: &str = "the host did not answer, and this computer could not take over";
@@ -1682,6 +1692,9 @@ pub struct Successor {
     /// with the same code; without one, players meet at the new host's
     /// address.
     pub room: Option<Room>,
+    /// How long this machine waits for the lost host's answer at its port
+    /// before it hosts alone ([`BUSY_HOST`]).
+    host_answers: Duration,
     /// Where a new host answers searches of the local network, for a game
     /// whose host was on it.
     pub listed_at: Option<SocketAddr>,
@@ -1780,6 +1793,7 @@ impl Successor {
             open_at: Ipv4Addr::UNSPECIFIED.into(),
             versions,
             room: joined.room.clone(),
+            host_answers: BUSY_HOST,
             listed_at: near.then_some(moo3_net::LISTED_AT),
             gone: Vec::new(),
             record: SaveGame {
@@ -1804,9 +1818,11 @@ impl Successor {
         role: &Role,
         awake: &Awake,
     ) -> Result<TakenOver, String> {
-        let was_away = awake.just_back();
+        // That it was slow of late is reason enough to look for the others, but
+        // not to say that it was why.
+        let silent = matches!(role, Role::Guest(conn) if conn.did_not_answer());
         let gone_on = self.take_over(me, state, role.look(awake));
-        gone_on.map_err(|why| match why == GIVEN_UP && !was_away {
+        gone_on.map_err(|why| match why == GIVEN_UP && !silent {
             true => CUT_OFF.into(),
             false => why,
         })
@@ -1961,6 +1977,11 @@ impl Successor {
         let mut knock = |until| self.knock(&there, until);
         if let (Some(l), None) = (&mut look, &self.room) {
             let answered = match others.is_empty() {
+                // Nobody waits for this machine meanwhile.
+                true if !l.unsure => l.once(&mut |until| match self.way() {
+                    Ok(way) => way.knock_for(&there, until, self.host_answers),
+                    Err(_) => Knock::NoNetwork,
+                }),
                 true => l.until_answered(&mut knock),
                 false => l.once(&mut knock),
             };
@@ -3012,6 +3033,7 @@ mod tests {
             open_at: Ipv4Addr::UNSPECIFIED.into(),
             versions: versions(),
             room: None,
+            host_answers: BUSY_HOST,
             listed_at: None,
             before: None,
             gone: Vec::new(),
@@ -3049,10 +3071,32 @@ mod tests {
     }
 
     /// A game of two at a port here: who hosts it (its connection to the
-    /// guest and its listener), and the guest's turns.
+    /// guest and its listener), and the guest's turns, whose computer was
+    /// there all the time.
     fn two(state: &GameState) -> (std::net::TcpListener, Connection, NetTurns) {
+        two_awake(state, Awake::always(), BUSY_HOST)
+    }
+
+    /// [`two_awake`], whose guest gets the host's answer also if it comes very
+    /// late, as on a very busy computer it can.
+    fn two_patient(
+        state: &GameState,
+        awake: Awake,
+    ) -> (std::net::TcpListener, Connection, NetTurns) {
+        two_awake(state, awake, Duration::from_secs(60))
+    }
+
+    /// [`two`], where `awake` tells whether the guest's computer was slow. It
+    /// never was silent for so long that the host gave it up, which on a very
+    /// busy computer it could be.
+    fn two_awake(
+        state: &GameState,
+        awake: Awake,
+        host_answers: Duration,
+    ) -> (std::net::TcpListener, Connection, NetTurns) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
+        guest.pretend(false);
         let host = Connection::from_stream(listener.accept().unwrap().0).unwrap();
         let start = StartGame {
             game: String::new(),
@@ -3075,7 +3119,8 @@ mod tests {
         };
         let mut next = Successor::new(&joined, versions());
         next.listed_at = None;
-        let turns = NetTurns::spawn_with(joined.role, 2, state, None, Some(next));
+        next.host_answers = host_answers;
+        let turns = NetTurns::spawn_awake(joined.role, 2, state, None, Some(next), awake);
         (listener, host, turns)
     }
 
@@ -3137,7 +3182,7 @@ mod tests {
     #[test]
     fn a_player_the_host_gave_up_is_told() {
         let state = two_people();
-        let mut games = [two(&state), two(&state)];
+        let mut games = [0; 2].map(|_| two_patient(&state, Awake::always()));
         let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
         games[1].2.end_turn(state.clone(), mine);
         // As long as a host waits.
@@ -3145,21 +3190,52 @@ mod tests {
         for (listener, host, mut turns) in games {
             listener.set_nonblocking(true).unwrap();
             let door = door_at(Entrance::Port(listener));
-            assert_eq!(turns.news(), [News::Silent { empire: 1 }]);
+            assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
             drop(host);
-            let begun = std::time::Instant::now();
-            let why = loop {
-                if let Some(r) = turns.poll() {
-                    break r.err();
-                }
-                assert!(begun.elapsed().as_secs() < 60, "not told");
-                thread::sleep(Duration::from_millis(5));
-            };
             // This computer was there all the time.
-            assert_eq!(why.as_deref(), Some(CUT_OFF));
-            assert!(turns.news().is_empty() && turns.heard().is_empty());
+            assert_eq!(stopped(&mut turns).as_deref(), Some(CUT_OFF));
             drop(door);
         }
+    }
+
+    /// The way to the host is lost, and the player's computer was slow for a
+    /// moment beside that: it looks for the others as one that slept does, but
+    /// is not told that it did not answer.
+    #[test]
+    fn a_slow_player_who_was_cut_off_is_told_so() {
+        let state = two_people();
+        for in_a_turn in [false, true] {
+            let (listener, host, mut turns) = two_patient(&state, Awake::after_a_stop());
+            if in_a_turn {
+                let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
+                turns.end_turn(state.clone(), mine);
+            }
+            listener.set_nonblocking(true).unwrap();
+            let _door = door_at(Entrance::Port(listener));
+            drop(host);
+            assert_eq!(stopped(&mut turns).as_deref(), Some(CUT_OFF));
+        }
+    }
+
+    /// The same with a host so busy that its answer takes longer than a woken
+    /// player waits at a port: it is there, so nobody hosts a second game.
+    #[test]
+    fn a_player_waits_for_the_answer_of_a_busy_host() {
+        let state = two_people();
+        let (listener, host, mut turns) = two_patient(&state, Awake::always());
+        thread::sleep(moo3_net::DROP_AFTER);
+        assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                thread::spawn(move || {
+                    thread::sleep(KNOCK + Duration::from_secs(2));
+                    let conn = Connection::from_stream(stream).unwrap();
+                    let _ = Host::unlistening(versions()).admit(conn);
+                });
+            }
+        });
+        drop(host);
+        assert_eq!(stopped(&mut turns).as_deref(), Some(CUT_OFF));
     }
 
     /// The news of `turns` until there are `n`.
@@ -3186,7 +3262,7 @@ mod tests {
         games[1].2.end_turn(state.clone(), mine.clone());
         thread::sleep(moo3_net::DROP_AFTER);
         for (i, (listener, host, mut turns)) in games.into_iter().enumerate() {
-            assert_eq!(turns.news(), [News::Silent { empire: 1 }]);
+            assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
             drop(host);
             // Whether the port can be had while the host has it depends on
             // the system.
@@ -3269,7 +3345,9 @@ mod tests {
             let mut next = Successor::new(&joined, versions());
             next.listed_at = None;
             next.open_at = "127.0.0.1".parse().unwrap();
-            let mut turns = NetTurns::spawn_with(joined.role, me, &state, None, Some(next));
+            // Both computers were there all the time.
+            let awake = Awake::always();
+            let mut turns = NetTurns::spawn_awake(joined.role, me, &state, None, Some(next), awake);
             let mine = CommandBuffer::new(Issuer::Empire(EmpireId(me.into())), state.turn);
             turns.end_turn(state.clone(), mine);
             (turns, there)
@@ -3429,6 +3507,7 @@ mod tests {
     ) -> (std::net::TcpListener, Connection, NetTurns) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
+        guest.pretend(true);
         let host = Connection::from_stream(listener.accept().unwrap().0).unwrap();
         let person = |(i, e): (usize, &u8)| (i as u8, *e, "127.0.0.1".to_owned());
         let joined = Joined {
@@ -3999,7 +4078,9 @@ mod tests {
             };
             let _silent = come();
             let here = ["127.0.0.1".parse().unwrap()];
-            let answer = let_in(|| way.knock(&here, at_length()));
+            // As long as it takes on a very busy computer.
+            let long = Duration::from_secs(300);
+            let answer = let_in(|| way.knock_for(&here, at_length(), long));
             assert_eq!(answer, Knock::Answered);
             // The port's knock proves only that the system is there.
             let mut asks = come();

@@ -338,8 +338,10 @@ first. Until protocol 40 a turn with only such battles went straight on.
     * At a port the system takes a connection also for a game that stands still, so the game has to answer as well (4.21,
       `ask_at_port`), within 3 s. A port that only takes the call (`Knock::Taken`) counts as a host for a machine that was away, and
       not for one that was there all the time: that one takes over, as when the host is gone.
-    * Only a machine that stood still is told that it did not answer (`GIVEN_UP`). One that was there and finds the others
-      playing is told that it lost touch with the host (`CUT_OFF`); one that cannot open the port or room because a silent
+      The last player left, if there all the time, waits 10 s for the answer (`BUSY_HOST`): the host's computer may be very busy.
+    * Only a machine that stood still for as long as a host waits (15 s), while the host was still heard, and that has not heard the host go on for long since,
+      is told that it did not answer (`GIVEN_UP`, `Connection::did_not_answer`). Any other that finds the others
+      playing, also one that was slow beside the loss, is told that it lost touch with the host (`CUT_OFF`); one that cannot open the port or room because a silent
       host still holds it is told that.
     * Left alone, it looks first and opens the game after.
     * With others after it in the line of new hosts it opens the game after one knock, since they wait only 15 s for it,

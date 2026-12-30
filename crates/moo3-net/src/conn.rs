@@ -5,6 +5,7 @@
 use crate::frame;
 use crate::message::{Digest, Message};
 use crate::session::{DROP_AFTER, HEARTBEAT_EVERY};
+use crate::turn::HOST_QUIET;
 use crate::wait::{readable, Timed};
 use crate::wire::WireError;
 use std::fmt;
@@ -127,6 +128,14 @@ struct Away {
     back: Option<Instant>,
     /// When something last came from the other side.
     heard: Instant,
+    /// How long the game had listened for the other side in vain when the
+    /// thread last went round.
+    in_vain: Duration,
+    /// When the last stop was over for which the other side gives this
+    /// machine up, if it was still heard before it.
+    unanswered: Option<Instant>,
+    /// What [`did_not_answer`](Self::did_not_answer) says, for tests.
+    pretend: Option<bool>,
 }
 
 impl Away {
@@ -135,28 +144,53 @@ impl Away {
             round: None,
             back: None,
             heard: now,
+            in_vain: Duration::ZERO,
+            unanswered: None,
+            pretend: None,
         }
     }
 
-    /// The thread goes round at `now`.
-    fn round(&mut self, now: Instant, clock: SystemTime) {
+    /// The thread goes round at `now`, when the game has listened for the
+    /// other side `in_vain` for that long.
+    fn round(&mut self, now: Instant, clock: SystemTime, in_vain: Duration) {
         if let Some((then, at)) = self.round {
             let stood = now.saturating_duration_since(then);
             let slept = clock.duration_since(at).unwrap_or_default();
-            if stood.max(slept) >= GIVEN_UP {
+            let stop = stood.max(slept);
+            if stop >= GIVEN_UP {
                 self.back = Some(now);
+            }
+            if stop >= DROP_AFTER && self.in_vain < HOST_QUIET {
+                self.unanswered = Some(now);
             }
         }
         self.round = Some((now, clock));
+        self.in_vain = in_vain;
+    }
+
+    /// The thread may not have woken yet from a stop that is just over.
+    fn woken(mut self, now: Instant, clock: SystemTime) -> Away {
+        if self.round.is_some() {
+            self.round(now, clock, self.in_vain);
+        }
+        self
     }
 
     /// When the last long stop was over, if there was one.
-    fn back(mut self, now: Instant, clock: SystemTime) -> Option<Instant> {
-        if self.round.is_some() {
-            // The thread may not have woken yet.
-            self.round(now, clock);
-        }
-        self.back
+    fn back(self, now: Instant, clock: SystemTime) -> Option<Instant> {
+        self.woken(now, clock).back
+    }
+
+    /// Whether the other side is lost because this machine did not answer
+    /// it. Not for a stop shorter than the other side waits, nor for one that
+    /// began when the other side was silent already, nor for one after which
+    /// it went on talking.
+    fn did_not_answer(self, now: Instant, clock: SystemTime) -> bool {
+        self.pretend.unwrap_or_else(|| {
+            self.woken(now, clock)
+                .unanswered
+                .is_some_and(|b| self.heard < b + DROP_AFTER)
+        })
     }
 
     fn given_up(self, now: Instant, clock: SystemTime) -> bool {
@@ -180,13 +214,13 @@ pub struct Awake {
 impl Awake {
     pub fn watch() -> Awake {
         let mut away = Away::new(Instant::now());
-        away.round(Instant::now(), SystemTime::now());
+        away.round(Instant::now(), SystemTime::now(), Duration::ZERO);
         let away = Arc::new(Mutex::new(away));
         let (stop, stopped) = channel::<()>();
         let watched = away.clone();
         let run = move || {
             while stopped.recv_timeout(HEARTBEAT_EVERY) == Err(RecvTimeoutError::Timeout) {
-                hold(&watched).round(Instant::now(), SystemTime::now());
+                hold(&watched).round(Instant::now(), SystemTime::now(), Duration::ZERO);
             }
         };
         let thread = std::thread::Builder::new().name("awake".into());
@@ -254,6 +288,14 @@ impl Line {
         *hold(&self.used) = Instant::now();
     }
 
+    /// The thread that says this machine is there goes round.
+    fn round(&self) {
+        let used = *hold(&self.used);
+        let mut away = hold(&self.away);
+        let in_vain = used.saturating_duration_since(away.heard);
+        away.round(Instant::now(), SystemTime::now(), in_vain);
+    }
+
     /// Say this machine is there. A message on its way says so too, so this
     /// never waits for one. `false` when the connection is gone.
     fn beat(&self, seq: u32) -> bool {
@@ -318,7 +360,7 @@ impl Connection {
             return;
         }
         let (stop, stopped) = channel::<()>();
-        hold(&self.line.away).round(Instant::now(), SystemTime::now());
+        self.line.round();
         let line = Arc::downgrade(&self.line);
         let run = move || {
             let mut seq = 0u32;
@@ -326,12 +368,14 @@ impl Connection {
                 let Some(line) = line.upgrade() else {
                     return;
                 };
-                hold(&line.away).round(Instant::now(), SystemTime::now());
+                line.round();
                 if hold(&line.used).elapsed() > stuck {
                     continue;
                 }
                 seq = seq.wrapping_add(1);
                 if !line.beat(seq) {
+                    // From here on a late round is no stop.
+                    hold(&line.away).round = None;
                     return;
                 }
             }
@@ -383,6 +427,19 @@ impl Connection {
     /// nothing got through for as long as a host waits.
     pub fn given_up(&self) -> bool {
         hold(&self.line.away).given_up(Instant::now(), SystemTime::now())
+    }
+
+    /// For a connection that is lost: whether that is because this machine
+    /// stood still for longer than the other side waits. `false` when the way
+    /// between them was lost, also if this machine was slow beside that.
+    pub fn did_not_answer(&self) -> bool {
+        hold(&self.line.away).did_not_answer(Instant::now(), SystemTime::now())
+    }
+
+    /// What [`did_not_answer`](Self::did_not_answer) says from now on,
+    /// however busy this machine is, for tests.
+    pub fn pretend(&self, did_not_answer: bool) {
+        hold(&self.line.away).pretend = Some(did_not_answer);
     }
 
     /// Client side of the handshake: send `Hello`, and get the client id
@@ -577,7 +634,7 @@ mod tests {
         let at = |s: u64| (now + Duration::from_secs(s), clock + Duration::from_secs(s));
         let mut away = Away::new(now);
         for s in [0, 2, 4] {
-            away.round(at(s).0, at(s).1);
+            away.round(at(s).0, at(s).1, Duration::ZERO);
         }
         away.heard = at(4).0;
         assert!(!away.given_up(at(6).0, at(6).1), "a host that goes at once");
@@ -588,24 +645,28 @@ mod tests {
             woken.given_up(at(40).0, at(40).1),
             "before the thread wakes"
         );
-        woken.round(at(40).0, at(40).1);
-        woken.round(at(42).0, at(42).1);
+        woken.round(at(40).0, at(40).1, Duration::ZERO);
+        woken.round(at(42).0, at(42).1, Duration::ZERO);
         woken.heard = at(42).0;
         assert!(woken.given_up(at(43).0, at(43).1));
-        woken.round(at(101).0 - Duration::from_secs(50), at(51).1);
+        woken.round(
+            at(101).0 - Duration::from_secs(50),
+            at(51).1,
+            Duration::ZERO,
+        );
         woken.heard = at(101).0;
         let mut later = woken;
         later.round = Some(at(101));
         assert!(!later.given_up(at(101).0, at(101).1), "long ago");
         // One clock alone tells of a sleep too.
         let mut slept = away;
-        slept.round(at(5).0, at(30).1);
+        slept.round(at(5).0, at(30).1, Duration::ZERO);
         assert!(slept.given_up(at(5).0, at(30).1));
         assert_eq!(slept.back(at(6).0, at(31).1), Some(at(5).0));
         assert_eq!(away.back(at(6).0, at(6).1), None);
         // Nothing came through, though this machine went on.
         for s in (6..=20).step_by(2) {
-            away.round(at(s).0, at(s).1);
+            away.round(at(s).0, at(s).1, Duration::ZERO);
         }
         assert!(away.given_up(at(20).0, at(20).1));
     }
@@ -632,6 +693,69 @@ mod tests {
         assert!(!awake.just_back());
         sleep();
         assert!(awake.just_back());
+    }
+
+    /// Which stops are why the other side is lost, and which only came beside
+    /// the loss of the way between the two.
+    #[test]
+    fn only_a_stop_the_other_side_noticed_is_blamed() {
+        let (now, clock) = (Instant::now(), SystemTime::now());
+        let at = |s: u64| (now + Duration::from_secs(s), clock + Duration::from_secs(s));
+        // Heard until `heard`, with a stop from `from` to `to`.
+        let stop = |heard: u64, from: u64, to: u64| {
+            let mut away = Away::new(now);
+            for s in (0..=from).chain(to..to + 3) {
+                away.heard = at(heard.min(s)).0;
+                let silent = Duration::from_secs(s.saturating_sub(heard));
+                away.round(at(s).0, at(s).1, silent);
+            }
+            away
+        };
+        let blamed = |away: Away, s: u64| away.did_not_answer(at(s).0, at(s).1);
+        let slept = stop(4, 5, 25);
+        assert!(blamed(slept, 27) && blamed(slept, 28));
+        // The host is found lost only after the longest wait for it.
+        let mut later = slept;
+        later.round = Some(at(90));
+        assert!(blamed(later, 90));
+        // Before the thread wakes.
+        let mut asleep = Away::new(now);
+        asleep.round(at(0).0, at(0).1, Duration::ZERO);
+        assert!(blamed(asleep, 20) && !blamed(asleep, 14));
+        // It said what it had said before the stop was noticed.
+        later.heard = at(26).0;
+        assert!(blamed(later, 90));
+        // It went on for long after it: the stop is not why it is lost.
+        later.heard = at(41).0;
+        assert!(!blamed(later, 90));
+        // Shorter than the other side waits, though it looks for a new host.
+        let short = stop(4, 5, 18);
+        assert!(short.given_up(at(20).0, at(20).1) && !blamed(short, 20));
+        // Lost before the stop, and only then the computer was slow.
+        assert!(!blamed(stop(4, 20, 40), 42));
+        // Never away at all.
+        assert!(!blamed(stop(4, 60, 61), 63));
+    }
+
+    /// Once the thread has found the connection gone it goes round no more,
+    /// and a game that is busy for long after that did not stand still.
+    #[test]
+    fn a_closed_connection_is_no_stop() {
+        let (mut a, b) = pair();
+        a.stay_heard_every(Duration::from_millis(5));
+        drop(b);
+        let begun = Instant::now();
+        while hold(&a.line.away).round.is_some() {
+            assert!(
+                begun.elapsed() < Duration::from_secs(60),
+                "still spoken for"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let away = *hold(&a.line.away);
+        let late = Duration::from_secs(40);
+        let (now, clock) = (Instant::now() + late, SystemTime::now() + late);
+        assert!(!away.did_not_answer(now, clock));
     }
 
     /// The thread that speaks for the game never keeps the connection open.

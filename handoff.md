@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
+([the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
+[the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
 [the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
 [computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
 [the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
@@ -218,6 +219,5 @@ failed 6 of 12, one with the reported words; the new code passed 12 of 12, and t
 
 * While a host does look for its players (15 seconds, a minute at most), its player is told nothing until it is done. That is row 4.17's design: it cannot yet
   say whether they left or gave it up.
-* PR 820 changes the same two files. `Awake::always` is there word for word as in it. The code clashes in one place: keep `always` once,
-  and `after_a_stop` starting from `Awake::always()`. The two have not been built together.
 * Not tried between two PCs with a real sleep.
+* What [the thread before](docs/handoffs/right-reason/handoff.md) lists under "Left" stands.

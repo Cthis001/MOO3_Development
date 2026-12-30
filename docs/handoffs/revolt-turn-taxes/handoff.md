@@ -21,8 +21,8 @@ At 20% and 30% from turn 200, the change in brackets on turn 203 should be about
 ## Left
 
 * What the threads before left: fewer planets for the computers from turn 100 on, in
-  [its handoff](../../handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
-  [its handoff](../../handoffs/ching-even-battle/handoff.md).
+  [its handoff](../warships-in-task-forces/handoff.md), and turn 92 at Ching, in
+  [its handoff](../ching-even-battle/handoff.md).
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps

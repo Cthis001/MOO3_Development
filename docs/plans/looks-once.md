@@ -21,7 +21,7 @@ came in after the stop has not given the host up, so there is nothing to look fo
 1. A test that fails on the old code: a woken host whose player left takes a player in, who leaves and comes back.
 2. While a host has nobody at its table, whatever stop it had is settled (`Awake::settled`): either it has looked for its players, or it had none.
    A stop with somebody still at the table counts as before.
-3. The old test plays a host that was there all the time, so that is set (`Awake::always`, as in PR 820, word for word) and not left to how busy the PC is.
+3. The old test plays a host that was there all the time, so that is set (`Awake::always`) and not left to how busy the PC is.
 4. The old and the new build with the thread that watches for a stop frozen, and repeats under load.
 5. Protocol document, plan row, handoff.
 
