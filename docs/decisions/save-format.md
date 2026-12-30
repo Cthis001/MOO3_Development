@@ -144,11 +144,23 @@ byte for byte. When it fails after a change you meant to make:
    older builds need the new field set too. Not needed when every order an
    earlier build's screens could give still plays the same, as with protocol 24
    (orders to a task force formed the same turn).
+   The old rule must be whole: a step added to the turn for the new one alone may
+   not draw dice under the old (the hash counts the draws), as #798's did.
 3. `cargo test -p moo3-net --test saves -- --ignored` writes the new
-   `rules-N.moo3save`. Never write over a kept one: it stands for saves
-   players have.
+   `rules-N.moo3save`, and the new rules' line in `past-battles.txt` (below). Never
+   write over a kept one: it stands for saves players have.
 4. When the earlier rule cannot be kept, delete the saves it breaks and say here
    which builds' saves stop loading.
+
+The kept saves' game has no space battle, so `past-battles.txt` beside them keeps what
+a game full of battles comes to by every build's rules, one line of hashes for each entry of
+`PastRules::ALL` and one for today's, the oldest first. Each line was written by the build it
+stands for (the first 62 by 0847e87e), and `battles_of_every_earlier_build_load` plays them all.
+
+How a game begins goes by the past rules too, down to the first orders of the player's own AI:
+`GameState::with_empires_by` and `from_original_by` set `GameState::past` for that, and
+`SaveGame::replay_started` tries every build's start with that build's rules. A new rule needs no
+line of its own there.
 
 The test's game is small and on made-up rules: a rule it never uses can still
 change unseen, so a change to the turn's rules raises `PROTOCOL` even if the

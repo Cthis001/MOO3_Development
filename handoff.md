@@ -1,9 +1,10 @@
-# Handoff: unspent Unrest money and calm planets at Urna (row 7.4), 2026-12-29
+# Handoff: saves of older builds load again (row 7.1), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
+([unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
+[revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
 [a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
@@ -188,28 +189,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/turn-108-treasury.md). No turn rule changed here and no protocol was used; PR 812 (merged) has the fix.
+[Plan and outcome](docs/plans/older-saves-load.md). No rule of today's game changed, so the network protocol stays 111.
 
-* QA saw the port gain about 450 AU on turn 108 with no ledger line. It is no payment: 532 AU were set aside for Unrest, the planets
-  needed 59 with the loss on the way, and the rest stayed in the treasury. The original keeps it in the same way: in its own saves
-  its next treasury is the port's to the AU, also where money was left over.
-* The planets were too calm. Warships away on an expedition still guarded Urna against pirates in the port, so three to five of its
-  planets had too little unrest on turns 102 to 105, and the Unrest money went to other planets instead.
-  PR 812 (protocol 111) leaves those ships out. With it the leap on turn 108 is in 2 of 16 tries, and in 12 of 16 without it.
+* PSILON turn 52 and QA's `dea_t201` were refused since PRs 798 and 804 or 805. Two causes, both in how old rules are kept:
+  a battle by the rules until protocol 49 rolled its dice twice, and a game's opening orders went by today's rules
+  instead of those of the build that began it.
+* PSILON turn 53 was not a second break: its stored state cannot be read after PR 799, so it plays every turn, as designed.
+* A refused save now names the turn where it really stops. It said turn 1 whatever the turn was.
+* New kept file `crates/moo3-net/tests/saves/past-battles.txt`: what a game full of battles comes to by every build's rules.
+  The kept saves had no space battle, so nothing caught the first cause.
 
-## For QA
+## For whoever changes a rule next
 
-On a build with PR 812 in it, play `qaB_mid_t100.gam` again. The treasury should start turn 108 near 356. A leap can still come on some
-turn, when the planets happen to be calm: look at the Unrest line of the ledger before, not for a missing income line.
+* A new entry of `PastRules::ALL` needs its line in `past-battles.txt`: `cargo test -p moo3-net --test saves -- --ignored` adds
+  it along with `rules-N.moo3save`. It never changes a line. The test fails until it is there.
+* An old rule must be whole: no extra dice, no extra look, under the old flag.
+* Load a few of QA's old saves in the new build before merging a change to the turn's rules.
 
 ## Left
 
-* On turn 101 of QA's original game the military grants finished a building at Urna V and passed over the space base at Urna III, which had
-  been five turns in work. The port does the reverse with each of 4 dice tried. One case, cause not looked for.
-* What the [last thread](docs/handoffs/ching-revolts/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The Finance screen's Unrest line is what was set aside, not what was spent.
-* Unrest bought down on one turn is back on the next, so planets take turns: compare odd turns with odd ones.
+* The state's hash counts every random number drawn, so one draw too many refuses a save with nothing else different.
+* A save that loads by its stored state says nothing about its older turns: the next change of the state's layout plays them.
+* Run a new guard on the faulty code too: this one passed there at first, as its ships had no hull and so no strength, and the
+  computer rolls for no target then.
+* QA adds saves while you test. Name copies by content, not by their place in a list.

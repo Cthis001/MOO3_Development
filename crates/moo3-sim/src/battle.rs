@@ -2402,6 +2402,19 @@ struct Found {
     strength: [Vec<usize>; 2],
 }
 
+/// The task forces `ships` are in, each once, in the ships' order.
+fn forces_of(state: &crate::GameState, ships: &[usize]) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for &s in ships {
+        if let Some(t) = state.fleets.ships[s].task_force {
+            if !out.contains(&(t.0 as usize)) {
+                out.push(t.0 as usize);
+            }
+        }
+    }
+    out
+}
+
 /// What finding a battle settles: who is in it, the missions each side may
 /// take, the computer's choice for every side (`0x634c50`, a person's too
 /// until the combat scheduler lets them change it), drawn from one generator
@@ -2415,17 +2428,7 @@ fn found(
     planets: &[Vec<(EmpireId, usize)>; 2],
 ) -> Found {
     use crate::battle_missions as bm;
-    let task_forces = |i: usize| {
-        let mut out: Vec<usize> = Vec::new();
-        for &s in &sides[i] {
-            if let Some(t) = state.fleets.ships[s].task_force {
-                if !out.contains(&(t.0 as usize)) {
-                    out.push(t.0 as usize);
-                }
-            }
-        }
-        out
-    };
+    let task_forces = |i: usize| forces_of(state, &sides[i]);
     let side = |i: usize| bm::Side {
         empires: owners[i].clone(),
         task_forces: task_forces(i),
@@ -2853,7 +2856,7 @@ fn merge(diplomacy: &crate::diplomacy::Diplomacy, mut battles: Vec<Conflict>) ->
 /// battles run as soon as they can, so through one of those a battle waits
 /// for what that one waits for. System ships and planets hold nothing up.
 /// `forces` are each battle's task forces, and whether a person is in it.
-fn waits(forces: &[(Vec<u32>, bool)]) -> Vec<Vec<usize>> {
+fn waits(forces: &[(Vec<usize>, bool)]) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     for (n, (mine, _)) in forces.iter().enumerate() {
         let mut on = std::collections::BTreeSet::new();
@@ -3135,17 +3138,22 @@ pub fn fight_scheduled_battles(
         let planets = [0, 1].map(|i| planets_of(state, c.star, &owners[i]));
         found(state, c.star, &owners, &sides, &planets)
     };
-    let all: Vec<Found> = conflicts.iter().map(|c| look(state, c)).collect();
-    let forces: Vec<(Vec<u32>, bool)> = conflicts
+    // By the rule until network protocol 98 each battle is looked at as it
+    // starts, and only then: the oldest rules choose missions with the game's
+    // own dice, and the state's hash counts every number those draw.
+    let anew = state.past.later_battles_anew;
+    let ahead = conflicts.iter().filter(|_| !anew);
+    let all: Vec<Found> = ahead.map(|c| look(state, c)).collect();
+    let forces: Vec<(Vec<usize>, bool)> = conflicts
         .iter()
-        .zip(&all)
-        .map(|(c, f)| {
+        .map(|c| {
+            let there = c.sides().map(|s| ships_at(state, c.star, &s));
             let person = c.sides().iter().flatten().any(|&o| {
                 state
                     .empire(o)
                     .is_some_and(|e| e.controller == crate::Controller::Human)
             });
-            (f.forces.concat(), person)
+            (there.map(|s| forces_of(state, &s)).concat(), person)
         })
         .collect();
     let waits = waits(&forces);
@@ -3154,9 +3162,10 @@ pub fn fight_scheduled_battles(
     for (n, c) in conflicts.iter().enumerate() {
         let (a, b) = c.empires;
         let owners = c.sides();
-        let anew = state.past.later_battles_anew;
         let again = anew.then(|| look(state, c));
-        let found = again.as_ref().unwrap_or(&all[n]);
+        let Some(found) = again.as_ref().or(all.get(n)) else {
+            continue;
+        };
         let now = |state: &crate::GameState| {
             [0, 1].map(|i| still_at(state, c.star, &owners[i], &found.forces[i]))
         };
@@ -4513,7 +4522,7 @@ mod tests {
     #[test]
     fn a_battle_waits_for_those_its_task_forces_are_in() {
         let (person, computer) = (true, false);
-        let list = |b: &[(&[u32], bool)]| {
+        let list = |b: &[(&[usize], bool)]| {
             let forces: Vec<_> = b.iter().map(|(t, p)| (t.to_vec(), *p)).collect();
             waits(&forces)
         };
