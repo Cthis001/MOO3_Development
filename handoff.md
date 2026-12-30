@@ -200,18 +200,19 @@ what they list under "Left", as do the older ones they name.
   Til-Maul, which sat with 104 warships beside player 2's home for 141 turns, was shut in by this.
 * **Measured in new games with 8 computers**, 13 of the original's against 24 of the port's: attacks set out, empires that attack and
   ships kept at home now agree at turns 50, 80 and 122. Before, a fifth to a quarter fewer empires attacked.
-* **No planet captured in 141 turns is normal**: the original captures one in about every fourth such game.
 * **A second player changes no rule.** Two idle people shut in more computers than one, as their homes could not be attacked. That is gone too.
 
 ## For QA
 
 A new game is needed: the homes of games begun before this build stay as they were. With 8 computers, look whether empires at war with a player
-next door set out, and whether home stars see battles by turn 80 to 140. Captures stay rare.
+next door set out, and whether home stars see battles by turn 80 to 140.
 
 ## Left
 
+* **Computers conquer fewer planets than the original's**: 2 in 24 games against 6 in 9 to 13, though they attack as often. Being looked into
+  next (the plan above, "Left").
 * Computers keep about a fifth fewer warships in task forces than the original's in these games (turn 80: 4.0 against 4.9 an empire;
-  turn 122: 9.3 against 11.9), before the change too. The ships at home agree. Not looked into.
+  turn 122: 9.3 against 11.4), before the change too. The ships at home agree. Not looked into.
 * What the handoffs above list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 

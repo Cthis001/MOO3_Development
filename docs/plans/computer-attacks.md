@@ -18,7 +18,7 @@ lived, and Til-Maul, at war with player 2 from turn 5 with 104 warships and a la
 
 ## Outcome (2026-12-30)
 
-**A fault, and fixed (protocol 115). That no planet is captured in 141 turns is as in the original.**
+**A fault, and fixed (protocol 115): computers attack as often as in the original now. They still conquer fewer planets, see "Left".**
 
 **The cause.** A computer attacks only stars in the *target's* own set of threatened stars, and no way it plans passes a star of an empire it has no
 treaty with. The function that makes a new game's homes (`0x4062d0`) ends by calling star slot 38 (`0x6d5860`) for each, which
@@ -33,7 +33,7 @@ the original; from turn 65: 12 to 26 against 18. Planets captured from turn 65: 
 
 **New games with 8 computers** (Cluster Small, Easy, few short lanes, Human, auto-run), a game's mean:
 
-| To turn | Games of | Number | Attacks set out | Empires that attack | Warships at home, an empire | In task forces | Planets captured | Lost to nobody |
+| To turn | Games of | Number | Attacks set out | Empires that attack | Warships at home, an empire | In task forces | Planets that change owner | Lost to nobody |
 |---|---|---|---|---|---|---|---|---|
 | 50 | the original | 13 | 5.5 ± 0.7 | 3.3 ± 0.3 | 3.1 ± 0.1 | 1.7 ± 0.1 | 0 | 0.7 ± 0.4 |
 | | the port now | 24 | 5.8 ± 0.5 | 3.6 ± 0.3 | 3.0 ± 0.1 | 1.4 ± 0.1 | 0 | 0.8 ± 0.4 |
@@ -41,7 +41,7 @@ the original; from turn 65: 12 to 26 against 18. Planets captured from turn 65: 
 | 80 | the original | 13 | 20.9 ± 1.1 | 5.9 ± 0.3 | 5.5 ± 0.2 | 4.9 ± 0.3 | 0.3 ± 0.2 | 3.1 ± 0.7 |
 | | the port now | 24 | 20.0 ± 1.5 | 5.8 ± 0.3 | 5.7 ± 0.2 | 4.0 ± 0.2 | 0 | 3.3 ± 0.6 |
 | | the port before | 24 | 16.5 ± 1.5 | 4.6 ± 0.4 | 6.8 ± 0.2 | 4.5 ± 0.2 | 0 | 2.8 ± 0.5 |
-| 122 | the original | 4 | 55.8 ± 8.1 | 7.3 ± 0.6 | 12.1 ± 1.4 | 11.9 ± 0.8 | 0.3 ± 0.3 | 14.0 ± 4.2 |
+| 122 | the original | 9 | 55.7 ± 4.7 | 7.7 ± 0.4 | 11.3 ± 0.7 | 11.4 ± 0.9 | 0.9 ± 0.4 | 15.4 ± 2.3 |
 | | the port now | 24 | 49.5 ± 3.4 | 7.1 ± 0.3 | 11.2 ± 0.4 | 9.3 ± 0.5 | 0.3 ± 0.1 | 18.1 ± 1.7 |
 | | the port before | 24 | 44.3 ± 3.1 | 5.8 ± 0.4 | 14.8 ± 0.7 | 10.5 ± 0.5 | 0.5 ± 0.2 | 16.8 ± 1.6 |
 
@@ -57,5 +57,10 @@ nobody could attack, so two of them shut in more computers. Eight games each to 
 | 2 | before | 30.4 | 3.0 | 0.88 |
 | 2 | now | 49.0 | 6.1 | 1.50 |
 
-**Left.** Computers have about a fifth fewer warships in task forces than the original's (turns 80 and 122), before the change too. Not looked into.
+**Left.** *Conquests are rarer in the port.* Of the planets that changed owner, those whose new owner had an attack under way were 6 in the
+original (4 by turn 80 in 13 games, 2 more by turn 122 in 9) and 2 in the port's 24 games. The rest went to empires at peace, by revolt. The counts are small.
+In 4 of the 9 original games no planet changed owner by turn 122, so QA's game without one can happen there too. Computers also have about a fifth fewer
+transports on their way.
+
+Computers have about a fifth fewer warships in task forces than the original's (turns 80 and 122), before the change too. Not looked into.
 A game begun by an older build keeps its homes as they were made, so QA needs a new game to see the difference.
