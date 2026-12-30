@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a host that stops answering is named, and soon](docs/handoffs/silent-host/handoff.md),
+([diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
+[a host that stops answering](docs/handoffs/silent-host/handoff.md),
 [a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
 [Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
@@ -201,7 +202,7 @@ Nothing to click. In a long game with an expedition out, the star it left may no
 
 * The five battles that come out otherwise in the long game's saves (Sol and Werawaug on turn 37, Proxima 46, Barnard 59, Ladon 95), and one the port adds at Ching II
   on turns 92 and 93. They have nothing to do with this rule; not looked into.
-* What the [last thread](docs/handoffs/silent-host/handoff.md) lists under "Left" stands.
+* What the [last thread](docs/handoffs/two-player-messages/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
