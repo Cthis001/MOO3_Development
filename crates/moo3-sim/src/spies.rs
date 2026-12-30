@@ -2489,6 +2489,46 @@ mod tests {
         assert_eq!(s.luck, 0, "-1, then -3 floored at 0");
     }
 
+    /// QA's spy Coyote: "captured and is being questioned" and "slain" in one
+    /// turn. The secret police run before the spies act (`0x4d21f0`), and a
+    /// spy they jail (`0x68c060`) already spends that turn in prison
+    /// (`0x6cd5f0`), so the original tells both too.
+    #[test]
+    fn a_spy_can_be_caught_and_killed_in_one_turn() {
+        let empires = empires();
+        let mut r = rules();
+        fix(&mut r, row::SECRET_POLICE, 0);
+        fix(&mut r, row::SQUEEZED, 2);
+        let mut spies = Spies::default();
+        let mut s = spy(Some(1), status::FIELD);
+        s.luck = 20;
+        s.loyalty = 100;
+        s.experience = 50;
+        spies.office_mut(EmpireId(0)).spies = vec![Some(s)];
+        let mut log = Log::default();
+        let mut rng = GameRng::new(3);
+        for p in 1..=5 {
+            // What the prison's roll and the second questioning come to.
+            if p == 5 {
+                fix(&mut r, row::IMPRISONED, 0);
+                fix(&mut r, row::SQUEEZED, 0);
+            }
+            let world = World {
+                rules: &r,
+                empires: &empires,
+                planets: &[],
+            };
+            phase(&world, &mut spies, p, &mut log, &mut rng);
+        }
+        assert!(spies.offices[0].spies[0].is_none());
+        let told = |e: u32| -> Vec<&str> {
+            let to = log.reports.iter().filter(|r| r.empire == EmpireId(e));
+            to.map(|r| r.kind.as_str()).collect()
+        };
+        assert_eq!(told(0), ["SpyPrisonSqueeze", "SpyDeadKilledSqueeze"]);
+        assert_eq!(told(1), ["SpyPrisonSqueezeE", "SpyDeadKilledSqueezeE"]);
+    }
+
     /// `SpLuck`, `SpCloak` and `SpDagger` as QA's turn 100 save has them,
     /// and a cheaper `SpyCost`.
     fn spy_mods() -> Modifiers {
