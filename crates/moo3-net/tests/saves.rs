@@ -70,6 +70,16 @@ fn migration() -> MigrationTables {
     }
 }
 
+/// moo3-data's made-up rules, read once: an old save tries many starts.
+fn rules() -> &'static moo3_data::rules::GameRules {
+    static RULES: std::sync::OnceLock<moo3_data::rules::GameRules> = std::sync::OnceLock::new();
+    RULES.get_or_init(|| {
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
+        RuleSet::from_dir(&dir).unwrap().game_rules().unwrap()
+    })
+}
+
 /// The first state: on moo3-data's made-up rules, each empire with a few
 /// colonies it gained from the farthest star to the nearest, one planet
 /// marked for migrants, and people on planets nobody owns.
@@ -79,17 +89,15 @@ fn first(s: &StartGame) -> GameState {
 
 /// [`first`] as an earlier build made it.
 fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
-    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
-    let mut races = RaceRules::new(&g, 2);
+    let g = rules();
+    let mut races = RaceRules::new(g, 2);
     Arc::make_mut(&mut races).migration = Some(migration());
     let config = GalaxyConfig {
         star_count: s.settings.stars.unwrap(),
         systems: Some(Arc::new(g.stars.clone())),
         races: Some(races),
-        fleet: Some(Arc::new(FleetRules::new(&g, &Default::default()))),
-        planet_specials: Some(moo3_sim::specials::SpecialRules::new(&g, 1)),
+        fleet: Some(Arc::new(FleetRules::new(g, &Default::default()))),
+        planet_specials: Some(moo3_sim::specials::SpecialRules::new(g, 1)),
         ..GalaxyConfig::default()
     };
     let mut state = s.new_game(&config, past);
@@ -265,6 +273,9 @@ fn saves_of_earlier_builds_load() {
     for file in std::fs::read_dir(folder()).unwrap() {
         let path = file.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.ends_with(".moo3save") {
+            continue;
+        }
         let save = SaveGame::decode(&std::fs::read(&path).unwrap())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let start = |past| Ok(first_by(&save.start, past));
@@ -387,8 +398,10 @@ fn an_auto_run_game_with_the_computers_bonus_loads() {
     let begun = |auto_run, past| first_by(&start_with(auto_run), past);
     assert!(begun(true, Default::default()).empires[1].auto_run);
     assert!(!begun(true, before).empires[1].auto_run);
-    let plain = begun(false, Default::default());
-    assert_eq!(plain, begun(false, before));
+    // Without auto-run that rule alone changes nothing.
+    let mut after = before;
+    after.auto_run_gets_bonus = false;
+    assert_eq!(begun(false, after), begun(false, before));
     let mut state = begun(true, before);
     let mut save = SaveGame::new([1; 32], [2; 32], start());
     for _ in 0..3 {
@@ -547,6 +560,20 @@ fn a_stored_state_that_does_not_fit_is_passed_over() {
     }
 }
 
+/// A save that cannot load is refused at the turn that is wrong, and without
+/// playing the whole game once for every earlier build.
+#[test]
+fn a_damaged_save_is_refused_at_its_turn_and_soon() {
+    let mut save = played();
+    save.turns.last_mut().unwrap().hash ^= 1;
+    let begun = |past| Ok(first_by(&start(), past));
+    let later = std::cell::Cell::new(0);
+    let hear = |done, _| later.set(later.get() + u32::from(done > 0));
+    let error = save.replay_started(begun, &hear).unwrap_err();
+    assert!(error.contains(&format!("turn {TURNS} ")), "{error}");
+    assert!(later.get() < 4 * TURNS, "{} turns played", later.get());
+}
+
 /// Turns of [`embattled`]'s game.
 const BATTLE_TURNS: u32 = 6;
 
@@ -554,12 +581,10 @@ const BATTLE_TURNS: u32 = 6;
 /// starting fleets.
 fn fleets(s: &StartGame) -> GalaxyConfig {
     use moo3_sim::fleet::{Design, HullKind, StartRow};
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
-    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
-    let mut races = RaceRules::new(&g, 2);
+    let g = rules();
+    let mut races = RaceRules::new(g, 2);
     Arc::make_mut(&mut races).migration = Some(migration());
-    let mut fleet = FleetRules::new(&g, &Default::default());
+    let mut fleet = FleetRules::new(g, &Default::default());
     // By ship mission: 2 settler, 1 lookout, 3 guard.
     let made = [
         ("Colony", HullKind::Star, 2),
@@ -595,7 +620,7 @@ fn fleets(s: &StartGame) -> GalaxyConfig {
         systems: Some(Arc::new(g.stars.clone())),
         races: Some(races),
         fleet: Some(Arc::new(fleet)),
-        planet_specials: Some(moo3_sim::specials::SpecialRules::new(&g, 1)),
+        planet_specials: Some(moo3_sim::specials::SpecialRules::new(g, 1)),
         ..GalaxyConfig::default()
     }
 }
@@ -728,8 +753,6 @@ fn write_past_battles() {
 fn battles_of_every_earlier_build_load() {
     let kept = kept_battles();
     let all = moo3_sim::PastRules::ALL.len() + 1;
-    let numbers: Vec<usize> = kept.keys().copied().collect();
-    assert_eq!(numbers, (1..=all).collect::<Vec<_>>(), "{CHANGED}");
     let wrong = |(&n, hashes): (&usize, &Vec<u64>)| {
         let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
         for &hash in hashes {
@@ -747,6 +770,8 @@ fn battles_of_every_earlier_build_load() {
         let loaded = save.replay_started(start, &|_, _| {});
         loaded.err().map(|e| format!("rules {n} do not load: {e}"))
     };
-    let wrong: Vec<String> = kept.iter().filter_map(wrong).collect();
+    let mut wrong: Vec<String> = kept.iter().filter_map(wrong).collect();
+    let missing = (1..=all).filter(|n| !kept.contains_key(n));
+    wrong.extend(missing.map(|n| format!("rules {n} have no line")));
     assert!(wrong.is_empty(), "{CHANGED}\n{}", wrong.join("\n"));
 }

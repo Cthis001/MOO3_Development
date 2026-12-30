@@ -286,25 +286,23 @@ impl SaveGame {
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         if let Some((state, played)) = self.stored_state(&first) {
-            if let Ok(done) = Self::play(state, &self.turns[played..], None, told) {
+            if let Ok(done) = Self::play(state, &self.turns[played..], PastRules::default(), told) {
                 return Ok(done);
             }
         }
-        Self::play(first, &self.turns, None, told)
+        Self::play(first, &self.turns, PastRules::default(), told)
     }
 
-    /// Plays `turns` again from the state before them. With `begun` the first
-    /// of them comes out by those rules or not at all.
+    /// Plays `turns` again from the state before them. `by` are the rules
+    /// tried first: those the turn before came out by, as the next one was
+    /// mostly played by the same build.
     fn play(
         mut state: GameState,
         turns: &[SavedTurn],
-        begun: Option<PastRules>,
+        mut by: PastRules,
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         let mut last = None;
-        // The rules the last turn came out by. The next one was mostly
-        // played by the same build, so they are tried first.
-        let mut by = begun.unwrap_or_default();
         for (i, t) in turns.iter().enumerate() {
             told(i, turns.len());
             let before = state.clone();
@@ -313,8 +311,6 @@ impl SaveGame {
                 let mut now = (by == PastRules::default()).then_some(report.hash.full);
                 let tried = by;
                 let others = std::iter::once(PastRules::default()).chain(PastRules::ALL);
-                let bound = i == 0 && begun.is_some();
-                let others = others.filter(|_| !bound);
                 let found = others.filter(|r| *r != tried).find_map(|rules| {
                     let mut again = before.clone();
                     let report = again.advance_by(&t.orders, rules);
@@ -351,23 +347,38 @@ impl SaveGame {
     ) -> Result<(GameState, Option<LastTurn>), String> {
         let first = start(PastRules::default())?;
         if let Some((state, played)) = self.stored_state(&first) {
-            if let Ok(done) = Self::play(state, &self.turns[played..], None, told) {
+            if let Ok(done) = Self::play(state, &self.turns[played..], PastRules::default(), told) {
                 return Ok(done);
             }
         }
+        if self.turns.is_empty() {
+            return Ok((first, None));
+        }
+        let mut stopped = None;
+        // The states a first turn that came out right led to. Many builds
+        // share them, and each is played on from only once.
+        let opened = std::cell::RefCell::new(Vec::new());
+        let mut from = |first: &GameState, past: PastRules| {
+            let on = self.play_from(first, past, &mut opened.borrow_mut(), told)?;
+            match on {
+                Ok(played) => return Some(played),
+                Err(e) if stopped.as_ref().and_then(LoadError::turn) < e.turn() => {
+                    stopped = Some(e);
+                }
+                Err(_) => {}
+            }
+            None
+        };
         // Most games were begun and first played by one build, so each start is
         // tried with its own build's rules, the newest first.
-        let mut stopped = match self.play_from(first.clone(), PastRules::default(), told) {
-            Ok(played) => return Ok(played),
-            Err(e) => e,
-        };
+        if let Some(played) = from(&first, PastRules::default()) {
+            return Ok(played);
+        }
         let mut starts = vec![first];
         for past in PastRules::ALL {
             let first = start(past)?;
-            match self.play_from(first.clone(), past, told) {
-                Ok(played) => return Ok(played),
-                Err(e) if e.turn() > stopped.turn() => stopped = e,
-                Err(_) => {}
+            if let Some(played) = from(&first, past) {
+                return Ok(played);
             }
             // Many builds begin a game alike.
             if !starts.contains(&first) {
@@ -375,26 +386,47 @@ impl SaveGame {
             }
         }
         // The rest were saved before their first turn, which another build
-        // played.
-        for first in starts {
-            match Self::play(first, &self.turns, None, told) {
-                Ok(played) => return Ok(played),
-                Err(e) if e.turn() > stopped.turn() => stopped = e,
-                Err(_) => {}
+        // played: no start's own rules gave it.
+        let begun = !opened.borrow().is_empty();
+        for first in starts.iter().filter(|_| !begun) {
+            for past in std::iter::once(PastRules::default()).chain(PastRules::ALL) {
+                if let Some(played) = from(first, past) {
+                    return Ok(played);
+                }
             }
         }
         // The attempt that went furthest tells where the save really stops.
-        Err(stopped.to_string())
+        Err(stopped.map_or_else(String::new, |e| e.to_string()))
     }
 
     /// Plays every turn from `first`, the first one by the rules `past` alone.
+    /// `None` if that leads to a state in `opened`, which was played on from
+    /// already.
     fn play_from(
         &self,
-        first: GameState,
+        first: &GameState,
         past: PastRules,
+        opened: &mut Vec<GameState>,
         told: &dyn Fn(usize, usize),
-    ) -> Result<(GameState, Option<LastTurn>), LoadError> {
-        Self::play(first, &self.turns, Some(past), told)
+    ) -> Option<Result<(GameState, Option<LastTurn>), LoadError>> {
+        let (turn, rest) = self.turns.split_first()?;
+        told(0, self.turns.len());
+        let mut state = first.clone();
+        let report = state.advance_by(&turn.orders, past);
+        if report.hash.full != turn.hash {
+            return Some(Err(LoadError::Diverged {
+                turn: report.turn,
+                saved: turn.hash,
+                got: report.hash.full,
+            }));
+        }
+        if opened.contains(&state) {
+            return None;
+        }
+        opened.push(state.clone());
+        let played = Self::play(state, rest, past, &|n, of| told(n + 1, of + 1));
+        let before = first.clone();
+        Some(played.map(|(s, last)| (s, last.or(Some(LastTurn { before, report })))))
     }
 
     pub fn encode(&self) -> Vec<u8> {

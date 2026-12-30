@@ -1,9 +1,10 @@
-# Handoff: when a landing founds a colony (row 9.72), 2026-12-29
+# Handoff: saves of older builds load again (row 7.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
+([when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
+[Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
 [the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
 [the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
 [diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
@@ -183,31 +184,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/colony-landing-turn.md). No turn rule changed and no new network protocol was needed.
+[Plan and outcome](docs/plans/older-saves-load.md). No rule of today's game changed, so the network protocol stays 108.
 
-* QA saw a landing in the port found its colony two turns later, with a second landing line, and one in the original
-  at once. Both games follow one rule, and each sequence comes out of the port: the planet is the empire's once a whole unit
-  of its people lives there.
-* **Port's game:** Eta Serpentis I takes 0.5 a pod. One ship landed on turn 28; a second, a SystemColony ship built on
-  turn 29 at Eta Serpentis II, landed on turn 30, which made the unit. The second line is the second ship's.
-* **Original's game:** Rosa III takes 0.35 a pod, but three colony ships stood at Rosa and landed together: 1.05. The
-  SitRep lists equal lines once. The port, from that very save, does the same on the same turn.
-* New test: `a_poor_planet_takes_two_colony_ships`.
+* PSILON turn 52 and QA's `dea_t201` were refused since PRs 798 and 804 or 805. Two causes, both in how old rules are kept:
+  a battle by the rules until protocol 49 rolled its dice twice, and a game's opening orders went by today's rules
+  instead of those of the build that began it.
+* PSILON turn 53 was not a second break: its stored state cannot be read after PR 799, so it plays every turn, as designed.
+* A refused save now names the turn where it really stops. It said turn 1 whatever the turn was.
+* New kept file `crates/moo3-net/tests/saves/past-battles.txt`: what a game full of battles comes to by every build's rules.
+  The kept saves had no space battle, so nothing caught the first cause.
 
-## For QA
+## For whoever changes a rule next
 
-To compare landings, count the colony ships at the star first (three at Rosa) and look at the planet's class for the race.
+* A new entry of `PastRules::ALL` needs its line in `past-battles.txt`: `cargo test -p moo3-net --test saves -- --ignored` adds
+  it along with `rules-N.moo3save`. It never changes a line. The test fails until it is there.
+* An old rule must be whole: no extra dice, no extra look, under the old flag.
+* Load a few of QA's old saves in the new build before merging a change to the turn's rules.
 
 ## Left
 
-* The original's "task force has been formed and assigned to land" line on turn 28 was not in QA's picture, which shows
-  the top of the list only. The original's code posts it for the player (`0x6274c0`); scrolling down that list would show it.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Two landing lines for one planet are two ships.
-* QA's `port_AutoSave_T30.moo3save` is from a play without the colony order; the pictures are from another.
-* `TurnReport::reports` has a turn's reports, `GameState::reports` is empty after `advance`.
-* A `.moo3save` of another build reads its stored state only in that build: `git archive` it and run the probe there
-  (`MOO3_RE/colony_land`).
+* The state's hash counts every random number drawn, so one draw too many refuses a save with nothing else different.
+* A save that loads by its stored state says nothing about its older turns: the next change of the state's layout plays them.
+* QA adds saves while you test. Name copies by content, not by their place in a list.

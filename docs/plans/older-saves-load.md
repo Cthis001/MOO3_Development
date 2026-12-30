@@ -21,3 +21,14 @@ but not in 582bcf55 or 639a41e6 (protocols 99 and 101).
   639a41e6 passes the stored one over and plays every turn, as [intended](../decisions/save-format.md#stored-states), and meets
   the same fault. It is not a second one.
 * **The kept saves missed it** because their game has no space battle.
+* **`dea_t201` has a fault of its own.** It is a game begun from one of the original's saves. The player's own AI gives its first
+  orders as such a game opens, and #804 or #805 changed what those are (not traced which). `from_original_by` and `with_empires_by` set only some of the
+  past rules for the opening, each by hand, so the new ones were missing and the start came out as today's.
+
+## What changed
+
+* `fight_scheduled_battles` looks at the battles ahead only by today's rule; who waits for whom is found without dice.
+* The two ways a game begins set all of the past rules while they run. `SaveGame::replay_started` tries every build's start with that
+  build's own rules, and a first turn that several builds share is played on from only once.
+* The error names the turn of the attempt that got furthest.
+* `past-battles.txt` and its test, and a test that a damaged save is refused at its turn and soon.
