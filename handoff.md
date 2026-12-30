@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+([five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
+[saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
@@ -202,7 +203,7 @@ Nothing to test. Which planet the military grants help can differ on any turn.
 
 ## Left
 
-* What the [last thread](docs/handoffs/older-saves-load/handoff.md) lists under "Left" stands. The military grants that the thread before it left are settled.
+* What the [last thread](docs/handoffs/long-game-battles/handoff.md) lists under "Left" stands, but for the military grants, which are settled.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

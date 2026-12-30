@@ -196,8 +196,10 @@ pub use turn::{
 /// 108 an empire's system ships bombard the planet its side won with the rest;
 /// 109 an order given in one of a star's battles counts in that one alone;
 /// 111 warships away on an Antaran expedition do not guard the system they left
-/// against piracy (110 was given to other work).
-pub const PROTOCOL: u16 = 111;
+/// against piracy (110 was given to other work);
+/// 112 the New Orions' strike bombards the planet of any battle it won, on its
+/// way too, and goes for the planet it was sent to.
+pub const PROTOCOL: u16 = 112;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

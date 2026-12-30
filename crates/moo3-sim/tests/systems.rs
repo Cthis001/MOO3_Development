@@ -1258,6 +1258,11 @@ fn real_new_orions_strike_an_empire_they_marked() {
     for _ in 0..3 {
         s.advance(&[]);
     }
+    // Only an empire that went to war with them is ever marked, and only at
+    // war do they fight their way to its planet.
+    for r in &mut s.diplomacy.relations {
+        r.stance = moo3_sim::diplomacy::Stance::War;
+    }
     // Nobody is marked: no strike.
     assert!(s.empires[0].smackdowns > 5);
     s.empires[0].smackdown = Some(target);
@@ -1292,14 +1297,15 @@ fn real_new_orions_strike_an_empire_they_marked() {
     for _ in 0..20 {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
-        if r.applied
-            .iter()
-            .any(|(_, c)| *c == Command::EndSmackdown { target })
-        {
-            assert!(r
-                .applied
-                .iter()
-                .any(|(_, c)| matches!(c, Command::Bombard { level: 4, .. })));
+        if s.empires[1].smackdowns == 0 {
+            let orions = s.empires[0].id;
+            let struck = |a: &&moo3_sim::bombardment::Attack| a.by == orions && a.owner == target;
+            let attack = r.attacks.iter().find(struck).unwrap();
+            assert!(attack.now().population < attack.before.population);
+            let sent = |tf: &&moo3_sim::fleet::TaskForce| {
+                tf.owner == orions && tf.active() && tf.strike_orbit.is_some()
+            };
+            assert_eq!(s.fleets.task_forces.iter().find(sent), None);
             arrived = true;
             break;
         }
