@@ -243,6 +243,48 @@ fn region(r: &gam::Region) -> Region {
     }
 }
 
+/// Takes the destroyed buildings (`+0x1c`) out of a save. One bombed in the
+/// turn before is still on its list there, and marked to be pulled down
+/// too, but nothing counts it, and the next turn clears it away.
+pub fn clear_destroyed(g: &mut gam::Galaxy) {
+    let clear = |units: &mut Vec<gam::Unit>| units.retain(|u| u.field_1c[0] == 0);
+    for p in g.stars.iter_mut().flat_map(|s| &mut s.planets) {
+        if let Some(c) = &mut p.colony {
+            clear(&mut c.units);
+        }
+        for r in &mut p.regions {
+            clear(&mut r.units);
+            for a in r.activities.iter_mut().flatten() {
+                clear(&mut a.units);
+            }
+        }
+    }
+}
+
+/// The general areas destroyed in the turn before (area `+0xc`) go as
+/// [`clear_destroyed`]'s buildings do, the second taking the place of the
+/// first (region slot 65, `0x6c12c0`, as the planet's next turn starts).
+pub fn clear_destroyed_areas(galaxy: &mut Galaxy, g: &gam::Galaxy) {
+    for (system, star) in galaxy.systems.iter_mut().zip(&g.stars) {
+        for planet in system.iter_mut().flat_map(|s| &mut s.planets) {
+            let same = |p: &&gam::Planet| p.body.field_0c[1] == planet.orbit;
+            let Some(saved) = star.planets.iter().find(same) else {
+                continue;
+            };
+            for (i, r) in saved.regions.iter().enumerate() {
+                for slot in (0..2).rev() {
+                    if r.activities[slot]
+                        .as_ref()
+                        .is_some_and(|a| a.field_0c[0] != 0)
+                    {
+                        crate::planet_buildings::remove_area(planet, i, slot);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The buildings marked to be pulled down (`+0x1e`), wherever they stand.
 fn condemned(p: &gam::Planet, c: &gam::Colony) -> Vec<Condemned> {
     let mut out = Vec::new();

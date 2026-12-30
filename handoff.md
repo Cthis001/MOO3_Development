@@ -1,9 +1,10 @@
-# Handoff: diplomacy messages left unanswered (row 8.4), 2026-12-29
+# Handoff: the Combat Scheduler's rows against the original's (row 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
+([diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
+[what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
 [a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
 [the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
 [the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
@@ -179,29 +180,34 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/unanswered-messages.md). QA saw a message from the Mochlamg stay in the original's in-box from turn
-68 to 69 when nobody answered, and go in the port. No fault: they are two messages, praise on turn 68 and a trade offer on 69, and
-whether one comes is dice. **No rule changed**, so no new protocol; the rule has a test of its own now
-(`diplomacy::tests::a_proposal_left_alone_is_gone_the_turn_after`).
+[Plan and outcome](docs/plans/8.1-scheduler-rows.md). On QA's `kl206.gam` (KLACKON T206) all ten rows of SPACE COMBAT PHASE (who
+fights, their order, both strengths, both missions, the planet to assault) and all five of BOMBARDMENT PHASE, with their
+building counts, are now the original's.
 
-* **How long one lives**: one turn. An offer nobody answers is deleted as the next turn starts; its sender is not told.
-* **Opening it** changes nothing. Watched in the original: opened, not answered, gone the next turn.
-* **The sender** may write again at once, waiting only as after any offer it made.
-* **It costs nothing** beyond what reading any new message costs.
+* **A planet's orbital ships** count for its defences, not for the fleet.
+* **A battle needs a fleet** on one side, which is then listed first: no row for Tarsin.
+* **Ships away on an Antaran expedition** do not fight at the star they left.
+* **Buildings and areas destroyed the turn before** are gone when a save of the original's is loaded.
+* **An empire never met** is attacked by a draw with squared weights (9 against 4 for KLACKON).
 
-Network games settle answers in the same turn code, so the same holds there; not watched with two windows.
+Protocol 107, `rules-107.moo3save`; earlier games keep the old rules (`PastRules::older_scheduler_rows`,
+`loads_destroyed_buildings`).
 
 ## For QA
 
-One run from a save is one roll of the dice in either game, however often it is repeated. To tell a message kept from a new one,
-open it on both turns and compare its words.
+`scheduler\kl206.gam`, END TURN: the ten rows in the plan's table, then the five planets to bombard (Solocka II, Voross III,
+Achird VI, Tegmine IV, Enzu II).
+
+QA's comparison of `582bcf55` (`main73_checks`) is covered: Tania's battle with Trghugu now comes before the one with Choralax, and
+the bombardment rows are those of its picture of the original (its third row reads Achird VI, 17 buildings, not Achird II).
 
 ## Left
 
+* The rules were set against one save. Another late save with many battles would be a good second check.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* An original's save holds its dice, so three equal runs are one sample. `MOO3_RE/unans105` has the scripts that play a save on in
-  the original with other dice (`batch.sh`) and count messages in both games (`cmp.py`).
-* All copies of the original must be started before any of them loads a game, or the others lose their picture.
+* A probe that loads a save of the original's must call `state.fleets.relist()` as the client does (bug 104). Without it
+  computer fleets stay home and the rows are wrong: Pinell had 60 enemy ships instead of 6.
+* The original's draws with the lists of `0x4201c0` mode 2 square the weights. "Plain list" in older notes may be wrong too.

@@ -22,7 +22,8 @@
 //! (the original's numbering). `MOO3_BATTLE_DICE=8` plays each turn with that
 //! many dice and adds up the counts (only the first dice's stars are
 //! printed), and `MOO3_BATTLE_PAST=1` by the battle rules until network
-//! protocol 54, to compare with; `MOO3_BATTLE_LAST=1` by those until 79.
+//! protocol 54, to compare with; `MOO3_BATTLE_LAST=1` by those until 79, and
+//! `MOO3_BATTLE_ROWS=1` by the finding of battles until 101.
 
 #![allow(clippy::unwrap_used)]
 
@@ -43,6 +44,7 @@ fn battles_against_the_next_save() {
     let dice: u64 = std::env::var("MOO3_BATTLE_DICE").map_or(1, |v| v.parse().unwrap());
     let past = std::env::var("MOO3_BATTLE_PAST").is_ok();
     let last = std::env::var("MOO3_BATTLE_LAST").is_ok();
+    let rows = std::env::var("MOO3_BATTLE_ROWS").is_ok();
     let turns = common::each_turn(&saves, &common::config(), |turn| {
         let (mut counts, mut out) = (Counts::default(), Vec::new());
         if only.as_ref().map_or(true, |o| o.contains(&turn.number())) {
@@ -65,6 +67,7 @@ fn battles_against_the_next_save() {
                     forces_keep_places: past,
                     ways_without_leftovers: past,
                     covers_apart: past || last,
+                    older_scheduler_rows: past || last || rows,
                     ..Default::default()
                 };
                 let report = played.advance_by(&[], rules);

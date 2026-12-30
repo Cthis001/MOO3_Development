@@ -1203,7 +1203,10 @@ the shortage.
 A building is a technology placed on a planet, in a region or in one
 economy area. `tBuildingBase` (constructor `0x6641d0`, vtable `0x92504c`,
 0x28 bytes) keeps the technology's id at `+0x08`/`+0x0c`, a copy of the
-technology's `Tag_Values` at `+0x14`/`+0x18`, flags at `+0x1c` (destroyed),
+technology's `Tag_Values` at `+0x14`/`+0x18`, flags at `+0x1c` (destroyed;
+a save still holds what the last turn destroyed, and areas with their flag
+at `+0xc`, until the planet's next turn clears them, so since protocol 107
+the port leaves them out as it loads one),
 `+0x1d` (working, 1 when made; only slot 6, `0x6645d0`, which destroys the
 building, ever clears it, and slot 8 sets it: every byte write in the program
 was checked, plan 9.45) and `+0x1e`, and a value at `+0x20` (2 when

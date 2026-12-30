@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use moo3_data::gam::Save;
 use moo3_sim::galaxy::StarKind;
 
@@ -2999,4 +3001,42 @@ fn saved_projects_need_the_turns_the_original_says() {
     });
     println!("{checked} projects, {padded} not the turns they really need");
     assert!(checked > 0);
+}
+
+/// Buildings and areas destroyed in the turn before the save are still in
+/// it, marked. They are gone from the loaded game; a spaceport or seat (slot
+/// 2) is not cleared.
+#[test]
+fn what_was_destroyed_is_gone_from_a_loaded_save() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let config = common::config();
+    let mut gone = 0;
+    for path in saves {
+        let file = path.to_string_lossy();
+        let g = Save::parse(&file, &std::fs::read(&path).unwrap())
+            .unwrap()
+            .galaxy(&file)
+            .unwrap();
+        let state = common::load(&path, &config);
+        for (star, system) in g.stars.iter().zip(&state.galaxy.systems) {
+            for saved in &star.planets {
+                let same = |p: &&moo3_sim::system::Planet| p.orbit == saved.body.field_0c[1];
+                let Some(p) = system.iter().flat_map(|s| &s.planets).find(same) else {
+                    continue;
+                };
+                for (r, region) in saved.regions.iter().zip(&p.body.regions) {
+                    let areas = r.activities[..2].iter().flatten();
+                    let (struck, stand): (Vec<_>, Vec<_>) = areas.partition(|a| a.field_0c[0] != 0);
+                    let left = region.areas.0[..2].iter().flatten().count();
+                    assert_eq!(left, stand.len(), "{file} {} {}", star.name, p.orbit);
+                    gone += struck.len();
+                }
+            }
+        }
+    }
+    eprintln!("{gone} destroyed areas");
 }
