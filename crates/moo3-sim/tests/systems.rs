@@ -16085,6 +16085,124 @@ fn undefended_invasions_reach_the_bombardment_phase() {
     assert_eq!(r.attacks.len(), 1, "{:?}", r.schedule);
 }
 
+/// Our fleet stands by a planet of an empire we have a trade agreement with, in a
+/// system where we have a planet too, and the battle is left to the computer. The
+/// agreement does not stop the two from meeting, but it makes the person's border
+/// policy a quiet front (`0x6378f0`), on which the computer attacks no planet: the
+/// battle is called off. Until network protocol 124 a person's policy never
+/// followed the stance, and the partner's planet was bombarded.
+#[test]
+fn a_ceded_battle_spares_a_trade_partners_planet() {
+    use moo3_sim::battle_missions::{Came, ASSAULT, DEFEND};
+    use moo3_sim::diplomacy::{self as d, Stance};
+    use moo3_sim::staging::{stage_battle, Staging};
+    use moo3_sim::{Command, PastRules};
+    let mut s = staging_game();
+    s.races = rules_of(&s, [1, 0, 1, 2]);
+    for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
+        d.combat.defenses.hull = Fixed::from_int(50);
+        d.bombard = Fixed::from_int(100);
+    }
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let staged = stage_battle(&mut s, me, None, Staging::Undefended).unwrap();
+    let star = staged.star;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let mut ours = system.planets[0].clone();
+    ours.orbit = system.planets.iter().map(|p| p.orbit).max().unwrap() + 1;
+    ours.owner = Some(me);
+    ours.troops.clear();
+    system.planets.push(ours);
+    let r = s.diplomacy.relation_mut(me, them).unwrap();
+    r.stance = Stance::Treaty;
+    r.trade = vec![d::Message::new(d::ECONOMIC_TRADE, me, them, 3, false)];
+    let side = r.side_mut(me).unwrap();
+    side.border_policy = d::DEFENSIVE_FRONT;
+    side.seen_stance = Stance::Neutral.code() as i8;
+    assert!(
+        s.diplomacy.hostile(me, them),
+        "they still meet as strangers do"
+    );
+
+    let fought = |s: &moo3_sim::GameState| {
+        let r = s.clone().advance(&[]);
+        let row = r.schedule.iter().find(|b| b.star == star).unwrap();
+        let mine = row.side_of(me).unwrap();
+        (row.missions[mine], row.came, r.attacks.len())
+    };
+    // On the front as it was, as QA saw it.
+    let (mission, _, attacks) = fought(&s);
+    assert_eq!((mission, attacks), (ASSAULT, 1));
+
+    // The person's own AI player follows the stance as the turn opens.
+    let policies = |s: &moo3_sim::GameState| -> Vec<Command> {
+        let mut all = moo3_sim::ai::advisers(s, me);
+        all.retain(|c| {
+            matches!(c, Command::NoteStance { empire, .. }
+                | Command::SetBorderPolicy { empire, .. } if *empire == them)
+        });
+        all
+    };
+    let (stance, policy) = (Stance::Treaty.code(), d::QUIET_FRONT);
+    let note = Command::NoteStance {
+        empire: them,
+        stance,
+    };
+    let quiet = Command::SetBorderPolicy {
+        empire: them,
+        policy,
+    };
+    assert_eq!(policies(&s), [note, quiet]);
+    let side = |s: &mut moo3_sim::GameState, seen: Stance, policy: u8| {
+        let side = s.diplomacy.relation_mut(me, them).unwrap();
+        let side = side.side_mut(me).unwrap();
+        (side.seen_stance, side.border_policy) = (seen.code() as i8, policy);
+    };
+    side(&mut s, Stance::Treaty, d::QUIET_FRONT);
+    assert_eq!(fought(&s), (DEFEND, Came::CalledOff, 0));
+    // The person's own choice stands while the stance does.
+    side(&mut s, Stance::Treaty, d::TOTAL_WAR_FRONT);
+    assert_eq!(policies(&s), []);
+    assert_eq!(fought(&s).0, ASSAULT);
+
+    // A turn does it by itself, but not by the older rules.
+    side(&mut s, Stance::Neutral, d::DEFENSIVE_FRONT);
+    let after = |past| {
+        let mut s = s.clone();
+        s.advance_by(&[], past);
+        let r = s.diplomacy.relation(me, them).unwrap();
+        let mine = r.side(me).unwrap();
+        (r.stance, mine.seen_stance, mine.border_policy)
+    };
+    let mut all = PastRules::ALL.into_iter();
+    let past = all.find(|p| p.person_keeps_policies).unwrap();
+    assert_eq!(after(past), (Stance::Treaty, 2, d::DEFENSIVE_FRONT));
+    let today = after(PastRules::default());
+    assert_eq!(today, (Stance::Treaty, 1, d::QUIET_FRONT));
+
+    // A war makes it total war.
+    s.diplomacy.relation_mut(me, them).unwrap().stance = Stance::War;
+    let (stance, policy) = (Stance::War.code(), d::TOTAL_WAR_FRONT);
+    let note = Command::NoteStance {
+        empire: them,
+        stance,
+    };
+    let total = Command::SetBorderPolicy {
+        empire: them,
+        policy,
+    };
+    assert_eq!(policies(&s), [note, total]);
+}
+
+/// The game's rules with these default border policies.
+fn rules_of(
+    s: &moo3_sim::GameState,
+    border_policy: [i64; 4],
+) -> Option<std::sync::Arc<moo3_sim::RaceRules>> {
+    let mut rules = (**s.races.as_ref()?).clone();
+    rules.military_build.border_policy = border_policy;
+    Some(std::sync::Arc::new(rules))
+}
+
 /// The original builds right after the orders (planet slot 45), so what a
 /// planet finished is told before the turn's battles and the planets' unrest,
 /// in the order the empire gained the planets.

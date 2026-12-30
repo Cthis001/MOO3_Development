@@ -95,6 +95,13 @@ enforced peace does. Nothing looks at the relation again: the scheduler offers
 Assault Planet to a side with ships when the other has planets, and the bombardment
 step (`0x637080`) asks nothing of it but for the New Orions.
 
+The relation does count in the mission the computer proposes, which is also what a
+ceded battle is fought by: a trade agreement makes the stance 1, and a person's border
+policy follows the stance ([ai.md](ai.md), "Border policy"). With a partner it is a
+quiet front, so the proposal is Defend or Blockade Planet, never an assault. A person may
+still choose Assault Planet. The port's policy for a person did not
+follow the stance until protocol 125.
+
 **Computer empires** go on attacking someone they trade with. Their choice of an
 enemy (`0x630d20`, [ai.md](ai.md), "Attacks") asks `0x5be180` and for a border
 policy above a quiet front; a trade agreement only divides the weight by 4, and
