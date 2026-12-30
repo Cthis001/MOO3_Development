@@ -1,9 +1,10 @@
-# Handoff: a trade partner's planet and a ceded battle (rows 7.4 and 8.1), 2026-12-30
+# Handoff: a planet won while a third empire's fleet is there (row 8.2), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
+([a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
+[how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
 [saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
 [computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
 [a woken host looks for its players once](docs/handoffs/looks-once/handoff.md),
@@ -206,36 +207,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/treaty-partners-ceded-battles.md). Protocol 125 (124 is kept for other work). QA's bombarded trade partner was a fault of ours.
+[Plan and outcome](docs/plans/third-fleet-at-a-won-planet.md). **No fault of ours: the original does the same.** No rule changed, so no new
+protocol (127 is free). Only notes and a test were added.
 
-* A non-aggression pact, an alliance or enforced peace means no battle at all, in both games. A trade agreement alone does not stop the two from
-  meeting, but in the original it makes the person's border policy a quiet front, on which the computer picks no assault.
-* The original sets a person's border policy by the stance as each turn opens: defensive with a stranger, quiet with a partner, total war in a war. Ours
-  left it at defensive for good. It does so now (`stance_policies` in `crates/moo3-sim/src/ai.rs`).
-* So a person's fleets left to the computer are also bolder in a war than they were: total war lets them assault an enemy's planet
-  in a system where the person has none, which a defensive front did not.
-* The policy a person picks under Rules of Engagement stands until the stance changes next, as in the original.
+* While a third empire's fleet is in the system and the battle with it is called off ("NO COMBAT"), a won planet is neither bombarded nor
+  landed on, in both games (original bug 108). The SitRep still tells of the won attack.
+* A fleet lost in a star's first battle still wins the second at once when the planet has no bases, and the SitRep says so (original bug
+  220). Nothing happens to the planet.
+* What a player can do: pick Intercept against the third fleet and win, or wait until it leaves.
 
 ## Checked
 
-* New test `a_ceded_battle_spares_a_trade_partners_planet` (`crates/moo3-sim/tests/systems.rs`), by today's rules and by the old one.
-* QA's game, turn 93, played on: from the second turn after loading the battle at Phoelix is called off and nothing is bombarded.
-* `driver.sh parity`: no figure under its floor.
-* 137 older saves on this PC load, PSILON 52, dea_t201 and turns 87 to 89 of the revolt game among them; none refused.
+* QA's saves of turns 97 to 115 on main c453f784: the battle with the Gathaag is called off and Phoelix V is not attacked. With that fleet
+  taken out and nothing else changed, the planet is bombarded.
+* The original's code (`0x4758f0`, `0x475ec0`, `0x475f10`, `0x467680`) and its own saves: 210 with a won attack, and the planet is left alone
+  whenever another battle at the star was not won, twice with one called off.
+* New test `a_third_empires_fleet_keeps_a_won_planet_from_attack` (`crates/moo3-sim/tests/systems.rs`).
 
 ## Left
 
-* Nothing of this question. What [the thread before](docs/handoffs/planets-from-turn-100/handoff.md) lists under "Left" stands; its order is the one to
-  go by.
+* From the same QA report, not looked into: the bombardment screen says 0 defending troops where the ground combat screen shows 8 units; a corps of
+  strength 86 lost to 48; a planet without people kept 4 to 5 defending units. None is compared with the original yet.
+* What [the thread before](docs/handoffs/treaty-partners-ceded-battles/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A new game takes these opening orders too, so its start changed. `a_game_carried_on_by_a_newer_build_loads` lists an old build's rules by hand:
-  a rule that changes the start needs its flag there as well.
-* A trade agreement makes the stance `Treaty` with no treaty in force. Ask `Diplomacy::hostile` who fights and the stance what the front is; they are two
-  different questions.
-* In a save of the original's the policy is a turn behind the stance: it is written before the turn's orders.
-* A game under auto-run draws its policies like a computer's, so its saves say nothing about a person's.
-* A save made by an older build keeps the old policy for the first turn after loading, then follows the stance.
-* Probes and QA's gift saves of the original are in `MOO3_RE/treaty125`.
+* The original's saves keep the player's SitRep, with the kind of each line and its star or planet. That settles what the original does without
+  running it: `MOO3_RE/third127/zz_rep.rs` lists every line of 6,800 saves in a minute, `tally.py` counts by star.
+* Some folders of `MOO3_RE` hold the same games twice (`whole92/games115` and `attacks115/orig8`).
+* `zz_third.rs` there replays a port save and prints a star's battles, with and without the third fleet.
