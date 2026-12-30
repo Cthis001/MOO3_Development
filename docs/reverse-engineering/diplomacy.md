@@ -1614,8 +1614,15 @@ files (`Diplo`, `DiploFormatLists`, `DiploPEmphasisLists`,
 
    `%REP`, which has no definition, is the reply's own table. What a table
    gives is a string's id or a format of its own.
-4. **In a string**, `%race%`, `%name%`, `%ldr%` and `%mode%` are put in, and
-   any other `%word%` is dropped (`0x5cb450`).
+4. **In a string**, `%race%`, `%name%`, `%ldr%` and `%mode%` are put in
+   (`0x5cb450`). Any other `%word%` goes to `0x5cd230`: `%value2%` is the text at
+   `+0x10` of what the generator is given, anything else, `%value%` too, the text
+   at `+0xc`. The game's one such record (`0x957f84`, the part given at `+0x10c`)
+   starts as zeros and nothing writes either field: `0x43bf00` sets the names, the
+   kind and the emphasis only. No text is an empty one (`0x6e7000`), so the word is
+   dropped. The kinds that ask for one are an armistice (17), a Peace Accord (18)
+   and a conditional surrender (19): "on these terms: %value%" ends in nothing
+   (traced 2026-12-29).
 5. **Joining.** Nothing is trimmed, added or tidied on the way to the screen
    (traced 2026-12-25; not seen on the original's screen). The strings' loader
    (`0x6e7ea0`) ends a key at the first space or tab and keeps every character

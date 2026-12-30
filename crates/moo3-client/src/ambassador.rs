@@ -614,6 +614,29 @@ mod tests {
         assert!((0..500).any(|n| say(31, n).contains(" . \". We ")));
     }
 
+    /// QA's Peace Accord: "on these terms: ." with nothing after it. The
+    /// sheet's `%value%` is read from a field of the message (`0x5cd230`)
+    /// that nothing in the original ever fills.
+    #[test]
+    fn a_real_peace_accord_names_no_terms() {
+        let Some(dir) = std::env::var_os("MOO3_INSTALL_DIR") else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let install = moo3_data::install::Install::open(dir).unwrap();
+        let words = diplo_words::load(&install.rules().unwrap());
+        let strings = install.strings("English").unwrap();
+        for n in 0..200 {
+            let m = Message::new(18, THEM, ME, 3, false);
+            let mut dice = Dice::new(seed(109, n, &m));
+            let people = people("Humanoid");
+            let said = speak(&words, &strings, people, &m, ME, &mut dice, &mut 0).unwrap();
+            let (_, after) = said.split_once("on these terms: ").expect(&said);
+            assert!(!after.starts_with(char::is_alphanumeric), "{said}");
+            assert!(!said.contains('%'), "{said}");
+        }
+    }
+
     #[test]
     fn a_kind_without_a_row_repeats_the_last_one() {
         let mut row = 0;
