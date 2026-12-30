@@ -18,7 +18,7 @@ original and 12% in the port, with the same queue. A rule, not chance.
 
 ## Left
 
-* The [bombing order's](../bombing-order/handoff.md) "Left" still stands.
+* The [bombing order's](../../handoffs/bombing-order/handoff.md) "Left" still stands.
 * QA: unticking Planet Econ AI and saving did not keep it in the original, though another save opens unticked. Not looked at here.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
