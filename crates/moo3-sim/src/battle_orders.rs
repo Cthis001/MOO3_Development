@@ -63,6 +63,10 @@ pub enum Order {
 pub struct Given {
     pub by: EmpireId,
     pub star: StarId,
+    /// Whom the battle is against ([`Part::against`]): a star can have more
+    /// than one in a turn, and the original's orders go to the battle that is
+    /// open. Every one of theirs there when not known.
+    pub against: Option<EmpireId>,
     /// In hundredths of a second from the battle's start.
     pub at: i64,
     pub who: Party,
