@@ -181,11 +181,15 @@ pub use turn::{
 /// landing there;
 /// 99 the battles of a star are planned before the first is fought, and a task force
 /// that got away from one is not in the next;
+/// 101 a computer that chooses a planet to assault counts orbitals only for their own
+/// planet, goes by the planets' worth as their last turn left it and draws with the
+/// original's 32 bit squares (100 was given to other work);
 /// 102 a battle needs a fleet: planets alone, with their orbital ships, fight nobody,
 /// and ships away on an Antaran expedition fight nowhere; orbital ships count for the
-/// defences of their planet and not for a side's fleet; and a game loaded from one of the
-/// original's saves leaves out the buildings destroyed in the turn before (100 and 101
-/// were given to other work).
+/// defences of their planet wherever those are weighed; a computer that meets an empire
+/// for the first time in battle holds back by a draw with squared weights; and a game
+/// loaded from one of the original's saves leaves out the buildings and areas destroyed
+/// in the turn before.
 pub const PROTOCOL: u16 = 102;
 
 /// The original game's port, so existing firewall rules keep working.

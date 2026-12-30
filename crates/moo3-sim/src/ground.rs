@@ -171,6 +171,47 @@ pub fn weighted_pick_by<T: Copy>(
     weighted_draw(entries, floor, true, roll)
 }
 
+/// [`weighted_pick_by`] with the original's own numbers. It keeps each square
+/// whole but draws by its low 32 bits, as a signed number, so a weight above
+/// 46,340 counts as whatever is left of its square, or not at all when that
+/// comes out below 0 (original bug 221). With nothing left at all it takes the
+/// largest weight, the last entered of equals (`0x4209c0`).
+pub fn wrapped_pick_by<T: Copy>(
+    entries: &[(T, i32)],
+    floor: Fixed,
+    roll: impl FnOnce(i64) -> i64,
+) -> Option<T> {
+    let square = |w: i32| if w > 0 { w.wrapping_mul(w) } else { 0 };
+    // The list's sum of all from `least` up (`0x420710`).
+    let sum = |least: i32| {
+        let squares = entries.iter().map(|&(_, w)| square(w));
+        squares
+            .filter(|&s| s >= least)
+            .fold(0u32, |a, s| a.wrapping_add(s as u32))
+    };
+    let all = sum(0);
+    if all == 0 {
+        let positive = entries.iter().rev().filter(|&&(_, w)| w > 0);
+        let largest = positive.reduce(|best, e| if e.1 > best.1 { e } else { best });
+        return largest.map(|&(t, _)| t);
+    }
+    let average = Fixed::from_int(i64::from(all)).div_int(entries.len() as i64);
+    let least = (ceil(average * floor) as i32).max(0);
+    let roll = roll(i64::from(sum(least)));
+    let mut upto = 0u32;
+    for &(t, w) in entries.iter().rev() {
+        let s = square(w);
+        if s < least || s <= 0 {
+            continue;
+        }
+        upto = upto.wrapping_add(s as u32);
+        if roll < i64::from(upto) {
+            return Some(t);
+        }
+    }
+    None
+}
+
 /// [`weighted_pick`] with the list's "squared" flag clear: each entry
 /// counts with its weight as it is.
 pub fn plain_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
@@ -3190,6 +3231,35 @@ mod tests {
 
     fn half() -> Fixed {
         Fixed::from_ratio(1, 2).unwrap()
+    }
+
+    /// Achird on turn 223 of the game QA sent: the original bombs planet III
+    /// in 14 replays of 18, though planet VI weighs more. VI's square comes out
+    /// below 0 in 32 bits, III's above.
+    #[test]
+    fn large_weights_run_over_as_in_the_original() {
+        let fifth = Fixed::from_ratio(1, 5).unwrap();
+        let pick = |entries: &[(u8, i32)], at: i64| {
+            let mut asked = 0;
+            let got = wrapped_pick_by(entries, fifth, |n| {
+                asked = n;
+                at
+            });
+            (got, asked)
+        };
+        let achird = [(2, 4300), (3, 74435), (6, 106_628)];
+        let left = (74435i64 * 74435) % (1 << 32);
+        assert_eq!(pick(&achird, 0), (Some(3), left));
+        assert_eq!(pick(&achird, left - 1), (Some(3), left));
+        let whole = achird.map(|(p, w)| (p, i64::from(w)));
+        assert_eq!(weighted_pick_by(&whole, fifth, |_| 0), Some(6));
+        // Small ones draw as they always did, last to first.
+        let small = [(1, 30), (2, 40)];
+        assert_eq!(pick(&small, 1599), (Some(2), 2500));
+        assert_eq!(pick(&small, 1600), (Some(1), 2500));
+        // Nothing left of any square: the largest weight, without a roll.
+        let gone = [(1, 65536), (2, 131_072), (3, 131_072)];
+        assert_eq!(pick(&gone, 0), (Some(3), 0));
     }
 
     #[test]

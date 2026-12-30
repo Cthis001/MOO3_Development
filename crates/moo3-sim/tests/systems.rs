@@ -13800,6 +13800,35 @@ fn migrants_stay_away_from_a_struck_planet() {
     }
 }
 
+/// A planet's turn works out its worth and keeps it until the next; one nobody
+/// owns has no turn and keeps what it had. Until network protocol 100 nothing
+/// was kept.
+#[test]
+fn a_planet_keeps_its_worth_until_its_next_turn() {
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let worth = |s: &mut moo3_sim::GameState| planet_at(s, star, orbit).standing.worth;
+    let mut old = s.clone();
+    planet_at(&mut s, star, orbit).standing.worth = None;
+    s.advance(&[]);
+    assert!(worth(&mut s).unwrap() > 0);
+    let p = planet_at(&mut s, star, orbit);
+    (p.owner, p.standing.worth) = (None, Some(77));
+    p.body.regions.iter_mut().for_each(|r| {
+        r.population = Fixed::ZERO;
+        r.holder = None;
+    });
+    s.advance(&[]);
+    assert_eq!(worth(&mut s), Some(77));
+    let past = moo3_sim::PastRules {
+        stations_guard_all: true,
+        ..Default::default()
+    };
+    planet_at(&mut old, star, orbit).standing.worth = Some(77);
+    old.advance_by(&[], past);
+    assert_eq!(worth(&mut old), None);
+}
+
 /// An empire's planet counts the turns since it was struck down.
 #[test]
 fn an_owned_planet_calms_down_after_a_strike() {

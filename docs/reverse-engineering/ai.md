@@ -1728,7 +1728,8 @@ planet's system. Planet `+0x78` below 0 (no owner) gives 0.
     `0x384`)`) x` those same places, at most 70.
 
 **In the port** (`planet_value::planet_value`), worked out from the game
-as it stands rather than kept from the last economy turn:
+as it stands rather than kept from the last economy turn, but for the choice of
+a planet to assault, which goes by the figure kept (`Standing::worth`):
 
 * An area's cost is that of the buildings it has, as the original's.
 * A region goes by the people living in it, an empty one by the people most

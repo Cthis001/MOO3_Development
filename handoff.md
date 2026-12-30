@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
+([which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
+[a star's later battles in one turn](docs/handoffs/later-battles/handoff.md),
 [the last turn's battles before the game ends](docs/handoffs/last-turn-battles/handoff.md),
 [planets bombed empty](docs/handoffs/empty-planets/handoff.md),
 [battles in a network game](docs/handoffs/network-battles/handoff.md),
@@ -191,6 +192,9 @@ Protocol 102, `rules-102.moo3save`; earlier games keep the old rules (`PastRules
 
 `scheduler\kl206.gam`, END TURN: the ten rows in the plan's table, then the five planets to bombard (Solocka II, Voross III,
 Achird VI, Tegmine IV, Enzu II).
+
+QA's comparison of `582bcf55` (`main73_checks`) is covered: Tania's battle with Trghugu now comes before the one with Choralax, and
+the bombardment rows are those of its picture of the original (its third row reads Achird VI, 17 buildings, not Achird II).
 
 ## Left
 

@@ -1994,7 +1994,8 @@ of both sides' empire slots; both sides' calls start it the same. Its figures:
 * `M`, the side's strength (`0x632550` plus `0x6326e0`): the hull points
   (design `+0x80`) of the warships (design `+0x48` below 7) in its task
   forces in the battle (`0x49b8c0`, the three rings) and of its ships at
-  the star outside task forces (the colony's slot `0x14c` list).
+  the star outside task forces (the colony's slot `0x14c` list, its system
+  ships; an orbital is in its planet's own list, `+0x194`, and is not among them).
 * `E`, the enemy's: the same for every ship, warship or not (`0x49b9c0`).
 * Both are meant to scale an empire's ships by the technology factor
   (`0x631f30`, as in "Strength" in `ai.md`) of each enemy empire, but
@@ -2027,7 +2028,8 @@ Defend, Hold, Intercept and Assault. With none open it is 5.
 8. The target (`0x636880`), drawn from the side's stream. For each enemy
    planet here (by empire, then the colony's planets in order), `v` is
    its value times its regions (slot `0x464`, `0x6a6ce0`: `+0x168` times
-   `+0xfc`), at least 100. Its defence `D` is its defences (slots
+   `+0xfc`), at least 100. The value is the one its last planet turn left,
+   which the saves hold. Its defence `D` is its defences (slots
    `0xec(0xff)`, `0xe0` and `0xf4`, as the New Orions' strike reads them)
    times the average technology factor of its owner against the side's
    empires (here the factor is real), plus `E`. `r` is `M / D`, or 2 when
@@ -2119,8 +2121,9 @@ above, the choices before all battles in `fight_battles` and the pairing before 
 
 * the strengths leave out the technology factor, which is 1 (bug 77);
 * the target's planets are the ones of the enemy's empires in the
-  system in the order they came to have them, their value from `planet_value`, their weights at most
-  100,000,000, so the squares cannot overflow;
+  system in the order they came to have them, their value the one their last turn left
+  (`Standing::worth`), and the squares of their weights run over 32 bits as the original's do (bug 221);
+  all three since protocol 101, with orbitals counted only for their own planet;
 * the port's task forces have no exploring duty, so step 4 clears none;
 * finished task forces (`+0x75`) need no check: the flag marks one with no
   ships left (`0x49a340`, `0x49a400`, `0x49bb90`), which brings none;

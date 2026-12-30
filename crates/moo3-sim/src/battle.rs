@@ -4842,17 +4842,31 @@ mod tests {
         use moo3_core::{ShipId, TaskForceId};
         let e = EmpireId;
         let mut s = met(false, crate::diplomacy::TOTAL_WAR_FRONT, [30, 30], None);
-        for p in s.galaxy.systems.iter_mut().flatten() {
-            p.planets.iter_mut().for_each(|p| p.owner = None);
-        }
-        let mut systems = s.galaxy.systems.iter().enumerate();
-        let two =
-            |s: &Option<crate::system::StarSystem>| s.as_ref().is_some_and(|s| s.planets.len() > 1);
-        let star = StarId(systems.find(|(_, s)| two(s)).unwrap().0 as u32);
-        let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
-        system.planets[0].owner = Some(e(1));
-        system.planets[1].owner = Some(e(2));
-        let orbit = system.planets[1].orbit;
+        let star = StarId(5);
+        let orbit = 3;
+        let planets = [(1, 2), (2, orbit)].map(|(owner, orbit)| {
+            let mut p = crate::specials::tests::planet(1);
+            (p.owner, p.orbit) = (Some(e(owner)), orbit);
+            p
+        });
+        let systems = (0..6).map(|n| {
+            (n == star.0).then(|| crate::system::StarSystem {
+                star: crate::system::StarInfo {
+                    luminosity_class: "V".into(),
+                    spectral: "G2".into(),
+                    temperature: 5800,
+                    luminosity: Fixed::ONE,
+                    mass: Fixed::ONE,
+                    radius: Fixed::ONE,
+                    first_orbit: 1,
+                    age: 1000,
+                },
+                planets: planets.to_vec(),
+                blockaded: Vec::new(),
+                old_claims: Vec::new(),
+            })
+        });
+        s.galaxy.systems = systems.collect::<Vec<_>>().into();
         s.fleets.ships.iter_mut().for_each(|x| x.gone = true);
         assert!(find_battles(&s).is_empty());
         // An orbital ship of empire 2 is no fleet, but it is a defence of its
@@ -4913,7 +4927,7 @@ mod tests {
             strike_orbit: None,
             landings: 0,
             troops: Vec::new(),
-        }];
+        });
         assert_eq!(ships_at(&s, star, &[e(2)]), [1]);
         s.fleets.task_forces[0].expedition = true;
         assert!(ships_at(&s, star, &[e(2)]).is_empty());
