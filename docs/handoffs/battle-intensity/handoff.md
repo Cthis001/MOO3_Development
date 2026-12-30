@@ -29,7 +29,7 @@ copy's memory. In the port by a test that clicks through the real layout with ev
   ([how](../../plans/scheduler-goes-on.md)). It has no say in which intensity can be clicked.
 * Not looked into, from QA's `VERIFICATION_B-20261229T222940Z.md`: Lesath IV's production and spending differ on a just loaded
   turn 5 save (141 against 127 Production Points).
-* What the [last thread](../../handoffs/planet-value-ring/handoff.md) lists under "Left" stands.
+* What the [last thread](../planet-value-ring/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps
