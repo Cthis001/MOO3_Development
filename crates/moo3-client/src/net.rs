@@ -3028,6 +3028,7 @@ mod tests {
             open_at: Ipv4Addr::UNSPECIFIED.into(),
             versions: versions(),
             room: None,
+            host_answers: BUSY_HOST,
             listed_at: None,
             before: None,
             gone: Vec::new(),
