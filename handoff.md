@@ -1,9 +1,10 @@
-# Handoff: computer empires' warships in task forces (row 7.4), 2026-12-30
+# Handoff: the ordered share test asks for one dice (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
+([computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
+[the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
 [computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
 [a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
@@ -198,28 +199,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/warships-in-task-forces.md); write-up "Scouting" and "Antaran expeditions" in
-[ai.md](docs/reverse-engineering/ai.md). Three turn rules, `PROTOCOL` 118:
+[Plan and outcome](docs/plans/ordered-share-test.md). A test only: no game code, no turn rule, no protocol number.
 
-* **The New Orions stay at home.** The port had them send warships exploring from turn 2, which shot the computers' scouts, and Antaran
-  expeditions from turn 1. The original leaves empire 0 out of both, and of settling (`PastRules::orions_explore`).
-* **Computers' scouts go through wormholes** to a star they do not know, and come out the same turn (`PastRules::wormholes_unscouted`).
-* In 48 new games of the port against 13 of the original, task forces and the warships in them now agree within chance at every turn looked at
-  (turn 80: 2.4 against 2.8 task forces, 15.3 against 15.8 warships an empire).
-
-## For QA
-
-Nothing to click. It takes no new game to see: in a game carried on, computers' scouts turn up at the far end of wormholes, and the New Orions'
-scouts go home.
+* `an_ordered_share_is_spent_and_kept_when_the_turn_is_played` failed on this PC since PR 819, by chance. It wanted 55.5k AU in the bank from
+  every dice it passed on the way to 3777 Production Points, and PR 819 made it pass one that gives 55.6k.
+* Now one dice must give both of the original's figures together. That the ordered 35% is spent and kept is checked on every dice played.
+* It may try up to 40 dice instead of 8, and stops at the first that fits. Of 24 dice 5 fit, so 8 would miss about one time in seven after
+  any change that shifts the dice; 40 about one in ten thousand.
+* No other test in that file has this weakness. All 56 planet screen tests pass on this PC with the original's files.
 
 ## Left
 
-* **Computers hold about a tenth fewer planets in new games from turn 100 on** (11.7 against 12.9 an empire). They agree up to turn 80.
+* What the two threads before left: fewer planets for the computers from turn 100 on, in
+  [its handoff](docs/handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
+  [its handoff](docs/handoffs/ching-even-battle/handoff.md).
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* New games against new games hide a small steady fault. Play the original's turn-1 saves on and compare each game with itself
-  (`warship_compare.rs`, `played_on`), then single turns.
-* A task force's number is not the same in two saves of the original: match by owner, name and mission.
-* `real_computer_empires_send_expeditions` passed on an expedition of the New Orions, which was the fault itself. Check whose it is.
+* GitHub has none of the original's files, so tests that need them pass there without checking anything. Run them on this PC with
+  `MOO3_INSTALL_DIR` set.
+* A test that compares a played turn with one figure of the original's must let the dice vary, and must not check the figure on each of them.
