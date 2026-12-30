@@ -1,9 +1,10 @@
-# Handoff: the Combat Scheduler's rows against the original's (row 8.1), 2026-12-29
+# Handoff: Urna I is bombed every turn (row 9.99), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
+([the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
+[diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
 [what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
 [a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
 [the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
@@ -180,34 +181,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-scheduler-rows.md). On QA's `kl206.gam` (KLACKON T206) all ten rows of SPACE COMBAT PHASE (who
-fights, their order, both strengths, both missions, the planet to assault) and all five of BOMBARDMENT PHASE, with their
-building counts, are now the original's.
+[Plan and figures](docs/plans/system-ships-bombard.md). A missing rule, not chance: an empire's **system ships** are an ordinary task
+force in a battle, and bomb the planet it won with the rest. The empire next door at Urna has six and no fleet, and bombs Urna I with
+them every turn. The port won the same battle at the same planet, but bombed with a strength of 0.
 
-* **A planet's orbital ships** count for its defences, not for the fleet.
-* **A battle needs a fleet** on one side, which is then listed first: no row for Tarsin.
-* **Ships away on an Antaran expedition** do not fight at the star they left.
-* **Buildings and areas destroyed the turn before** are gone when a save of the original's is loaded.
-* **An empire never met** is attacked by a draw with squared weights (9 against 4 for KLACKON).
+Urna I is now struck on all 8 turns of the replays, and in 5 or 6 of them (dice) as many people die as in the original, to the last
+digit. Protocol 108, `rules-108.moo3save`; earlier games keep the old rule (`PastRules::system_ships_hold_fire`).
 
-Protocol 107, `rules-107.moo3save`; earlier games keep the old rules (`PastRules::older_scheduler_rows`,
-`loads_destroyed_buildings`).
+It explains none of the other 34 of 104 in the long game: 29 of those are revolts and 5 are battles.
 
 ## For QA
 
-`scheduler\kl206.gam`, END TURN: the ten rows in the plan's table, then the five planets to bombard (Solocka II, Voross III,
-Achird VI, Tegmine IV, Enzu II).
-
-QA's comparison of `582bcf55` (`main73_checks`) is covered: Tania's battle with Trghugu now comes before the one with Choralax, and
-the bombardment rows are those of its picture of the original (its third row reads Achird VI, 17 buildings, not Achird II).
+From `qaB70_empty_planet_t221.gam`, only END TURN: the people of Urna I go down every turn in both games. A person's system ships count too: after a
+won assault with some of them in it, BOMBARD does more than the listed ships would.
 
 ## Left
 
-* The rules were set against one save. Another late save with many battles would be a good second check.
+* **Revolts at Ching** in the long game (turns 61 to 99): 28 planets and turns only in the original against 4 only in the port. That is
+  no chance; the port's unrest there falls too soon.
+* **Five battles** of the long game differ: Sol and Werawaug on turn 37, Proxima 46, Barnard 59, Ladon 95. Since protocol 107 the port
+  also bombs Ching II on turns 92 and 93, the original does not.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A probe that loads a save of the original's must call `state.fleets.relist()` as the client does (bug 104). Without it
-  computer fleets stay home and the rows are wrong: Pinell had 60 enemy ships instead of 6.
-* The original's draws with the lists of `0x4201c0` mode 2 square the weights. "Plain list" in older notes may be wrong too.
+* A planet's struck count tells what hit it: 4 in the next save is a battle or bombardment, 5 a revolt (after the count ran down).
+* `TurnReport::schedule` has only a person's battles; look at `battles` and `attacks` for those between computers.
+* `MOO3_RE/urna104`: `zz_urna.rs` compares both kinds over a folder of saves (`readme.txt`). The long game's saves were never
+  loaded in between, so do not call `relist()` for them.
