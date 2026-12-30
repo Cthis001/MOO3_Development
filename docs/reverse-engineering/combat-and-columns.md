@@ -1416,7 +1416,7 @@ pentagon (`0x536760`). The line is drawn once in the first colour and again
 
 | Whose | First | Second |
 |---|---|---|
-| the player's | 3, 10, 3 | 2, 6, 2 |
+| the player's side, allies too | 3, 10, 3 | 2, 6, 2 |
 | an enemy's | 10, 3, 3 | 6, 2, 4 |
 | neutral | 10, 10, 10 | 3, 3, 3 |
 | selected | 20, 20, 10 | 7, 7, 2 |
@@ -1808,6 +1808,39 @@ The step that finds new targets and weighs a retreat every 5 seconds
 unless told to. When an order is done the task force stays where it is
 (`0x545f60`); nothing gives it back to the computer.
 
+### Allies on one side (QA 8.1)
+
+The battle screen and the orders know **sides, not empires**. `0x46bf70`
+numbers the two sides 1 and 2, `0x46b1d0` finds the side whose list has the
+player, and the scene keeps that number (`+0x16c`, set at `0x4d9d30`; 0xff
+for someone in neither). A piece has its side at `+9` and its empire at
+`+8` (0xaa: nobody's). So, for an ally's ships beside the player's:
+
+* **Colour** (`0x537040`): green like the player's own. There is no third
+  colour. An ally's planets and moons too (`0x46b480`).
+* **Picking and the pointer** (`0x533380`, `0x52fff0`, `0x52fcc0`): as the
+  player's own, together with them.
+* **Orders** (`0x5300a0`, which Move, Attack, Patrol, Halt and Retreat ask):
+  for every piece picked that is of the side. None asks for the empire.
+  General Retreat goes through the side's task forces as well.
+* **Camera** (`0x4d9f00`): opens over the middle of the side's task forces.
+
+**Who leads the side.** `0x46b050` takes the last empire in the side's list
+that has Control. Only on that player's machine is the side's `+0x2c` set
+(`0x46b180`; the host's when nobody has Control), and `0x46caa0` works off
+the orders given there only where it is. With a computer for an ally the
+player so leads all the ships of the side. With two people of one side on
+Control only the last listed leads, and also the other's ships. The first
+one's clicks light up and do nothing, even on their own ships (bug 222 in
+[original-bugs.md](../original-bugs.md)).
+
+**The port** does it by side too (protocol 114; before, an ally's ships were
+red, and nobody could tell a computer ally's what to do though they held
+their place). Two differences are on purpose. With two people of a side on
+Control both lead all its ships, and the later order counts. And someone who
+only watches while an ally has Control calls off their own ships alone with
+General Retreat.
+
 ### A battle someone watches (QA 8.1)
 
 The command panel is the same as for a player who controls: `0x4d7960` makes
@@ -1865,7 +1898,7 @@ These are the port's own:
 * In a network battle another person is in, control counts from the host's
   clock, not from the start: they may have watched that far already.
 * Orders are checked only in the battle: one for a battle or task force
-  that is not there, or for someone else's task force, does nothing.
+  that is not there, or for a task force of the other side, does nothing.
 * A retreat makes for a point 10000 away from the middle of the enemy,
   not straight ahead, which for a task force facing the enemy would be
   through them (the computer's own retreats do go straight ahead). It is away fifteen seconds later, as for any retreat, and

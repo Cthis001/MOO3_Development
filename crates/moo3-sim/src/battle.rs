@@ -3380,12 +3380,14 @@ pub fn fight_scheduled_battles(
         // give an order in it, as in games saved before they said how.
         let mut held = [None; 2];
         let mut played = false;
+        let mut part_of = std::collections::BTreeMap::<EmpireId, bool>::new();
         for p in orders.parts.iter().filter(|p| p.star == c.star) {
             let side = (0..2).find(|&i| owners[i].contains(&p.by));
             let Some(i) = side.filter(|&i| owners[1 - i].contains(&p.against)) else {
                 continue;
             };
             played = true;
+            part_of.insert(p.by, p.control);
             if p.control {
                 held[i] = Some(held[i].map_or(p.at, |h: i64| h.min(p.at)));
             }
@@ -3574,9 +3576,22 @@ pub fn fight_scheduled_battles(
             }
         };
         let parties: Vec<(EmpireId, Party)> = (0..ships.len()).map(party).collect();
+        // Orders go by side: whoever leads one has its allies' ships to tell
+        // as well (`0x5300a0`). Someone who only watches, and calls the
+        // general retreat, has them unless another person leads the side.
+        let counts = |by: EmpireId, owner: EmpireId| {
+            let side = |e| (0..2).find(|&i| owners[i].contains(&e));
+            let leads = |e: &EmpireId| part_of.get(e) == Some(&true);
+            by == owner
+                || !state.past.allies_take_no_orders
+                    && side(by).is_some_and(|i| {
+                        owners[i].contains(&owner)
+                            && (part_of.get(&by) != Some(&false) || !owners[i].iter().any(leads))
+                    })
+        };
         let lead = Lead {
             held,
-            ..lead(&ships, &ground, &parties, &given)
+            ..lead(&ships, &ground, &parties, &given, counts)
         };
         // Only for someone to watch.
         let watched = owners.iter().flatten().any(|&o| {
@@ -3790,17 +3805,19 @@ fn sizes_of(state: &crate::GameState, star: StarId, at: Option<usize>) -> Vec<u8
 }
 
 /// The pieces of a battle that people lead, and their orders that make
-/// sense: to their own, about places and enemies that are there.
+/// sense: to those whose owner `counts` by who gives it, about places and
+/// enemies that are there.
 fn lead(
     ships: &[CombatShip],
     ground: &Ground,
     parties: &[(EmpireId, Party)],
     given: &[Given],
+    counts: impl Fn(EmpireId, EmpireId) -> bool,
 ) -> Lead {
     let mut lead = Lead::default();
     for g in given {
-        // Only its owner can tell it anything.
-        let Some(i) = parties.iter().position(|&w| w == (g.by, g.who)) else {
+        let its = |&(owner, who): &(EmpireId, Party)| who == g.who && counts(g.by, owner);
+        let Some(i) = parties.iter().position(its) else {
             continue;
         };
         let Some(p) = ground.piece(i) else {
@@ -5612,6 +5629,81 @@ mod tests {
         assert!(fight(None, Vec::new()) < 5);
         assert_eq!(fight(Some(0), Vec::new()), 5);
         assert!(fight(Some(0), vec![(100, 0, Task::Attack(1))]) < 5);
+    }
+
+    /// Whoever leads a side leads its allies' ships as well (`0x5300a0`),
+    /// a person's or a computer's.
+    #[test]
+    fn an_allys_ships_take_orders_too() {
+        use crate::battle_orders::Part;
+        use crate::diplomacy::{Message, Stance, FULL_ALLIANCE};
+        use moo3_core::ShipId;
+        let e = EmpireId;
+        let policy = crate::diplomacy::TOTAL_WAR_FRONT;
+        let mut s = met(true, policy, [30_000, 30_000], None);
+        // A third empire at the first's side against the second.
+        let (mut third, mut its) = (s.empires[1].clone(), s.fleets.ships[0].clone());
+        (third.id, its.id, its.owner) = (e(3), ShipId(2), e(3));
+        s.empires.push(third);
+        s.fleets.ships.push(its);
+        let mut war = s.diplomacy.relations[0].clone();
+        war.empires = (e(2), e(3));
+        let mut pact = war.clone();
+        pact.empires = (e(1), e(3));
+        pact.stance = Stance::Treaty;
+        pact.treaty = Some(Message::new(FULL_ALLIANCE, e(1), e(3), 3, false));
+        s.diplomacy.relations.extend([pact, war]);
+        let found = find_battles(&s);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].allies, [vec![e(3)], vec![]]);
+        s.fleets.battle_orders.missions = vec![crate::battle_orders::Chosen {
+            by: e(1),
+            star: StarId(5),
+            against: e(2),
+            mission: crate::battle_missions::INTERCEPT,
+        }];
+        // `parts` are who takes part and whether they lead; `told` is who
+        // tells which ship to go.
+        let frames = |s: &crate::GameState, parts: &[(u32, bool)], told: &[(u32, u32)]| {
+            let mut s = s.clone();
+            let part = |&(by, control): &(u32, bool)| Part {
+                by: e(by),
+                star: StarId(5),
+                against: e(2),
+                control,
+                at: 0,
+            };
+            let order = |&(by, ship): &(u32, u32)| Given {
+                by: e(by),
+                star: StarId(5),
+                against: Some(e(2)),
+                at: 1,
+                who: Party::Ship(ShipId(ship)),
+                order: Order::Move([0, 20_000]),
+            };
+            s.fleets.battle_orders.parts = parts.iter().map(part).collect();
+            s.fleets.battle_orders.given = told.iter().map(order).collect();
+            let (records, _) = fight_scheduled_battles(&mut s, &found);
+            records[0].film.clone().unwrap().frames
+        };
+        let none = |s: &_, parts: &[_]| (frames(s, parts, &[]), parts.to_vec());
+        let moved = |s: &_, (still, parts): &(_, Vec<_>), told| frames(s, parts, &[told]) != *still;
+        // One leads: both ships, but not an enemy's.
+        let alone = none(&s, &[(1, true)]);
+        assert!(moved(&s, &alone, (1, 0)) && moved(&s, &alone, (1, 2)));
+        assert!(!moved(&s, &alone, (1, 1)));
+        // Both lead: either tells either, and it comes to the same.
+        let both = none(&s, &[(1, true), (3, true)]);
+        let told = frames(&s, &both.1, &[(1, 2)]);
+        assert!(told != both.0 && told == frames(&s, &both.1, &[(3, 2)]));
+        assert!(moved(&s, &both, (3, 0)));
+        // One who only watches tells their own while the other leads.
+        let watched = none(&s, &[(1, false), (3, true)]);
+        assert!(!moved(&s, &watched, (1, 2)) && moved(&s, &watched, (1, 0)));
+        assert!(moved(&s, &watched, (3, 0)));
+        // As until protocol 113: only its owner's orders count.
+        s.past.allies_take_no_orders = true;
+        assert!(moved(&s, &both, (3, 2)) && !moved(&s, &both, (1, 2)));
     }
 
     /// A led side does what it is told, when it is told, and no more.

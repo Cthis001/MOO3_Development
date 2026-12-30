@@ -16777,14 +16777,14 @@ impl App {
     }
 
     /// What the player may lead in the battle shown: their empire, and
-    /// their task forces there now. Nothing in one they only watch, where
+    /// their side's task forces there now. Nothing in one they only watch, where
     /// the original's orders do nothing either (`0x4d73d0` to `0x4d7510`).
     fn battle_lead(&self) -> Option<(EmpireId, Vec<usize>)> {
         let me = self.session.player?;
         let view = self.hud.battle.as_ref()?;
         let leads = self.hud.battle_panel(Some(me)) && !self.hud.watch_only;
         let leads = leads && view.moment().is_some();
-        leads.then(|| (me, view.pieces_of(&[me])))
+        leads.then(|| (me, view.ours()))
     }
 
     /// A click in the battle: on the command panel, or on the field to
@@ -16834,8 +16834,9 @@ impl App {
                 view.aim = None;
                 let me = self.session.player;
                 if let Some(me) = me.filter(|_| self.hud.battle_panel(me)) {
+                    let alone = self.hud.shared && self.hud.watch_only;
                     let view = self.hud.battle.as_mut();
-                    let going = view.map(|v| v.call_off(me)).unwrap_or_default();
+                    let going = view.map(|v| v.call_off(me, alone)).unwrap_or_default();
                     // Its words show at once and pulse while the turn is
                     // played again, which can take a second.
                     self.begin_battle_order(&going, Order::Retreat);
