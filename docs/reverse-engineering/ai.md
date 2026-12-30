@@ -258,7 +258,14 @@ is clear, an empire with a capital sets it and then clears it again if
 any star at the other end of a star lane from the capital's star (lane
 slot 23 giving 0; an off-road link gives 2 and is skipped) is not
 explored by the empire (star slot 51 below 2). From turn 9 it is set
-whatever the map says. Once set it stays set.
+whatever the map says. Once set it stays set. The turn does this before
+its ships explore, and the military reads the byte when the next turn
+opens, so an empire waits one more turn after the one that explored the last
+neighbour. The saves agree in every case looked at: the byte of a file is the
+last file's, or whether the last file's map had every neighbour explored. The
+port keeps it since protocol 126 (`Empire::may_settle`, read from the
+save's); before, it asked the map as it stood and its first colony ships left
+a turn early.
 
 So for its first eight turns an empire's military sends no colony ship,
 its own or a person's with the Colonization policy on (below), until
@@ -308,7 +315,12 @@ player's list, in a system where no other empire, unless a full ally
 (`0x5be280` test `0x17`), has both a planet (system slot 75) and system
 ships (slots `0x15c`, `0x14c`), with a route from the
 tree, goes into a weighted list with its worth to the ship's colonists
-(`0x63c3c0`: planet slot `0x264`). The list is the plain kind
+(`0x63c3c0`: planet slot `0x264`). Those are the people aboard (`0x4622c0`),
+who need not be the empire's own: the region limits, food, minerals, gravity
+and climate class are theirs, and a region with other people than them is
+not free. The empire gives its technologies, its `TFormRin` and what it sees
+around the system. Every step that picks a planet for a colony ship asks this
+way (`0x6272e0`, `0x626ad0`, `0x626fa0`, `0x6274c0`, `0x65b200`). The list is the plain kind
 (`0x420090(0)`: weights as they are, and only entries of at least half the
 largest weight, rounded up, take part); one entry is drawn from the game
 stream.
@@ -330,8 +342,10 @@ system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
 * 0 when none of its colonies is within 9 steps through systems it has
   explored, with no other empire's colony on the way (star slot `0xb4`,
   from each neighbour; the system itself does not count);
-* × 0.6 when another empire has a colony in a neighbouring system it has
-  explored;
+* × 0.6 when another empire has a colony in a neighbouring system, explored
+  or not. One it has not explored counts only when the empire is in contact
+  with the empire whose number is the colony's place in that system's list
+  (`0x5bdf80` is given the place, not the owner: an original bug);
 * × 2 for each of: its people on the planet (above 0.25, or 0.1 where it
   has its outpost there: planet slot `0x254`, `0x6ad7d0`), another
   empire's people there likewise, both, and natives of at least 1;
@@ -385,10 +399,7 @@ Differences:
   force's star; the original's tree starts from the empire's systems.
 * A star's links are its lanes and wormholes: the walks (`0x6d5f20`,
   `0x6d6370`, `0x6d67a0`) skip a link whose slot 15 says off-road.
-* Not read: a planet's own ships or guardians. The original also counts a
-  neighbouring system it has not explored for the × 0.6 when it has contact
-  with the empire whose number is the colony's place in that system's list
-  (`0x5bdf80` is given the place, not the owner); the port does not.
+* Not read: a planet's own ships or guardians.
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
 
@@ -2177,9 +2188,8 @@ for every empire when the game is made
   turn on every machine, so each empire has its own setting and it is
   part of the state hash (only when on, so games without it hash as
   before).
-* `ai::may_settle` is the byte at `+0x2f8`. The port works it out from
-  the map each time instead of keeping it, which differs only if the
-  capital moves in the first eight turns. `ai::orders` asks it before
+* `ai::may_settle` is the byte at `+0x2f8`, kept as `Empire::may_settle`
+  since protocol 126. `ai::orders` asks it before
   `ai::settle` for computer empires, and `ai::advisers` runs
   `ai::settle` for a person with the policy on. `settle` stands for
   both `0x6274c0` and `0x65b200`. `0x6272e0` (system colony ships)

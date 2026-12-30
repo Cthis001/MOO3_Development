@@ -1263,6 +1263,7 @@ pub fn deploy(
             diplomacy: &state.diplomacy,
             home: e.home,
             inside: None,
+            unexplored_count: false,
         },
         reserve,
         keep,

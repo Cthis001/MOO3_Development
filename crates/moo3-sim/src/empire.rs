@@ -221,6 +221,9 @@ pub struct Empire {
     /// each empire has its own. Off at the start. Computer empires do
     /// not read it.
     pub auto_colonize: bool,
+    /// Its military may send colony ships though the original's turn 9 has
+    /// not come (`+0x2f8`, [`crate::ai::may_settle`]). Never unset.
+    pub may_settle: bool,
     /// The military AI's garrison lists (`+0x2b0`, `+0x2bc`, `+0x2c8`):
     /// the unrest list with the margin, the unrest list, the threats. They
     /// only ever grow ([`crate::military_ai::garrison`]). Not in saved
@@ -549,6 +552,7 @@ impl Empire {
             press: 0,
             fight: None,
             auto_colonize: false,
+            may_settle: false,
             smackdown: None,
             smackdowns: 0,
             posts: Default::default(),
@@ -720,6 +724,11 @@ impl StableHash for Empire {
         // Only the policy turned on is hashed, so games hash as before.
         if self.auto_colonize {
             h.u8(0x43);
+        }
+        // Only a mark that is set is hashed, so games by older rules hash as
+        // before.
+        if self.may_settle {
+            h.u8(0x4d);
         }
         if let Some(t) = self.smackdown {
             h.u8(0x53);

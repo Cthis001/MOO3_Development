@@ -474,6 +474,16 @@ fn a_save_plays_on() {
                     let seen = military.map_or(i32::from(r.stance.code()), |m| {
                         m.field_b[usize::from(other.slot)] as i32
                     });
+                    // A person's advisers look again as the turn opens.
+                    let person = a.empires.iter().any(|e| {
+                        e.controller == moo3_sim::Controller::Human
+                            && e.name == own.empire.name.trim_end()
+                    });
+                    let seen = if person {
+                        i32::from(r.stance.code())
+                    } else {
+                        seen
+                    };
                     assert_eq!(i32::from(side.seen_stance), seen, "{file}");
                 }
                 assert!(side.border_policy <= 3, "{file}");

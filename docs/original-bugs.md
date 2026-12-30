@@ -392,6 +392,9 @@ These original faults are corrected:
 * **The first ways in a watched battle go straight through other task forces** (`0x5b0680`, `0x5af6a0`): the first ways are planned before
   the game has worked out where anybody's ships are, so nobody goes round another task force until the ways after, a few seconds later. The
   port does the same ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "The ways task forces fly").
+* **Colony ships shun a planet for the wrong neighbour** (`0x6d5f20`): beside a star it has not explored, a computer empire means to count
+  another's colony there only when it has met that empire, but asks about the empire whose number is the colony's place in the star's list.
+  It so knows of colonies it has never seen. The port does the same ([ai.md](reverse-engineering/ai.md), "A planet's worth").
 
 ## Dead code, not a fault
 

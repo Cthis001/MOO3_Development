@@ -224,8 +224,12 @@ pub use turn::{
 /// is unused).
 /// 125 a person's border policy follows a change of stance, as a computer
 /// empire's starts to: a quiet front with a treaty or trade partner, total war
-/// in a war (124 was given to other work).
-pub const PROTOCOL: u16 = 125;
+/// in a war (124 was given to other work);
+/// 126 an empire may settle from the turn after it has found its neighbours
+/// explored, not the same turn; its colony ships shun a planet beside a star it
+/// has not explored where another empire lives, when it has met the empire of
+/// that place's number; and they weigh planets for the people aboard.
+pub const PROTOCOL: u16 = 126;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
