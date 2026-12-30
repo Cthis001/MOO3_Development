@@ -1,9 +1,10 @@
-# Handoff: BUILD ITEM on a planet's build list (row 7.14), 2026-12-30
+# Handoff: the right reason when the host is lost (rows 4.15, 4.21), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
+([BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
+[who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
 [five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
 [saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
@@ -192,22 +193,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/build-item-grey.md). No fault: BUILD ITEM is grey while the planet's queue holds three
-entries, in the original too. QA had looked at Rosa II (three queued) in the port and at Rosa IV (none queued) in the original.
-Clicked through on both planets, the two games do the same. No code of the game changed, only a test:
-`build_item_waits_for_room_in_the_queue`.
+[Plan and causes](docs/plans/right-reason.md). No message and no turn rule changed. `a_player_the_host_gave_up_is_told` failed because of the game, not only
+because of the test:
+
+* A player who lost the host was told "this computer did not answer" whenever the computer had been slow for 11 seconds in the last minute, also if the
+  network was what failed. Now only a stop for which the host really gives a player up counts (`Connection::did_not_answer`).
+* A host so busy that it took over 3 seconds to answer counted as gone, and its last player hosted a second copy. They wait 10 seconds now.
+* The tests around it set whether the computer was there all the time (`Awake::always`, `Connection::pretend`) and do not measure it.
+
+With the "awake" threads frozen for 13 seconds the old build says the wrong thing every time, the new one the right thing. With two busy loops of high priority on the
+test's two processors that test failed in 2 of 6 runs before and in none of 12 now.
 
 ## Left
 
-* What [five battles of the long game](docs/handoffs/long-game-battles/handoff.md) lists under "Left" stands, but for the military grants, which are settled.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-* Small differences of drawing seen beside the original on that list, none looked into:
-  * the lines under an opened ship (x 1, x 5, x 10) start 8 pixels too far right, the other lines 2;
-  * a design whose name begins with an odd character (QA's "QAFrig1" of `gs27o.gam`) shows a crossed box there, the original a gap;
-  * Troop Ship's small picture in CURRENT BUILD ORDER at Rosa II is another ship's than in the original.
+* A host that comes back after a stop and finds that its players play on is still told "this computer did not answer" after any stop of 11 seconds or
+  more, also if its network failed beside that. Not looked into; players leave a silent host only after a minute.
+* With more than one player left, the first in line still waits only 3 seconds for a very busy host, since the others wait 15 for the new one.
+* Not tried between two PCs.
+* What [BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md) lists under "Left" stands. The ordered list of what comes next is section
+  5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Before calling a grey button a fault, look at what is queued and whether both pictures show the same planet: GDP Local and
-  INCOME SOURCES tell planets apart.
-* A viceroy (Planet Econ AI) keeps a homeworld's queue full, so there SCRAP ITEM comes first, in both games.
+* A whole program that is stopped and one thread of it that comes late are different faults. Freezing only the threads called "awake" for 13 seconds showed the
+  recorded failure at once, where load showed it once in 30 runs (`MOO3_RE/tools_scratch/stopthread.py`; `stop.py` freezes the whole program).
+* `starve.py` with a path that is not there leaves its busy loops running.
