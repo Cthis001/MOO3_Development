@@ -550,6 +550,56 @@ fn a_stored_state_that_does_not_fit_is_passed_over() {
 /// Turns of [`embattled`]'s game.
 const BATTLE_TURNS: u32 = 6;
 
+/// The rules of the kept saves' game, with a warship of each kind in the
+/// starting fleets.
+fn fleets(s: &StartGame) -> GalaxyConfig {
+    use moo3_sim::fleet::{Design, HullKind, StartRow};
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let mut races = RaceRules::new(&g, 2);
+    Arc::make_mut(&mut races).migration = Some(migration());
+    let mut fleet = FleetRules::new(&g, &Default::default());
+    // By ship mission: 2 settler, 1 lookout, 3 guard.
+    let made = [
+        ("Colony", HullKind::Star, 2),
+        ("Scout", HullKind::Star, 1),
+        ("Guard", HullKind::System, 3),
+        ("Special", HullKind::Star, 0),
+    ];
+    let rows = g.starting_ships.designs.iter().zip(made);
+    let row = |(r, (name, kind, mission)): (&moo3_data::rules::fleet::StartDesign, _)| StartRow {
+        design: Some(Design {
+            data: None,
+            name: String::from(name),
+            kind,
+            mission,
+            warp_speed: Fixed::from_int(40),
+            colony_pods: i64::from(name == "Colony"),
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::from_int(50),
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        }),
+        count: r.count,
+        species: r.species,
+        race: r.race,
+    };
+    fleet.start = rows.map(row).collect();
+    GalaxyConfig {
+        star_count: s.settings.stars.unwrap(),
+        systems: Some(Arc::new(g.stars.clone())),
+        races: Some(races),
+        fleet: Some(Arc::new(fleet)),
+        planet_specials: Some(moo3_sim::specials::SpecialRules::new(&g, 1)),
+        ..GalaxyConfig::default()
+    }
+}
+
 /// A game of wars from its first turn, on a start as `past` made it: the kept
 /// saves' own game has no space battle, so a rule for those could change
 /// unseen there. Every design has a gun, all the fleets stand at one home star,
@@ -558,7 +608,13 @@ const BATTLE_TURNS: u32 = 6;
 fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
     use moo3_sim::fleet::HullKind;
     use moo3_sim::staging::{stage_battle, Staging};
-    let mut s = first_by(start, past);
+    let config = fleets(start);
+    let mut s = start.new_game(&config, past);
+    let rules = config.fleet.unwrap();
+    let computers = s.empires.iter().skip(1);
+    for e in computers.filter(|e| e.controller == Controller::Ai) {
+        moo3_sim::fleet::form_starting_task_forces(&rules, &mut s.fleets, e);
+    }
     let gun = moo3_sim::combat::Weapon {
         max_accuracy: Fixed::ONE,
         accuracy_start: Fixed::from_int(10_000),

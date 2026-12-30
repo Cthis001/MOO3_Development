@@ -286,23 +286,25 @@ impl SaveGame {
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         if let Some((state, played)) = self.stored_state(&first) {
-            if let Ok(done) = Self::play(state, &self.turns[played..], told) {
+            if let Ok(done) = Self::play(state, &self.turns[played..], None, told) {
                 return Ok(done);
             }
         }
-        Self::play(first, &self.turns, told)
+        Self::play(first, &self.turns, None, told)
     }
 
-    /// Plays `turns` again from the state before them.
+    /// Plays `turns` again from the state before them. With `begun` the first
+    /// of them comes out by those rules or not at all.
     fn play(
         mut state: GameState,
         turns: &[SavedTurn],
+        begun: Option<PastRules>,
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
         let mut last = None;
         // The rules the last turn came out by. The next one was mostly
         // played by the same build, so they are tried first.
-        let mut by = PastRules::default();
+        let mut by = begun.unwrap_or_default();
         for (i, t) in turns.iter().enumerate() {
             told(i, turns.len());
             let before = state.clone();
@@ -311,6 +313,8 @@ impl SaveGame {
                 let mut now = (by == PastRules::default()).then_some(report.hash.full);
                 let tried = by;
                 let others = std::iter::once(PastRules::default()).chain(PastRules::ALL);
+                let bound = i == 0 && begun.is_some();
+                let others = others.filter(|_| !bound);
                 let found = others.filter(|r| *r != tried).find_map(|rules| {
                     let mut again = before.clone();
                     let report = again.advance_by(&t.orders, rules);
@@ -334,9 +338,10 @@ impl SaveGame {
     }
 
     /// [`Self::replay_to_last`] from what `start` makes: the first state as
-    /// today's build makes it or, for a game begun on a build that made it
-    /// otherwise or read less of one of the original's saves, as that build
-    /// did. `told` hears
+    /// today's build makes it or, for a game begun on an earlier build, as
+    /// that build did. Builds differ in it too: in how a galaxy is made, in
+    /// what they read of one of the original's saves, and in the orders the
+    /// player's own AI gives as the first turn opens. `told` hears
     /// how many turns are played and how many there are to play, before each
     /// one.
     pub fn replay_started(
@@ -345,51 +350,51 @@ impl SaveGame {
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), String> {
         let first = start(PastRules::default())?;
-        let mut tried = vec![first.clone()];
-        // The attempt that went furthest tells where the save really stops.
-        let mut stopped = match self.replay_told(first, told) {
+        if let Some((state, played)) = self.stored_state(&first) {
+            if let Ok(done) = Self::play(state, &self.turns[played..], None, told) {
+                return Ok(done);
+            }
+        }
+        // Most games were begun and first played by one build, so each start is
+        // tried with its own build's rules, the newest first.
+        let mut stopped = match self.play_from(first.clone(), PastRules::default(), told) {
             Ok(played) => return Ok(played),
             Err(e) => e,
         };
-        // The newest build of each other start, the newest first.
-        let starts: &[fn(&PastRules) -> bool] = match self.original {
-            Some(_) => &[
-                |p| p.loads_destroyed_buildings,
-                |p| p.loads_ruins_by_slot,
-                |p| p.loads_without_picks,
-                |p| p.loads_without_effects,
-                |p| p.before_seen_stances,
-                |p| p.before_kept_orders,
-            ],
-            None => &[
-                |p| p.splinters_join_at_once,
-                |p| p.moons_share_specials,
-                |p| p.auto_run_gets_bonus,
-                |p| p.cuts_star_specials,
-                |p| p.spills_forget,
-                |p| p.crumbs_stay,
-                |p| p.unrest_before_work,
-                |p| p.starts_unstaffed,
-                |p| p.starts_in_task_forces,
-            ],
-        };
-        for other in starts {
-            let Some(past) = PastRules::ALL.into_iter().find(other) else {
-                continue;
-            };
+        let mut starts = vec![first];
+        for past in PastRules::ALL {
             let first = start(past)?;
-            // Most games begin alike by the rules of most builds.
-            if tried.contains(&first) {
-                continue;
+            match self.play_from(first.clone(), past, told) {
+                Ok(played) => return Ok(played),
+                Err(e) if e.turn() > stopped.turn() => stopped = e,
+                Err(_) => {}
             }
-            tried.push(first.clone());
-            match self.replay_told(first, told) {
+            // Many builds begin a game alike.
+            if !starts.contains(&first) {
+                starts.push(first);
+            }
+        }
+        // The rest were saved before their first turn, which another build
+        // played.
+        for first in starts {
+            match Self::play(first, &self.turns, None, told) {
                 Ok(played) => return Ok(played),
                 Err(e) if e.turn() > stopped.turn() => stopped = e,
                 Err(_) => {}
             }
         }
+        // The attempt that went furthest tells where the save really stops.
         Err(stopped.to_string())
+    }
+
+    /// Plays every turn from `first`, the first one by the rules `past` alone.
+    fn play_from(
+        &self,
+        first: GameState,
+        past: PastRules,
+        told: &dyn Fn(usize, usize),
+    ) -> Result<(GameState, Option<LastTurn>), LoadError> {
+        Self::play(first, &self.turns, Some(past), told)
     }
 
     pub fn encode(&self) -> Vec<u8> {
