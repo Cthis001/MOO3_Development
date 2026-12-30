@@ -1,9 +1,10 @@
-# Handoff: a trade partner's planet and a ceded battle (rows 7.4 and 8.1), 2026-12-30
+# Handoff: why computer empires held fewer planets at turn 100 (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
+([a trade partner's planet and a ceded battle](docs/handoffs/ceded-battles/handoff.md),
+[how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
 [saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
 [computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
 [a woken host looks for its players once](docs/handoffs/looks-once/handoff.md),
@@ -206,36 +207,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/treaty-partners-ceded-battles.md). Protocol 125 (124 is kept for other work). QA's bombarded trade partner was a fault of ours.
+[Plan and outcome](docs/plans/planets-build-up.md). Protocol 126.
 
-* A non-aggression pact, an alliance or enforced peace means no battle at all, in both games. A trade agreement alone does not stop the two from
-  meeting, but in the original it makes the person's border policy a quiet front, on which the computer picks no assault.
-* The original sets a person's border policy by the stance as each turn opens: defensive with a stranger, quiet with a partner, total war in a war. Ours
-  left it at defensive for good. It does so now (`stance_policies` in `crates/moo3-sim/src/ai.rs`).
-* So a person's fleets left to the computer are also bolder in a war than they were: total war lets them assault an enemy's planet
-  in a system where the person has none, which a defensive front did not.
-* The policy a person picks under Rules of Engagement stands until the stance changes next, as in the original.
-
-## Checked
-
-* New test `a_ceded_battle_spares_a_trade_partners_planet` (`crates/moo3-sim/tests/systems.rs`), by today's rules and by the old one.
-* QA's game, turn 93, played on: from the second turn after loading the battle at Phoelix is called off and nothing is bombarded.
-* `driver.sh parity`: no figure under its floor.
-* 137 older saves on this PC load, PSILON 52, dea_t201 and turns 87 to 89 of the revolt game among them; none refused.
+* **Most of the gap was which games had been compared.** 22 games of the original at Hard, never used for this before, hold 12.4 planets a computer
+  empire at turn 80 and 48 of the port's 12.2, with the same people, production and money. The ten Easy games behind the 12.9 at turn 100
+  had lucky starts: played on from their own first turn the port reaches 12.5, in new galaxies 11.4.
+* Three rules of colony ships differed and are the original's now: the first ones leave a turn later, a planet beside an unexplored star
+  where somebody lives is worth less, and a ship weighs planets for the people aboard. They did not change how many planets are held.
 
 ## Left
 
-* Nothing of this question. What [the thread before](docs/handoffs/planets-from-turn-100/handoff.md) lists under "Left" stands; its order is the one to
-  go by.
+* 0.4 to 0.6 of a planet an empire (3 to 5%) when the port plays on from the original's first turn. One turn from each save shows nothing beyond chance, so
+  look again only with a new lead. One is the warships: about a tenth more in games played on, from turn 80.
+* What [the thread on planets before](docs/handoffs/planets-from-turn-100/handoff.md) lists under "Left" is dealt with, but for people a scout finds, who
+  make a colony a turn later than in the original (rare).
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A new game takes these opening orders too, so its start changed. `a_game_carried_on_by_a_newer_build_loads` lists an old build's rules by hand:
-  a rule that changes the start needs its flag there as well.
-* A trade agreement makes the stance `Treaty` with no treaty in force. Ask `Diplomacy::hostile` who fights and the stance what the front is; they are two
-  different questions.
-* In a save of the original's the policy is a turn behind the stance: it is written before the turn's orders.
-* A game under auto-run draws its policies like a computer's, so its saves say nothing about a person's.
-* A save made by an older build keeps the old policy for the first turn after loading, then follows the stance.
-* Probes and QA's gift saves of the original are in `MOO3_RE/treaty125`.
+* **Compare new games with new games of the same difficulty, and count games, not empires.** Ten games are few: their galaxies alone moved the mean by a planet.
+  Playing the original's own turn 1 on tells the two apart.
+* The original's games `r1_3` to `r4_6` in `MOO3_RE/idle121/play/games` are Hard, to turn 81; `h1_4` to `h3_6` in `MOO3_RE/attacks115/orig8` are Easy.
+  `MOO3_DIFFICULTY=2` makes `new_games` in `crates/moo3-sim/tests/planet_compare.rs` play Hard.
+* The race on a colony ship is in the original's saves and in `Ship::people`. Do not ask the empire's own.
+* Output, probes and scripts are in `MOO3_RE/buildup124`: `luck.py` and `luck2.py` compare the games, `cmp3.py` the picks, `probes/` the tests.

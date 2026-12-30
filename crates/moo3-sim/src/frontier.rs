@@ -556,6 +556,7 @@ mod tests {
                 diplomacy: &Default::default(),
                 home: None,
                 inside: (!by_older_rule).then_some(inside.as_slice()),
+                unexplored_count: false,
             };
             map.report(&vec![Vec::new(); 13], me, 1).interior
         };
@@ -564,6 +565,59 @@ mod tests {
         // A colony at 2 closes the way.
         m.own(2, A);
         assert!(interior(&m, false));
+    }
+
+    /// Beside a star it has not explored a computer empire shuns a planet when
+    /// it has met the empire whose number is the colony's place there, not the
+    /// colony's owner (network protocol 126).
+    #[test]
+    fn a_colony_at_an_unexplored_neighbour_counts_by_its_place() {
+        let mut m = Map::new(3, &[(0, 1), (1, 2)], &[2]);
+        let me = EmpireId(1);
+        let mut present = vec![Vec::new(); 3];
+        present[2] = vec![(EmpireId(3), true)];
+        let near = |m: &Map, met: Option<u32>, present: &crate::settling::Present, new: bool| {
+            use crate::diplomacy::{Diplomacy, Relation, Stance};
+            let mut diplomacy = Diplomacy::default();
+            diplomacy.relations.extend(met.map(|other| Relation {
+                empires: (EmpireId(other.min(1)), EmpireId(other.max(1))),
+                stance: Stance::Neutral,
+                contact: 1,
+                relation: 0,
+                base: 0,
+                change: 0,
+                war_turns: 0,
+                peace_turns: 0,
+                sides: Default::default(),
+                war_declaration: None,
+                peace: None,
+                treaty: None,
+                pronouncements: Vec::new(),
+                trade: Vec::new(),
+                trade_mult: moo3_core::Fixed::ONE,
+            }));
+            let map = crate::settling::Map {
+                systems: &m.galaxy.systems,
+                links: &crate::settling::links(&m.galaxy, &Default::default()),
+                fog: &m.fog,
+                diplomacy: &diplomacy,
+                home: None,
+                inside: None,
+                unexplored_count: new,
+            };
+            map.report(present, me, 1).enemy_near
+        };
+        // It is the first there, so empire 0 is asked about, not empire 3.
+        assert!(near(&m, Some(0), &present, true));
+        assert!(!near(&m, Some(3), &present, true));
+        assert!(!near(&m, None, &present, true));
+        assert!(!near(&m, Some(0), &present, false), "the older rule");
+        // An outpost does not count, and an explored star needs no contact.
+        present[2][0].1 = false;
+        assert!(!near(&m, Some(0), &present, true));
+        present[2][0].1 = true;
+        m.fog.explore(&mut m.galaxy, me, StarId(2));
+        assert!(near(&m, None, &present, true));
     }
 
     #[test]
