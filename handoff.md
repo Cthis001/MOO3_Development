@@ -1,9 +1,10 @@
-# Handoff: BUILD ITEM on a planet's build list (row 7.14), 2026-12-30
+# Handoff: computer empires' attacks (rows 7.4 and 7.8), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
+([BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
+[who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
 [five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
 [saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
@@ -192,22 +193,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/build-item-grey.md). No fault: BUILD ITEM is grey while the planet's queue holds three
-entries, in the original too. QA had looked at Rosa II (three queued) in the port and at Rosa IV (none queued) in the original.
-Clicked through on both planets, the two games do the same. No code of the game changed, only a test:
-`build_item_waits_for_room_in_the_queue`.
+[Plan, cause and figures](docs/plans/computer-attacks.md). One rule about how a new game is made: network protocol 115.
+
+* **In a new game no computer could attack a home star**, nor get past one. The original puts every home among its owner's border and
+  threatened stars as it makes the game (`0x4062d0`); the port did not. Now it does (`frontier::new_homes`, `PastRules::homes_unmarked`).
+  Til-Maul, which sat with 104 warships beside player 2's home for 141 turns, was shut in by this.
+* **Measured in new games with 8 computers**, 13 of the original's against 24 of the port's: attacks set out, empires that attack and
+  ships kept at home now agree at turns 50, 80 and 122. Before, a fifth to a quarter fewer empires attacked.
+* **No planet captured in 141 turns is normal**: the original captures one in about every fourth such game.
+* **A second player changes no rule.** Two idle people shut in more computers than one, as their homes could not be attacked. That is gone too.
+
+## For QA
+
+A new game is needed: the homes of games begun before this build stay as they were. With 8 computers, look whether empires at war with a player
+next door set out, and whether home stars see battles by turn 80 to 140. Captures stay rare.
 
 ## Left
 
-* What [five battles of the long game](docs/handoffs/long-game-battles/handoff.md) lists under "Left" stands, but for the military grants, which are settled.
+* Computers keep about a fifth fewer warships in task forces than the original's in these games (turn 80: 4.0 against 4.9 an empire;
+  turn 122: 9.3 against 11.9), before the change too. The ships at home agree. Not looked into.
+* What the handoffs above list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-* Small differences of drawing seen beside the original on that list, none looked into:
-  * the lines under an opened ship (x 1, x 5, x 10) start 8 pixels too far right, the other lines 2;
-  * a design whose name begins with an odd character (QA's "QAFrig1" of `gs27o.gam`) shows a crossed box there, the original a gap;
-  * Troop Ship's small picture in CURRENT BUILD ORDER at Rosa II is another ship's than in the original.
 
 ## Traps
 
-* Before calling a grey button a fault, look at what is queued and whether both pictures show the same planet: GDP Local and
-  INCOME SOURCES tell planets apart.
-* A viceroy (Planet Econ AI) keeps a homeworld's queue full, so there SCRAP ITEM comes first, in both games.
+* A game loaded from one of the original's saves brings its sets of stars with it. What goes wrong as a new game is made never shows in a
+  comparison that starts from such a save: play new games in both (`tests/attack_compare.rs`, `new_games`).
+* The long game's empire numbers move at turn 67, so match owners by name before counting captures.

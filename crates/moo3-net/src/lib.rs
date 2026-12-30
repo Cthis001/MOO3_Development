@@ -198,8 +198,10 @@ pub use turn::{
 /// 111 warships away on an Antaran expedition do not guard the system they left
 /// against piracy (110 was given to other work);
 /// 112 the New Orions' strike bombards the planet of any battle it won, on its
-/// way too, and goes for the planet it was sent to.
-pub const PROTOCOL: u16 = 112;
+/// way too, and goes for the planet it was sent to;
+/// 115 a new game's homes count as border and threatened stars from the start, so
+/// computer empires attack them (113 and 114 were given to other work).
+pub const PROTOCOL: u16 = 115;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

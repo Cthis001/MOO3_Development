@@ -477,6 +477,7 @@ fn a_game_carried_on_by_a_newer_build_loads() {
             unrest_before_work: true,
             crumbs_stay: true,
             spills_forget: true,
+            homes_unmarked: true,
             ..Default::default()
         };
         first_by(s, past)

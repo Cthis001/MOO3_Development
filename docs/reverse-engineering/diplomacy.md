@@ -751,8 +751,9 @@ remove and a read slot (empire slots 183 to 200). Two are the ones above:
   its first planet at a star (system slot 74, `0x6d9d60`, its count of
   planets becoming 1), star slot 38 (`0x6d5860`) adds the star to its set
   and to that of every other empire with planets there. Two ways of taking
-  a planet skip the call: loading a save, and a new empire's capital
-  (`0x675c00`). A planet that changes hands leaves its old owner first
+  a planet skip the call: loading a save, and the capital of an empire that
+  breaks away (`0x675c00`; a new game's homes get the call from the
+  function that makes them, `0x4062d0`). A planet that changes hands leaves its old owner first
   (`0x6a2c40`), so taking a system's only planet shares nothing. Nothing
   calls the remove slot (184): a star stays when either empire leaves.
 * `+0x39c` (slots 195 to 197), **stars one jump away**. Empire slot 9
