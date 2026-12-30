@@ -8520,6 +8520,9 @@ impl GameState {
         if past.before_kept_orders {
             e.empires.iter_mut().for_each(|x| x.kept_orders.clear());
         }
+        if past.settles_by_map {
+            e.empires.iter_mut().for_each(|x| x.may_settle = false);
+        }
         // An empire that broke away takes a low slot too, but was not there
         // on the first turn the power graph has: the computer plays it.
         if let Some(first) = small.power.entries.first() {
