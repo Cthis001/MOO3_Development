@@ -1869,7 +1869,7 @@ pub fn balance_estimate(state: &GameState, empire: EmpireId, queued: &[Command])
     let (paid, taken) = state.cash_flow(empire);
     let (_, items) = budget_items(state, e, queued);
     let ordered = items.iter().sum::<i64>() - e.budget_items.iter().sum::<i64>();
-    let taxes = taxes_now(state, e, queued) - e.ledger.taxes;
+    let taxes = taxes_now(e, queued) - e.ledger.taxes;
     // Neither side goes below 0.
     (taken + taxes).max(0) - (paid + ordered).max(0)
 }
@@ -1909,17 +1909,16 @@ pub fn research_next(state: &GameState, empire: EmpireId, queued: &[Command]) ->
     )
 }
 
-/// What the empire rate, as ordered, raises from the planets as they are.
-fn taxes_now(state: &GameState, e: &moo3_sim::Empire, queued: &[Command]) -> i64 {
+/// What the empire rate, as ordered, raises from what the empire's planets
+/// made on its last turn, those it has lost since among them (`0x678050`).
+fn taxes_now(e: &moo3_sim::Empire, queued: &[Command]) -> i64 {
     let ordered = queued.iter().rev().find_map(|c| match c {
         Command::SetEmpireTax { rate } => {
             Some(moo3_core::Fixed::from_int(i64::from(*rate)).div_int(1000))
         }
         _ => None,
     });
-    let (gross, trade) = owned_planets(state, e.id).fold((0, 0), |(gross, trade), p| {
-        (gross + p.economy.gross_product, trade + p.economy.trade)
-    });
+    let (gross, trade) = (e.ledger.gross_product, e.ledger.trade);
     moo3_sim::government::empire_taxes(gross, trade, ordered.unwrap_or(e.taxes.empire))
 }
 
@@ -14512,6 +14511,34 @@ mod policy_tests {
         assert_eq!(balance_estimate(&s, me, &[]), 0);
     }
 
+    /// A planet that broke away as the turn ended paid its taxes on it, so the
+    /// estimate counts them until the next turn (QA: KLACKON's turn 203 at
+    /// high taxes, -2.5k in the original and 10k to 20k less here).
+    #[test]
+    fn the_estimate_keeps_the_taxes_of_a_lost_planet() {
+        let (mut s, e) = rich();
+        let me = e.id;
+        let kept = &mut s.empires[me.0 as usize];
+        (kept.ledger.gross_product, kept.ledger.trade) = (100_000, 10_000);
+        kept.taxes.empire = moo3_core::Fixed::from_int(3).div_int(10);
+        kept.ledger.taxes = 33_000;
+        let before = balance_estimate(&s, me, &[]);
+        for p in s
+            .galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| &mut s.planets)
+        {
+            p.owner = None;
+        }
+        assert_eq!(balance_estimate(&s, me, &[]), before);
+        let more = Command::SetEmpireTax { rate: 310 };
+        // The rate is in fixed point, which rounds.
+        let raised = balance_estimate(&s, me, &[more]) - before;
+        assert!((1_099..=1_101).contains(&raised), "{raised}");
+    }
+
     /// QA's figures of the original on the KLACKON save of turn 200: Grants
     /// to Planets before and after five clicks on its right arrow, and the
     /// ledger's net surplus after them.
@@ -14550,7 +14577,7 @@ mod policy_tests {
         assert_eq!(balance_estimate(&s, me, &queued), -29_835);
         // And an empire tax order, by what the new rate raises; the ledger
         // keeps the taxes of the last turn (`0x678050`).
-        assert_eq!(taxes_now(&s, e, &[]), e.ledger.taxes);
+        assert_eq!(taxes_now(e, &[]), e.ledger.taxes);
         let press = |up, queued: &[Command]| {
             let click = BudgetClick::Tax { row: 1, up };
             budget_click(2, click, &s, Some(me), queued).unwrap()

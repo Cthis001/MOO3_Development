@@ -67,7 +67,7 @@ pub struct Input {
     /// dues, and trade and interest above 0, less the ten items as they
     /// stand and trade and interest below 0.
     pub net: i64,
-    /// The planets' gross product (`+0x34`).
+    /// Its gross product (`+0x34`, [`GameState::gross_product`]).
     pub gross: i64,
     /// Items 4 to 9 as the turn finds them: debt interest, robots,
     /// negative trade, tribute, the spies' upkeep (intelligence office
@@ -470,7 +470,7 @@ pub fn input(
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round()).unwrap_or(0);
     let build_level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
-    let (mut gross, mut trade) = (0, 0);
+    let (gross, trade) = state.gross_product(empire);
     let (mut spending, mut military, mut capacity, mut bought) = (0, 0, 0, 0);
     let mut unrest = Vec::new();
     let mut shares = BTreeMap::new();
@@ -511,8 +511,6 @@ pub fn input(
     });
     for (star, p) in planets.filter(|(_, p)| p.owner == Some(empire)) {
         let l = &p.economy;
-        gross += l.gross_product;
-        trade += l.trade;
         // `tAIPlanet` slot 12: each category's amount (budget x share /
         // 1000, slot 253) plus fixed costs and clean-up of the
         // pollution its building makes.

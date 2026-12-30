@@ -1463,6 +1463,10 @@ pub fn empires(
         // Last turn's taxes (`+0x30`), which the budget's sliders share
         // out until this turn's come in.
         m.ledger.taxes = i64::from(e.unit.field_30[0]);
+        // What they were on: the gross product and trade of the planets it
+        // had then (`+0x34`, `+0x38`).
+        m.ledger.gross_product = i64::from(e.unit.field_30[1] as i32);
+        m.ledger.trade = i64::from(e.unit.field_30[2] as i32);
         // Its interest on debt (`+0x328`) and what trade made or lost
         // (`+0x334`), which the finance adviser counts too.
         m.ledger.debt_interest = i64::from(e.field_328[0] as i32);
