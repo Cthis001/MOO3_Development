@@ -73,7 +73,7 @@ const GUARDIAN_FAMILY: i64 = 32;
 /// (`0x536bc0`), or for a planet at every point (`0x536760`).
 const OUTLINE: f32 = 1_100.0;
 const WIDER: f32 = 1.25;
-/// Its two colours, in 31sts, for the player's own, an enemy's and the
+/// Its two colours, in 31sts, for the player's side, an enemy's and the
 /// one picked, and how much brighter it is under the mouse.
 const OWN_LINES: [[f32; 3]; 2] = [[3.0, 10.0, 3.0], [2.0, 6.0, 2.0]];
 const ENEMY_LINES: [[f32; 3]; 2] = [[10.0, 3.0, 3.0], [6.0, 2.0, 4.0]];
@@ -1010,16 +1010,15 @@ impl View {
     }
 
     /// The camera as a battle starts it (`0x4d84a0`): over the middle of
-    /// the player's own task forces.
+    /// the task forces of the player's side.
     fn start_camera(&mut self) {
-        let mine: Vec<EmpireId> = self.me.into_iter().collect();
-        let mut pieces = self.pieces_of(&mine);
+        let mut pieces = self.ours();
         if pieces.is_empty() {
             // Only planets, or someone else's battle.
-            let actors = self.film.actors.iter().enumerate();
-            let own =
-                actors.filter(|(i, _)| mine.is_empty() || mine.contains(&owner(&self.film, *i)));
-            pieces = own.map(|(_, a)| a.piece).collect();
+            let side = self.my_side();
+            let actors = self.film.actors.iter();
+            let own = actors.filter(|a| side == Some(a.side) || self.me.is_none());
+            pieces = own.map(|a| a.piece).collect();
             pieces.sort_unstable();
             pieces.dedup();
         }
@@ -1035,11 +1034,6 @@ impl View {
         let all = pieces.iter().map(|&p| self.spot(p).0);
         let sum = all.fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
         sum.map(|v| v / n)
-    }
-
-    /// Who watches the battle.
-    pub(crate) fn watcher(&self) -> Option<EmpireId> {
-        self.me
     }
 
     /// The seconds left on the battle's clock.
@@ -1086,14 +1080,19 @@ impl View {
         })
     }
 
-    /// The general retreat (`0x4d7550`): `me`'s task forces that are there
-    /// and not on their way out yet, which are picked too. With any, its
-    /// words show. Nothing once the battle is decided.
-    pub fn call_off(&mut self, me: EmpireId) -> Vec<usize> {
+    /// The general retreat (`0x4d7550`): the task forces of `me`'s side,
+    /// their allies' too, that are there and not on their way out yet, which
+    /// are picked too. With any, its words show. Nothing once the battle is
+    /// decided. With `alone` only `me`'s own: over the network, an ally may
+    /// lead the side while `me` just watches.
+    pub fn call_off(&mut self, me: EmpireId, alone: bool) -> Vec<usize> {
         if self.moment().is_none() {
             return Vec::new();
         }
-        let mut going = self.pieces_of(&[me]);
+        let mut going = match alone {
+            true => self.pieces_of(&[me]),
+            false => self.on_side_of(me),
+        };
         going.retain(|&p| matches!(self.party(p), Some(Party::TaskForce(_))) && !self.leaving(p));
         for &p in &going {
             if !self.selected.contains(&p) {
@@ -1297,6 +1296,31 @@ impl View {
             }
         }
         out
+    }
+
+    /// The side `me` is on, if they are in the battle.
+    fn side_with(&self, me: EmpireId) -> Option<u8> {
+        let mut actors = self.film.actors.iter().enumerate();
+        let mine = actors.find(|(i, _)| owner(&self.film, *i) == me);
+        mine.map(|(_, a)| a.side)
+    }
+
+    /// The side of the player who watches (`0x46b1d0`). The original's battle
+    /// screen knows only sides: an ally's ships are the player's own there, in
+    /// colour, to pick and to order.
+    pub(crate) fn my_side(&self) -> Option<u8> {
+        self.me.and_then(|me| self.side_with(me))
+    }
+
+    /// The task forces and lone ships of `me`'s side that are still there.
+    fn on_side_of(&self, me: EmpireId) -> Vec<usize> {
+        let side = self.side_with(me).map(usize::from);
+        side.map_or_else(Vec::new, |s| self.pieces_of(&self.sides()[s.min(1)]))
+    }
+
+    /// Those the player who watches may tell what to do.
+    pub fn ours(&self) -> Vec<usize> {
+        self.me.map_or_else(Vec::new, |me| self.on_side_of(me))
     }
 
     /// Whether a piece is `me`'s: a task force, a lone ship or a planet.
@@ -1638,12 +1662,7 @@ impl View {
 
     /// Is a side the enemy of the player who watches?
     fn is_enemy(&self, side: u8) -> bool {
-        let Some(me) = self.me else {
-            return false;
-        };
-        let mut actors = self.film.actors.iter().enumerate();
-        let mine = actors.find(|(i, _)| owner(&self.film, *i) == me);
-        mine.is_some_and(|(_, a)| a.side != side)
+        self.my_side().is_some_and(|mine| mine != side)
     }
 
     /// Are missiles or fighters launched from a piece at a moment out of
@@ -2001,11 +2020,21 @@ impl View {
         }
     }
 
+    /// The colours of what is on a side: an ally's are the player's own, and
+    /// there is no third.
+    fn lines_of(&self, side: u8) -> [[f32; 3]; 2] {
+        match self.my_side() == Some(side) {
+            true => OWN_LINES,
+            false => ENEMY_LINES,
+        }
+    }
+
     /// The outline round each task force, planet and moon (`0x537040`), its
     /// first point ahead. Of a planet or moon it is the part behind the ball;
     /// with `ball`, numbered as they are drawn, only that one's part before.
     fn outlines(&self, canvas: &mut Canvas, lens: &Lens, scale: f32, ball: Option<usize>) {
         let count = self.film.actors.len();
+        let my_side = self.my_side();
         let wanted = |n: usize| ball.is_none_or(|b| b == n);
         let forces = self.pieces().into_iter().chain(self.burning());
         for i in forces.filter(|&i| wanted(i)) {
@@ -2014,11 +2043,9 @@ impl View {
                 continue;
             }
             let (at, heading, _) = self.spot(a.piece);
-            let mine = self.me.is_some_and(|me| owner(&self.film, i) == me);
             let mut lines = match self.selected.contains(&a.piece) {
                 true => PICKED_LINES,
-                false if mine => OWN_LINES,
-                false => ENEMY_LINES,
+                false => self.lines_of(a.side),
             };
             if self.hover == Some(a.piece) {
                 lines[0] = lines[0].map(|v| (v + LIT).min(31.0));
@@ -2042,6 +2069,7 @@ impl View {
             };
             let lines = match g.owner {
                 None => NOBODYS_LINES,
+                Some(o) if my_side.is_some() && self.side_with(o) == my_side => OWN_LINES,
                 o if o == self.me => OWN_LINES,
                 _ => ENEMY_LINES,
             };
@@ -2639,9 +2667,9 @@ pub(crate) mod tests {
         v.time = 1.25;
         assert_eq!(words(&v), None);
         // An empire that is not there has none to take out.
-        assert!(v.call_off(EmpireId(3)).is_empty());
+        assert!(v.call_off(EmpireId(3), false).is_empty());
         assert_eq!((words(&v), v.selected.len()), (None, 0));
-        assert_eq!(v.call_off(EmpireId(1)), [0]);
+        assert_eq!(v.call_off(EmpireId(1), false), [0]);
         assert_eq!((words(&v), &v.selected[..]), (said, &[0][..]));
         // The turn played again with it: away fifteen seconds later.
         let mut next = battle();
@@ -2668,7 +2696,7 @@ pub(crate) mod tests {
         old.film.decided = Some(3_000);
         old.film.length = 4_000;
         old.time = 1.25;
-        old.call_off(EmpireId(1));
+        old.call_off(EmpireId(1), false);
         old.held = true;
         let look = old.look();
         old.advance(0.32);
@@ -2685,10 +2713,10 @@ pub(crate) mod tests {
         assert_eq!(lit(&next), Some(25.0));
         // It is going already, so there is nobody to call.
         next.time = 5.0;
-        assert!(next.call_off(EmpireId(1)).is_empty());
+        assert!(next.call_off(EmpireId(1), false).is_empty());
         // Nothing once the battle is decided.
         v.time = 30.0;
-        assert!(v.call_off(EmpireId(1)).is_empty());
+        assert!(v.call_off(EmpireId(1), false).is_empty());
         assert_eq!(words(&v), None);
     }
 
@@ -3357,6 +3385,51 @@ pub(crate) mod tests {
         assert_eq!([at(2.2), at(2.3)], [Some(2.2); 2]);
         assert_eq!(at(1.0), None);
         assert_eq!(at(2.2), Some(2.0));
+    }
+
+    /// The battle of [`battle`] with an ally of empire 1 beside it: empire 3,
+    /// whose task force is piece 3.
+    pub(crate) fn allied() -> View {
+        let mut film = battle().film;
+        let mut ally = film.actors[0];
+        ally.piece = 3;
+        ally.party = Party::TaskForce(moo3_core::TaskForceId(3));
+        ally.kind = ActorKind::Ship {
+            owner: EmpireId(3),
+            design: 0,
+            ring: 0,
+        };
+        film.actors.push(ally);
+        for f in &mut film.frames {
+            let mut its = f[0];
+            its.at[0] = 4_000;
+            f.push(its);
+        }
+        battle_of(film)
+    }
+
+    /// The battle screen knows sides, not empires (`0x46b1d0`): an ally's
+    /// task force has the colour of one's own, the camera opens over both,
+    /// and the general retreat takes it along.
+    #[test]
+    fn an_allys_ships_are_as_ones_own() {
+        for me in [1, 3] {
+            let mut v = allied().seen_by(Some(EmpireId(me)), None);
+            assert_eq!([0, 1].map(|s| v.lines_of(s)), [OWN_LINES, ENEMY_LINES]);
+            assert_eq!(v.ours(), [0, 3]);
+            assert_eq!(v.focus[0], 2_000.0);
+            v.film.decided = Some(3_000);
+            v.film.length = 4_000;
+            assert_eq!(v.call_off(EmpireId(me), false), [0, 3]);
+            // While the ally leads and `me` only watches.
+            let own = if me == 1 { 0 } else { 3 };
+            v.selected.clear();
+            assert_eq!(v.call_off(EmpireId(me), true), [own]);
+            assert_eq!(v.selected, [own]);
+        }
+        let v = allied().seen_by(Some(EmpireId(2)), None);
+        assert_eq!([0, 1].map(|s| v.lines_of(s)), [ENEMY_LINES, OWN_LINES]);
+        assert_eq!(v.ours(), [1]);
     }
 
     /// The outline of a task force stays until its last wreck is gone, 1.75 to

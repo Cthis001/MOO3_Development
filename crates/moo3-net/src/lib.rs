@@ -196,8 +196,10 @@ pub use turn::{
 /// 108 an empire's system ships bombard the planet its side won with the rest;
 /// 109 an order given in one of a star's battles counts in that one alone;
 /// 111 warships away on an Antaran expedition do not guard the system they left
-/// against piracy (110 was given to other work).
-pub const PROTOCOL: u16 = 111;
+/// against piracy (110 was given to other work);
+/// 114 an order in a battle counts for an ally's ships on the giver's side as for
+/// their own (112 and 113 were given to other work).
+pub const PROTOCOL: u16 = 114;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

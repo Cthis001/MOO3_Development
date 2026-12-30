@@ -1,9 +1,10 @@
-# Handoff: saves of older builds load again (row 7.1), 2026-12-30
+# Handoff: allies side by side in a battle (row 8.1), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
+([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+[unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
@@ -189,22 +190,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/older-saves-load.md). No rule of today's game changed, so the network protocol stays 111.
+[Plan and outcome](docs/plans/8.1-allied-battle.md); write-up "Allies on one side" in
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md). Network protocol 114 (112 and 113 are other threads').
 
-* PSILON turn 52 and QA's `dea_t201` were refused since PRs 798 and 804 or 805. Two causes, both in how old rules are kept:
-  a battle by the rules until protocol 49 rolled its dice twice, and a game's opening orders went by today's rules
-  instead of those of the build that began it.
-* PSILON turn 53 was not a second break: its stored state cannot be read after PR 799, so it plays every turn, as designed.
-* A refused save now names the turn where it really stops. It said turn 1 whatever the turn was.
-* New kept file `crates/moo3-net/tests/saves/past-battles.txt`: what a game full of battles comes to by every build's rules.
-  The kept saves had no space battle, so nothing caught the first cause.
+* The original's battle screen knows sides, not empires. An ally's ships, planets and moons are green, are picked with one's own, and take
+  the player's orders; General Retreat and the opening camera go by the side too. The port does the same now, for host, guest and with a
+  computer ally, whose ships held their place before with nobody able to tell them anything.
+* In the original only one of two allied people on Control leads, and the other's clicks do nothing (bug 222). In the port both lead all
+  the side's ships and the later order counts.
+* Someone who only watches while the ally has Control calls off their own ships alone with General Retreat.
 
-## For whoever changes a rule next
+## For QA
 
-* A new entry of `PastRules::ALL` needs its line in `past-battles.txt`: `cargo test -p moo3-net --test saves -- --ignored` adds
-  it along with `rules-N.moo3save`. It never changes a line. The test fails until it is there.
-* An old rule must be whole: no extra dice, no extra look, under the old flag.
-* Load a few of QA's old saves in the new build before merging a change to the turn's rules.
+* The two-player allied battle again, both on Control: the ally's task forces are green in both windows, either player can move or
+  retreat either's ships, and both see it happen.
+* In the original with a computer ally at your side (Control Combat): the ally's ships should be green and follow your orders. This was
+  read from the program's code, not watched.
 
 ## Left
 
@@ -212,8 +213,6 @@ what they list under "Left", as do the older ones they name.
 
 ## Traps
 
-* The state's hash counts every random number drawn, so one draw too many refuses a save with nothing else different.
-* A save that loads by its stored state says nothing about its older turns: the next change of the state's layout plays them.
-* Run a new guard on the faulty code too: this one passed there at first, as its ships had no hull and so no strength, and the
-  computer rolls for no target then.
-* QA adds saves while you test. Name copies by content, not by their place in a list.
+* Who may order a piece is decided twice: the client picks by side (`View::ours`, `whose`), and the turn checks again (`counts` in
+  `moo3_sim::battle`). Change both.
+* A side's `held` comes from anyone on it with Control, so whatever may order must cover all the side's ships, or some stand still for good.

@@ -153,21 +153,13 @@ fn ease(now: f32, to: f32, step: f32) -> f32 {
 }
 
 impl View {
-    /// Whose a piece is to the player who watches.
+    /// Whose a piece is to the player who watches. An ally's on their side
+    /// is as good as their own (`0x52fff0`, `0x533380`).
     pub fn whose(&self, piece: usize) -> Whose {
-        let Some(me) = self.watcher() else {
-            return Whose::Other;
-        };
-        if self.is_of(piece, me) {
-            return Whose::Own;
-        }
-        let sides = self.sides();
-        let mine = sides.iter().position(|s| s.contains(&me));
-        let its = self.side_of(piece).map(usize::from);
-        if mine.is_some() && its.is_some() && mine != its {
-            Whose::Enemy
-        } else {
-            Whose::Other
+        match (self.my_side(), self.side_of(piece)) {
+            (Some(mine), Some(its)) if mine == its => Whose::Own,
+            (Some(_), Some(_)) => Whose::Enemy,
+            _ => Whose::Other,
         }
     }
 
@@ -464,7 +456,7 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::battle_view::tests::battle;
+    use crate::battle_view::tests::{allied, battle};
     use moo3_core::EmpireId;
     use moo3_sim::battle_orders::Party;
 
@@ -521,6 +513,24 @@ mod tests {
         assert_eq!(v.selected, [1, 2]);
         click(&mut v, 1, SHIFT);
         assert_eq!(v.selected, [2]);
+    }
+
+    /// An ally's is picked with one's own, by either of them.
+    #[test]
+    fn an_allys_is_picked_with_ones_own() {
+        for me in [1, 3] {
+            let v = allied().seen_by(Some(EmpireId(me)), None);
+            let whose = [0, 1, 2, 3].map(|p| v.whose(p));
+            use Whose::{Enemy, Own};
+            assert_eq!(whose, [Own, Enemy, Enemy, Own]);
+            let of = seen();
+            let mut w = v;
+            (w.focus, w.zoom) = (of.focus, of.zoom);
+            (w.above, w.turn) = (of.above, of.turn);
+            click(&mut w, 0, With::default());
+            click(&mut w, 3, SHIFT);
+            assert_eq!(w.selected, [0, 3]);
+        }
     }
 
     /// One click opens the box on what is under it, a planet too; picking
