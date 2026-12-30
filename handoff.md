@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
+([a planet won while a third empire's fleet is there](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
+[a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
 [how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
 [saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
 [computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
@@ -230,7 +231,7 @@ The other thing QA saw (host stopped for 85 seconds, two players) is by design: 
   host before it goes on (row 4.20). A host does not say goodbye.
 * A guest that crashes or is killed after a stop still costs the search. Nothing can tell it from one that gave the host up.
 * Not tried between two PCs with a real sleep, nor through a relay.
-* What [the thread before](docs/handoffs/treaty-partners-ceded-battles/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
+* What [the thread before](docs/handoffs/third-fleet-at-a-won-planet/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
   "Left" stands. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
