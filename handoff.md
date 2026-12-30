@@ -1,9 +1,10 @@
-# Handoff: what the Econ AI spends beside a level set by hand (row 9.8), 2026-12-29
+# Handoff: diplomacy messages left unanswered (row 8.4), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
+([what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
+[a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
 [the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
 [the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
 [which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
@@ -178,28 +179,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/kept-share-clean-up.md). On QA's `qaB_raas_t5.gam` the Econ AI set Normal Economic Development to 17% in the
-original and 12% in the port, with the same queue. A rule, not chance.
+[Plan and figures](docs/plans/unanswered-messages.md). QA saw a message from the Mochlamg stay in the original's in-box from turn
+68 to 69 when nobody answered, and go in the port. No fault: they are two messages, praise on turn 68 and a trade offer on 69, and
+whether one comes is dice. **No rule changed**, so no new protocol; the rule has a test of its own now
+(`diplomacy::tests::a_proposal_left_alone_is_gone_the_turn_after`).
 
-* **The clean-up of a level set by hand comes out of its own money.** The save keeps the person's military order (155 thousandths).
-  Before the Econ AI shares out the rest it takes that order's clean-up off. The port took it for the whole 213 AU, 201 AU; the original
-  only for the 122 AU they build with, 92.
-* Only planets with a spending level of the person's still kept (12 turns) are touched. Protocol 106, `rules-106.moo3save`; earlier
-  games keep the old rule (`PastRules::asked_clean_up_on_top`).
-* **QA's other three colonies that differ are chance**: with other dice the port gives the original's exact figures.
+* **How long one lives**: one turn. An offer nobody answers is deleted as the next turn starts; its sender is not told.
+* **Opening it** changes nothing. Watched in the original: opened, not answered, gone the next turn.
+* **The sender** may write again at once, waiting only as after any offer it made.
+* **It costs nothing** beyond what reading any new message costs.
+
+Network games settle answers in the same turn code, so the same holds there; not watched with two windows.
 
 ## For QA
 
-`qaB_raas_t5.gam` just loaded: Lesath IV has 17% development, 141 production points and 3 build turns in both games.
+One run from a save is one roll of the dice in either game, however often it is repeated. To tell a message kept from a new one,
+open it on both turns and compare its words.
 
 ## Left
 
-* The [bombing order's](docs/handoffs/bombing-order/handoff.md) "Left" still stands.
-* QA: unticking Planet Econ AI and saving did not keep it in the original, though another save opens unticked. Not looked at here.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A kept order hides in the save: look at `kept_orders` first when only one planet's levels differ and the queue does not.
-* `MOO3_RE/econ106`: `one.sh TAG` logs the split of the original as it loads a save (its copy, `orig/`, was deleted), `zz_econ.rs`
-  prints the port's planets under many dice.
+* An original's save holds its dice, so three equal runs are one sample. `MOO3_RE/unans105` has the scripts that play a save on in
+  the original with other dice (`batch.sh`) and count messages in both games (`cmp.py`).
+* All copies of the original must be started before any of them loads a game, or the others lose their picture.
