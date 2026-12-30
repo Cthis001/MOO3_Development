@@ -1839,17 +1839,20 @@ fn planets(
             // The planet with this turn's new items in its queues: the
             // original queues them at once, before the split.
             let mut filled = planet.clone();
+            // It sees the areas destroyed since the planet's last turn as
+            // still there: they are cleared away only as the next begins.
+            let seen = crate::planet_buildings::with_ruins(planet);
             // Where areas would go and who works, the same for both
             // queues.
             let sites = crate::homeworld::area_sites(
                 rules,
                 &info,
                 &mods,
-                planet,
+                &seen,
                 state.past.owners_judge_sites,
             );
             let (population, jobs, _) =
-                crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
+                crate::economy::planet_staffing(&rules.dea, &rules.research, &seen);
             if computer && rules.migration.is_some() {
                 let crowd = crate::migration::crowding(rules, planet, (&info, &effects), false);
                 let on = crate::migration::targeted(planet, empire);
@@ -1891,7 +1894,7 @@ fn planets(
                 (&sites, population, jobs),
                 general_facts,
                 &mods,
-                planet,
+                &seen,
                 military,
                 &seats,
                 rng,
@@ -1905,7 +1908,7 @@ fn planets(
                     &goals,
                     &sites,
                     &mods,
-                    planet,
+                    &seen,
                     &seats,
                     if queue == Queue::Planetary {
                         &planetary

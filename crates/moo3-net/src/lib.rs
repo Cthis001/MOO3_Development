@@ -204,8 +204,12 @@ pub use turn::{
 /// 115 a new game's homes count as border and threatened stars from the start, so
 /// computer empires attack them, and computer empires trade planets and
 /// promises in their exchanges, not technologies only (113 was given to
-/// other work).
-pub const PROTOCOL: u16 = 115;
+/// other work);
+/// 117 what was destroyed on a planet still counts for its governor until the
+/// planet's next turn, so it is not ordered again a turn too soon, and a side
+/// in a battle decides about breaking off from its start on, by the fighters in
+/// flight too (116 was given to other work).
+pub const PROTOCOL: u16 = 117;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
