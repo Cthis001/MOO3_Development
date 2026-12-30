@@ -23,3 +23,10 @@ waiting in the save too.
    kept save and the lines in `past-battles.txt` and `past-ruins.txt`.
 5. Tests: the reader on made-up messages of each kind; the turn after on QA's save against the original's own next save.
 6. On this PC: parity, the client's `planet_screen` tests, older saves. Then `diplomacy.md`, `save-files.md`, plan rows, handoff, one pull request.
+
+## Outcome
+
+* QA's save: Tegmine III goes to the Kinokovi at the end of turn 201 and the two empires fight there, as in the original; before, it stayed.
+* 65 pairs of the original's own saves: given technologies 12 of 12 (before 0), given planets 3 of 3 (before 0). Of 185 technologies in
+  exchanges and counter-offers 48 moved in the original and 40 here (before 2), of 34 planets 8 and 9 (before 0): whether an offer is taken is dice.
+* No order of the turn being played is in an original save, so there is nothing else of that kind to carry over.
