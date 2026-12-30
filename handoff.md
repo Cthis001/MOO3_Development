@@ -1,9 +1,11 @@
-# Handoff: what the Econ AI spends beside a level set by hand (row 9.8), 2026-12-29
+# Handoff: the titles while a turn is worked out (row 7.14), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
+([diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
+[what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
+[a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
 [the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
 [the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
 [which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
@@ -178,28 +180,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/kept-share-clean-up.md). On QA's `qaB_raas_t5.gam` the Econ AI set Normal Economic Development to 17% in the
-original and 12% in the port, with the same queue. A rule, not chance.
+[Plan](docs/plans/turn-titles.md); what the original does and for how long is in
+[ui-layouts.md](docs/reverse-engineering/ui-layouts.md), "The titles of a turn". Client only: no turn rule, no message, `PROTOCOL` stays.
 
-* **The clean-up of a level set by hand comes out of its own money.** The save keeps the person's military order (155 thousandths).
-  Before the Econ AI shares out the rest it takes that order's clean-up off. The port took it for the whole 213 AU, 201 AU; the original
-  only for the 122 AU they build with, 92.
-* Only planets with a spending level of the person's still kept (12 turns) are touched. Protocol 106, `rules-106.moo3save`; earlier
-  games keep the old rule (`PastRules::asked_clean_up_on_top`).
-* **QA's other three colonies that differ are chance**: with other dice the port gives the original's exact figures.
+* From END TURN the port shows the original's titles in its order: Processing Turn..., Empire Turn Commands, Receiving Command Keys,
+  Space Combat, Resolving Remaining Space Combats, Space Bombardment, Waiting for Empires, Ground Combat, Aging Galaxy, with the
+  empire's name and "Remaining computer empires" (`turn_titles.rs`).
+* **No turn is longer for it.** The port plays the turn at once, so the titles share the 0.8 seconds its one panel had.
+* "Resolving Remaining ..." pulses, as its layout says; it stood still before.
 
-## For QA
+## Checked
 
-`qaB_raas_t5.gam` just loaded: Lesath IV has 17% development, 141 production points and 3 build turns in both games.
+* All client tests, clippy and formatting pass. New tests: the titles' order and lengths, and texts that pulse by their place.
+* Filmed at 800x600 against films of the original: turn 100 shows all nine titles in the original's order, and the map is back in
+  0.92 s (1.19 s in a film of the build before). Turn 1 has no "Resolving", as in the original. KLACKON turn 200: the first titles,
+  the scheduler, then after CEDE CONTROL the last ones and the SitRep.
+* "Remaining computer empires" counts the New Orions, as the original does: 10 at turn 100, where QA's film has 9 or 10.
+* Not tried in a window: network games, auto-run, and the end of a ground combat phase.
 
 ## Left
 
-* The [bombing order's](docs/handoffs/bombing-order/handoff.md) "Left" still stands.
-* QA: unticking Planet Econ AI and saving did not keep it in the original, though another save opens unticked. Not looked at here.
+* The titles are not the port's own steps: it has no such steps to show, and the last ones come when the turn is already played.
+* After the ground combat phase the map comes at once, with no title, where the original has Ground Combat and Aging Galaxy for a moment.
+* A network game says "Empire Turn Commands" until everyone's orders are in, then goes to its battles or the map. The original goes
+  through the same titles there.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A kept order hides in the save: look at `kept_orders` first when only one planet's levels differ and the queue does not.
-* `MOO3_RE/econ106`: `one.sh TAG` logs the split of the original as it loads a save (its copy, `orig/`, was deleted), `zz_econ.rs`
-  prints the port's planets under many dice.
+* Two texts can pulse on one screen, but all go by one figure (`Assets::pulse`): the treasury waits while the planet picture is up.
+* `MOO3_RE/turntitles`: `film.py` films the original's window and reads its wait tag from memory (`0x97edd8`), `pfilm.py` films the port's.

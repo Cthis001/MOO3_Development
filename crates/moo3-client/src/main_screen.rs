@@ -1588,43 +1588,86 @@ pub fn wait_players(
     [back, gone]: [&std::collections::BTreeSet<EmpireId>; 2],
     words: &dyn Fn(&str) -> Option<String>,
 ) -> View {
-    let mut view = View::default();
-    let word = |(key, plain): (&str, &str)| words(key).unwrap_or_else(|| plain.to_owned());
-    let mut line = |n: usize, text: String, colour: Option<[u8; 3]>| {
-        let name = format!("Title{n}");
-        if let Some(c) = colour {
-            view.colours.insert(name.clone(), c);
-        }
-        view.texts.insert(name, text);
-    };
-    line(1, word(WAIT_TITLE).trim().to_owned(), None);
-    let living = || state.empires.iter().filter(|e| e.alive && e.id.0 != 0);
+    // The New Orions count too (slot 0, a computer's).
+    let living = || state.empires.iter().filter(|e| e.alive);
     // The turn hands over the empires of players who came `back` or are
     // `gone`: until it is played the state still says whose they were.
     let person = |e: &&moo3_sim::Empire| match e.controller {
         moo3_sim::Controller::Human => !gone.contains(&e.id),
         _ => back.contains(&e.id),
     };
-    let people = living().filter(person);
+    let people = living()
+        .filter(person)
+        .map(|e| (e.name.clone(), ended.contains(&e.id)));
+    // They order once everyone's turn is in.
+    let computers = living().filter(|e| !person(e)).count();
+    wait_lines(WAIT_TITLE, people, computers, words)
+}
+
+/// [`WAIT_PLAYERS`]'s lines (`0x4c47a0`): the title, each person and whether
+/// they are done, and how many `computers` are not.
+fn wait_lines(
+    title: (&str, &str),
+    people: impl Iterator<Item = (String, bool)>,
+    computers: usize,
+    words: &dyn Fn(&str) -> Option<String>,
+) -> View {
+    let mut view = View::default();
+    let word = |(key, plain): (&str, &str)| words(key).unwrap_or_else(|| plain.to_owned());
+    let mut line = |n: usize, text: String, done: Option<bool>| {
+        let name = format!("Title{n}");
+        if let Some(done) = done {
+            let colour = if done { ENDED } else { NOT_ENDED };
+            view.colours.insert(name.clone(), colour);
+        }
+        view.texts.insert(name, text);
+    };
+    line(1, word(title).trim().to_owned(), None);
     let mut n = 2;
     // The last line is for the count.
-    for e in people.take(WAIT_LINES - 2) {
-        let colour = if ended.contains(&e.id) {
-            ENDED
-        } else {
-            NOT_ENDED
-        };
-        line(n, e.name.clone(), Some(colour));
+    for (name, done) in people.take(WAIT_LINES - 2) {
+        line(n, name, Some(done));
         n += 1;
     }
-    let computers = living().filter(|e| !person(e)).count();
-    // They order once everyone's turn is in.
-    let colour = if computers == 0 { ENDED } else { NOT_ENDED };
     let count = format!("{} {computers}", word(WAIT_COMPUTERS).trim());
-    line(n, count, Some(colour));
+    line(n, count, Some(computers == 0));
     for n in n + 1..=WAIT_LINES {
         line(n, String::new(), None);
     }
+    view
+}
+
+/// The screen of a game for one player before the turn's first step, and its
+/// one text (`PROCTURN`).
+pub const WAIT_BASE: &str = "WaitBase";
+const PROCESSING: (&str, &str) = ("PROCTURN", "Processing Turn...");
+
+/// [`WAIT_BASE`]'s words.
+pub fn wait_base(words: &dyn Fn(&str) -> Option<String>) -> View {
+    let mut view = View::default();
+    let (key, plain) = PROCESSING;
+    let text = words(key).unwrap_or_else(|| plain.to_owned());
+    view.texts.insert("Title1".into(), text.trim().to_owned());
+    view
+}
+
+/// [`WAIT_PLAYERS`]'s words during a step of a turn played here: its `title`,
+/// the player, who has ended the turn, and how many computer empires are
+/// still to finish the step, all or none.
+pub fn wait_step(
+    state: &GameState,
+    title: (&str, &str),
+    computers_busy: bool,
+    words: &dyn Fn(&str) -> Option<String>,
+) -> View {
+    let person = |e: &&moo3_sim::Empire| e.controller == moo3_sim::Controller::Human;
+    let living = || state.empires.iter().filter(|e| e.alive);
+    let people = living().filter(person).map(|e| (e.name.clone(), true));
+    let computers = living().filter(|e| !person(e)).count();
+    let busy = if computers_busy { computers } else { 0 };
+    // There is nobody to chat with.
+    let mut view = wait_lines(title, people, busy, words);
+    view.hide.push("MpyChatR".into());
     view
 }
 
@@ -1789,6 +1832,11 @@ pub fn pulse(step: u128) -> f32 {
     } else {
         0.25 + (n - 8.0) * 0.1
     }
+}
+
+/// "Resolving Remaining ..." pulses too, from its layout's 0.65 down.
+pub fn waiting_pulse(step: u128) -> f32 {
+    pulse(step + 4)
 }
 
 /// The top bar's estimate (empire slot `0x468`, `0x678030`): what the
