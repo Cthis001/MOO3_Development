@@ -77,7 +77,11 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     // Then the administration's ministries think (`0x65e570`); of them
     // only intelligence acts here.
     send_spies(state, empire, &mut rng, &mut out);
-    send_settlers(state, empire, may_settle(state, empire), &mut rng, &mut out);
+    // The New Orions neither settle nor explore: slot 0 is left out of
+    // `0x626900` (at `0x6242e0`) and of the sector admirals' own (`0x659e40`).
+    if empire != crate::empire::NEW_ORIONS || state.past.orions_explore {
+        send_settlers(state, empire, may_settle(state, empire), &mut rng, &mut out);
+    }
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
     let deployed = crate::military_ai::deploy(state, empire, &out, &mut rng);
@@ -925,6 +929,11 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         if let Some(n) = near.get_mut(d.target.0 as usize) {
             *n = false;
         }
+    }
+    // The New Orions never explore (`0x659e40`): scouts that a game of an older
+    // build has out are called home.
+    if empire == crate::empire::NEW_ORIONS && !state.past.orions_explore {
+        near.fill(false);
     }
     let mut targets: Vec<usize> = (0..near.len()).filter(|&s| near[s]).collect();
     let colonies: Vec<usize> = state
