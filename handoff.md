@@ -1,9 +1,10 @@
-# Handoff: saves of older builds load again (row 7.1), 2026-12-30
+# Handoff: who the military grants help on turn 101 (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
+([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+[unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
@@ -189,31 +190,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/older-saves-load.md). No rule of today's game changed, so the network protocol stays 111.
+[Plan and outcome](docs/plans/turn-101-military-grants.md). No rule changed and protocol 113 was not used.
 
-* PSILON turn 52 and QA's `dea_t201` were refused since PRs 798 and 804 or 805. Two causes, both in how old rules are kept:
-  a battle by the rules until protocol 49 rolled its dice twice, and a game's opening orders went by today's rules
-  instead of those of the build that began it.
-* PSILON turn 53 was not a second break: its stored state cannot be read after PR 799, so it plays every turn, as designed.
-* A refused save now names the turn where it really stops. It said turn 1 whatever the turn was.
-* New kept file `crates/moo3-net/tests/saves/past-battles.txt`: what a game full of battles comes to by every build's rules.
-  The kept saves had no space battle, so nothing caught the first cause.
+* On turn 101 of QA's `qaB_mid_t100.gam` game the grants finish a space base at Urna III in the port and a building at Urna V in the original.
+  That is chance. The original, played 13 times from that turn, finishes the base in 7 and the building at Urna V in 2; the port in 30 and 12 of 60.
+* The original's code for sharing out the grants was read again beside the port: the same step by step.
 
-## For whoever changes a rule next
+## For QA
 
-* A new entry of `PastRules::ALL` needs its line in `past-battles.txt`: `cargo test -p moo3-net --test saves -- --ignored` adds
-  it along with `rules-N.moo3save`. It never changes a line. The test fails until it is there.
-* An old rule must be whole: no extra dice, no extra look, under the old flag.
-* Load a few of QA's old saves in the new build before merging a change to the turn's rules.
+Nothing to test. Which planet the military grants help can differ on any turn.
 
 ## Left
 
+* What the [last thread](docs/handoffs/older-saves-load/handoff.md) lists under "Left" stands. The military grants that the thread before it left are settled.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The state's hash counts every random number drawn, so one draw too many refuses a save with nothing else different.
-* A save that loads by its stored state says nothing about its older turns: the next change of the state's layout plays them.
-* Run a new guard on the faulty code too: this one passed there at first, as its ships had no hull and so no strength, and the
-  computer rolls for no target then.
-* QA adds saves while you test. Name copies by content, not by their place in a list.
+* **Change the dice before a save is loaded, not after.** The viceroys queue by dice while it loads, so a new `seed` on the loaded state
+  gives the same queues every time and chance looks like a rule.
