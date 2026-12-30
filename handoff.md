@@ -212,6 +212,8 @@ test's two processors that test failed in 2 of 6 runs before and in none of 166 
 * A host that comes back after a stop and finds that its players play on is still told "this computer did not answer" after any stop of 11 seconds or
   more, also if its network failed beside that. Not looked into; players leave a silent host only after a minute.
 * With more than one player left, the first in line still waits only 3 seconds for a very busy host, since the others wait 15 for the new one.
+* QA, two players and a host frozen for 85 s: the last player left also gets the box "Network connection lost." That is by design (4.15): the box says that nobody
+  else is there, and the chat panel under it that the game goes on here alone. With three players somebody is still there, so no box comes.
 * Not tried between two PCs.
 * What [BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md) lists under "Left" stands. The ordered list of what comes next is section
   5 of [the plan](docs/project-plan.md).
