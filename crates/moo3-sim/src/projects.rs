@@ -35,7 +35,7 @@ pub struct Requirement {
 }
 
 /// A technology (`TechApplications`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AppRule {
     /// `Type_ID`.
     pub id: String,

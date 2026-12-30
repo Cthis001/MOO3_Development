@@ -932,10 +932,14 @@ pub fn ignored_laws(
 /// A saved diplomatic message (`0x5b5a10`) as the port keeps one: `+4`
 /// emphasis, `+8` and `+9` the sender's and receiver's slots, `+0x10`
 /// status, `+0x14` the reply's emphasis, the four rolled lists, and a
-/// trade agreement's size and value or a declaration's cause (`+0x4c`).
-/// `None` when either empire is not one the port keeps.
+/// trade agreement's size and value or a declaration's cause (`+0x4c`), the
+/// items of a gift, a demand or an exchange (the sender's `+0x4c`, the
+/// receiver's `+0x58`) and those of a counter-offer (`+0x48`).
+/// `None` when either empire is not one the port keeps. Without
+/// `applications` the items are left out, as until network protocol 129.
 fn message(
     m: &small::Message,
+    applications: Option<&[crate::projects::AppRule]>,
     of_slot: &dyn Fn(u8) -> Option<EmpireId>,
 ) -> Option<crate::diplomacy::Message> {
     use crate::diplomacy::Rolled;
@@ -975,7 +979,19 @@ fn message(
             })
             .collect();
     }
+    let items = |l: &[Option<small::ExchangeItem>; 3]| -> Vec<crate::exchange::Item> {
+        let rules = applications.unwrap_or_default();
+        let one = |i| item(i, rules, of_slot);
+        match applications {
+            Some(_) => l.iter().flatten().filter_map(one).collect(),
+            None => Vec::new(),
+        }
+    };
+    if let Some(c) = &b.counter {
+        out.counter = items(c);
+    }
     match &m.body {
+        small::MessageBody::Deal(d) => out.items = [items(&d.give), items(&d.take)],
         small::MessageBody::Agreement { field_4c, field_50 } => {
             out.size = *field_4c;
             out.value = fixed(*field_50);
@@ -1128,6 +1144,43 @@ pub fn events(
         .collect()
 }
 
+/// Something a saved message gives or asks for (`0x5b92a0`): its worth to the
+/// message's sender and receiver (`+4`, `+8`), then a planet's reference, a
+/// technology's tag or a promised pronouncement's kind, with the empire it is
+/// about when that is a third one (its slot, `+0x14`). The third number of the
+/// base is the weight it was drawn by, which nothing reads again. `None` for
+/// money, which moves nothing (`0x5b9500`), and for what the rules or the
+/// port's empires do not have.
+fn item(
+    i: &small::ExchangeItem,
+    applications: &[crate::projects::AppRule],
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+) -> Option<crate::exchange::Item> {
+    use crate::exchange::Goods;
+    let goods = match i.kind {
+        2 => {
+            let (star, orbit) = star_and_orbit(u32::try_from(i.value).ok()?);
+            Goods::Planet { star, orbit }
+        }
+        3 => {
+            let saved = tag(i.value);
+            let saved = String::from_utf8_lossy(&saved.0);
+            let app = applications.iter().position(|a| names(&saved, &a.id))?;
+            Goods::Tech(u16::try_from(app).ok()?)
+        }
+        4 | 5 => Goods::Promise {
+            kind: u8::try_from(i.value).ok()?,
+            against: match i.kind {
+                5 => Some(of_slot(i.field_14)?),
+                _ => None,
+            },
+        },
+        _ => return None,
+    };
+    let worth = [i.base[0] as i32, i.base[1] as i32];
+    Some(crate::exchange::Item { goods, worth })
+}
+
 /// Each relation's figures from the save (`0x5d1150`), over the records
 /// `establish` made: stance, contact, relation, the war and peace
 /// counts, the messages in force, and each side's view (`0x5d0ca0`).
@@ -1137,9 +1190,12 @@ pub fn events(
 /// (its `+0x1f0` table, by slot) comes from `players`: a relation turn that
 /// changed the stance, as a war's lapse does, was not seen yet when the game
 /// was saved, and the border policy starts over from it the turn after.
+/// `applications` are the technologies the messages' items name; without them
+/// the items are left out.
 pub fn relations(
     saved: &[small::Relation],
     players: &[Player],
+    applications: Option<&[crate::projects::AppRule]>,
     of_slot: &dyn Fn(u8) -> Option<EmpireId>,
     diplomacy: &mut crate::diplomacy::Diplomacy,
 ) {
@@ -1164,8 +1220,13 @@ pub fn relations(
         rel.change = i16_of(r.field_10[2]);
         rel.war_turns = i16_of(r.field_10[3]);
         rel.peace_turns = i16_of(r.field_10[4]);
-        let one = |m: &Option<small::Message>| m.as_ref().and_then(|m| message(m, of_slot));
-        let all = |l: &[small::Message]| l.iter().filter_map(|m| message(m, of_slot)).collect();
+        let one =
+            |m: &Option<small::Message>| m.as_ref().and_then(|m| message(m, applications, of_slot));
+        let all = |l: &[small::Message]| {
+            l.iter()
+                .filter_map(|m| message(m, applications, of_slot))
+                .collect()
+        };
         rel.war_declaration = one(&r.field_1c);
         rel.pronouncements = all(&r.field_24);
         rel.peace = one(&r.field_2c);
@@ -2497,6 +2558,93 @@ pub fn new_orions_star(players: &[moo3_data::gam::players::Player]) -> Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a saved message gives, asks for and counters with is read, by the
+    /// numbers in the original's saves; money and an unknown technology are
+    /// left out, and all of it by the rules until network protocol 129.
+    #[test]
+    fn a_saved_messages_items_are_read() {
+        use crate::exchange::{Goods, Item};
+        let app = |id: &str| crate::projects::AppRule {
+            id: id.into(),
+            ..Default::default()
+        };
+        let apps = [app("Beam10"), app("CloneCplx")];
+        let of_slot = |s: u8| match s {
+            0 | 1 => Some(EmpireId(u32::from(s))),
+            24 => Some(EmpireId(2)),
+            _ => None,
+        };
+        let saved = |kind, base, value, field_14| {
+            Some(small::ExchangeItem {
+                kind,
+                base,
+                value,
+                field_14,
+            })
+        };
+        // A tag as the save has it: eight letters, spaces first, last letter
+        // in the highest byte.
+        let letters = |t: &[u8; 8]| u64::from_le_bytes(*t);
+        let deal = small::Deal {
+            give: [
+                saved(2, [8501, 4507, 0], 2_818_816, 0),
+                saved(3, [36, 20, 45], letters(b"CloneCpl"), 0),
+                saved(0, [0; 3], 0, 0),
+            ],
+            take: [
+                saved(3, [79, 21, 20], letters(b"  Beam10"), 0),
+                saved(3, [1; 3], letters(b"  Beam11"), 0),
+                saved(5, [362, 188, 3], 14, 24),
+            ],
+            field_64: None,
+        };
+        let of_kind = |kind, body, counter| small::Message {
+            kind,
+            base: small::MessageBase {
+                field_04: 3,
+                field_08: 1,
+                field_09: 24,
+                field_0c: [0, 8, 7],
+                modifiers: Default::default(),
+                counter,
+            },
+            body,
+        };
+        let deal = small::MessageBody::Deal(Box::new(deal));
+        let item = |goods, worth| Item { goods, worth };
+        let planet = Goods::Planet {
+            star: StarId(43),
+            orbit: 3,
+        };
+        let promise = |kind, against| Goods::Promise { kind, against };
+        for kind in [31, 32, 33] {
+            let m = of_kind(kind, deal.clone(), None);
+            let read = message(&m, Some(&apps), &of_slot).unwrap();
+            let given = vec![item(planet, [8501, 4507]), item(Goods::Tech(1), [36, 20])];
+            let asked = vec![
+                item(Goods::Tech(0), [79, 21]),
+                item(promise(14, Some(EmpireId(2))), [362, 188]),
+            ];
+            assert_eq!(read.items, [given, asked], "kind {kind}");
+            assert!(read.counter.is_empty());
+            let before = message(&m, None, &of_slot).unwrap();
+            assert_eq!(before.items, [vec![], vec![]]);
+        }
+        let wanted = [
+            saved(4, [10, u32::MAX, 5], 15, 0),
+            saved(5, [857, 0, 8], 6, 0),
+            None,
+        ];
+        let m = of_kind(21, small::MessageBody::Plain, Some(wanted));
+        let read = message(&m, Some(&apps), &of_slot).unwrap();
+        let counter = vec![
+            item(promise(15, None), [10, -1]),
+            item(promise(6, Some(EmpireId(0))), [857, 0]),
+        ];
+        assert_eq!(read.counter, counter);
+        assert!(message(&m, None, &of_slot).unwrap().counter.is_empty());
+    }
 
     #[test]
     fn kept_taxes_and_shares_are_read_from_a_save() {
