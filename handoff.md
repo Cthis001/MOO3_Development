@@ -1,9 +1,10 @@
-# Handoff: diplomacy and spy messages between two players (row 8.4), 2026-12-29
+# Handoff: unspent Unrest money and calm planets at Urna (row 7.4), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a host that stops answering](docs/handoffs/silent-host/handoff.md),
+([diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
+[a host that stops answering](docs/handoffs/silent-host/handoff.md),
 [a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
 [Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
@@ -186,25 +187,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/two-player-messages.md). The game did not change: all three of QA's findings are the
-original's own. Read in its program, not seen on its screen.
+[Plan and outcome](docs/plans/turn-108-treasury.md). No turn rule changed here and no protocol was used; PR 812 has the fix.
 
-* **A technology gift says "exchange items with us"** in the original too (bug 177). The "a gift of ..." lines are never used.
-* **A Peace Accord ends "on these terms: ."** The original has a place for the terms and never fills it (bug 117). An
-  armistice and a conditional surrender read the same.
-* **One spy captured and slain in one turn** is right: caught by the secret police, then killed under questioning later
-  in the same turn. The original tells both.
-* New tests: `a_real_peace_accord_names_no_terms`, `a_spy_can_be_caught_and_killed_in_one_turn`.
+* QA saw the port gain about 450 AU on turn 108 with no ledger line. It is no payment: 532 AU were set aside for Unrest, the planets
+  needed 59 with the loss on the way, and the rest stayed in the treasury. The original keeps it in the same way: in its own saves
+  its next treasury is the port's to the AU, also where money was left over.
+* The planets were too calm. Warships away on an expedition still guarded Urna against pirates in the port, so three to five of its
+  planets had too little unrest on turns 102 to 105, and the Unrest money went to other planets instead.
+  PR 812 (protocol 111) leaves those ships out. With it the leap on turn 108 is in 2 of 16 tries, and in 12 of 16 without it.
 
 ## For QA
 
-Do not report these three again. A picture of the original showing one is still welcome.
+Once PR 812 is in a build, play `qaB_mid_t100.gam` again. The treasury should start turn 108 near 356. A leap can still come on some
+turn, when the planets happen to be calm: look at the Unrest line of the ledger before, not for a missing income line.
 
 ## Left
 
-* What the [last thread](docs/handoffs/silent-host/handoff.md) lists under "Left" stands.
+* On turn 101 of QA's original game the military grants finished a building at Urna V and passed over the space base at Urna III, which had
+  been five turns in work. The port does the reverse with each of 4 dice tried. One case, cause not looked for.
+* What the [last thread](docs/handoffs/two-player-messages/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `%value%` is not an unknown word to the original: it is read from a field (`0x957f84` + `0x118`) nothing writes.
+* The Finance screen's Unrest line is what was set aside, not what was spent.
+* Unrest bought down on one turn is back on the next, so planets take turns: compare odd turns with odd ones.
