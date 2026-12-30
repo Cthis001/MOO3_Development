@@ -1,9 +1,10 @@
-# Handoff: saves of older builds load again (row 7.1), 2026-12-30
+# Handoff: BUILD ITEM on a planet's build list (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
+([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+[unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
@@ -189,31 +190,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/older-saves-load.md). No rule of today's game changed, so the network protocol stays 111.
-
-* PSILON turn 52 and QA's `dea_t201` were refused since PRs 798 and 804 or 805. Two causes, both in how old rules are kept:
-  a battle by the rules until protocol 49 rolled its dice twice, and a game's opening orders went by today's rules
-  instead of those of the build that began it.
-* PSILON turn 53 was not a second break: its stored state cannot be read after PR 799, so it plays every turn, as designed.
-* A refused save now names the turn where it really stops. It said turn 1 whatever the turn was.
-* New kept file `crates/moo3-net/tests/saves/past-battles.txt`: what a game full of battles comes to by every build's rules.
-  The kept saves had no space battle, so nothing caught the first cause.
-
-## For whoever changes a rule next
-
-* A new entry of `PastRules::ALL` needs its line in `past-battles.txt`: `cargo test -p moo3-net --test saves -- --ignored` adds
-  it along with `rules-N.moo3save`. It never changes a line. The test fails until it is there.
-* An old rule must be whole: no extra dice, no extra look, under the old flag.
-* Load a few of QA's old saves in the new build before merging a change to the turn's rules.
+[Plan and outcome](docs/plans/build-item-grey.md). No fault: BUILD ITEM is grey while the planet's queue holds three
+entries, in the original too. QA had looked at Rosa II (three queued) in the port and at Rosa IV (none queued) in the original.
+Clicked through on both planets, the two games do the same. No code of the game changed, only a test:
+`build_item_waits_for_room_in_the_queue`.
 
 ## Left
 
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Small differences of drawing seen beside the original on that list, none looked into:
+  * the lines under an opened ship (x 1, x 5, x 10) start 8 pixels too far right, the other lines 2;
+  * a design whose name begins with an odd character (QA's "QAFrig1" of `gs27o.gam`) shows a crossed box there, the original a gap;
+  * Troop Ship's small picture in CURRENT BUILD ORDER at Rosa II is another ship's than in the original.
 
 ## Traps
 
-* The state's hash counts every random number drawn, so one draw too many refuses a save with nothing else different.
-* A save that loads by its stored state says nothing about its older turns: the next change of the state's layout plays them.
-* Run a new guard on the faulty code too: this one passed there at first, as its ships had no hull and so no strength, and the
-  computer rolls for no target then.
-* QA adds saves while you test. Name copies by content, not by their place in a list.
+* Before calling a grey button a fault, look at what is queued and whether both pictures show the same planet: GDP Local and
+  INCOME SOURCES tell planets apart.
+* A viceroy (Planet Econ AI) keeps a homeworld's queue full, so there SCRAP ITEM comes first, in both games.
