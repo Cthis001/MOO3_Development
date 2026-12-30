@@ -1,9 +1,10 @@
-# Handoff: a woken host looks for its players once (row 4.17), 2026-12-30
+# Handoff: computer fleets that stay at a home star (rows 7.4, 7.8), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
+([a woken host looks for its players once](docs/handoffs/looks-once/handoff.md),
+[the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
 [the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
 [the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
 [computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
@@ -202,22 +203,38 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/looks-once.md). `who_comes_back_hears_how_the_turn_stands` failed once at full load on 99c93d67. It was a fault of
-the game (since row 4.17), and the test left it to the PC's speed whether it showed.
+[Plan and outcome](docs/plans/idle-fleets-at-home.md). Protocol 121 (120 went to another thread).
 
-* A host whose computer stood still for 11 seconds looks, once its last player is lost, whether the players went on without it. That takes 15
-  seconds or more, with its door shut and nothing told. It did so again for the same stop when a player who had come in since left, within a minute.
-* Now a stop is settled while the host has nobody at its table: it looks once, and never for a player who came in after the stop.
-* The old test plays a host that is there all the time, so that is set and not measured. `Awake::after_a_stop`, for tests, no longer
-  notices real stops of a busy PC.
-* No message and no turn rule changed; the protocol number stays 119.
+* **A computer fleet that sits at a player's home for many turns with "no combat occurred" is the original's own rule.** It was sent to attack,
+  is too weak to assault the planet, blockades instead, and the planet's side defends: the battle is called off each turn. No war is needed.
+  Of 3,878 attackers in the original's saves as many stay from one turn to the next as in the port, some for 40 to 60 turns.
+* **So are 40 turns of attacks and bombardment by Neutral empires.** 22 new games of the original at QA's settings, no orders, to turn 80: attackers
+  at the home on 21 turns a game (port 26, 96 games), bombardment on 15 (port 14), a Neutral fleet for up to 45 turns in a row (port 48).
+  Those empires seldom declare war later: 1 of 20, port 10 of 97. PR 825 changed nothing here.
+* **Under auto-run the port fought all of the player's battles.** The original cedes them, so they too may be called off, and it tells the
+  player of battles at planets. Now the port does (`GameState::pairs_missions`, `PastRules::auto_run_battles_unpaired`): 207 battles called
+  off against 203 in the original, 0 before.
+* **Computers weigh the player's empire by the difficulty under auto-run too**, from the original's code. No save at hand is above Easy, so
+  no figure shows it.
 
-Measured with `starve.py` (12 copies on two processors with two busy loops of high priority): the old code, its host set to have just stood still,
-failed 6 of 12, one with the reported words; the new code passed 12 of 12, and the new test 6 of 6. On the old code the new test fails.
+## For QA
+
+Not a fault: enemy fleets at the home star turn after turn, with "no combat occurred" or with bombardment, at war or only Neutral. At Hard with no
+orders it is anything from 0 to 50 turns of the first 80 in both games, so two games side by side will often differ. A game on auto-run now has such lines too, and lines about its planets.
 
 ## Left
 
-* While a host does look for its players (15 seconds, a minute at most), its player is told nothing until it is done. That is row 4.17's design: it cannot yet
-  say whether they left or gave it up.
-* Not tried between two PCs with a real sleep.
-* What [the thread before](docs/handoffs/right-reason/handoff.md) lists under "Left" stands.
+* Six late turns of one game where the original's planet is "defended and lost" and the port's "had no defences", and 8 draws against 2:
+  see the end of the plan.
+* What the threads before left: fewer planets for the computers from turn 100 on, in
+  [its handoff](docs/handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
+  [its handoff](docs/handoffs/ching-even-battle/handoff.md).
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+
+## Traps
+
+* A save of the original played on with the player as a person is not an auto-run game: battles, orders and scouts differ. The measuring
+  tests take `MOO3_AI=1` for auto-run.
+* `crates/moo3-sim/tests/home_visits_compare.rs` has the measuring tests; their output and scripts are in `MOO3_RE/idle121`.
+  `play/ball.sh FROM TO` there plays new games of the original without orders, six copies at a time (about 12 minutes a round), and `fin.py`
+  makes the table.

@@ -606,12 +606,105 @@ pub struct PastRules {
     /// ([`crate::empire::Ledger::gross_product`]). As until network
     /// protocol 118.
     pub budgets_by_held_planets: bool,
+    /// The empire of the game's own player under auto-run is like any computer
+    /// player's: the missions in its battles are not paired, so none is called
+    /// off, and it is told of none at a planet; and computer empires attack it
+    /// no more readily at the higher difficulties
+    /// (`GameState::plays_as_person`). As until network protocol 119.
+    pub auto_run_battles_unpaired: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 76] = [
+    pub const ALL: [PastRules; 77] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -697,6 +790,7 @@ impl PastRules {
             orions_explore: false,
             wormholes_unscouted: false,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -783,6 +877,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -869,6 +964,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -955,6 +1051,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1041,6 +1138,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1127,6 +1225,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1213,6 +1312,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1299,6 +1399,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1385,6 +1486,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1471,6 +1573,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1557,6 +1660,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1643,6 +1747,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1729,6 +1834,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1815,6 +1921,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1901,6 +2008,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1987,6 +2095,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2073,6 +2182,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2159,6 +2269,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2245,6 +2356,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2331,6 +2443,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2417,6 +2530,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2503,6 +2617,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2589,6 +2704,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2675,6 +2791,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2761,6 +2878,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2847,6 +2965,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2933,6 +3052,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3019,6 +3139,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3105,6 +3226,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3191,6 +3313,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3277,6 +3400,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3363,6 +3487,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3449,6 +3574,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3535,6 +3661,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3621,6 +3748,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3707,6 +3835,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3793,6 +3922,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3879,6 +4009,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3965,6 +4096,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4051,6 +4183,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4137,6 +4270,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4223,6 +4357,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4309,6 +4444,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4395,6 +4531,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4481,6 +4618,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4567,6 +4705,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4653,6 +4792,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4739,6 +4879,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4825,6 +4966,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4911,6 +5053,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4997,6 +5140,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5083,6 +5227,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5169,6 +5314,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5255,6 +5401,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5341,6 +5488,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5427,6 +5575,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5513,6 +5662,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5599,6 +5749,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5685,6 +5836,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5771,6 +5923,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5857,6 +6010,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5943,6 +6097,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6029,6 +6184,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6115,6 +6271,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6201,6 +6358,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6287,6 +6445,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6373,6 +6532,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6459,6 +6619,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6545,6 +6706,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6631,6 +6793,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6717,6 +6880,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6803,6 +6967,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6889,6 +7054,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6975,6 +7141,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7061,6 +7228,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7147,6 +7315,7 @@ impl PastRules {
             orions_explore: true,
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
+            auto_run_battles_unpaired: true,
         },
     ];
 
@@ -8554,7 +8723,7 @@ impl GameState {
                     planned = schedule;
                     self.file_research_requests(&report.battles);
                     for b in &report.battles {
-                        let assault = self.assault(b, &report.schedule);
+                        let assault = self.assault(b, &planned);
                         self.reports.extend(crate::reports::battle(b, assault));
                     }
                     if self.past.strikes_at_target_only {
@@ -8629,6 +8798,9 @@ impl GameState {
         let s = schedule
             .iter()
             .find(|s| s.star == b.star && s.empires == b.empires)?;
+        if !self.pairs_missions(&s.sides) {
+            return None;
+        }
         let (i, open) = match s.came {
             Came::Fought(Some(i)) => (i, false),
             Came::Won(_, i) => (i, true),
@@ -8641,6 +8813,25 @@ impl GameState {
             defender: s.side_of(planet.owner?)?,
             defenceless: planet.owner.filter(|_| open),
         })
+    }
+
+    /// Whether an empire is a person's to the computer players and in the
+    /// setting up of battles: one a person has, or the game's own player's while
+    /// the computer has it under auto-run ([`crate::Empire::auto_run`]), which
+    /// the original tells by the local player's number, not by who plays it.
+    pub(crate) fn plays_as_person(&self, e: &crate::Empire) -> bool {
+        e.controller == crate::Controller::Human
+            || (e.auto_run && !self.past.auto_run_battles_unpaired)
+    }
+
+    /// Whether the two sides' missions in a battle are paired before it
+    /// ([`crate::battle_missions::pair`]), so that the fight may be called off:
+    /// with an empire in it that [plays as a person](Self::plays_as_person).
+    /// Under auto-run the original cedes its player's battles (`0x4da610`,
+    /// `0x475350`), and a ceded battle is paired like any other of a person's.
+    pub(crate) fn pairs_missions(&self, sides: &[Vec<EmpireId>; 2]) -> bool {
+        let mut all = sides.iter().flatten();
+        all.any(|&o| self.empire(o).is_some_and(|e| self.plays_as_person(e)))
     }
 
     /// Give each empire what the planet specials it found give

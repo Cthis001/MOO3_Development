@@ -2119,7 +2119,12 @@ target (`0x479a80`).
 **Pairing the missions** (`tCombatSchedulerActions` kind 1, slot 11,
 `0x467680`). Only a person's commit posts it (`0x467680` kind 0, once
 every person in the battle has committed), so only a battle with a
-person in it is paired. First a side that assaults with no target takes
+person in it is paired. The player's empire under auto-run counts: the
+game cedes its battles as the space phase opens (`0x4da610`, by the same
+`0x475350` as the scheduler's button), which posts the mode and then the
+commit, though nobody sees the scheduler. Over 13 auto-run games of the
+original 203 of its battles were called off; the port pairs them too since
+protocol 121 (`GameState::pairs_missions`). First a side that assaults with no target takes
 the first planet of the system, in order, that belongs to the other
 side and counts (planet slot `0x42c`). Then:
 
@@ -2207,6 +2212,16 @@ off or won without a fight). The client's `moo3_client::scheduler` draws
 the rows over the window, from the layouts.
 
 The rows start on Cede Control, as the original's (`0x4746c0`).
+
+**A fleet that stays without a fight** (2026-12-30,
+[figures](../plans/idle-fleets-at-home.md)). An attacking task force keeps its
+duty while its star has something to attack. When its side is too weak to
+assault, it blockades or intercepts, the planet's side defends, and the table
+calls the battle off, turn after turn. The original's attackers stay from one
+turn to the next as often as the port's (1,634 and 1,644 of 1,741), some for 40
+to 60 turns, with a war or without. An attack declares no war: in 22 new games of
+the original without orders 19 of 20 Neutral attackers of the player's home
+were still Neutral at turn 80, bombardment and all.
 
 **The screen traced again (plan 8.1, 2026-12-22).**
 
