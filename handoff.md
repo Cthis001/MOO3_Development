@@ -203,7 +203,8 @@ because of the test:
 * The tests around it set whether the computer was there all the time (`Awake::always`, `Connection::pretend`) and do not measure it.
 
 With the "awake" threads frozen for 13 seconds the old build says the wrong thing every time, the new one the right thing. With two busy loops of high priority on the
-test's two processors that test failed in 2 of 6 runs before and in none of 12 now.
+test's two processors that test failed in 2 of 6 runs before and in none of 88 since,
+and all network tests passed in 40 of 40 on busy processors. The tests of a busy host let the player wait a minute (`Successor::host_answers`), so the PC's speed does not decide them.
 
 ## Left
 

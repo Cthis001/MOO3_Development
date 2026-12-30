@@ -1692,6 +1692,9 @@ pub struct Successor {
     /// with the same code; without one, players meet at the new host's
     /// address.
     pub room: Option<Room>,
+    /// How long this machine waits for the lost host's answer at its port
+    /// before it hosts alone ([`BUSY_HOST`]).
+    host_answers: Duration,
     /// Where a new host answers searches of the local network, for a game
     /// whose host was on it.
     pub listed_at: Option<SocketAddr>,
@@ -1790,6 +1793,7 @@ impl Successor {
             open_at: Ipv4Addr::UNSPECIFIED.into(),
             versions,
             room: joined.room.clone(),
+            host_answers: BUSY_HOST,
             listed_at: near.then_some(moo3_net::LISTED_AT),
             gone: Vec::new(),
             record: SaveGame {
@@ -1975,7 +1979,7 @@ impl Successor {
             let answered = match others.is_empty() {
                 // Nobody waits for this machine meanwhile.
                 true if !l.unsure => l.once(&mut |until| match self.way() {
-                    Ok(way) => way.knock_for(&there, until, BUSY_HOST),
+                    Ok(way) => way.knock_for(&there, until, self.host_answers),
                     Err(_) => Knock::NoNetwork,
                 }),
                 true => l.until_answered(&mut knock),
@@ -3064,13 +3068,26 @@ mod tests {
     /// guest and its listener), and the guest's turns, whose computer was
     /// there all the time.
     fn two(state: &GameState) -> (std::net::TcpListener, Connection, NetTurns) {
-        two_awake(state, Awake::always())
+        two_awake(state, Awake::always(), BUSY_HOST)
+    }
+
+    /// [`two_awake`], whose guest gets the host's answer also if it comes very
+    /// late, as on a very busy computer it can.
+    fn two_patient(
+        state: &GameState,
+        awake: Awake,
+    ) -> (std::net::TcpListener, Connection, NetTurns) {
+        two_awake(state, awake, Duration::from_secs(60))
     }
 
     /// [`two`], where `awake` tells whether the guest's computer was slow. It
     /// never was silent for so long that the host gave it up, which on a very
     /// busy computer it could be.
-    fn two_awake(state: &GameState, awake: Awake) -> (std::net::TcpListener, Connection, NetTurns) {
+    fn two_awake(
+        state: &GameState,
+        awake: Awake,
+        host_answers: Duration,
+    ) -> (std::net::TcpListener, Connection, NetTurns) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let guest = Connection::connect(listener.local_addr().unwrap()).unwrap();
         guest.pretend(false);
@@ -3096,6 +3113,7 @@ mod tests {
         };
         let mut next = Successor::new(&joined, versions());
         next.listed_at = None;
+        next.host_answers = host_answers;
         let turns = NetTurns::spawn_awake(joined.role, 2, state, None, Some(next), awake);
         (listener, host, turns)
     }
@@ -3158,7 +3176,7 @@ mod tests {
     #[test]
     fn a_player_the_host_gave_up_is_told() {
         let state = two_people();
-        let mut games = [two(&state), two(&state)];
+        let mut games = [0; 2].map(|_| two_patient(&state, Awake::always()));
         let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
         games[1].2.end_turn(state.clone(), mine);
         // As long as a host waits.
@@ -3181,7 +3199,7 @@ mod tests {
     fn a_slow_player_who_was_cut_off_is_told_so() {
         let state = two_people();
         for in_a_turn in [false, true] {
-            let (listener, host, mut turns) = two_awake(&state, Awake::after_a_stop());
+            let (listener, host, mut turns) = two_patient(&state, Awake::after_a_stop());
             if in_a_turn {
                 let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
                 turns.end_turn(state.clone(), mine);
@@ -3197,43 +3215,21 @@ mod tests {
     /// player waits at a port: it is there, so nobody hosts a second game.
     #[test]
     fn a_player_waits_for_the_answer_of_a_busy_host() {
-        // The computer of this test can be so busy that the answer comes too
-        // late for any player: then it is played again.
-        for _ in 0..10 {
-            if busy_host_is_waited_for() {
-                return;
-            }
-        }
-        panic!("never answered in time");
-    }
-
-    /// `false` if the host's answer took longer than the player waits.
-    fn busy_host_is_waited_for() -> bool {
         let state = two_people();
-        let (listener, host, mut turns) = two(&state);
+        let (listener, host, mut turns) = two_patient(&state, Awake::always());
         thread::sleep(moo3_net::DROP_AFTER);
         assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
-        let (tell, answered) = channel::<Instant>();
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let tell = tell.clone();
                 thread::spawn(move || {
                     thread::sleep(KNOCK + Duration::from_secs(2));
                     let conn = Connection::from_stream(stream).unwrap();
                     let _ = Host::unlistening(versions()).admit(conn);
-                    let _ = tell.send(Instant::now());
                 });
             }
         });
-        let lost = Instant::now();
         drop(host);
-        let after = answered.recv().unwrap() - lost;
-        if after >= BUSY_HOST {
-            eprintln!("answered only after {after:.1?}");
-            return false;
-        }
         assert_eq!(stopped(&mut turns).as_deref(), Some(CUT_OFF));
-        true
     }
 
     /// The news of `turns` until there are `n`.
