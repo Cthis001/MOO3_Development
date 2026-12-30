@@ -642,7 +642,9 @@ pollution clean-up is ported. A save's waiting requests are not imported.
   start of aging, but the empire keeps the reductions too and puts them
   back (pass 168, [`government-unrest-research.md`](government-unrest-research.md),
   "When unrest is worked out"), so each lowers its planet's unrest once,
-  the turn it is paid for (`moo3_sim::budget`).
+  the turn it is paid for (`moo3_sim::budget`). What no planet needs
+  stays in the treasury, though the ledger's Unrest line shows the whole
+  item ([plan](../plans/turn-108-treasury.md)).
 
 **The budget sliders.** The track is 243 wide and the thumb 15. The thumb is
 moved by whole pixels and the share is read from its place.
