@@ -565,6 +565,12 @@ pub struct PastRules {
     /// Warships away on an Antaran expedition still guard the system they left
     /// against piracy ([`crate::piracy::piracy`]). As until network protocol 110.
     pub expeditions_guard: bool,
+    /// The New Orions' strike bombards only at the star it was sent to, whoever
+    /// won there, and goes for the first planet of its empire there
+    /// ([`crate::military_ai::smackdown_arrival`]); not the planet of any
+    /// battle it won ([`crate::bombardment::phase`]). As until network
+    /// protocol 111.
+    pub strikes_at_target_only: bool,
     /// An order in a battle counts only for its giver's own ships, not for
     /// those of an ally on their side ([`crate::battle_orders::Given`]). As
     /// until network protocol 113.
@@ -574,7 +580,7 @@ pub struct PastRules {
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 71] = [
+    pub const ALL: [PastRules; 72] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -651,6 +657,86 @@ impl PastRules {
             system_ships_hold_fire: false,
             orders_in_every_battle: false,
             expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -729,6 +815,7 @@ impl PastRules {
             system_ships_hold_fire: false,
             orders_in_every_battle: false,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -807,6 +894,7 @@ impl PastRules {
             system_ships_hold_fire: false,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -885,6 +973,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -963,6 +1052,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1041,6 +1131,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1119,6 +1210,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1197,6 +1289,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1275,6 +1368,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1353,6 +1447,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1431,6 +1526,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1509,6 +1605,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1587,6 +1684,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1665,6 +1763,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1743,6 +1842,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1821,6 +1921,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1899,6 +2000,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -1977,6 +2079,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2055,6 +2158,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2133,6 +2237,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2211,6 +2316,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2289,6 +2395,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2367,6 +2474,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2445,6 +2553,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2523,6 +2632,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2601,6 +2711,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2679,6 +2790,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2757,6 +2869,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2835,6 +2948,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2913,6 +3027,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -2991,6 +3106,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3069,6 +3185,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3147,6 +3264,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3225,6 +3343,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3303,6 +3422,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3381,6 +3501,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3459,6 +3580,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3537,6 +3659,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3615,6 +3738,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3693,6 +3817,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3771,6 +3896,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3849,6 +3975,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -3927,6 +4054,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4005,6 +4133,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4083,6 +4212,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4161,6 +4291,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4239,6 +4370,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4317,6 +4449,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4395,6 +4528,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4473,6 +4607,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4551,6 +4686,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4629,6 +4765,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4707,6 +4844,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4785,6 +4923,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4863,6 +5002,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -4941,6 +5081,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5019,6 +5160,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5097,6 +5239,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5175,6 +5318,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5253,6 +5397,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5331,6 +5476,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5409,6 +5555,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5487,6 +5634,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5565,6 +5713,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5643,6 +5792,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5721,6 +5871,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5799,6 +5950,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5877,6 +6029,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -5955,6 +6108,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -6033,6 +6187,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
         PastRules {
@@ -6111,6 +6266,7 @@ impl PastRules {
             system_ships_hold_fire: true,
             orders_in_every_battle: true,
             expeditions_guard: true,
+            strikes_at_target_only: true,
             allies_take_no_orders: true,
         },
     ];
@@ -7506,7 +7662,9 @@ impl GameState {
                         let assault = self.assault(b, &report.schedule);
                         self.reports.extend(crate::reports::battle(b, assault));
                     }
-                    self.smackdown_arrivals(&mut report);
+                    if self.past.strikes_at_target_only {
+                        self.smackdown_arrivals(&mut report);
+                    }
                 }
                 Phase::GroundCombat => {
                     if !self.skip.ground_battles {
@@ -7791,9 +7949,10 @@ impl GameState {
     }
 
     /// The New Orions' strike forces at the stars where they fought this
-    /// turn reach their planet (`0x637080` for their side, after the
-    /// battle): they bombard it before the turn's bombardments, the
-    /// punishment ends and they break up at the turn's end.
+    /// turn reach their planet, as until network protocol 111
+    /// ([`PastRules::strikes_at_target_only`]): they bombard it before the
+    /// turn's bombardments, the punishment ends and they break up at the
+    /// turn's end. Since then it is part of [`crate::bombardment::phase`].
     fn smackdown_arrivals(&mut self, report: &mut TurnReport) {
         let orions = crate::empire::NEW_ORIONS;
         let stars: Vec<moo3_core::StarId> = report
@@ -8014,7 +8173,6 @@ impl GameState {
         // turns, `0x6c34a0`, `0x49c460`): their ships go back to the
         // empire. One marked by order 77 and not 79 is scrapped
         // (`0x49c5c0`): its owner is paid for its ships and troops.
-        let regroup = self.regroup_table();
         let rules = self.fleet_rules.clone();
         for i in 0..self.fleets.task_forces.len() {
             let tf = &self.fleets.task_forces[i];
@@ -8034,24 +8192,30 @@ impl GameState {
             }
             self.fleets.task_forces[i].scrapping = false;
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
-                let before = self.reports.len();
-                self.disband_told(i, &regroup);
-                let told = self.reports.len() - before;
-                // The forces aboard break up, the last first (`0x49a340`,
-                // `0x59d920`): their units go back to the pool to
-                // regroup.
-                let tf = &mut self.fleets.task_forces[i];
-                let owner = tf.owner;
-                if let Some(e) = self.empires.iter_mut().find(|e| e.id == owner) {
-                    for force in std::mem::take(&mut tf.troops).into_iter().rev() {
-                        let reports = &mut self.reports;
-                        crate::ground::disband_force(&mut e.troop_pool, force, reports);
-                    }
-                }
-                // They are told of before the task force itself.
-                self.reports[before..].rotate_left(told);
+                self.break_up_task_force(i);
             }
         }
+    }
+
+    /// Disbands a task force at once (`0x49c460`): its ships go back to the
+    /// empire.
+    pub(crate) fn break_up_task_force(&mut self, i: usize) {
+        let regroup = self.regroup_table();
+        let before = self.reports.len();
+        self.disband_told(i, &regroup);
+        let told = self.reports.len() - before;
+        // The forces aboard break up, the last first (`0x49a340`,
+        // `0x59d920`): their units go back to the pool to regroup.
+        let tf = &mut self.fleets.task_forces[i];
+        let owner = tf.owner;
+        if let Some(e) = self.empires.iter_mut().find(|e| e.id == owner) {
+            for force in std::mem::take(&mut tf.troops).into_iter().rev() {
+                let reports = &mut self.reports;
+                crate::ground::disband_force(&mut e.troop_pool, force, reports);
+            }
+        }
+        // They are told of before the task force itself.
+        self.reports[before..].rotate_left(told);
     }
 
     /// Ground forces on planets marked by order 78 break up, at the end of

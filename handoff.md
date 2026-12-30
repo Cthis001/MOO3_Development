@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+([five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
+[saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
@@ -191,7 +192,7 @@ what they list under "Left", as do the older ones they name.
 ## What this thread did
 
 [Plan and outcome](docs/plans/8.1-allied-battle.md); write-up "Allies on one side" in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md). Network protocol 114 (112 and 113 are other threads').
+[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md). Network protocol 114 (113 is another thread's).
 
 * The original's battle screen knows sides, not empires. An ally's ships, planets and moons are green, are picked with one's own, and take
   the player's orders; General Retreat and the opening camera go by the side too. The port does the same now, for host, guest and with a

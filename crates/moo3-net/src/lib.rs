@@ -197,8 +197,10 @@ pub use turn::{
 /// 109 an order given in one of a star's battles counts in that one alone;
 /// 111 warships away on an Antaran expedition do not guard the system they left
 /// against piracy (110 was given to other work);
+/// 112 the New Orions' strike bombards the planet of any battle it won, on its
+/// way too, and goes for the planet it was sent to;
 /// 114 an order in a battle counts for an ally's ships on the giver's side as for
-/// their own (112 and 113 were given to other work).
+/// their own (113 was given to other work).
 pub const PROTOCOL: u16 = 114;
 
 /// The original game's port, so existing firewall rules keep working.

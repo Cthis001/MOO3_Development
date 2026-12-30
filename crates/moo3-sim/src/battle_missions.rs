@@ -656,14 +656,15 @@ fn new_orions(
     let aim = me.task_forces.iter().find_map(|&t| {
         let tf = state.fleets.task_forces.get(t)?;
         let d = tf.duty.as_ref()?;
-        (tf.travel.is_none() && d.kind == duty::ATTACK).then_some((d.target, d.against))
+        let aim = (d.target, d.against, tf.strike_orbit);
+        (tf.travel.is_none() && d.kind == duty::ATTACK).then_some(aim)
     });
     let owner = |p: Option<usize>| {
         let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
         system.planets.get(p?)?.owner
     };
     let at_war_with_them = || them.empires.iter().any(|&o| at_war(state, NEW_ORIONS, o));
-    let Some((aim_star, against)) = aim else {
+    let Some((aim_star, against, orbit)) = aim else {
         if ours == 0 {
             return (prefer(BLOCKADE, open), None);
         }
@@ -675,15 +676,16 @@ fn new_orions(
         }
         return (prefer(INTERCEPT, open), None);
     };
-    // Their aim names a planet; the port's duty names its star and empire,
-    // so the planet is the first of that empire's here.
+    // Their aim names a planet. Without one it is the first of that empire's
+    // here.
+    let orbit = orbit.filter(|_| !state.past.strikes_at_target_only);
     let aimed = (aim_star == star)
         .then(|| {
             let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
-            system
-                .planets
-                .iter()
-                .position(|p| p.owner.is_some() && p.owner == against)
+            system.planets.iter().position(|p| {
+                let its = orbit.map_or(true, |o| p.orbit == o);
+                its && p.owner.is_some() && p.owner == against
+            })
         })
         .flatten();
     if aim_star == star && aimed.is_some() {
