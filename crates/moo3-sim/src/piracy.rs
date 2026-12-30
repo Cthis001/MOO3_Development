@@ -16,7 +16,7 @@
 //!   missile, direct fire and fighter bases (slot 58), and the warships
 //!   (missions under 7) of the empire's task forces at the star
 //!   (`0x49e2b0`; the star's list, `0xe4`, holds no task force between
-//!   stars).
+//!   stars, nor one away on an Antaran expedition).
 //!
 //! The difference is held between -99 and 99; above 0 it becomes
 //! `MdUnrest +` on the system's list. The original only does that while
@@ -98,6 +98,7 @@ fn ships(state: &GameState, owner: EmpireId, star: usize) -> Fixed {
     let Some(e) = state.empire(owner) else {
         return Fixed::ZERO;
     };
+    let guard = state.past.expeditions_guard;
     let sizes: i64 = state
         .fleets
         .ships
@@ -105,13 +106,15 @@ fn ships(state: &GameState, owner: EmpireId, star: usize) -> Fixed {
         .filter(|s| s.owner == owner && !s.gone && s.star.0 as usize == star)
         .filter_map(|s| {
             let d = e.designs.get(usize::from(s.design))?;
-            // A task force between stars is at none (`0x49cbf0`).
+            // A task force between stars is at none (`0x49cbf0`), and one on
+            // an Antaran expedition is on its empire's own list (`+0x274`),
+            // off the map.
             let here = s.task_force.is_some_and(|t| {
                 state
                     .fleets
                     .task_forces
                     .get(t.0 as usize)
-                    .is_some_and(|f| f.travel.is_none())
+                    .is_some_and(|f| f.travel.is_none() && (guard || !f.expedition))
             });
             // Orbital ships count at their planet (planet slot 60).
             let counts = d.kind != HullKind::Star || (here && d.mission < WARSHIP_MISSIONS);
@@ -182,5 +185,59 @@ mod tests {
         assert_eq!(built_guard(HullKind::System, 3, 2), 6);
         assert_eq!(built_guard(HullKind::Orbital, 4, 1), 4);
         assert_eq!(built_guard(HullKind::Star, 5, 3), 0);
+    }
+
+    /// A task force on an Antaran expedition is off the map, so the star it
+    /// left keeps none of its guard (the revolts at Ching, row 9.99). Until network
+    /// protocol 110 the port counted it there.
+    #[test]
+    fn ships_on_an_expedition_do_not_guard_the_star_they_left() {
+        let me = EmpireId(1);
+        let star = moo3_core::StarId(3);
+        let mut s = GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        for id in 0..2 {
+            let ai = crate::empire::Controller::Ai;
+            let mut e = crate::empire::Empire::new(EmpireId(id), String::new(), ai, 0, None);
+            e.designs = vec![crate::fleet::Design {
+                data: None,
+                name: String::new(),
+                kind: HullKind::Star,
+                mission: 6,
+                warp_speed: Fixed::ZERO,
+                colony_pods: 0,
+                outpost_pods: 0,
+                troop_capacity: 0,
+                hull_size: 5,
+                bombard: Fixed::ZERO,
+                cost: Fixed::ZERO,
+                deleted: false,
+                obsolete: false,
+                combat: Default::default(),
+            }];
+            s.empires.push(e);
+        }
+        s.fleets.ships.push(crate::fleet::Ship {
+            id: moo3_core::ShipId(0),
+            owner: me,
+            design: 0,
+            star,
+            task_force: None,
+            gone: false,
+            regroup: 0,
+            settle: None,
+            people: None,
+            orbit: None,
+        });
+        let rings = crate::fleet::Rings {
+            core: vec![moo3_core::ShipId(0)],
+            ..Default::default()
+        };
+        let tf = crate::fleet::push_task_force(&mut s.fleets, me, star, 4, 0, 0, None, rings);
+        assert_eq!(ships(&s, me, 3), Fixed::from_int(5));
+        s.fleets.task_forces[tf.0 as usize].expedition = true;
+        assert_eq!(ships(&s, me, 3), Fixed::ZERO);
+        s.past.expeditions_guard = true;
+        assert_eq!(ships(&s, me, 3), Fixed::from_int(5));
     }
 }
