@@ -1011,6 +1011,19 @@ star where it lost or drew a battle or had one called off (`0x475ec0` asks
 only who did not win; original bug 108). With no planet for the player the
 phase is skipped.
 
+Read again 2026-12-30, after QA met it with a third empire's fleet in the system:
+
+* `0x4758f0` first goes over every battle of the turn and notes, by star, the empires of each side that is not the
+  winner (`+0x30`: 0 nobody, 1 or 2 a side). A battle called off (`+0x182`) keeps 0, so it notes both sides. Then
+  `0x475f10` passes over a won planet when any empire of the winning side is noted at its star.
+* The original's own saves show it. In 210 of them (a few are copies or replays of one turn) the player's SitRep tells of a won attack on a planet
+  (`SBAttackWon`, `TheirPlanetDefenseless`), and in 203 the planet was bombarded. In none of those 203 was another
+  battle at the star lost, drawn or called off. In four of the other seven one was: lost at Telum on turns 70 and 85, called
+  off at Pinell on turns 202 and 204.
+* Winning at once (`0x467680`) asks for ships of the planet's side only, never for the attacker's. A fleet lost in the
+  star's first battle therefore still "wins" the second against a planet without bases. The planet stays unharmed: the
+  first battle was not won.
+
 **AI Control (`0x637080`)** is the computer's own step for one planet:
 bombard, destroy or land, as [`ai.md`](ai.md) "Landing troops and bombarding"
 has it. It is what a row starts on, and what CEDE ALL (`0x486980`) does for

@@ -16576,6 +16576,45 @@ fn computer_winners_attack_the_planet_they_won() {
     )));
 }
 
+/// A planet won at a star where the winner had another battle called off, or
+/// lost it, is not attacked from orbit (original bug 108, `0x475ec0`). QA met
+/// it with a third empire's fleet in the system.
+#[test]
+fn a_third_empires_fleet_keeps_a_won_planet_from_attack() {
+    use moo3_sim::battle_missions::Came;
+    let (s, me, star, _) = orbital_setup(0);
+    let mut fought = s.clone();
+    let found = moo3_sim::battle::find_battles(&s);
+    let (mut battles, mut planned) = moo3_sim::battle::fight_scheduled_battles(&mut fought, &found);
+    let attacks = |battles: &[_], planned: &[_]| {
+        moo3_sim::bombardment::phase(&mut fought.clone(), battles, planned).len()
+    };
+    assert_eq!(attacks(&battles, &planned), 1);
+    let third = moo3_core::EmpireId(9);
+    let (won, plan) = (battles[0].clone(), planned[0].clone());
+    assert_eq!((won.winner, won.star), (Some(me), star));
+    let ours = won.side_of(me).unwrap();
+    let mut other = won.clone();
+    other.empires[1 - ours] = third;
+    other.winner = None;
+    other.called_off = true;
+    let mut off = plan.clone();
+    off.empires[1 - ours] = third;
+    off.sides[1 - ours] = vec![third];
+    off.came = Came::CalledOff;
+    battles.push(other);
+    planned.push(off);
+    assert_eq!(attacks(&battles, &planned), 0, "called off");
+    // Lost instead: the same. Won: the planet is attacked.
+    let last = battles.last_mut().unwrap();
+    last.called_off = false;
+    last.winner = Some(third);
+    planned.last_mut().unwrap().came = Came::Fought(None);
+    assert_eq!(attacks(&battles, &planned), 0, "lost");
+    battles.last_mut().unwrap().winner = Some(me);
+    assert_eq!(attacks(&battles, &planned), 1, "won");
+}
+
 #[test]
 fn troops_land_in_the_bombardment_phase() {
     use moo3_sim::bombardment::Act;
