@@ -83,6 +83,7 @@ pub mod swarm;
 pub mod system_screen;
 pub mod task_force_window;
 pub mod thumb;
+pub mod turn_titles;
 pub mod turning;
 pub mod volleys;
 pub mod wrecks;
