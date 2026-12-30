@@ -3824,6 +3824,49 @@ mod tests {
         assert!(rel.peace.is_none());
     }
 
+    /// A proposal its reader gives no order about is gone when the next
+    /// turn's answers are settled (`0x5b5000`: any status above 6 counts as
+    /// no answer). Its sender hears nothing, neither side pays for it, and
+    /// the sender may write again at once.
+    #[test]
+    fn a_proposal_left_alone_is_gone_the_turn_after() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let parties = [a.clone(), b.clone()];
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        let mut rng = GameRng::new(4);
+        let mut turn = |d: &mut Diplomacy| {
+            let mut told = Vec::new();
+            let rel = &mut d.relations[0];
+            relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut told);
+            told
+        };
+        for _ in 0..2 {
+            d.send(Message::new(ECONOMIC_TRADE, a.id, b.id, 3, false))
+                .unwrap();
+            turn(&mut d);
+            let read = &d.relations[0].sides[1].read;
+            assert_eq!(read.len(), 1, "only this turn's");
+            assert_eq!(read[0].status, status::NEW);
+
+            let before = d.relations[0].clone();
+            let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
+            assert!(moved.is_empty());
+            let rel = &d.relations[0];
+            assert_eq!(rel.relation, before.relation);
+            assert!(rel.trade.is_empty());
+            for (s, was) in rel.sides.iter().zip(&before.sides) {
+                assert!(s.inbox.is_empty() && s.read.is_empty());
+                assert_eq!(s.casus_belli, was.casus_belli);
+                assert_eq!(s.reactions, was.reactions);
+                assert_eq!(s.flags, was.flags);
+            }
+        }
+        assert!(turn(&mut d).is_empty());
+        assert!(d.relations[0].sides.iter().all(|s| s.read.is_empty()));
+    }
+
     fn loss_rules() -> DiplomacyRules {
         let mut r = rules();
         r.war_loss = [2.0, 1.0, 4.0, 0.01, 4.0, 1.5, 1.0];
