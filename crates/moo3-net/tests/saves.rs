@@ -668,6 +668,9 @@ fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
     };
     for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
         d.combat.mounts = vec![gun];
+        // Without a hull a ship has no strength, and the computer draws no
+        // target for its battle.
+        d.combat.defenses.hull = Fixed::from_int(60);
         d.bombard = Fixed::from_int(5);
     }
     let ids: Vec<EmpireId> = s.empires.iter().skip(1).map(|e| e.id).collect();
