@@ -303,6 +303,14 @@ ally's (`0x16`). From 19 games played on from one save in the original, colony
 ships settled 99 planets that were bombed empty; the port, one turn from each
 of those saves, settled 9 of them before and 58 since. The other 41 are not traced.
 
+**Forces lost to the last ship (2026-12-30).** A task force wiped out in the turn's
+battle stays in the empire's list until the next turn ("One with no ship left"
+above), and in the port it still kept landings off. In the original it does not: in
+the saves of five turns (h2_2 114 and 126, h1_5 106 and 111, h2_1 110 of the computer
+games) colony ships settle beside one. Since network protocol 120 it keeps nobody
+off (`PastRules::lost_keep_away`). After turn 80 of 13 games
+the port, one turn from each save, now settles 278 planets, 269 before; the original 281.
+
 **Landing (`0x49aef0`).** Nothing happens on a planet that is gone or
 guarded by a monster (`ColonyFailedGuardianPlanet`) or that an empire
 already owns (`ColonyFailedColonyExists`); the task force tries again next
@@ -497,7 +505,8 @@ and goes to that region. The governor's spaceports skip all this
 Each turn an area the queue reaches is checked (`0x64b7a0`; the governor
 runs the same over its queue, `0x64ba60`): when its region cannot take
 it any more (`0x651e70`: room not counting planned places, the
-spaceport's technology and people, farms reaching the climate) it gets
+spaceport's technology and people, farms reaching the climate for the
+region's people, [economy-turn.md](economy-turn.md)) it gets
 the best region again (`0x6517e0`), or leaves the queue when there is
 none (`0x667630` with 2). A finished area goes to its region through
 the region's own add (AI planet slot 20, region slot 28), or, with no

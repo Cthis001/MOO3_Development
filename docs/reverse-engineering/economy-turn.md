@@ -161,7 +161,8 @@ All are `capacity × efficiency`, added to the ledger:
   its type plus `Employee` values from its buildings, worked out once
   (ported in pass 91).
 - **Farm reach**: the farm check compares the race's climate class for
-  the planet (planet sub-object slot 23) with `4 + BioHRing` add.
+  the planet (planet sub-object slot 23) with `4 + BioHRing` add. Which race:
+  that of the region's people ("Whose farm and mine" below).
 - **Fertility level** (region slot 7) is the growth step's
   `FertilityLevel[density][class]` (1 when the region has no ecosystem).
   `FertilityEfficiency` is read at that level, so level 1 is Toxic.
@@ -1110,6 +1111,20 @@ system's at `+0x50`. The port reads its region and planet lists here still; what
 objects at region `+0x50`/`+0x54` and planet `+0x130` hold was not traced.
 Until network protocol 50 the port judged every region by the owner's race
 (`PastRules::owners_judge_sites`).
+
+**Whose farms reach the climate** (2026-12-30). Region slot `0xd4` (`0x6c04e0`)
+sums `BioHRing` over the empire that holds the region, adds 4, and at 7 or more says yes.
+Below that it asks slot `0xd8` (`0x6c05c0`): the planet's climate class for the
+region's own people (slot `0x5c`, `0x6bf9f0`: slot `0x60`'s species, so in an
+empty region the planet's most numerous) may be no more than that. So a
+region of natives whom the climate suits can have farms on a planet too harsh for its
+owner. Placing an area (`0x651800`), the check of a queued one (`0x651e70`)
+and the planet screen's ADD TO REGION all ask it. Until network protocol 119 the
+port asked it once for the planet, by its owner's race: it queued no farm there, and
+dropped one that a loaded save had queued, paid for or not
+(`PastRules::owners_farm`, `improvements::RegionFacts::farms`). Over every sixth turn from 30 on of
+13 games of the original, its next save had a farm the port did not build in 33.5
+cases before and 3.5 after; the other way round it was 7 both times.
 Set against the original's saves with the same dice, the areas queued in a turn
 went where the next save has them in 80% of cases by the owner's race and 86% by who
 lives there (the install's saves), 83% and 89% (turns 196 to 198), 80% and 97% (long run);

@@ -241,7 +241,7 @@ pub fn present(fleets: &Fleets, star: StarId) -> Vec<EmpireId> {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::fleet::{Rings, TaskForce};
     use crate::specials::tests::{planet, system};
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(rng, before);
     }
 
-    fn task_force(owner: u32, star: u32) -> TaskForce {
+    pub(crate) fn task_force(owner: u32, star: u32) -> TaskForce {
         TaskForce {
             id: TaskForceId(0),
             owner: EmpireId(owner),

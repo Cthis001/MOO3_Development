@@ -397,7 +397,6 @@ pub(crate) fn queue_area(
             kind,
             &sites.regions,
             sites.spaceports,
-            sites.farms_reach,
             zones,
             asked,
         )
@@ -444,7 +443,7 @@ pub(crate) fn recheck(
         return true;
     };
     if let Some(r) = item.region {
-        if crate::improvements::fits(kind, &sites.regions, r, sites.spaceports, sites.farms_reach) {
+        if crate::improvements::fits(kind, &sites.regions, r, sites.spaceports) {
             return true;
         }
     }
@@ -453,7 +452,6 @@ pub(crate) fn recheck(
         kind,
         &sites.regions,
         sites.spaceports,
-        sites.farms_reach,
         zones,
         None,
     ) {

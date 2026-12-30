@@ -2406,7 +2406,7 @@ its region without the region's handler touching the words (`0x57f617`).
 | Picked | Words and button | ADD or CHANGE works | REMOVE works |
 |---|---|---|---|
 | nothing (the picture is `pic_techwidget`, black with a white edge) | Add, ADD TO REGION | no | no |
-| a region, its people | Add, ADD TO REGION | with room for one more area (`0x7c`), and not for Bioharvesting where the owner's farms cannot work (`0x6c04e0`) | no |
+| a region, its people | Add, ADD TO REGION | with room for one more area (`0x7c`), and not for Bioharvesting where farms cannot work for the region's people (`0x6c04e0`) | no |
 | an area, a spaceport too | Replace, CHANGE TYPE; the box shows the new kind of one marked to be replaced | yes | yes |
 | a zoned place | Change, CHANGE TYPE | but for that Bioharvesting | yes |
 | a structure, by itself or under an area | as they were (`0x580e32`) | no | yes, but not one that goes with its marked area (`+0xd`) |

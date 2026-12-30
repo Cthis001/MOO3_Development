@@ -1861,7 +1861,7 @@ fn planets(
                 &info,
                 &mods,
                 &seen,
-                state.past.owners_judge_sites,
+                crate::homeworld::SiteRules::of(&state.past),
             );
             let (population, jobs, _) =
                 crate::economy::planet_staffing(&rules.dea, &rules.research, &seen);
@@ -2489,7 +2489,6 @@ fn governor_pick(
                     k,
                     &sites.regions,
                     sites.spaceports,
-                    sites.farms_reach,
                 )
                 .is_some()
             })

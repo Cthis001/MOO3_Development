@@ -53,6 +53,9 @@ pub struct RegionFacts {
     /// An invader holds it, so nothing new goes here
     /// ([`crate::system::Region::held_by`]).
     pub taken: bool,
+    /// Farms reach the planet's climate for those who live here (region slot
+    /// `0xd4`, `0x6c04e0`).
+    pub farms: bool,
     pub areas: Areas,
     /// The region's modifiers (slot 42, `0x6c01c0`).
     pub mods: Modifiers,
@@ -235,15 +238,14 @@ pub fn has_room(areas: &Areas, kind: AreaKind) -> bool {
 /// empire's `SpcePort` (empire slot `0x360`) and a region with at least
 /// the spaceport's `Required` people (`0x6696a0`): `spaceports` is that
 /// number, `None` without the technology; a farm needs farms to reach the
-/// planet's climate (`farms_reach`).
+/// climate for the region's people ([`RegionFacts::farms`]).
 pub fn pick_region(
     w: &PlacementWeights,
     kind: AreaKind,
     regions: &[RegionFacts],
     spaceports: Option<Fixed>,
-    farms_reach: bool,
 ) -> Option<usize> {
-    pick_place(w, kind, regions, spaceports, farms_reach, &[], None).map(|(r, _)| r)
+    pick_place(w, kind, regions, spaceports, &[], None).map(|(r, _)| r)
 }
 
 /// `0x651800` in full. Without `asked` (`0x6517e0`), a region's general
@@ -256,13 +258,10 @@ pub fn pick_place(
     kind: AreaKind,
     regions: &[RegionFacts],
     spaceports: Option<Fixed>,
-    farms_reach: bool,
     zones: &[crate::zoning::Zone],
     asked: Option<&[u8]>,
 ) -> Option<(usize, Option<usize>)> {
-    if (kind == AreaKind::Spaceport && spaceports.is_none())
-        || (kind == AreaKind::Farm && !farms_reach)
-    {
+    if kind == AreaKind::Spaceport && spaceports.is_none() {
         return None;
     }
     let mut best = Fixed::from_int(-10000);
@@ -284,6 +283,9 @@ pub fn pick_place(
             continue;
         }
         if kind == AreaKind::Spaceport && spaceports.is_some_and(|p| r.population < p) {
+            continue;
+        }
+        if kind == AreaKind::Farm && !r.farms {
             continue;
         }
         let s = placement_score(w, kind, r);
@@ -313,7 +315,6 @@ pub fn fits(
     regions: &[RegionFacts],
     region: u8,
     spaceports: Option<Fixed>,
-    farms_reach: bool,
 ) -> bool {
     let Some(r) = regions.get(usize::from(region)) else {
         return false;
@@ -323,7 +324,7 @@ pub fn fits(
     }
     match kind {
         AreaKind::Spaceport => spaceports.is_some_and(|p| r.population >= p),
-        AreaKind::Farm => farms_reach,
+        AreaKind::Farm => r.farms,
         _ => true,
     }
 }
@@ -336,6 +337,7 @@ mod tests {
     fn facts() -> RegionFacts {
         RegionFacts {
             taken: false,
+            farms: true,
             population: Fixed::ZERO,
             max_population: Fixed::from_int(4),
             food: Fixed::ZERO,
@@ -417,21 +419,22 @@ mod tests {
         b.areas = Areas([Some(AreaKind::Mine), Some(AreaKind::Mine), None]);
         let mut c = facts();
         c.food = Fixed::from_int(3);
-        let regions = [a, b, c];
-        assert_eq!(
-            pick_region(&W, AreaKind::Farm, &regions, None, true),
-            Some(2)
-        );
-        assert_eq!(pick_region(&W, AreaKind::Farm, &regions, None, false), None);
+        let mut regions = [a, b, c];
+        assert_eq!(pick_region(&W, AreaKind::Farm, &regions, None), Some(2));
+        assert!(fits(AreaKind::Farm, &regions, 2, None));
+        // Farms may reach the climate for some of the peoples only.
+        regions[2].farms = false;
+        assert_eq!(pick_region(&W, AreaKind::Farm, &regions, None), Some(0));
+        assert!(!fits(AreaKind::Farm, &regions, 2, None));
+        assert!(fits(AreaKind::Mine, &regions, 2, None));
+        regions[0].farms = false;
+        assert_eq!(pick_region(&W, AreaKind::Farm, &regions, None), None);
         // The full region still has its spaceport slot.
         assert_eq!(
-            pick_region(&W, AreaKind::Spaceport, &regions, Some(Fixed::ZERO), true),
+            pick_region(&W, AreaKind::Spaceport, &regions, Some(Fixed::ZERO)),
             Some(0)
         );
-        assert_eq!(
-            pick_region(&W, AreaKind::Spaceport, &regions, None, true),
-            None
-        );
+        assert_eq!(pick_region(&W, AreaKind::Spaceport, &regions, None), None);
     }
 
     #[test]
