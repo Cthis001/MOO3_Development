@@ -45,6 +45,8 @@ use moo3_sim::desync::{compare, Divergence};
 use moo3_sim::diplomacy::Stance;
 use moo3_sim::{CommandBuffer, Controller, GameState, TurnReport};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Why a turn did not finish.
@@ -107,6 +109,8 @@ pub struct Seat {
     pub held: Vec<Message>,
     /// How long nothing has come from this player.
     quiet: Quiet,
+    /// Whether this player has said goodbye ([`Seat::goodbye`]).
+    goodbye: Arc<AtomicBool>,
     /// How long they may say nothing before they count as gone
     /// ([`DROP_AFTER`]; heartbeats come every
     /// [`HEARTBEAT_EVERY`](crate::HEARTBEAT_EVERY)).
@@ -123,14 +127,21 @@ impl Seat {
             empire,
             held: Vec::new(),
             quiet: Quiet::new(Instant::now()),
+            goodbye: Arc::default(),
             silence: DROP_AFTER,
         }
+    }
+
+    /// Says, also once this seat is gone, whether its player left on purpose
+    /// ([`crate::conn::Farewell`]) and was not just lost.
+    pub fn goodbye(&self) -> Arc<AtomicBool> {
+        self.goodbye.clone()
     }
 
     /// Read the next message, waiting at most `silence`: a player who
     /// says nothing for that long is gone (a timed-out read, which
     /// [`host_turn_heard`] drops). Only a player already gone has a
-    /// message cut by it.
+    /// message cut by it. One who says goodbye is gone too.
     fn recv(&mut self) -> Result<Message, NetError> {
         while !self.conn.ready(LOOK)? {
             if self.silent() {
@@ -140,6 +151,11 @@ impl Seat {
         self.conn.set_timeout(Some(self.silence));
         let m = self.conn.recv();
         self.conn.set_timeout(None);
+        if matches!(m, Ok(Message::PlayerLeft { empire }) if empire == self.empire) {
+            self.goodbye.store(true, Ordering::Relaxed);
+            let left = std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "left the game");
+            return Err(left.into());
+        }
         if m.is_ok() {
             self.quiet.heard(Instant::now());
         }
@@ -373,6 +389,42 @@ pub(crate) fn listen_seat(
     Ok(())
 }
 
+/// Between a turn's messages, the host reads once what each player has sent,
+/// waiting at most `wait` for each. A player who is gone loses their seat, and
+/// the others hear of it while they wait.
+fn read_seats(
+    seats: &mut Vec<Seat>,
+    state: &GameState,
+    me: Option<u8>,
+    wait: Duration,
+    heard: &mut Vec<Heard>,
+    side: &mut dyn BattleSide,
+) -> Result<(), TurnError> {
+    let mut i = 0;
+    while i < seats.len() {
+        let mut news = Vec::new();
+        match listen_seat(seats, i, state, me, wait, heard, &mut news) {
+            Ok(()) => i += 1,
+            Err(e) if dropped(&e) => {
+                let empire = seats.remove(i).empire;
+                if seats.is_empty() && side.alone() {
+                    return Err(TurnError::Alone);
+                }
+                for s in seats.iter_mut() {
+                    let _ = s.conn.send(&Message::PlayerLeft { empire });
+                }
+                side.news(News::Left { empire });
+                continue;
+            }
+            Err(e) => return Err(e),
+        }
+        for n in news {
+            side.news(n);
+        }
+    }
+    Ok(())
+}
+
 /// The host waits for every player's commit, passing each on as it comes,
 /// with chat both ways meanwhile. A player who is gone loses their seat.
 fn gather_commits(
@@ -385,29 +437,8 @@ fn gather_commits(
     let mut commits = BTreeMap::new();
     loop {
         let mut missing = false;
-        let mut i = 0;
-        while i < seats.len() {
-            let mut news = Vec::new();
-            match listen_seat(seats, i, state, me, LOOK, heard, &mut news) {
-                Ok(()) => {}
-                Err(e) if dropped(&e) => {
-                    // The others hear of it while they wait.
-                    let empire = seats.remove(i).empire;
-                    if seats.is_empty() && side.alone() {
-                        return Err(TurnError::Alone);
-                    }
-                    for s in seats.iter_mut() {
-                        let _ = s.conn.send(&Message::PlayerLeft { empire });
-                    }
-                    side.news(News::Left { empire });
-                    continue;
-                }
-                Err(e) => return Err(e),
-            }
-            for n in news {
-                side.news(n);
-            }
-            let seat = &mut seats[i];
+        read_seats(seats, state, me, LOOK, heard, side)?;
+        for seat in seats.iter_mut() {
             if let std::collections::btree_map::Entry::Vacant(slot) = commits.entry(seat.empire) {
                 if seat.held.is_empty() {
                     missing = true;
@@ -420,7 +451,6 @@ fn gather_commits(
                     }
                 }
             }
-            i += 1;
         }
         if !missing {
             return Ok(commits);
@@ -590,6 +620,8 @@ pub fn host_turn_fought(
     let turn = state.turn;
     let mut commits: BTreeMap<u8, Digest> = BTreeMap::new();
     let mut revealed: BTreeMap<u8, (CommandBuffer, Digest)> = BTreeMap::new();
+    // Writing to a player who has left can lose the goodbye they sent.
+    read_seats(seats, state, my_empire, Duration::ZERO, heard, side)?;
     if let (Some(e), Some(b)) = (my_empire, mine) {
         let salt = new_salt();
         let hash = commit_hash(&b, &salt);

@@ -15,11 +15,21 @@ use std::time::{Duration, Instant};
 /// Whether `socket` has something to read, waiting up to `wait` for it. A
 /// closed or broken connection counts, for the read to report it.
 pub(crate) fn readable(socket: &impl AsFd, wait: Duration) -> io::Result<bool> {
+    ready(socket, PollFlags::IN, wait)
+}
+
+/// Whether a short message can be written to `socket` without waiting for the
+/// other side, waiting up to `wait` until it can.
+pub(crate) fn writable(socket: &impl AsFd, wait: Duration) -> io::Result<bool> {
+    ready(socket, PollFlags::OUT, wait)
+}
+
+fn ready(socket: &impl AsFd, flags: PollFlags, wait: Duration) -> io::Result<bool> {
     let start = Instant::now();
     loop {
         let left = wait.saturating_sub(start.elapsed());
         let left = Timespec::try_from(left).map_err(|_| io::ErrorKind::InvalidInput)?;
-        let mut asked = [PollFd::new(socket, PollFlags::IN)];
+        let mut asked = [PollFd::new(socket, flags)];
         match poll(&mut asked, Some(&left)) {
             Ok(n) => return Ok(n > 0),
             // A signal came first.

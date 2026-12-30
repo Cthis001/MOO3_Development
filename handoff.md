@@ -1,9 +1,10 @@
-# Handoff: how many planets computer empires hold (row 7.4), 2026-12-30
+# Handoff: a player who leaves on purpose says so (row 4.17), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
+([how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
+[saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
 [computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
 [a woken host looks for its players once](docs/handoffs/looks-once/handoff.md),
 [the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
@@ -205,36 +206,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/planets-from-turn-100.md). Protocol 123 (122 is unused). Four rules differed and are the original's now:
+[Plan and outcome](docs/plans/goodbye-after-a-stop.md). QA: after a stop of the host's computer, a guest who quit was told 16 seconds late, and as if
+the host's computer were why. Nobody ever said goodbye: a guest who quit only closed its connection, like one who gives the host up.
 
-* A task force wiped out in the turn's battle keeps no colony ship from landing at its star.
-* Whether a region may farm goes by the people who live there, not by the planet's owner.
-* A colony ship that has landed blockades nobody whose empire comes after its owner's: empires take their whole turns in order.
-* For a colony ship's choice a star is inside its empire only when its lanes are enclosed by the empire's systems, not as soon as they are known.
+* A guest whose player quits or goes to another game now sends `PlayerLeft` for its own empire first (`conn::Farewell`, from `NetTurns`' `Drop`, as the
+  program does not wait for its threads).
+* The host looks for its players after a stop only if one of those lost since did not say goodbye.
+* A guest who is leaving no longer takes the game over for a moment when the host lets go of it.
+* No turn rule changed; the protocol number stays 123.
 
-**The gap is not closed.** New games still have 11.7 planets a computer empire at turn 100 against 12.9; the original's own games played on have 12.3.
-Single turns from all the original's saves now agree within chance: 1,912 planets gained against 1,942, 169 lost against 168.
+The other thing QA saw (host stopped for 85 seconds, two players) is by design: the guest has the game, and the host is told to join it.
 
 ## Left
 
-* What builds up over 100 turns to about half a planet an empire, though single turns agree. In this order:
-  1. **Play on for 5, 10 and 20 turns instead of 1**, from each of the original's saves of turns 40 to 100, and see how soon the planets fall
-     behind and by which cause. `played_on` does it: `MOO3_FROM`, `MOO3_TURNS`, `MOO3_DICE` and `MOO3_COMPARE_DIR` (its first lines and columns say what
-     it prints). One turn cannot show what an empire carries over: ships queued, money, planets it has scouted.
-  2. **The free planets an empire knows and leaves.** At turn 100 ours know 22.8 (played on) against 17.6, though they have as many free colony ships
-     (1.7 against 1.8). Column `free_known`; `col_sent` and `q_colony` show whether too few are ordered or sent.
-  3. **First colonies at a new star**, the only gain still short in single turns (379 against 390, z -2.7). Column `g_new_star`; `ns.txt` lists the cases and
-     `probes/zz_miss.rs` prints the ships and people of any of them.
-* People a scout finds make their planet a colony a turn later than in the original (rare).
-* What [this earlier thread](docs/handoffs/idle-fleets-at-home/handoff.md) lists under "Left" stands, but for its line on fewer planets.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* The other way round is not done: a guest whose computer has just stood still, and whose host then leaves on purpose, still looks up to 15 seconds for the
+  host before it goes on (row 4.20). A host does not say goodbye.
+* A guest that crashes or is killed after a stop still costs the search. Nothing can tell it from one that gave the host up.
+* Not tried between two PCs with a real sleep, nor through a relay.
+* What [the thread before](docs/handoffs/planets-from-turn-100/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
+  "Left" stands. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* From turn 111 on `h3_1`, and from 108 on `h3_2`, hold another game's saves.
-* How often a colony ship has failed to land is not in the original's saves, so one turn from a save runs a turn behind there. `one_turn` in
-  `crates/moo3-sim/tests/planet_compare.rs` corrects for it.
-* Empire 1 of those games is a person under auto-run. Played one turn from a save it gets no orders: leave it out.
-* Growth of people has a step of 2% by dice. Listing only the cases where the original has more makes it look like a rule.
-* Output, probes and scripts are in `MOO3_RE/planets120`. The measuring test is `crates/moo3-sim/tests/planet_compare.rs` (`one_turn`, `played_on`,
-  `new_games`); `ot.py`, `prD.py` and `ntD.py` there make the tables of the three from their output. Leave the PC free of builds meanwhile.
+* On Windows, writing to a program that has ended can throw away what it sent before. So no heartbeat goes out while a goodbye waits to be
+  read (`goodbye_waits`), and a host reads before it sends a turn's first message (`read_seats`). Only load showed this; `starve.py` did at once.
+* `MOO3_RE/goodbye/gb.py CASE TAG` plays it in two windows (test build on port 25811): `after`, `during`, `kill`, `plain`.

@@ -19,6 +19,7 @@ use moo3_sim::{Command, CommandBuffer, GameState, StartPreference, TurnReport};
 use crate::choose_race::{senate_pick, SenatePicks};
 use std::collections::{BTreeMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -1534,6 +1535,8 @@ struct Watcher<'a> {
     /// Whom the window has been told are gone ([`tell_seats`]).
     away: &'a mut Vec<u8>,
     awake: &'a Awake,
+    /// A host's players.
+    players: &'a Players,
     host: HostWord<'a>,
 }
 
@@ -1609,7 +1612,7 @@ impl BattleSide for Watcher<'_> {
     }
 
     fn alone(&mut self) -> bool {
-        self.awake.just_back()
+        self.awake.just_back() && !self.players.all_left()
     }
 
     fn said(&mut self) -> Vec<(Recipients, String)> {
@@ -2255,6 +2258,83 @@ fn tell_seats(
     *known = now;
 }
 
+/// Whom a host has had at its table: where they are, and whether each has said
+/// goodbye.
+#[derive(Default)]
+struct Players(BTreeMap<u8, (Option<IpAddr>, Arc<AtomicBool>)>);
+
+impl Players {
+    /// Who sits there now. Who was lost before, with no stop (`just_back`) for
+    /// which they could have given this host up, is not to be looked for.
+    fn seated(&mut self, seats: &[moo3_net::turn::Seat], just_back: bool) {
+        for (e, (_, gone)) in &self.0 {
+            if !just_back && !seats.iter().any(|s| s.empire == *e) {
+                gone.store(true, Ordering::Relaxed);
+            }
+        }
+        for s in seats {
+            let p = self.0.entry(s.empire).or_default();
+            p.1 = s.goodbye();
+            if let Ok(a) = s.conn.peer() {
+                p.0 = Some(a.ip());
+            }
+        }
+    }
+
+    /// Whether everyone who is gone left on purpose, once all are: then nobody
+    /// plays on without this host.
+    fn all_left(&self) -> bool {
+        !self.0.is_empty() && self.0.values().all(|p| p.1.load(Ordering::Relaxed))
+    }
+
+    fn machines(&self) -> Vec<IpAddr> {
+        self.0.values().filter_map(|p| p.0).collect()
+    }
+}
+
+/// How a guest says goodbye when its player leaves the game, whatever the turn
+/// thread is doing.
+#[derive(Default)]
+struct Leaving {
+    /// The player has left.
+    gone: AtomicBool,
+    /// The connection to say it on.
+    farewell: Mutex<Option<moo3_net::conn::Farewell>>,
+}
+
+impl Leaving {
+    /// The game goes on in `role`.
+    fn plays(&self, role: &Role, me: u8) {
+        *hold(&self.farewell) = match role {
+            Role::Guest(conn) => Some(conn.farewell(me)),
+            Role::Host(_) => None,
+        };
+        if self.gone() {
+            self.say();
+        }
+    }
+
+    fn gone(&self) -> bool {
+        self.gone.load(Ordering::SeqCst)
+    }
+
+    fn say(&self) {
+        self.gone.store(true, Ordering::SeqCst);
+        let farewell = hold(&self.farewell).take();
+        if let Some(f) = farewell {
+            f.say();
+        }
+    }
+}
+
+impl Drop for NetTurns {
+    /// The player leaves the game, or ends the program, which waits for no
+    /// thread: the host is told here.
+    fn drop(&mut self) {
+        self.leaving.say();
+    }
+}
+
 /// The turns of a networked game, run on their own thread, and the chat
 /// beside them.
 pub struct NetTurns {
@@ -2263,6 +2343,7 @@ pub struct NetTurns {
     heard: Receiver<Heard>,
     fought: Receiver<BattleEvent>,
     news: Receiver<News>,
+    leaving: Arc<Leaving>,
     /// A turn is out and its result not yet taken.
     pub busy: bool,
 }
@@ -2307,6 +2388,9 @@ impl NetTurns {
         let (shown, fought) = channel::<BattleEvent>();
         let (told, news) = channel::<News>();
         let mut last = state.clone();
+        let leaving = Arc::new(Leaving::default());
+        leaving.plays(&role, empire);
+        let leaves = leaving.clone();
         thread::spawn(move || {
             let mut role = role;
             if let Role::Guest(conn) = &mut role {
@@ -2325,8 +2409,8 @@ impl NetTurns {
                 Role::Guest(_) => Vec::new(),
             };
             let mut away: Vec<u8> = Vec::new();
-            // Where a host's players are, by empire, also once they are lost.
-            let mut machines: BTreeMap<u8, IpAddr> = BTreeMap::new();
+            // A host's players, also once they are lost.
+            let mut players = Players::default();
             loop {
                 if let Role::Host(seats) = &role {
                     // Who comes in after a stop has not given this host up,
@@ -2334,15 +2418,11 @@ impl NetTurns {
                     if seats.is_empty() {
                         awake.settled();
                     }
-                    for s in seats {
-                        if let Ok(a) = s.conn.peer() {
-                            machines.insert(s.empire, a.ip());
-                        }
-                    }
+                    players.seated(seats, awake.just_back());
                 }
                 let accompanied = matches!(&role, Role::Host(seats) if !seats.is_empty());
                 let went_on = |door: &mut Option<Box<Door>>| {
-                    let at: Vec<IpAddr> = machines.values().copied().collect();
+                    let at = players.machines();
                     door.as_mut().is_some_and(|d| d.went_on(&at))
                 };
                 let mut lines = Vec::new();
@@ -2360,6 +2440,7 @@ impl NetTurns {
                             back: Vec::new(),
                             away: &mut away,
                             awake: &awake,
+                            players: &players,
                             host: HostWord {
                                 empire: successor.as_ref().map(|s| s.roster.host),
                                 silent: &mut host_silent,
@@ -2398,7 +2479,11 @@ impl NetTurns {
                             let alone = matches!(&role, Role::Host(s) if s.is_empty());
                             let asks = matches!(result, Err(TurnError::Alone));
                             if asks
-                                || accompanied && alone && !woke && awake.stood_still_since(begun)
+                                || accompanied
+                                    && alone
+                                    && !woke
+                                    && !players.all_left()
+                                    && awake.stood_still_since(begun)
                             {
                                 if went_on(&mut door) {
                                     stopped = Some(GIVEN_UP.to_owned());
@@ -2413,6 +2498,7 @@ impl NetTurns {
                             // The host left before the turn's orders came:
                             // play it again with a new host.
                             let lost = matches!(role, Role::Guest(_))
+                                && !leaves.gone()
                                 && result.as_ref().is_err_and(moo3_net::dropped);
                             if let Some(s) = &mut successor {
                                 let back = std::mem::take(&mut watcher.back);
@@ -2425,6 +2511,7 @@ impl NetTurns {
                                         watcher.host.empire = Some(t.by);
                                         *watcher.host.silent = false;
                                         role = t.role;
+                                        leaves.plays(&role, empire);
                                         if let Role::Host(_) = role {
                                             door = t.door;
                                             known = others_playing(&last, empire, &s.gone);
@@ -2532,13 +2619,18 @@ impl NetTurns {
                         }
                         match read {
                             Ok(read) => lines = read,
-                            Err(e) if matches!(role, Role::Guest(_)) && moo3_net::dropped(&e) => {
+                            Err(e)
+                                if matches!(role, Role::Guest(_))
+                                    && !leaves.gone()
+                                    && moo3_net::dropped(&e) =>
+                            {
                                 let next = successor.as_mut();
                                 match next.map(|s| s.go_on(empire, &last, &role, &awake)) {
                                     // Between turns nobody is behind.
                                     Some(Ok(t)) if t.missed.is_none() => {
                                         t.tell(&mut lines, &told);
                                         role = t.role;
+                                        leaves.plays(&role, empire);
                                         host_silent = false;
                                         host_quiet = Quiet::new(std::time::Instant::now());
                                         if let Role::Host(_) = role {
@@ -2563,7 +2655,7 @@ impl NetTurns {
                             Err(_) => listening = false,
                         }
                         let alone = matches!(&role, Role::Host(s) if s.is_empty());
-                        let woke = accompanied && alone && awake.just_back();
+                        let woke = accompanied && alone && !players.all_left() && awake.just_back();
                         if woke && went_on(&mut door) {
                             let _ = outbox.send(Err(GIVEN_UP.into()));
                             break;
@@ -2606,6 +2698,7 @@ impl NetTurns {
             heard,
             fought,
             news,
+            leaving,
             busy: false,
         }
     }
@@ -3496,6 +3589,89 @@ mod tests {
         assert_eq!(hear(1), [back]);
     }
 
+    /// The host's computer stood still for a while, and a player who was still
+    /// there after it leaves on purpose. They say so: the host does not look
+    /// for them, is told at once, and not that its computer was why. They can
+    /// come back in at once, too.
+    #[test]
+    fn a_player_who_leaves_after_a_stop_says_so() {
+        let state = two_people();
+        for in_a_turn in [false, true] {
+            let (mut turns, guest, at) = woken(&state);
+            let theirs = NetTurns::spawn(Role::guest(guest), 2, &state, None);
+            if in_a_turn {
+                let mine = CommandBuffer::new(Issuer::Empire(EmpireId(1)), state.turn);
+                turns.end_turn(state.clone(), mine);
+                thread::sleep(Duration::from_millis(200));
+            }
+            drop(theirs);
+            let left = Instant::now();
+            let mut news = Vec::new();
+            while news.is_empty() {
+                assert!(left.elapsed().as_secs() < 90, "not told, {in_a_turn}");
+                news.extend(turns.news());
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert!(std::net::TcpStream::connect(at).is_ok(), "shut");
+            if in_a_turn {
+                let after = turns.wait().unwrap().unwrap().0;
+                let them = after.empire(EmpireId(2)).unwrap();
+                assert_eq!(them.controller, Controller::Ai);
+            }
+            thread::sleep(Duration::from_millis(500));
+            news.extend(turns.news());
+            // After a look it would say that it was away, and is open again.
+            assert_eq!(news, [News::Left { empire: 2 }], "{in_a_turn}");
+        }
+    }
+
+    /// A host that ends its turn before it has read the goodbye of a player
+    /// who is gone reads it still: writing to them first could lose it.
+    #[test]
+    fn a_goodbye_is_read_before_the_turn_goes_out() {
+        let mut state = two_people();
+        let (role, guest) = host_of_two();
+        let Role::Host(mut seats) = role else {
+            unreachable!()
+        };
+        guest.farewell(2).say();
+        drop(guest);
+        thread::sleep(Duration::from_millis(100));
+        let goodbye = seats[0].goodbye();
+        let mine = CommandBuffer::new(Issuer::Empire(EmpireId(1)), state.turn);
+        moo3_net::host_turn(&mut state, Some(1), Some(mine), &mut seats).unwrap();
+        assert!(goodbye.load(Ordering::Relaxed) && seats.is_empty());
+    }
+
+    /// A player who leaves in the middle of a turn says so, and does not take
+    /// the game over as the host lets go of them.
+    #[test]
+    fn a_player_who_has_left_does_not_take_over() {
+        let state = three_people();
+        let (listener, host, mut theirs) =
+            guest_of((&state, &[1, 2, 3]), 2, None, Awake::always(), |_| {});
+        let at = listener.local_addr().unwrap();
+        drop(listener);
+        let mut seats = vec![moo3_net::turn::Seat::new(host, 2)];
+        let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
+        theirs.end_turn(state.clone(), mine);
+        let goodbye = seats[0].goodbye();
+        drop(theirs);
+        let begun = Instant::now();
+        while !seats.is_empty() {
+            assert!(begun.elapsed().as_secs() < 60, "still there");
+            let wait = Duration::from_millis(5);
+            host_listen_news(&mut seats, &state, Some(1), wait, &mut Vec::new()).unwrap();
+        }
+        assert!(goodbye.load(Ordering::Relaxed), "no goodbye");
+        // It would open the game where the host's was, and wait for the third.
+        let begun = Instant::now();
+        while begun.elapsed().as_secs() < 4 {
+            let open = std::net::TcpStream::connect_timeout(&at, Duration::from_millis(100));
+            assert!(!open.is_ok_and(|c| !moo3_net::conn::met_itself(&c)));
+        }
+    }
+
     /// A guest of a game between `people` (empires, the host's first) that has
     /// just gone on after a long stop: its connection's other end, and its
     /// turns. `set` can change how it goes on without the host.
@@ -3503,6 +3679,17 @@ mod tests {
         (state, people): (&GameState, &[u8]),
         me: u8,
         room: Option<Room>,
+        set: impl FnOnce(&mut Successor),
+    ) -> (std::net::TcpListener, Connection, NetTurns) {
+        guest_of((state, people), me, room, Awake::after_a_stop(), set)
+    }
+
+    /// [`woken_guest`], on a machine that stood still as `awake` says.
+    fn guest_of(
+        (state, people): (&GameState, &[u8]),
+        me: u8,
+        room: Option<Room>,
+        awake: Awake,
         set: impl FnOnce(&mut Successor),
     ) -> (std::net::TcpListener, Connection, NetTurns) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3531,7 +3718,6 @@ mod tests {
         let mut next = Successor::new(&joined, versions());
         next.listed_at = None;
         set(&mut next);
-        let awake = Awake::after_a_stop();
         let turns = NetTurns::spawn_awake(joined.role, me, state, None, Some(next), awake);
         (listener, host, turns)
     }
