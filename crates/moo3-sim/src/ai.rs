@@ -124,6 +124,8 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
 ///
 /// * the territory's planet governors (`tAISystem` slot 18 runs every
 ///   planet's, for any player type), as for a computer empire;
+/// * the border policies that follow a change of stance
+///   ([`stance_policies`]);
 /// * the finance adviser ([`crate::finance_ai`]): the budget on turn 1
 ///   only (after that it sends the person's own sliders back, which
 ///   works their amounts out again from this turn's income);
@@ -149,6 +151,9 @@ pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut out = Vec::new();
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     let asks = planets(state, empire, false, &mut rng, &mut out);
+    if !state.past.person_keeps_policies {
+        stance_policies(state, empire, &mut out);
+    }
     let budget = crate::finance_ai::orders(state, empire, false, &out, &mut rng);
     out.extend(budget);
     let auto = state.empire(empire).is_some_and(|e| e.auto_colonize);
@@ -252,6 +257,48 @@ fn border_policies(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             });
         }
         if let Some(policy) = c.policy {
+            out.push(Command::SetBorderPolicy {
+                empire: other,
+                policy,
+            });
+        }
+    }
+}
+
+/// A person's border policies (`0x6378f0` for player type 2): towards every other
+/// empire alive whose stance is not the one last seen, the stance's
+/// `DefaultBorderPolicy`, with no draw. So a treaty or a trade agreement makes it a
+/// quiet front, on which a ceded battle attacks no planet of the partner's, and a
+/// war total war. The person's own choice (Rules of Engagement) stands until the
+/// stance changes again.
+fn stance_policies(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
+    let Some(rules) = state.races.as_ref() else {
+        return;
+    };
+    for id in 0..32u32 {
+        let other = EmpireId(id);
+        if other == empire || !state.empire(other).is_some_and(|e| e.alive) {
+            continue;
+        }
+        let Some(r) = state.diplomacy.relation(empire, other) else {
+            continue;
+        };
+        let Some(side) = r.side(empire) else {
+            continue;
+        };
+        let stance = r.stance.code();
+        if i16::from(stance) == i16::from(side.seen_stance) {
+            continue;
+        }
+        out.push(Command::NoteStance {
+            empire: other,
+            stance,
+        });
+        let default = rules.military_build.border_policy[usize::from(stance)];
+        let Ok(policy) = u8::try_from(default) else {
+            continue;
+        };
+        if policy != side.border_policy {
             out.push(Command::SetBorderPolicy {
                 empire: other,
                 policy,

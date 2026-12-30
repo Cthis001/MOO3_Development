@@ -222,7 +222,10 @@ pub use turn::{
 /// empires after its owner; and to a colony ship's choice of planet a star is
 /// inside its empire only when its lanes lead to the empire's own systems (122
 /// is unused).
-pub const PROTOCOL: u16 = 123;
+/// 125 a person's border policy follows a change of stance, as a computer
+/// empire's starts to: a quiet front with a treaty or trade partner, total war
+/// in a war (124 was given to other work).
+pub const PROTOCOL: u16 = 125;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

@@ -27,3 +27,17 @@ No turn rule changes, so `PROTOCOL` stays. An older host of the same protocol re
 
 With two players and a stop of 85 seconds, QA read the two texts as each side telling the other to come to it. They agree: the guest has taken over and is
 told that others can join its game, and the woken host is told to join that game. That is row 4.15's design ([lost-touch](lost-touch.md)).
+
+## Outcome
+
+Two windows, host stopped for 12 seconds, from quitting to the host's chat tab (closing the program counts too):
+
+| | Old | New |
+|---|---|---|
+| Guest quits 8 s after the host goes on | 19.0 s, "This computer did not answer for a while" | 1.6 s, "... has disconnected" alone |
+| Guest quits during the stop | not played | 0.6 s after the host goes on |
+| Guest is killed 8 s after | the same as quitting | 20.1 s, the search as before |
+
+Under load the first version failed 5 of 8 times: on Windows a message to a program that has ended can throw away what it sent before, and the goodbye with it.
+So the host reads before it sends a turn's first message, no heartbeat goes out while a goodbye waits to be read, and the guest waits up to 2 seconds for the
+host to close. After that 8 of 8 passed in each of the runs.
