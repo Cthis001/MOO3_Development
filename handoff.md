@@ -1,9 +1,10 @@
-# Handoff: revolts at Ching (row 9.99), 2026-12-29
+# Handoff: unspent Unrest money and calm planets at Urna (row 7.4), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
+([revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
+[diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
 [a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
@@ -187,26 +188,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/ching-revolts.md). One turn rule: protocol 111 (110 was kept free for other work).
+[Plan and outcome](docs/plans/turn-108-treasury.md). No turn rule changed here and no protocol was used; PR 812 (merged) has the fix.
 
-* **Warships away on an Antaran expedition guard nothing.** The original keeps them on their empire's own list, off the map. The port went on
-  counting them against piracy at the star they had left, so unrest there was too low, turn after turn, and fewer planets revolted
-  (`piracy::ships`, `PastRules::expeditions_guard`).
-* Not chance: no dice go into the unrest score, and the original's saves keep the security figure itself.
+* QA saw the port gain about 450 AU on turn 108 with no ledger line. It is no payment: 532 AU were set aside for Unrest, the planets
+  needed 59 with the loss on the way, and the rest stayed in the treasury. The original keeps it in the same way: in its own saves
+  its next treasury is the port's to the AU, also where money was left over.
+* The planets were too calm. Warships away on an expedition still guarded Urna against pirates in the port, so three to five of its
+  planets had too little unrest on turns 102 to 105, and the Unrest money went to other planets instead.
+  PR 812 (protocol 111) leaves those ships out. With it the leap on turn 108 is in 2 of 16 tries, and in 12 of 16 without it.
 
 ## For QA
 
-Nothing to click. In a long game with an expedition out, the star it left may now show Piracy among a planet's unrest causes.
+On a build with PR 812 in it, play `qaB_mid_t100.gam` again. The treasury should start turn 108 near 356. A leap can still come on some
+turn, when the planets happen to be calm: look at the Unrest line of the ledger before, not for a missing income line.
 
 ## Left
 
-* The five battles that come out otherwise in the long game's saves (Sol and Werawaug on turn 37, Proxima 46, Barnard 59, Ladon 95), and one the port adds at Ching II
-  on turns 92 and 93. They have nothing to do with this rule; not looked into.
-* What the [last thread](docs/handoffs/two-player-messages/handoff.md) lists under "Left" stands.
+* On turn 101 of QA's original game the military grants finished a building at Urna V and passed over the space base at Urna III, which had
+  been five turns in work. The port does the reverse with each of 4 dice tried. One case, cause not looked for.
+* What the [last thread](docs/handoffs/ching-revolts/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* An expedition's ships keep the star they left (`Ship::star`) and their task force has no `travel`. Whoever asks which ships are at a star must
-  leave out `TaskForce::expedition` too (`Fleets::away`).
-* The state a region ends the turn in is a throw of dice, so compare the unrest score, which has none, before counting revolts.
+* The Finance screen's Unrest line is what was set aside, not what was spent.
+* Unrest bought down on one turn is back on the next, so planets take turns: compare odd turns with odd ones.
