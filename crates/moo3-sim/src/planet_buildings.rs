@@ -738,13 +738,15 @@ enum Spot {
 /// area into the first slot when the first goes); here it goes at once.
 ///
 /// Whatever it destroys, the planet counts as struck
-/// ([`crate::classes::Standing::struck`]).
+/// ([`crate::classes::Standing::struck`]). `ruins` is whether what falls
+/// leaves a [`Ruin`]: not by [`crate::PastRules::ruins_go_at_once`].
 pub fn collateral(
     rules: &ResearchRules,
     planet: &mut Planet,
     region: usize,
     class: i64,
     strength: u32,
+    ruins: bool,
     rng: &mut moo3_core::GameRng,
 ) -> u32 {
     let regions = planet.body.regions.len() as i64;
@@ -833,11 +835,12 @@ pub fn collateral(
         match spot {
             Spot::Planet(i) => {
                 let id = planet.buildings.remove(i);
-                planet.ruins.push(Ruin::Planet(id));
+                planet.ruins.extend(ruins.then_some(Ruin::Planet(id)));
             }
             Spot::Region(i) => {
                 let id = planet.body.regions[region].buildings.remove(i);
-                planet.ruins.push(Ruin::Region(region as u8, id));
+                let ruin = Ruin::Region(region as u8, id);
+                planet.ruins.extend(ruins.then_some(ruin));
             }
             Spot::Area(s, i) => {
                 planet.body.regions[region].area_buildings[s].remove(i);
@@ -848,7 +851,7 @@ pub fn collateral(
         if areas_gone[slot] {
             let kind = planet.body.regions[region].areas.0[slot];
             let ruin = kind.map(|k| Ruin::Area(region as u8, k.code()));
-            planet.ruins.extend(ruin);
+            planet.ruins.extend(ruin.filter(|_| ruins));
             remove_area(planet, region, slot);
         }
     }
@@ -1475,7 +1478,7 @@ pub(crate) mod tests {
         // roll lands on it, and its ` CollatDs` of 100 always destroys it.
         let r = collat_rules(1000, 100);
         let mut rng = moo3_core::GameRng::new(4);
-        assert_eq!(collateral(&r, &mut p, 0, 3, 1, &mut rng), 1);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 1, true, &mut rng), 1);
         assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
         assert_eq!(p.ruins, [Ruin::Region(0, Tag::new("Bunker"))]);
         // A chance of 0 never destroys; a building without ` CollatSz` is
@@ -1483,13 +1486,17 @@ pub(crate) mod tests {
         let mut p = planet(vec![region([None; 3], 5)]);
         p.body.regions[0].buildings = vec![Tag::new("Bunker"), Tag::new("Shed")];
         let r = collat_rules(1000, 0);
-        assert_eq!(collateral(&r, &mut p, 0, 3, 50, &mut rng), 0);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, true, &mut rng), 0);
         assert_eq!(p.body.regions[0].buildings.len(), 2);
         let r = collat_rules(0, 100);
         let before = rng.clone();
-        assert_eq!(collateral(&r, &mut p, 0, 3, 50, &mut rng), 0);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, true, &mut rng), 0);
         assert_eq!(rng, before, "no targets, no rolls");
-        assert_eq!(collateral(&r, &mut p, 7, 3, 50, &mut rng), 0, "no region");
+        assert_eq!(
+            collateral(&r, &mut p, 7, 3, 50, true, &mut rng),
+            0,
+            "no region"
+        );
     }
 
     #[test]
@@ -1502,10 +1509,10 @@ pub(crate) mod tests {
         let mut rng = moo3_core::GameRng::new(11);
         // Content, or in revolt with nobody there: no dice.
         let before = rng.clone();
-        assert_eq!(revolt(&r, &mut p, 0, max, &mut rng), 0);
+        assert_eq!(revolt(&r, &mut p, 0, max, true, &mut rng), 0);
         p.body.regions[1].unrest_state = REVOLT;
         p.body.regions[1].population = Fixed::ZERO;
-        assert_eq!(revolt(&r, &mut p, 1, max, &mut rng), 0);
+        assert_eq!(revolt(&r, &mut p, 1, max, true, &mut rng), 0);
         assert_eq!(rng, before, "no revolt, no rolls");
         // In revolt: two dice of [1, 51) make the strength, then the
         // region's collateral damage at class 2 (the bunker, the only
@@ -1514,7 +1521,7 @@ pub(crate) mod tests {
         let mut dice = rng.clone();
         let strength = dice.range_i64(1, 51) + dice.range_i64(1, 51);
         assert!((2..=100).contains(&strength));
-        assert_eq!(revolt(&r, &mut p, 0, max, &mut rng), 1);
+        assert_eq!(revolt(&r, &mut p, 0, max, true, &mut rng), 1);
         assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
         let left = crate::ground::bombard_population(Fixed::from_int(5), max, strength as u32);
         assert_eq!(p.body.regions[0].population, left);
@@ -1534,7 +1541,7 @@ pub(crate) mod tests {
         // and falls, the mine moving into the first slot.
         let r = collat_rules(0, 0);
         let mut rng = moo3_core::GameRng::new(9);
-        assert_eq!(collateral(&r, &mut p, 0, 0, 2000, &mut rng), 1);
+        assert_eq!(collateral(&r, &mut p, 0, 0, 2000, true, &mut rng), 1);
         let reg = &p.body.regions[0];
         assert_eq!(reg.areas.0, [Some(AreaKind::Mine), None, None]);
         assert_eq!(reg.area_buildings[0], vec![Tag::new("Bunker")]);

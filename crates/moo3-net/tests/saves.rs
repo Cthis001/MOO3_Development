@@ -589,6 +589,9 @@ fn a_damaged_save_is_refused_at_its_turn_and_soon() {
     assert!(later.get() < 4 * TURNS, "{} turns played", later.get());
 }
 
+/// The unrest state of a region in revolt.
+const REVOLT: u8 = 4;
+
 /// Turns of [`embattled`]'s game.
 const BATTLE_TURNS: u32 = 6;
 
@@ -731,6 +734,74 @@ fn past_battles() -> PathBuf {
     folder().join("past-battles.txt")
 }
 
+/// The hash after each turn of [`embattled`]'s game where much is destroyed,
+/// by the rules numbered `n`. Every turn begins with two areas and a building in
+/// every region of the empires' planets, a building on each planet and the same
+/// one ordered, another area ordered for each region, half of the regions in
+/// revolt, and an enemy landing on a planet of every empire. So what falls in the
+/// battles and the revolts matters to what the planets do in the same turn.
+fn wrecked(n: usize) -> Vec<u64> {
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::modifiers::{Combine, Entry, Tag};
+    use moo3_sim::staging::{stage_battle, Staging};
+    let past = numbered(n);
+    let mut state = embattled(&start_with(false), past);
+    let lab = Tag::new("TstLab01");
+    let races = Arc::make_mut(state.races.as_mut().unwrap());
+    let mut apps = races.research.applications.iter_mut();
+    let lab_rule = apps.find(|a| Tag::new(&a.id) == lab).unwrap();
+    // A shot at what stands beside it falls on it as often, and fells it.
+    for (tag, value) in [("CollatSz", 100), ("CollatDs", 100)] {
+        lab_rule.values.push(Entry {
+            tag: Tag::new(tag),
+            op: Combine::Set,
+            value: Fixed::from_int(value),
+        });
+    }
+    let order = |building, region| moo3_sim::shipyard::BuildItem {
+        design: u16::from(AreaKind::Industry.code()),
+        count: 1,
+        cost: 100_000,
+        min_turns: 1,
+        turns: 0,
+        progress: 0,
+        building,
+        troop: false,
+        governor: false,
+        region,
+        scrap: false,
+    };
+    let ids: Vec<EmpireId> = state.empires.iter().skip(1).map(|e| e.id).collect();
+    let mut hashes = Vec::new();
+    for _ in 0..BATTLE_TURNS {
+        let planets = state.galaxy.systems.iter_mut().flatten();
+        let planets = planets.flat_map(|s| &mut s.planets);
+        for p in planets.filter(|p| p.owner.is_some()) {
+            p.buildings = vec![lab];
+            p.improvement_queue.clear();
+            for (i, r) in (0u8..).zip(&mut p.body.regions) {
+                r.areas.0 = [Some(AreaKind::Farm), Some(AreaKind::Mine), None];
+                r.area_buildings = Default::default();
+                r.buildings = vec![lab];
+                r.population = r.population.max(Fixed::from_int(3));
+                r.unrest_state = if i % 2 == 0 { REVOLT } else { 0 };
+                p.improvement_queue.push(order(None, Some(i)));
+            }
+            p.planet_queue = vec![order(Some((lab, 0x0300_0000)), None)];
+        }
+        for &id in &ids {
+            // The last of its planets may be gone.
+            let _ = stage_battle(&mut state, id, None, Staging::Invaded);
+        }
+        hashes.push(state.advance_by(&[], past).hash.full);
+    }
+    hashes
+}
+
+fn past_ruins() -> PathBuf {
+    folder().join("past-ruins.txt")
+}
+
 /// What `of` finds wrong with each of `all`, several at a time.
 fn at_once<T: Sync>(all: &[T], of: impl Fn(&T) -> Option<String> + Sync) -> Vec<String> {
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -742,10 +813,10 @@ fn at_once<T: Sync>(all: &[T], of: impl Fn(&T) -> Option<String> + Sync) -> Vec<
     })
 }
 
-/// The kept hashes: a line for each build's rules, its number and the hash
-/// after each turn.
-fn kept_battles() -> std::collections::BTreeMap<usize, Vec<u64>> {
-    let text = std::fs::read_to_string(past_battles()).unwrap_or_default();
+/// The kept hashes in `file`: a line for each build's rules, its number and the
+/// hash after each turn.
+fn kept_lines(file: &Path) -> std::collections::BTreeMap<usize, Vec<u64>> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
     let line = |l: &str| {
         let mut words = l.split_whitespace();
         let n = words.next()?.parse().ok()?;
@@ -755,32 +826,60 @@ fn kept_battles() -> std::collections::BTreeMap<usize, Vec<u64>> {
     text.lines().filter_map(line).collect()
 }
 
-/// Adds the lines [`past_battles`] lacks, and never changes one: each was
+/// Adds the lines `file` lacks under its `head`, and never changes one: each was
 /// written by the build whose rules it stands for.
-#[test]
-#[ignore = "writes what this build's battles come to for later ones"]
-fn write_past_battles() {
-    let mut kept = kept_battles();
+fn add_lines(file: &Path, head: &str, of: impl Fn(usize) -> Vec<u64>) {
+    let mut kept = kept_lines(file);
     for n in 1..=moo3_sim::PastRules::ALL.len() + 1 {
-        kept.entry(n)
-            .or_insert_with(|| fought(n).turns.iter().map(|t| t.hash).collect());
+        kept.entry(n).or_insert_with(|| of(n));
     }
-    let mut text = String::from(
-        "# The state's hash after each turn of a game full of battles, by each\n\
-         # build's rules, the oldest first: see `embattled` in ../saves.rs.\n",
-    );
+    let mut text = String::from(head);
     for (n, hashes) in kept {
         let words: Vec<String> = hashes.iter().map(|h| format!("{h:016x}")).collect();
         text += &format!("{n} {}\n", words.join(" "));
     }
-    std::fs::write(past_battles(), text).unwrap();
+    std::fs::write(file, text).unwrap();
+}
+
+#[test]
+#[ignore = "writes what this build's battles come to for later ones"]
+fn write_past_battles() {
+    let head = "# The state's hash after each turn of a game full of battles, by each\n\
+         # build's rules, the oldest first: see `embattled` in ../saves.rs.\n";
+    let of = |n| fought(n).turns.iter().map(|t| t.hash).collect();
+    add_lines(&past_battles(), head, of);
+}
+
+#[test]
+#[ignore = "writes what this build makes of destroyed buildings for later ones"]
+fn write_past_ruins() {
+    let head = "# The state's hash after each turn of a game where much is destroyed, by\n\
+         # each build's rules, the oldest first: see `wrecked` in ../saves.rs.\n";
+    add_lines(&past_ruins(), head, wrecked);
+}
+
+/// What battles and revolts destroy counts for the rest of the turn as it did in
+/// each earlier build.
+#[test]
+fn what_was_destroyed_counts_as_in_every_earlier_build() {
+    let kept = kept_lines(&past_ruins());
+    let all: Vec<usize> = (1..=moo3_sim::PastRules::ALL.len() + 1).collect();
+    let wrong = at_once(&all, |&n| match kept.get(&n) {
+        None => Some(format!("rules {n} have no line")),
+        Some(hashes) => {
+            let got = wrecked(n);
+            let turn = got.iter().zip(hashes).position(|(a, b)| a != b)?;
+            Some(format!("rules {n}, turn {}: {:016x}", turn + 1, got[turn]))
+        }
+    });
+    assert!(wrong.is_empty(), "{CHANGED}\n{}", wrong.join("\n"));
 }
 
 /// Games full of battles, played by each earlier build's rules, load: every
 /// turn comes out as that build had it.
 #[test]
 fn battles_of_every_earlier_build_load() {
-    let kept = kept_battles();
+    let kept = kept_lines(&past_battles());
     let all = moo3_sim::PastRules::ALL.len() + 1;
     let begun = |n| (numbered(n), embattled(&start_with(false), numbered(n)));
     let starts: Vec<(moo3_sim::PastRules, GameState)> = (1..=all).map(begun).collect();
