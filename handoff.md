@@ -225,7 +225,8 @@ The other thing QA saw (host stopped for 85 seconds, two players) is by design: 
 * Two windows, host stopped for 12 seconds: a guest who quits after it is told in 1.6 seconds, one who quits during it 0.6 seconds after the host goes on; the
   old code took 19. A guest that is killed still sets off the search (20 seconds), as before.
 * Network tests, also with `starve.py` (8 copies on two processors with two busy loops of high priority). The tests
-  of a woken player and a relay (`a_woken_`) fail now and then under that load, on the old code as often: in 5 of 24 copies against 4 of 16 side by side.
+  of a woken player and a relay (`a_woken_`) fail now and then under that load. Side by side the old code failed in 10 of 116 copies and the new in 19, six of
+  those in one run. That is taken for chance and not proven: they fail with the same words, at their 15 and 60 second limits, and before a goodbye is said.
 
 ## Left
 
