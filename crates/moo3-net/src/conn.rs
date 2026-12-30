@@ -198,9 +198,17 @@ impl Awake {
         Awake { away, _stop: stop }
     }
 
+    /// A machine that never stands still, however busy it is, for tests.
+    pub fn always() -> Awake {
+        Awake {
+            away: Arc::new(Mutex::new(Away::new(Instant::now()))),
+            _stop: channel().0,
+        }
+    }
+
     /// A machine that has just gone on again, for tests.
     pub fn after_a_stop() -> Awake {
-        let awake = Awake::watch();
+        let awake = Awake::always();
         hold(&awake.away).back = Some(Instant::now());
         awake
     }
@@ -215,6 +223,16 @@ impl Awake {
     /// Whether a long stop ended after `then`.
     pub fn stood_still_since(&self, then: Instant) -> bool {
         self.back().is_some_and(|b| b >= then)
+    }
+
+    /// Any stop until now is dealt with, or nobody was there to notice it: it
+    /// counts no more, also if the thread has yet to wake from it.
+    pub fn settled(&self) {
+        let mut away = hold(&self.away);
+        away.back = None;
+        if let Some(round) = &mut away.round {
+            *round = (Instant::now(), SystemTime::now());
+        }
     }
 
     fn back(&self) -> Option<Instant> {
@@ -590,6 +608,30 @@ mod tests {
             away.round(at(s).0, at(s).1);
         }
         assert!(away.given_up(at(20).0, at(20).1));
+    }
+
+    /// A stop that is settled counts no more, whether the thread has noticed
+    /// it or not; the next one does.
+    #[test]
+    fn a_settled_stop_counts_no_more() {
+        let stood = Duration::from_secs(40);
+        let awake = Awake::always();
+        let sleep = || {
+            let then = (Instant::now() - stood, SystemTime::now() - stood);
+            hold(&awake.away).round = Some(then);
+        };
+        assert!(!awake.just_back());
+        sleep();
+        assert!(awake.just_back());
+        awake.settled();
+        assert!(!awake.just_back());
+        sleep();
+        hold(&awake.away).back = Some(Instant::now());
+        assert!(awake.just_back());
+        awake.settled();
+        assert!(!awake.just_back());
+        sleep();
+        assert!(awake.just_back());
     }
 
     /// The thread that speaks for the game never keeps the connection open.

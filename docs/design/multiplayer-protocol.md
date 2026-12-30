@@ -361,7 +361,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     knock at any time, also in a turn: its door has a thread of its own (`Doorman`), and who says hello
     there waits for the turn's end to be seated. If
     one of them hosts now, its network game ends as a woken guest's does. If not, it opens again and says
-    that it was away. In a turn it looks before the turn is played (`TurnError::Alone`).
+    that it was away. In a turn it looks before the turn is played (`TurnError::Alone`). It looks once for
+    one stop, and not for a player who came in after it (`Awake::settled`).
   * Catching up (9.33): with `PlayerJoined` each player sends the new
     host the last turn it played (`TurnOrders`, with the turn its game is
     at), and the new host answers with the latest anyone has. A player
