@@ -26,8 +26,8 @@ orders it is anything from 0 to 50 turns of the first 80 in both games, so two g
 * Six late turns of one game where the original's planet is "defended and lost" and the port's "had no defences", and 8 draws against 2:
   see the end of the plan.
 * What the threads before left: fewer planets for the computers from turn 100 on, in
-  [its handoff](../warships-in-task-forces/handoff.md), and turn 92 at Ching, in
-  [its handoff](../ching-even-battle/handoff.md).
+  [its handoff](../../handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
+  [its handoff](../../handoffs/ching-even-battle/handoff.md).
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps

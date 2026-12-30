@@ -1719,6 +1719,7 @@ pub fn hit_planet(
         return;
     };
     let gear = equipment(state);
+    let ruins = !state.past.ruins_go_at_once;
     let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
         .empires
         .iter()
@@ -1777,8 +1778,15 @@ pub fn hit_planet(
         let rooms = crate::migration::rooms(&races, planet, owner.as_ref().map(|(i, fx)| (i, *fx)));
         for (i, &max) in rooms.iter().enumerate() {
             // A bombardment aims at military targets (class 0).
-            let fallen =
-                crate::planet_buildings::collateral(&races.research, planet, i, 0, share, rng);
+            let fallen = crate::planet_buildings::collateral(
+                &races.research,
+                planet,
+                i,
+                0,
+                share,
+                ruins,
+                rng,
+            );
             let owner = planet.owner;
             let region = &mut planet.body.regions[i];
             let people = region.population;
@@ -2362,6 +2370,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let mut records = Vec::new();
     let rules = &races.ground;
     let seats_go = !state.past.before_lost_seats;
+    let ruins = !state.past.ruins_go_at_once;
     let empties = !state.past.before_lost_orbitals;
     let at_once = state.past.conquests_in_battle;
     let waits = !state.past.fallen_settle_at_once;
@@ -2599,6 +2608,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 outcome.region,
                 0,
                 strength,
+                ruins,
                 &mut rng,
             );
             if let Some(r) = planet.body.regions.get_mut(outcome.region) {

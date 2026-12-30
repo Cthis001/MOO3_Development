@@ -3690,13 +3690,14 @@ pub(crate) struct Restless {
 /// works a turn in the state the turn before left it in. Each region answers
 /// for its own people: what feeds them, how much oppression they expect, and
 /// their race's modifiers. Returns how many buildings and areas its revolts
-/// pulled down.
+/// pulled down; `ruins` is [`crate::planet_buildings::collateral`]'s.
 pub(crate) fn unrest_turn(
     rules: &RaceRules,
     restless: Restless,
     effects: &[Entry],
     planet: &mut Planet,
     fallen: bool,
+    ruins: bool,
     dice: &mut GameRng,
 ) -> u32 {
     let gov = &rules.government;
@@ -3738,7 +3739,7 @@ pub(crate) fn unrest_turn(
                 .get(i)
                 .copied()
                 .unwrap_or(Fixed::ONE);
-            wrecked += crate::government::revolt(&rules.research, planet, i, max, dice);
+            wrecked += crate::government::revolt(&rules.research, planet, i, max, ruins, dice);
         }
     }
     planet.unrest_causes = causes.sorted();
@@ -3948,7 +3949,9 @@ pub(crate) fn produce(
             let fallen = turn
                 .fallen
                 .contains(&(moo3_core::StarId(star as u32), planet.orbit));
-            let wrecked = unrest_turn(rules, unrest, empire.effects, planet, fallen, shared);
+            // No build with this rule left ruins.
+            let fx = empire.effects;
+            let wrecked = unrest_turn(rules, unrest, fx, planet, fallen, false, shared);
             // The planet tells its owner how much its revolts pulled down
             // (`0x699630`, `RevoltDestroyBuildings`).
             if wrecked > 0 {

@@ -8789,8 +8789,9 @@ fn real_bombardment_knocks_down_buildings() {
     let mut destroyed = 0;
     for _ in 0..20 {
         for i in 0..home.body.regions.len() {
+            let research = &races.research;
             destroyed +=
-                moo3_sim::planet_buildings::collateral(&races.research, home, i, 0, 500, &mut rng);
+                moo3_sim::planet_buildings::collateral(research, home, i, 0, 500, true, &mut rng);
         }
     }
     assert!(destroyed > 0);

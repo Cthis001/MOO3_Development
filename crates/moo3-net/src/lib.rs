@@ -221,7 +221,7 @@ pub use turn::{
 /// the region; a colony ship that has landed no longer blockades the
 /// empires after its owner; and to a colony ship's choice of planet a star is
 /// inside its empire only when its lanes lead to the empire's own systems (122
-/// was given to other work).
+/// is unused).
 pub const PROTOCOL: u16 = 123;
 
 /// The original game's port, so existing firewall rules keep working.

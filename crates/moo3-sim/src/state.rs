@@ -9101,6 +9101,7 @@ impl GameState {
         let mut conflicts = Vec::new();
         // How every battle was set up, those between computers too.
         let mut planned = Vec::new();
+        self.forget_ruins();
         // What the planets spent before the battles, for the ageing.
         let mut spent = None;
         let mut owners = self.owners();
@@ -9109,7 +9110,6 @@ impl GameState {
             match phase {
                 Phase::ApplyOrders => {
                     self.apply_orders(orders, &mut report, &mut steps);
-                    self.forget_ruins();
                     spent = self.spend_budgets(&mut steps);
                 }
                 // Filled in as the systems are built (plan 3.4 onward).
@@ -9189,7 +9189,6 @@ impl GameState {
         self.deaths();
         self.dice = None;
         self.hand_over_empires(&report);
-        self.forget_ruins();
         self.turn += 1;
         self.open_turn();
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
@@ -10384,6 +10383,7 @@ impl GameState {
         };
         let effects: Vec<Vec<crate::modifiers::Entry>> =
             self.empires.iter().map(Empire::effects).collect();
+        let ruins = !self.past.ruins_go_at_once;
         let mut dice = self.take_dice();
         for r in restless {
             let star = moo3_core::StarId(r.star as u32);
@@ -10394,7 +10394,8 @@ impl GameState {
             let fx = effects.get(r.owner.0 as usize).map_or(&[][..], |e| e);
             let orbit = planet.orbit;
             let fallen = self.ground.fallen.contains(&(star, orbit));
-            let gone = crate::homeworld::unrest_turn(&rules, r, fx, planet, fallen, &mut dice);
+            let gone =
+                crate::homeworld::unrest_turn(&rules, r, fx, planet, fallen, ruins, &mut dice);
             if gone > 0 {
                 wrecked.push((star, orbit, gone));
             }
@@ -11557,7 +11558,9 @@ impl GameState {
         Some((at.0, at.1, id))
     }
 
-    /// By [`PastRules::ruins_go_at_once`], what was destroyed counts no more.
+    /// By [`PastRules::ruins_go_at_once`], what a turn by later rules left
+    /// counts no more. A turn by that rule leaves nothing itself: the battles and
+    /// the revolts come before some of what looks at the ruins.
     fn forget_ruins(&mut self) {
         if self.past.ruins_go_at_once {
             let planets = self.galaxy.systems.iter_mut().flatten();
@@ -16524,6 +16527,7 @@ impl crate::events::Host for EventHost<'_> {
             .and_then(|o| self.state.empire(o))
             .map(|e| (e.id, e.race, e.effects()));
         let rules = self.rules;
+        let ruins = !self.state.past.ruins_go_at_once;
         let Some(planet) = self.planet_mut(at) else {
             return;
         };
@@ -16533,7 +16537,8 @@ impl crate::events::Host for EventHost<'_> {
             .and_then(|(id, race, fx)| Some((rules.race_for(*id, *race)?, fx.as_slice())));
         let rooms = crate::migration::rooms(rules, planet, owner.as_ref().map(|(i, fx)| (i, *fx)));
         let max = rooms.get(region).copied().unwrap_or(Fixed::ONE);
-        crate::planet_buildings::collateral(&rules.research, planet, region, class, strength, rng);
+        let research = &rules.research;
+        crate::planet_buildings::collateral(research, planet, region, class, strength, ruins, rng);
         if let Some(r) = planet.body.regions.get_mut(region) {
             r.population = crate::ground::bombard_population(r.population, max, strength);
         }

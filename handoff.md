@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
+([saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
+[computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
 [a woken host looks for its players once](docs/handoffs/looks-once/handoff.md),
 [the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
 [the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
@@ -204,7 +205,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/planets-from-turn-100.md). Protocol 123 (122 went to another thread). Four rules differed and are the original's now:
+[Plan and outcome](docs/plans/planets-from-turn-100.md). Protocol 123 (122 is unused). Four rules differed and are the original's now:
 
 * A task force wiped out in the turn's battle keeps no colony ship from landing at its star.
 * Whether a region may farm goes by the people who live there, not by the planet's owner.
@@ -225,7 +226,7 @@ Single turns from all the original's saves now agree within chance: 1,912 planet
   3. **First colonies at a new star**, the only gain still short in single turns (379 against 390, z -2.7). Column `g_new_star`; `ns.txt` lists the cases and
      `probes/zz_miss.rs` prints the ships and people of any of them.
 * People a scout finds make their planet a colony a turn later than in the original (rare).
-* What [the thread before](docs/handoffs/idle-fleets-at-home/handoff.md) lists under "Left" stands, but for its line on fewer planets.
+* What [this earlier thread](docs/handoffs/idle-fleets-at-home/handoff.md) lists under "Left" stands, but for its line on fewer planets.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

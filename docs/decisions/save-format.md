@@ -147,7 +147,7 @@ byte for byte. When it fails after a change you meant to make:
    The old rule must be whole: a step added to the turn for the new one alone may
    not draw dice under the old (the hash counts the draws), as #798's did.
 3. `cargo test -p moo3-net --test saves -- --ignored` writes the new
-   `rules-N.moo3save`, and the new rules' line in `past-battles.txt` (below). Never
+   `rules-N.moo3save`, and the new rules' lines in `past-battles.txt` and `past-ruins.txt` (below). Never
    write over a kept one: it stands for saves players have.
 4. When the earlier rule cannot be kept, delete the saves it breaks and say here
    which builds' saves stop loading.
@@ -156,6 +156,9 @@ The kept saves' game has no space battle, so `past-battles.txt` beside them keep
 a game full of battles comes to by every build's rules, one line of hashes for each entry of
 `PastRules::ALL` and one for today's, the oldest first. Each line was written by the build it
 stands for (the first 62 by 0847e87e), and `battles_of_every_earlier_build_load` plays them all.
+`past-ruins.txt` does the same for a game where buildings and areas are destroyed every turn (the first 74 lines by
+366b56f0). A rule that puts something new in the state is switched off where that is made: cleared away later in the turn,
+it is still seen by the steps an older rule has in between, as #823's ruins were.
 
 How a game begins goes by the past rules too, down to the first orders of the player's own AI:
 `GameState::with_empires_by` and `from_original_by` set `GameState::past` for that, and
