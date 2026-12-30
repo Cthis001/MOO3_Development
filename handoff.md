@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a trade partner's planet and a ceded battle](docs/handoffs/ceded-battles/handoff.md),
+([a third empire's fleet at a won planet](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
+[a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
 [how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
 [saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
 [computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
@@ -221,6 +222,7 @@ what they list under "Left", as do the older ones they name.
   look again only with a new lead. One is the warships: about a tenth more in games played on, from turn 80.
 * What [the thread on planets before](docs/handoffs/planets-from-turn-100/handoff.md) lists under "Left" is dealt with, but for people a scout finds, who
   make a colony a turn later than in the original (rare).
+* What [the thread before](docs/handoffs/third-fleet-at-a-won-planet/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
@@ -230,4 +232,6 @@ what they list under "Left", as do the older ones they name.
 * The original's games `r1_3` to `r4_6` in `MOO3_RE/idle121/play/games` are Hard, to turn 81; `h1_4` to `h3_6` in `MOO3_RE/attacks115/orig8` are Easy.
   `MOO3_DIFFICULTY=2` makes `new_games` in `crates/moo3-sim/tests/planet_compare.rs` play Hard.
 * The race on a colony ship is in the original's saves and in `Ship::people`. Do not ask the empire's own.
+* A new field read from the original's saves also needs its old rule in `GameState::from_original_by`: 13 older saves begun from such a save were refused
+  until it had one. No test on GitHub shows this; load such saves on this PC (`ruins122/loadall.rs`).
 * Output, probes and scripts are in `MOO3_RE/buildup124`: `luck.py` and `luck2.py` compare the games, `cmp3.py` the picks, `probes/` the tests.
