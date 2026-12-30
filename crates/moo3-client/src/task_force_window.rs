@@ -13,7 +13,7 @@
 use crate::dropdown::{Dropdown, Item};
 use crate::formation_window::{rule_words, Game, Piece};
 use crate::main_screen::ScreenContent;
-use crate::planet_screen::{ship_picture, FAMILIES, SHIP_POSE};
+use crate::planet_screen::{graphic, ship_picture, FAMILIES, SHIP_POSE};
 use crate::screen::{self, Area, View};
 use crate::scroll_bar::{showing, Bar, Fit};
 use crate::setup::{Key, TextField};
@@ -1402,11 +1402,9 @@ fn ship_model(
     let race = state.races.as_ref().zip(state.empire(viewer));
     let race = race.and_then(|(r, e)| r.race_for(e.id, e.race));
     let file = moo3_data::model::ships_file(race.map_or(0, |i| i.race.species), true);
-    let hull = usize::try_from(d.hull_size - 1).unwrap_or(0);
-    let object = if d.troop_capacity > 0 {
-        "trn01".to_owned()
-    } else {
-        moo3_data::model::ship_object(hull)
+    let object = match graphic(d) {
+        8 => "trn01".to_owned(),
+        n => format!("shp0{n}"),
     };
     (file, object)
 }

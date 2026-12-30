@@ -229,7 +229,11 @@ impl Image {
                 let [l, t] = [pen + letter.left, letter.top];
                 edge = Some(edge.map_or([l, t], |e| [e[0].min(l), e[1].min(t)]));
             }
-            letters.push((pen, letter));
+            // A letter the font has not leaves its room empty (`0x75d470`
+            // draws none for glyph 0), as before a name typed with one.
+            if id.0 != 0 {
+                letters.push((pen, letter));
+            }
             x += step(id, ch);
             last = Some(id);
         }
@@ -877,6 +881,32 @@ mod tests {
         assert_eq!(alpha(Some(black), white, 200), 247);
         assert_eq!(alpha(Some(white), black, 200), 128);
         assert_eq!(alpha(Some(black), white, 0), 128, "not words");
+    }
+
+    /// A letter the font has not leaves a gap as wide as its box, with no box
+    /// in it (`0x75d470`), as before QA's design "\u{1}QAFrig1".
+    #[test]
+    fn an_unknown_letter_is_a_gap() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let mut assets = crate::assets::Assets::open(&install).unwrap();
+        let font = assets.font("EurostileLTStd-Cn.otf").unwrap();
+        let spacing = Spacing {
+            em: 12.0,
+            space: Some(204.0),
+            rounds: false,
+        };
+        let px = spacing.height(&font);
+        let starts = |words: &str| {
+            let i = Image::from_spaced_text(&font, px, Some(&spacing), words, [0; 3]);
+            let ink =
+                |x: &u32| (0..i.height).any(|y| i.rgba[((y * i.width + x) * 4 + 3) as usize] > 0);
+            (0..i.width).find(ink)
+        };
+        assert_eq!(starts("QAFrig1"), Some(0));
+        assert_eq!(starts("\u{1}QAFrig1"), Some(6), "as the original's");
     }
 
     /// No part of a letter falls outside its text's picture, and the first

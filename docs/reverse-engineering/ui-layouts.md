@@ -146,7 +146,8 @@ box's 302, so "empire" goes to the next line. Measured at a larger window's size
 fraction less and stayed.
 
 With both, 13 texts of the original's screenshots come out within 1.75 pixels (a test
-in `main.rs` holds them). Not carried over: letters past ASCII, drawn as `#`
+in `main.rs` holds them). A letter the font has not (glyph 0) is not drawn but keeps its width
+(`0x75d470`). Not carried over: letters past ASCII, drawn as `#`
 (`0x75d720`), and layout text with the `0x10` flag being measured at twice the size
 instead of four times (`0x72bd40`), which moves a centred line by up to a pixel.
 
@@ -2662,6 +2663,11 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   [`planet-governor.md`](planet-governor.md), "The queue's limits"; the port
   asks `GameState::building_offers`. The list is filled again after each
   order, and a picked item no longer in it is dropped.
+  An item's line is `Planet_BuildQueueItem` (166 wide, 8 pixels into the box), a
+  number's `Planet_BQItem_Branch` (160 wide, 14 in; the first starts at the item's foot).
+- **A design's small picture and model** (`0x49f260`, `0x49f2a0`) go by its own number
+  (`+0x6c`, the hull size's `UseGraph`, 1 to 7), a Troop Ship's too. 8 would be a
+  transport's, but no hull has it.
 - **Ground units** go by their technologies' names (`0x665270`, the string of
   the technology's `kUnicode` code) and words (`0x574110`, `kUnicodD`).
   `GCUTSpcM` is in two string files, "Marine" in `wsGroundCombat` and "Space

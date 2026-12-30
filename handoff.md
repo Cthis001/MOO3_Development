@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([allies side by side in a battle](docs/handoffs/allies-side-by-side/handoff.md),
+([the Itemized Build List's lines and pictures](docs/handoffs/build-list-lines/handoff.md),
+[allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
 [BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
 [who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
 [five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
@@ -203,7 +204,7 @@ because of the test:
 * The tests around it set whether the computer was there all the time (`Awake::always`, `Connection::pretend`) and do not measure it.
 
 With the "awake" threads frozen for 13 seconds the old build says the wrong thing every time, the new one the right thing. With two busy loops of high priority on the
-test's two processors that test failed in 2 of 6 runs before and in none of 134 since.
+test's two processors that test failed in 2 of 6 runs before and in none of 166 since.
 `a_host_in_a_turn_answers_a_knock` failed there in 3 of 50, as it gave the host 3 seconds to answer; it gives it as long as it takes now. The tests of a busy host let the player wait a minute (`Successor::host_answers`), so the PC's speed does not decide them.
 
 ## Left
