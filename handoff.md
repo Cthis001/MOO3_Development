@@ -1,9 +1,10 @@
-# Handoff: diplomacy and spy messages between two players (row 8.4), 2026-12-29
+# Handoff: revolts at Ching (row 9.99), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a host that stops answering](docs/handoffs/silent-host/handoff.md),
+([diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
+[a host that stops answering](docs/handoffs/silent-host/handoff.md),
 [a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
 [Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
@@ -186,25 +187,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/two-player-messages.md). The game did not change: all three of QA's findings are the
-original's own. Read in its program, not seen on its screen.
+[Plan and outcome](docs/plans/ching-revolts.md). One turn rule: protocol 111 (110 was kept free for other work).
 
-* **A technology gift says "exchange items with us"** in the original too (bug 177). The "a gift of ..." lines are never used.
-* **A Peace Accord ends "on these terms: ."** The original has a place for the terms and never fills it (bug 117). An
-  armistice and a conditional surrender read the same.
-* **One spy captured and slain in one turn** is right: caught by the secret police, then killed under questioning later
-  in the same turn. The original tells both.
-* New tests: `a_real_peace_accord_names_no_terms`, `a_spy_can_be_caught_and_killed_in_one_turn`.
+* **Warships away on an Antaran expedition guard nothing.** The original keeps them on their empire's own list, off the map. The port went on
+  counting them against piracy at the star they had left, so unrest there was too low, turn after turn, and fewer planets revolted
+  (`piracy::ships`, `PastRules::expeditions_guard`).
+* Not chance: no dice go into the unrest score, and the original's saves keep the security figure itself.
 
 ## For QA
 
-Do not report these three again. A picture of the original showing one is still welcome.
+Nothing to click. In a long game with an expedition out, the star it left may now show Piracy among a planet's unrest causes.
 
 ## Left
 
-* What the [last thread](docs/handoffs/silent-host/handoff.md) lists under "Left" stands.
+* The five battles that come out otherwise in the long game's saves (Sol and Werawaug on turn 37, Proxima 46, Barnard 59, Ladon 95), and one the port adds at Ching II
+  on turns 92 and 93. They have nothing to do with this rule; not looked into.
+* What the [last thread](docs/handoffs/two-player-messages/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `%value%` is not an unknown word to the original: it is read from a field (`0x957f84` + `0x118`) nothing writes.
+* An expedition's ships keep the star they left (`Ship::star`) and their task force has no `travel`. Whoever asks which ships are at a star must
+  leave out `TaskForce::expedition` too (`Fleets::away`).
+* The state a region ends the turn in is a throw of dice, so compare the unrest score, which has none, before counting revolts.
