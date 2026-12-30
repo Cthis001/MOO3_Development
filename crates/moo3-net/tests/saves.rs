@@ -479,6 +479,8 @@ fn a_game_carried_on_by_a_newer_build_loads() {
             spills_forget: true,
             homes_unmarked: true,
             technologies_only_traded: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
             ..Default::default()
         };
         first_by(s, past)
