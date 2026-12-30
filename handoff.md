@@ -1,9 +1,10 @@
-# Handoff: the money on the turn a revolt starts (row 7.14), 2026-12-30
+# Handoff: the right reason when the host is lost (rows 4.15, 4.21), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
+([the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
+[the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
 [computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
 [the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
 [computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
@@ -200,32 +201,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/revolt-turn-taxes.md). Protocol 119.
+[Plan and causes](docs/plans/right-reason.md). No message and no turn rule changed. `a_player_the_host_gave_up_is_told` failed because of the game, not only
+because of the test:
 
-* **No money was lost on turn 203.** The treasury, the taxes and the budget agree with the original's, one turn from its own saves and played
-  through from turn 200. What QA read is the estimate beside the treasury.
-* **That estimate forgot planets that left as the turn ended.** The original keeps the gross product its planets made as they worked until the
-  empire's next turn; the port added up the planets it still held. It now reads the kept figure: turn 203 gives -3.1k to +5.9k (original
-  -2.5k to +4.8k, before -20.7k to -10.1k).
-* **Budgets, the turns until the treasury runs dry and the worth of trades read the same figure** (`GameState::gross_product`,
-  `PastRules::budgets_by_held_planets`). It matters only to an empire in debt or nearly out of money. No save at hand shows a difference, so
-  that part rests on the original's code.
+* A player who lost the host was told "this computer did not answer" whenever the computer had been slow for 11 seconds in the last minute, also if the
+  network was what failed. Now only a stop for which the host really gives a player up counts (`Connection::did_not_answer`).
+* A host so busy that it took over 3 seconds to answer counted as gone, and its last player hosted a second copy. They wait 10 seconds now.
+* The tests around it set whether the computer was there all the time (`Awake::always`, `Connection::pretend`) and do not measure it.
 
-## For QA
-
-At 20% and 30% from turn 200, the change in brackets on turn 203 should be about -3k to +6k, and on turn 204, if the empire lives, about -35k to
--21k. An older save opens with its old budget rule, but shows the new estimate.
+With the "awake" threads frozen for 13 seconds the old build says the wrong thing every time, the new one the right thing. With two busy loops of high priority on the
+test's two processors that test failed in 2 of 6 runs before and in none of 166 since.
+`a_host_in_a_turn_answers_a_knock` failed there in 3 of 50, as it gave the host 3 seconds to answer; it gives it as long as it takes now. The tests of a busy host let the player wait a minute (`Successor::host_answers`), so the PC's speed does not decide them.
 
 ## Left
 
-* What the threads before left: fewer planets for the computers from turn 100 on, in
-  [its handoff](docs/handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
-  [its handoff](docs/handoffs/ching-even-battle/handoff.md).
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* A host that comes back after a stop and finds that its players play on is still told "this computer did not answer" after any stop of 11 seconds or
+  more, also if its network failed beside that. Not looked into; players leave a silent host only after a minute.
+* With more than one player left, the first in line still waits only 3 seconds for a very busy host, since the others wait 15 for the new one.
+* QA, two players and a host frozen for 85 s: the last player left also gets the box "Network connection lost." That is by design (4.15): the box says that nobody
+  else is there, and the chat panel under it that the game goes on here alone. With three players somebody is still there, so no box comes.
+* Not tried between two PCs.
+* What [BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md) lists under "Left" stands. The ordered list of what comes next is section
+  5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The figure in brackets is an estimate, not the change of the bank. Compare the treasury itself before looking for money.
-* An empire's own sums (`+0x30` to `+0x38`) are of its last turn, not of the planets it holds: `gam` has them as `unit.field_30`.
-* `MOO3_RE/revolt119`: `many.py COPY SEEDS` plays turns 200 to 205 at these taxes in a copy of the original (about 100 s a seed, one copy at a
-  time: two hide each other's windows), `zz_rev.rs` has the comparisons.
+* A whole program that is stopped and one thread of it that comes late are different faults. Freezing only the threads called "awake" for 13 seconds showed the
+  recorded failure at once, where load showed it once in 30 runs (`MOO3_RE/tools_scratch/stopthread.py`; `stop.py` freezes the whole program).
+* `starve.py` with a path that is not there leaves its busy loops running.
