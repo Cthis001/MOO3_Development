@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
+([BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
+[who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
+[five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
 [saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),

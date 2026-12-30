@@ -710,6 +710,10 @@ for items the port and the original both have.
 | 60 to 79 | 0.865 | 0.992 | 0.877 | 1.036 |
 | 80 to 100 | 0.883 | 1.012 | 0.788 | 1.036 |
 
+Which planets are helped on one turn is dice: one turn played 13 times in
+the original and 60 times in the port finishes the same items about as often
+([plan](../plans/turn-101-military-grants.md)).
+
 ## Planet upkeep (pass 171)
 
 Planet slot 321 (`0x6a9780`) works out what the planet pays to keep up

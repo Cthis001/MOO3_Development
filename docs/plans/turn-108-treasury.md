@@ -36,5 +36,5 @@ PR 812 (protocol 111, found at Ching) leaves such ships out of the guard.
 
 A leap can still come by chance on some turn, as it can in the original.
 
-**Left:** on turn 102 Urna's unrest is one point of piracy short with PR 812 too (8.90 for 12.05): a space base at Urna III, five turns in work,
-is finished by the military grants in the port, and a building at Urna V in the original. Cause not looked for.
+**Settled since:** on turn 102 Urna's unrest is one point of piracy short with PR 812 too (8.90 for 12.05): a space base at Urna III, five turns in work,
+is finished by the military grants in the port, and a building at Urna V in the original. That is chance ([plan](turn-101-military-grants.md)).
