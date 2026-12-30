@@ -70,6 +70,7 @@ pub mod planet_combat;
 pub mod planet_value;
 pub mod pollution;
 pub mod population;
+pub mod presence;
 pub mod projects;
 pub mod radio;
 pub mod reports;

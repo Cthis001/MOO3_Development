@@ -192,8 +192,8 @@ fn worth(
 
 /// The technologies `giver` knows and `taker` does not, as items of a
 /// message from `sender`, one of the two, with the weight each has when a
-/// computer empire draws one (`0x5b9cb0`): 5 for every technology the
-/// giver knows when it is the sender's to give, 10 when it is asked for,
+/// computer empire draws one (`0x5b9cb0`): 5 for every technology on this
+/// list when they are the sender's to give, 10 when they are asked for,
 /// and then more for one that helps the sender's research goal. They come
 /// in the order of the original's map (`0x55bfe0`, [`map_key`]). With
 /// `lead`, only those whose first field the giver is at least that many
@@ -234,12 +234,17 @@ pub fn technologies(
     let whole = |v: Fixed| (v * alike).trunc().clamp(0, i64::from(i32::MAX)) as i32;
     let asked = sender != giver;
     let all = 0..research.applications.len().min(usize::from(u16::MAX));
-    let known = all.clone().filter(|&i| knows(&g.tech, i)).count() as i64;
     let goal = t.research_goal;
     let mut out = Vec::new();
     let mut order: Vec<usize> = all
+        .clone()
         .filter(|&i| knows(&g.tech, i) && !knows(&t.tech, i))
         .collect();
+    // Until network protocol 114 all that the giver knows were counted.
+    let count = match state.past.technologies_only_traded {
+        true => all.filter(|&i| knows(&g.tech, i)).count(),
+        false => order.len(),
+    } as i64;
     order.sort_by_key(|&i| crate::research::map_key(&research.applications[i].id));
     for i in order {
         let Some((give, take)) = worth(research, i, &g.tech, &t.tech) else {
@@ -255,7 +260,7 @@ pub fn technologies(
                 continue;
             }
         }
-        let mut weight = known * if asked { 10 } else { 5 };
+        let mut weight = count * if asked { 10 } else { 5 };
         if let (true, Some(tag)) = (asked, goal.tag) {
             for e in rule.values.iter().filter(|e| e.tag == tag) {
                 let more = e.value * Fixed::from_int(i64::from(goal.weight));
@@ -278,8 +283,10 @@ pub fn technologies(
 /// The weight a computer empire draws one by: the fewer regions and the
 /// higher the value the more, but none above 200 nor where most people
 /// are of the giver's own race, and half where they are of another race of
-/// its species. It is 0 for a planet asked for, which no shipped rule
-/// draws.
+/// its species. One asked for goes by its regions too, twice as likely where
+/// most people are of the giver's own race and half where they are of another
+/// species, times the sender's figure in the system over the giver's
+/// ([`crate::presence`]): it asks for none where it has no figure.
 ///
 /// To the taker a planet is worth what [`planet_value::worth_to`] gives
 /// (item slots 7 and 8, `0x5b9960` and `0x5b9a60`). To its owner it is
@@ -293,6 +300,20 @@ pub fn planets(
     giver: EmpireId,
     taker: EmpireId,
     sender: EmpireId,
+) -> Vec<(Item, i64)> {
+    planet_items(state, giver, taker, sender, false)
+}
+
+/// [`planets`], or with `drawn` as a computer empire's draw values them
+/// (`0x5b9630` itself): the plain worth to the giver, then to the taker,
+/// whoever sends the message. The rest comes when the message is made (slot
+/// 26).
+fn planet_items(
+    state: &GameState,
+    giver: EmpireId,
+    taker: EmpireId,
+    sender: EmpireId,
+    drawn: bool,
 ) -> Vec<(Item, i64)> {
     let (Some(rules), Some(g)) = (state.races.as_ref(), state.empire(giver)) else {
         return Vec::new();
@@ -318,7 +339,7 @@ pub fn planets(
             let worth = |e| crate::planet_value::worth_to(state, star, p, e).round();
             let (mut give, mut take) = (worth(giver), worth(taker));
             let value = values.value(star, p).total();
-            if i64::from(value) > DEAR_PLANET {
+            if !drawn && i64::from(value) > DEAR_PLANET {
                 let more = 3 * i64::from(value);
                 if sender == giver {
                     give += more;
@@ -327,25 +348,40 @@ pub fn planets(
                 }
             }
             let most = crate::migration::main_people(regions, own);
-            if own.is_some() && most == own {
+            if !drawn && own.is_some() && most == own {
                 give *= 2;
             }
             let mut weight = 13 - regions.len() as i64;
-            if most == own {
-                weight = 0;
-            } else if most.map(|p| p.species) == own.map(|p| p.species) {
-                weight /= 2;
-            }
-            weight *= (i64::from(value) + 5) / 10;
-            if sender != giver || i64::from(value) > DEAR_PLANET {
-                weight = 0;
+            let kin = most.map(|p| p.species) == own.map(|p| p.species);
+            if sender == giver {
+                if most == own {
+                    weight = 0;
+                } else if kin {
+                    weight /= 2;
+                }
+                weight *= (i64::from(value) + 5) / 10;
+                if i64::from(value) > DEAR_PLANET {
+                    weight = 0;
+                }
+            } else {
+                let counts = |e| state.presence.counts(&state.galaxy, at, e);
+                let (asker, holder) = (counts(taker), counts(giver));
+                if most == own {
+                    weight *= 2;
+                } else if !kin {
+                    weight /= 2;
+                }
+                weight = match asker > 0 && holder > 0 {
+                    true => weight * asker / holder,
+                    false => 0,
+                };
             }
             let (give, take) = (whole(give), whole(take));
             let goods = Goods::Planet {
                 star: at,
                 orbit: p.orbit,
             };
-            let worth = if sender == giver {
+            let worth = if drawn || sender == giver {
                 [give, take]
             } else {
                 [take, give]
@@ -383,8 +419,8 @@ fn suffers(diplomacy: &Diplomacy, e: EmpireId, flag: u32) -> i64 {
 /// The original looks for the embargo or sanctions to end among the
 /// taker's, not the giver's, so what is promised ends nothing; kept.
 ///
-/// The weights a computer empire draws them by are those of the sender's
-/// own promises, and 0 for one asked for, which no shipped rule draws.
+/// A computer empire draws one asked for by the same weight as its own, but
+/// for the two about tribute.
 pub fn promises(
     state: &GameState,
     giver: EmpireId,
@@ -413,7 +449,6 @@ pub fn promises(
     let least = rules.diplomacy.promise_relation;
     let mut out = Vec::new();
 
-    let drawn = |weight: i64| if asked { 0 } else { weight };
     let behind = place(giver) - place(taker);
     // How many empires punish one.
     let punished = |e| suffers(dip, e, d::EMBARGO) + suffers(dip, e, d::SANCTIONS);
@@ -421,7 +456,7 @@ pub fn promises(
         if between >= least {
             let worth = [product(taker) / part, product(giver) / part];
             let weight = behind.max(1) * weight * punished(taker);
-            out.push((promised(kind, None, asked, worth), drawn(weight)));
+            out.push((promised(kind, None, asked, worth), weight));
         }
     };
     if holds(r, d::IMPOSE_EMBARGO, taker) {
@@ -440,7 +475,11 @@ pub fn promises(
         let mut rng = state.diplomacy_rng(&pair);
         let pays = taxes * rng.range_i64(2, 7) / 200;
         let item = promised(d::PAY_TRIBUTE, None, asked, [18 * pays, 12 * pays]);
-        out.push((item, drawn((behind + 1 - far).pow(2))));
+        let weight = match asked {
+            true => behind - far,
+            false => (behind + 1 - far).pow(2),
+        };
+        out.push((item, weight));
     }
     let paid = r.pronouncements.iter();
     let paid = paid.filter(|m| m.kind == d::PAY_TRIBUTE && m.from == taker);
@@ -449,7 +488,11 @@ pub fn promises(
         let worth = [15 * paid, 15 * between];
         let weight = Fixed::from_int(between - least[3]).sqrt().trunc() + 3 * place(taker);
         let item = promised(d::END_THEIR_TRIBUTE, None, asked, worth);
-        out.push((item, drawn(weight)));
+        let weight = match asked {
+            true => paid * 1000 / product(giver).max(1),
+            false => weight,
+        };
+        out.push((item, weight));
     }
 
     for third in crate::foreign_ai::known_to_both(dip, giver, taker) {
@@ -477,7 +520,7 @@ pub fn promises(
             });
             if may && fits {
                 let item = promised(kind, Some(third), asked, worth);
-                out.push((item, drawn(weight)));
+                out.push((item, weight));
             }
         };
         let free = !friend && !theirs_is && !embargo;
@@ -554,6 +597,19 @@ pub fn all_goods(
     out
 }
 
+/// [`all_goods`] as a computer empire draws from them.
+fn drawn_goods(
+    state: &GameState,
+    giver: EmpireId,
+    taker: EmpireId,
+    sender: EmpireId,
+) -> Vec<(Item, i64)> {
+    let mut out = planet_items(state, giver, taker, sender, true);
+    out.extend(technologies(state, giver, taker, sender, None));
+    out.extend(promises(state, giver, taker, sender));
+    out
+}
+
 /// Draw one item by weight and take it off the list (`0x6209b0`).
 fn take(list: &mut Vec<(Item, i64)>, rng: &mut GameRng) -> Option<Item> {
     let weights: Vec<(usize, i64)> = list.iter().map(|e| e.1).enumerate().collect();
@@ -588,7 +644,10 @@ pub fn demand(
     gross_product: i64,
     rng: &mut GameRng,
 ) -> Vec<Item> {
-    let mut list = wanted(technologies(state, other, me, me, None));
+    let mut list = wanted(match state.past.technologies_only_traded {
+        true => technologies(state, other, me, me, None),
+        false => drawn_goods(state, other, me, me),
+    });
     let limit = gross_product * rng.range_i64(1, 21) / 400;
     let mut out = Vec::new();
     while out.len() < MAX_ITEMS && sum(&out, 0) < limit {
@@ -615,8 +674,12 @@ pub fn exchange(
     percent: i64,
     rng: &mut GameRng,
 ) -> Option<[Vec<Item>; 2]> {
-    let mine = wanted(technologies(state, me, other, me, None));
-    let theirs = wanted(technologies(state, other, me, me, None));
+    let goods = |giver, taker| match state.past.technologies_only_traded {
+        true => technologies(state, giver, taker, me, None),
+        false => drawn_goods(state, giver, taker, me),
+    };
+    let mine = wanted(goods(me, other));
+    let theirs = wanted(goods(other, me));
     balance(mine, theirs, percent, rng)
 }
 
@@ -664,7 +727,10 @@ pub fn counter(
     gross_product: i64,
     rng: &mut GameRng,
 ) -> Option<Item> {
-    let mut list = all_goods(state, other, me, other);
+    let mut list = match state.past.technologies_only_traded {
+        true => all_goods(state, other, me, other),
+        false => drawn_goods(state, other, me, other),
+    };
     let dice = rng.range_i64(1, 5) + rng.range_i64(1, 5);
     let (low, high) = price(gross_product, dice);
     list.retain(|(i, _)| low < i64::from(i.worth[0]) && i64::from(i.worth[0]) < high);

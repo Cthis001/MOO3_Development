@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet's Tax Rates box is rounded once](docs/handoffs/tax-box-rounding/handoff.md),
+([computer empires' attacks and trades](docs/handoffs/computer-attacks/handoff.md),
+[a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
 [allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
 [BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
