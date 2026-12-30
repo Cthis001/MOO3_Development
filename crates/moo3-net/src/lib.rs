@@ -191,8 +191,10 @@ pub use turn::{
 /// defences of their planet wherever those are weighed; a computer that meets an empire
 /// for the first time in battle holds back by a draw with squared weights; and a game
 /// loaded from one of the original's saves leaves out the buildings and areas destroyed
-/// in the turn before.
-pub const PROTOCOL: u16 = 107;
+/// in the turn before;
+/// 109 an order given in one of a star's battles counts in that one alone (108 was
+/// given to other work).
+pub const PROTOCOL: u16 = 109;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

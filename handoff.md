@@ -1,9 +1,10 @@
-# Handoff: the Combat Scheduler's rows against the original's (row 8.1), 2026-12-29
+# Handoff: a star's second battle is shown (row 8.1), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
+([the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
+[diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
 [what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
 [a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
 [the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
@@ -180,34 +181,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-scheduler-rows.md). On QA's `kl206.gam` (KLACKON T206) all ten rows of SPACE COMBAT PHASE (who
-fights, their order, both strengths, both missions, the planet to assault) and all five of BOMBARDMENT PHASE, with their
-building counts, are now the original's.
+[Plan and outcome](docs/plans/8.1-second-battle-shown.md). Client, and one turn rule: protocol 109.
 
-* **A planet's orbital ships** count for its defences, not for the fleet.
-* **A battle needs a fleet** on one side, which is then listed first: no row for Tarsin.
-* **Ships away on an Antaran expedition** do not fight at the star they left.
-* **Buildings and areas destroyed the turn before** are gone when a save of the original's is loaded.
-* **An empire never met** is attacked by a draw with squared weights (9 against 4 for KLACKON).
-
-Protocol 107, `rules-107.moo3save`; earlier games keep the old rules (`PastRules::older_scheduler_rows`,
-`loads_destroyed_buildings`).
+* **A star's second battle opens** with Watch and Control Combat, alone and in a network game, on any turn. The turn is played again with
+  the player's part in it, and the port then took the star's first battle for the one on the screen. That one has nothing to
+  show when it was called off, so the battle, the scheduler and the phases after it were gone; on the last turn the end film came at once.
+* **An order counts in the battle it was given in.** The port also gave it to the star's other battles, so an order
+  in the second could change how the first had come out (`PastRules::orders_in_every_battle`).
+* **A battle the two sides' missions call off reads NO COMBAT** in its row, as in the original, not DRAW. That such a battle has no view
+  with Watch is right: QA saw the same in the original (Pinell on Blockade Planet).
 
 ## For QA
 
-`scheduler\kl206.gam`, END TURN: the ten rows in the plan's table, then the five planets to bombard (Solocka II, Voross III,
-Achird VI, Tegmine IV, Enzu II).
-
-QA's comparison of `582bcf55` (`main73_checks`) is covered: Tania's battle with Trghugu now comes before the one with Choralax, and
-the bombardment rows are those of its picture of the original (its third row reads Achird VI, 17 buildings, not Achird II).
+QA's T210 save: cede the first battle at Pinell, then Watch, and in another try Control Combat, for the second (32 against 163): it opens.
+On `kl206.gam` Tania against the Trghugu is now its star's first battle, so it no longer shows the fault; it plays to VICTORY!, Pinell on Blockade
+Planet reads NO COMBAT, and Solocka on Assault Planet VICTORY at once, 7 / 7 against 1 / 1.
 
 ## Left
 
-* The rules were set against one save. Another late save with many battles would be a good second check.
+* What the [last thread](docs/handoffs/scheduler-rows/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A probe that loads a save of the original's must call `state.fleets.relist()` as the client does (bug 104). Without it
-  computer fleets stay home and the rows are wrong: Pinell had 60 enemy ships instead of 6.
-* The original's draws with the lists of `0x4201c0` mode 2 square the weights. "Plain list" in older notes may be wrong too.
+* A star is not a battle: tell battles apart by star and both empires (`View::is_battle`, `Meeting`).
+* An order (`Command::BattleOrder`) names only its star. Its battle is the one its empire last took part in there (`Command::TakePart`),
+  so the two must stay in the order they were given.

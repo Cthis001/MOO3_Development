@@ -1770,6 +1770,8 @@ picked in its list (`TFrcList`) or on the field. Its buttons call
 `0x4d74d0` (halt), `0x4d7510` (retreat) and `0x4d7550` (general retreat).
 None of them works once the battle is over (combat `+0x1a4`), and in one the
 player watches only the general retreat does; see "A battle someone watches".
+They go to the battle that is running. A star can have more than one in a turn,
+so the port counts an order only in the one it was given in (protocol 109).
 
 | Order | Code | What it does |
 | --- | --- | --- |

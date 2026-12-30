@@ -4181,8 +4181,8 @@ impl Hud {
         let Some(old) = self.battle.take() else {
             return;
         };
-        let star = old.star();
-        let record = self.combat.iter().find(|b| b.star == star);
+        // A star can have more than one battle in a turn.
+        let record = self.combat.iter().find(|b| old.is_battle(b));
         let pictures = self.planet_pictures.as_ref();
         let new =
             record.and_then(|b| moo3_client::battle_view::View::new(session.view(), b, pictures));
@@ -4190,6 +4190,9 @@ impl Hud {
         if let Some(mut new) = new {
             new.carry(&old);
             self.battle = Some(new);
+        } else {
+            // Gone from the turn: the scheduler goes on, and with it the turn.
+            self.close_battle();
         }
     }
 
@@ -26541,14 +26544,9 @@ mod tests {
         assert!(opens_on_home(true, true));
     }
 
-    /// The command panel shows to whoever is in the battle, controlled or
-    /// only watched, and to nobody else.
-    #[test]
-    fn a_watched_battle_has_the_command_panel() {
+    /// A battle at the first star between the first two empires, filmed.
+    fn filmed_battle() -> moo3_sim::battle::BattleRecord {
         use moo3_sim::film::{Actor, ActorKind, Film, Spot};
-        let (mut hud, state) = bars_game();
-        let [me, other] = [1, 9].map(EmpireId);
-        assert!(!hud.battle_panel(Some(me)));
         let ship = |side: u8| Actor {
             side,
             piece: usize::from(side),
@@ -26571,9 +26569,9 @@ mod tests {
             length: 180,
             ..Film::default()
         };
-        let record = moo3_sim::battle::BattleRecord {
+        moo3_sim::battle::BattleRecord {
             star: moo3_core::StarId(0),
-            empires: [me, EmpireId(2)],
+            empires: [1, 2].map(EmpireId),
             ships: [1, 1],
             planets: [0, 0],
             hull: [10, 10],
@@ -26584,18 +26582,13 @@ mod tests {
             allies: Default::default(),
             casualties: Vec::new(),
             film: Some(film),
-        };
-        hud.battle = moo3_client::battle_view::View::new(&state, &record, None);
-        hud.lead = true;
-        for watch in [false, true] {
-            hud.watch_only = watch;
-            assert!(hud.battle_panel(Some(me)));
-            assert!(!hud.battle_panel(Some(other)));
         }
-        // Who only watches in a network game sees no health bars.
-        use moo3_client::scheduler::{rows, Mode};
-        let foe = EmpireId(2);
-        let battle = moo3_sim::battle_missions::Scheduled {
+    }
+
+    /// The scheduler's word of that battle, against `foe`.
+    fn scheduled_battle(foe: EmpireId) -> moo3_sim::battle_missions::Scheduled {
+        let me = EmpireId(1);
+        moo3_sim::battle_missions::Scheduled {
             person: true,
             waits: Vec::new(),
             star: moo3_core::StarId(0),
@@ -26609,7 +26602,66 @@ mod tests {
             missions: [1, 1],
             targets: [None; 2],
             came: moo3_sim::battle_missions::Came::Fought(None),
-        };
+        }
+    }
+
+    /// The turn played again for the second battle at a star keeps showing
+    /// that one, not the star's first, which here has nothing to show. A turn
+    /// that ends the game waits for it too.
+    #[test]
+    fn a_stars_second_battle_stays_open_as_the_turn_is_played_again() {
+        use moo3_client::scheduler::{rows, Mode};
+        let me = EmpireId(1);
+        let (mut hud, state) = bars_game();
+        let mut session = Session::new(state.clone(), Some(me));
+        let mut report = session.end_turn();
+        let second = filmed_battle();
+        let mut first = second.clone();
+        (first.empires[1], first.film) = (EmpireId(3), None);
+        report.battles = vec![first, second.clone()];
+        report.schedule = [3, 2].map(|e| scheduled_battle(EmpireId(e))).to_vec();
+        for mode in [Mode::Watch, Mode::Control] {
+            hud.turn_done(&session, &report);
+            hud.schedule = rows(&report.schedule, me, &[]);
+            hud.turn_ending = true;
+            hud.schedule[0].done = true;
+            hud.schedule[1].mode = mode;
+            hud.commit_battle(1, &state);
+            assert_eq!(hud.mission_out.len(), 1);
+            hud.mission_out.clear();
+            hud.turn_again(&session, &report);
+            assert!(hud.battle.as_ref().is_some_and(|v| v.is_battle(&second)));
+            assert_eq!(hud.end_of_turn(&session), None);
+            // Closed, it is back to the scheduler, both battles over.
+            hud.close_battle();
+            assert!(hud.scheduling && hud.schedule.iter().all(|r| r.done));
+        }
+        // One the turn no longer has gives way to the scheduler.
+        hud.open_battle(1, &state);
+        report.battles.pop();
+        hud.turn_again(&session, &report);
+        assert!(hud.battle.is_none() && hud.scheduling);
+    }
+
+    /// The command panel shows to whoever is in the battle, controlled or
+    /// only watched, and to nobody else.
+    #[test]
+    fn a_watched_battle_has_the_command_panel() {
+        let (mut hud, state) = bars_game();
+        let [me, other] = [1, 9].map(EmpireId);
+        assert!(!hud.battle_panel(Some(me)));
+        let record = filmed_battle();
+        hud.battle = moo3_client::battle_view::View::new(&state, &record, None);
+        hud.lead = true;
+        for watch in [false, true] {
+            hud.watch_only = watch;
+            assert!(hud.battle_panel(Some(me)));
+            assert!(!hud.battle_panel(Some(other)));
+        }
+        // Who only watches in a network game sees no health bars.
+        use moo3_client::scheduler::{rows, Mode};
+        let foe = EmpireId(2);
+        let battle = scheduled_battle(foe);
         hud.schedule = rows(&[battle], me, &[]);
         hud.combat = vec![record];
         for (shared, mode, none) in [
