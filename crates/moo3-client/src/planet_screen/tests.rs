@@ -1086,6 +1086,82 @@ fn a_double_click_marks_an_entry_with_points_in_it() {
     }
 }
 
+/// A kind of line in the build list, and how to know one.
+type Kind = (&'static str, fn(Act) -> bool);
+
+/// BUILD ITEM is grey while three entries are queued, whatever is picked,
+/// and works again once one is out (`0x5759d0`, `0x5750e0`; clicked through
+/// at Rosa II and Rosa IV of QA's turn 27 save in both games).
+#[test]
+fn build_item_waits_for_room_in_the_queue() {
+    use economics::Choice;
+    let Some((mut state, at, layouts)) = desk() else {
+        return;
+    };
+    let kinds: [Kind; 5] = [
+        ("building", |a| {
+            matches!(a, Act::Build(Choice::Building(_), _))
+        }),
+        ("unit", |a| {
+            matches!(a, Act::Build(Choice::Item(ms::BuildPick::Troop(_)), _))
+        }),
+        ("ship", |a| {
+            matches!(a, Act::Build(Choice::Item(ms::BuildPick::Design(_)), _))
+        }),
+        ("one ship", |a| {
+            matches!(a, Act::Number(Choice::Item(ms::BuildPick::Design(_)), 1))
+        }),
+        ("ten ships", |a| {
+            matches!(a, Act::Number(Choice::Item(ms::BuildPick::Design(_)), 10))
+        }),
+    ];
+    for queued in 0..=3 {
+        let full = queued == 3;
+        for (kind, of) in kinds {
+            queue_of_ships(&mut state, at, &[0, 1, 2][..queued]);
+            let mut d = Desk::new(&state, at, &layouts);
+            d.screen.show_queue(0);
+            let grey = |d: &Desk| d.view(2).buttons.get(ms::BUILD_ITEM) == Some(&3);
+            assert!(grey(&d), "{kind}: nothing is picked yet");
+            let ship = d.acts().into_iter().find_map(|a| match a {
+                Act::Build(c @ Choice::Item(ms::BuildPick::Design(_)), _) => Some(c),
+                _ => None,
+            });
+            d.screen.branch_of(ship.unwrap());
+            d.row(of);
+            let told = d.view(2).texts["BldQCstR"].clone();
+            assert!(!told.is_empty(), "{kind}: its details show, room or not");
+            assert_eq!(grey(&d), full, "{kind} with {queued} queued");
+            if full {
+                assert_eq!(d.press(ms::BUILD_ITEM), Done::Stay, "{kind}");
+                assert!(d.orders.is_empty());
+                // SCRAP ITEM makes room.
+                d.row(|a| a == Act::Entry(2));
+                assert!(!grey(&d));
+                assert!(matches!(d.press(ms::BUILD_ITEM), Done::Order(_)));
+                d.screen.opened.extend(ship);
+                d.row(of);
+                assert!(!grey(&d), "{kind} once an entry is out");
+            }
+            let done = d.press(ms::BUILD_ITEM);
+            assert!(
+                matches!(
+                    done,
+                    Done::Order(
+                        Command::BuildShips { .. }
+                            | Command::RecruitTroops { .. }
+                            | Command::BuildBuilding { .. }
+                    )
+                ),
+                "{kind} with {queued} queued: {done:?}"
+            );
+            let last = queued.min(2);
+            assert!(!d.entries()[last].is_empty(), "{kind} is in the queue");
+            play(&state, d.orders);
+        }
+    }
+}
+
 #[test]
 fn the_build_list_drops_what_the_planet_has_or_builds() {
     let Some((mut state, at, layouts)) = desk() else {

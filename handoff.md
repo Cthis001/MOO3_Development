@@ -1,9 +1,10 @@
-# Handoff: who the military grants help on turn 101 (row 7.4), 2026-12-30
+# Handoff: BUILD ITEM on a planet's build list (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
+([who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
+[five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
 [saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
 [unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
@@ -191,22 +192,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/turn-101-military-grants.md). No rule changed and protocol 113 was not used.
-
-* On turn 101 of QA's `qaB_mid_t100.gam` game the grants finish a space base at Urna III in the port and a building at Urna V in the original.
-  That is chance. The original, played 13 times from that turn, finishes the base in 7 and the building at Urna V in 2; the port in 30 and 12 of 60.
-* The original's code for sharing out the grants was read again beside the port: the same step by step.
-
-## For QA
-
-Nothing to test. Which planet the military grants help can differ on any turn.
+[Plan and outcome](docs/plans/build-item-grey.md). No fault: BUILD ITEM is grey while the planet's queue holds three
+entries, in the original too. QA had looked at Rosa II (three queued) in the port and at Rosa IV (none queued) in the original.
+Clicked through on both planets, the two games do the same. No code of the game changed, only a test:
+`build_item_waits_for_room_in_the_queue`.
 
 ## Left
 
-* What the [last thread](docs/handoffs/long-game-battles/handoff.md) lists under "Left" stands, but for the military grants, which are settled.
+* What [five battles of the long game](docs/handoffs/long-game-battles/handoff.md) lists under "Left" stands, but for the military grants, which are settled.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Small differences of drawing seen beside the original on that list, none looked into:
+  * the lines under an opened ship (x 1, x 5, x 10) start 8 pixels too far right, the other lines 2;
+  * a design whose name begins with an odd character (QA's "QAFrig1" of `gs27o.gam`) shows a crossed box there, the original a gap;
+  * Troop Ship's small picture in CURRENT BUILD ORDER at Rosa II is another ship's than in the original.
 
 ## Traps
 
-* **Change the dice before a save is loaded, not after.** The viceroys queue by dice while it loads, so a new `seed` on the loaded state
-  gives the same queues every time and chance looks like a rule.
+* Before calling a grey button a fault, look at what is queued and whether both pictures show the same planet: GDP Local and
+  INCOME SOURCES tell planets apart.
+* A viceroy (Planet Econ AI) keeps a homeworld's queue full, so there SCRAP ITEM comes first, in both games.

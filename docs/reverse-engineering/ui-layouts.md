@@ -2667,6 +2667,8 @@ The larger ECONOMICS panel (`0x576ac0`, `0x577470`):
   `GCUTSpcM` is in two string files, "Marine" in `wsGroundCombat` and "Space
   Marines" in `wsTechnology`; the original's list shows the first.
   BUILD ITEM works while the queue holds fewer than three (`0x5750e0`).
+  With three it is grey whatever is picked, as with nothing picked (`0x5759d0`,
+  `0x5756d0`); neither the item's kind nor the Econ AI matters.
 - **A building's name, words and picture** (`0x665270`, `0x574110`) come from
   the technology its tag finds in the map of technologies (`0x47b430`, at
   `0x9d9148` `+0x40`, `+0x3f8`). The map's keys are cut to eight letters as
