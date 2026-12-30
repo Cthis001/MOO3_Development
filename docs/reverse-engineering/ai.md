@@ -485,6 +485,10 @@ take `0x65b7d0`) runs `0x659eb0`: the sector's task forces are split by
 the kind of their order 73 (task force `+0x20`): kind 0 (explore) go to
 `0x65a0b0`, kind 1 (settle) to `0x65b200`. Slot 10 does nothing.
 
+The New Orions have neither: `0x659e40` runs `0x65b7d0` for slot 0 and returns, and
+the military (`0x6242e0`) skips the settling step `0x626900` for it. The port sent
+their warships exploring until network protocol 117 (`PastRules::orions_explore`).
+
 **`0x65b200`.** For each settling task force not on a lane. One short of its
 star with no route gets a route there. At its star, by how often it has tried
 to land (`+0x6c`, which `0x49aef0` counts for a computer empire, and for a
@@ -548,7 +552,9 @@ empire it has met with no treaty; an empire it has not met does not count.
 **In the port** (`ai.rs`, `scout`). The empire is one sector, and its
 scouts are the task forces with an explore order (kind 0). New ones come
 from the reserve and go out the same turn; idle ones are disbanded. The
-targets are worked out from the lanes each turn, as above. The draw uses
+targets are worked out from the lanes and wormholes each turn, as above (from the
+lanes alone until network protocol 117, `PastRules::wormholes_unscouted`; a scout sent
+through a wormhole comes out the same turn). The draw uses
 the empire's AI stream.
 
 ## Ordering ships and troops (the military ministry, pass 66)
@@ -2531,9 +2537,10 @@ ships pay back half their price and ground units nothing.
 
 ## Antaran expeditions (pass 147)
 
-`0x653f90` runs for every computer empire, the New Orions included,
-after its ministries (step 7 above). It needs the AI empire object and
-at least one artifact nobody has taken (`0x464970`: entries whose `+0`
+`0x653f90` is called for every computer empire after its ministries (step 7
+above). It returns at once for the New Orions (`+0x08`, the empire's slot, is 0;
+the port sent theirs until network protocol 117). It needs at least one artifact
+nobody has taken (`0x464970`: entries whose `+0`
 is clear).
 
 **How many it wants.** `want` is 1. With the Antaran win on (game
