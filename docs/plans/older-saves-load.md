@@ -1,0 +1,23 @@
+# Plan: saves of older builds load, and stay that way (row 7.1)
+
+2026-12-29. "PSILON Turn 0052", an autosave of QA's (`dea_t201`) and PSILON's turn 53 load in 0847e87e (network protocol 96)
+but not in 582bcf55 or 639a41e6 (protocols 99 and 101).
+
+## Steps
+
+1. Load copies of the saves in the old and the new build, and find the first turn that comes out different.
+2. Find the rule change behind it and fix that rule, not the check.
+3. Keep what the old build's battles come to, by every build's rules, in a test.
+4. Load every port save of QA's in the fixed build. Look at the open pull requests that change rules.
+
+## What was wrong
+
+* **PSILON stops at turn 16, its first battle**, not at turn 1 as the error said: that was the first attempt's turn, by today's
+  rules. The state after turn 16 differs in one number, the count of random draws the hash holds: one too many.
+* **#798 looks at each battle of the turn before the first is fought.** By the older rule (`later_battles_anew`) it looked
+  again as each battle started. Until protocol 49 (`older_landings`) that look draws from the game's own dice, so they were
+  counted twice. Any save with a battle turn from a build that old was refused.
+* **Turn 53 loads in 582bcf55 only by its stored state**, which skips the turns before. #799 added a field to the state, so
+  639a41e6 passes the stored one over and plays every turn, as [intended](../decisions/save-format.md#stored-states), and meets
+  the same fault. It is not a second one.
+* **The kept saves missed it** because their game has no space battle.

@@ -546,3 +546,151 @@ fn a_stored_state_that_does_not_fit_is_passed_over() {
         assert_eq!(loaded, state);
     }
 }
+
+/// Turns of [`embattled`]'s game.
+const BATTLE_TURNS: u32 = 6;
+
+/// A game of wars from its first turn, on a start as `past` made it: the kept
+/// saves' own game has no space battle, so a rule for those could change
+/// unseen there. Every design has a gun, all the fleets stand at one home star,
+/// where several battles are fought in a turn, and troops have landed on the
+/// person's planet.
+fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::staging::{stage_battle, Staging};
+    let mut s = first_by(start, past);
+    let gun = moo3_sim::combat::Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(10),
+        far_damage: Fixed::from_int(10),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        damage_delta: None,
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+        visual: 0,
+    };
+    for d in s.empires.iter_mut().flat_map(|e| &mut e.designs) {
+        d.combat.mounts = vec![gun];
+        d.bombard = Fixed::from_int(5);
+    }
+    let ids: Vec<EmpireId> = s.empires.iter().skip(1).map(|e| e.id).collect();
+    let star = s.empires[2].home.unwrap();
+    // Guards of the star's owner: two system ships and an orbital one.
+    let owner = &mut s.empires[2];
+    let capital = owner.capital;
+    for (kind, count) in [(HullKind::System, 2), (HullKind::Orbital, 1)] {
+        let mut design = owner.designs[0].clone();
+        design.kind = kind;
+        let index = owner.designs.len() as u16;
+        owner.designs.push(design);
+        for _ in 0..count {
+            let mut ship = s.fleets.ships[0].clone();
+            ship.id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+            (ship.owner, ship.design, ship.star) = (ids[1], index, star);
+            (ship.task_force, ship.gone) = (None, false);
+            ship.orbit = capital.filter(|_| kind == HullKind::Orbital);
+            s.fleets.ships.push(ship);
+        }
+    }
+    for &id in ids.iter().filter(|&&id| id != ids[1]) {
+        stage_battle(&mut s, id, Some(star), Staging::Space).unwrap();
+    }
+    stage_battle(&mut s, ids[0], None, Staging::Invaded).unwrap();
+    s
+}
+
+/// The rules numbered `n` in `past-battles.txt`, the oldest build's 1: those of
+/// [`moo3_sim::PastRules::ALL`] from its end, and today's after them. A new
+/// entry goes in front, so a number stays the same build's.
+fn numbered(n: usize) -> moo3_sim::PastRules {
+    let all = moo3_sim::PastRules::ALL;
+    let past = all.len().checked_sub(n).map(|i| all[i]);
+    past.unwrap_or_default()
+}
+
+/// [`embattled`]'s game by the rules numbered `n`, as a save.
+fn fought(n: usize) -> SaveGame {
+    let past = numbered(n);
+    let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+    let mut state = embattled(&save.start, past);
+    let mut battles = 0;
+    for _ in 0..BATTLE_TURNS {
+        let report = state.advance_by(&[], past);
+        battles += report.battles.len();
+        save.record(&[], report.hash.full);
+    }
+    assert!(battles > 3, "{n}: {battles} battles");
+    save
+}
+
+fn past_battles() -> PathBuf {
+    folder().join("past-battles.txt")
+}
+
+/// The kept hashes: a line for each build's rules, its number and the hash
+/// after each turn.
+fn kept_battles() -> std::collections::BTreeMap<usize, Vec<u64>> {
+    let text = std::fs::read_to_string(past_battles()).unwrap_or_default();
+    let line = |l: &str| {
+        let mut words = l.split_whitespace();
+        let n = words.next()?.parse().ok()?;
+        let hashes = words.map(|w| u64::from_str_radix(w, 16).unwrap());
+        Some((n, hashes.collect()))
+    };
+    text.lines().filter_map(line).collect()
+}
+
+/// Adds the lines [`past_battles`] lacks, and never changes one: each was
+/// written by the build whose rules it stands for.
+#[test]
+#[ignore = "writes what this build's battles come to for later ones"]
+fn write_past_battles() {
+    let mut kept = kept_battles();
+    for n in 1..=moo3_sim::PastRules::ALL.len() + 1 {
+        kept.entry(n)
+            .or_insert_with(|| fought(n).turns.iter().map(|t| t.hash).collect());
+    }
+    let mut text = String::from(
+        "# The state's hash after each turn of a game full of battles, by each\n\
+         # build's rules, the oldest first: see `embattled` in ../saves.rs.\n",
+    );
+    for (n, hashes) in kept {
+        let words: Vec<String> = hashes.iter().map(|h| format!("{h:016x}")).collect();
+        text += &format!("{n} {}\n", words.join(" "));
+    }
+    std::fs::write(past_battles(), text).unwrap();
+}
+
+/// Games full of battles, played by each earlier build's rules, load: every
+/// turn comes out as that build had it.
+#[test]
+fn battles_of_every_earlier_build_load() {
+    let kept = kept_battles();
+    let all = moo3_sim::PastRules::ALL.len() + 1;
+    let numbers: Vec<usize> = kept.keys().copied().collect();
+    assert_eq!(numbers, (1..=all).collect::<Vec<_>>(), "{CHANGED}");
+    let wrong = |(&n, hashes): (&usize, &Vec<u64>)| {
+        let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+        for &hash in hashes {
+            save.record(&[], hash);
+        }
+        let past = numbered(n);
+        let mut state = embattled(&save.start, past);
+        for (turn, &hash) in hashes.iter().enumerate() {
+            let got = state.advance_by(&[], past).hash.full;
+            if got != hash {
+                return Some(format!("rules {n}, turn {}: {got:016x}", turn + 1));
+            }
+        }
+        let start = |past| Ok(embattled(&save.start, past));
+        let loaded = save.replay_started(start, &|_, _| {});
+        loaded.err().map(|e| format!("rules {n} do not load: {e}"))
+    };
+    let wrong: Vec<String> = kept.iter().filter_map(wrong).collect();
+    assert!(wrong.is_empty(), "{CHANGED}\n{}", wrong.join("\n"));
+}

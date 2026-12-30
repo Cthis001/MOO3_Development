@@ -133,6 +133,16 @@ pub enum LoadError {
     },
 }
 
+impl LoadError {
+    /// The turn that came out different; `None` for a save that cannot be read.
+    fn turn(&self) -> Option<u32> {
+        match self {
+            LoadError::Wire(_) => None,
+            LoadError::Diverged { turn, .. } => Some(*turn),
+        }
+    }
+}
+
 impl std::fmt::Display for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -336,46 +346,50 @@ impl SaveGame {
     ) -> Result<(GameState, Option<LastTurn>), String> {
         let first = start(PastRules::default())?;
         let mut tried = vec![first.clone()];
-        let today = self.replay_told(first, told);
-        if today.is_err() {
-            // The newest build of each other start, the newest first.
-            let starts: &[fn(&PastRules) -> bool] = match self.original {
-                Some(_) => &[
-                    |p| p.loads_destroyed_buildings,
-                    |p| p.loads_ruins_by_slot,
-                    |p| p.loads_without_picks,
-                    |p| p.loads_without_effects,
-                    |p| p.before_seen_stances,
-                    |p| p.before_kept_orders,
-                ],
-                None => &[
-                    |p| p.splinters_join_at_once,
-                    |p| p.moons_share_specials,
-                    |p| p.auto_run_gets_bonus,
-                    |p| p.cuts_star_specials,
-                    |p| p.spills_forget,
-                    |p| p.crumbs_stay,
-                    |p| p.unrest_before_work,
-                    |p| p.starts_unstaffed,
-                    |p| p.starts_in_task_forces,
-                ],
+        // The attempt that went furthest tells where the save really stops.
+        let mut stopped = match self.replay_told(first, told) {
+            Ok(played) => return Ok(played),
+            Err(e) => e,
+        };
+        // The newest build of each other start, the newest first.
+        let starts: &[fn(&PastRules) -> bool] = match self.original {
+            Some(_) => &[
+                |p| p.loads_destroyed_buildings,
+                |p| p.loads_ruins_by_slot,
+                |p| p.loads_without_picks,
+                |p| p.loads_without_effects,
+                |p| p.before_seen_stances,
+                |p| p.before_kept_orders,
+            ],
+            None => &[
+                |p| p.splinters_join_at_once,
+                |p| p.moons_share_specials,
+                |p| p.auto_run_gets_bonus,
+                |p| p.cuts_star_specials,
+                |p| p.spills_forget,
+                |p| p.crumbs_stay,
+                |p| p.unrest_before_work,
+                |p| p.starts_unstaffed,
+                |p| p.starts_in_task_forces,
+            ],
+        };
+        for other in starts {
+            let Some(past) = PastRules::ALL.into_iter().find(other) else {
+                continue;
             };
-            for other in starts {
-                let Some(past) = PastRules::ALL.into_iter().find(other) else {
-                    continue;
-                };
-                let first = start(past)?;
-                // Most games begin alike by the rules of most builds.
-                if tried.contains(&first) {
-                    continue;
-                }
-                tried.push(first.clone());
-                if let Ok(played) = self.replay_told(first, told) {
-                    return Ok(played);
-                }
+            let first = start(past)?;
+            // Most games begin alike by the rules of most builds.
+            if tried.contains(&first) {
+                continue;
+            }
+            tried.push(first.clone());
+            match self.replay_told(first, told) {
+                Ok(played) => return Ok(played),
+                Err(e) if e.turn() > stopped.turn() => stopped = e,
+                Err(_) => {}
             }
         }
-        today.map_err(|e| e.to_string())
+        Err(stopped.to_string())
     }
 
     pub fn encode(&self) -> Vec<u8> {
