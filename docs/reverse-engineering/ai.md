@@ -986,7 +986,23 @@ planets' governors): exact for computer empires. The orders are
 `NoteStance` (31) and `SetBorderPolicy` (32); the noted stance is kept on
 the diplomacy side (`Side::seen_stance`) next to the policy
 (`Side::border_policy`), so it is lost if the record is. A person's
-empire does not reset its policy on a change of stance.
+empire takes the stance's default as the turn opens (`stance_policies`,
+since protocol 125); until then its policy never followed the stance.
+
+**Seen in the saves.** 20 games of the original with a person who gives no
+orders (`MOO3_RE/idle121`): of 644 relations at war all 602 with the war noted have the
+policy at 2; the other 42, still at 1, are the turn the war began, before the next
+turn's orders. All 3,629 neutral ones with that noted are at 1, and 29 more are at 2 with
+the war still noted, the turn it ended. In the test team's KLACKON game three wars were declared from
+turn 202 on: each time the policy is 1 in the save of that turn and 2 in the next.
+
+**What it does to a battle left to the computer.** A trade agreement alone
+makes the stance 1 (treaty), though the two still fight when they meet
+(`0x5be180`, [diplomacy.md](diplomacy.md)). So a person has a quiet front with
+every partner, and the computer's mission for them is Defend Planet beside a planet of
+their own, else Blockade Planet, never an assault; against a Defend Planet the battle
+is called off and nothing is bombarded. In a war it is total war, and the
+fleet assaults what it is strong enough for.
 
 ## Defending colonies (the military, pass 72)
 

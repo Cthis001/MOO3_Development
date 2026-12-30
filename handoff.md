@@ -1,9 +1,10 @@
-# Handoff: how many planets computer empires hold (row 7.4), 2026-12-30
+# Handoff: a trade partner's planet and a ceded battle (rows 7.4 and 8.1), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
+([how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
+[saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
 [computer fleets that stay at a home star](docs/handoffs/idle-fleets-at-home/handoff.md),
 [a woken host looks for its players once](docs/handoffs/looks-once/handoff.md),
 [the right reason when the host is lost](docs/handoffs/right-reason/handoff.md),
@@ -205,36 +206,36 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/planets-from-turn-100.md). Protocol 123 (122 is unused). Four rules differed and are the original's now:
+[Plan and outcome](docs/plans/treaty-partners-ceded-battles.md). Protocol 125 (124 is kept for other work). QA's bombarded trade partner was a fault of ours.
 
-* A task force wiped out in the turn's battle keeps no colony ship from landing at its star.
-* Whether a region may farm goes by the people who live there, not by the planet's owner.
-* A colony ship that has landed blockades nobody whose empire comes after its owner's: empires take their whole turns in order.
-* For a colony ship's choice a star is inside its empire only when its lanes are enclosed by the empire's systems, not as soon as they are known.
+* A non-aggression pact, an alliance or enforced peace means no battle at all, in both games. A trade agreement alone does not stop the two from
+  meeting, but in the original it makes the person's border policy a quiet front, on which the computer picks no assault.
+* The original sets a person's border policy by the stance as each turn opens: defensive with a stranger, quiet with a partner, total war in a war. Ours
+  left it at defensive for good. It does so now (`stance_policies` in `crates/moo3-sim/src/ai.rs`).
+* So a person's fleets left to the computer are also bolder in a war than they were: total war lets them assault an enemy's planet
+  in a system where the person has none, which a defensive front did not.
+* The policy a person picks under Rules of Engagement stands until the stance changes next, as in the original.
 
-**The gap is not closed.** New games still have 11.7 planets a computer empire at turn 100 against 12.9; the original's own games played on have 12.3.
-Single turns from all the original's saves now agree within chance: 1,912 planets gained against 1,942, 169 lost against 168.
+## Checked
+
+* New test `a_ceded_battle_spares_a_trade_partners_planet` (`crates/moo3-sim/tests/systems.rs`), by today's rules and by the old one.
+* QA's game, turn 93, played on: from the second turn after loading the battle at Phoelix is called off and nothing is bombarded.
+* `driver.sh parity`: no figure under its floor.
+* 137 older saves on this PC load, PSILON 52, dea_t201 and turns 87 to 89 of the revolt game among them; none refused.
 
 ## Left
 
-* What builds up over 100 turns to about half a planet an empire, though single turns agree. In this order:
-  1. **Play on for 5, 10 and 20 turns instead of 1**, from each of the original's saves of turns 40 to 100, and see how soon the planets fall
-     behind and by which cause. `played_on` does it: `MOO3_FROM`, `MOO3_TURNS`, `MOO3_DICE` and `MOO3_COMPARE_DIR` (its first lines and columns say what
-     it prints). One turn cannot show what an empire carries over: ships queued, money, planets it has scouted.
-  2. **The free planets an empire knows and leaves.** At turn 100 ours know 22.8 (played on) against 17.6, though they have as many free colony ships
-     (1.7 against 1.8). Column `free_known`; `col_sent` and `q_colony` show whether too few are ordered or sent.
-  3. **First colonies at a new star**, the only gain still short in single turns (379 against 390, z -2.7). Column `g_new_star`; `ns.txt` lists the cases and
-     `probes/zz_miss.rs` prints the ships and people of any of them.
-* People a scout finds make their planet a colony a turn later than in the original (rare).
-* What [this earlier thread](docs/handoffs/idle-fleets-at-home/handoff.md) lists under "Left" stands, but for its line on fewer planets.
+* Nothing of this question. What [the thread before](docs/handoffs/planets-from-turn-100/handoff.md) lists under "Left" stands; its order is the one to
+  go by.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* From turn 111 on `h3_1`, and from 108 on `h3_2`, hold another game's saves.
-* How often a colony ship has failed to land is not in the original's saves, so one turn from a save runs a turn behind there. `one_turn` in
-  `crates/moo3-sim/tests/planet_compare.rs` corrects for it.
-* Empire 1 of those games is a person under auto-run. Played one turn from a save it gets no orders: leave it out.
-* Growth of people has a step of 2% by dice. Listing only the cases where the original has more makes it look like a rule.
-* Output, probes and scripts are in `MOO3_RE/planets120`. The measuring test is `crates/moo3-sim/tests/planet_compare.rs` (`one_turn`, `played_on`,
-  `new_games`); `ot.py`, `prD.py` and `ntD.py` there make the tables of the three from their output. Leave the PC free of builds meanwhile.
+* A new game takes these opening orders too, so its start changed. `a_game_carried_on_by_a_newer_build_loads` lists an old build's rules by hand:
+  a rule that changes the start needs its flag there as well.
+* A trade agreement makes the stance `Treaty` with no treaty in force. Ask `Diplomacy::hostile` who fights and the stance what the front is; they are two
+  different questions.
+* In a save of the original's the policy is a turn behind the stance: it is written before the turn's orders.
+* A game under auto-run draws its policies like a computer's, so its saves say nothing about a person's.
+* A save made by an older build keeps the old policy for the first turn after loading, then follows the stance.
+* Probes and QA's gift saves of the original are in `MOO3_RE/treaty125`.
