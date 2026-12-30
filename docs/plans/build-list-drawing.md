@@ -21,6 +21,6 @@
 ## What changed
 
 The list's lines (`planet_screen/economics.rs`), unknown letters in every text (`image.rs`), and `military::graphic`, used by the
-build list, MILITARY INFO and the task force window. No turn rule. Measured again on Rosa II, the lines, arrows, light bars and
+build list, MILITARY INFO and the task force window. No turn rule. Measured again on Rosa II (full queue) and Rosa IV (empty), the lines, arrows, light bars and
 names start in the original's own columns. Tests: `build_lines_stand_where_the_originals_do`, `an_unknown_letter_is_a_gap`,
 `a_troop_ship_has_its_hulls_picture`.

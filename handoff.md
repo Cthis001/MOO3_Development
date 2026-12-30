@@ -207,6 +207,7 @@ turn rule:
 
 * What the older handoffs list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Seen beside it, not looked into: Tax Rates on ECONOMICS at Rosa IV, just loaded, reads 21% in the original and 22% in the port.
 * Letters past ASCII are drawn as `#` in the original, not in the port (known, `ui-layouts.md`, "Text sizes").
 
 ## Traps
