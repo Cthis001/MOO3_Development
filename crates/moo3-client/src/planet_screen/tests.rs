@@ -2211,33 +2211,32 @@ fn an_ordered_share_is_spent_and_kept_when_the_turn_is_played() {
             assert!(r.rejected.is_empty(), "{:?}", r.rejected);
             state
         };
-        let played = |commands| by_dice(commands, 0);
         let share = |s: &GameState| ms::planet_at(s, d.at.0, d.at.1).unwrap().budget.shares[1];
         let military = |s: &GameState| {
             let p = ms::planet_at(s, d.at.0, d.at.1).unwrap();
             moo3_sim::spending::funding(s, p, &p.budget.shares).money[1]
         };
-        let without = played(Vec::new());
+        let without = by_dice(Vec::new(), 0);
         let mut desk = Desk::new(d.state, d.at, d.layouts);
         desk.me = d.me;
         desk.press("ToPF2Btn");
         desk.slide(moo3_sim::spending::MILITARY, 35.0);
-        let with = played(desk.orders.clone());
-        assert_eq!(share(&with), 512);
         assert!(share(&without) < 100);
-        assert!(military(&with) > 5 * military(&without));
         // The original opens turn 201 with 55.5k in the bank and 3777
-        // Production Points. The dice move the points by a few, 3775 to 3785
-        // over twelve of them.
-        let same = (0..8).any(|dice| {
+        // Production Points. The dice move both a little, 55.5k or 55.6k and
+        // 3775 to 3781 over 24 of them, so one throw is to give the two
+        // together: 5 of those 24 do. The share holds on every throw.
+        let same = (0..40).any(|dice| {
             let state = by_dice(desk.orders.clone(), dice * 7919);
+            assert_eq!(share(&state), 512, "dice {dice}");
+            assert!(military(&state) > 5 * military(&without), "dice {dice}");
             let mut after = Desk::new(&state, d.at, d.layouts);
             after.me = d.me;
             after.press("ToPF2Btn");
-            assert_eq!(after.view(1).texts["RevnuRct/@16,194#2"], "55.5k AU");
-            money(&after)[4] == "3777"
+            let bank = after.view(1).texts["RevnuRct/@16,194#2"].clone();
+            bank == "55.5k AU" && money(&after)[4] == "3777"
         });
-        assert!(same);
+        assert!(same, "no dice give 55.5k AU and 3777 together");
     });
 }
 

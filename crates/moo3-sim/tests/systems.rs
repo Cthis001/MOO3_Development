@@ -1224,8 +1224,6 @@ fn real_computer_empires_scout_then_settle() {
     assert!(owned(&s) > had, "no planet was settled");
 }
 
-/// With artifacts still out, a computer empire with enough ready
-/// warships forms a task force and sends it on an Antaran expedition.
 #[test]
 fn real_new_orions_strike_an_empire_they_marked() {
     use moo3_sim::{
@@ -1314,6 +1312,79 @@ fn real_new_orions_strike_an_empire_they_marked() {
     assert_eq!(s.empires[1].smackdowns, 0);
 }
 
+/// A star across a wormhole from one a computer empire has explored is one
+/// its scouts go to, though no lane leads there. The New Orions explore
+/// nothing.
+#[test]
+fn real_computer_empires_scout_through_wormholes() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let (me, home) = (s.empires[1].id, s.empires[1].home.unwrap());
+    let nobodys = |x: &usize| {
+        let system = s.galaxy.systems[*x].as_ref();
+        system.is_some_and(|y| y.planets.iter().all(|p| p.owner.is_none()))
+            && !s.fog.is_explored(me, moo3_core::StarId(*x as u32))
+    };
+    let far = (0..s.galaxy.stars.len()).rev().find(nobodys).unwrap();
+    let far = moo3_core::StarId(far as u32);
+    // The one way out of its home is the wormhole.
+    s.galaxy.lanes.retain(|l| l.from != home && l.to != home);
+    s.galaxy.wormholes = vec![moo3_sim::galaxy::Wormhole {
+        a: far,
+        b: home,
+        two_way: false,
+        length: 5,
+    }];
+    s.fog.lanes = vec![[0; 2]; s.galaxy.lanes.len()];
+    let sent = |s: &GameState, by| {
+        let scouts = s.fleets.task_forces.iter().filter(|t| {
+            let kind = t.duty.map(|d| d.kind);
+            t.owner == by && kind == Some(moo3_sim::fleet::duty::EXPLORE)
+        });
+        scouts.count()
+    };
+    let mut before = s.clone();
+    let past = moo3_sim::PastRules {
+        wormholes_unscouted: true,
+        orions_explore: true,
+        ..Default::default()
+    };
+    let r = s.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let r = before.advance_by(&[], past);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    assert_eq!(sent(&s, me), 1);
+    assert!(s.fog.is_explored(me, far), "it came through the same turn");
+    assert_eq!(sent(&before, me), 0);
+    assert_eq!(sent(&s, s.empires[0].id), 0);
+    assert!(sent(&before, s.empires[0].id) > 0);
+}
+
+/// With artifacts still out, a computer empire with enough ready
+/// warships forms a task force and sends it on an Antaran expedition. The
+/// New Orions, with far more of them, never do.
 #[test]
 fn real_computer_empires_send_expeditions() {
     use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
@@ -1345,13 +1416,35 @@ fn real_computer_empires_send_expeditions() {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     }
-    let x = s
-        .antarans
-        .expeditions
-        .first()
-        .expect("an expedition was sent");
+    assert!(s.antarans.expeditions.is_empty(), "neither has sent one");
+    // A hundred more of a warship it has.
+    let me = s.empires[1].id;
+    let one = {
+        let designs = &s.empires[1].designs;
+        let star = |d: &moo3_sim::fleet::Design| d.kind == moo3_sim::fleet::HullKind::Star;
+        let warship = |x: &&moo3_sim::fleet::Ship| {
+            let d = &designs[usize::from(x.design)];
+            x.owner == me && !x.gone && star(d) && d.mission < 7
+        };
+        s.fleets.ships.iter().find(warship).unwrap().clone()
+    };
+    for _ in 0..100 {
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+        s.fleets.ships.push(moo3_sim::fleet::Ship {
+            id,
+            task_force: None,
+            regroup: 0,
+            ..one.clone()
+        });
+    }
+    let expedition = |by| moo3_sim::military_ai::expedition(&s, by, &[]);
+    assert_eq!(expedition(s.empires[0].id), None);
+    assert!(expedition(me).is_some());
+    let r = s.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let x = s.antarans.expeditions.first().expect("one was sent");
     let tf = &s.fleets.task_forces[x.task_force.0 as usize];
-    assert!(tf.expedition && tf.owner == x.empire);
+    assert!(tf.expedition && tf.owner == me && x.empire == me);
     assert!(tf.mission <= 4, "a warship task force: {}", tf.mission);
 }
 

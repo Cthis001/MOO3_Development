@@ -592,12 +592,198 @@ pub struct PastRules {
     /// and leaves the fighters in flight out of what each side can do
     /// ([`crate::battle::retreat_chance`]). As until network protocol 115.
     pub retreats_by_ships: bool,
+    /// The New Orions send warships out to explore, look for planets to
+    /// settle and send Antaran expeditions as the other computer empires do
+    /// ([`crate::ai`], [`crate::military_ai::expedition`]). As until network
+    /// protocol 117.
+    pub orions_explore: bool,
+    /// Computer empires send no scout to an unexplored star across a
+    /// wormhole ([`crate::ai`]). As until network protocol 117.
+    pub wormholes_unscouted: bool,
+    /// An empire's budget, the count of turns until its treasury runs dry and
+    /// what others offer it go by the gross product of the planets it holds
+    /// now, not by what those of its last turn made
+    /// ([`crate::empire::Ledger::gross_product`]). As until network
+    /// protocol 118.
+    pub budgets_by_held_planets: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 74] = [
+    pub const ALL: [PastRules; 76] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -680,6 +866,9 @@ impl PastRules {
             technologies_only_traded: false,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -763,6 +952,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -846,6 +1038,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -929,6 +1124,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1012,6 +1210,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1095,6 +1296,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1178,6 +1382,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1261,6 +1468,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1344,6 +1554,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1427,6 +1640,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1510,6 +1726,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1593,6 +1812,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1676,6 +1898,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1759,6 +1984,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1842,6 +2070,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1925,6 +2156,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2008,6 +2242,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2091,6 +2328,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2174,6 +2414,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2257,6 +2500,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2340,6 +2586,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2423,6 +2672,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2506,6 +2758,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2589,6 +2844,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2672,6 +2930,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2755,6 +3016,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2838,6 +3102,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2921,6 +3188,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3004,6 +3274,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3087,6 +3360,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3170,6 +3446,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3253,6 +3532,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3336,6 +3618,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3419,6 +3704,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3502,6 +3790,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3585,6 +3876,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3668,6 +3962,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3751,6 +4048,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3834,6 +4134,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3917,6 +4220,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4000,6 +4306,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4083,6 +4392,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4166,6 +4478,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4249,6 +4564,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4332,6 +4650,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4415,6 +4736,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4498,6 +4822,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4581,6 +4908,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4664,6 +4994,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4747,6 +5080,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4830,6 +5166,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4913,6 +5252,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4996,6 +5338,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5079,6 +5424,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5162,6 +5510,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5245,6 +5596,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5328,6 +5682,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5411,6 +5768,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5494,6 +5854,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5577,6 +5940,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5660,6 +6026,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5743,6 +6112,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5826,6 +6198,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5909,6 +6284,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5992,6 +6370,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6075,6 +6456,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6158,6 +6542,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6241,6 +6628,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6324,6 +6714,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6407,6 +6800,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6490,6 +6886,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6573,6 +6972,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6656,6 +7058,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
         PastRules {
             migration_by_star: true,
@@ -6739,6 +7144,9 @@ impl PastRules {
             technologies_only_traded: true,
             ruins_go_at_once: true,
             retreats_by_ships: true,
+            orions_explore: true,
+            wormholes_unscouted: true,
+            budgets_by_held_planets: true,
         },
     ];
 
@@ -9051,6 +9459,7 @@ impl GameState {
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
+                (e.ledger.gross_product, e.ledger.trade) = i.worked;
                 // The planets' gifts reach the treasury at the end of slot
                 // 77 (`+0x32c`), and the ledger shows the next ones
                 // (`+0x330`, empire slot 26).
@@ -10546,6 +10955,27 @@ impl GameState {
         out
     }
 
+    /// The gross product and trade of the planets `id` holds now.
+    fn held_product(&self, id: EmpireId) -> (i64, i64) {
+        let planets = self.galaxy.systems.iter().flatten();
+        let planets = planets.flat_map(|s| &s.planets);
+        let held = planets.filter(|p| p.owner == Some(id));
+        held.fold((0, 0), |(gross, trade), p| {
+            (gross + p.economy.gross_product, trade + p.economy.trade)
+        })
+    }
+
+    /// An empire's gross product and trade as the game reads them (empire
+    /// slots 37 and 38, `0x577000`, `0x576ff0`): what its planets made on its
+    /// last turn, with those it has lost since and without those it has won.
+    pub fn gross_product(&self, id: EmpireId) -> (i64, i64) {
+        if self.past.budgets_by_held_planets {
+            return self.held_product(id);
+        }
+        self.empire(id)
+            .map_or((0, 0), |e| (e.ledger.gross_product, e.ledger.trade))
+    }
+
     /// What `id` pays and takes in a turn, as the count of turns until its
     /// treasury runs dry adds them up (empire slot 281, `0x677e40`).
     /// Expenses: budget items 9, 1, 0, 2, 3, 8, 7 and 5 (the port has no
@@ -10579,15 +11009,7 @@ impl GameState {
     /// its gross product's worth of debt.
     pub fn money_left(&mut self, id: EmpireId) -> Option<i64> {
         let (expenses, income) = self.cash_flow(id);
-        let gross: i64 = self
-            .galaxy
-            .systems
-            .iter()
-            .flatten()
-            .flat_map(|s| &s.planets)
-            .filter(|p| p.owner == Some(id))
-            .map(|p| p.economy.gross_product)
-            .sum();
+        let (gross, _) = self.gross_product(id);
         let e = self.empire_mut(id)?;
         let dry = crate::empire::turns_until_broke(expenses, income, gross, e.treasury);
         if dry != crate::empire::Dry::Already {
@@ -11229,15 +11651,7 @@ impl GameState {
     /// and the intelligence budget.
     pub fn budget_available(&self, id: EmpireId) -> Option<i64> {
         let e = self.empire(id)?;
-        let gross: i64 = self
-            .galaxy
-            .systems
-            .iter()
-            .flatten()
-            .flat_map(|s| &s.planets)
-            .filter(|p| p.owner == Some(id))
-            .map(|p| p.economy.gross_product)
-            .sum();
+        let (gross, _) = self.gross_product(id);
         let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
         Some(crate::empire::budget_available(
             e.ledger.taxes,
@@ -11804,15 +12218,7 @@ impl GameState {
             .unwrap_or_default();
         let no_slaves =
             e.no_labourers || !crate::labour::allowed(&rules.government, species, e.government);
-        let gross_product = self
-            .galaxy
-            .systems
-            .iter()
-            .flatten()
-            .flat_map(|s| &s.planets)
-            .filter(|p| p.owner == Some(e.id))
-            .map(|p| p.economy.gross_product)
-            .sum();
+        let (gross_product, _) = self.gross_product(e.id);
         crate::diplomacy::Party {
             id: e.id,
             species: usize::try_from(species).unwrap_or(0),
@@ -14788,7 +15194,7 @@ impl GameState {
                 h.finish()
             }),
             (HASH_PARTS[1], stable_hash(&self.galaxy)),
-            (HASH_PARTS[2], stable_hash(&self.empires)),
+            (HASH_PARTS[2], self.empires_hash()),
             (HASH_PARTS[3], stable_hash(&self.fleets)),
             (HASH_PARTS[4], stable_hash(&self.fog)),
             (HASH_PARTS[5], stable_hash(&self.hired)),
@@ -14811,6 +15217,33 @@ impl GameState {
             empires: self.empires.iter().map(stable_hash).collect(),
             draws: self.draws,
         }
+    }
+}
+
+impl GameState {
+    /// The empires, and what each one's planets made on its last turn where
+    /// that is not what its planets of now did, so other games hash as before.
+    fn empires_hash(&self) -> u64 {
+        let empires = stable_hash(&self.empires);
+        if self.past.budgets_by_held_planets {
+            return empires;
+        }
+        let mut h = StateHasher::new();
+        let mut any = false;
+        for e in &self.empires {
+            let made = (e.ledger.gross_product, e.ledger.trade);
+            if made != self.held_product(e.id) {
+                any = true;
+                h.u32(e.id.0);
+                h.i64(made.0);
+                h.i64(made.1);
+            }
+        }
+        if !any {
+            return empires;
+        }
+        h.u64(empires);
+        h.finish()
     }
 }
 
@@ -15898,6 +16331,48 @@ mod smackdown_tests {
         s.pay_budget_items();
         assert_eq!(s.empire(a).unwrap().treasury, treasury[0] - 70);
         assert_eq!(s.empire(b).unwrap().treasury, treasury[1]);
+    }
+
+    /// An empire's gross product is what its planets made on its last turn: a
+    /// planet it lost since still counts, one it won does not, and only then
+    /// does the figure show in the hash.
+    #[test]
+    fn gross_product_stands_until_the_next_turn() {
+        let setups = [EmpireSetup {
+            name: "E".into(),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        }];
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+        let id = s.empires[1].id;
+        let system = crate::specials::tests::system(crate::planet_buildings::tests::planet(vec![]));
+        s.galaxy.systems = vec![system].into();
+        let place = |s: &mut GameState, owner| {
+            let mut planets = s.galaxy.systems.iter_mut().flatten();
+            let p = planets.find_map(|s| s.planets.first_mut()).unwrap();
+            p.owner = owner;
+            (p.economy.gross_product, p.economy.trade) = (500, 20);
+        };
+        place(&mut s, Some(id));
+        let e = s.empire_mut(id).unwrap();
+        (e.ledger.gross_product, e.ledger.trade) = (500, 20);
+        e.budget_items = [100, 0, 0, 0];
+        e.treasury = 0;
+        let mut old = s.clone();
+        old.past.budgets_by_held_planets = true;
+        assert_eq!(s.state_hash().full, old.state_hash().full);
+        assert_eq!(s.money_left(id), old.money_left(id));
+        for s in [&mut s, &mut old] {
+            place(s, None);
+        }
+        assert_eq!(s.gross_product(id), (500, 20));
+        assert_eq!(old.gross_product(id), (0, 0));
+        assert_eq!(s.money_left(id), Some(10));
+        assert_eq!(old.money_left(id), Some(0));
+        assert_ne!(s.state_hash().full, old.state_hash().full);
     }
 
     #[test]

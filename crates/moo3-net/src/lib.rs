@@ -208,8 +208,12 @@ pub use turn::{
 /// 117 what was destroyed on a planet still counts for its governor until the
 /// planet's next turn, so it is not ordered again a turn too soon, and a side
 /// in a battle decides about breaking off from its start on, by the fighters in
-/// flight too (116 was given to other work).
-pub const PROTOCOL: u16 = 117;
+/// flight too (116 was given to other work);
+/// 118 the New Orions stay at home: they send no scouts, settlers or Antaran
+/// expeditions; and computer empires' scouts go through wormholes too;
+/// 119 an empire's budget, and what others offer it, go by the gross product its
+/// planets made on its last turn, those it has lost since among them.
+pub const PROTOCOL: u16 = 119;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

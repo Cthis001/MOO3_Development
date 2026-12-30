@@ -3,7 +3,10 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the even battle at Ching](docs/handoffs/even-battle-at-ching/handoff.md),
+([the money on the turn a revolt starts](docs/handoffs/revolt-turn-taxes/handoff.md),
+[the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
+[computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
+[the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
 [computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
 [a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
 [small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
