@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
+([when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
+[Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
+[the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
 [the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
 [diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
 [what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),

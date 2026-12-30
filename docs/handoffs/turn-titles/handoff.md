@@ -26,7 +26,6 @@
 * After the ground combat phase the map comes at once, with no title, where the original has Ground Combat and Aging Galaxy for a moment.
 * A network game says "Empire Turn Commands" until everyone's orders are in, then goes to its battles or the map. The original goes
   through the same titles there.
-* The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps
 

@@ -2406,6 +2406,52 @@ fn a_new_contact_has_its_risk_the_same_turn_for_the_higher_empire() {
     assert_eq!(risks(&old), (0, 0));
 }
 
+/// On a poor planet a pod puts down less than a whole unit of people: its
+/// ship tells of the landing, but the planet stays nobody's until enough
+/// people live there (`0x69c8b0`). So a second ship tells of a landing on the
+/// same planet turns later, and only then the colony is founded. Two ships
+/// that land together found it at once.
+#[test]
+fn a_poor_planet_takes_two_colony_ships() {
+    use moo3_core::Fixed;
+    use moo3_sim::reports::{kind, Value};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    s.empires[1].controller = moo3_sim::Controller::Human;
+    let fleet = s.fleet_rules.as_mut().unwrap();
+    std::sync::Arc::make_mut(fleet).colonists.colony = [Fixed::from_ratio(1, 2).unwrap(); 8];
+    let first = s.fleets.task_forces[tf.0 as usize].rings.core[0];
+    let second = moo3_core::ShipId(s.fleets.ships.len() as u32);
+    let mut twin = s.fleets.ships[first.0 as usize].clone();
+    twin.id = second;
+    s.fleets.ships.push(twin);
+    // Lands these ships and gives what their owner is told of the planet.
+    let send = |s: &mut moo3_sim::GameState, ships: &[moo3_core::ShipId]| {
+        let t = &mut s.fleets.task_forces[tf.0 as usize];
+        (t.disbanded, t.rings.core) = (false, ships.to_vec());
+        t.colonize = Some((home, orbit));
+        for ship in ships {
+            s.fleets.ships[ship.0 as usize].task_force = Some(tf);
+        }
+        let turn = s.advance(&[]);
+        let here = Some(Value::Planet { star: home, orbit });
+        let mine = turn.reports.into_iter();
+        let mine = mine.filter(|r| r.empire == me && r.value1 == here);
+        mine.map(|r| r.kind.to_string()).collect::<Vec<_>>()
+    };
+    let mut both = s.clone();
+    let landed = kind::COLONY_SHIP_LANDED;
+
+    assert_eq!(send(&mut s, &[first]), [landed]);
+    let p = planet_at(&mut s, home, orbit);
+    assert_eq!((p.owner, p.settlers()), (None, vec![me]));
+    assert_eq!(send(&mut s, &[second]), [landed, kind::NEW_COLONY]);
+    assert_eq!(planet_at(&mut s, home, orbit).owner, Some(me));
+
+    let told = send(&mut both, &[first, second]);
+    assert_eq!(told, [landed, landed, kind::NEW_COLONY]);
+    assert_eq!(planet_at(&mut both, home, orbit).owner, Some(me));
+}
+
 /// Empires that never met can fight, and a battle does not make them meet
 /// (nothing in battle, bombardment or invasion calls `0x5bd720`).
 #[test]
