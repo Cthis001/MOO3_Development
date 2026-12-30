@@ -1,9 +1,10 @@
-# Handoff: a host that stops answering is named, and soon (row 4.21), 2026-12-30
+# Handoff: diplomacy and spy messages between two players (row 8.4), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
+([a host that stops answering](docs/handoffs/silent-host/handoff.md),
+[a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
 [Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
 [the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
@@ -185,34 +186,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/silent-host.md); the rules are in [multiplayer-protocol.md](docs/design/multiplayer-protocol.md) ("What the players
-are told"). No turn rule and no message changed, `PROTOCOL` stays.
+[Plan and outcome](docs/plans/two-player-messages.md). The game did not change: all three of QA's findings are the
+original's own. Read in its program, not seen on its screen.
 
-* **A guest hears after 10 seconds that the host is not answering**: a line in the chat panel, and "(not answering)" beside the host's
-  name on "Empire Turn Commands". It hears too when the host answers again. The minute before the game goes on without the host stays.
-* **"This computer did not answer" is said only to a computer that stood still.** The guest took a stopped host for one that plays on,
-  since Windows takes a connection for a stopped program too. Now the game has to answer (`ask_at_port`).
-* So a guest with a stopped host takes the game over, as when the host has left. With three players the two who are left play on
-  together; before, each was told that the others played on, and stopped.
-* A computer that was cut off but not asleep, and finds the others playing, is told that it lost touch with the host.
+* **A technology gift says "exchange items with us"** in the original too (bug 177). The "a gift of ..." lines are never used.
+* **A Peace Accord ends "on these terms: ."** The original has a place for the terms and never fills it (bug 117). An
+  armistice and a conditional surrender read the same.
+* **One spy captured and slain in one turn** is right: caught by the secret police, then killed under questioning later
+  in the same turn. The original tells both.
+* New tests: `a_real_peace_accord_names_no_terms`, `a_spy_can_be_caught_and_killed_in_one_turn`.
 
-## Checked
+## For QA
 
-* In two windows on one PC, the host's process stopped for 82 seconds while the guest waited in a turn: the notice is there at 13 seconds;
-  at 75 the guest has turn 2 and the box "Network connection lost."; the woken host is told that the others play on without it.
-* All tests of the client, clippy and formatting pass. New tests: a silent host with one guest and with two, between turns and in one; a host
-  that answers again; a guest that was cut off; the chat panel stays open under the box.
-* The chat panel shut as the turn came, with the words about the lost host in it: it stays open now while the box is up.
+Do not report these three again. A picture of the original showing one is still welcome.
 
 ## Left
 
-* Between two PCs, and with three windows, it was not played; three players only in a test.
-* On one PC a stopped host keeps the port, so with three players there the first in line cannot take over and is told so.
-* The notice is not shown over a network battle: there only the chat tab blinks.
+* What the [last thread](docs/handoffs/silent-host/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `MOO3_RE/silent_host/sh.py SECONDS TAG` plays it with two windows of a test build on port 25811 (`DEFAULT_PORT` changed for the build only,
-  never committed).
-* A connection that is taken says nothing about the game behind it, only an answer does.
+* `%value%` is not an unknown word to the original: it is read from a field (`0x957f84` + `0x118`) nothing writes.

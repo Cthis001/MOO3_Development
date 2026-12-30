@@ -188,6 +188,15 @@ Every empire runs phase 1, then every empire phase 2, and so on.
    Then each again: a second act if insertion granted it, Disguises
    lowers fingered by one, luck under 1 loses the spy, under 6 exposes it.
 
+So one spy can be caught and killed in one turn, with both lines told (QA's
+Coyote, 2026-12-29). The turn step (`0x4d21f0`) calls slots 51 to 55 in order. In
+phase 3 the questioning (`0x68c060`) sets status 4 and posts `SpyPrisonSqueeze`
+("captured and is being questioned"); in phase 5 the same spy, now in prison,
+rolls prison (`0x68b8c0`), can be questioned again and die with
+`SpyDeadKilledSqueeze`, whose three texts are `SPY19` ("slain"), `SPY20` and
+`SPY21` ("during questioning"). Being caught while inserted (phase 4) does the
+same. A report posted is never taken back. The port's phases are the same.
+
 ### The dice
 
 A roll is `[1, die]` plus the spy's modifier (`0x68e2a0`), matched to the
