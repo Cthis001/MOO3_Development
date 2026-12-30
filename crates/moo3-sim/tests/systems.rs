@@ -16582,18 +16582,26 @@ fn computer_winners_attack_the_planet_they_won() {
 #[test]
 fn a_third_empires_fleet_keeps_a_won_planet_from_attack() {
     use moo3_sim::battle_missions::Came;
-    let (s, me, star, _) = orbital_setup(0);
+    let (s, me, star, orbit) = orbital_setup(0);
     let mut fought = s.clone();
     let found = moo3_sim::battle::find_battles(&s);
     let (mut battles, mut planned) = moo3_sim::battle::fight_scheduled_battles(&mut fought, &found);
     let attacks = |battles: &[_], planned: &[_]| {
         moo3_sim::bombardment::phase(&mut fought.clone(), battles, planned).len()
     };
+    // As when the player orders Assault Planet and wins.
+    battles[0].winner = Some(me);
+    battles[0].called_off = false;
+    let won = battles[0].clone();
+    assert_eq!((battles.len(), won.star), (1, star));
+    let ours = won.side_of(me).unwrap();
+    let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+    let at = system.planets.iter().position(|p| p.orbit == orbit);
+    planned[0].missions[ours] = moo3_sim::battle_missions::ASSAULT;
+    planned[0].came = Came::Fought(at);
     assert_eq!(attacks(&battles, &planned), 1);
     let third = moo3_core::EmpireId(9);
-    let (won, plan) = (battles[0].clone(), planned[0].clone());
-    assert_eq!((won.winner, won.star), (Some(me), star));
-    let ours = won.side_of(me).unwrap();
+    let plan = planned[0].clone();
     let mut other = won.clone();
     other.empires[1 - ours] = third;
     other.winner = None;
