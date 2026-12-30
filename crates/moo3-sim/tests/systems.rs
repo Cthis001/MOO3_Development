@@ -1122,6 +1122,8 @@ fn computer_empires_send_colony_ships() {
     for &x in &near {
         s.fog.explore(&mut s.galaxy, me, x);
     }
+    // As a turn that ended with this map would have found.
+    s.empires[1].may_settle = true;
     let owned = |s: &GameState| {
         s.galaxy
             .systems
@@ -1151,6 +1153,58 @@ fn computer_empires_send_colony_ships() {
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     }
     assert!(owned(&s) > before, "no planet was settled");
+}
+
+/// What a planet is worth to a computer's colony ship goes by the people
+/// aboard: where natives fill every region only a ship of theirs goes
+/// (`0x4622c0`, network protocol 126).
+#[test]
+fn colony_ships_go_where_the_people_aboard_may_live() {
+    use moo3_core::{Fixed, StarId};
+    use moo3_sim::{Command, Controller, EmpireSetup, GameState};
+    let mut config = fleet_config();
+    let missions = &mut std::sync::Arc::make_mut(config.fleet.as_mut().unwrap())
+        .task_forces
+        .missions;
+    let settle = missions[2].clone();
+    missions.resize(7, settle);
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    for star in 0..s.galaxy.stars.len() {
+        s.fog.explore(&mut s.galaxy, me, StarId(star as u32));
+    }
+    s.empires[1].may_settle = true;
+    let planets = s.galaxy.systems.iter_mut().flatten();
+    for p in planets.flat_map(|x| &mut x.planets) {
+        for r in p.body.regions.iter_mut().filter(|_| p.owner.is_none()) {
+            r.population = Fixed::ONE;
+            r.people = Some(NATIVES);
+            r.holder = None;
+        }
+    }
+    let goes = |s: &GameState| {
+        moo3_sim::ai::orders(s, me).iter().any(|c| {
+            matches!(
+                c,
+                Command::Colonize { .. }
+                    | Command::FormColonyTaskForce { .. }
+                    | Command::SettleInSystem { .. }
+            )
+        })
+    };
+    assert!(!goes(&s), "its own people have nowhere to live");
+    for ship in s.fleets.ships.iter_mut().filter(|x| x.owner == me) {
+        ship.people = Some(NATIVES);
+    }
+    assert!(goes(&s), "the natives' kin do");
 }
 
 /// A computer empire's scouts head out to unexplored stars, and with what
@@ -13281,16 +13335,24 @@ fn settling_waits_for_the_neighbours_to_be_explored() {
     assert!(!may_settle(&s, me));
     s.turn = 8;
     assert!(may_settle(&s, me));
+    // A turn that ends with all of them explored lets it, not the map as it
+    // stands before (network protocol 126).
     s.turn = 3;
     s.fog.explore(&mut s.galaxy, me, near[0]);
-    assert!(may_settle(&s, me));
-    // The other empire's map does not help it, and without a capital
-    // it waits for turn 9.
-    assert!(!may_settle(&s, s.empires[2].id));
-    s.empires[1].capital = None;
     assert!(!may_settle(&s, me));
-    s.turn = 8;
+    let mut lost = s.clone();
+    s.advance(&[]);
     assert!(may_settle(&s, me));
+    // The other empire's map does not help it.
+    assert!(!may_settle(&s, s.empires[2].id));
+    // It goes on when the capital falls, but does not start without one.
+    s.empires[1].capital = None;
+    assert!(may_settle(&s, me));
+    lost.empires[1].capital = None;
+    lost.advance(&[]);
+    assert!(!may_settle(&lost, me));
+    lost.turn = 8;
+    assert!(may_settle(&lost, me));
 }
 
 /// The Colonization policy (order 80) is each empire's own, off at the

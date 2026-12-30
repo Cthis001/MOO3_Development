@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet won while a third empire's fleet is there](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
+([why computer empires held fewer planets at turn 100](docs/handoffs/colony-ships-choose/handoff.md),
+[a third empire's fleet at a won planet](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
 [a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
 [how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
 [saves of older rules with destroyed buildings](docs/handoffs/ruins-in-older-saves/handoff.md),
@@ -215,7 +216,7 @@ the host's computer were why. Nobody ever said goodbye: a guest who quit only cl
   program does not wait for its threads).
 * The host looks for its players after a stop only if one of those lost since did not say goodbye.
 * A guest who is leaving no longer takes the game over for a moment when the host lets go of it.
-* No turn rule changed; the protocol number stays 125.
+* No turn rule changed; the protocol number stays 126.
 
 The other thing QA saw (host stopped for 85 seconds, two players) is by design: the guest has the game, and the host is told to join it.
 
@@ -223,15 +224,17 @@ The other thing QA saw (host stopped for 85 seconds, two players) is by design: 
 
 * Two windows, host stopped for 12 seconds: a guest who quits after it is told in 1.6 seconds, one who quits during it 0.6 seconds after the host goes on; the
   old code took 19. A guest that is killed still sets off the search (20 seconds), as before.
-* Network tests, also with `starve.py` (8 copies on two processors with two busy loops of high priority).
+* Network tests, also with `starve.py` (8 copies on two processors with two busy loops of high priority). The tests
+  of a woken player and a relay (`a_woken_`) fail now and then under that load, on the old code as often: in 5 of 24 copies against 4 of 16 side by side.
 
 ## Left
 
 * The other way round is not done: a guest whose computer has just stood still, and whose host then leaves on purpose, still looks up to 15 seconds for the
   host before it goes on (row 4.20). A host does not say goodbye.
 * A guest that crashes or is killed after a stop still costs the search. Nothing can tell it from one that gave the host up.
+* Under such load a relay takes so long that a woken player's 60 seconds run out, or players who take over miss each other in their 15. It was so before.
 * Not tried between two PCs with a real sleep, nor through a relay.
-* What [the thread before](docs/handoffs/third-fleet-at-a-won-planet/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
+* What [the thread before](docs/handoffs/colony-ships-choose/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
   "Left" stands. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
