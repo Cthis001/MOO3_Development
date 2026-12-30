@@ -212,4 +212,6 @@ what they list under "Left", as do the older ones they name.
 
 * The state's hash counts every random number drawn, so one draw too many refuses a save with nothing else different.
 * A save that loads by its stored state says nothing about its older turns: the next change of the state's layout plays them.
+* Run a new guard on the faulty code too: this one passed there at first, as its ships had no hull and so no strength, and the
+  computer rolls for no target then.
 * QA adds saves while you test. Name copies by content, not by their place in a list.

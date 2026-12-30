@@ -39,4 +39,5 @@ On copies, in the built game on the original's files:
 
 * PSILON turns 52 and 53, `dea_t201`, all 59 different saves in QA's folder, and 11 saves with a person's battle orders load.
 * Of 197 older saves kept by earlier work, 0847e87e loads 184. All of those load, and 3 it refuses. The other 10 are refused by both.
-* The lines of `past-battles.txt` come out as the builds they stand for wrote them. No rule of today's game changed.
+* The lines of `past-battles.txt` come out as builds with those rules wrote them. The code before the fix gets the 22 oldest wrong
+  (protocols until 49), so the test would have caught it. No rule of today's game changed.
