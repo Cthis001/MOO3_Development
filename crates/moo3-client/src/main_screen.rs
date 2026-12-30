@@ -1571,6 +1571,19 @@ pub const GIVEN_UP_LINES: [&str; 3] = [
     "To play with them again, join their game from MULTI-PLAYER.",
     ALONE_HERE,
 ];
+/// The same where this machine was there all the time.
+pub const CUT_OFF_LINES: [&str; 3] = [
+    "This computer lost touch with the host, and the others play on without you.",
+    GIVEN_UP_LINES[1],
+    ALONE_HERE,
+];
+/// What the chat panel says, after the empire's name, when the host has said
+/// nothing for a while, and when it does again.
+pub const HOST_SILENT: &str =
+    "hosts the game and is not answering. After a minute the game goes on without them.";
+pub const HOST_ANSWERS: &str = "is answering again.";
+/// What follows the name of a host that is silent while its players wait.
+const NOT_ANSWERING: &str = "(not answering)";
 /// This computer hosts and was away, and nobody plays on without it.
 pub const WOKE: &str = "This computer did not answer for a while, and the other players are gone.";
 /// What the chat panel says when a player leaves, after their empire's
@@ -1581,11 +1594,12 @@ pub const PLAYER_LEFT: (&str, &str) = (
 );
 
 /// [`WAIT_PLAYERS`]'s words, `ended` being the empires whose players have
-/// ended their turn.
+/// ended their turn and `silent` the host's while it does not answer.
 pub fn wait_players(
     state: &GameState,
     ended: &std::collections::BTreeSet<EmpireId>,
     [back, gone]: [&std::collections::BTreeSet<EmpireId>; 2],
+    silent: Option<EmpireId>,
     words: &dyn Fn(&str) -> Option<String>,
 ) -> View {
     // The New Orions count too (slot 0, a computer's).
@@ -1596,9 +1610,10 @@ pub fn wait_players(
         moo3_sim::Controller::Human => !gone.contains(&e.id),
         _ => back.contains(&e.id),
     };
-    let people = living()
-        .filter(person)
-        .map(|e| (e.name.clone(), ended.contains(&e.id)));
+    let people = living().filter(person).map(|e| match silent == Some(e.id) {
+        true => (format!("{} {NOT_ANSWERING}", e.name.trim()), false),
+        false => (e.name.clone(), ended.contains(&e.id)),
+    });
     // They order once everyone's turn is in.
     let computers = living().filter(|e| !person(e)).count();
     wait_lines(WAIT_TITLE, people, computers, words)
