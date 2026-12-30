@@ -322,6 +322,27 @@ save as saved and is changed only by order 72 (see "The viceroy switch"
 below). Every planet in the saves in hand has it set. Since pass 102
 the seats are drawn too (below).
 
+## What was destroyed the turn before
+
+A building or area destroyed in a turn (by a revolt, a bombardment, an
+event) is marked and goes only as the planet's next turn starts
+(`0x6a5760`), after the governor has run. For the governor:
+
+* the planet still has the building (slot `0x448`, `0x6a33a0`) and the
+  region too (slot `0xd0`, `0x6c0490`): neither is offered again yet. The
+  bases are counted without the destroyed (`0x6a3790`);
+* an area still takes its general slot (region slot `0x7c`, `0x6bc6e0`),
+  is one of its kind in the scoring (slot `0x80`, `0x6bc950`; planet slot
+  `0x490`) and has its jobs (`0x6bf8a0`), but is not among those built
+  (slot `0xc4`, `0x6c0210`) and takes no building (slot `0xc8`,
+  `0x6c0290`);
+* a seat in it is not there (region slot `0xcc`; area slot 25,
+  `0x669940`, passes over what is marked), nor is any other area building
+  lost from an area that stands.
+
+In the port: `planet_buildings::Ruin` and `with_ruins` (protocol 117,
+[plan](../plans/ching-even-battle.md)).
+
 ## The spending split (`0x64c910`, pass 101)
 
 The governor's last step sets the planet's spending shares (colony

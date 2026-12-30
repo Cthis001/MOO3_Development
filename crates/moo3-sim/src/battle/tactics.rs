@@ -226,6 +226,8 @@ pub struct Tactics {
     before_reaches: bool,
     /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
     stops_when_decided: bool,
+    /// As until network protocol 115 ([`Tactics::retreats_by_ships`]).
+    retreats_by_ships: bool,
     /// As until network protocol 85 ([`Tactics::takes_fighters_away`]).
     takes_fighters_away: bool,
     /// The side whose moons keep a lookout too ([`Tactics::moons_look`]).
@@ -346,6 +348,7 @@ impl Tactics {
             before_volleys: false,
             before_reaches: false,
             stops_when_decided: false,
+            retreats_by_ships: false,
             takes_fighters_away: false,
             moons: None,
             volley: (0, Vec::new()),
@@ -591,6 +594,18 @@ impl Tactics {
     /// decided or its time was up.
     pub(super) fn stops_when_decided(&mut self) {
         self.stops_when_decided = true;
+    }
+
+    /// As until network protocol 115: a side first decided whether to break
+    /// off five seconds in, and did not count the fighters in flight.
+    pub(super) fn retreats_by_ships(&mut self) {
+        self.retreats_by_ships = true;
+    }
+
+    /// Whether a side decides about breaking off from the start on, and
+    /// counts the fighters in flight.
+    pub(super) fn retreats_by_all(&self) -> bool {
+        !self.retreats_by_ships
     }
 
     /// Whether a battle goes on for [`super::CLOSING`] once it is decided.

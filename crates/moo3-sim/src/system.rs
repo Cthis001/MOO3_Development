@@ -239,6 +239,9 @@ pub struct Planet {
     /// Its buildings marked to be pulled down (building `+0x1e`, orders 25
     /// to 27). See [`crate::demolition`].
     pub condemned: Vec<crate::demolition::Condemned>,
+    /// What was destroyed here since its last turn began, which counts as
+    /// there for some things until its next.
+    pub ruins: Vec<crate::planet_buildings::Ruin>,
     /// The ability of the leader in its job (planet `+0x20`), and the
     /// empire whose leader he is. Made on the planet's first turn and kept
     /// until its owner loses it.
@@ -729,6 +732,7 @@ impl StarSystem {
             system.planets.push(Planet {
                 migration_targets: 0,
                 condemned: Vec::new(),
+                ruins: Vec::new(),
                 leader: None,
                 name: String::new(),
                 moves: Default::default(),
@@ -977,6 +981,21 @@ impl StableHash for Planet {
             h.u8(c.slot);
             h.bytes(&c.id.0);
         }
+        for r in &self.ruins {
+            use crate::planet_buildings::Ruin;
+            h.u8(0x78);
+            match *r {
+                Ruin::Planet(id) => h.bytes(&id.0),
+                Ruin::Region(r, id) => {
+                    h.u8(r);
+                    h.bytes(&id.0);
+                }
+                Ruin::Area(r, kind) => {
+                    h.u8(r);
+                    h.u8(kind);
+                }
+            }
+        }
         if let Some((e, ability)) = self.leader {
             h.u8(0x77);
             h.value(&e);
@@ -1164,6 +1183,7 @@ impl Planet {
         let mut planet = Planet {
             migration_targets: 0,
             condemned: Vec::new(),
+            ruins: Vec::new(),
             leader: None,
             name: String::new(),
             moves: Default::default(),

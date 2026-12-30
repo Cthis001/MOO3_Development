@@ -8737,6 +8737,7 @@ pub(crate) mod tests {
         moo3_sim::system::Planet {
             migration_targets: 0,
             condemned: Vec::new(),
+            ruins: Vec::new(),
             leader: None,
             name: String::new(),
             moves: Default::default(),

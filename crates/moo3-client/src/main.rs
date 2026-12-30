@@ -22498,6 +22498,7 @@ mod tests {
         let planet = |orbit: u8| moo3_sim::system::Planet {
             migration_targets: 0,
             condemned: Vec::new(),
+            ruins: Vec::new(),
             leader: None,
             name: String::new(),
             moves: Default::default(),
