@@ -1,9 +1,10 @@
-# Handoff: saves of older builds load again (row 7.1), 2026-12-30
+# Handoff: five battles of the long game (row 9.99), 2026-12-29
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
+([saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
+[unspent Unrest money and calm planets at Urna](docs/handoffs/unspent-unrest-money/handoff.md),
 [revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
 [diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
@@ -189,31 +190,27 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/older-saves-load.md). No rule of today's game changed, so the network protocol stays 111.
+[Plan and outcome](docs/plans/long-game-battles.md). One turn rule: protocol 112.
 
-* PSILON turn 52 and QA's `dea_t201` were refused since PRs 798 and 804 or 805. Two causes, both in how old rules are kept:
-  a battle by the rules until protocol 49 rolled its dice twice, and a game's opening orders went by today's rules
-  instead of those of the build that began it.
-* PSILON turn 53 was not a second break: its stored state cannot be read after PR 799, so it plays every turn, as designed.
-* A refused save now names the turn where it really stops. It said turn 1 whatever the turn was.
-* New kept file `crates/moo3-net/tests/saves/past-battles.txt`: what a game full of battles comes to by every build's rules.
-  The kept saves had no space battle, so nothing caught the first cause.
+* **The New Orions' punishment strike bombards the planet of any battle it wins** while they are at war with the empire it is for, on its way
+  too, and its ships go home at once when it has reached its planet (`bombardment::Place::strike`,
+  `PastRules::strikes_at_target_only`). Two of the five, Barnard on turn 59 and Proxima on turn 46, were this.
+* **The other three are chance**, and no battles: Sol and Werawaug on turn 37 and Ladon on turn 95 are random events such as earthquakes.
+* No planet had another owner; what differed was whether a planet was struck.
 
-## For whoever changes a rule next
+## For QA
 
-* A new entry of `PastRules::ALL` needs its line in `past-battles.txt`: `cargo test -p moo3-net --test saves -- --ignored` adds
-  it along with `rules-N.moo3save`. It never changes a line. The test fails until it is there.
-* An old rule must be whole: no extra dice, no extra look, under the old flag.
-* Load a few of QA's old saves in the new build before merging a change to the turn's rules.
+Nothing to click. An empire that declares war on the New Orions may now lose people on a planet between Orion and the one they punish.
 
 ## Left
 
+* **At Ching on turns 92 and 93 of the long game** empires 6 and 7 fight with even forces away from the planets, and the port has the other
+  winner than the original, with 60 of 60 dice; the winner then bombards Ching II. Not looked into: the ships are in the plan above.
+* What the notes on [unspent Unrest money](docs/handoffs/unspent-unrest-money/handoff.md) and [Ching](docs/handoffs/ching-revolts/handoff.md)
+  list under "Left" stands, but for the five battles.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The state's hash counts every random number drawn, so one draw too many refuses a save with nothing else different.
-* A save that loads by its stored state says nothing about its older turns: the next change of the state's layout plays them.
-* Run a new guard on the faulty code too: this one passed there at first, as its ships had no hull and so no strength, and the
-  computer rolls for no target then.
-* QA adds saves while you test. Name copies by content, not by their place in a list.
+* A planet marked struck with 4 is not always a battle: earthquakes and other random events mark it too. Look whether an enemy is there first.
+* `0x49c460` disbands a task force at once; order 79 (`0x49c1a0`) only marks it for its sector's next turn.

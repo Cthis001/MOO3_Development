@@ -2726,7 +2726,14 @@ marked:
    planet it then posts a `tClearOrionSmackdownEvent` with the task forces
    and, when the owner is still that empire, the owner. The event
    (`0x5a6e10`) clears that empire's count (slot 110) and breaks up every
-   task force of the list that is still alive (`0x49c460`).
+   task force of the list that is still alive (`0x49c460`), at once.
+
+   So a strike held up on its way bombards there as well when the New Orions
+   are at war with the empire it is for, and goes on: Barnard on turn 59 of
+   the long game, on the way to Ching. Ported with protocol 112 as
+   `bombardment::Place::strike`, after the battle like any computer's step
+   ([plan](../plans/long-game-battles.md)). Until then
+   (`PastRules::strikes_at_target_only`) it was as the next paragraphs say.
 
 The port has the mark (`Empire::smackdown`, the order `MarkSmackdown`
 that the New Orions' AI sends in its answer to a declaration of war) and
@@ -2746,7 +2753,7 @@ the planet's star, the strike takes the shortest way over every link
 (`military_ai::any_route`): the original's way (`0x6d3f40` with flags 4)
 is not traced, and the New Orions explore little.
 
-**The arrival in the port (pass 151):** the New Orions' orders run
+**The arrival in the port (pass 151, until protocol 111):** the New Orions' orders run
 `military_ai::smackdown_arrival`. There are no battles at
 planets yet, so it runs each turn for their attack task forces that are
 not moving and are at their target star. Base designs of the owner at
