@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([why computer empires held fewer planets at turn 100](docs/handoffs/colony-ships-choose/handoff.md),
+([how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
+[why computer empires held fewer planets](docs/handoffs/planets-build-up/handoff.md),
 [a third empire's fleet at a won planet](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
 [a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
 [how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
@@ -216,7 +217,7 @@ the host's computer were why. Nobody ever said goodbye: a guest who quit only cl
   program does not wait for its threads).
 * The host looks for its players after a stop only if one of those lost since did not say goodbye.
 * A guest who is leaving no longer takes the game over for a moment when the host lets go of it.
-* No turn rule changed; the protocol number stays 126.
+* No turn rule changed; the protocol number stays 127.
 
 The other thing QA saw (host stopped for 85 seconds, two players) is by design: the guest has the game, and the host is told to join it.
 
@@ -235,7 +236,7 @@ The other thing QA saw (host stopped for 85 seconds, two players) is by design: 
 * A guest that crashes or is killed after a stop still costs the search. Nothing can tell it from one that gave the host up.
 * Under such load a relay takes so long that a woken player's 60 seconds run out, or players who take over miss each other in their 15. It was so before.
 * Not tried between two PCs with a real sleep, nor through a relay.
-* What [the thread before](docs/handoffs/colony-ships-choose/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
+* What [the thread before](docs/handoffs/spy-sabotage/handoff.md) and [the one on looking once](docs/handoffs/looks-once/handoff.md) list under
   "Left" stands. The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
