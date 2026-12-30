@@ -176,7 +176,8 @@ pub(crate) struct Report {
     /// has explored, with no other empire's colony on the way (slot
     /// `0xb4`).
     pub reach: bool,
-    /// Every link from the star is known to it (slot `0x94`).
+    /// Every link from the star is known to it and leads only to its own
+    /// systems (slot `0x94`).
     pub interior: bool,
     pub own_colony: bool,
     pub own_outpost: bool,
@@ -206,6 +207,10 @@ pub(crate) struct Map<'a> {
     pub diplomacy: &'a crate::diplomacy::Diplomacy,
     /// The empire's capital: its home star.
     pub home: Option<StarId>,
+    /// By star, whether it lies inside the empire
+    /// ([`crate::frontier::inside`]). `None` by the older rule: wherever the
+    /// empire knows every lane. Only the report reads it.
+    pub inside: Option<&'a [bool]>,
 }
 
 impl Map<'_> {
@@ -243,9 +248,12 @@ impl Map<'_> {
             || self.explored(empire, star) && there().all(|e| self.diplomacy.in_treaty(empire, e))
     }
 
-    /// Slot `0x94`: each link from the star known to the empire (one end
-    /// explored).
+    /// Slot `0x94` (`0x6d5740`): each link from the star is known to the
+    /// empire (one end explored) and enclosed by its systems.
     fn interior(&self, empire: EmpireId, star: usize) -> bool {
+        if let Some(inside) = self.inside {
+            return inside.get(star).copied().unwrap_or(true);
+        }
         self.links.near.get(star).map_or(true, |l| {
             l.iter()
                 .all(|&n| self.explored(empire, star) || self.explored(empire, n))

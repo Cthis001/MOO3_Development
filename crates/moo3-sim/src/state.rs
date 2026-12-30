@@ -612,12 +612,122 @@ pub struct PastRules {
     /// no more readily at the higher difficulties
     /// (`GameState::plays_as_person`). As until network protocol 119.
     pub auto_run_battles_unpaired: bool,
+    /// A task force whose last ship was lost in this turn's battle still keeps
+    /// colony and outpost ships from landing at its star that turn
+    /// ([`crate::colonize::land_colonies`]). As until network protocol 122.
+    pub lost_keep_away: bool,
+    /// Whether farms can work in a region goes by the planet's owner's race,
+    /// not by the people who live there: no farm is queued, and a queued one
+    /// is dropped, where only the latter could farm
+    /// ([`crate::improvements::RegionFacts::farms`]). As until network
+    /// protocol 122.
+    pub owners_farm: bool,
+    /// A colony ship that lands this turn still blockades the systems at its
+    /// star that turn, also those of empires after its owner
+    /// ([`crate::blockade::lifted`]). As until network protocol 122.
+    pub landed_blockade: bool,
+    /// To the worth of a planet a colony ship picks, a star is inside an
+    /// empire as soon as the empire knows its lanes, though they need not
+    /// lead only to its own systems ([`crate::frontier::inside`]). As until
+    /// network protocol 122.
+    pub known_is_inside: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 77] = [
+    pub const ALL: [PastRules; 78] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -704,6 +814,10 @@ impl PastRules {
             wormholes_unscouted: false,
             budgets_by_held_planets: false,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -791,6 +905,10 @@ impl PastRules {
             wormholes_unscouted: false,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -878,6 +996,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -965,6 +1087,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1052,6 +1178,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1139,6 +1269,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1226,6 +1360,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1313,6 +1451,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1400,6 +1542,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1487,6 +1633,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1574,6 +1724,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1661,6 +1815,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1748,6 +1906,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1835,6 +1997,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1922,6 +2088,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2009,6 +2179,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2096,6 +2270,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2183,6 +2361,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2270,6 +2452,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2357,6 +2543,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2444,6 +2634,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2531,6 +2725,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2618,6 +2816,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2705,6 +2907,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2792,6 +2998,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2879,6 +3089,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2966,6 +3180,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3053,6 +3271,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3140,6 +3362,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3227,6 +3453,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3314,6 +3544,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3401,6 +3635,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3488,6 +3726,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3575,6 +3817,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3662,6 +3908,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3749,6 +3999,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3836,6 +4090,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3923,6 +4181,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4010,6 +4272,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4097,6 +4363,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4184,6 +4454,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4271,6 +4545,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4358,6 +4636,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4445,6 +4727,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4532,6 +4818,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4619,6 +4909,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4706,6 +5000,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4793,6 +5091,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4880,6 +5182,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4967,6 +5273,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5054,6 +5364,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5141,6 +5455,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5228,6 +5546,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5315,6 +5637,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5402,6 +5728,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5489,6 +5819,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5576,6 +5910,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5663,6 +6001,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5750,6 +6092,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5837,6 +6183,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5924,6 +6274,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6011,6 +6365,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6098,6 +6456,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6185,6 +6547,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6272,6 +6638,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6359,6 +6729,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6446,6 +6820,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6533,6 +6911,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6620,6 +7002,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6707,6 +7093,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6794,6 +7184,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6881,6 +7275,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6968,6 +7366,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7055,6 +7457,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7142,6 +7548,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7229,6 +7639,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
         PastRules {
             migration_by_star: true,
@@ -7316,6 +7730,10 @@ impl PastRules {
             wormholes_unscouted: true,
             budgets_by_held_planets: true,
             auto_run_battles_unpaired: true,
+            lost_keep_away: true,
+            owners_farm: true,
+            landed_blockade: true,
+            known_is_inside: true,
         },
     ];
 
@@ -9084,7 +9502,7 @@ impl GameState {
                 viceroys_ran: kept_upkeep.iter().any(|k| k.0 == e.id),
                 conquests_in_battle: past.conquests_in_battle,
                 owners_work_moons: past.before_prompt_footing,
-                owners_judge_sites: past.owners_judge_sites,
+                sites: crate::homeworld::SiteRules::of(&past),
                 // Paid with the orders (`pay_budget_items`), which do
                 // not come while a game is made.
                 military_grants: if e.alive && !opening {
@@ -9589,7 +10007,7 @@ impl GameState {
             );
             let rates = self.maintenance_rates();
             let garrisons = crate::fleet::garrison_upkeep(&rates, &self.empires, &self.fleets);
-            let lifted = crate::blockade::lifted(self);
+            let lifted = crate::blockade::lifted(self, || self.landed_fleets(rules));
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let links = crate::homeworld::Links::new(&self.galaxy);
             let calmed = std::mem::take(&mut self.calmed);
@@ -9725,7 +10143,7 @@ impl GameState {
                     rules,
                     &fleet.colonists,
                     &self.diplomacy,
-                    self.past.retreated_keep_away,
+                    &self.past,
                 );
                 steps.at(Step::TaskForceShips, &self.reports);
                 self.reports.extend(told);
@@ -9736,7 +10154,7 @@ impl GameState {
                     rules,
                     &fleet.colonists,
                     &self.diplomacy,
-                    self.past.retreated_keep_away,
+                    &self.past,
                 );
                 steps.at(Step::SystemShips, &self.reports);
                 self.reports.extend(landed);
@@ -10741,6 +11159,51 @@ impl GameState {
             };
             self.kill(id, reason);
         }
+    }
+
+    /// The fleets as this turn's colony and outpost ships will leave them once
+    /// they have landed; `None` by an earlier build's rule
+    /// ([`PastRules::landed_blockade`]).
+    fn landed_fleets(&self, rules: &crate::homeworld::RaceRules) -> Option<crate::fleet::Fleets> {
+        let fleet = self.fleet_rules.as_ref()?;
+        if self.past.landed_blockade {
+            return None;
+        }
+        let (mut fleets, mut systems) = (self.fleets.clone(), self.galaxy.systems.clone());
+        let empires = self.settling_views();
+        let facts = (&fleet.colonists, &self.diplomacy, &self.past);
+        crate::colonize::land_colonies(
+            &mut fleets,
+            &mut systems,
+            &empires,
+            rules,
+            facts.0,
+            facts.1,
+            facts.2,
+        );
+        crate::colonize::land_system_ships(
+            &mut fleets,
+            &mut systems,
+            &empires,
+            rules,
+            facts.0,
+            facts.1,
+            facts.2,
+        );
+        fleets.drop_dead_ships();
+        Some(fleets)
+    }
+
+    /// Each empire as the landings see it.
+    fn settling_views(&self) -> Vec<crate::colonize::EmpireView<'_>> {
+        self.empires
+            .iter()
+            .map(|e| crate::colonize::EmpireView {
+                race: e.race,
+                designs: &e.designs,
+                settles: e.controller == Controller::Ai || e.auto_colonize,
+            })
+            .collect()
     }
 
     /// Every task force with no ship left goes (sector slot 70, `0x6c3060`,
@@ -11758,7 +12221,7 @@ impl GameState {
                 mods.0
                     .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
             }
-            let past = self.past.owners_judge_sites;
+            let past = crate::homeworld::SiteRules::of(&self.past);
             let sites = crate::homeworld::area_sites(rules, &info, &mods, planet, past);
             (mods, sites)
         });
@@ -14225,7 +14688,7 @@ impl GameState {
                     &info,
                     &mods,
                     &crate::planet_buildings::with_ruins(planet),
-                    self.past.owners_judge_sites,
+                    crate::homeworld::SiteRules::of(&self.past),
                 );
                 let (region, asked) =
                     crate::zoning::queue_area(planet, area, &sites, &rules.placement).ok_or_else(

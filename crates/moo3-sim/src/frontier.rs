@@ -536,6 +536,36 @@ mod tests {
         assert_eq!(m.sets(0), (vec![2], vec![2]));
     }
 
+    /// To a colony ship a star counts as inside its empire only when its
+    /// lanes lead to the empire's own systems, not as soon as they are known
+    /// (network protocol 123).
+    #[test]
+    fn a_known_star_with_an_open_way_out_is_not_inside_for_settlers() {
+        // 0 - 1 - 2 ... - 12, every star explored.
+        let lanes: Vec<(u32, u32)> = (0..12).map(|i| (i, i + 1)).collect();
+        let mut m = Map::new(13, &lanes, &[]);
+        m.own(0, A);
+        let interior = |m: &Map, by_older_rule: bool| {
+            let me = EmpireId(0);
+            let stars = (0..13).map(StarId);
+            let inside: Vec<bool> = stars.map(|s| inside(&m.galaxy, &m.fog, me, s)).collect();
+            let map = crate::settling::Map {
+                systems: &m.galaxy.systems,
+                links: &crate::settling::links(&m.galaxy, &Default::default()),
+                fog: &m.fog,
+                diplomacy: &Default::default(),
+                home: None,
+                inside: (!by_older_rule).then_some(inside.as_slice()),
+            };
+            map.report(&vec![Vec::new(); 13], me, 1).interior
+        };
+        assert!(!interior(&m, false));
+        assert!(interior(&m, true));
+        // A colony at 2 closes the way.
+        m.own(2, A);
+        assert!(interior(&m, false));
+    }
+
     #[test]
     fn a_neighbour_inside_threatens() {
         // 0 - 1 - 2 and 1 - 3, both dead ends.

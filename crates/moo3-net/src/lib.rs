@@ -216,7 +216,13 @@ pub use turn::{
 /// 121 under auto-run the player's empire is a person's in its battles, which may
 /// be called off, and to the computer empires that choose whom to attack (120
 /// was given to other work).
-pub const PROTOCOL: u16 = 121;
+/// 123 a task force wiped out in this turn's battle no longer keeps colony ships
+/// from landing at its star that turn; farms go where the climate suits those who live in
+/// the region; a colony ship that has landed no longer blockades the
+/// empires after its owner; and to a colony ship's choice of planet a star is
+/// inside its empire only when its lanes lead to the empire's own systems (122
+/// is unused).
+pub const PROTOCOL: u16 = 123;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

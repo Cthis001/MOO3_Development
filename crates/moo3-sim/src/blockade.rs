@@ -20,6 +20,7 @@
 use moo3_core::{EmpireId, StarId};
 
 use crate::battle::BattleRecord;
+use crate::fleet::{Fleets, Ship, TaskForce};
 use crate::system::StarSystem;
 use crate::GameState;
 
@@ -56,13 +57,37 @@ pub(crate) fn set(systems: &mut [Option<StarSystem>], battles: &[BattleRecord]) 
 /// The blockades that end as the galaxy ages: those of a system its empire
 /// no longer holds, or where no empire hostile to it has a system ship or
 /// a task force.
-pub(crate) fn lifted(state: &GameState) -> Vec<(StarId, EmpireId)> {
+///
+/// Each empire's turn runs whole before the next one's (`0x6736f0`): its
+/// systems (`0x6da280`), then its landings, then the task forces left with no ship go
+/// (`0x6c3060`). So a colony ship that lands this turn is gone for the
+/// empires after its owner, and still there for those before. `landed` gives
+/// the fleets as they are after the landings, `None` by an earlier build's
+/// rule ([`crate::PastRules::landed_blockade`]).
+pub(crate) fn lifted(
+    state: &GameState,
+    landed: impl FnOnce() -> Option<Fleets>,
+) -> Vec<(StarId, EmpireId)> {
     let mut out = Vec::new();
+    let after = std::cell::LazyCell::new(landed);
     for (i, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else { continue };
         let star = StarId(i as u32);
         for &e in &system.blockaded {
             let foe = |other| state.diplomacy.hostile(other, e);
+            // Used up by a landing in their owner's turn, over by now.
+            let spent = |t: &TaskForce| {
+                t.owner < e && (t.colonize.is_some() || t.rings.is_empty()) && {
+                    let now = after.as_ref().map(|f| &f.task_forces[t.id.0 as usize]);
+                    now.is_some_and(|t| t.rings.is_empty())
+                }
+            };
+            let settled = |s: &Ship| {
+                s.owner < e && s.settle.is_some() && {
+                    let now = after.as_ref().map(|f| &f.ships[s.id.0 as usize]);
+                    now.is_some_and(|s| s.gone)
+                }
+            };
             let kept = holds(system, e)
                 && (state.fleets.task_forces.iter().any(|t| {
                     t.star == star
@@ -70,12 +95,14 @@ pub(crate) fn lifted(state: &GameState) -> Vec<(StarId, EmpireId)> {
                         && !t.disbanded
                         && !t.expedition
                         && foe(t.owner)
+                        && !spent(t)
                 }) || state.fleets.ships.iter().any(|s| {
                     s.star == star
                         && !s.gone
                         && s.task_force.is_none()
                         && !crate::battle::in_reserve(state, s)
                         && foe(s.owner)
+                        && !settled(s)
                 }));
             if !kept {
                 out.push((star, e));
@@ -148,6 +175,32 @@ mod tests {
             allies: Default::default(),
             casualties: Vec::new(),
             film: None,
+        }
+    }
+
+    /// Each empire's turn runs whole before the next one's, so a colony ship
+    /// that has landed no longer blockades the empires after its owner, only
+    /// those before. Until network protocol 122 it did all of them.
+    #[test]
+    fn a_landed_colony_ship_blockades_the_empires_before_its_own() {
+        let mut state = GameState::new(1, &Default::default());
+        state.galaxy.systems = systems().into();
+        for (owner, victim, over) in [(A, B, true), (B, A, false)] {
+            let mut t = crate::guardian::tests::task_force(owner.0, 0);
+            t.id = moo3_core::TaskForceId(0);
+            t.star = StarId(0);
+            t.colonize = Some((StarId(0), 3));
+            t.rings.core = vec![moo3_core::ShipId(0)];
+            state.fleets.task_forces = vec![t].into();
+            state.galaxy.systems[0].as_mut().unwrap().blockaded = vec![victim];
+            let mut landed = state.fleets.clone();
+            landed.task_forces[0].rings.core.clear();
+            let ends = vec![(StarId(0), victim)];
+            let want = if over { ends } else { Vec::new() };
+            assert_eq!(lifted(&state, || Some(landed)), want);
+            assert_eq!(lifted(&state, || None), []);
+            // Still waiting to land.
+            assert_eq!(lifted(&state, || Some(state.fleets.clone())), []);
         }
     }
 

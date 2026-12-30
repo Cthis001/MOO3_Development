@@ -161,7 +161,8 @@ All are `capacity × efficiency`, added to the ledger:
   its type plus `Employee` values from its buildings, worked out once
   (ported in pass 91).
 - **Farm reach**: the farm check compares the race's climate class for
-  the planet (planet sub-object slot 23) with `4 + BioHRing` add.
+  the planet (planet sub-object slot 23) with `4 + BioHRing` add. Which race:
+  that of the region's people ("Whose farm and mine" below).
 - **Fertility level** (region slot 7) is the growth step's
   `FertilityLevel[density][class]` (1 when the region has no ecosystem).
   `FertilityEfficiency` is read at that level, so level 1 is Toxic.
@@ -873,7 +874,7 @@ It lasts one turn; a battle has to set it again.
 | After the orders, before the moves | Cleared, once the system's planets have spent | system slot 45, `0x6da450` |
 | Space combat | Set (slot 112, `0x6db230`) for every empire of the side that lost, or of both sides when the missions called the battle off | battle results, `0x468970` |
 | Ageing, with the staffing | The ports' entries note it | `0x66ee80` |
-| Ageing, the system's turn | Lifted unless a hostile empire (`0x5be180`) has a system ship there, or a task force not on an expedition | system slot 44, `0x6da280` |
+| Ageing, the system's turn | Lifted unless a hostile empire (`0x5be180`) has a system ship there, or a task force not on an expedition; those an empire before it used up by landing no longer count | system slot 44, `0x6da280` |
 | Ageing, after that | Sharing (`0x65cb60`) and migration (`0x6b85b0`) read it | |
 
 A battle with no winner is one of two kinds, told apart by the result's
@@ -887,6 +888,14 @@ The planet governor's scrapping of farms and mines (`0x643e30`,
 [`planet-governor.md`](planet-governor.md)) reads the mark too, and so does
 the PLANETS screen's Blockaded filter (`0x4ce2c0`): own planets in a
 blockaded system.
+
+**The order of the empires** (2026-12-30). Step 14 runs each empire's whole turn
+(`0x6736f0`) before the next one's: its systems, its landings (`0x49c6c0`), then the task forces left with no ship go
+(`0x6c3060`). So a colony ship that lands this turn is gone when the empires after its owner look for a
+blockade, and still there for those before. The port looked at every blockade before any landing, and young
+colonies at that star starved one turn more than in the original. In the saves of 13 games the original lifted
+nearly every such blockade by an empire of a lower number and kept nearly every one by a higher (three of
+about thirty go the other way, not traced). Until network protocol 119: `PastRules::landed_blockade`.
 
 **In the port:** `moo3_sim::blockade`, `StarSystem::blockaded` (read from
 saves, hashed only when set) and `BattleRecord::called_off`. A battle one side
@@ -1114,6 +1123,20 @@ Set against the original's saves with the same dice, the areas queued in a turn
 went where the next save has them in 80% of cases by the owner's race and 86% by who
 lives there (the install's saves), 83% and 89% (turns 196 to 198), 80% and 97% (long run);
 every one of 910 mines went right, 755 of 856 before.
+
+**Whose farms reach the climate** (2026-12-30). Region slot `0xd4` (`0x6c04e0`)
+sums `BioHRing` over the empire that holds the region, adds 4, and at 7 or more says yes.
+Below that it asks slot `0xd8` (`0x6c05c0`): the planet's climate class for the
+region's own people (slot `0x5c`, `0x6bf9f0`: slot `0x60`'s species, so in an
+empty region the planet's most numerous) may be no more than that. So a
+region of natives whom the climate suits can have farms on a planet too harsh for its
+owner. Placing an area (`0x651800`), the check of a queued one (`0x651e70`)
+and the planet screen's ADD TO REGION all ask it. Until network protocol 119 the
+port asked it once for the planet, by its owner's race: it queued no farm there, and
+dropped one that a loaded save had queued, paid for or not
+(`PastRules::owners_farm`, `improvements::RegionFacts::farms`). Over every sixth turn from 30 on of
+13 games of the original, its next save had a farm the port did not build in 33.5
+cases before and 3.5 after; the other way round it was 7 both times.
 
 **Ported** in `crates/moo3-sim/src/improvements.rs`: the order (new
 `BuildArea`, wire tag 32: star, orbit, kind and the queue place, which

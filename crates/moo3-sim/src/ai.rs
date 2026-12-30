@@ -912,6 +912,7 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         fog: &state.fog,
         diplomacy: &state.diplomacy,
         home: e.home,
+        inside: None,
     };
     // The stars across a lane or wormhole from an explored one that it has
     // not explored, in star order (empire slot `0x364`; star slot 53 adds
@@ -1358,6 +1359,8 @@ struct Worth<'a> {
     terraform: i64,
     links: crate::settling::Links,
     present: crate::settling::Present,
+    /// By star, whether it lies inside the empire; `None` by the older rule.
+    inside: Option<Vec<bool>>,
     /// The star reports made so far.
     reports: Vec<Option<crate::settling::Report>>,
 }
@@ -1383,6 +1386,13 @@ impl<'a> Worth<'a> {
             terraform,
             links: crate::settling::links(&state.galaxy, &state.travel_costs()),
             present: crate::settling::present(&state.galaxy.systems),
+            inside: (!state.past.known_is_inside).then(|| {
+                let stars = 0..state.galaxy.systems.len();
+                let at = |s| moo3_core::StarId(s as u32);
+                stars
+                    .map(|s| crate::frontier::inside(&state.galaxy, &state.fog, empire, at(s)))
+                    .collect()
+            }),
             reports: vec![None; state.galaxy.systems.len()],
         })
     }
@@ -1394,6 +1404,7 @@ impl<'a> Worth<'a> {
             fog: &self.state.fog,
             diplomacy: &self.state.diplomacy,
             home: self.state.empire(self.empire).and_then(|e| e.home),
+            inside: self.inside.as_deref(),
         }
     }
 
@@ -1861,7 +1872,7 @@ fn planets(
                 &info,
                 &mods,
                 &seen,
-                state.past.owners_judge_sites,
+                crate::homeworld::SiteRules::of(&state.past),
             );
             let (population, jobs, _) =
                 crate::economy::planet_staffing(&rules.dea, &rules.research, &seen);
@@ -2489,7 +2500,6 @@ fn governor_pick(
                     k,
                     &sites.regions,
                     sites.spaceports,
-                    sites.farms_reach,
                 )
                 .is_some()
             })

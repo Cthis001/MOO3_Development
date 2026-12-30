@@ -271,10 +271,11 @@ impl PlanetScreen {
 
     /// Whether ADD TO REGION, or CHANGE TYPE, works.
     fn adds(&self, g: &Game, p: &Planet) -> bool {
-        // Bioharvesting where the owner's farms cannot work.
-        let barren = || {
+        // Bioharvesting where farms cannot work for those who live there.
+        let barren = |r: Option<usize>| {
             let figures = moo3_sim::homeworld::region_figures(g.state, p);
-            offer_index(g, self.offer) == 0 && figures.first().is_some_and(|f| !f.farms_reach)
+            let here = r.and_then(|r| figures.get(r));
+            offer_index(g, self.offer) == 0 && here.is_some_and(|f| !f.farms_reach)
         };
         let line = match self.foot {
             Foot {
@@ -286,12 +287,14 @@ impl PlanetScreen {
         };
         match (self.foot.last, line) {
             (Last::Cleared, _) => false,
-            (Last::Picked, Some(Line::Region(r))) => room(p, r) > 0 && !barren(),
-            (Last::Picked, Some(Line::Request(..))) => !barren(),
+            (Last::Picked, Some(Line::Region(r))) => room(p, r) > 0 && !barren(Some(r.into())),
+            (Last::Picked, Some(l @ Line::Request(..))) => !barren(l.region().map(usize::from)),
             (Last::Picked, line) => matches!(line, Some(Line::Area(..))),
-            (Last::Offered, Some(Line::Area(..) | Line::Request(..))) => !barren(),
+            (Last::Offered, Some(l @ (Line::Area(..) | Line::Request(..)))) => {
+                !barren(l.region().map(usize::from))
+            }
             (Last::Offered, line) => match line.and_then(Line::region) {
-                Some(r) => room(p, r) > 0 && !barren(),
+                Some(r) => room(p, r) > 0 && !barren(Some(r.into())),
                 None => true,
             },
         }

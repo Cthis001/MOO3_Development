@@ -1262,6 +1262,7 @@ pub fn deploy(
             fog: &state.fog,
             diplomacy: &state.diplomacy,
             home: e.home,
+            inside: None,
         },
         reserve,
         keep,

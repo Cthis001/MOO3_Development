@@ -1488,8 +1488,6 @@ pub(crate) struct AreaSites {
     /// People a region needs for a spaceport; `None` when the empire
     /// cannot build one.
     pub spaceports: Option<Fixed>,
-    /// Farms reach the planet's climate.
-    pub farms_reach: bool,
     /// What one fully staffed factory would make here.
     pub factory: Fixed,
     /// A region with room for an area and fertility above 7, and one with
@@ -1505,6 +1503,35 @@ pub(crate) struct AreaSites {
     pub terraform: Option<(Fixed, Fixed)>,
 }
 
+/// Who counts as living in a region of a planet whose owner's people are
+/// `me`: in an empty one `main`, the planet's most numerous (region slot
+/// `0x60`, `0x6bf9c0`).
+fn living_in(r: &crate::system::Region, me: People, main: Option<People>) -> Option<People> {
+    r.others().or(if r.population > Fixed::ZERO {
+        Some(me)
+    } else {
+        main
+    })
+}
+
+/// Earlier builds' rules for what a region is good for.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SiteRules {
+    /// [`crate::PastRules::owners_judge_sites`].
+    pub owners_judge: bool,
+    /// [`crate::PastRules::owners_farm`].
+    pub owners_farm: bool,
+}
+
+impl SiteRules {
+    pub fn of(past: &crate::PastRules) -> Self {
+        SiteRules {
+            owners_judge: past.owners_judge_sites,
+            owners_farm: past.owners_farm,
+        }
+    }
+}
+
 /// [`AreaSites`] for `planet`, owned by a race `info` with `mods`. A
 /// region's modifiers are the owner's with its unrest state's effects.
 ///
@@ -1512,14 +1539,16 @@ pub(crate) struct AreaSites {
 /// empty one by the planet's most numerous (region slot `0x60`, `0x6bf9c0`).
 /// The owner's race row counts for both all the same, and the people's row
 /// counts on top of it for the farm only (`0x66b166`, `0x66afdb`): where the
-/// owner's own people live, theirs counts twice. `owners` is an earlier
-/// build's rule ([`crate::PastRules::owners_judge_sites`]).
+/// owner's own people live, theirs counts twice. Whether farms reach the
+/// planet's climate goes by the same people, with the owner's `BioHRing`
+/// (`0x6c04e0`, region slots `0xd8` and `0x5c`). `past` holds earlier
+/// builds' rules.
 pub(crate) fn area_sites(
     rules: &RaceRules,
     info: &RaceInfo<'_>,
     mods: &Modifiers,
     planet: &Planet,
-    owners: bool,
+    past: SiteRules,
 ) -> AreaSites {
     let tables = &rules.population;
     let asker = without_planet(rules, mods, planet);
@@ -1559,20 +1588,19 @@ pub(crate) fn area_sites(
             )
             .unwrap_or_else(|| mods.clone());
             let here = Context { mods: &m, ..cx };
-            let (food, minerals) = if owners {
+            let there = living_in(r, me, main);
+            let theirs = there.filter(|&p| p != me).and_then(|p| rules.people(p));
+            let people = theirs.unwrap_or(*info);
+            let species = species_of(&people, tables, planet);
+            let farms = crate::economy::farms_reach(&if past.owners_farm {
+                cx
+            } else {
+                Context { species, ..cx }
+            });
+            let (food, minerals) = if past.owners_judge {
                 crate::economy::potentials(&here, planet, r)
             } else {
-                let there = r.others().or(if r.population > Fixed::ZERO {
-                    Some(me)
-                } else {
-                    main
-                });
-                let theirs = there.filter(|&p| p != me).and_then(|p| rules.people(p));
-                let people = theirs.unwrap_or(*info);
-                let here = Context {
-                    species: species_of(&people, tables, planet),
-                    ..here
-                };
+                let here = Context { species, ..here };
                 let food = if there.is_some() {
                     let row = people_row(&people);
                     let mut farm = Vec::with_capacity(m.0.len() + row.len());
@@ -1590,6 +1618,7 @@ pub(crate) fn area_sites(
             };
             crate::improvements::RegionFacts {
                 taken: !r.held_by(planet.owner),
+                farms,
                 population: r.population,
                 max_population: limits.get(i).copied().unwrap_or(Fixed::ZERO),
                 food,
@@ -1621,7 +1650,6 @@ pub(crate) fn area_sites(
         gravity: planet.body.gravity.abs_diff(cx.species.gravity),
         terraform,
         spaceports,
-        farms_reach: crate::economy::farms_reach(&cx),
         factory: crate::economy::capacity(&cx, crate::economy::AreaKind::Industry, Fixed::ONE),
     }
 }
@@ -1686,13 +1714,13 @@ fn place_areas(
     mods: &Modifiers,
     planet: &mut Planet,
     items: &[crate::shipyard::BuildItem],
-    owners: bool,
+    past: SiteRules,
 ) -> bool {
     let mut seated = false;
     for item in items {
         if let Some((tech, code)) = item.building {
             if let Some(a) = crate::planet_buildings::rule(&rules.research, tech) {
-                let sites = area_sites(rules, info, mods, planet, owners);
+                let sites = area_sites(rules, info, mods, planet, past);
                 let stands = crate::planet_buildings::finish(
                     a,
                     code,
@@ -1717,13 +1745,12 @@ fn place_areas(
             .and_then(|r| planet.body.regions.get_mut(usize::from(r)))
             .is_some_and(|r| r.areas.add(code));
         if !placed {
-            let sites = area_sites(rules, info, mods, planet, owners);
+            let sites = area_sites(rules, info, mods, planet, past);
             if let Some((i, _)) = crate::improvements::pick_place(
                 &rules.placement,
                 kind,
                 &sites.regions,
                 sites.spaceports,
-                sites.farms_reach,
                 &planet.zones,
                 None,
             ) {
@@ -1768,8 +1795,8 @@ pub(crate) struct EmpireEconomy<'a> {
     pub conquests_in_battle: bool,
     /// An earlier build's rule ([`crate::PastRules::before_prompt_footing`]).
     pub owners_work_moons: bool,
-    /// Another ([`crate::PastRules::owners_judge_sites`]).
-    pub owners_judge_sites: bool,
+    /// Others.
+    pub sites: SiteRules,
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -1852,7 +1879,7 @@ fn economies<'a>(state: &'a crate::GameState, effects: &'a [Vec<Entry>]) -> Vec<
             viceroys_ran: false,
             conquests_in_battle: state.past.conquests_in_battle,
             owners_work_moons: state.past.before_prompt_footing,
-            owners_judge_sites: state.past.owners_judge_sites,
+            sites: SiteRules::of(&state.past),
             military_grants: 0,
         })
         .collect()
@@ -2149,7 +2176,8 @@ pub struct RegionFigures {
     pub mining: Fixed,
     pub farming: Fixed,
     pub fertility: usize,
-    /// Whether the owner's farms can work on this planet at all.
+    /// Whether farms can work here, for those who live here
+    /// ([`crate::improvements::RegionFacts::farms`]).
     pub farms_reach: bool,
 }
 
@@ -2252,6 +2280,7 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
     let (mut lists_own, me) = (Vec::new(), crate::migration::people_of(&info));
     lists_own.extend(info.race.picks.iter().filter_map(Entry::from_data));
     let lists = PlanetLists::new(rules, planet, Some((&info, &effects)), false);
+    let main = crate::migration::main_people(regions, Some(me));
     let mut out = Vec::new();
     for (i, region) in regions.iter().enumerate() {
         let people = region.others().unwrap_or(me);
@@ -2272,6 +2301,9 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
             terms.modifiers(&lists.regions[i], lists.copies),
         );
         let (mining, farming) = crate::economy::region_rates(&cx, planet, region, &lists_own);
+        let farmers = living_in(region, me, main).filter(|&p| p != me);
+        let farmers = farmers.and_then(|p| rules.people(p)).unwrap_or(info);
+        let species = species_of(&farmers, &rules.population, planet);
         out.push(RegionFigures {
             people,
             class: terms.class,
@@ -2284,7 +2316,7 @@ pub fn region_figures(state: &crate::GameState, planet: &Planet) -> Vec<RegionFi
                 region.ecosystem,
                 terms.class,
             ),
-            farms_reach: crate::economy::farms_reach(&cx),
+            farms_reach: crate::economy::farms_reach(&Context { species, ..cx }),
         });
     }
     out
@@ -3037,7 +3069,7 @@ fn check_queues(
     info: &RaceInfo<'_>,
     mods: &Modifiers,
     planet: &mut Planet,
-    owners: bool,
+    past: SiteRules,
 ) {
     for planetary in [false, true] {
         if planetary && planet.viceroy_off {
@@ -3051,7 +3083,7 @@ fn check_queues(
             &rules.research,
             planet,
             &rules.placement,
-            &|| area_sites(rules, info, mods, planet, owners).regions,
+            &|| area_sites(rules, info, mods, planet, past).regions,
             items,
         );
         match planetary {
@@ -3238,7 +3270,7 @@ fn spend_budgets(
         };
         planet.leader = Some((empire.id, leader));
         // The governor's look over the queues (`0x64ba60`).
-        check_queues(rules, &info, &mods, planet, empire.owners_judge_sites);
+        check_queues(rules, &info, &mods, planet, empire.sites);
         let terraform = terraform_of(rules, &info, &mods, planet);
         let clearing = refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
         let hulls = hulls_of(turn.garrisons, (star, empire.id), planet);
@@ -3373,7 +3405,7 @@ fn spend_budgets(
         ));
         // An area destroyed since the last turn still takes its room.
         let seen = crate::planet_buildings::with_ruins(planet);
-        let sites = area_sites(rules, &info, &mods, &seen, empire.owners_judge_sites);
+        let sites = area_sites(rules, &info, &mods, &seen, empire.sites);
         drop(seen);
         let zones = planet.zones.clone();
         let (built, dropped) = crate::shipyard::progress_checked(
@@ -3389,14 +3421,7 @@ fn spend_budgets(
         let told = done[defences..].iter().cloned();
         let told = told.map(|item| (here, planet.orbit, item, false));
         income[slot].finished.extend(told);
-        let seat = place_areas(
-            rules,
-            &info,
-            &mods,
-            planet,
-            &done,
-            empire.owners_judge_sites,
-        );
+        let seat = place_areas(rules, &info, &mods, planet, &done, empire.sites);
         // What is still to build is listed for the empire's military
         // grants.
         let industry = planet.economy.industry.trunc();
@@ -3472,14 +3497,7 @@ fn spend_budgets(
                     &mut income[slot],
                 ));
             }
-            if place_areas(
-                rules,
-                &info,
-                &mods,
-                planet,
-                &done,
-                empire.owners_judge_sites,
-            ) {
+            if place_areas(rules, &info, &mods, planet, &done, empire.sites) {
                 if turn.old_main_keeps {
                     seated.push(at);
                 } else {
@@ -4291,6 +4309,49 @@ mod tests {
         assert!(areas(&home(before, 0)) > 2);
     }
 
+    /// Farms can work in a region whose people the climate suits, whoever
+    /// owns the planet, and in an empty one if it suits most of the planet's
+    /// people (`0x6c04e0`). Until network protocol 122 it was the owner's
+    /// race alone that counted.
+    #[test]
+    fn farms_reach_the_climate_for_those_who_live_in_the_region() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let set = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let mut rules = (*RaceRules::new(&set.game_rules().unwrap(), 2)).clone();
+        let guest = People {
+            species: 1,
+            race: 0,
+        };
+        let region = |n| crate::planet_buildings::tests::region([None; 3], n);
+        // The owner's people, then others, then nobody.
+        let mut p = crate::planet_buildings::tests::planet(vec![region(2), region(3), region(0)]);
+        p.body.regions[1].people = Some(guest);
+        // The climate suits the others and is the worst for the owner.
+        let [t, a] = crate::population::climate(&p.body).map(Fixed::trunc);
+        let mut like = rules.habitability[0].clone();
+        like.species = 1;
+        (like.temperature_factor, like.atmosphere_factor) = (t, a);
+        rules.habitability[0].temperature_factor = if t > 50 { 0 } else { 100 };
+        rules.habitability[0].atmosphere_factor = if a > 50 { 0 } else { 100 };
+        rules.habitability.retain(|h| h.species != 1);
+        rules.habitability.push(like);
+        let farms = |p: &Planet, owners_farm| {
+            let info = rules.race(0).unwrap();
+            let past = SiteRules {
+                owners_farm,
+                ..Default::default()
+            };
+            let sites = area_sites(&rules, &info, &info.modifiers(&[]), p, past);
+            sites.regions.iter().map(|r| r.farms).collect::<Vec<_>>()
+        };
+        assert_eq!(farms(&p, false), [false, true, true]);
+        assert_eq!(farms(&p, true), [false; 3]);
+        // The owner's own are the most.
+        p.body.regions[0].population = Fixed::from_int(4);
+        assert_eq!(farms(&p, false), [false, true, false]);
+    }
+
     /// What a farm and a mine would give in a region goes by who lives
     /// there, and in an empty one by who is most of the planet
     /// (`0x6bf9c0`). The owner's race row counts for both whoever lives
@@ -4326,9 +4387,13 @@ mod tests {
         let region = |n| crate::planet_buildings::tests::region([None; 3], n);
         let mut p = crate::planet_buildings::tests::planet(vec![region(2), region(3), region(0)]);
         p.body.regions[1].people = Some(guest);
-        let judged = |rules: &RaceRules, owners| {
+        let judged = |rules: &RaceRules, owners_judge| {
             let info = rules.race(0).unwrap();
-            let sites = area_sites(rules, &info, &info.modifiers(&[]), &p, owners);
+            let past = SiteRules {
+                owners_judge,
+                ..Default::default()
+            };
+            let sites = area_sites(rules, &info, &info.modifiers(&[]), &p, past);
             let of = |r: &crate::improvements::RegionFacts| (r.food, r.minerals);
             sites.regions.iter().map(of).collect::<Vec<_>>()
         };

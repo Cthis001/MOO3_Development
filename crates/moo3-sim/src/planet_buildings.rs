@@ -1154,6 +1154,7 @@ pub(crate) mod tests {
         food.iter()
             .map(|&f| crate::improvements::RegionFacts {
                 taken: false,
+                farms: true,
                 population: Fixed::ZERO,
                 max_population: Fixed::from_int(4),
                 food: Fixed::from_int(f),

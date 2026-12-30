@@ -635,6 +635,7 @@ pub fn local_defence(
         fog: &state.fog,
         diplomacy: &state.diplomacy,
         home: e.home,
+        inside: None,
     };
     let home = e.home.map(|h| h.0 as usize);
     // From the systems it gathers its fleets at (empire slot 205): its
