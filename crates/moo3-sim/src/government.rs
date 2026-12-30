@@ -600,6 +600,7 @@ pub fn revolt(
     planet: &mut crate::system::Planet,
     region: usize,
     max: Fixed,
+    ruins: bool,
     rng: &mut GameRng,
 ) -> u32 {
     let Some(r) = planet.body.regions.get(region) else {
@@ -610,8 +611,9 @@ pub fn revolt(
     }
     let strength = rng.range_i64(1, 51) + rng.range_i64(1, 51);
     let strength = u32::try_from(strength).unwrap_or(0);
+    let class = REVOLT_CLASS;
     let gone =
-        crate::planet_buildings::collateral(rules, planet, region, REVOLT_CLASS, strength, rng);
+        crate::planet_buildings::collateral(rules, planet, region, class, strength, ruins, rng);
     if let Some(r) = planet.body.regions.get_mut(region) {
         r.population = crate::ground::bombard_population(r.population, max, strength);
     }
