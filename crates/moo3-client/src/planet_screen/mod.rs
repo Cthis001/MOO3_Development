@@ -40,7 +40,7 @@ mod tests;
 
 pub use info::{row_spots, RowSpot};
 pub use military::ForcePick;
-pub(crate) use military::{family_of, ship_picture, unit_icon, FAMILIES, SHIP_POSE};
+pub(crate) use military::{family_of, graphic, ship_picture, unit_icon, FAMILIES, SHIP_POSE};
 pub use slides::tab_sound;
 
 /// Layouts by lowercase name.
@@ -242,6 +242,8 @@ struct Row<'a> {
     node: &'a Node,
     x: f32,
     height: f32,
+    /// How much higher than its place it stands.
+    lift: f32,
     view: View,
     /// Drawn under the row, the box's width.
     ground: Option<[u8; 4]>,
@@ -259,6 +261,7 @@ impl<'a> Row<'a> {
             node,
             x,
             height,
+            lift: 0.0,
             view: View::default(),
             ground: None,
             act: None,
@@ -372,7 +375,7 @@ impl<'a> Layer<'a> {
         let shown = scroll_bar::showing(&heights, bar.above(fit), fit.room);
         let skipped = shown.first().map_or(0, |s| s.0);
         for (r, (_, down)) in rows.into_iter().skip(skipped).zip(shown) {
-            let y = top + down;
+            let y = top + down - r.lift;
             let at = [b.at[0] + r.x, y];
             if let Some(c) = r.ground {
                 let what = Extra::Fill(c, [b.at[0], y], [wide, r.height]);
