@@ -180,6 +180,25 @@ fn lines(kind: &str, game: &str, die: u64, state: &GameState, was: &Before) -> S
 
 const STEP: u64 = 0x9e37_79b9_7f4a_7c15;
 
+/// The original's count of a task force's failed landings is not in its saves.
+/// One that stands at its star while its planet is taken has failed there, and
+/// draws another planet this turn.
+fn count_failed_landings(state: &mut GameState) {
+    let systems = &state.galaxy.systems;
+    for tf in &mut state.fleets.task_forces {
+        let Some((star, orbit)) = tf.colonize else {
+            continue;
+        };
+        let taken = systems[star.0 as usize].as_ref().is_some_and(|s| {
+            let mut planets = s.planets.iter();
+            planets.any(|p| p.orbit == orbit && p.owner.is_some())
+        });
+        if tf.active() && tf.travel.is_none() && tf.star == star && taken {
+            tf.landings = 1;
+        }
+    }
+}
+
 #[test]
 #[ignore = "measuring tool: needs MOO3_INSTALL_DIR and saves; run with --ignored --nocapture"]
 fn one_turn() {
@@ -190,9 +209,11 @@ fn one_turn() {
         let game = std::path::Path::new(&t.file).parent().unwrap();
         let game = game.file_name().unwrap().to_string_lossy().into_owned();
         let was = before(&t.a);
+        let mut start = t.a.clone();
+        count_failed_landings(&mut start);
         let mut out = lines("orig", &game, 0, &t.b, &was);
         for die in 0..dice {
-            let mut state = t.a.clone();
+            let mut state = start.clone();
             state.seed = state.seed.wrapping_add(die.wrapping_mul(STEP));
             state.advance(&[]);
             out += &lines("port", &game, die, &state, &was);
