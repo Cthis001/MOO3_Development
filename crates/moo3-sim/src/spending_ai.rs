@@ -56,6 +56,11 @@ pub struct Request {
 }
 
 impl Request {
+    /// The AU it asks for, of a budget of `b`.
+    pub fn amount(&self, b: i64) -> i64 {
+        self.band(b).mid.max(0)
+    }
+
     /// The band it holds its category's amount in, of a budget of `b`.
     fn band(&self, b: i64) -> Band {
         let part = |share: i64| (share * b / 1000).min(b);
@@ -75,6 +80,24 @@ impl Request {
             hi: part((share + room).min(1000)),
         }
     }
+}
+
+/// The shares a person's kept orders ask for the three queues, before the
+/// split moves any of them: the least that pays each order's AU (slot 252).
+/// The original counts the clean-up of what they build with their money
+/// (slot 128, `0x6a0780`), and that is paid out of the same money
+/// ([`crate::spending::build_money`]), so an order brings less pollution than
+/// its AU spent on building alone.
+pub fn asked_shares(requests: &[Request], budget: i64) -> [u16; CATEGORIES] {
+    let mut out = [0u16; CATEGORIES];
+    for r in requests {
+        let k = usize::from(r.category);
+        if (MILITARY..=IMPROVEMENTS).contains(&k) {
+            let share = share_for(r.amount(budget), budget);
+            out[k] = u16::try_from(share.min(1000)).unwrap_or(0);
+        }
+    }
+    out
 }
 
 /// What the split reads.
@@ -128,6 +151,9 @@ pub struct SplitInput {
     pub factory_first: bool,
     /// The person's kept orders for the planet's shares.
     pub requests: Vec<Request>,
+    /// What those orders would build, in AU: its clean-up comes off the
+    /// target ([`asked_shares`]).
+    pub asked_building: i64,
 }
 
 /// What a queue's item still needs, as the split sees it.
@@ -371,8 +397,7 @@ fn plan(
     }
     // The clean-up of what is asked for so far, over that of nothing
     // (`0x64c890`).
-    let building = amounts[MILITARY] + amounts[PLANETARY] + amounts[IMPROVEMENTS];
-    let fixed = i.fixed + i.pollution.cost(building) - i.pollution.cost(0);
+    let fixed = i.fixed + i.pollution.cost(i.asked_building) - i.pollution.cost(0);
     let held = |b: &Option<Band>| b.is_some_and(|b| b.lo == b.mid && b.mid == b.hi);
     if bands[1..=RESEARCH].iter().all(held) {
         // Nothing left to decide.
@@ -895,6 +920,60 @@ mod tests {
         // More than the budget is cut in the usual order.
         i.requests = (MILITARY..=RESEARCH).map(|k| ask(k, 300, 10)).collect();
         assert_eq!(split(&i).iter().sum::<i64>(), 1000);
+    }
+
+    /// Lesath IV on turn 5 of a game of the original's, with the military's
+    /// share kept at 155: the original leaves 562 AU to split and gives
+    /// development 233 (logged as it loads the save).
+    #[test]
+    fn the_clean_up_of_a_kept_share_comes_out_of_its_own_money() {
+        let pollution = crate::pollution::Pollution {
+            unpaid: 0,
+            mess: 0,
+            base: Fixed::from_raw(-3_581_262),
+            per_unit: Fixed::from_raw(78_643),
+            cleaning: Fixed::ONE,
+            price: Fixed::ONE,
+        };
+        let requests = vec![Request {
+            category: MILITARY as u8,
+            share: 155,
+            weight: 6,
+        }];
+        let budget = 1376;
+        let shares = asked_shares(&requests, budget);
+        assert_eq!(shares, [0, 155, 0, 0, 0, 0, 0]);
+        let prices = vec![vec![Fixed::ONE]; 5];
+        let needs = [1501, 0, 157];
+        let built = crate::spending::build_money(&prices, 0, 81, [213, 0, 0], needs, &pollution);
+        let i = SplitInput {
+            budget,
+            cleaned: 650,
+            fixed: 87,
+            pollution,
+            balance: 909,
+            income: 554,
+            granted: 132,
+            gross_product: 2094,
+            policy: crate::empire::BALANCED,
+            military_cap: Fixed::from_int(10),
+            military_upkeep: 16,
+            queue_costs: [[369, 84_908, 49_024], [0; 3], [25, 15_607, 0]],
+            weights: [[0; 3], [0; 3], [19, 12, 0]],
+            research_capacity: 18,
+            research_want: 18,
+            requests,
+            asked_building: built.iter().sum(),
+            ..SplitInput::default()
+        };
+        // 170 thousandths of 1376 are 233.
+        assert_eq!(split(&i), [0, 115, 0, 170, 0, 26]);
+        // The earlier rule had it paid on top.
+        let on_top = SplitInput {
+            asked_building: 213,
+            ..i
+        };
+        assert_eq!(split(&on_top), [0, 115, 0, 124, 0, 26]);
     }
 
     #[test]

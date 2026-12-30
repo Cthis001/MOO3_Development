@@ -371,6 +371,12 @@ negative balance compares as a huge unsigned number, and the quarter step
 then wraps to a huge target. Less fixed amounts and pollution clean-up
 (slots 187 and 128), at least 0, at most `B`: that is `S`.
 
+The clean-up of slot 128 (`0x6a0780`) is that of what a person's requests build:
+it hands the amounts of categories 1 to 3 to slot 190 (`0x69a2b0`), which has
+slot 363 say what they buy, with their own clean-up paid out of them, and prices
+the pollution of that alone. With no requests it is `cost(0)`. Until protocol 106 the
+port priced all of the money ([plan](../plans/kept-share-clean-up.md)).
+
 **The military's band.** `0x6865f0` reads the war footing's
 `MilSpendingCap` (`hi`) and `MilSpendingFloor` (`lo`) from `unrest.txt`
 `EconUnrest` (`0x95d240` and `0x95d290`, fixed values in rows of five
