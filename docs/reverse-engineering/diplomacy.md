@@ -1123,7 +1123,23 @@ A demand is refused below 121 and accepted above 166, an exchange refused
 up to 30 and accepted above 60. A computer answers no gift (slot 11 gives
 6); a person can ("A gift received", below).
 
-**An exchange a computer empire would propose.** It asks for one item,
+**An exchange a computer empire proposes.** Both sides' goods are all four
+lists of `0x5bcd40`: planets, technologies, promises and those about a third
+empire (`0x6207e0` puts all four in the draw). So computers trade planets with
+each other: in the original's new games of 9 empires most planets that change
+owner in peace go this way, a turn after the exchange was sent. Until network
+protocol 114 the port drew technologies only (`PastRules::technologies_only_traded`).
+A technology's weight in the draw is 5 (offered) or 10 (asked for) for every
+technology *on the list*, those the taker lacks, plus the goal's share. The
+port took all the giver knows, many times too much, which left planets no
+chance. A saved message keeps each item's weight as its third number: over 503
+exchanges of 13 original games 987 of 990 technology weights and all 14 of
+planets are the port's, and played with many dice the port expects 13.4
+exchanges with a planet where the original made 13.
+A planet drawn counts by its plain worth (slot 282) to its owner, whoever asks.
+A promise asked for weighs as one offered, but for tribute (places behind less
+the limit, not squared) and the end of the other's tribute (1000 times those
+paid over the giver's gross product). It asks for one item,
 goes on to a second at 1 in 3 and from there to a third at 1 in 3. Then it
 draws its own until they are worth `MinTradeAmt` percent of those to it,
 by the band of the relation (158 for `Feud` down the table), or up to 10
@@ -1147,17 +1163,20 @@ exchange can be put together there, see [`ui-layouts.md`](ui-layouts.md)).
 
 **Which planets** (`0x5b9630`). All of the giver's but its capital. The
 sender never offers one with a region in revolt (`+0x14c` of 4), but can
-ask for one. The weight in a computer empire's draw, for the counter-offers
-still to come: with `n` regions and `s` = 13 - n,
+ask for one. The weight in a computer empire's draw: with `n` regions and
+`s` = 13 - n,
 
-* asked for: `s` (doubled when most people there are of the taker's race,
-  halved when of another species) times the asker's presence in the system
-  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50,
-  5 more when its planets there make over half the star's total). Star slot
-  31 (`0x6d5560`) adds to the figure, 60 at most: 2 for the first fleet
-  there (`0x6d7a40`), 1 for a colony founded or a planet taken, 1 less for
-  one lost. No shipped rule draws a planet to ask for, so the port leaves
-  the figure out;
+* asked for: `s` (doubled when most people there are of the owner's own
+  race, halved when of another species) times the asker's presence in the
+  system over the owner's, cut to a whole number (star slot 32, `0x6d54a0`:
+  a running figure, 5 more for an empire with over half the system's people,
+  50 at most). So nobody asks for a planet where it has no presence. Star
+  slot 31 (`0x6d5560`) adds to the figure (star `+0x6c`, saved), 60 at most:
+  2 for the first fleet of all there (`0x6d7a40`, `+0x64`), 1 for a planet
+  gained and 3 more for the first colony of all founded there (`+0x65`),
+  1 less for one lost (`0x6a2c40`), and at each star's turn (`0x6d4bf0`) 10
+  times the people of each planet to its owner, before that turn's new
+  colonies count. Homes start at 60. In the port: `presence.rs`;
 * its own: (value + 5) / 10 times `s`, halved when most people are of its
   species but another race, and 0 for its own people or a value above 200.
 
@@ -1232,8 +1251,8 @@ In the port: `Side::planet_given`, `Side::technology_given`, `exchange::warm`.
 `planet_value::worth_to` and `GameState::hand_over`. The worth to the
 receiver is worked out when the message is sent; a given planet's is worked
 out again when the gift is read, as `0x5bce20` does
-(`exchange::revalue_gifts`). The computer empires' own draws (which the shipped rules never reach) leave
-planets out. On the diplomacy screen all of the other empire's planets but
+(`exchange::revalue_gifts`). The computer empires' own draws take planets and promises too, since
+network protocol 115. On the diplomacy screen all of the other empire's planets but
 its capital are listed, seen or not ("The order of the lists").
 
 ### The order of the lists (8.4)

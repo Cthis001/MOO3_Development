@@ -5,13 +5,15 @@
 //! separated line for every empire of every save under `MOO3_COMPARE_DIR`,
 //! a folder a game: its warships in reserve and in task forces, its task
 //! forces away from its systems, those that attack, those new this turn, and
-//! the planets that changed hands since the save before. `played_on` plays
+//! the planets that changed hands since the save before, the last column those
+//! got from an empire it is not at war with. `played_on` plays
 //! the saves of the turns `MOO3_FROM` (split by `,`) on for `MOO3_TURNS` turns
 //! with `MOO3_DICE` dice and prints the same lines for the port.
 //! `new_games` does so for `MOO3_GAMES` new games of a player's empire under
 //! auto-run (or one that gives no orders, with `MOO3_IDLE=1`) and
 //! `MOO3_COMPUTERS` computers, each made by today's rules ("new") and with
-//! homes left unmarked as until network protocol 114 ("old").
+//! homes left unmarked and no planets traded, as until network protocol 114
+//! ("old").
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_COMPARE_DIR=.../longrun MOO3_FROM=30 MOO3_TURNS=70 \
@@ -35,7 +37,7 @@ use moo3_sim::{Controller, EmpireSetup, GameState, PastRules};
 use new_game::{number, set_up};
 
 const COLUMNS: &str = "kind\tgame\tdie\tturn\tempire\twho\tplanets\treserve\tdeployed\tforces\
-    \taway\tattacking\tlaunched\ttargets\ttransports\twars\ttaken\tlost\tgone\talive";
+    \taway\tattacking\tlaunched\ttargets\ttransports\twars\ttaken\tlost\tgone\talive\tpeaceful";
 
 /// Who owns which planet, by star and orbit. By name where empires have one:
 /// in the original's long game a new empire moves the others' numbers.
@@ -118,9 +120,17 @@ fn lines(kind: &str, game: &str, die: u64, state: &GameState, before: Option<&Ow
                     .count()
             })
         };
+        // Got from an empire it is not at war with: a trade, a gift or a planet in
+        // revolt that joined it.
+        let foes: Vec<String> = wars.clone().map(|o| called(state, o.id)).collect();
+        let peaceful = before.map_or(0, |b| {
+            let got = b.iter().filter(|(at, _)| now.get(*at) == Some(&name));
+            got.filter(|(_, was)| **was != name && !foes.contains(was))
+                .count()
+        });
         let _ = writeln!(
             out,
-            "{kind}\t{game}\t{die}\t{}\t{}\t{who}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{alive}",
+            "{kind}\t{game}\t{die}\t{}\t{}\t{who}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{alive}\t{peaceful}",
             state.turn + 1,
             me.0,
             now.values().filter(|o| **o == name).count(),
@@ -214,6 +224,7 @@ fn new_games() {
     let idle = number("MOO3_IDLE", 0) == 1;
     let old = PastRules {
         homes_unmarked: true,
+        technologies_only_traded: true,
         ..PastRules::default()
     };
     let jobs: Vec<_> = (first..first + games)

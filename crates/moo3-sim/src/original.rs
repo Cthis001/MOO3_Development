@@ -261,6 +261,24 @@ pub fn clear_destroyed(g: &mut gam::Galaxy) {
     }
 }
 
+/// Each empire's figure at each star (star `+0x6c`), and whether a task force
+/// has been there and a colony founded (`+0x64` and `+0x65`, 255 for none).
+pub fn presence(
+    stars: &[gam::Star],
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+) -> crate::presence::Presence {
+    let figures = |star: &gam::Star| crate::presence::Figures {
+        visited: star.field_64[0] != 255,
+        settled: star.field_64[1] != 255,
+        of: (0u8..)
+            .zip(&star.field_6c)
+            .filter(|&(_, &v)| v != 0)
+            .filter_map(|(slot, &v)| Some((of_slot(slot)?, fixed(v))))
+            .collect(),
+    };
+    crate::presence::Presence(stars.iter().map(figures).collect())
+}
+
 /// The general areas destroyed in the turn before (area `+0xc`) go as
 /// [`clear_destroyed`]'s buildings do, the second taking the place of the
 /// first (region slot 65, `0x6c12c0`, as the planet's next turn starts).

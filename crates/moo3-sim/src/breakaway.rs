@@ -113,6 +113,7 @@ impl GameState {
         };
         if let Some(to) = to {
             self.take(star, orbit, to);
+            self.presence.gain(star, to, false);
         }
         to
     }
@@ -130,6 +131,7 @@ impl GameState {
                 self.capital_taken(owner, h);
             }
         }
+        self.presence.lose(star, owner);
         let own = self.own_people(owner);
         let seats_go = !self.past.before_lost_seats;
         let opens = !self.past.lost_queue_keeps_places;
@@ -220,6 +222,7 @@ impl GameState {
             }
         }
         self.take(star, orbit, to);
+        self.presence.gain(star, to, true);
         true
     }
 
@@ -557,6 +560,7 @@ impl GameState {
             l.planets += 1;
         });
         self.take(star, orbit, by);
+        self.presence.gain(star, by, false);
         if let Some(p) = self.planet_mut(star, orbit) {
             p.standing.just_fallen = true;
         }
@@ -640,6 +644,7 @@ impl GameState {
                 crate::migration::rename(&mut p.body.regions, None, own);
                 p.keep_target_of(e);
             }
+            self.presence.gain(star, e, true);
         }
         for (star, orbit, why) in emptied {
             // Its owner is told (`LostPlanetPopDown`) first, unless it was

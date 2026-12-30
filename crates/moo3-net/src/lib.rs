@@ -199,8 +199,12 @@ pub use turn::{
 /// against piracy (110 was given to other work);
 /// 112 the New Orions' strike bombards the planet of any battle it won, on its
 /// way too, and goes for the planet it was sent to;
+/// 114 an order in a battle counts for an ally's ships on the giver's side as for
+/// their own;
 /// 115 a new game's homes count as border and threatened stars from the start, so
-/// computer empires attack them (113 and 114 were given to other work).
+/// computer empires attack them, and computer empires trade planets and
+/// promises in their exchanges, not technologies only (113 was given to
+/// other work).
 pub const PROTOCOL: u16 = 115;
 
 /// The original game's port, so existing firewall rules keep working.
