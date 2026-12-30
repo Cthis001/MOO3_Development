@@ -221,7 +221,7 @@ what they list under "Left", as do the older ones they name.
 * New test `a_ceded_battle_spares_a_trade_partners_planet` (`crates/moo3-sim/tests/systems.rs`), by today's rules and by the old one.
 * QA's game, turn 93, played on: from the second turn after loading the battle at Phoelix is called off and nothing is bombarded.
 * `driver.sh parity`: no figure under its floor.
-* About 120 older saves on this PC load, PSILON 52, dea_t201 and turns 87 to 89 of the revolt game among them; none refused.
+* 137 older saves on this PC load, PSILON 52, dea_t201 and turns 87 to 89 of the revolt game among them; none refused.
 
 ## Left
 
