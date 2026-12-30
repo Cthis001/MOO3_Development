@@ -503,7 +503,7 @@ impl PlanetScreen {
             let from = if sum { TOTALS } else { PARTS };
             l.text(&format!("RevnuRct/@{at}#2"), ms::amount(g.names, n, from));
         }
-        let rate = (ms::planet_tax(p, g.star, g.queued) + 5) / 10;
+        let rate = ms::planet_tax_percent(p, g.star, g.queued);
         l.text("Outline/EUINRect@16,0", format!("{rate}%"));
         l.view.checks.insert("GiftEmpR".into(), gift_on(g, p));
         let ai = ms::viceroy_on(p, g.star, g.queued);
