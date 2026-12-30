@@ -9,8 +9,9 @@ use crate::turn::HOST_QUIET;
 use crate::wait::{readable, writable, Timed};
 use crate::wire::WireError;
 use std::fmt;
-use std::io;
+use std::io::{self, Read};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 use std::time::{Duration, Instant, SystemTime};
@@ -97,6 +98,10 @@ pub struct Connection {
     timeout: Option<Duration>,
     /// Ends the thread of [`stay_heard`](Self::stay_heard) when it goes.
     heard: Option<Sender<()>>,
+    /// The empire whose player is at the other end, once the game is on.
+    them: Option<u8>,
+    /// Whether they have said goodbye ([`Farewell`]).
+    left: Arc<AtomicBool>,
 }
 
 /// The socket, shared with the thread that says this machine is there.
@@ -108,6 +113,8 @@ struct Line {
     /// When the game last did something with the connection.
     used: Mutex<Instant>,
     away: Mutex<Away>,
+    /// This machine's player says goodbye here, and closes it after.
+    leaving: AtomicBool,
 }
 
 /// A machine that stood still (or heard nothing) this long may have been
@@ -305,31 +312,31 @@ impl Line {
             Err(TryLockError::WouldBlock) => return true,
         };
         // Writing to a machine that has closed can lose the goodbye it sent.
-        if self.goodbye_waits() {
+        if self.goodbye_waits().is_some() {
             return true;
         }
         frame::write(&mut &self.stream, &Message::Heartbeat { seq }).is_ok()
     }
 
-    /// Whether the last of what the game has yet to read is a goodbye
-    /// ([`Farewell`]). Nothing is read by it.
-    fn goodbye_waits(&self) -> bool {
+    /// Who says goodbye ([`Farewell`]) in the last of what the game has yet to
+    /// read, if that is one. Nothing is read by it.
+    fn goodbye_waits(&self) -> Option<u8> {
         // Heartbeats of about half an hour.
         let mut waiting = [0; 1 << 14];
         if !readable(&self.stream, Duration::ZERO).unwrap_or(false) {
-            return false;
+            return None;
         }
         let n = self.stream.peek(&mut waiting).unwrap_or(0);
         let mut bye = Vec::new();
         let said = frame::write(&mut bye, &Message::PlayerLeft { empire: 0 });
         bye.pop();
-        let last = waiting[..n].split_last().map_or(&[][..], |(_, l)| l);
-        said.is_ok() && last.ends_with(&bye)
+        let (empire, last) = waiting[..n].split_last()?;
+        (said.is_ok() && last.ends_with(&bye)).then_some(*empire)
     }
 }
 
-/// How long a player who leaves waits at most to say goodbye, and for the host
-/// to have heard it.
+/// How long a player who leaves waits at most to say goodbye, and for the other
+/// side to have heard it.
 const GOODBYE: Duration = Duration::from_secs(2);
 
 /// Says goodbye on a player's connection from another thread than the game's
@@ -341,25 +348,56 @@ pub struct Farewell {
 }
 
 impl Farewell {
-    /// Tells the host that this player leaves on purpose, and says nothing
-    /// more. Returns once the host has closed the connection, or after
-    /// a few seconds: it may stand still.
+    /// Tells the other side that this player leaves on purpose, and says
+    /// nothing more. Returns once it has closed the connection, or after
+    /// a few seconds: it may stand still. Said once, however often it is
+    /// called.
     pub fn say(&self) {
         let Some(line) = self.line.upgrade() else {
             return;
         };
+        if line.leaving.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if !self.said_on(&line) {
+            let _ = line.stream.shutdown(std::net::Shutdown::Both);
+            return;
+        }
+        // A program that ends with something unread breaks the connection off,
+        // and the other side may then lose the goodbye. The game's thread
+        // reads, or this one does once the game has let go of it.
+        let until = Instant::now() + GOODBYE;
+        while Instant::now() < until {
+            match readable(&line.stream, Duration::from_millis(10)) {
+                Ok(false) => {}
+                Ok(true) if Arc::strong_count(&line) == 1 => {
+                    if !(&line.stream).read(&mut [0; 1 << 12]).is_ok_and(|n| n > 0) {
+                        return;
+                    }
+                }
+                Ok(true) if line.stream.peek(&mut [0]).is_ok_and(|n| n > 0) => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                _ => return,
+            }
+        }
+    }
+
+    /// Writes the goodbye, as the last there is to say. `false` when it cannot
+    /// be written.
+    fn said_on(&self, line: &Line) -> bool {
         let until = Instant::now() + GOODBYE;
         let writing = loop {
             match line.writing.try_lock() {
                 Ok(w) => break w,
                 Err(TryLockError::Poisoned(w)) => break w.into_inner(),
-                Err(TryLockError::WouldBlock) if Instant::now() >= until => return,
+                Err(TryLockError::WouldBlock) if Instant::now() >= until => return false,
                 Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
             }
         };
-        // A host that stands still may have stopped taking anything.
+        // A machine that stands still may have stopped taking anything.
         if !writable(&line.stream, GOODBYE).unwrap_or(false) {
-            return;
+            return false;
         }
         let bye = Message::PlayerLeft {
             empire: self.empire,
@@ -367,21 +405,7 @@ impl Farewell {
         let said = frame::write(&mut &line.stream, &bye);
         let _ = line.stream.shutdown(std::net::Shutdown::Write);
         drop(writing);
-        if said.is_err() {
-            return;
-        }
-        // A program that ends with something unread breaks the connection off,
-        // and the host may then lose the goodbye. The game's thread reads.
-        let until = Instant::now() + GOODBYE;
-        while Instant::now() < until {
-            match readable(&line.stream, Duration::from_millis(10)) {
-                Ok(false) => {}
-                Ok(true) if line.stream.peek(&mut [0]).is_ok_and(|n| n > 0) => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                _ => return,
-            }
-        }
+        said.is_ok()
     }
 }
 
@@ -410,9 +434,12 @@ impl Connection {
                 writing: Mutex::new(()),
                 used: Mutex::new(Instant::now()),
                 away: Mutex::new(Away::new(Instant::now())),
+                leaving: AtomicBool::new(false),
             }),
             timeout: None,
             heard: None,
+            them: None,
+            left: Arc::default(),
         })
     }
 
@@ -472,6 +499,18 @@ impl Connection {
         }
     }
 
+    /// The game is on, and `empire`'s player is at the other end: their goodbye
+    /// ([`Farewell`]) ends the connection.
+    pub fn plays_with(&mut self, empire: u8) {
+        self.them = Some(empire);
+    }
+
+    /// Says, also once this connection is gone, whether the player at the other
+    /// end left on purpose and was not just lost.
+    pub fn goodbye(&self) -> Arc<AtomicBool> {
+        self.left.clone()
+    }
+
     pub fn peer(&self) -> Result<SocketAddr, NetError> {
         Ok(self.line.stream.peer_addr()?)
     }
@@ -491,9 +530,14 @@ impl Connection {
         Ok(readable(&self.line.stream, wait)?)
     }
 
+    /// Sends `m`. Nothing is sent to a player whose goodbye waits to be read,
+    /// as that could lose it: reading finds that they are gone.
     pub fn send(&mut self, m: &Message) -> Result<(), NetError> {
         self.line.touch();
         let _writing = hold(&self.line.writing);
+        if self.them.is_some() && self.line.goodbye_waits() == self.them {
+            return Ok(());
+        }
         frame::write(&mut &self.line.stream, m)
     }
 
@@ -504,6 +548,12 @@ impl Connection {
             wait: self.timeout,
         })?;
         hold(&self.line.away).heard = Instant::now();
+        if matches!(m, Message::PlayerLeft { empire } if Some(empire) == self.them) {
+            self.left.store(true, Ordering::Relaxed);
+            // They wait for this.
+            let _ = self.line.stream.shutdown(std::net::Shutdown::Both);
+            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "left the game").into());
+        }
         Ok(m)
     }
 
@@ -548,7 +598,8 @@ impl Drop for Connection {
     /// The socket closes now, also when the thread that says this machine is
     /// there is just writing to it.
     fn drop(&mut self) {
-        if self.heard.take().is_some() {
+        // Whoever says goodbye on it closes it.
+        if self.heard.take().is_some() && !self.line.leaving.load(Ordering::SeqCst) {
             let _ = self.line.stream.shutdown(std::net::Shutdown::Both);
         }
     }
@@ -685,6 +736,26 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let a = Connection::connect(l.local_addr().unwrap()).unwrap();
         (a, Connection::from_stream(l.accept().unwrap().0).unwrap())
+    }
+
+    /// A goodbye that waits is still read when this side writes first, with the
+    /// other machine's program gone: writing to it could lose it.
+    #[test]
+    fn a_goodbye_outlasts_what_is_sent_after_it() {
+        let (mut a, b) = pair();
+        a.plays_with(1);
+        let bye = b.farewell(1);
+        // The game lets go of it while the goodbye is on its way.
+        let gone = std::thread::spawn(move || bye.say());
+        assert!(a.ready(Duration::from_secs(60)).unwrap());
+        drop(b);
+        gone.join().unwrap();
+        for seq in 0..3 {
+            a.send(&Message::Heartbeat { seq }).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(a.recv().is_err());
+        assert!(a.goodbye().load(Ordering::Relaxed));
     }
 
     /// A game stuck for good is no longer spoken for, and is again once it
