@@ -1,9 +1,10 @@
-# Handoff: small drawing faults of the Itemized Build List (row 7.14), 2026-12-30
+# Handoff: a planet's Tax Rates box is rounded once (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
+([small drawing faults of the Itemized Build List](docs/handoffs/build-list-drawing/handoff.md),
+[allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
 [BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
 [who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
 [five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
@@ -194,23 +195,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/build-list-drawing.md). Set beside the original on `gs27o.gam`, the three differences noted with
-[BUILD ITEM](docs/handoffs/build-item-grey/handoff.md) were all the port's; none was the original's too. Mended, drawing only, no
-turn rule:
+[Plan and outcome](docs/plans/tax-box-rounding.md). Rosa IV on `gs27o.gam`, just loaded, read 21% in the original and 22% in the
+port. A drawing fault of the port's, mended; no turn rule and no protocol number.
 
-* The lines, their numbers (x 1, x 5, x 10), their arrows and the light bar stand where the original's do.
-* A letter the font does not have leaves a gap instead of a crossed box, in every text of the game.
-* A Troop Ship's small picture is its hull's. The same goes for ships on MILITARY INFO and in the task force window, whose model
-  of a troop ship is its hull's as well.
+* The rate is the same in both games: the viceroy moves it from 20.6% to 21.5% as the turn opens, kept as 21.4996%.
+* The original rounds it once, to 21%. The port rounded to thousandths first (215) and then again, to 22%.
+* The tax arrows go from the figure in the box, so they were a percent off in the same places.
 
 ## Left
 
 * What the older handoffs list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
-* Seen beside it, not looked into: Tax Rates on ECONOMICS at Rosa IV, just loaded, reads 21% in the original and 22% in the port.
-* Letters past ASCII are drawn as `#` in the original, not in the port (known, `ui-layouts.md`, "Text sizes").
 
 ## Traps
 
-* Two copies of the original on one PC minimise each other: check that no other thread runs one before starting yours.
-* An item's line and the lines in its branch are two templates (`Planet_BuildQueueItem`, `Planet_BQItem_Branch`) of different widths.
+* A rate, share or level set in thousandths is kept cut to 1/65536, a hair under what was ordered. Round it once for a screen,
+  from the kept figure. The Planets list does round to thousandths first and then cuts (`0x4cb270`); leave that one.

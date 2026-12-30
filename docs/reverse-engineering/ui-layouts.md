@@ -903,7 +903,9 @@ These lines have no "- " in front, unlike the Build Queue's.
   budget under 1000 AU it can be less.
 * Tax Rate: the rate (slot `0x9c`, `0x69da90`, colony `+0x80`) x 1000,
   rounded (`0x6f3b50`), then divided by 10, cut. The planet's own screen
-  rounds, so 18.9% reads 18% here and 19% there (original-bugs row 166).
+  rounds once, from the rate as kept (`0x578540`: x 100, `%.0f`), so 18.9%
+  reads 18% here and 19% there (original-bugs row 166), and 21.5%, kept as
+  21.4996%, reads 21% on both.
 * Econ AI: `PEconAIR`, a check box (`but_checkbox`), ticked by the viceroy
   byte (slot `0x3c4`, `0x6af2d0`, planet `+0x178`), the same as `BuildAIR`.
   Its callback `0x4cb1e0` calls slot `0x3cc` (`0x6a1a40`), which gives order

@@ -2849,19 +2849,32 @@ pub fn shown_classes(state: &GameState, star: usize, p: &moo3_sim::system::Plane
     })
 }
 
+/// The rate the player's orders this turn give a planet, in thousandths.
+fn ordered_tax(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> Option<u16> {
+    queued.iter().rev().find_map(|c| match c {
+        Command::SetPlanetTax {
+            star: s,
+            orbit,
+            rate,
+        } if s.0 as usize == star && *orbit == p.orbit => Some(*rate),
+        _ => None,
+    })
+}
+
+/// A planet's tax rate as the box on its own screen shows it, in whole per
+/// cent (`0x578540`: the rate x 100 through `%.0f`, an exact half to the even
+/// digit). It is rounded once, from the rate as kept: 215 thousandths are kept
+/// as 214.996, which is 21%, where rounding to thousandths first gives 22%.
+pub fn planet_tax_percent(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> u16 {
+    let rate = ordered_tax(p, star, queued).map_or(p.tax_rate, |n| {
+        moo3_core::Fixed::from_int(i64::from(n)).div_int(1000)
+    });
+    (rate.to_f64() * 100.0).round_ties_even().clamp(0.0, 100.0) as u16
+}
+
 /// A planet's tax rate in thousandths, with the player's orders this turn.
 pub fn planet_tax(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> u16 {
-    queued
-        .iter()
-        .rev()
-        .find_map(|c| match c {
-            Command::SetPlanetTax {
-                star: s,
-                orbit,
-                rate,
-            } if s.0 as usize == star && *orbit == p.orbit => Some(*rate),
-            _ => None,
-        })
+    ordered_tax(p, star, queued)
         .unwrap_or_else(|| (p.tax_rate.to_f64() * 1000.0).round().clamp(0.0, 1000.0) as u16)
 }
 
@@ -2892,7 +2905,7 @@ pub fn tax_order(
 ) -> Option<Command> {
     let p = planet_at(state, star, orbit)?;
     let now = planet_tax(p, star, queued);
-    let shown = (now + 5) / 10 * 10;
+    let shown = planet_tax_percent(p, star, queued) * 10;
     let rate = if up {
         shown.saturating_add(TAX_STEP)
     } else {
@@ -3345,7 +3358,7 @@ fn planet_economics(
     let sum = |n: i64| amount(names, n, SUMS_FROM);
     let r = revenue(state, star, p, queued);
     t.insert("RevnuRct/@101,22".into(), money(r.gdp));
-    let rate = (planet_tax(p, star, queued) + 5) / 10;
+    let rate = planet_tax_percent(p, star, queued);
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
     t.insert("RevnuRct/@101,65".into(), money(r.trade));
     t.insert("RevnuRct/@101,78".into(), money(r.grants));
@@ -9360,6 +9373,29 @@ pub(crate) mod tests {
         assert!(!words(&state, std::slice::from_ref(&order)).1);
     }
 
+    /// `0x578540`: a rate of 215 thousandths is kept a hair lower, so the box
+    /// says 21% and the arrows go from there (Rosa IV, turn 27).
+    #[test]
+    fn the_tax_box_rounds_once() {
+        use moo3_core::Fixed;
+        let shows = |thousandths: i64| {
+            let state = one_planet(&|p| p.tax_rate = Fixed::from_int(thousandths).div_int(1000));
+            let p = planet_at(&state, 1, 2).unwrap();
+            let to = [true, false].map(|up| match tax_order(&state, (1, 2), up, &[]) {
+                Some(Command::SetPlanetTax { rate, .. }) => rate,
+                other => panic!("{other:?}"),
+            });
+            (planet_tax_percent(p, 1, &[]), to)
+        };
+        assert_eq!(shows(215), (21, [220, 200]));
+        assert_eq!(shows(216), (22, [230, 210]));
+        assert_eq!(shows(189), (19, [200, 180]));
+        assert_eq!(shows(200), (20, [210, 190]));
+        // An eighth is kept exactly, and a half goes to the even digit.
+        assert_eq!(shows(125), (12, [130, 110]));
+        assert_eq!(shows(375), (38, [390, 370]));
+    }
+
     /// Planet slots `0x400` to `0x414`: green for what shared goods away,
     /// yellow for what took some, else white, or red while still short.
     #[test]
@@ -11585,7 +11621,6 @@ pub(crate) mod tests {
         );
         // The tax arrows give order 4 a percent at a time, up to 45%; the
         // panel shows the ordered rate.
-        let now = planet_tax(planet, at.0, &[]);
         let up = tax_order(&state, at, true, &[]).unwrap();
         let rate = |c: &Command| match c {
             Command::SetPlanetTax { star, orbit, rate } => {
@@ -11595,7 +11630,7 @@ pub(crate) mod tests {
             other => panic!("{other:?}"),
         };
         // From the whole percent shown, as `0x577010` reads it.
-        let shown = (now + 5) / 10 * 10;
+        let shown = planet_tax_percent(planet, at.0, &[]) * 10;
         assert_eq!(rate(&up), (shown + TAX_STEP).min(TAX_MOST));
         let down = tax_order(&state, at, false, std::slice::from_ref(&up)).unwrap();
         assert_eq!(rate(&down), rate(&up) - TAX_STEP);
