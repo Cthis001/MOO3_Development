@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([system ships bombard the planet they won](docs/handoffs/system-ships-bombard/handoff.md),
+([when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
+[Urna I is bombed every turn](docs/handoffs/system-ships-bombard/handoff.md),
 [the titles while a turn is worked out](docs/handoffs/turn-titles/handoff.md),
 [the Combat Scheduler's rows](docs/handoffs/scheduler-rows/handoff.md),
 [diplomacy messages left unanswered](docs/handoffs/unanswered-messages/handoff.md),
@@ -201,7 +202,7 @@ Planet reads NO COMBAT, and Solocka on Assault Planet VICTORY at once, 7 / 7 aga
 
 ## Left
 
-* What the [last thread](docs/handoffs/system-ships-bombard/handoff.md) and [the one before](docs/handoffs/scheduler-rows/handoff.md) list under "Left" stands.
+* What the [last thread](docs/handoffs/colony-landing-turn/handoff.md), [bombing at Urna](docs/handoffs/system-ships-bombard/handoff.md) and [the scheduler's rows](docs/handoffs/scheduler-rows/handoff.md) list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

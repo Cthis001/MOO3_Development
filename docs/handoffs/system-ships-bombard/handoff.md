@@ -1,5 +1,7 @@
 # Handoff: Urna I is bombed every turn (row 9.99), 2026-12-29
 
+Status lives in [`docs/project-plan.md`](../../project-plan.md).
+
 ## What this thread did
 
 [Plan and figures](../../plans/system-ships-bombard.md). A missing rule, not chance: an empire's **system ships** are an ordinary task
