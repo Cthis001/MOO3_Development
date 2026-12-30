@@ -352,7 +352,9 @@ values for a report to the local player.
   force at the star whose owner is the system's, the hull sizes of its
   ships of missions under 7 (`0x49e2b0`, `0x499a10`). The star's list
   (`0xe4`) holds no task force between stars, so one passing through
-  does not count.
+  does not count. Nor does one away on an Antaran expedition, which is on
+  its empire's own list (`+0x274`): the saves' own figures (`+0xc0`) leave
+  it out ([plan](../plans/ching-revolts.md), protocol 111).
 * Ships finished this turn count: the original spends and finishes what
   was paid for in the step after the orders (`0x4ac530`), before the
   ageing step's production and unrest. Khanvonno's turn 31 shows it: a

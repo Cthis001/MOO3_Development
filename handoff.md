@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
+([revolts at Ching](docs/handoffs/ching-revolts/handoff.md),
+[diplomacy and spy messages between two players](docs/handoffs/two-player-messages/handoff.md),
 [a host that stops answering](docs/handoffs/silent-host/handoff.md),
 [a star's second battle is shown](docs/handoffs/second-battle-shown/handoff.md),
 [when a landing founds a colony](docs/handoffs/colony-landing-turn/handoff.md),
@@ -187,7 +188,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/turn-108-treasury.md). No turn rule changed here and no protocol was used; PR 812 has the fix.
+[Plan and outcome](docs/plans/turn-108-treasury.md). No turn rule changed here and no protocol was used; PR 812 (merged) has the fix.
 
 * QA saw the port gain about 450 AU on turn 108 with no ledger line. It is no payment: 532 AU were set aside for Unrest, the planets
   needed 59 with the loss on the way, and the rest stayed in the treasury. The original keeps it in the same way: in its own saves
@@ -198,14 +199,14 @@ what they list under "Left", as do the older ones they name.
 
 ## For QA
 
-Once PR 812 is in a build, play `qaB_mid_t100.gam` again. The treasury should start turn 108 near 356. A leap can still come on some
+On a build with PR 812 in it, play `qaB_mid_t100.gam` again. The treasury should start turn 108 near 356. A leap can still come on some
 turn, when the planets happen to be calm: look at the Unrest line of the ledger before, not for a missing income line.
 
 ## Left
 
 * On turn 101 of QA's original game the military grants finished a building at Urna V and passed over the space base at Urna III, which had
   been five turns in work. The port does the reverse with each of 4 dice tried. One case, cause not looked for.
-* What the [last thread](docs/handoffs/two-player-messages/handoff.md) lists under "Left" stands.
+* What the [last thread](docs/handoffs/ching-revolts/handoff.md) lists under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
