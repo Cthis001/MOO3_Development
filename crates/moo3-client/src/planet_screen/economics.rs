@@ -611,14 +611,16 @@ impl PlanetScreen {
                 l.spots.push((Act::Entry(k as u8), a.at, a.size));
             }
         }
-        let row = template(g, "Planet_BQItem_Branch")?;
+        // An item's line and those in its branch each have their own.
+        let row = template(g, "Planet_BuildQueueItem")?;
+        let branch = template(g, "Planet_BQItem_Branch")?;
         let mut rows = Vec::new();
         let offered = offers(g, p, which);
         let build = self.build.filter(|(c, _)| offered.contains(c));
         for c in offered {
             let several = matches!(c, Choice::Item(_));
-            let mut line = |x: f32, count: u8, act: Act, lit: bool| {
-                let mut r = Row::new(row, x, 19.0);
+            let mut line = |of, x: f32, count: u8, act: Act, lit: bool| {
+                let mut r = Row::new(of, x, 19.0);
                 r.text("BldQItmR", name(g, c, count));
                 r.lit("BldQItmR", lit);
                 r.act = Some(act);
@@ -626,16 +628,22 @@ impl PlanetScreen {
             };
             let open = self.opened.contains(&c);
             let picked = |n: u8| build == Some((c, n));
-            line(10.0, 1, Act::Build(c, 1), picked(GROUP));
+            line(row, 8.0, 1, Act::Build(c, 1), picked(GROUP));
             if open {
                 for n in COUNTS {
-                    line(22.0, n, Act::Number(c, n), picked(n));
+                    line(branch, 14.0, n, Act::Number(c, n), picked(n));
                 }
+                // The branch starts at its item's foot, a pixel before the
+                // next line would.
+                let at = rows.len() - COUNTS.len();
+                rows[at..].iter_mut().for_each(|r| r.lift = 1.0);
             }
             if several {
                 let at = rows.len() - 1 - if open { COUNTS.len() } else { 0 };
                 rows[at].edge = Some(Act::Branch(c));
-                rows[at].over.push(Extra::Arrow(open, [-8.0, 5.0]));
+                rows[at]
+                    .over
+                    .push(Extra::Arrow(open, [if open { -8.0 } else { -7.0 }, 5.0]));
             }
         }
         l.rows(ms::BUILD_ITEMS, self.bar_of(ms::BUILD_ITEMS), rows);

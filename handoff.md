@@ -1,9 +1,10 @@
-# Handoff: allies side by side in a battle (row 8.1), 2026-12-30
+# Handoff: small drawing faults of the Itemized Build List (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
+([allies side by side in a battle](docs/handoffs/allies-one-side/handoff.md),
+[BUILD ITEM on a planet's build list](docs/handoffs/build-item-grey/handoff.md),
 [who the military grants help on turn 101](docs/handoffs/turn-101-military-grants/handoff.md),
 [five battles of the long game](docs/handoffs/long-game-battles/handoff.md),
 [saves of older builds load again](docs/handoffs/older-saves-load/handoff.md),
@@ -193,29 +194,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/8.1-allied-battle.md); write-up "Allies on one side" in
-[combat-and-columns.md](docs/reverse-engineering/combat-and-columns.md). Network protocol 114 (113 is another thread's).
+[Plan and outcome](docs/plans/build-list-drawing.md). Set beside the original on `gs27o.gam`, the three differences noted with
+[BUILD ITEM](docs/handoffs/build-item-grey/handoff.md) were all the port's; none was the original's too. Mended, drawing only, no
+turn rule:
 
-* The original's battle screen knows sides, not empires. An ally's ships, planets and moons are green, are picked with one's own, and take
-  the player's orders; General Retreat and the opening camera go by the side too. The port does the same now, for host, guest and with a
-  computer ally, whose ships held their place before with nobody able to tell them anything.
-* In the original only one of two allied people on Control leads, and the other's clicks do nothing (bug 222). In the port both lead all
-  the side's ships and the later order counts.
-* Someone who only watches while the ally has Control calls off their own ships alone with General Retreat.
-
-## For QA
-
-* The two-player allied battle again, both on Control: the ally's task forces are green in both windows, either player can move or
-  retreat either's ships, and both see it happen.
-* In the original with a computer ally at your side (Control Combat): the ally's ships should be green and follow your orders. This was
-  read from the program's code, not watched.
+* The lines, their numbers (x 1, x 5, x 10), their arrows and the light bar stand where the original's do.
+* A letter the font does not have leaves a gap instead of a crossed box, in every text of the game.
+* A Troop Ship's small picture is its hull's. The same goes for ships on MILITARY INFO and in the task force window, whose model
+  of a troop ship is its hull's as well.
 
 ## Left
 
+* What the older handoffs list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* Letters past ASCII are drawn as `#` in the original, not in the port (known, `ui-layouts.md`, "Text sizes").
 
 ## Traps
 
-* Who may order a piece is decided twice: the client picks by side (`View::ours`, `whose`), and the turn checks again (`counts` in
-  `moo3_sim::battle`). Change both.
-* A side's `held` comes from anyone on it with Control, so whatever may order must cover all the side's ships, or some stand still for good.
+* Two copies of the original on one PC minimise each other: check that no other thread runs one before starting yours.
+* An item's line and the lines in its branch are two templates (`Planet_BuildQueueItem`, `Planet_BQItem_Branch`) of different widths.

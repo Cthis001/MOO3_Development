@@ -98,13 +98,24 @@ pub(crate) fn unit_icon(species: usize, kind: usize) -> String {
     format!("{family}{}", UNIT_ICONS.get(kind).unwrap_or(&UNIT_ICONS[0]))
 }
 
-/// A design's small picture (`0x4dfe60`): its hull's, or a transport's.
+/// The number of a design's picture and model (design `+0x6c`): its hull
+/// size's `UseGraph`, 1 to 7, whatever the ship is for. 8 is a transport's,
+/// which no hull of the game's has, so a Troop Ship looks like its hull.
+pub(crate) fn graphic(design: &moo3_sim::fleet::Design) -> usize {
+    let own = design.data.as_deref().map_or(0, |d| d.tail_u32 as usize);
+    match own {
+        1..=8 => own,
+        _ => hull_place(design) / 2 + 1,
+    }
+}
+
+/// A design's small picture (`0x4dfe60`), by its [`graphic`].
 pub(super) fn ship_icon(family: usize, design: &moo3_sim::fleet::Design) -> String {
     let family = FAMILIES.get(family).unwrap_or(&FAMILIES[0]);
-    if design.troop_capacity > 0 {
-        return format!("GuiIco{family}ShpTran");
+    match graphic(design) {
+        8 => format!("GuiIco{family}ShpTran"),
+        n => format!("GuiIco{family}Shp0{n}"),
     }
-    format!("GuiIco{family}Shp0{}", hull_place(design) / 2 + 1)
 }
 
 /// The small picture of an empire's design.
