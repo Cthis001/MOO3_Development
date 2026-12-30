@@ -1,5 +1,7 @@
 # Handoff: a woken player and a slow relay on a busy PC (row 4.20), 2026-12-29
 
+Status lives in [`docs/project-plan.md`](../../project-plan.md).
+
 ## What this thread did
 
 [Plan and causes](../../plans/slow-way.md). Client `net.rs`; no message or turn rule changed, so `PROTOCOL` stays. Three tests failed on a PC at full

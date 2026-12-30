@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
+([what the Econ AI spends beside a level set by hand](docs/handoffs/econ-ai-hand-set/handoff.md),
+[a woken player and a slow relay on a busy PC](docs/handoffs/slow-way/handoff.md),
 [the Battle Intensity buttons](docs/handoffs/battle-intensity/handoff.md),
 [the ring round a planet's picture](docs/handoffs/planet-value-ring/handoff.md),
 [which planet of a system the computers bomb](docs/handoffs/bombing-order/handoff.md),
