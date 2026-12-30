@@ -1,9 +1,10 @@
-# Handoff: the ordered share test asks for one dice (row 7.14), 2026-12-30
+# Handoff: the money on the turn a revolt starts (row 7.14), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
+([the ordered share test](docs/handoffs/ordered-share-one-dice/handoff.md),
+[computer empires' warships in task forces](docs/handoffs/warships-in-task-forces/handoff.md),
 [the even battle at Ching](docs/handoffs/ching-even-battle/handoff.md),
 [computer empires' attacks and trades](docs/handoffs/computer-attacks-and-trades/handoff.md),
 [a planet's Tax Rates box](docs/handoffs/tax-box-rounding/handoff.md),
@@ -199,24 +200,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/ordered-share-test.md). A test only: no game code, no turn rule, no protocol number.
+[Plan and outcome](docs/plans/revolt-turn-taxes.md). Protocol 119.
 
-* `an_ordered_share_is_spent_and_kept_when_the_turn_is_played` failed on this PC since PR 819, by chance. It wanted 55.5k AU in the bank from
-  every dice it passed on the way to 3777 Production Points, and PR 819 made it pass one that gives 55.6k.
-* Now one dice must give both of the original's figures together. That the ordered 35% is spent and kept is checked on every dice played.
-* It may try up to 40 dice instead of 8, and stops at the first that fits. Of 24 dice 5 fit, so 8 would miss about one time in seven after
-  any change that shifts the dice; 40 about one in ten thousand.
-* No other test in that file has this weakness. All 56 planet screen tests pass on this PC with the original's files.
+* **No money was lost on turn 203.** The treasury, the taxes and the budget agree with the original's, one turn from its own saves and played
+  through from turn 200. What QA read is the estimate beside the treasury.
+* **That estimate forgot planets that left as the turn ended.** The original keeps the gross product its planets made as they worked until the
+  empire's next turn; the port added up the planets it still held. It now reads the kept figure: turn 203 gives -3.1k to +5.9k (original
+  -2.5k to +4.8k, before -20.7k to -10.1k).
+* **Budgets, the turns until the treasury runs dry and the worth of trades read the same figure** (`GameState::gross_product`,
+  `PastRules::budgets_by_held_planets`). It matters only to an empire in debt or nearly out of money. No save at hand shows a difference, so
+  that part rests on the original's code.
+
+## For QA
+
+At 20% and 30% from turn 200, the change in brackets on turn 203 should be about -3k to +6k, and on turn 204, if the empire lives, about -35k to
+-21k. An older save opens with its old budget rule, but shows the new estimate.
 
 ## Left
 
-* What the two threads before left: fewer planets for the computers from turn 100 on, in
+* What the threads before left: fewer planets for the computers from turn 100 on, in
   [its handoff](docs/handoffs/warships-in-task-forces/handoff.md), and turn 92 at Ching, in
   [its handoff](docs/handoffs/ching-even-battle/handoff.md).
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* GitHub has none of the original's files, so tests that need them pass there without checking anything. Run them on this PC with
-  `MOO3_INSTALL_DIR` set.
-* A test that compares a played turn with one figure of the original's must let the dice vary, and must not check the figure on each of them.
+* The figure in brackets is an estimate, not the change of the bank. Compare the treasury itself before looking for money.
+* An empire's own sums (`+0x30` to `+0x38`) are of its last turn, not of the planets it holds: `gam` has them as `unit.field_30`.
+* `MOO3_RE/revolt119`: `many.py COPY SEEDS` plays turns 200 to 205 at these taxes in a copy of the original (about 100 s a seed, one copy at a
+  time: two hide each other's windows), `zz_rev.rs` has the comparisons.

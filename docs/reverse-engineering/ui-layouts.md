@@ -685,7 +685,9 @@ is ever hidden there. The other three sliders lose theirs. Ported in
 slot `0x468` (`0x678030`: `0x678050` less `0x678120`) has changed. Its taxes
 are worked out from the rate each time, gross product and trade each times
 the rate and each rounded, so a press on the empire rate shows at once. The
-port does the same (`main_screen::balance_estimate`).
+product and trade are those the empire kept when its planets last worked
+(`+0x34`, `+0x38`), so a planet that has left it since still counts until
+the next turn. The port does the same (`main_screen::balance_estimate`).
 
 The finance screen's BUDGET and LEDGER buttons are `SMRTAPTR` hooks whose
 seventh field names the layout they open (`BudgetBigItems`,

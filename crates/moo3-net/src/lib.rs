@@ -211,8 +211,12 @@ pub use turn::{
 /// flight too (116 was given to other work);
 /// 118 the New Orions stay at home: they send no scouts, settlers or Antaran
 /// expeditions; and computer empires' scouts go through wormholes too;
-/// 120 a task force wiped out in this turn's battle no longer keeps colony
-/// ships from landing at its star that turn (119 was given to other work).
+/// 119 an empire's budget, and what others offer it, go by the gross product its
+/// planets made on its last turn, those it has lost since among them;
+/// 120 a task force wiped out in this turn's battle no longer keeps colony ships
+/// from landing at its star that turn; farms go where the climate suits those who live in
+/// the region; and a colony ship that has landed no longer blockades the
+/// empires after its owner.
 pub const PROTOCOL: u16 = 120;
 
 /// The original game's port, so existing firewall rules keep working.

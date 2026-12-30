@@ -2820,6 +2820,8 @@ pub(crate) fn labour_capacity(
 pub(crate) struct EmpireIncome {
     /// Tax at the empire rate, for the treasury.
     pub taxes: i64,
+    /// The gross product and the trade the tax is on.
+    pub worked: (i64, i64),
     /// Research points the planets bought.
     pub research: i64,
     /// The points the planets bought in each price tier, and their
@@ -4082,6 +4084,7 @@ pub(crate) fn produce(
     }
     for ((i, (product, trade)), e) in income.iter_mut().zip(gross).zip(empires) {
         i.taxes = empire_taxes(product, trade, e.taxes.empire);
+        i.worked = (product, trade);
     }
     plan_gifts(
         rules,
