@@ -716,7 +716,7 @@ pub fn waiting_content(
 /// What came of a battle, as the badge says it: an index into [`WORDS`],
 /// and the badge.
 fn result(record: Option<&BattleRecord>, side: usize) -> (usize, &'static str) {
-    match record {
+    match record.filter(|b| !b.called_off) {
         Some(b) => match b.winner {
             Some(w) if b.side_of(w) == Some(side) => (1, "pic_victorycircle"),
             Some(_) => (2, "pic_defeatcircle"),
@@ -1181,11 +1181,14 @@ mod tests {
         assert_eq!(names[0].view.texts["FrndEntR#2"], "0 / 2");
         assert_eq!(names[1].view.texts["HstlEntR#2"], "3 / 3");
         b.winner = None;
+        let mut off = b.clone();
+        off.called_off = true;
         let badge =
             |r| result_content(&state, &row, r, &words).0.view.texts["BitmapsR/@0,27"].clone();
         assert_eq!(badge(Some(&b)), "DRAW");
         // Called off: no battle at all.
         assert_eq!(badge(None), "NO COMBAT");
+        assert_eq!(badge(Some(&off)), "NO COMBAT");
         // Ships that got away are not left either: in the original a lone
         // scout that fled at Onnahee is "0 / 1", and is alive in the next save.
         b.lost = [0, 0];
