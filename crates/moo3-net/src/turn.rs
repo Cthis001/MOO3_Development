@@ -45,7 +45,7 @@ use moo3_sim::desync::{compare, Divergence};
 use moo3_sim::diplomacy::Stance;
 use moo3_sim::{CommandBuffer, Controller, GameState, TurnReport};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -109,8 +109,6 @@ pub struct Seat {
     pub held: Vec<Message>,
     /// How long nothing has come from this player.
     quiet: Quiet,
-    /// Whether this player has said goodbye ([`Seat::goodbye`]).
-    goodbye: Arc<AtomicBool>,
     /// How long they may say nothing before they count as gone
     /// ([`DROP_AFTER`]; heartbeats come every
     /// [`HEARTBEAT_EVERY`](crate::HEARTBEAT_EVERY)).
@@ -122,12 +120,12 @@ impl Seat {
     /// here on.
     pub fn new(mut conn: Connection, empire: u8) -> Seat {
         conn.stay_heard();
+        conn.plays_with(empire);
         Seat {
             conn,
             empire,
             held: Vec::new(),
             quiet: Quiet::new(Instant::now()),
-            goodbye: Arc::default(),
             silence: DROP_AFTER,
         }
     }
@@ -135,7 +133,7 @@ impl Seat {
     /// Says, also once this seat is gone, whether its player left on purpose
     /// ([`crate::conn::Farewell`]) and was not just lost.
     pub fn goodbye(&self) -> Arc<AtomicBool> {
-        self.goodbye.clone()
+        self.conn.goodbye()
     }
 
     /// Read the next message, waiting at most `silence`: a player who
@@ -151,11 +149,6 @@ impl Seat {
         self.conn.set_timeout(Some(self.silence));
         let m = self.conn.recv();
         self.conn.set_timeout(None);
-        if matches!(m, Ok(Message::PlayerLeft { empire }) if empire == self.empire) {
-            self.goodbye.store(true, Ordering::Relaxed);
-            let left = std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "left the game");
-            return Err(left.into());
-        }
         if m.is_ok() {
             self.quiet.heard(Instant::now());
         }
