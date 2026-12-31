@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
+([FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
+[a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
 [the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
 [the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
 [research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
@@ -251,7 +252,7 @@ what they list under "Left", as do the older ones they name.
 * **Region ecosystem** -0.11% (z -6): not looked at. A region's destroyed ecology building may count once more too (`0x6bd500` against `refresh_ecosystem`).
 * **An empire that falls apart** in the original on turn 358 (`g3_4_350`, empire 2) and not in the port.
 * Task forces +0.8% (z 5.7), ship queues +0.4% (z 6.4), region queues +1.0% (z 5.4), people who move +0.9% (z 3.7), of the shares of planets' spending the fourth -0.7% and the sixth +0.6%.
-* What [the thread on the bombed planet](docs/handoffs/bombed-only-in-the-port/handoff.md), the threads before it and those they name list under "Left" stands, but for infrastructure and taxes.
+* What [the thread on FLEETS by Size](docs/handoffs/fleets-by-size/handoff.md), [the one on the bombed planet](docs/handoffs/bombed-only-in-the-port/handoff.md), the threads before it and those they name list under "Left" stands, but for infrastructure and taxes.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
