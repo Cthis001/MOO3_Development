@@ -468,15 +468,20 @@ impl Window {
         let ready = |id: &ShipId| waits(game, *id) == 0;
         let mut ships: Vec<ShipId> = self.pool.iter().copied().filter(ready).collect();
         let (all, designs) = (&game.state.fleets.ships, designs(game));
+        let order = fleet::ShipOrder::FastestFirst;
         let built = if let Some(troops) = self.troops() {
-            fleet::build_transport(rules, designs, all, &mut ships, troops).map(|(rings, size)| {
-                self.size = usize::from(size);
-                rings
-            })
+            fleet::build_transport(rules, order, designs, all, &mut ships, troops).map(
+                |(rings, size)| {
+                    self.size = usize::from(size);
+                    rings
+                },
+            )
         } else {
             let (mission, size) = (self.mission as u8, self.size as u8);
             let spread = fleet::SIZE_SETTINGS;
-            fleet::build(rules, designs, all, &mut ships, mission, size, spread)
+            fleet::build(
+                rules, order, designs, all, &mut ships, mission, size, spread,
+            )
         };
         let Some(rings) = built else {
             self.rules = vec![(self.shortage(game).to_owned(), false)];

@@ -18796,7 +18796,7 @@ impl App {
                 News::Ended { turn, empire } if turn == state.turn => {
                     self.hud.ended.insert(EmpireId(empire.into()));
                 }
-                News::Ended { .. } => {}
+                News::Ended { .. } | News::At { .. } => {}
                 News::Left { empire } => {
                     self.hud.player_left(state, EmpireId(empire.into()));
                 }

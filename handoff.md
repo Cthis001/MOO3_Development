@@ -1,9 +1,12 @@
-# Handoff: a player just back stays when the host leaves (row 4.18), 2026-12-31
+# Handoff: a player back from another address can host next (row 4.18), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
+([why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
+[the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
+[a player just back stays when the host leaves](docs/handoffs/rejoined-player-new-host/handoff.md),
+[what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
 [trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
 [players notice who hosts now](docs/handoffs/new-host-noticed/handoff.md),
 [computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
@@ -242,30 +245,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and what was seen](docs/plans/rejoined-player-new-host.md). `PROTOCOL` is 142; no turn rule changed, older saves load.
+[Plan and what was seen](docs/plans/back-from-another-address.md). `PROTOCOL` is 144 (145 is free); no turn rule changed, older saves load.
 
-* **The fault was real.** A player who had come back, with the host gone before the next turn was over, was turned away by the new
-  host: "Network connection lost." in both windows, each in a game of their own. The same with two players just back, and on the first
-  turn of a saved game in which a player had been away.
-* **Now all who are at the table go on together**, and the next turn gives the returned player their empire, as if the
-  host had stayed. Every machine keeps who is away (`Successor::away`); one who comes back is told who is, before the game
-  comes (`Door::admit`), and does not wait for them.
+* **The gap was real.** A player who came back from another address (another computer, a new Wi-Fi address) and was next to host was
+  looked for at the old address when the host was lost. Both who were left then played on alone.
+* **Now the host tells everyone where a returned player is** (`Message::PlayerAt`), and a new host tells where those are who
+  took over with it. A player on the host's own machine, whom the host sees at 127.0.0.1, is looked for where the host was.
+* **A second cause of the same split, found by a test that failed now and then:** a host that leaves says goodbye to each player from a
+  thread of its own. The first closes at once, and the host told the other "that player has left". If that one had just come
+  back, each played on alone. Now all connections count as leaving before the first goodbye, and a machine that leaves says of nobody
+  else that they have gone (`Farewell::say_all`, `Connection::send`). `two_players_just_back_go_on_in_one_game` and its like: 5
+  of 150 runs failed before, none of 240 after.
 * The original has no rule for it: its game ends with the host.
-* Seen with three windows on this PC, old build and new, and in tests (`just_back` and those after it in `net.rs`).
+* Seen with three windows on this PC, old build and new, and in tests (`back_from_elsewhere`, `a_new_host_tells_where_the_others_are`).
 
 ## Left, as leads
 
-* Not covered: the others know a returned player's old address only. If they came back from another machine or address, and
-  are the one to host next, the others do not find them. Read in the code, not played.
+* Read in the code, not played: the start message still names a player on the host's own machine as 127.0.0.1. If that one is next to
+  host, players on other machines look for them on their own. Only for two players on one PC, until one of them comes back.
 * Not played: three PCs.
-* The waiting screen counts a player just back among the computers on a saved game's first turn (from the thread on who hosts).
-* What [the thread on a big fleet's bombardment](docs/handoffs/big-fleet-bombardment/handoff.md), [the one on who hosts](docs/handoffs/new-host-noticed/handoff.md), the threads before them and those they name list under "Left" stands.
+* What [the thread on the Tania planets](docs/handoffs/tania-owners/handoff.md), [the one on the fastest ships](docs/handoffs/fastest-ships-first/handoff.md), [the one on a player just back](docs/handoffs/rejoined-player-new-host/handoff.md) (but for
+  the changed address), the threads before them and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* All machines must come to the same list of who goes on (`Successor::goes_on`), in the same order; else two of them host. Change it only with `PROTOCOL`.
-* `NetTurns::news` empties the list: a test that waits for two lines must look for both at once.
-* `MOO3_RE/rejoined_left/rl.py TAG [turn]` (WHICH=old or new) plays it in three windows, about 2 minutes, on port 25811. Look at the
-  `3back` picture before believing a run.
-* Do not copy the source for a second build while a test change is in it: one run here failed for that alone.
+* `MOO3_RE/back_elsewhere/many.sh EXE FILTER RUNS AT_ONCE` repeats a client test from a copied test exe: 2 failures in 100 do not show in one run.
+* The address goes out as the player is let in (`Door::admit`), not with "is back" in `tell_seats`: one who goes and comes back within one
+  look at the table is in neither list there.
+* `MOO3_RE/back_elsewhere/be.py TAG [turn]` (WHICH=old or new) plays it in three windows on port 25811, about 3 minutes; `way.py` gives
+  the second player a first address (127.0.0.9) at which nobody hosts later. Look at the `3back` picture before believing a run.

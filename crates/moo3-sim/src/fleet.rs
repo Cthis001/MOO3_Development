@@ -1308,16 +1308,50 @@ impl Builder<'_> {
 /// its size's most ships while the pool lasts.
 pub const SIZE_SETTINGS: (u8, u8) = (4, 4);
 
+/// Which ships of the reserve a new task force takes first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShipOrder {
+    /// The fastest between stars, of equals the fastest in a system, then as
+    /// they stand in the reserve: the builder sorts its ships so each time
+    /// it takes them (`0x5a3a90`, by `0x5a42e0`).
+    FastestFirst,
+    /// As they stand in the reserve
+    /// ([`crate::PastRules::ships_as_listed`]).
+    AsListed,
+}
+
+impl ShipOrder {
+    /// Put `pool`, ships in the reserve's order, in this one.
+    ///
+    /// The original's sort mixes ships of the same speeds (`0x5a4650`), by a
+    /// count no save keeps, unless its switch for a repeatable game is on
+    /// (`0x5a4390`). The port keeps those as they stand in the reserve, as the
+    /// original does with the switch.
+    pub fn sort(self, designs: &[Design], ships: &[Ship], pool: &mut [ShipId]) {
+        if self == ShipOrder::AsListed {
+            return;
+        }
+        pool.sort_by_cached_key(|id| {
+            let ship = ships.get(id.0 as usize);
+            let design = ship.and_then(|s| designs.get(usize::from(s.design)));
+            let speeds = design.map(|d| (d.warp_speed, d.combat.speed));
+            std::cmp::Reverse(speeds.unwrap_or_default())
+        });
+    }
+}
+
 /// Fill a task force of `mission` and `size` from `pool` (`0x5a2170`),
-/// taking the ships it uses out of `pool`. `spread` is the empire's two
+/// in `order`, taking the ships it uses out of `pool`. `spread` is the empire's two
 /// size settings (empire `+0x210`, each 0 to 4): how far between the
 /// size's least and most ships to fill, and how many of those extra ships
 /// must fit the mission. `None` when the pool cannot make the task force.
 ///
 /// Transport task forces (mission 5) take a separate path
 /// ([`build_transport`]): they get `None` here.
+#[allow(clippy::too_many_arguments)]
 pub fn build(
     rules: &TaskForceRules,
+    order: ShipOrder,
     designs: &[Design],
     ships: &[Ship],
     pool: &mut Vec<ShipId>,
@@ -1330,6 +1364,7 @@ pub fn build(
     if mission == 5 || sizes.max < sizes.min {
         return None;
     }
+    order.sort(designs, ships, pool);
     let (a, b) = (i32::from(spread.0.min(4)), i32::from(spread.1.min(4)));
     let span = (i32::from(sizes.max) - i32::from(sizes.min)) * a / 4;
     let fill_to = i32::from(sizes.min) + span;
@@ -1448,18 +1483,19 @@ pub fn build(
 pub const TRANSPORT_SHIP: u32 = 7;
 
 /// Fill a transport task force for `troops` ground units from `pool`
-/// (`0x5a3190`), taking the ships it uses out of `pool`. `None` when the
+/// (`0x5a3190`) in `order`, taking the ships it uses out of `pool`. `None` when the
 /// pool's ships cannot carry them all (their `TrpCap`, counted over every
 /// ship in the pool), when the transports among them cannot, when no size
 /// has room for the transports with its escorts and pickets, or when there
 /// are not enough of those.
 ///
-/// Transports go in the core, last in the pool first, until they carry
-/// the troops. The size is the smallest whose `MaxShip` holds them with
+/// Transports go in the core, last in the pool first (so the slowest of
+/// them), until they carry the troops. The size is the smallest whose `MaxShip` holds them with
 /// its `Escorts` and `Pickets`; escort-capable ships then fill the
 /// escorts and picket-capable ones the pickets, first in the pool first.
 pub fn build_transport(
     rules: &TaskForceRules,
+    order: ShipOrder,
     designs: &[Design],
     ships: &[Ship],
     pool: &mut Vec<ShipId>,
@@ -1475,6 +1511,7 @@ pub fn build_transport(
     if pool.iter().map(|&s| capacity(&bld, s)).sum::<i64>() < troops {
         return None;
     }
+    order.sort(designs, ships, pool);
     let mut carried = 0;
     let mut transports = 0;
     let mut i = pool.len();
@@ -1593,6 +1630,7 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
         for _ in 0..row.count.max(0) {
             form_task_force(
                 &rules.task_forces,
+                ShipOrder::FastestFirst,
                 fleets,
                 empire.id,
                 &empire.designs,
@@ -1676,6 +1714,7 @@ pub(crate) fn free_system_ships(
 /// `None` if the free ships cannot form it.
 pub fn form_transport(
     rules: &TaskForceRules,
+    order: ShipOrder,
     fleets: &mut Fleets,
     owner: EmpireId,
     designs: &[Design],
@@ -1683,19 +1722,20 @@ pub fn form_transport(
     troops: i64,
 ) -> Option<TaskForceId> {
     let mut pool = free_ships(fleets, owner, designs);
-    let (rings, size) = build_transport(rules, designs, &fleets.ships, &mut pool, troops)?;
+    let (rings, size) = build_transport(rules, order, designs, &fleets.ships, &mut pool, troops)?;
     Some(push_task_force(
         fleets, owner, star, 5, size, 0, None, rings,
     ))
 }
 
 /// Form a task force of `mission` and `size` at `star` from `owner`'s free
-/// starships, in ship order ([`build`]). A task force without a name
+/// starships ([`build`]). A task force without a name
 /// gets a made one ([`made_name`]). `None` when the free ships cannot
 /// make it.
 #[allow(clippy::too_many_arguments)]
 pub fn form_task_force(
     rules: &TaskForceRules,
+    order: ShipOrder,
     fleets: &mut Fleets,
     owner: EmpireId,
     designs: &[Design],
@@ -1708,6 +1748,7 @@ pub fn form_task_force(
     let mut pool = free_ships(fleets, owner, designs);
     let rings = build(
         rules,
+        order,
         designs,
         &fleets.ships,
         &mut pool,
@@ -1874,6 +1915,7 @@ pub fn form_colony_task_force(
     let mut pool = vec![ship];
     let rings = build(
         rules,
+        ShipOrder::AsListed,
         designs,
         &fleets.ships,
         &mut pool,
@@ -2292,7 +2334,8 @@ mod tests {
         // A fighter, two transports, a lookout, a fighter.
         let s = ships(&[0, 4, 4, 1, 0]);
         let mut pool = ids(5);
-        let (rings, size) = build_transport(&r, &d, &s, &mut pool, 6).unwrap();
+        let (rings, size) =
+            build_transport(&r, ShipOrder::FastestFirst, &d, &s, &mut pool, 6).unwrap();
         // Last transports first; a cruiser fits two of them with its
         // escort and picket.
         assert_eq!(rings.core, vec![ShipId(2), ShipId(1)]);
@@ -2301,9 +2344,44 @@ mod tests {
         assert_eq!(size, 1);
         assert_eq!(pool, vec![ShipId(4)]);
         // Room for 8 at most.
-        assert!(build_transport(&r, &d, &s, &mut ids(5), 9).is_none());
+        assert!(build_transport(&r, ShipOrder::FastestFirst, &d, &s, &mut ids(5), 9).is_none());
         // No transports, no task force.
-        assert!(build_transport(&r, &d, &ships(&[0, 1]), &mut ids(2), 1).is_none());
+        assert!(build_transport(
+            &r,
+            ShipOrder::FastestFirst,
+            &d,
+            &ships(&[0, 1]),
+            &mut ids(2),
+            1
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn the_fastest_ships_leave_the_reserve_first() {
+        let (r, mut d) = (rules(), designs());
+        // Three fighters: slow, fast, and as fast but quicker in a system.
+        let speed = Fixed::from_int;
+        let mut fast = d[0].clone();
+        d[0].warp_speed = speed(105);
+        fast.warp_speed = speed(133);
+        let mut quick = fast.clone();
+        quick.combat = CombatProfile {
+            speed: speed(240),
+            ..CombatProfile::default()
+        }
+        .into();
+        d.extend([fast, quick]);
+        let s = ships(&[0, 4, 5, 4, 5, 0]);
+        let mut pool = ids(6);
+        ShipOrder::FastestFirst.sort(&d, &s, &mut pool);
+        assert_eq!(pool, [2, 4, 1, 3, 0, 5].map(ShipId));
+        let mut pool = ids(6);
+        let took = |order, pool: &mut Vec<ShipId>| {
+            build(&r, order, &d, &s, pool, 0, 0, (0, 0)).unwrap().core
+        };
+        assert_eq!(took(ShipOrder::FastestFirst, &mut pool)[0], ShipId(2));
+        assert_eq!(took(ShipOrder::AsListed, &mut ids(6))[0], ShipId(0));
     }
 
     /// The rings of a task force put together by hand.
@@ -2684,7 +2762,17 @@ mod tests {
     fn a_lookout_detachment_is_one_picket() {
         let ships = ships(&[0, 1, 2]);
         let mut pool = ids(3);
-        let r = build(&rules(), &designs(), &ships, &mut pool, 1, 0, (0, 0)).unwrap();
+        let r = build(
+            &rules(),
+            ShipOrder::FastestFirst,
+            &designs(),
+            &ships,
+            &mut pool,
+            1,
+            0,
+            (0, 0),
+        )
+        .unwrap();
         assert_eq!(r.pickets, [ShipId(1)]);
         assert!(r.core.is_empty() && r.escorts.is_empty());
         assert_eq!(pool, [ShipId(0), ShipId(2)]);
@@ -2696,7 +2784,17 @@ mod tests {
         // the lookout as picket.
         let ships = ships(&[0, 0, 1, 2]);
         let mut pool = ids(4);
-        let r = build(&rules(), &designs(), &ships, &mut pool, 0, 1, (0, 0)).unwrap();
+        let r = build(
+            &rules(),
+            ShipOrder::FastestFirst,
+            &designs(),
+            &ships,
+            &mut pool,
+            0,
+            1,
+            (0, 0),
+        )
+        .unwrap();
         assert_eq!(r.core, [ShipId(0)]);
         assert_eq!(r.escorts, [ShipId(1)]);
         assert_eq!(r.pickets, [ShipId(2)]);
@@ -2704,7 +2802,17 @@ mod tests {
         // Without a lookout there is no picket, so no task force.
         let ships2 = super::tests::ships(&[0, 0, 2]);
         let mut pool = ids(3);
-        assert!(build(&rules(), &designs(), &ships2, &mut pool, 0, 1, (0, 0)).is_none());
+        assert!(build(
+            &rules(),
+            ShipOrder::FastestFirst,
+            &designs(),
+            &ships2,
+            &mut pool,
+            0,
+            1,
+            (0, 0)
+        )
+        .is_none());
     }
 
     #[test]
@@ -2713,7 +2821,17 @@ mod tests {
         // 4 x 4 / 4 + 1 = 5 must be mission ships.
         let ships = ships(&[0, 0, 0, 0, 0, 0, 0, 1, 2]);
         let mut pool = ids(9);
-        let r = build(&rules(), &designs(), &ships, &mut pool, 0, 1, (4, 4)).unwrap();
+        let r = build(
+            &rules(),
+            ShipOrder::FastestFirst,
+            &designs(),
+            &ships,
+            &mut pool,
+            0,
+            1,
+            (4, 4),
+        )
+        .unwrap();
         assert_eq!(r.core.len(), 5);
         assert_eq!(r.escorts.len(), 1);
         assert_eq!(r.pickets.len(), 1);
@@ -2723,7 +2841,17 @@ mod tests {
         // battle force.
         let ships = super::tests::ships(&[0, 0, 1, 2, 2, 2]);
         let mut pool = ids(6);
-        let r = build(&rules(), &designs(), &ships, &mut pool, 0, 1, (4, 0)).unwrap();
+        let r = build(
+            &rules(),
+            ShipOrder::FastestFirst,
+            &designs(),
+            &ships,
+            &mut pool,
+            0,
+            1,
+            (4, 0),
+        )
+        .unwrap();
         assert_eq!(r.core, [ShipId(0), ShipId(3), ShipId(4), ShipId(5)]);
         assert!(pool.is_empty());
     }
@@ -2732,7 +2860,17 @@ mod tests {
     fn system_ships_cannot_join() {
         let ships = ships(&[3]);
         let mut pool = ids(1);
-        assert!(build(&rules(), &designs(), &ships, &mut pool, 0, 0, (0, 0)).is_none());
+        assert!(build(
+            &rules(),
+            ShipOrder::FastestFirst,
+            &designs(),
+            &ships,
+            &mut pool,
+            0,
+            0,
+            (0, 0)
+        )
+        .is_none());
     }
 
     #[test]
@@ -2768,10 +2906,30 @@ mod tests {
         let ships = ships(&(4..17).collect::<Vec<u16>>());
         let mut pool = ids(13);
         // The 13th design finds no core stack and may not be a picket.
-        assert!(build(&rules, &designs, &ships, &mut pool, 0, 2, (0, 0)).is_none());
+        assert!(build(
+            &rules,
+            ShipOrder::FastestFirst,
+            &designs,
+            &ships,
+            &mut pool,
+            0,
+            2,
+            (0, 0)
+        )
+        .is_none());
         let same = super::tests::ships(&[0; 13]);
         let mut pool = ids(13);
-        let r = build(&rules, &designs, &same, &mut pool, 0, 2, (0, 0)).unwrap();
+        let r = build(
+            &rules,
+            ShipOrder::FastestFirst,
+            &designs,
+            &same,
+            &mut pool,
+            0,
+            2,
+            (0, 0),
+        )
+        .unwrap();
         assert_eq!(r.core.len(), 13);
     }
 }

@@ -259,8 +259,10 @@ pub use turn::{
 /// 141 only the task forces in the battle, at most ten a side, bombard the planet
 /// won and land their troops there;
 /// 142 a player who comes back is told first who is away, and all count one just
-/// back as playing when the host is lost.
-pub const PROTOCOL: u16 = 142;
+/// back as playing when the host is lost;
+/// 143 a new task force takes the fastest ships of the reserve first;
+/// 144 the host tells where a player who comes back is.
+pub const PROTOCOL: u16 = 144;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
