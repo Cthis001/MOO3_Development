@@ -1,9 +1,10 @@
-# Handoff: network messages in plain words (row 4.15), 2026-12-31
+# Handoff: late empire figures and trade through wormholes (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
+([network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
+[hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
 [research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
 [Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
 [Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
@@ -231,32 +232,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/network-messages-in-plain-words.md). Words only: no turn rule and no network message changed, so the protocol stays as it is.
+[Plan and figures](docs/plans/late-empire-figures.md). `PROTOCOL` is 138.
 
-* **One place has the sentences**, `moo3_client::net_words`: a function for each occasion (joining by address or room, being turned away, the host lost in
-  the lobby or while a race is chosen, a caller the host cannot let in, a port in use, a saved game that cannot be hosted, a game that cannot
-  start, a turn that stops the game, a take-over that fails). Each says what happened and, where something helps, what to do.
-* **The original's words** are used where it has some: "Network connection lost." for a lost host, "Version Mismatch" for another version.
-  A version mismatch now says whose version is the newer.
-* **The technical text goes to the log** (standard error), as `network: ...`.
-* **A host sends the same reasons as before**, and the guest puts them into words. So hosts of older versions read well too.
+* **Of all the empires' figures but research, what planets earn by trade was furthest off on turns 200 to 250, and that was a rule.** Computers were 0.33% short, the New Orions 1.17%, single empires up to 9.5%.
+* **The original's spaceports trade through wormholes too**, besides lanes and off-road links. Corrected; a tenth of the gap is left (-0.03% and -0.10%). On turns 250 to 385, not used to find it, the median empire goes from -0.09% to -0.05%.
+* Older saves keep the old rule (`wormholes_untraded` in `PastRules`). The 247 older saves all load to their last turn.
+* **A fifth parity set**, turns 241 to 251 (`MOO3_RE/floors_late`), which fails with the old rule. All floors now watch trade as well.
+* Row 230 in [original-bugs](docs/original-bugs.md): resumed network games that swap empires.
 
-## Checked
+## Left, as leads
 
-* Every kind of error on every occasion gives plain text (a test); over real sockets: the host quitting before and during the race choice, nobody at the
-  address, another program there, a relay that is not running, an older version, other rule files, a full game.
-* Pictures of the set-up screen and the chat panel at 1280x800 with the longest lines: they fit.
-* Not seen in a running game: a turn that comes out different, and orders that do not match. Their sentences are tested, not provoked.
-
-## Left
-
-* `--host` and `--join` on the command line still print the technical text on the console.
-* The set-up screen says "Hosting ... on 0.0.0.0:25711." when a game is created; the address there helps nobody. It is no error, so it was left.
-* What [the thread on hydroponic farms](docs/handoffs/farm-losses/handoff.md), the threads before it and those they name list under "Left" stands.
+* **The New Orions' treasury** is 2.3% short on turns 200 to 250 (z -5.1) and 10.9% on turns 250 to 385 (z -7.9). The largest one left; not traced.
+* **A planet bombed only in the port**: game `h3_5`, star 24, orbit 2, bombed on 31 of 51 turns and never in the original. It alone puts empire 3 2% short of people and 6% of farms.
+* **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
+* `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
+* Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
+* What [the thread on network messages](docs/handoffs/plain-network-messages/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A new error that reaches the window must go through `net_words` (`logged` writes the technical text). `every_error_is_put_into_plain_words` checks the sentences,
-  not that they are used.
-* The chat panel shows three lines and the last is "The game goes on here alone; save it to keep it.": a stopped game has two for the reason.
+* A mean gap of 0.3% can be a whole rule missing at a few stars. Look at the worst empires, then at their planets, before calling it chance.
+* Leave the player out: auto-run was switched on by hand in these games, and the player's figures are off for it.
+* From turn 250 on wars throw the sums about. Use the median empire.
+* `MOO3_RE/floors_late` must stay as it is, like the other four parity folders.
+* `MOO3_RE/figures138` has the scripts (`one.sh`, `gap.py`, `odd.py`, `oddp.py`, `star.py`), the tables and 17 stretches of the original between turns 250 and 386 with a save every turn (`games/`). `crates/moo3-sim/tests/empire_compare.rs` is the tool.
+* About half the copies of the original started together stay blank; play the missing ones again.
