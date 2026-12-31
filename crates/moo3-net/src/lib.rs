@@ -257,8 +257,9 @@ pub use turn::{
 /// a government area works by the people it had before the battles; and the
 /// regions keep the infrastructure the turn worked with;
 /// 141 only the task forces in the battle, at most ten a side, bombard the planet
-/// won and land their troops there.
-pub const PROTOCOL: u16 = 141;
+/// won and land their troops there;
+/// 143 a new task force takes the fastest ships of the reserve first.
+pub const PROTOCOL: u16 = 143;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
