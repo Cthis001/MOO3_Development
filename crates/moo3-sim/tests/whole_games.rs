@@ -9,7 +9,9 @@
 //! under `MOO3_COMPARE_DIR`, a folder a game. `played_on` plays its saves of
 //! turn `MOO3_FROM` on in the port with `MOO3_DICE` other dice each.
 //! `galaxies` prints what new galaxies are made of, at turn `MOO3_AT`, and the
-//! same of the first save of each of the original's games.
+//! same of the first save of each of the original's games. `debts_played_on`
+//! plays saves in debt on until the player's empire falls
+//! (`docs/plans/bankruptcies.md`).
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_GAMES=40 \
@@ -69,8 +71,43 @@ fn lines(kind: &str, game: &str, state: &GameState) -> String {
     out
 }
 
+/// Every empire's treasury, gross product and planets.
+fn money(state: &GameState) -> Vec<(i64, i64, usize)> {
+    let of = |e: &moo3_sim::Empire| {
+        let all = state.galaxy.systems.iter().flatten();
+        let planets = all.flat_map(|s| &s.planets);
+        let planets = planets.filter(|p| p.owner == Some(e.id)).count();
+        (e.treasury, e.ledger.gross_product, planets)
+    };
+    state.empires.iter().map(of).collect()
+}
+
+/// A `fell` line for every empire that died this turn: why
+/// ([`moo3_sim::victory::reason`]), and its treasury, gross product and planets
+/// (`before`, as the turn began).
+fn fallen(game: &str, before: &[(i64, i64, usize)], state: &GameState) -> String {
+    let mut out = String::new();
+    let deaths = &state.victory.deaths;
+    for d in deaths
+        .iter()
+        .filter(|d| d.turn + 1 == state.turn || d.turn == state.turn)
+    {
+        let known = before.get(d.empire.0 as usize);
+        let (treasury, gross, planets) = known.copied().unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "fell\t{game}\t{}\t{}\t{}\t{treasury}\t{gross}\t{planets}",
+            state.turn + 1,
+            d.empire.0,
+            d.reason,
+        );
+    }
+    out
+}
+
 /// The `n`-th game, with the computer playing the player's empire (Human)
-/// against `MOO3_COMPUTERS` others.
+/// against `MOO3_COMPUTERS` others; with `MOO3_IDLE=1` a person who gives no
+/// orders has it instead.
 fn begun(config: &GalaxyConfig, playable: &[u8], n: u64) -> GameState {
     let races = config.races.as_ref().unwrap();
     let human: u8 = number("MOO3_RACE", 0);
@@ -89,9 +126,13 @@ fn begun(config: &GalaxyConfig, playable: &[u8], n: u64) -> GameState {
             picks: None,
         })
         .collect();
+    let idle = number("MOO3_IDLE", 0) == 1;
+    if idle {
+        empires[0].controller = Controller::Human;
+    }
     moo3_sim::start::by_race(&mut empires, |race| races.start(race));
     let mut state = GameState::with_empires(seed, config, &empires);
-    state.empires[1].auto_run = true;
+    state.empires[1].auto_run = !idle;
     state
 }
 
@@ -117,7 +158,9 @@ fn whole_games() {
                 let mut state = begun(&config, &playable, first + n as u64);
                 let game = (first + n as u64).to_string();
                 while state.turn + 1 < turns && !state.victory.over() {
+                    let before = money(&state);
                     state.advance(&[]);
+                    print!("{}", fallen(&game, &before, &state));
                     let over = state.victory.over() || state.turn + 1 == turns;
                     if (state.turn + 1) % every == 0 || over {
                         print!(
@@ -136,12 +179,22 @@ fn whole_games() {
 fn original_games() {
     let config = common::config();
     println!("{COLUMNS}");
-    for path in common::saves() {
-        let game = path.parent().and_then(|p| p.file_name()).unwrap();
-        let game = game.to_string_lossy().into_owned();
-        let state = common::load(&path, &config);
-        print!("{}", lines("orig", &game, &state));
-    }
+    let every: usize = number("MOO3_EVERY", 1);
+    let threads: usize = number("MOO3_THREADS", 8);
+    let saves = common::saves();
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(path) = saves.get(next.fetch_add(every, Ordering::Relaxed)) {
+                    let game = path.parent().and_then(|p| p.file_name()).unwrap();
+                    let game = game.to_string_lossy().into_owned();
+                    let state = common::load(path, &config);
+                    print!("{}", lines("orig", &game, &state));
+                }
+            });
+        }
+    });
 }
 
 #[test]
@@ -376,4 +429,51 @@ fn production_parts() {
             });
         }
     });
+}
+
+/// Do empires in debt fall on the turn the original's do? Each save where
+/// the player's empire owes money is played on in the port, for `MOO3_DICE`
+/// other dice, until the empire is dead, for at most 12 turns.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR and saves; run with --ignored --nocapture"]
+fn debts_played_on() {
+    let config = common::config();
+    let dice: u64 = number("MOO3_DICE", 4);
+    let me = moo3_core::EmpireId(1);
+    let owes = |s: &GameState| {
+        let e = s.empire(me).unwrap();
+        println!(
+            "\tturn {} treasury {} gross {} taxes {} flag {} alive {} planets {:?} flow {:?}",
+            s.turn + 1,
+            e.treasury,
+            s.gross_product(me).0,
+            e.ledger.taxes,
+            e.bankrupt,
+            e.alive,
+            money(s)[1].2,
+            s.cash_flow(me),
+        );
+    };
+    for path in common::saves() {
+        let start = common::load(&path, &config);
+        println!("{}", path.display());
+        owes(&start);
+        if start.empire(me).is_none_or(|e| e.treasury >= 0) {
+            continue;
+        }
+        for die in 0..dice {
+            let mut state = start.clone();
+            let step = die.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            state.seed = state.seed.wrapping_add(step);
+            println!("  dice {die}");
+            for _ in 0..12 {
+                state.advance(&[]);
+                owes(&state);
+                if let Some(d) = state.victory.deaths.iter().find(|d| d.empire == me) {
+                    println!("\tdied on turn {}, reason {}", d.turn + 1, d.reason);
+                    break;
+                }
+            }
+        }
+    }
 }
