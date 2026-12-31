@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
+([the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
+[the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
 [research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
 [late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
@@ -235,7 +236,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/bombed-only-in-the-port.md). No turn rule changed; `PROTOCOL` stays 138, so 140 is free again (139 was given to the thread on Tania).
+[Plan and figures](docs/plans/bombed-only-in-the-port.md). No turn rule changed; `PROTOCOL` stays 139; 140 is free.
 
 * **The bombing was a fault of our measurement, not a rule.** The bomber at star 24 is the player's own empire. In the late games we compare with, auto-run was switched on by hand after loading a save. The original drops that within the turn: from the next one a person has the empire and gives no fleet orders. Our tool let the port's computer play it.
 * Played as the original did, nobody bombs the planet, and empire 3 goes from 2.0% short of people to 0.06% over.
@@ -247,7 +248,7 @@ what they list under "Left", as do the older ones they name.
 * **Infrastructure** -0.09% (z -10): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
 * Task forces +0.8% (z 5.7), ship queues +0.4% (z 6.4), of the shares of planets' spending the fourth -0.7% and the sixth +0.6%.
 * Taxes collected -0.03% (z -2.6), half of what it was: may be chance.
-* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury and the leads above.
+* What [the thread on Tania's carriers](docs/handoffs/carriers-launch-at-once/handoff.md), [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury and the leads above.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
