@@ -253,8 +253,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
   join). When the host drops, the connected player with the lowest empire
   slot becomes host, the others connect to it, and the turn restarts from
   the commit step with the last agreed state. If that player is not
-  reachable (NAT), the next lowest is tried. An eliminated host stays
-  connected as an observer and keeps hosting.
+  reachable (NAT), the next lowest is tried. An eliminated host leaves
+  the game like any fallen player (below), and the next one hosts.
 * **Resume from save**: the host loads the save and sends it with
   `Resync`; each player re-takes their empire in the lobby.
 * **Built (4.7)** in `moo3_net::session`, decided only from facts every
@@ -286,6 +286,16 @@ first. Until protocol 40 a turn with only such battles went straight on.
     Under any other name they get the only free one; with more than one free
     they are refused and told whose are free, so that nobody plays another
     player's empire unawares.
+  * A fallen player (`turn::fallen`, [plan](../plans/fallen-player.md)): an
+    empire is out for good once it is dead, or another has its slot since.
+    Its machine says goodbye by itself as that turn is over, whatever its
+    window shows, and a host lets go of a fallen empire's seat before it
+    waits for anyone. Such an empire is not free to come back to, is not
+    counted in the LAN list, and does not host or go on with a new host.
+    Its player is told that the empire has fallen. With somebody fallen, a
+    name that is no free empire's is told whose are free, also when there is
+    only one. A resumed save is played again on the lobby's thread before
+    players come in, and only the living have seats; one alone can launch.
   * How the turn stands (4.18, `net::turn_so_far`): after the `Resync` come
     `PlayerLeft` and `PlayerJoined` for who left or came back since the turn
     began, and the `Commit` of each player who has ended it, as the others

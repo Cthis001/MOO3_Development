@@ -613,6 +613,7 @@ pub fn host_turn_fought(
     let turn = state.turn;
     let mut commits: BTreeMap<u8, Digest> = BTreeMap::new();
     let mut revealed: BTreeMap<u8, (CommandBuffer, Digest)> = BTreeMap::new();
+    let_go_of_fallen(state, seats);
     // Writing to a player who has left can lose the goodbye they sent.
     read_seats(seats, state, my_empire, Duration::ZERO, heard, side)?;
     if let (Some(e), Some(b)) = (my_empire, mine) {
@@ -760,6 +761,31 @@ pub fn host_turn_fought(
 /// their seat, a host's players with a new host.
 pub fn dropped(e: &TurnError) -> bool {
     matches!(e, TurnError::Net(NetError::Io(_)))
+}
+
+/// Whether `empire`'s player is out of the game for good: it died, or another
+/// empire has its slot since ([`moo3_sim::events::Events::fallen`]).
+pub fn fallen(state: &GameState, empire: u8) -> bool {
+    let id = EmpireId(empire.into());
+    state.empire(id).is_some_and(|e| !e.alive) || state.events.fallen.iter().any(|f| f.empire == id)
+}
+
+/// No turn waits for a player whose empire has fallen. They mostly leave by
+/// themselves as they hear it; one who is slow to must still get the end of the
+/// turn it fell in, which closing the connection at once could lose.
+fn let_go_of_fallen(state: &GameState, seats: &mut Vec<Seat>) {
+    let (gone, playing) = std::mem::take(seats)
+        .into_iter()
+        .partition(|s| fallen(state, s.empire));
+    *seats = playing;
+    let gone: Vec<Seat> = gone;
+    for mut s in gone {
+        std::thread::spawn(move || {
+            let until = std::time::Instant::now() + DROP_AFTER;
+            s.conn.set_timeout(Some(DROP_AFTER));
+            while std::time::Instant::now() < until && s.conn.recv().is_ok() {}
+        });
+    }
 }
 
 /// The empires the AI plays that a person has a seat for again: players
