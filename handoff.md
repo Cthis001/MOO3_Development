@@ -1,9 +1,10 @@
-# Handoff: besieging troops that seemed to vanish (row 4.6), 2026-12-30
+# Handoff: do we have fewer people under auto-run than in the original? (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
+([besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
+[whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
 [numbers the original misreads in its tables](docs/handoffs/misread-tables/handoff.md),
 [how spies fare in the field and in prison](docs/handoffs/spy-fates/handoff.md),
 [what waits in an original save's messages](docs/handoffs/pending-diplomacy/handoff.md),
@@ -216,29 +217,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/vanished-besiegers.md). No turn rule changed, so the protocol stays at 132 and 134 is free.
+[Plan and figures](docs/plans/auto-run-people.md). No rule was changed, so the protocol stays 132 and 134 is free.
 
-* **The troops did not vanish.** In QA's save they lost their last region in the ground battle of the turn before the one QA ended. The SitRep of that turn
-  said "Your invasion has failed", and the 4 of 5 units left went to the reserve. The original does the same (`0x595400`, `0x5952b0`, `0x59d920`).
-* **QA's reader showed the turn before.** A save holds the state from *before* its last turn, and the game plays that turn as it loads.
-* **Corrected: a resumed network game opened with an empty SitRep**, so news of the last turn was lost to whoever stopped there. Each player now
-  gets their own, as in a loaded game played alone.
-
-## Checked
-
-* QA's save in two client windows: both open on turn 96 with their SitRep, the attacker's with "Your invasion has failed".
-* A test of each: `real_besiegers_who_lose_their_last_region_go_to_the_reserve`, `a_resumed_network_game_opens_on_its_last_turns_news`.
-* The whole test suite: results are in the pull request.
+* **It is chance: the original's 13 Easy games had lucky starts.** Played on in the port from their own first turn, the player's empire has as many
+  people as in the original (102 against 102 at turn 80). New galaxies give 84, which is what the thread before had compared.
+* **Every single turn agrees**: over 1,545 turns, what grows, moves in, leaves, is settled and is lost comes out the same.
+* **Easy gives the auto-run empire no bonus**, in new games and in loaded ones.
+* **A fault in our measuring tools is corrected.** They gave the player's empire to the computer after a save had opened for a person. On turn 1 half of its
+  first ships were then scrapped and it founded nothing for 25 turns. `GameState::from_original_auto_run` loads such a game right. The game itself was never affected.
 
 ## Left
 
-* In the original the host's save holds one SitRep, the saver's. What another player sees there after a resume was read from the code, not watched.
-* What [the thread before](docs/handoffs/bankruptcies/handoff.md) and those before it list under "Left" stands.
+* Computer empires still end a little short in planets when the original's turn 1 is played on (98 against 103 for all eight at turn 100, z 2.6), but not from turn 80
+  (103 against 103), and no single turn shows it. The faulty start of the player's empire was not the cause.
+* **A lead:** the computers' gross product after one turn is 0.08% lower in the port (z 5.1, 12,360 turns), and their people grow 0.2% less (z 2.7). It comes from
+  single turns where one empire makes 3 to 10% more in the original than with any dice tried, such as `h1_5` turn 132 empire 2, `h3_3` turn 117 empire 6
+  and `h1_5` turn 103 empire 6. Look at which planets make the difference there. This may be what leaves the computers short.
+* What [the thread before](docs/handoffs/vanished-besiegers/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* To read a port save, play its last turn: `SaveGame::replay_started`, not `SaveGame::stored`. The number on screen is the state's turn and one more.
-* `troop_pool` has empty places. Count `iter().flatten()`; CREATE GROUND TRANSPORT lists only units that are not regrouping.
-* The original's saves say little of besieged planets: of 5,447 read, 10 pairs of turns have troops on an enemy's planet at the start.
-* `MOO3_RE/vanish134` has the probes (`vanish.rs` plays a save on and prints its sieges, `sieges.rs` follows those of the original) and `win/`, which resumes QA's save in two windows.
+* Compare the original's games with *their own* first turn played on before looking for a rule. A dozen galaxies differ by a third in people.
+* Load the original's auto-run games with `common::load_auto_run`. Figures for empire 1 in older `played_on` tables that start at turn 1 are wrong.
+* `h3_1` from turn 111 and `h3_2` from turn 108 are another game's saves; the bankruptcy thread's `rank.py` did not leave them out.
+* `MOO3_RE/people135` has the tables (`final/one.tsv`, `final/on1.tsv`, `on80.tsv`, `on100.tsv`) and scripts (`on1.py` for games played on, `flow.py` and `prod.py` for single turns).

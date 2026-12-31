@@ -9200,6 +9200,27 @@ impl GameState {
         config: &GalaxyConfig,
         past: PastRules,
     ) -> Result<Self, String> {
+        Self::load_original(data, file, config, past, false)
+    }
+
+    /// [`Self::from_original`] of a game the original plays under auto-run: the
+    /// computer keeps the player's empire, and no advisers open the turn for a
+    /// person. For playing the original's auto-run games on.
+    pub fn from_original_auto_run(
+        data: &[u8],
+        file: &str,
+        config: &GalaxyConfig,
+    ) -> Result<Self, String> {
+        Self::load_original(data, file, config, PastRules::default(), true)
+    }
+
+    fn load_original(
+        data: &[u8],
+        file: &str,
+        config: &GalaxyConfig,
+        past: PastRules,
+        auto_run: bool,
+    ) -> Result<Self, String> {
         let first_draw = moo3_core::rng::draws();
         let err = |e: moo3_data::DataError| e.to_string();
         let save = moo3_data::gam::Save::parse(file, data).map_err(err)?;
@@ -9267,6 +9288,16 @@ impl GameState {
                 if first.field_148.get(usize::from(slot)) == Some(&0) {
                     x.controller = Controller::Ai;
                 }
+            }
+        }
+        if auto_run {
+            for x in e
+                .empires
+                .iter_mut()
+                .filter(|x| x.controller == Controller::Human)
+            {
+                x.controller = Controller::Ai;
+                x.auto_run = true;
             }
         }
         // The save keeps the Colonization policy of the player who made

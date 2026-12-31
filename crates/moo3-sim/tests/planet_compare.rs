@@ -252,12 +252,8 @@ fn played_on() {
         let path = &paths[n / dice as usize];
         let die = n as u64 % dice;
         let game = path.parent().and_then(|p| p.file_name()).unwrap();
-        let mut state = common::load(path, &config);
         // The player's empire stays the computer's.
-        for e in state.empires.iter_mut().filter(|e| e.id.0 != 0) {
-            e.auto_run = e.controller == Controller::Human;
-            e.controller = Controller::Ai;
-        }
+        let mut state = common::load_auto_run(path, &config);
         state.seed = state.seed.wrapping_add(die.wrapping_mul(STEP));
         for _ in 0..turns {
             let was = before(&state);
