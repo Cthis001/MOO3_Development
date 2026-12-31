@@ -8,7 +8,7 @@
   player loses 137 buildings there and 139 in the port. Scientists, projects, thefts and frightened citizens agree as well.
 * Two rules did differ and are the original's now. An assassin, or a random event of the same kind, strikes one of the target's four
   leaders (luck and ability); it did nothing to the target before. Training Depots, Support Disrupted and Mobilization Center do nothing at all
-  in the original ([bug 224](../../original-bugs.md)), so the target is no longer told of them.
+  in the original ([bug 224](docs/original-bugs.md)), so the target is no longer told of them.
 * A leader named in "was killed" is plain text in the SitRep, not a link, as in the original.
 
 ## Checked

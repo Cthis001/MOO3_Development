@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
+([a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
+[a player who leaves on purpose says so](docs/handoffs/goodbye-after-a-stop/handoff.md),
+[how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
 [why computer empires held fewer planets](docs/handoffs/planets-build-up/handoff.md),
 [a third empire's fleet at a won planet](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
 [a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
@@ -241,7 +243,7 @@ what they list under "Left", as do the older ones they name.
 
 * Spies in the field are still lost a little more often in the original (1,638 against 1,541 of 11,536, 2.8 spreads). Dead empires, lost contact and changed oppression are not it.
 * The other tables' whole numbers with fractions, as above.
-* What [the thread before](docs/handoffs/spy-sabotage/handoff.md) and those before it list under "Left" stands, but for its lead on spies' fates, which this thread took.
+* What [the thread before](docs/handoffs/host-says-goodbye/handoff.md) and those before it list under "Left" stands, but for its lead on spies' fates, which this thread took.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
