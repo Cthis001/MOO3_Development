@@ -57,10 +57,22 @@ regions' research follows it (23.9 against 24.4, 50.7 against 51.0, 37.6 against
 39.6; 128 against 150 in the worst case, where the regions' own buildings are
 left out of the quick sum).
 
-**Not a rule as far as seen: the player's empire.** In my late games its
-additional research is up to 6% of its points lower in the port. In the same
-games, up to turn 101, where the original's own auto-run played it, the budget
-item is mostly the same to the unit, and it differs from the first turns after I
-loaded the save and switched auto-run on. So I put it down to that switch, which
-the port's loader cannot see in a save. I have no late saves of an unbroken
-auto-run game with a save every turn to prove it.
+**Stretches of 25 turns**, the measure the lead came from: the same saves and 8
+dice, points gained in all fields together, New Orions left out.
+
+| Stretches | Empire stretches | Before | Now |
+|---|---|---|---|
+| 200 to 400 | 47, of 4 games | -6.8% (z -2.3) | +0.4% (z +0.2) |
+| of them computers | 25 | -2.5% (z -0.6) | -1.6% (z -0.4) |
+| of them the player's empire | 22 | -11.6% (z -3.1) | +2.7% (z +1.7) |
+| 100 to 200 | 48, of 8 games | -0.3% (z -0.2) | +1.8% (z +1.1) |
+
+Four games are few: such stretches cannot show a difference of a few per cent.
+
+**Not a rule as far as seen: the player's empire in my late games.** One turn on,
+its additional research is up to 6% of its points lower in the port. In the same
+games up to turn 101, where the original's own auto-run played, the budget item
+is mostly the same to the unit; it differs from the first turns after I loaded
+the save and switched auto-run on. In the stretches above, from games on auto-run
+throughout, the player is not behind. So I put it down to that switch, but have
+not traced it in the original's code.

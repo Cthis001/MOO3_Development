@@ -235,11 +235,11 @@ what they list under "Left", as do the older ones they name.
 * **Terraforming** is wanted for the people with the most on a planet, not for the owner's race, so planets of other races keep more money for research.
 * **The empire's research capacity** also counts the regions its star systems list besides its planets, which makes the budget's additional research cheaper.
 * Older saves keep both old rules (`terraforms_for_owner`, `listed_regions_idle` in `PastRules`).
+* Over 25 turns, the measure the lead came from, the gap from turn 200 to 400 goes from -6.8% (z -2.3) to +0.4% (z +0.2).
 
-@@STEPS@@
 ## Left
 
-* The player's empire buys up to 6% less additional research in late games where auto-run was switched on after loading a save. In unbroken auto-run games up to turn 101 it agrees, so it looks like the switch; late saves of an unbroken auto-run game would prove it.
+* The player's empire buys up to 6% less additional research in late games where auto-run was switched on after loading a save. In games on auto-run throughout it is not behind, so it looks like the switch; not traced in the original's code.
 * What [the thread on Pinell V](docs/handoffs/survey-second-look/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on research points.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
