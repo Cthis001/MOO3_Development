@@ -1,9 +1,10 @@
-# Handoff: computer empires' infrastructure late in a game (row 7.4), 2026-12-31
+# Handoff: players notice who hosts now (row 4.15), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
+([computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
+[FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
 [a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
 [the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
 [the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
@@ -238,25 +239,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/late-infrastructure.md). Network protocol 140; 141 is free.
+[Plan](docs/plans/new-host-noticed.md). No turn rule and no network message changed; `PROTOCOL` was left alone.
 
-* **The gap in infrastructure was three rules**, and it is gone: -0.09% to within chance on turns 200 to 250, and nearly every planet now has the original's figure exactly. The gap in taxes collected went with it.
-* What bombs destroy (government areas, seats, a region's infrastructure buildings) counts once more in the original (`PastRules::fallen_areas_idle` has the old rule; [bug 231](docs/original-bugs.md), kept).
-* A planet with a government area works by the people it had before the battles (`factors_after_battles`).
-* The port counted government areas once too often, to plan gifts (`areas_counted_again`).
-* The four single turns this began with were not the cause: one was our measurement, two are chance, and one is a colony the original founds and the port does not.
+* **When the host goes and another player takes over, the chat panel opens by itself** in the windows of all who stay
+  and says who hosts now. Before, only its tab blinked, which QA missed. If the turn is out, or the player is typing in a
+  box, it opens with the turn; it shuts with the turn after. The original has no such case (its game ends with the host);
+  for all other lines its rule stays: the tab blinks and the panel stays shut.
+* **"Has rejoined the game" comes only when somebody came in by the host's door.** It also came after the first turn of a saved game
+  in which that player had been away when it was saved, though all had sat down together.
+* Played with three windows, old build and new, the host leaving between turns and during one.
 
 ## Left, as leads
 
-* **The colony at `h3_3` turn 221** (empire 9, ten regions): none of 40 dice founds it.
-* **Region ecosystem** -0.11% (z -6): not looked at. A region's destroyed ecology building may count once more too (`0x6bd500` against `refresh_ecosystem`).
-* **An empire that falls apart** in the original on turn 358 (`g3_4_350`, empire 2) and not in the port.
-* Task forces +0.8% (z 5.7), ship queues +0.4% (z 6.4), region queues +1.0% (z 5.4), people who move +0.9% (z 3.7), of the shares of planets' spending the fourth -0.7% and the sixth +0.6%.
-* What [the thread on FLEETS by Size](docs/handoffs/fleets-by-size/handoff.md), [the one on the bombed planet](docs/handoffs/bombed-only-in-the-port/handoff.md), the threads before it and those they name list under "Left" stands, but for infrastructure and taxes.
+* **Not played, only read in the code:** a player whose empire is the computer's until the next turn (just back, or in a saved
+  game as above) is not counted among those who go on if the host is lost before that turn is played
+  (`Successor::take_over`, `others_playing`). With two or more others the next host does not wait for them, and may turn them away.
+* The waiting screen counts such a player among the computers on a saved game's first turn.
+* A host whose empire fell is said to have "disconnected", in the original's words for any player who goes.
+* What [the thread on infrastructure](docs/handoffs/late-infrastructure/handoff.md), the threads before it and those they name
+  list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Look at how many planets match exactly, not at the mean of the empires alone: a small gap spread over many planets is a rule, and a big one on a few turns is often chance.
-* `MOO3_RE/infra140` has the tools: `one.sh` (single turns), `cmpall.py` (old against new), `cmpn.py` (planet by planet), `keep/zz_infra.rs` (what one planet has and builds, in both games).
-* Late games in `MOO3_RE/research137/games` and `figures138/games`: always `MOO3_IDLE=1 MOO3_LOADED=1`.
+* An open chat panel takes the keys, also from a text box. Do not open it by itself while `focused_field` has one.
+* `turn_done` shuts the panel. The window reads a turn's result before the news that came with it.
+* `MOO3_RE/new_host`: `p1.py` makes the save, `p2.py TAG [turn]` (WHICH=old or new) plays the host leaving in three windows. The
+  builds in `bin` use port 25811, so other games on the PC are not in the way.
