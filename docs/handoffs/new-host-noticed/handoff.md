@@ -19,7 +19,7 @@
   (`Successor::take_over`, `others_playing`). With two or more others the next host does not wait for them, and may turn them away.
 * The waiting screen counts such a player among the computers on a saved game's first turn.
 * A host whose empire fell is said to have "disconnected", in the original's words for any player who goes.
-* What [the thread on infrastructure](../../handoffs/late-infrastructure/handoff.md), the threads before it and those they name
+* What [the thread on infrastructure](../late-infrastructure/handoff.md), the threads before it and those they name
   list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
