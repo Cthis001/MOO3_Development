@@ -3,8 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
-[the New Orions' late treasury](docs/handoffs/orions-late-treasury/handoff.md),
+([a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
+[the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
+[the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
 [research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
 [late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
@@ -246,7 +247,7 @@ what they list under "Left", as do the older ones they name.
 
 * A picture of the original's ship list sorted by Size and by Number of Ships would confirm the second part.
 * QA's folder `main85_checks/lists` also has pictures of the Planets screen's Sort By boxes; this thread did not look into them.
-* What [the thread on carriers](docs/handoffs/carriers-launch-at-once/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on the bombed planet](docs/handoffs/bombed-only-in-the-port/handoff.md), [the one on carriers](docs/handoffs/carriers-launch-at-once/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

@@ -9,6 +9,10 @@
 //! turn from every save whose next turn is there too, from turn `MOO3_FROM`.
 //! All on `MOO3_THREADS` threads.
 //!
+//! `MOO3_IDLE=1` is for games the original played on from a loaded save with
+//! auto-run switched on by hand: that ends with the turn, so a person who gives
+//! no orders has the player's empire (`docs/plans/bombed-only-in-the-port.md`).
+//!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_COMPARE_DIR=... MOO3_FROM=150 MOO3_TURNS=200 \
 //!   cargo test -p moo3-sim --release --test technology_compare -- --ignored --nocapture on
@@ -134,11 +138,12 @@ fn original() {
 fn on() {
     let from: u32 = number("MOO3_FROM", 150);
     let (turns, every): (u32, u32) = (number("MOO3_TURNS", from + 50), number("MOO3_EVERY", 25));
+    let idle = number("MOO3_IDLE", 0) == 1;
     let dice: usize = number("MOO3_DICE", 4);
     let (config, saves) = wanted(|t| t == from);
     share(saves.len() * dice, |n| {
         let (path, die) = (&saves[n / dice], (n % dice) as u64);
-        let mut state = common::load_with_dice(path, &config, die, false);
+        let mut state = common::load_with_dice(path, &config, die, idle);
         while state.turn + 1 < turns && !state.victory.over() {
             state.advance(&[]);
             if (state.turn + 1) % every == 0 || state.turn + 1 == turns {
@@ -151,6 +156,7 @@ fn on() {
 #[test]
 #[ignore = "measuring tool: needs MOO3_INSTALL_DIR and saves; run with --ignored --nocapture"]
 fn one_turn() {
+    let idle = number("MOO3_IDLE", 0) == 1;
     let dice: usize = number("MOO3_DICE", 3);
     let (from, every) = (number("MOO3_FROM", 1), number("MOO3_EVERY", 1));
     let (config, saves) = wanted(|t| t >= from);
@@ -172,12 +178,12 @@ fn one_turn() {
         .filter(|p| all.contains(&(p.parent().unwrap(), turn_in_name(p))))
         .collect();
     share(read.len(), |i| {
-        let state = common::load_auto_run(read[i], &config);
+        let state = common::load_with_dice(read[i], &config, 0, idle);
         print!("{}", lines("orig", &game(read[i]), 0, &state));
     });
     share(starts.len() * dice, |n| {
         let (path, die) = (starts[n / dice], (n % dice) as u64);
-        let mut state = common::load_with_dice(path, &config, die, false);
+        let mut state = common::load_with_dice(path, &config, die, idle);
         state.advance(&[]);
         print!("{}", lines("port", &game(path), die, &state));
     });
