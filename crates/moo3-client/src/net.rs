@@ -4894,12 +4894,8 @@ mod tests {
             }
             for g in &game {
                 let begun = std::time::Instant::now();
-                while !g
-                    .2
-                    .heard()
-                    .iter()
-                    .any(|h| h.text.contains("hosts the game"))
-                {
+                let hosts = |n: &News| matches!(n, News::Hosts { .. });
+                while !g.2.news().iter().any(hosts) {
                     assert!(begun.elapsed().as_secs() < 20, "nobody took over");
                     thread::sleep(Duration::from_millis(5));
                 }
