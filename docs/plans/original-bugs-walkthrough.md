@@ -39,8 +39,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 11. Nuclear, biological and chemical weapons anger nobody | 68 | **Fix in 1.3** (2026-12-31), plan row 10.16 |
 | 12. Unrest from taxes counts twice | 45 | **A curve in 1.3, after a trial** (2026-12-31), plan row 10.17 |
 | 13. Military spending and unrest | 6 | chosen for 1.3 on 2026-12-22 (10.4) |
-| 14. Research screen figures | "TURNS REMAINING", "The top bar's forecast", 144 | asked |
-| 15. What ambassadors say, gifts | 115, 116, 117, 177, 178, 103 | |
+| 14. Research screen figures | "TURNS REMAINING", "The top bar's forecast", 144 | **Fix all in 1.3** (2026-12-31), plan row 10.18 |
+| 15. What ambassadors say, gifts | 115, 116, 117, 177, 178, 103 | asked |
 | 16. Demanding is free | 57, "How an offer is worded" | |
 | 17. Embargoes, sanctions and open borders | 63, 98, 99, 184 | |
 | 18. How computers choose enemies | 26, 95, 126, 226, 147 | |
