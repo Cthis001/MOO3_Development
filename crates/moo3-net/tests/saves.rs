@@ -491,6 +491,7 @@ fn a_game_carried_on_by_a_newer_build_loads() {
             wormholes_unscouted: true,
             person_keeps_policies: true,
             tables_by_file: true,
+            leaders_go_at_once: true,
             ..Default::default()
         };
         first_by(s, past)

@@ -5233,9 +5233,18 @@ fn empires_hire_entourage_leaders() {
     for e in &s.empires {
         there.push(named(&first, e.id, "EntourageLeader"));
     }
+    // What leaders do goes by who was there as the turn began: one who dies
+    // in it still counts (`0x678210` fills the list before `0x6736f0` ages
+    // them), one who joins at its end does not yet.
+    let effects = |e: &moo3_sim::Empire| {
+        let there = e.entourage.iter().flatten();
+        let rows = there.map(|l| &rules.leaders.entourage[usize::from(l.leader)]);
+        rows.flat_map(|r| r.modifiers.clone()).collect::<Vec<_>>()
+    };
     for _ in 0..40 {
+        let began: Vec<_> = s.empires.iter().map(effects).collect();
         let report = s.advance_turn().reports;
-        for (e, had) in s.empires.iter().zip(&mut there) {
+        for ((e, had), began) in s.empires.iter().zip(&mut there).zip(&began) {
             let left = named(&report, e.id, "LeaderDied");
             had.retain(|n| !left.contains(n));
             had.extend(named(&report, e.id, "EntourageLeader"));
@@ -5253,11 +5262,7 @@ fn empires_hire_entourage_leaders() {
             d.sort_unstable();
             d.dedup();
             assert_eq!(d.len(), ids.len(), "a leader twice");
-            let want: usize = ids
-                .iter()
-                .map(|&i| rules.leaders.entourage[usize::from(i)].modifiers.len())
-                .sum();
-            assert_eq!(e.leader_effects.len(), want);
+            assert_eq!(e.leader_effects, *began);
             seen += ids.len();
         }
     }
@@ -5289,23 +5294,37 @@ fn empires_hire_entourage_leaders() {
         b.push(moo3_sim::Command::DismissLeader { place });
         b
     };
+    let mut rest = s.empires[id.0 as usize].clone();
+    rest.entourage[at] = None;
     let r = s.advance(&[dismiss(&s, at as u8)]);
     assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     let e = s.empire(id).unwrap();
     assert!(e.entourage.iter().flatten().all(|l| l.leader != leader));
-    let want: usize = e
-        .entourage
-        .iter()
-        .flatten()
-        .map(|l| {
-            rules.leaders.entourage[usize::from(l.leader)]
-                .modifiers
-                .len()
-        })
-        .sum();
-    assert_eq!(e.leader_effects.len(), want);
+    assert_eq!(e.leader_effects, effects(&rest));
     // There is no fifth place.
     assert_eq!(s.advance(&[dismiss(&s, 4)]).rejected.len(), 1);
+    // One who dies helps to the end of the turn. Until network protocol 132
+    // the planets already worked without it.
+    while held(&s).is_none() {
+        s.advance_turn();
+    }
+    let (id, at, _) = held(&s).unwrap();
+    let id = id.0 as usize;
+    s.empires[id].entourage[at].as_mut().unwrap().luck = 0;
+    let with = effects(&s.empires[id]);
+    let mut before = s.clone();
+    s.advance_turn();
+    let past = moo3_sim::PastRules {
+        leaders_go_at_once: true,
+        ..Default::default()
+    };
+    before.advance_by(&[], past);
+    assert_eq!(s.empires[id].leader_effects, with);
+    assert_eq!(
+        before.empires[id].leader_effects,
+        effects(&before.empires[id])
+    );
+    assert_ne!(before.empires[id].leader_effects, with);
 }
 
 /// A planet whose people have all but gone is lost at the turn's end, and
