@@ -9590,6 +9590,28 @@ fn turns_until_a_treasury_runs_dry() {
     assert_eq!(turns_until_broke(40, 10, 100, -100), Dry::In(4));
 }
 
+/// Three of the original's own games that ended in bankruptcy (Human, Hard,
+/// eight computers, no orders): expenses, income, gross product and
+/// treasury from its saves of the last three turns. Each fell as the turn of
+/// its last line ended, the first where the debt passes the gross product
+/// (`docs/plans/bankruptcies.md`).
+#[test]
+fn the_originals_bankrupt_empires_run_dry_on_the_same_turn() {
+    use moo3_sim::empire::{turns_until_broke, Dry};
+    let games = [
+        [(9, 3, 33, -10), (10, 3, 25, -16), (10, 2, 20, -24)],
+        [(10, 4, 38, -9), (11, 3, 31, -16), (11, 2, 24, -25)],
+        [(12, 3, 37, -12), (13, 2, 23, -22), (14, 1, 17, -34)],
+    ];
+    for game in games {
+        let dry = game.map(|(e, i, g, t)| turns_until_broke(e, i, g, t));
+        assert!(
+            matches!(dry, [Dry::In(_), Dry::In(_), Dry::Already]),
+            "{dry:?}"
+        );
+    }
+}
+
 fn two_races() -> moo3_sim::GameState {
     some_races(2)
 }

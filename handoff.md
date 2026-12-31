@@ -1,9 +1,10 @@
-# Handoff: numbers the original misreads in its tables (row 7.4), 2026-12-30
+# Handoff: do empires go bankrupt more often than in the original? (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([how spies fare in the field and in prison](docs/handoffs/spy-fates/handoff.md),
+([numbers the original misreads in its tables](docs/handoffs/misread-tables/handoff.md),
+[how spies fare in the field and in prison](docs/handoffs/spy-fates/handoff.md),
 [what waits in an original save's messages](docs/handoffs/pending-diplomacy/handoff.md),
 [a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
 [a player who leaves on purpose says so](docs/handoffs/goodbye-after-a-stop/handoff.md),
@@ -214,32 +215,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/misread-tables.md). Protocol 132. The original takes every digit of a cell it reads as a whole number and passes over anything
-else, so a fraction or an odd mark gives another number. Every such cell is found now, and the port uses what the original uses
-([bugs 226 to 229](docs/original-bugs.md)):
+[Plan and figures](docs/plans/bankruptcies.md). No rule was changed, so the protocol stays 132 and 134 is free.
 
-* **A despot is liked, not disliked, by five governments** (+2 to +5), when the despot is the earlier empire in the list. The port had 0.
-* **New people settle regions of fertility 2 to 5, 7 or 8 before all others**, as those multipliers count a hundred times too much. The port cut them to 1 to 3.
-* **Computer empires' mobilization centers** go by 10% more a jump and at most 10%, not the file's 5% and 40%: the game looks for these in the wrong place.
-* The leaders' table with `(-2:2)` is read by nothing. The spies' table was done in PR 840.
-
-## Checked
-
-* The running original's memory for all three, and its saves for the first two: the figures are in the plan.
-* A unit test for each table, and one on the real files. Whole test suite, parity, `planet_screen` tests and two old saves (PSILON turn 52, `dea_t201`): results are in the pull request.
-* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-132.moo3save`.
+* **They do not.** QA's port game fell to bankruptcy on turn 183 and its original game went on to turn 418; that was chance.
+* **The money is the same.** Treasuries against gross product, and how often an empire is in debt, agree at every stage of 35 games of the original.
+* **The fall is the same.** Three of the original's own games ended in bankruptcy. Played on in the port, each has the same treasury to the
+  last AU and falls on the same turn.
+* **It is as rare.** Without orders, by turn 81 at Hard: 3 of 22 games in the original, 5 of 66 in the port. In both the empire had been taken down to its last planet first;
+  the debt is the end of a lost war, not its cause. With QA's set-up under auto-run none of 40 port games to turn 200 had a bankruptcy.
 
 ## Left
 
-* Mobilization centers were not counted in the original's saves; only the figures were read from its memory.
-* What [the thread before](docs/handoffs/spy-fates/handoff.md) and those before it list under "Left" stands, but for its lead on other tables, which this thread took.
+* Under auto-run the player's empire holds somewhat fewer people and planets than in the original from turn 80 on (Cluster Small, Easy, 8 computers; 13 games against 30, about 2 spreads). It is
+  one look among many and was not followed; more games of either would tell.
+* What [the thread before](docs/handoffs/misread-tables/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A cell the original does not find gets a default from its code, and it finds a table only by the name spelled exactly as the file has it. So the file alone does not say what a rule uses.
-* `MOO3_RE/misread133/hook2.py` starts a copy of the original and records every number read and every cell looked up, found or not; `mis.py` and `fails.py` list the misread and missing ones,
-  `mem.py` reads the tables from its memory. They need a copy of the install in `orig/`.
-* `MOO3_RE/misread133/tools/` has the two probes against saves. `spill_compare.rs` needs the logging `migration_logged.rs` next to it: the weights of a spill say far more than playing
-  the turn with many dice, which showed no difference.
-* The older reading is `PastRules::tables_by_file`, true for every build before 132. `RaceRules::read_tables` swaps the tables, so the rules themselves do not ask.
+* An empire that has just fallen stands in the original's last autosave with a treasury of 0 and its planet still there. The debt is in the save before.
+* A bankruptcy at a few hundred AU means a gross product smaller than that. Look at when the planets went, not at the money.
+* `MOO3_RE/idle121/play/games` are games of a person who gives no orders, not of auto-run. `MOO3_IDLE=1` plays the like in `whole_games`.
+* `MOO3_RE/money134` has the tables of all games (`orig_all.tsv`, `port_*.tsv`, `giant.tsv`) and the scripts that compare them (`cmp.py`, `idle.py`, `rank.py`).
