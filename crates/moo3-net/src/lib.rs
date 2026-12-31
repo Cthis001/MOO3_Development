@@ -248,8 +248,9 @@ pub use turn::{
 /// 136 no empire researches the Antaran field;
 /// 137 a viceroy wants the terraforming that suits the people with the most on
 /// the planet, not its owner's, and the research of regions an empire's systems
-/// list besides its planets counts for its budget's additional research.
-pub const PROTOCOL: u16 = 137;
+/// list besides its planets counts for its budget's additional research;
+/// 138 spaceports trade through wormholes too.
+pub const PROTOCOL: u16 = 138;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

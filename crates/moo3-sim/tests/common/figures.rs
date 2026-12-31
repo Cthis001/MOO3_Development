@@ -194,14 +194,16 @@ pub fn unrest(
 
 /// A planet's money: its gift (colony `+0xb0`) and flag (`+0xac`), balance
 /// (`+0x88`), tax income (planet `+0x30`, the planets screen's AU), gross
-/// product, ledger AU (`+0x68`), fixed costs, grant, industry and research.
-pub fn money(p: &Planet) -> [(&'static str, i64); 10] {
+/// product, trade (`+0x38`), ledger AU (`+0x68`), fixed costs, grant, industry
+/// and research.
+pub fn money(p: &Planet) -> [(&'static str, i64); 11] {
     [
         ("gift", p.budget.gift),
         ("gift on", i64::from(p.budget.gift_on)),
         ("balance", p.budget.balance),
         ("income", p.budget.income),
         ("gross", p.economy.gross_product),
+        ("trade", p.economy.trade),
         ("ledger au", p.economy.au),
         // Not the clean-up, which a save just read has no price for.
         ("upkeep", p.budget.upkeep.iter().sum()),

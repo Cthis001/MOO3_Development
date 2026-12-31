@@ -126,8 +126,8 @@ fn merge(list: &mut Vec<Goods>, g: Goods) {
 
 /// What every planet with ports earns by trade (star slot 64, `0x6d4e40`,
 /// then planet slot 361, `0x69e7f0`): `planets` has each one's star and
-/// ports, `links` the stars one jump from each star, off-road links
-/// included, `relation` the trade multiplier between two empires, and
+/// ports, `links` the stars one jump from each star, off-road links and
+/// wormholes included, `relation` the trade multiplier between two empires, and
 /// `blockaded` whether an empire's system at a star is blockaded.
 ///
 /// With it comes each port's share, as its area keeps it for the screen

@@ -276,3 +276,10 @@ fn floors_files_read_back() {
         (read.saves, 2.5, 3.0, 4.0)
     );
 }
+
+/// Turns 241 to 251 of a game the original played under auto-run, where ports
+/// trade over several jumps and through a wormhole.
+#[test]
+fn turns_after_200_match_as_many() {
+    check("turn250", "floors_late");
+}
