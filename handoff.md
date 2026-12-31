@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([why a computer empire earned less on some single turns](docs/handoffs/dying-leaders/handoff.md),
+([older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
+[a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
+[why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
 [which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
 [besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
@@ -237,7 +239,7 @@ what they list under "Left", as do the older ones they name.
 * Of 1,786 planets a lone system colony ship drew, 12 fall below half of what the port rates best, as if the best planet were not there. Too few to matter for the count.
 * A system colony ship that waits because others' ships are at its star draws again in the port after a load: the order in the save is not read.
 * The computers make 0.07% less on single turns of the Hard games (z 5), mostly turns 41 to 80. Not looked into. Nor is `h2_1` turn 120 empire 5.
-* What [the thread before](docs/handoffs/dying-leaders/handoff.md) and those before it list under "Left" stands, but for the planets.
+* What [the thread on refused saves](docs/handoffs/refused-older-saves/handoff.md), [the one on computer empires' product](docs/handoffs/computer-product/handoff.md) and those before it list under "Left" stands, but for the planets.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
