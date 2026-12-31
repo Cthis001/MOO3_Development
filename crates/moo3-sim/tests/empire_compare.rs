@@ -217,7 +217,7 @@ fn lines(kind: &str, game: &str, die: u64, turn: u32, state: &GameState, planets
             let names = head("P", &no_planet(state));
             println!("{}", names.replace("empire", "empire\tstar\torbit"));
         });
-        line("E", e.id.0.into(), &row);
+        line("E", e.id.0, &row);
     }
     if planets {
         for (star, system) in state.galaxy.systems.iter().enumerate() {
@@ -228,7 +228,7 @@ fn lines(kind: &str, game: &str, die: u64, turn: u32, state: &GameState, planets
                         (String::new(), f64::from(p.orbit)),
                     ];
                     row.extend(planet(p));
-                    line("P", owner.0.into(), &row);
+                    line("P", owner.0, &row);
                 }
             }
         }
