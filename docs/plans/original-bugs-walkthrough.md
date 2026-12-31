@@ -41,8 +41,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 13. Military spending and unrest | 6 | chosen for 1.3 on 2026-12-22 (10.4) |
 | 14. Research screen figures | "TURNS REMAINING", "The top bar's forecast", 144 | **Fix all in 1.3** (2026-12-31), plan row 10.18 |
 | 15. What ambassadors say, gifts | 115, 116, 117, 177, 178, 103 | **Fix all in 1.3** (2026-12-31), plan row 10.19 |
-| 16. Demanding is free | 57, "How an offer is worded" | asked |
-| 17. Embargoes, sanctions and open borders | 63, 98, 99, 184 | |
+| 16. Demanding is free | 57, "How an offer is worded" | **Fix both in 1.3** (2026-12-31), plan row 10.20 |
+| 17. Embargoes, sanctions and open borders | 63, 98, 99, 184 | asked |
 | 18. How computers choose enemies | 26, 95, 126, 226, 147 | |
 | 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | |
 | 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | |
