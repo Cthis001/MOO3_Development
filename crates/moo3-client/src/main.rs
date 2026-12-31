@@ -24015,6 +24015,7 @@ mod tests {
         let battle = Scheduled {
             person: true,
             waits: Vec::new(),
+            forces: Default::default(),
             star: moo3_core::StarId(3),
             empires: [me, foe],
             sides: [vec![me], vec![foe]],
@@ -26494,6 +26495,7 @@ mod tests {
         let battle = |star: u32, friends: &[EmpireId]| Scheduled {
             person: true,
             waits: Vec::new(),
+            forces: Default::default(),
             star: moo3_core::StarId(star),
             empires: [me, foe],
             sides: [friends.to_vec(), vec![foe]],
@@ -27165,6 +27167,7 @@ mod tests {
         moo3_sim::battle_missions::Scheduled {
             person: true,
             waits: Vec::new(),
+            forces: Default::default(),
             star: moo3_core::StarId(0),
             empires: [me, foe],
             sides: [vec![me], vec![foe]],

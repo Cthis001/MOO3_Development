@@ -296,6 +296,10 @@ pub struct Scheduled {
     /// their main empires: those before it that a task force of this one is
     /// in too (`0x472820`). The scheduler shows it as waiting till then.
     pub waits: Vec<[EmpireId; 2]>,
+    /// The task forces each side has in the battle, at most ten with its
+    /// system ships ([`crate::battle::MOST_TASK_FORCES`]). Only they bombard and
+    /// land afterwards ([`crate::bombardment::phase`]).
+    pub forces: [Vec<u32>; 2],
 }
 
 impl Scheduled {

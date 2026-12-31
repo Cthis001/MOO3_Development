@@ -979,6 +979,14 @@ ship answers it (slot 5):
   `+0x118`);
 * shields, armor, the hull and fighter bays add nothing.
 
+**At most ten task forces.** The phase (`0x475bd0`) hands the winner's side of the battle record
+(`+0x74` or `+0xc4`) to all of this: the power, the troops aboard (`0x637660`), the landing
+(`0x637770`), the planet destroyer (`0x6377e0`) and the New Orions' branch. That list was
+filled as the battle was found, with ten task forces a side at most (`0x9055d0`;
+combat-and-columns.md, "Who fights"), so fleets beyond them sit the bombardment out too, however many are
+at the star. In the port `Scheduled::forces`; until network protocol 141 every task force there
+took part (`PastRules::idle_fleets_bombard`, [plan](../plans/big-fleet-bombardment.md)).
+
 **System ships count.** Each empire's in the battle (up to 18) are a task force of
 kind 1 too (`0x46bd90`, `0x525970`: `+0x1a` 1, and `+0x1d` 1, so they cannot retreat), and
 their guns and racks answer with the rest. An empire that shares a system with an enemy can so

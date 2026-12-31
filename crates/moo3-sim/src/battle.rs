@@ -2617,6 +2617,7 @@ fn plan(
         came,
         person,
         waits: Vec::new(),
+        forces: found.forces.clone(),
     };
     if state.pairs_missions(owners) {
         let mut order: Vec<(usize, usize)> = (0..2)
@@ -4946,6 +4947,75 @@ mod tests {
         assert_eq!(quiet, s.diplomacy);
     }
 
+    /// Put [`met`]'s two empires at a star with a planet of the second's.
+    fn around_a_planet(s: &mut crate::GameState) {
+        let planet = crate::system::Planet {
+            orbit: 1,
+            owner: Some(EmpireId(2)),
+            ..crate::planet_buildings::tests::planet(Vec::new())
+        };
+        let system = crate::system::StarSystem {
+            star: crate::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: Fixed::ONE,
+                mass: Fixed::ONE,
+                radius: Fixed::ONE,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets: vec![planet],
+            blockaded: Vec::new(),
+            old_claims: Vec::new(),
+        };
+        let star = StarId(s.galaxy.systems.len() as u32);
+        s.galaxy.systems.push(Some(system));
+        s.fleets.ships.iter_mut().for_each(|x| x.star = star);
+        s.fleets.battle_orders.missions[0].star = star;
+    }
+
+    /// The phase works on the battle's own list of task forces, which holds ten a
+    /// side: of twelve that come, two sit the battle out and neither bombard nor
+    /// land. Until network protocol 141 all of them did.
+    #[test]
+    fn only_the_task_forces_in_the_battle_bombard() {
+        let e = EmpireId;
+        // With system ships, which take one of the ten places.
+        for (past, system, forces) in [(false, false, 10), (false, true, 9), (true, false, 12)] {
+            let assault = Some(crate::battle_missions::ASSAULT);
+            let mut s = met(true, crate::diplomacy::TOTAL_WAR_FRONT, [100, 1], assault);
+            s.past.idle_fleets_bombard = past;
+            let mut warship = s.empires[1].designs[0].clone();
+            warship.kind = crate::fleet::HullKind::Star;
+            warship.bombard = f(7);
+            s.empires[1].designs.push(warship);
+            s.fleets.ships[0].gone = !system;
+            for _ in 0..12 {
+                let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+                let mut ship = s.fleets.ships[1].clone();
+                (ship.id, ship.owner, ship.design) = (id, e(1), 1);
+                s.fleets.ships.push(ship);
+                let rings = crate::fleet::Rings {
+                    core: vec![id],
+                    ..Default::default()
+                };
+                crate::fleet::push_task_force(&mut s.fleets, e(1), StarId(5), 0, 0, 0, None, rings);
+            }
+            around_a_planet(&mut s);
+            for t in s.fleets.task_forces.iter_mut() {
+                t.star = StarId(s.galaxy.systems.len() as u32 - 1);
+            }
+            let found = find_battles(&s);
+            let (battles, schedule) = fight_scheduled_battles(&mut s, &found);
+            assert_eq!(battles[0].winner, Some(e(1)));
+            assert_eq!(schedule[0].forces[0].len(), forces.min(10));
+            let attacks = crate::bombardment::phase(&mut s, &battles, &schedule);
+            assert_eq!(attacks[0].before.ships, forces);
+            assert_eq!(attacks[0].power, f(7 * forces as i64));
+        }
+    }
+
     /// An empire's system ships are a task force like any other in a battle, and
     /// bombard the planet with the rest after it: at Urna the six of the empire
     /// next door kill people on planet I every turn. The page counts only task
@@ -4960,30 +5030,7 @@ mod tests {
             for (id, power) in [(1, 7), (2, 100)] {
                 s.empires[id].designs[0].bombard = f(power);
             }
-            let planet = crate::system::Planet {
-                orbit: 1,
-                owner: Some(e(2)),
-                ..crate::planet_buildings::tests::planet(Vec::new())
-            };
-            let system = crate::system::StarSystem {
-                star: crate::system::StarInfo {
-                    luminosity_class: "V".into(),
-                    spectral: "G2".into(),
-                    temperature: 5800,
-                    luminosity: Fixed::ONE,
-                    mass: Fixed::ONE,
-                    radius: Fixed::ONE,
-                    first_orbit: 1,
-                    age: 1000,
-                },
-                planets: vec![planet],
-                blockaded: Vec::new(),
-                old_claims: Vec::new(),
-            };
-            let star = StarId(s.galaxy.systems.len() as u32);
-            s.galaxy.systems.push(Some(system));
-            s.fleets.ships.iter_mut().for_each(|x| x.star = star);
-            s.fleets.battle_orders.missions[0].star = star;
+            around_a_planet(&mut s);
             let found = find_battles(&s);
             let (battles, schedule) = fight_scheduled_battles(&mut s, &found);
             assert_eq!(battles[0].winner, Some(e(1)));

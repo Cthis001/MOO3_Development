@@ -859,6 +859,7 @@ mod tests {
             star: StarId(star),
             person: true,
             waits: Vec::new(),
+            forces: Default::default(),
             empires: [EmpireId(2), EmpireId(other)],
             sides: [vec![EmpireId(2)], vec![EmpireId(other)]],
             ships: [1, 1],
