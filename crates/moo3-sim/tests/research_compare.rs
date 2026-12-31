@@ -9,6 +9,10 @@
 //! next save and of the port's turn. `MOO3_ONLY` keeps the saves whose path holds
 //! one of its parts, split by `;`.
 //!
+//! `MOO3_IDLE=1` is for games the original played on from a loaded save with
+//! auto-run switched on by hand: that ends with the turn, so a person who gives
+//! no orders has the player's empire (`docs/plans/bombed-only-in-the-port.md`).
+//!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_COMPARE_DIR=... MOO3_FROM=200 \
 //!   cargo test -p moo3-sim --release --test research_compare -- --ignored --nocapture one_turn
@@ -163,6 +167,7 @@ fn share(jobs: usize, f: impl Fn(usize) + Sync) {
 #[test]
 #[ignore = "measuring tool: needs MOO3_INSTALL_DIR and saves; run with --ignored --nocapture"]
 fn one_turn() {
+    let idle = number("MOO3_IDLE", 0) == 1;
     let dice: usize = number("MOO3_DICE", 3);
     let (from, to) = (number("MOO3_FROM", 1), number("MOO3_TO", u32::MAX));
     let (every, planets) = (number("MOO3_EVERY", 1), number("MOO3_PLANETS", 0) != 0);
@@ -191,10 +196,10 @@ fn one_turn() {
     share(starts.len() * (dice + 1), |n| {
         let ((path, next), die) = (&starts[n / (dice + 1)], (n % (dice + 1)) as u64);
         if die == 0 {
-            let state = common::load_auto_run(next, &config);
+            let state = common::load_with_dice(next, &config, 0, idle);
             print!("{}", lines("orig", &game(path), 0, &state, planets));
         } else {
-            let mut state = common::load_with_dice(path, &config, die - 1, false);
+            let mut state = common::load_with_dice(path, &config, die - 1, idle);
             state.advance(&[]);
             print!("{}", lines("port", &game(path), die - 1, &state, planets));
         }
