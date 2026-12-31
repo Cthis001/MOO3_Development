@@ -3527,19 +3527,15 @@ impl Hud {
     ) {
         let s = moo3_client::end_game::Screen::new(ending, before, state, me, &self.names);
         self.front = Some(Front::End(Box::new(s)));
-        self.history = main_screen::HistoryView {
-            all: true,
-            ..Default::default()
-        };
-        self.history_pick = None;
+        // Its HISTORY keeps what was last picked on Victory (`0x4b93c0`).
+        self.history.end = Some(Default::default());
     }
 
     /// Out of the end game screen, to the main menu; the game is over.
     fn leave_end(&mut self) {
         self.front = Some(Front::Menu);
         self.game_left = true;
-        self.history = Default::default();
-        self.history_pick = None;
+        self.history.end = None;
     }
 
     /// The end game screen's HISTORY box while it is open: the box, the
@@ -3569,7 +3565,7 @@ impl Hud {
             .find(|a| a.name == end_game::HISTORY_AT)?
             .at;
         let me = main_screen::shown_empire(state, player)?;
-        let them = self.history_pick.unwrap_or(main_screen::Shown::Empire(me));
+        let them = self.history.analysed(self.history_pick, me);
         let mut content = main_screen::victory_history(state, me, them, &self.names, &self.history);
         history_bars(&self.history, panel, at, state, me, &mut content.view);
         Some((outer, panel, at, content))
@@ -3597,8 +3593,9 @@ impl Hud {
         }
         if let Some((outer, panel, at, content)) = self.end_history(state, player) {
             let view = &content.view;
-            // The box takes every click.
+            // The box takes every click, over a darkened screen (`0x7092d0`).
             moo3_client::screen::cover();
+            out.push(shaded());
             out.extend(lay_out(outer, [0.0, 0.0], &View::default(), painter));
             out.extend(content_pictures(panel, at, &content, painter));
             out.extend(self.history_graph(panel, at, view, state, player, painter));
@@ -5898,7 +5895,12 @@ impl Hud {
         self.hot_fleet = None;
         self.followed = None;
         self.analysed = None;
-        self.history_pick = None;
+        // HISTORY's empire stays, by its slot, for the next game's end; one
+        // that is only in this game's list cannot.
+        self.history.end = None;
+        self.history_pick = self
+            .history_pick
+            .filter(|p| matches!(p, main_screen::Shown::Empire(_)));
         self.matrix_empire = None;
         self.waiting = false;
         self.turn_ending = false;
@@ -6823,7 +6825,7 @@ impl Hud {
             .at;
         let content = if self.victory_tab == 1 {
             let me = main_screen::shown_empire(state, player)?;
-            let them = self.history_pick.unwrap_or(main_screen::Shown::Empire(me));
+            let them = self.history.analysed(self.history_pick, me);
             let mut c = main_screen::victory_history(state, me, them, &self.names, &self.history);
             history_bars(&self.history, layout, at, state, me, &mut c.view);
             c
@@ -6837,11 +6839,12 @@ impl Hud {
     }
 
     /// The victory screen as it opens (`0x461490`): the overview's first
-    /// empire, HISTORY's own, the smallest expedition.
-    fn victory_opens(&mut self) {
+    /// empire, HISTORY's own at this turn, the smallest expedition.
+    fn victory_opens(&mut self, state: &GameState, player: Option<EmpireId>) {
         self.analysed = None;
-        self.history_pick = None;
-        self.history.turn = None;
+        self.history_pick =
+            main_screen::shown_empire(state, player).map(main_screen::Shown::Empire);
+        self.history.turn = Some(state.turn + 1);
         self.history.opens();
         self.list_open = None;
         self.expedition_size = 0;
@@ -6888,9 +6891,9 @@ impl Hud {
         if let Some(rect) = over(main_screen::GRAPH_RECT) {
             let size = main_screen::history_graph(state, me, &self.history, rect.size).size;
             let [_, down] = main_screen::graph_fits(size, rect.size);
-            self.history.down = self.history.down.step(by, down);
+            self.history.wheel(by, down);
         } else if over(main_screen::HISTORY_LIST).is_some() {
-            let rows = main_screen::history_list(state, me, self.history.all).len();
+            let rows = main_screen::history_list(state, me, self.history.all()).len();
             self.history.scroll(rows, by);
         }
     }
@@ -7551,8 +7554,8 @@ impl Hud {
         let (Some(list), Some(node)) = (list, node) else {
             return out;
         };
-        let them = self.history_pick.unwrap_or(main_screen::Shown::Empire(me));
-        let empires = main_screen::history_list(state, me, self.history.all);
+        let them = self.history.analysed(self.history_pick, me);
+        let empires = main_screen::history_list(state, me, self.history.all());
         let fit = main_screen::history_fit(empires.len());
         let tall = vec![main_screen::HISTORY_ROW_STEP; empires.len()];
         for (i, down) in scroll_bar::showing(&tall, self.history.list.above(fit), fit.room) {
@@ -7943,6 +7946,7 @@ impl Hud {
             }
             Link::Research(ref app) if app.starts_with("AntarX") => {
                 self.open = Some(main_screen::VICTORY_FRAME.to_owned());
+                self.victory_opens(state, player);
                 self.victory_tab = main_screen::VICTORY_TABS.len();
             }
             Link::Research(ref app) => {
@@ -8808,7 +8812,7 @@ impl Hud {
                 }
             } else {
                 window.typing = false;
-                self.bars_click(&layout, q, right, state);
+                self.bars_click(&layout, q, right, state, player);
             }
             return (true, None);
         }
@@ -9877,7 +9881,7 @@ impl Hud {
             }
         }
         // Clicks inside an open screen stay there.
-        let used = self.bar_click(&areas, q, right, state)
+        let used = self.bar_click(&areas, q, right, state, player)
             || (self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1]);
         (used, None)
     }
@@ -9889,13 +9893,14 @@ impl Hud {
         q: [f32; 2],
         right: bool,
         state: &GameState,
+        player: Option<EmpireId>,
     ) {
         let view = View {
             hide: main_screen::view_hidden(),
             ..View::default()
         };
         let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &view);
-        self.bar_click(&areas, q, right, state);
+        self.bar_click(&areas, q, right, state, player);
     }
 
     /// A click on the main screen's own buttons (`areas`): the top bar's
@@ -9907,13 +9912,14 @@ impl Hud {
         q: [f32; 2],
         right: bool,
         state: &GameState,
+        player: Option<EmpireId>,
     ) -> bool {
         let Some(area) = moo3_client::screen::hit(areas, q) else {
             return false;
         };
         if let Some(target) = area.opens.as_ref().filter(|_| !self.tabs_wait()) {
             self.close_assembly();
-            self.press_department(target, state);
+            self.press_department(target, state, player);
         }
         if area.name == main_screen::END_TURN && !right {
             self.end_turn = true;
@@ -10067,7 +10073,7 @@ impl Hud {
             if let Some(window) = &mut self.task_force {
                 window.stop_typing();
             }
-            self.bars_click(layout, q, right, state);
+            self.bars_click(layout, q, right, state, player);
             return None;
         }
         if self.formation.is_some() {
@@ -10276,7 +10282,7 @@ impl Hud {
         match key {
             HotKey::Department(k) => {
                 let target = main_screen::SCREENS[k].0;
-                self.press_department(target, state);
+                self.press_department(target, state, me);
             }
             HotKey::Encyclopedia => self.open_encyclopedia(),
             HotKey::SitRep => self.press_sitrep(),
@@ -10376,14 +10382,17 @@ impl Hud {
     }
 
     /// A department's button: its screen opens, or closes when it is open.
-    fn press_department(&mut self, target: &str, state: &GameState) {
+    fn press_department(&mut self, target: &str, state: &GameState, player: Option<EmpireId>) {
         if self.tabs_wait() {
             return;
         }
         let same = self.open.as_deref() == Some(target);
         self.open = (!same).then(|| target.to_owned());
         self.encyclopedia = None;
-        self.victory_opens();
+        self.list_open = None;
+        if !same && target == main_screen::VICTORY_FRAME {
+            self.victory_opens(state, player);
+        }
         // The tab's panel opens or closes with its sound.
         self.sounds.push(if same {
             moo3_client::screen::PANEL_CLOSES
@@ -20512,7 +20521,7 @@ fn history_bars(
         h.down.show_thumb(side, down, view);
     }
     if let Some(thumb) = moo3_client::screen::bar_name(panel, main_screen::HISTORY_LIST) {
-        let rows = main_screen::history_list(state, me, h.all).len();
+        let rows = main_screen::history_list(state, me, h.all()).len();
         h.list
             .show_thumb(&thumb, main_screen::history_fit(rows), view);
     }
@@ -20537,8 +20546,8 @@ fn graph_press(
     let [across, down] = main_screen::graph_fits(size, rect.size);
     match (inside, bar) {
         ([true, true], _) => h.pick_turn(state, on[0], size, rect.size),
-        ([true, _], [_, true]) => h.across = h.across.press(on[0], across),
-        ([_, true], [true, _]) => h.down = h.down.press(on[1], down),
+        ([true, _], [_, true]) => h.press_across(on[0], across),
+        ([_, true], [true, _]) => h.press_down(on[1], down),
         _ => return false,
     }
     true
@@ -20564,7 +20573,7 @@ fn history_press(
             && q[1] >= list.at[1]
             && q[1] < list.at[1] + list.size[1];
         if inside {
-            let empires = main_screen::history_list(state, me, history.all);
+            let empires = main_screen::history_list(state, me, history.all());
             let above = history.list.above(main_screen::history_fit(empires.len()));
             let row = ((q[1] - list.at[1] + above) / main_screen::HISTORY_ROW_STEP) as usize;
             if let Some(&e) = empires.get(row) {
@@ -20580,13 +20589,14 @@ fn history_press(
                     }
                 } else {
                     *pick = Some(e);
+                    history.fill_turn_data();
                 }
             }
             return true;
         }
         if scroll_bar::over(list, q) {
             moo3_client::screen::hit(parts, q);
-            let rows = main_screen::history_list(state, me, history.all).len();
+            let rows = main_screen::history_list(state, me, history.all()).len();
             let fit = main_screen::history_fit(rows);
             history.list = history.list.press(q[1] - list.at[1], fit);
             return true;
@@ -24011,7 +24021,7 @@ mod tests {
         hud.main = true;
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
-        hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state, me);
         hud.open_current_designs(&state, me);
         let (screen, origin, content) = hud.open_content(&state, me, &[]).unwrap();
         let parts = content.tables[0].rows.len();
@@ -24069,7 +24079,7 @@ mod tests {
         hud.main = true;
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
-        hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state, me);
         // The panels' tabs, and the speed box of ENGINES.
         for down in 0..4 {
             hud.click([112.0, 300.0 + 38.0 * down as f32], false, &state, me, &[]);
@@ -24151,7 +24161,7 @@ mod tests {
         hud.main = true;
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
-        hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state, me);
         let press = |hud: &mut Hud, q: [f32; 2]| hud.click(q, false, &state, me, &[]);
         let wheel = |hud: &mut Hud, q: [f32; 2], by| hud.design_wheel(q, by, &state, me, &[]);
 
@@ -24217,7 +24227,7 @@ mod tests {
         hud.main = true;
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
-        hud.press_department(main_screen::SHIPYARDS_FRAME, &s.state);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &s.state, s.player);
         fn click(hud: &mut Hud, s: &mut Session, at: [f32; 2]) {
             let (used, order) = hud.click(at, false, s.view(), s.player, s.queued());
             assert!(used, "{at:?}");
@@ -24479,7 +24489,7 @@ mod tests {
         hud.main = true;
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
-        hud.press_department(main_screen::SHIPYARDS_FRAME, &s.state);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &s.state, s.player);
         fn click(hud: &mut Hud, s: &mut Session, at: [f32; 2]) {
             let (used, order) = hud.click(at, false, s.view(), s.player, s.queued());
             assert!(used, "{at:?}");
@@ -24808,7 +24818,7 @@ mod tests {
         ] {
             hud.open = None;
             hud.ship_fleets = false;
-            hud.press_department(screen, &state);
+            hud.press_department(screen, &state, me);
             hud.victory_tab = 0;
             // The right button does nothing to a box.
             let click = |hud: &mut Hud, at, right: bool| {
@@ -25870,7 +25880,7 @@ mod tests {
         hud.main = true;
         hud.settings.masters_notes = false;
         hud.fit = (1.0, [0.0, 0.0]);
-        hud.press_department(main_screen::SHIPYARDS_FRAME, &state);
+        hud.press_department(main_screen::SHIPYARDS_FRAME, &state, me);
         let start = std::time::Instant::now();
         let at = |ms: u64| start + std::time::Duration::from_millis(ms);
         let normal = moo3_client::slide::speed(2);
@@ -25888,7 +25898,7 @@ mod tests {
             click(&mut hud, q);
             assert_eq!(hud.new_design.panel, open, "{q:?}");
         }
-        hud.press_department("MainUI_TechPanel_Frame", &state);
+        hud.press_department("MainUI_TechPanel_Frame", &state, me);
         assert_eq!(hud.open.as_deref(), Some(main_screen::SHIPYARDS_FRAME));
         // Once it is there they work.
         assert!(hud.slide_on(at(900), normal, &state, me, &[]).is_empty());
@@ -25896,7 +25906,7 @@ mod tests {
         let sounds = hud.slide_on(at(910), normal, &state, me, &[]);
         assert_eq!(sounds, [moo3_client::screen::PANEL_OPENS]);
         assert!(!hud.tabs_wait());
-        hud.press_department("MainUI_TechPanel_Frame", &state);
+        hud.press_department("MainUI_TechPanel_Frame", &state, me);
         assert_eq!(hud.open.as_deref(), Some("MainUI_TechPanel_Frame"));
     }
 
@@ -26689,8 +26699,57 @@ mod tests {
         assert_eq!(now[0], was[0]);
         assert!(tall(&hud)[1] > rect.size[1] && now[1] < was[1]);
         // Opened again it is at its end, on this turn.
-        hud.victory_opens();
-        assert_eq!((hud.history.turn, across(&hud)), (None, end));
+        hud.victory_opens(&state, me);
+        assert_eq!((hud.history.turn, across(&hud)), (Some(200), end));
+    }
+
+    /// HISTORY at a game's end starts where Victory was left, by whatever
+    /// the game ended, and on the New Orions and turn 1 when Victory was
+    /// never opened (`0x95864c`, `0x958650`; seen in the original).
+    #[test]
+    fn the_end_screens_history_starts_where_victory_was_left() {
+        use main_screen::Shown;
+        use moo3_client::end_game::Ending;
+        let (_, mut state) = notes_game();
+        state.turn = 161;
+        let me = EmpireId(1);
+        let starts = |hud: &Hud, state: &GameState| {
+            let turn = hud.history.shown_turn(state);
+            (turn, hud.history.analysed(hud.history_pick, me))
+        };
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        let end = |hud: &mut Hud, state: &GameState| {
+            hud.open_end_game(Ending::Won(0), state, state, me);
+            hud.history.opens();
+        };
+        end(&mut hud, &state);
+        assert_eq!(starts(&hud, &state), (1, Shown::Empire(EmpireId(0))));
+        assert!(hud.history.all());
+        // What is set there stays for the next game's end.
+        hud.history.step_turn(&state, false, false, false);
+        hud.history.step_scale(false, false, false);
+        hud.history.graph_by(1);
+        hud.history_pick = Some(Shown::Empire(EmpireId(2)));
+        hud.leave_end();
+        assert!(!hud.history.all());
+        hud.leave_game();
+        end(&mut hud, &state);
+        assert_eq!(starts(&hud, &state), (2, Shown::Empire(EmpireId(2))));
+        assert_eq!((hud.history.by, hud.history.scale), (1, 1.01));
+        hud.leave_end();
+        hud.leave_game();
+        // Another department leaves it alone; Victory starts at its own turn
+        // on the player's empire, and the end comes later.
+        state.turn = 99;
+        hud.press_department("MainUI_TechPanel_Frame", &state, Some(me));
+        assert_eq!(hud.history.turn, Some(2));
+        hud.press_department(main_screen::VICTORY_FRAME, &state, Some(me));
+        assert_eq!(starts(&hud, &state), (100, Shown::Empire(me)));
+        hud.press_department(main_screen::VICTORY_FRAME, &state, Some(me));
+        state.turn = 161;
+        end(&mut hud, &state);
+        assert_eq!(starts(&hud, &state), (100, Shown::Empire(me)));
     }
 
     #[test]

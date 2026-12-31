@@ -6506,20 +6506,40 @@ pub const TURN_BACK: &str = "2PrvTrnR";
 pub const TURN_ON: &str = "2NxtTrnR";
 pub const GRAPH_BY: &str = "GraphByR";
 
+/// What the end game screen's HISTORY box has done since it opened. The
+/// original fills the panel before it is on the screen, and what it looks
+/// for by name from the screen's root is not found then: the graph stands at
+/// its top left whatever its bars say, the line of the turn at the left
+/// edge, and nothing is numbered. Each comes right as something sets it
+/// again, but the turns are never numbered (`0x4b93c0`, seen).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EndBox {
+    /// The graph follows its bar along the foot, and the one down its side.
+    pub follows: [bool; 2],
+    /// The Y axis has its numbers and their lines.
+    pub rows: bool,
+    /// The line stands at the turn shown.
+    pub line: bool,
+}
+
 /// How the player has set the HISTORY tab: what it graphs, the turn its
-/// data box shows (none: this one), the Y scale (`0x8fb5c8`, 0.01 to 6),
-/// the grid (`0x8fb5cc`, on at first) and the empires taken off the graph.
+/// data box shows (`0x95864c`), the Y scale (`0x8fb5c8`, 0.01 to 6), the
+/// grid (`0x8fb5cc`, on at first) and the empires taken off the graph. All
+/// but the last stay from one game to the next, as the original's do.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryView {
     pub by: usize,
+    /// None before Victory was ever opened: this turn, but the first on the
+    /// end game screen.
     pub turn: Option<u32>,
     pub scale: f32,
     pub grid: bool,
     pub hidden: Vec<Shown>,
     /// Where the list's bar is.
     pub list: Bar,
-    /// Every empire, met or not: the game is over (`0x958654`).
-    pub all: bool,
+    /// The end game screen's box, which shows every empire, met or not
+    /// (`0x958654`).
+    pub end: Option<EndBox>,
     /// The graph's bar along its foot and the one down its side.
     pub across: Across,
     pub down: Bar,
@@ -6574,7 +6594,7 @@ impl Default for HistoryView {
             grid: true,
             hidden: Vec::new(),
             list: Bar::default(),
-            all: false,
+            end: None,
             across: Across::END,
             down: Bar::END,
         }
@@ -6586,22 +6606,85 @@ impl HistoryView {
     /// empire on the graph, which shows its newest turns and its foot. What
     /// is graphed, the turn, the scale and the grid stay.
     pub fn opens(&mut self) {
+        self.end = self.end.map(|_| EndBox::default());
         self.hidden.clear();
         self.list = Bar::default();
         self.across = Across::END;
         self.down = Bar::END;
     }
 
-    /// What is graphed. The graph goes back to its foot (`0x460370`).
+    /// Every empire is shown, met or not.
+    pub fn all(&self) -> bool {
+        self.end.is_some()
+    }
+
+    /// The empire whose turn data shows, `picked` or none yet: the viewer
+    /// `me`, but the New Orions (slot 0, `0x958650`) on the end game screen.
+    pub fn analysed(&self, picked: Option<Shown>, me: EmpireId) -> Shown {
+        picked.unwrap_or(Shown::Empire(if self.all() { EmpireId(0) } else { me }))
+    }
+
+    /// What is graphed. The graph is made again (`0x460370`).
     pub fn graph_by(&mut self, by: usize) {
         self.by = by;
+        self.graph_anew();
+    }
+
+    /// The graph is made again (`0x45f4c0`): it goes back to its foot, and
+    /// its Y axis is numbered.
+    fn graph_anew(&mut self) {
         self.down = Bar::END;
+        if let Some(end) = &mut self.end {
+            end.follows[1] = true;
+            end.rows = true;
+        }
+    }
+
+    /// The bar along the graph's foot (0) or down its side was moved.
+    fn follow(&mut self, bar: usize) {
+        if let Some(end) = &mut self.end {
+            end.follows[bar] = true;
+        }
+    }
+
+    /// A press `x` along the bar at the graph's foot. One that only takes
+    /// hold of the thumb does not move the graph yet.
+    pub fn press_across(&mut self, x: f32, fit: Fit) {
+        self.across = self.across.press(x, fit);
+        if !fit.fits() && !only_held() {
+            self.follow(0);
+        }
+    }
+
+    /// A press `y` down the bar at the graph's side.
+    pub fn press_down(&mut self, y: f32, fit: Fit) {
+        self.down = self.down.press(y, fit);
+        if !fit.fits() && !only_held() {
+            self.follow(1);
+        }
+    }
+
+    /// The wheel turned `by` presses of an arrow over the graph.
+    pub fn wheel(&mut self, by: isize, down: Fit) {
+        self.down = self.down.step(by, down);
+        if !down.fits() {
+            self.follow(1);
+        }
+    }
+
+    /// The turn data is filled again (`0x4603d0`), its line at its turn.
+    pub fn fill_turn_data(&mut self) {
+        if let Some(end) = &mut self.end {
+            end.line = true;
+        }
     }
 
     /// How far a graph of `size` is scrolled in its rect.
     pub fn scrolled(&self, size: [f32; 2], rect: [f32; 2]) -> [f32; 2] {
         let [x, y] = graph_fits(size, rect);
-        [self.across.past(x), self.down.above(y)]
+        let follows = self.end.map_or([true; 2], |end| end.follows);
+        let at = [self.across.past(x), self.down.above(y)];
+        std::array::from_fn(|i| if follows[i] { at[i] } else { 0.0 })
     }
 
     /// A press at `x` in the rect of the graph (`TurnLneB`, `0x460a70`): the
@@ -6611,6 +6694,7 @@ impl HistoryView {
         let x = (x + self.scrolled(size, rect)[0]).floor();
         if x >= 0.0 && x < (state.turn + 1) as f32 * GRAPH_TURN {
             self.turn = Some(((x / GRAPH_TURN) as u32).max(1));
+            self.fill_turn_data();
         }
     }
 
@@ -6619,10 +6703,12 @@ impl HistoryView {
         self.list = self.list.step(by, history_fit(rows));
     }
 
-    /// The turn the data box shows, 1 to this one.
+    /// The turn the data box shows, 1 to this one. None was ever set before
+    /// Victory was opened, which leaves the end game screen the first.
     pub fn shown_turn(&self, state: &GameState) -> u32 {
         let now = state.turn + 1;
-        self.turn.unwrap_or(now).clamp(1, now)
+        let first = if self.all() { 1 } else { now };
+        self.turn.unwrap_or(first).clamp(1, now)
     }
 
     /// A turn arrow (`0x460860`): one turn, ten with Shift, the first or
@@ -6643,13 +6729,14 @@ impl HistoryView {
             }
         };
         self.turn = Some(t.clamp(1, now));
+        self.fill_turn_data();
     }
 
     /// A Y scale arrow (`0x460af0`): 0.01, 0.1 with Shift, 1 with Ctrl,
     /// back to 1 with both; kept from 0.01 to 6.
     /// The graph goes back to its foot, as it is made again (`0x45f4c0`).
     pub fn step_scale(&mut self, back: bool, shift: bool, ctrl: bool) {
-        self.down = Bar::END;
+        self.graph_anew();
         let sign = if back { -1.0 } else { 1.0 };
         if shift && ctrl {
             self.scale = 1.0;
@@ -6664,6 +6751,11 @@ impl HistoryView {
         };
         self.scale = (self.scale + sign * by).clamp(0.01, 6.0);
     }
+}
+
+/// Whether the press now on its way only took hold of a bar's thumb.
+fn only_held() -> bool {
+    crate::thumb::held().is_some() && crate::thumb::dragged().is_none()
 }
 
 /// How the graph fits its rect across and down.
@@ -6726,7 +6818,7 @@ pub fn victory_history(
     let turn = turn as usize;
     let met = history
         .get(turn - 1)
-        .is_some_and(|s| own.contains(&(turn - 1)) && (h.all || met_by(s, viewer, them)));
+        .is_some_and(|s| own.contains(&(turn - 1)) && (h.all() || met_by(s, viewer, them)));
     let snap = history
         .get(turn)
         .filter(|_| met && own.contains(&turn) && id < moo3_sim::events::SLOTS);
@@ -6792,12 +6884,15 @@ pub fn history_graph(
     let unit = GRAPH_UNIT[by] * h.scale;
     let now = state.turn + 1;
     let mut g = HistoryGraph {
-        turn_x: h.shown_turn(state) as f32 * GRAPH_TURN,
+        turn_x: match h.end {
+            Some(EndBox { line: false, .. }) => 0.0,
+            _ => h.shown_turn(state) as f32 * GRAPH_TURN,
+        },
         ..Default::default()
     };
     let mut top = 0.0f32;
     let mut points: Vec<([u8; 3], Vec<[f32; 2]>)> = Vec::new();
-    for who in history_list(state, viewer, h.all) {
+    for who in history_list(state, viewer, h.all()) {
         let (Some((them, own)), Some((.., colour))) = (who.span(state), who.looks(state)) else {
             continue;
         };
@@ -6814,7 +6909,7 @@ pub fn history_graph(
                 continue;
             };
             let held = own.contains(&k) && own.contains(&(k + 1));
-            if turn > now || !held || !(h.all || met_by(s, viewer, them)) {
+            if turn > now || !held || !(h.all() || met_by(s, viewer, them)) {
                 continue;
             }
             // Cut to a pixel, not rounded.
@@ -6844,12 +6939,15 @@ pub fn history_graph(
         .collect();
     let mut n = GRAPH_TURNS_NUMBERED;
     // Only the turns there have been, however wide the rect.
-    while n <= now {
+    while n <= now && h.end.is_none() {
         g.columns.push((n as f32 * GRAPH_TURN, n.to_string()));
         n += GRAPH_TURNS_NUMBERED;
     }
     let spacing = GRAPH_STEP[by] * unit;
-    let count = ((top + 25.0) / spacing).trunc() as i64;
+    let count = match h.end {
+        Some(EndBox { rows: false, .. }) => 0,
+        _ => ((top + 25.0) / spacing).trunc() as i64,
+    };
     for k in 1..=count {
         let value = GRAPH_STEP[by] * k as f32;
         g.rows
@@ -11276,6 +11374,79 @@ pub(crate) mod tests {
         assert_eq!(h.shown_turn(&state), state.turn + 1);
         h.step_turn(&state, true, false, true);
         assert_eq!(h.shown_turn(&state), 1);
+    }
+
+    /// The end game screen's HISTORY box as it opens, and what each control
+    /// puts right (each seen in the original).
+    #[test]
+    fn the_end_screens_graph_starts_loose_from_its_bars() {
+        let setups = ["Ann", "Bo"].map(|name| moo3_sim::EmpireSetup {
+            name: name.into(),
+            controller: moo3_sim::empire::Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let galaxy = moo3_sim::GalaxyConfig::default();
+        let mut state = GameState::with_empires(3, &galaxy, &setups);
+        state.turn = 199;
+        let held = moo3_sim::events::PowerTurn {
+            planets: [150; 32],
+            ..Default::default()
+        };
+        state.events.history = vec![held; 201];
+        let me = EmpireId(1);
+        let rect = [518.0, 362.0];
+        let graph = |h: &HistoryView| history_graph(&state, me, h, rect);
+        let at = |h: &HistoryView| h.scrolled(graph(h).size, rect);
+        let fits = |h: &HistoryView| graph_fits(graph(h).size, rect);
+        let mut opened = HistoryView {
+            turn: Some(50),
+            end: Some(EndBox::default()),
+            ..Default::default()
+        };
+        opened.opens();
+        let g = graph(&opened);
+        // 150 planets are 450 up, and 25 more.
+        assert_eq!(g.size, [1000.0, 475.0]);
+        assert_eq!(at(&opened), [0.0, 0.0]);
+        assert!(g.columns.is_empty() && g.rows.is_empty());
+        assert_eq!(g.turn_x, 0.0);
+        // Its bars stand at their far ends all the same.
+        assert_eq!((opened.across, opened.down), (Across::END, Bar::END));
+        // A press on the graph picks what is seen there.
+        let mut h = opened.clone();
+        h.pick_turn(&state, 272.0, g.size, rect);
+        assert_eq!((h.turn, graph(&h).turn_x), (Some(54), 270.0));
+        assert_eq!(at(&h), [0.0, 0.0]);
+        // An arrow of a bar brings the graph to it, that way alone.
+        let mut h = opened.clone();
+        h.press_across(517.0, fits(&h)[0]);
+        assert!(at(&h)[0] > 0.0 && at(&h)[1] == 0.0);
+        let mut h = opened.clone();
+        h.press_down(361.0, fits(&h)[1]);
+        assert_eq!(at(&h), [0.0, 113.0]);
+        let mut h = opened.clone();
+        h.wheel(-1, fits(&h)[1]);
+        assert!(at(&h)[1] > 0.0);
+        // The scale and what is graphed number the Y axis and show the foot;
+        // the turns stay without numbers, the graph at its first one.
+        let mut h = opened.clone();
+        h.step_scale(false, false, false);
+        let g = graph(&h);
+        assert!(!g.rows.is_empty() && g.columns.is_empty());
+        assert_eq!(at(&h), [0.0, g.size[1] - rect[1]]);
+        let mut h = opened.clone();
+        h.graph_by(0);
+        assert!(!graph(&h).rows.is_empty());
+        // Closed and opened again it is loose again.
+        h.opens();
+        assert_eq!(h, opened);
+        // Victory's own tab knows none of this.
+        let mut tab = HistoryView::default();
+        tab.opens();
+        assert!(!graph(&tab).columns.is_empty() && at(&tab)[0] > 0.0);
     }
 
     #[test]
