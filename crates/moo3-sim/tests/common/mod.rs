@@ -73,6 +73,14 @@ pub fn load(path: &Path, config: &GalaxyConfig) -> GameState {
     GameState::from_original(&data, &path.display().to_string(), config).unwrap()
 }
 
+/// The same for a game the original played under auto-run. Handing the empire to
+/// the computer after [`load`] is too late: the person's turn has opened, and on
+/// turn 1 the computer then scraps half of its first ships.
+pub fn load_auto_run(path: &Path, config: &GalaxyConfig) -> GameState {
+    let data = std::fs::read(path).unwrap();
+    GameState::from_original_auto_run(&data, &path.display().to_string(), config).unwrap()
+}
+
 /// Two saves of one game a turn apart: the one to play from and the one
 /// the original made of it.
 pub struct Turn {

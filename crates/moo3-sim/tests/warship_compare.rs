@@ -294,7 +294,8 @@ fn played_on() {
     let mut starts = Vec::new();
     for path in common::saves() {
         let game = path.parent().and_then(|p| p.file_name()).unwrap();
-        let state = common::load(&path, &config);
+        // The player's empire stays the computer's.
+        let state = common::load_auto_run(&path, &config);
         if state.turn + 1 == from {
             starts.push((game.to_string_lossy().into_owned(), state));
         }
@@ -311,11 +312,6 @@ fn played_on() {
                     jobs.get(next.fetch_add(1, Ordering::Relaxed))
                 {
                     let mut state = start.clone();
-                    // The player's empire stays the computer's.
-                    for e in state.empires.iter_mut().filter(|e| e.id.0 != 0) {
-                        e.auto_run = e.controller == Controller::Human;
-                        e.controller = Controller::Ai;
-                    }
                     let step = die.wrapping_mul(0x9e37_79b9_7f4a_7c15);
                     state.seed = state.seed.wrapping_add(step);
                     for _ in 0..turns {
