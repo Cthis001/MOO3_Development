@@ -428,6 +428,16 @@ impl Ground {
         }
     }
 
+    /// As until network protocol 138 ([`Tactics::covers_before_looks`]).
+    fn covers_before_looks(&mut self) {
+        if let Self::Map {
+            tactics: Some(x), ..
+        } = self
+        {
+            x.covers_before_looks();
+        }
+    }
+
     /// As until network protocol 115 ([`Tactics::retreats_by_ships`]).
     fn retreats_by_ships(&mut self) {
         if let Self::Map {
@@ -765,7 +775,11 @@ impl Ground {
             }
         }
         let seen = |p: usize| tactics.as_ref().map_or(true, |x| x.sees_piece(p));
-        cover(map, &alive, seen, rng, t);
+        let (by_kind, turns) = (tactics.as_ref()).map_or((true, false), |x| x.covers());
+        // The second side's wait until it is known what of the first's is in
+        // sight ([`tactics::act`]).
+        let sides = if turns { 0..1 } else { 0..2 };
+        cover((map, &alive), sides, by_kind, seen, rng, t);
         // Those without guns hang back.
         let sent = |map: &Map, tactics: &Option<Box<Tactics>>, side: u8| -> Vec<usize> {
             (0..alive.len())
@@ -899,28 +913,30 @@ impl Ground {
 }
 
 /// The task forces on cover orders that are due look again
-/// (`0x54dd10`): each takes the nearest enemy task force, or planet when
-/// none is left, that it sees as its aim (`0x54dbe0`) and goes where it is
-/// hidden ([`Map::hide`]). A person who leads one takes it off these orders.
-fn cover(map: &mut Map, alive: &[bool], seen: impl Fn(usize) -> bool, rng: &mut GameRng, t: i64) {
+/// (`0x54dd10`): each takes the nearest enemy that it sees as its aim
+/// (`0x54dbe0`), be that a task force, an orbital or a planet, and goes where
+/// it is hidden ([`Map::hide`]). A person who leads one takes it off these
+/// orders. With `by_kind` planets come last, as until network protocol 138.
+fn cover(
+    (map, alive): (&mut Map, &[bool]),
+    sides: std::ops::Range<u8>,
+    by_kind: bool,
+    seen: impl Fn(usize) -> bool,
+    rng: &mut GameRng,
+    t: i64,
+) {
     for p in 0..map.pieces.len() {
         let piece = &map.pieces[p];
         let Some(c) = piece.cover else {
             continue;
         };
-        if piece.led || !alive[p] || t < c.next {
+        if piece.led || !alive[p] || t < c.next || !sides.contains(&piece.side) {
             continue;
         }
         let side = piece.side;
-        let near = |planet: bool| {
-            (0..map.pieces.len())
-                .filter(|&q| {
-                    let other = &map.pieces[q];
-                    other.side != side && alive[q] && other.planet == planet && seen(q)
-                })
-                .min_by_key(|&q| map.distance(p, q))
-        };
-        let aim = near(false).or_else(|| near(true));
+        let aim = (0..map.pieces.len())
+            .filter(|&q| map.pieces[q].side != side && alive[q] && seen(q))
+            .min_by_key(|&q| (by_kind && map.pieces[q].planet, map.distance(p, q)));
         map.hide(p, alive, rng);
         let jitter = rng.range_i64(0, 18) * 10;
         let next = if rng.range_i64(0, 2) == 0 {
@@ -3522,6 +3538,9 @@ pub fn fight_scheduled_battles(
             if state.past.before_reaches {
                 ground.before_reaches();
             }
+            if state.past.covers_before_looks {
+                ground.covers_before_looks();
+            }
             if state.past.retreats_by_ships {
                 ground.retreats_by_ships();
             }
@@ -4246,23 +4265,35 @@ mod tests {
         ]);
         let mut rng = GameRng::new(9);
         let alive = [true; 5];
-        cover(&mut map, &alive, |_| true, &mut rng, 0);
+        // Until network protocol 138 task forces came before planets.
+        let mut before = map.clone();
+        cover((&mut before, &alive), 0..2, true, |_| true, &mut rng, 0);
+        assert_eq!(before.pieces[0].cover.unwrap().aim, Some(3));
+        // Now it is the nearest it sees.
+        let mut hidden = map.clone();
+        cover((&mut hidden, &alive), 0..2, false, |q| q != 4, &mut rng, 0);
+        assert_eq!(hidden.pieces[0].cover.unwrap().aim, Some(3));
+        cover((&mut map, &alive), 0..2, false, |_| true, &mut rng, 0);
         let c = map.pieces[0].cover.unwrap();
-        // Task forces before planets, the nearest first.
-        assert_eq!(c.aim, Some(3));
+        assert_eq!(c.aim, Some(4));
         assert!((330..=670).contains(&c.next), "{}", c.next);
         // Not due again yet.
-        cover(&mut map, &alive, |_| true, &mut rng, c.next - 1);
-        assert_eq!(map.pieces[0].cover, Some(c));
-        // With the task forces gone, the planet.
         cover(
-            &mut map,
-            &[true, true, false, false, true],
+            (&mut map, &alive),
+            0..2,
+            false,
             |_| true,
             &mut rng,
-            c.next,
+            c.next - 1,
         );
-        assert_eq!(map.pieces[0].cover.unwrap().aim, Some(4));
+        assert_eq!(map.pieces[0].cover, Some(c));
+        // Nor when it is the other side's turn.
+        cover((&mut map, &alive), 1..2, false, |_| true, &mut rng, c.next);
+        assert_eq!(map.pieces[0].cover, Some(c));
+        // With the planet gone, the nearest task force.
+        let alive = [true, true, true, true, false];
+        cover((&mut map, &alive), 0..1, false, |_| true, &mut rng, c.next);
+        assert_eq!(map.pieces[0].cover.unwrap().aim, Some(3));
     }
 
     fn grouped(side: u8, guns: usize, hull: i64, group: u32) -> CombatShip {

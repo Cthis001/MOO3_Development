@@ -45,6 +45,7 @@ fn battles_against_the_next_save() {
     let past = std::env::var("MOO3_BATTLE_PAST").is_ok();
     let last = std::env::var("MOO3_BATTLE_LAST").is_ok();
     let rows = std::env::var("MOO3_BATTLE_ROWS").is_ok();
+    let before_139 = std::env::var("MOO3_BATTLE_COVERS").is_ok();
     let turns = common::each_turn(&saves, &common::config(), |turn| {
         let (mut counts, mut out) = (Counts::default(), Vec::new());
         if only.as_ref().map_or(true, |o| o.contains(&turn.number())) {
@@ -67,6 +68,7 @@ fn battles_against_the_next_save() {
                     forces_keep_places: past,
                     ways_without_leftovers: past,
                     covers_apart: past || last,
+                    covers_before_looks: past || before_139,
                     older_scheduler_rows: past || last || rows,
                     ..Default::default()
                 };

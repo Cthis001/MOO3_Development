@@ -1,9 +1,10 @@
-# Handoff: the New Orions' treasury late in a game (row 7.4), 2026-12-31
+# Handoff: the planet at Tania and when carriers launch (row 8.1), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
+([the New Orions' late treasury](docs/handoffs/orions-late-treasury/handoff.md),
+[research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
 [late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
@@ -234,25 +235,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/orions-late-treasury.md). No turn rule changed; `PROTOCOL` stays 138, so 139 and 140 are both free again.
+[Plan and figures](docs/plans/8.1-carriers-launch-at-once.md). Network protocol 139; 140 is free.
 
-* **The New Orions' missing money is a bug of the original that we correct on purpose** (205 in [original-bugs](docs/original-bugs.md)), not a rule we lack. Once a save is loaded, the original no longer knows which warships the New Orions began with, scraps them past 200 in reserve and keeps the money. The late games we compare with were all loaded.
-* Games of the original that were never loaded keep those ships (173 on turn 264); in loaded ones all that can be scrapped are gone by turn 251.
-* With the bug copied for a test the gap goes from -2.33% to -0.16% (z -0.5) on turns 200 to 250, and from -10.94% to -0.05% (z -0.1) on turns 250 to 385.
-* `empire_compare.rs` has `MOO3_LOADED=1` for such games.
-* The multiplayer document was already right about a defeated host (PR 847); nothing to correct.
+* **Enemy carriers that start in a corner launch at once now**, as in the original. The port's chose our fleet, lost sight of it in the same moment and launched some 3 to 4 seconds late. So the planet at Tania held out some 4 seconds too long when the enemy came from the west.
+* **Two rules** (`PastRules::covers_before_looks` has the old ones): the sides take turns, so the second one's carriers choose once it is settled who of ours is in sight; and they take the nearest enemy in sight, planets too, not task forces first.
+* The planet's time under Control Combat is 2.2 seconds off by side on average (3.7 before).
+* Much of what QA saw is the side the enemy starts from: its four dice all start in a corner in the port, the longest kind of battle.
 
 ## Left, as leads
 
-* **A planet bombed only in the port**: game `h3_5`, star 24, orbit 2, bombed on 31 of 51 turns and never in the original. It alone puts empire 3 2% short of people and 6% of farms.
-* **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
-* `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
-* Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
-* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
+* **From the west the planet at Tania now falls 1 to 2 seconds too early.** The original's fighters take 1 to 3 seconds longer over the last third of their way in; moons beside the way do not explain it. Hardly noticed in play.
+* What [the thread on the New Orions' treasury](docs/handoffs/orions-late-treasury/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Every late game in `MOO3_RE/research137/games` and `figures138/games` was loaded and played on. Whatever the original keeps out of its saves is lost there. Look at the unbroken games in `MOO3_RE/whole92/games` (a save every 25 or 50 turns) before calling a gap a rule.
-* Compare the New Orions' money with `MOO3_LOADED=1`, or it comes out short.
-* `MOO3_RE/treasury140` has the scripts (`one.sh`, `gap.py`, `led.py` for the ledger turn by turn, `zz_orion.rs` for ships by design) and the tables.
+* Compare battles by the side the enemy starts from, and Control Combat with Control Combat: a fleet ceded or watched moves, one controlled stays.
+* A copy of the original plays its opening movies unless their `.bik` files are gone, and two copies minimise each other; `MOO3_RE/ctl139` has scripts that see to both.
