@@ -4910,6 +4910,8 @@ screen, or New Game...) leaves no box; one that is up on a screen before a game
 closes by OK, Enter and Escape. A player who leaves is a chat line,
 `MLTPLRDC` "has disconnected. Empire is reverting to AI control." after the
 empire's name (`0x4c6ac0`).
+The port's lines about a game that cannot be hosted, joined or gone on with are its own, but for the
+words of `MMNDISCN` and "Version Mismatch" where they fit (`moo3_client::net_words`).
 
 ### The titles of a turn (7.14, 2026-12-29)
 

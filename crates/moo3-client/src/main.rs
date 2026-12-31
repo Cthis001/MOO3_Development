@@ -541,15 +541,17 @@ fn hosted_save(
     path: &std::path::Path,
     install: Option<&str>,
 ) -> Result<moo3_net::SaveGame, String> {
-    use moo3_client::saves;
+    use moo3_client::{net_words, saves};
+    let unreadable = |e| net_words::logged("the saved game", e, net_words::SAVE_UNREADABLE);
     if !saves::is_original(path) {
-        let save = saves::read(path)?;
+        let save = saves::read(path).map_err(unreadable)?;
         return moo3_client::net::only_the_living(save, |save| {
             let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
-            save.replay_started(start, &|_, _| {})
+            let played = save.replay_started(start, &|_, _| {});
+            played.map_err(|e| net_words::logged("the saved game", e, net_words::SAVE_DIFFERS))
         });
     }
-    let (state, _, mut save) = import_game(path, install, None)?;
+    let (state, _, mut save) = import_game(path, install, None).map_err(unreadable)?;
     save.start.people = state
         .empires
         .iter()
@@ -5607,7 +5609,10 @@ impl Hud {
         };
         match moo3_client::saves::network_names(path) {
             Ok((game, name)) => setup.resume_save(path, &game, &name),
-            Err(e) => setup.say(e),
+            Err(e) => {
+                let words = moo3_client::net_words::SAVE_UNREADABLE;
+                setup.say(moo3_client::net_words::logged("the saved game", e, words));
+            }
         }
         self.saves = None;
         true
@@ -17490,6 +17495,7 @@ impl App {
     /// Carry out what the setup screen's clicks and keys asked for.
     fn setup_actions(&mut self, event_loop: &ActiveEventLoop) {
         use moo3_client::net::{host_lobby, join_lobby, HostAt, JoinAt, LobbyOrder, Room};
+        use moo3_client::net_words;
         use moo3_client::setup::{Action, Connect};
         let actions = std::mem::take(&mut self.hud.setup_actions);
         for action in actions {
@@ -17546,8 +17552,8 @@ impl App {
                                 let (l, failed) =
                                     moo3_net::Listing::open(moo3_net::LISTED_AT, info);
                                 if let Some(e) = failed {
-                                    setup
-                                        .say(format!("LAN players cannot find this game yet: {e}"));
+                                    let words = net_words::not_listed(&e, moo3_net::DEFAULT_PORT);
+                                    setup.say(net_words::logged("not listed", e, words));
                                 }
                                 l
                             });
@@ -17565,7 +17571,10 @@ impl App {
                                 resume,
                             ));
                         }
-                        Err(e) => setup.say(format!("Cannot host on {}: {e}", self.host.at)),
+                        Err(e) => {
+                            let words = net_words::cannot_host(&e, &self.host.at);
+                            setup.say(net_words::logged("cannot host", e, words));
+                        }
                     }
                 }
                 Action::Launch => {
@@ -17771,7 +17780,12 @@ impl App {
             Some(Ok(Opened::Network(joined, v, made))) => match *made {
                 Ok(game) => self.open_network(*joined, v, game),
                 Err(e) => {
-                    self.leave_lobby(&format!("The game could not start: {e}"));
+                    use moo3_client::net_words;
+                    let words = match joined.turns.is_empty() && joined.original.is_none() {
+                        true => net_words::NOT_STARTED,
+                        false => net_words::SAVE_DIFFERS,
+                    };
+                    self.leave_lobby(&net_words::logged("cannot start", e, words));
                 }
             },
             // The replay's own panic, here where it would have been.
@@ -18724,10 +18738,9 @@ impl App {
                 } else if e == moo3_client::net::CUT_OFF {
                     self.hud.lost_touch(&main_screen::CUT_OFF_LINES);
                 } else {
-                    self.hud.lost_touch(&[
-                        &format!("The network game stopped ({e})."),
-                        main_screen::ALONE_HERE,
-                    ]);
+                    let mut lines: Vec<&str> = e.lines().collect();
+                    lines.push(main_screen::ALONE_HERE);
+                    self.hud.lost_touch(&lines);
                 }
                 self.refresh();
             }
@@ -25145,7 +25158,11 @@ mod tests {
         assert!(hud.resume_save(&d.join("none.moo3save")) && hud.saves.is_none());
         let setup = hud.setup.as_ref().unwrap();
         assert_eq!(setup.resume.as_ref().unwrap().path, path);
-        assert!(setup.lines.last().unwrap().contains("none"));
+        assert!(setup
+            .lines
+            .last()
+            .unwrap()
+            .starts_with("That saved game cannot be read."));
         let _ = std::fs::remove_dir_all(&d);
     }
 
