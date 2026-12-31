@@ -1,9 +1,10 @@
-# Handoff: Pinell V's most people in SURVEY (row 7.14), 2026-12-31
+# Handoff: research points from turn 200 on (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
+([Pinell V's most people in SURVEY](docs/handoffs/survey-second-look/handoff.md),
+[Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
 [one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
 [technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
 [the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
@@ -228,20 +229,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/survey-second-look.md), its last part. No code and no rule changed; the protocol stays at 136 (138 was set aside for this and is free).
+[Plan and figures](docs/plans/late-research-points.md). `PROTOCOL` is 137.
 
-* **45 / 66767 in the port and 45 / 69979 in the original is no fault.** Both games show both figures: 69979 on the first look at the planet after loading QA's save, 66767 on every look after it. QA's two pictures are of different looks.
-* Seen in both running games with the same clicks: SURVEY of Pinell V, FORCES, SURVEY again. The port was QA's own build, d8dbb9cf.
-* It also settles what PR 602 left open: SURVEY of another empire's planet with an ecosystem, empty regions and two moons matches the original to the last digit.
+* **Empires gained about 3% fewer research points a turn late in the game, and that was a rule, not chance.** Two causes, both corrected; five late games not used to find them go from -3.2% (z -8.6) to +0.05% (z +0.5).
+* **Terraforming** is wanted for the people with the most on a planet, not for the owner's race, so planets of other races keep more money for research.
+* **The empire's research capacity** also counts the regions its star systems list besides its planets, which makes the budget's additional research cheaper.
+* Older saves keep both old rules (`terraforms_for_owner`, `listed_regions_idle` in `PastRules`).
+* Over 25 turns, the measure the lead came from, the gap from turn 200 to 400 goes from -6.8% (z -2.3) to +0.4% (z +0.2).
 
 ## Left
 
-* SURVEY of the Guardian's planets has still not been watched in the original.
-* What [the thread on Energy](docs/handoffs/energy-late-turns/handoff.md), the threads before it and those they name list under "Left" stands.
+* The player's empire buys up to 6% less additional research in late games where auto-run was switched on after loading a save. In games on auto-run throughout it is not behind, so it looks like the switch; not traced in the original's code.
+* What [the thread on Pinell V](docs/handoffs/survey-second-look/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on research points.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* To compare SURVEY of another empire's planet on an original save just loaded, load the save anew in each game and take the first look in both. Going to FORCES and back, picking another planet and back, or having the planet's line in view in the Planets list already makes the next look the later one.
-* The original's window comes up minimised, or black with "DirectX surface unavailable", when several other copies start at the same moment. Stop your own copy and start it again.
-* `MOO3_RE/dead138` has the scripts (`live/look2.py` for the port, `look.py`, `look2.py` and `look3.py` for the original), the pictures and a probe that prints both figures for every species.
+* Compare the computers and the player apart: my late games have auto-run switched on by hand, and the player's budget is off for it.
+* Means of per cent are thrown about by empires with few points. Weigh by points, or look at the median too.
+* The list of regions in a save (`references`) is star, orbit, moon and region, a byte each from the top.
+* `MOO3_RE/research137` has 14 late stretches of the original with a save every turn (`games/`, from turn 101 to 200 up to turn 176 or 251), the scripts (`one.sh`, `src.py`, `noplayer.py`) and the tables. `crates/moo3-sim/tests/research_compare.rs` is the tool.

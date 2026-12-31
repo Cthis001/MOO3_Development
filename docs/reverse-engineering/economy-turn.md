@@ -442,6 +442,22 @@ points (`+0x110`, empire slot 77, `0x673a20`) are that sum, less a share
 (empire `+0x678`), plus `0x6775a0` and the `AddReseE` modifiers, at least
 the constant at `0x92632c`.
 
+**The capacity `0x6775a0` sells from** (empire `+0x118`) is the research
+capacity (ledger `+0x30`) summed by slot 21 over sectors, systems and planets,
+then cut to a whole number. A system's slot 21 (`tSystemImp`, `0x6db070`) adds
+more than its planets: it also asks every region on its own list (`+0x70`,
+saved as `System.references`) for its output (region slot 19). That list holds
+the empire's regions on planets nobody owns, and regions it lost that never
+came off it (`system::OldClaim`), which so count for the old holder as well as
+the new. Only the capacity takes part: the points planets bought and the tiers
+they sold are kept on planets. In four of the original's games on turns 201 to
+251 the saved capacity is up to 150 (4%) above the sum over the empire's
+planets, and what the listed regions make accounts for it. The New Orions, who
+list hardly any, are never above. The port left them out until network protocol
+137 (`homeworld::listed_research`). It works them out once all planets have
+worked, where the original goes by empire, so a region that a later empire
+owns counts with this turn's staffing instead of the last one's.
+
 `OverDriveProd` and `OverDriveRsch` are the last two tables in
 `DEATables`: columns are tiers (`1to1` to `8to1`), rows are achievement
 levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
