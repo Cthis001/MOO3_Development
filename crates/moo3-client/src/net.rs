@@ -1846,7 +1846,7 @@ impl TakenOver {
     /// Tells the player: the old host has left, and who hosts now, or that
     /// nobody else is there. Nobody can come in where all others have fallen
     /// in `state`.
-    fn tell(&self, state: &GameState, lines: &mut Vec<Heard>, told: &Sender<News>) {
+    fn tell(&self, state: &GameState, told: &Sender<News>) {
         let _ = told.send(News::Left { empire: self.was });
         match &self.role {
             Role::Host(seats) if seats.is_empty() => {
@@ -1856,7 +1856,9 @@ impl TakenOver {
                 });
                 let _ = told.send(News::Alone { open });
             }
-            _ => lines.push(new_host(self.by)),
+            _ => {
+                let _ = told.send(News::Hosts { empire: self.by });
+            }
         }
     }
 }
@@ -2337,14 +2339,6 @@ fn on_local_network(ip: IpAddr) -> bool {
     }
 }
 
-/// The line a player sees when `by` takes over hosting.
-fn new_host(by: u8) -> Heard {
-    Heard {
-        from: by,
-        text: "The host is gone; this empire hosts the game now.".into(),
-    }
-}
-
 /// The living empires other people play, but for hosts already `gone`.
 fn others_playing(state: &GameState, me: u8, gone: &[u8]) -> Vec<u8> {
     let people = state
@@ -2661,7 +2655,7 @@ impl NetTurns {
                             match successor.as_mut().filter(|_| lost) {
                                 Some(s) => match s.go_on(empire, &last, &role, &awake) {
                                     Ok(t) => {
-                                        t.tell(&last, &mut lines, &told);
+                                        t.tell(&last, &told);
                                         watcher.host.empire = Some(t.by);
                                         *watcher.host.silent = false;
                                         role = t.role;
@@ -2795,7 +2789,7 @@ impl NetTurns {
                                 match next.map(|s| s.go_on(empire, &last, &role, &awake)) {
                                     // Between turns nobody is behind.
                                     Some(Ok(t)) if t.missed.is_none() => {
-                                        t.tell(&last, &mut lines, &told);
+                                        t.tell(&last, &told);
                                         role = t.role;
                                         host_silent = false;
                                         host_quiet = Quiet::new(std::time::Instant::now());
@@ -4706,10 +4700,11 @@ mod tests {
         // Both hear who hosts now: the lower of the two empires.
         let first = empires[1].min(empires[2]);
         for t in &turns {
-            assert!(t
-                .heard()
-                .iter()
-                .any(|h| h.from == first && h.text.contains("hosts the game now")));
+            let news = t.news();
+            assert!(news.contains(&News::Hosts { empire: first }), "{news:?}");
+            // Neither had left.
+            let back = |n: &News| matches!(n, News::Back { .. });
+            assert!(!news.iter().any(back), "{news:?}");
         }
         if matches!(later, JoinAt::Address(_)) {
             let k = if empires[1] == first { 1 } else { 2 };

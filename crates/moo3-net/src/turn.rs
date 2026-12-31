@@ -183,6 +183,8 @@ pub enum News {
     Silent { empire: u8 },
     /// It says something again.
     Answers { empire: u8 },
+    /// The host is gone, and `empire`'s player hosts the game now.
+    Hosts { empire: u8 },
     /// The host is gone and nobody else is left: this machine goes on by
     /// itself. `open` when players can join it again.
     Alone { open: bool },

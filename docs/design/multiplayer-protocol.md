@@ -327,8 +327,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     empire they play (`PlayerJoined`). A turn the host left in is played
     again from its start with the new host, whose first turn hands the
     old host's empire to the computer (it has no seat). The chat panel
-    shows "The host is gone; this empire hosts the game now." from the new
-    host. Once a turn's orders have come, the turn stands even if the
+    opens and says who hosts now (`News::Hosts`, inside the client; not a
+    message). Once a turn's orders have come, the turn stands even if the
     host goes before the hash check (`client_turn_heard`), so a turn is
     never played twice. A player left alone hosts with no seats and
     plays on.

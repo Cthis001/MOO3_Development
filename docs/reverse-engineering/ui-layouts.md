@@ -4870,8 +4870,9 @@ top bar at 350,22, over any screen. The panel starts shut, and each turn's map s
 is shut makes the tab blink, a second at rest and a second lit (`0x4516b0`, `0x734c60`,
 as the SITREP button), until the panel opens. Escape passes it by
 (`0x452620`). The port does the same, without the slide (`Hud::press_chat`, `chat_line`).
-The panel opens by itself in one case, the port's own: the network game stopped, and
-the line says how to keep it.
+The panel opens by itself in two cases, the port's own: the network game stopped, and
+the line says how to keep it; or the host has gone and another player hosts the game, which the original
+does not have (there the game ends). In the second it opens with the turn if the turn is out or the player is typing.
 
 The empire button offers only the other players' empires. "... has rejoined the game."
 is the port's line; the original has none, as nobody can.

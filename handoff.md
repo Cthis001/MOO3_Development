@@ -1,9 +1,10 @@
-# Handoff: research shares on turn 1 (row 7.4), 2026-12-31
+# Handoff: players notice who hosts now (row 4.15), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
+([research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
+[late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
 [research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
@@ -233,20 +234,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/turn-1-research-shares.md). No rule and no code changed; the protocol stays at 138, so 139 is free.
+[Plan](docs/plans/new-host-noticed.md). No turn rule and no network message changed; `PROTOCOL` stays 138.
 
-* **The six schools' shares on turn 1 spread as far in the original as in the port.** QA's four narrow games were luck: 27% of the original's empires have a share of 12 or less, 30% of the port's.
-* **The port's rule, rolled with the original's own dice, gives the player's exact shares in 159 of 164 of its saves.** So no rule is missing there.
-* The Antaran field (protocol 136) has no part in these shares.
+* **When the host goes and another player takes over, the chat panel opens by itself** in the windows of all who stay
+  and says who hosts now. Before, only its tab blinked, which QA missed. If the turn is out, or the player is typing in a
+  box, it opens with the turn; it shuts with the turn after. The original has no such case (its game ends with the host);
+  for all other lines its rule stays: the tab blinks and the panel stays shut.
+* **"Has rejoined the game" comes only when somebody came in by the host's door.** It also came after the first turn of a saved game
+  in which that player had been away when it was saved, though all had sat down together.
+* Played with three windows, old build and new, the host leaving between turns and during one.
 
 ## Left, as leads
 
-* Nothing of this one. What [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands; its first is the New Orions' treasury.
+* **Not played, only read in the code:** a player whose empire is the computer's until the next turn (just back, or in a saved
+  game as above) is not counted among those who go on if the host is lost before that turn is played
+  (`Successor::take_over`, `others_playing`). With two or more others the next host does not wait for them, and may turn them away.
+* The waiting screen counts such a player among the computers on a saved game's first turn.
+* A host whose empire fell is said to have "disconnected", in the original's words for any player who goes.
+* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), the threads before it and those they name
+  list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The original's turn 1 save is written before turn 1's orders. What the advisers did on turn 1 is in the save of turn 2.
-* **A roll can be checked exactly, not only counted.** A save's seeds give each computer player's and the player's own dice (`MOO3_RE/shares139/dice.py`). If the port's rule gives the original's result at a like place in the stream in game after game, the rule is right, whatever a count of 100 games seems to say.
-* One figure of dozens can look impossible by chance. The player's Energy share did.
-* When dropping copies of a game, compare whole saves, not single empires: many empires have the same even shares and no points.
+* An open chat panel takes the keys, also from a text box. Do not open it by itself while `focused_field` has one.
+* `turn_done` shuts the panel. The window reads a turn's result before the news that came with it.
+* `MOO3_RE/new_host`: `p1.py` makes the save, `p2.py TAG [turn]` (WHICH=old or new) plays the host leaving in three windows. The
+  builds in `bin` use port 25811, so other games on the PC are not in the way.
