@@ -192,7 +192,7 @@ fn task_forces(
     let all = state.fleets.task_forces.iter();
     all.filter(|t| t.active() && t.travel.is_none() && !away(t) && t.star == star)
         .filter(|t| side.contains(&t.owner))
-        .filter(|t| fought.is_none_or(|f| f.contains(&t.id.0)))
+        .filter(|t| fought.map_or(true, |f| f.contains(&t.id.0)))
         .map(|t| t.id)
         .collect()
 }
