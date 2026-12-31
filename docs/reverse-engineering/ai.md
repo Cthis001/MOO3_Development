@@ -495,7 +495,11 @@ settles another planet there.
 `colonize::land_system_ships` (after the task forces' landings), and the
 start of `ai::settle`. As for task forces, every other empire's ships count
 as in the way, because the treaty test is not ported. A person sends
-one as in the original, by listing the planet (SEND COLONY, SEND OUTPOST). Orders still in the map of an original save are not brought in.
+one as in the original, by listing the planet (SEND COLONY, SEND OUTPOST). Orders still in the map of an original save are not brought in,
+so a ship that waits there for others' ships to leave draws again. Of 1,786
+planets a lone system colony ship drew in the original's games, 12 fall below
+half of the port's largest worth, as if the best planet were not on the list
+([plan](../plans/planets-more-games.md)); why was not found.
 
 ## Scouting (the sector admirals, pass 65)
 

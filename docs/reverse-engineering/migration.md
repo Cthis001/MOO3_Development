@@ -26,7 +26,9 @@ The ageing step (`0x4ac190`) runs in this order:
 4. The treasury (slot 77).
 5. Every star's turn (`0x403a10`, star slot 62, `0x6d4bf0`): each
    planet's specials tick and growth (planet slot 358), then **the growth
-   spill**, then task forces explore.
+   spill**, then task forces explore. People they find migrate and settle
+   their planet in step 6 of the same turn (in the port since network
+   protocol 135).
 6. **Migration** (`0x6b6260`), then every star's slot 63 (`0x403a50`,
    `0x6d4df0`): its planets' **ownership check** (slot 360, `0x69c8b0`).
 7. Diplomacy and the rest.

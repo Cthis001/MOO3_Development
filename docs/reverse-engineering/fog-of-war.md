@@ -45,7 +45,12 @@ No code found sets a star's level to 0 or 1; 2 is the only level written.
   star's turn (slot 62, `0x6d4bf0`). Each task force in the system
   (star `+0x13c` list) explores it for its owner, unless flotilla `+0x2c`
   is set: it got away from a battle and has not moved since
-  (`TaskForce::blocked`).
+  (`TaskForce::blocked`). This is before people migrate and before the
+  ownership check, so people of its own that a task force finds (a splinter
+  colony, [`planet-specials.md`](planet-specials.md)) already migrate that
+  turn and make the planet the empire's colony the same turn. The port
+  explored after the ownership check until network protocol 134, and such a
+  colony came a turn late.
 
 ## Lanes
 

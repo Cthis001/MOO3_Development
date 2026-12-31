@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([older saves that the leader rule refused load again](docs/handoffs/older-saves-leader-rule/handoff.md),
+([whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
+[older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
 [a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
 [why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
 [which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
@@ -245,7 +246,7 @@ what they list under "Left", as do the older ones they name.
 
 * The set-up screen's reason reads "the host left: connection: failed to fill whole buffer". The last part means nothing to a player.
 * In a running game Enter still does not close the box, only OK does, as asked.
-* What [the thread on older saves](docs/handoffs/older-saves-leader-rule/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on the computers' planets](docs/handoffs/planets-more-games/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
