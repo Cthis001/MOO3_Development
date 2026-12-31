@@ -35,11 +35,11 @@ in 4 of the 30 port games.
 
 | From turn | At turn | Games | People: original, port | Planets: original, port |
 |---|---|---|---|---|
-| 1 | 20 | 13 | 16, 17 (z -0.4) | 3, 3 (-0.4) |
-| 1 | 40 | 13 | 39, 38 (0.3) | 5, 5 (-0.3) |
-| 1 | 80 | 13 | 102, 104 (-0.3) | 10, 9 (1.8) |
-| 1 | 100 | 10 | 156, 145 (1.0) | 12, 11 (1.6) |
-| 1 | 120 | 7 | 242, 208 (1.4) | 18, 15 (2.6) |
+| 1 | 20 | 13 | 16, 17 (z -0.6) | 3, 3 (-0.7) |
+| 1 | 40 | 13 | 39, 38 (0.4) | 5, 5 (-0.3) |
+| 1 | 80 | 13 | 102, 102 (0.1) | 10, 9 (2.0) |
+| 1 | 100 | 10 | 156, 145 (1.1) | 12, 11 (1.7) |
+| 1 | 120 | 7 | 242, 210 (1.4) | 18, 15 (2.7) |
 | 80 | 100 | 10 | 156, 155 (0.6) | 12, 12 (0.1) |
 | 80 | 120 | 7 | 242, 231 (1.4) | 18, 17 (1.8) |
 | 80 | 140 | 5 | 323, 315 (0.9) | 22, 21 (0.3) |
@@ -52,14 +52,15 @@ So with the original's galaxies the port gets the original's people at turn 80, 
 
 | | Player's empire (1,545 turns): original, port | Computers (12,360): original, port |
 |---|---|---|
-| Grown | 2,531, 2,529 (z 0.3) | 17,115, 17,098 (1.3) |
-| Arrived | 1,468, 1,470 (-0.3) | 8,615, 8,597 (1.2) |
-| Left | 1,516, 1,520 (-0.7) | 8,882, 8,860 (1.5) |
-| On planets settled that turn | 378, 384 (-0.3) | 2,365, 2,312 (0.9) |
-| On planets lost | 9, 6 (1.2) | 68, 79 (-1.6) |
-| Other losses on planets kept (bombs, hunger, unrest) | 100, 118 (1.0) | 460, 439 (-1.1) |
+| Grown | 2,531, 2,525 (z 1.1) | 17,115, 17,081 (2.7) |
+| Arrived | 1,468, 1,465 (0.4) | 8,615, 8,596 (1.2) |
+| Left | 1,516, 1,516 (0.0) | 8,882, 8,858 (1.7) |
+| On planets settled that turn | 378, 384 (-0.3) | 2,365, 2,282 (1.5) |
+| On planets lost | 9, 7 (1.1) | 68, 79 (-1.6) |
+| Other losses on planets kept (bombs, hunger, unrest) | 100, 118 (1.0) | 460, 438 (-1.1) |
 
-Growth, migration, settling, losses, food and unrest are all in these, and none is off beyond chance.
+Growth, migration, settling, losses, food and unrest are all in these, and for the player's empire none is off
+beyond chance. The computers grow 0.2% less a turn in the port (z 2.7), far from enough for a gap of this size.
 
 **No difficulty bonus.** The Easy row of `DifficultyModifiers` gives nothing to anybody, and an empire under auto-run is left out of the table at every
 difficulty, whether the game was begun in the port or loaded from an original save.
@@ -68,7 +69,9 @@ difficulty, whether the game was begun in the port or loaded from an original sa
 and on turn 1 the computer scrapped three of its six first ships and founded nothing for 25 turns. `GameState::from_original_auto_run`
 now loads it as the computer's from the start. The client was never affected: it hands an empire over by orders.
 
-**Not settled here.** The computers' empires together hold 98 planets at turn 100 against 103 when played on from turn 1 (z 2.2), as
-[found before](planets-build-up.md), but 103 against 103 from turn 80 on. Their gross product after one turn is 0.07% lower in the port (z 4.8, far too little to see).
+**Not settled here.** The computers' empires together hold 98 planets at turn 100 against 103 when played on from turn 1 (z 2.6), as
+[found before](planets-build-up.md), but 103 against 103 from turn 80 on. Their gross product after one turn is 0.08% lower in the port (z 5.1, far too little to see). It is not
+a small difference everywhere: turns that agree to 1% even out, and the rest comes from single turns where one empire makes 3 to 10% more in the original than
+with any of the three dice (`h1_5` turn 132 empire 2, `h3_3` turn 117 empire 6, `h1_5` turn 103 empire 6), against fewer the other way.
 
-The tool is `crates/moo3-sim/tests/people_compare.rs`; the tables are in `MOO3_RE/people135`.
+The tool is `crates/moo3-sim/tests/people_compare.rs`; the tables are in `MOO3_RE/people135` (`final/one.tsv` for single turns, `final/on1.tsv`, `on80.tsv` and `on100.tsv` for games played on).
