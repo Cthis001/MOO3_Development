@@ -1,9 +1,10 @@
-# Handoff: nothing of a network game stays once it is over for a player (row 4.15), 2026-12-31
+# Handoff: the end screen's History opens as the original's (row 8.6), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
+([nothing of a network game stays once it is over](docs/handoffs/network-game-left/handoff.md),
+[whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
 [older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
 [a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
 [why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
@@ -223,33 +224,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/network-game-left.md). No message and no turn rule changed, so the protocol stays as it is.
+[Plan](docs/plans/end-screen-history.md). Drawing and clicks only: no turn rule and no message changed, so the protocol stays as it is.
 
-* **The fault.** On the end screen the network game still runs, unless the player's empire fell. When the host left then, the box "Network connection
-  lost." and the chat lines were set behind the end screen, and no way out cleared them.
-* **One place forgets it all** (`Hud::leave_network`, `App::leave_network` in `moo3-client/src/main.rs`): the box, the chat, who left or came back, the
-  battles, and the host's scheduler time, which went on in the next game too. It is called from the end screen's OK, QUIT, New Game..., a new game, a loaded
-  save, and where the window lets go of the network game. A game that goes on alone does not pass there, so its box and chat stay as they were.
-* **The box over a menu screen** is drawn there, takes the clicks before that screen, and closes by OK, Enter and Escape.
-* **A lost lobby.** A guest who was choosing a race as the host quit stayed there, and could start a game for one player under the set-up screen. Now the
-  set-up screen comes back with the reason; also when a game cannot start.
+* **The original's box sets no turn and no empire.** It opens on what the Victory screen last showed in that run of the program, by whatever the game ended:
+  a win, a fall or another's win. Opening Victory sets both, to that turn and the player's empire. Where Victory was never opened they are still 0, which is turn 1
+  and the New Orions; that is what QA saw. The port does the same now (`Hud::victory_opens`, `HistoryView::analysed`, `shown_turn`).
+* **What is graphed, the Y scale and Show Grid stay** too, from the Victory screen to the end and on to the next game.
+* **The graph starts at turn 1, with its bars at the far ends**, no numbers, no grid and the turn's line at the left edge, until a control puts each right
+  (`main_screen::EndBox`; the rules are in [victory.md](docs/reverse-engineering/victory.md)). An original fault, kept and listed.
+* **The screen behind the box is darkened**, as in the original.
 
 ## Checked
 
-* Tests for each in `main.rs`, and all the client's tests; results are in the pull request.
-* QA's save (`qaB_r107_connection_lost`) in two windows on one PC. The old build showed the fault as QA told it. The new one: no box on the Multi-player screen
-  and no chat in the new game after it. The host leaving in mid-game: box and chat as before, and a clean menu after New Game.... The host leaving
-  while the guest chose a race: back on the set-up screen.
-* The box itself over the main menu, with `--menu --open NetworkDisconnected_Error`.
+* The original run on this PC with `kl206.gam` to its end by a revolt: Victory never opened, opened before, and a second game in one run. The port with the same
+  clicks: the pictures agree control by control. Two new tests hold the rules.
+* Not seen in the original: a win of our own. The same code opens the box then.
 
 ## Left
 
-* The set-up screen's reason reads "the host left: connection: failed to fill whole buffer". The last part means nothing to a player.
-* In a running game Enter still does not close the box, only OK does, as asked.
-* What [the thread on the computers' planets](docs/handoffs/planets-more-games/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on what a network game leaves behind](docs/handoffs/network-game-left/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Something new that a network game keeps in `Hud` or `App` must be added to `leave_network`.
-* `MOO3_RE/net_left` has `nl.py` (steps on stdin, `WHICH=old` or `new` for `bin/*.exe`): `r1.py` and `r2.py` play QA's save to the end screens.
+* A QA picture of this box says little without knowing whether Victory was opened before in that run.
+* The debug client answers clicks a second or two late, so pictures after a click show the step before. Use a release build.
+* `MOO3_RE/endhist` has `orig.py` (its own copy of the original) and `live.py` with the same step scripts for both games; `mem.py` prints and sets the
+  original's kept values.
