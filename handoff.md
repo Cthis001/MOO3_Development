@@ -257,6 +257,10 @@ what they list under "Left", as do the older ones they name.
 
 * `h3_4` turn 228, star 7, planet 2 (empire 2): 1.014 million people in the original, 0.995 with every die in the port, so no
   colony. The people landed or their losses that turn differ by 2%. Not looked at.
+* The network test `two_players_whose_host_stands_still_play_on_together` failed once on Linux in PR 870's checks ("this computer
+  lost touch with the host": one of the two took the game for gone on elsewhere). That PR does not touch the code. Cause not
+  found: 12 of 12 runs on two starved Windows processors pass, and calls that meet themselves are guarded. Not looked at: another test
+  given the same port at 127.0.0.1, as the test holds it only at 127.0.0.2.
 * What [the thread on a player just back](docs/handoffs/rejoined-player-new-host/handoff.md), [the one on a big fleet's bombardment](docs/handoffs/big-fleet-bombardment/handoff.md),
   the threads before them and those they name list under "Left" stands, but for the colony of turn 221.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
