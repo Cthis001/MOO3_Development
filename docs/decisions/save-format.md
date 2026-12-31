@@ -32,7 +32,10 @@ happens to the stored state, the game loads from them.
   different. Such a save loads only while the simulation can still play by the
   earlier rule (`moo3_sim::PastRules`, since 2026-12-25): a turn that comes
   out different is tried by each of those, so a game begun in one build and
-  carried on in the next loads too. The rules go
+  carried on in the next loads too. A turn can also come out right by rules it was
+  not played by, when they differ only in something the hash leaves out (what
+  an empire's leaders do, protocol 134). The next turn then comes out right by none, so the turn before
+  it is tried by the other rules as well (`play_two`, since 2026-12-30). The rules go
   back to 40ec0b2 (#553): a new game played on it or later loads. A game begun
   from an original save goes back only to 7d02dc3 (#563), which also changed how
   such a game starts. A game begun from an original save on a build that dropped
@@ -151,6 +154,8 @@ byte for byte. When it fails after a change you meant to make:
 3. `cargo test -p moo3-net --test saves -- --ignored` writes the new
    `rules-N.moo3save`, and the new rules' lines in `past-battles.txt` and `past-ruins.txt` (below). Never
    write over a kept one: it stands for saves players have.
+   A rule that changes something the hash leaves out can pass every test here and still stop
+   older saves a turn later: load saves of the build before, of games played from their start, as well.
 4. When the earlier rule cannot be kept, delete the saves it breaks and say here
    which builds' saves stop loading.
 

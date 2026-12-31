@@ -515,6 +515,66 @@ fn a_game_carried_on_by_a_newer_build_loads() {
     ));
 }
 
+/// What an empire's leaders do is not in a turn's hash, and since protocol 134
+/// one hired as a turn ends counts a turn later. So that turn comes out right
+/// by either build's rules, and only the next one tells which played it. A save
+/// loads whichever they were, also where the builds changed between the two.
+#[test]
+fn a_save_loads_when_the_rules_first_differ_unseen() {
+    use moo3_sim::modifiers::{Combine, Entry, Tag};
+    let now = moo3_sim::PastRules::default();
+    let old = moo3_sim::PastRules {
+        leaders_go_at_once: true,
+        ..now
+    };
+    // Whoever is hired doubles what buildings and factories do, so that the
+    // turn shows whether they counted.
+    let mut begun = first(&start_with(false));
+    let races = Arc::make_mut(begun.races.as_mut().unwrap());
+    for l in &mut races.leaders.entourage {
+        let double = |tag| Entry {
+            tag: Tag::new(tag),
+            op: Combine::Mul,
+            value: Fixed::from_int(2),
+        };
+        l.modifiers = ["mBuildAU", "mMaintAU", "ManufEff"].map(double).to_vec();
+    }
+    let mut unseen = [0; 2];
+    // The old build plays up to the turn `change`, and it or today's after it.
+    for (i, after) in [old, now].into_iter().enumerate() {
+        for change in 1..4 {
+            let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+            let mut state = begun.clone();
+            // The same game, but for the turn `change` played by the other
+            // build: that turn looks alike and the next one does not.
+            let mut other = None;
+            for turn in 1..change + 3 {
+                let (by, not) = if turn <= change {
+                    (old, now)
+                } else {
+                    (after, old)
+                };
+                if turn == change {
+                    let mut wrong = state.clone();
+                    let hash = wrong.advance_by(&[], not).hash.full;
+                    other = Some((wrong, hash));
+                }
+                let hash = state.advance_by(&[], by).hash.full;
+                if turn == change {
+                    other = other.filter(|(_, h)| *h == hash);
+                } else if let Some((mut wrong, _)) = other.take() {
+                    unseen[i] += u32::from(wrong.advance_by(&[], by).hash.full != hash);
+                }
+                save.record(&[], hash);
+            }
+            let loaded = save.replay(|_| begun.clone());
+            let loaded = loaded.unwrap_or_else(|e| panic!("changed after turn {change}: {e}"));
+            assert_eq!(loaded.state_hash().full, state.state_hash().full);
+        }
+    }
+    assert!(unseen.iter().all(|&n| n > 0), "differ unseen: {unseen:?}");
+}
+
 /// The kept game, the state it ends in, and its last turn.
 fn ended() -> (SaveGame, GameState, moo3_net::LastTurn) {
     let save = played();
