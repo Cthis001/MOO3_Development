@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
+([research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
+[late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
 [research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
@@ -233,7 +234,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/orions-late-treasury.md). No turn rule changed; `PROTOCOL` stays 138, so 140 is free again.
+[Plan and figures](docs/plans/orions-late-treasury.md). No turn rule changed; `PROTOCOL` stays 138, so 139 and 140 are both free again.
 
 * **The New Orions' missing money is a bug of the original that we correct on purpose** (205 in [original-bugs](docs/original-bugs.md)), not a rule we lack. Once a save is loaded, the original no longer knows which warships the New Orions began with, scraps them past 200 in reserve and keeps the money. The late games we compare with were all loaded.
 * Games of the original that were never loaded keep those ships (173 on turn 264); in loaded ones all that can be scrapped are gone by turn 251.
@@ -247,7 +248,7 @@ what they list under "Left", as do the older ones they name.
 * **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
 * `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
 * Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
-* What [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
+* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
