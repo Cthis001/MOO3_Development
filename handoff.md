@@ -1,9 +1,10 @@
-# Handoff: why a computer empire earned less on some single turns (row 7.4), 2026-12-30
+# Handoff: a fallen player holds nobody up in a network game (rows 4.6, 4.7), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
+([why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
+[which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
 [besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
 [whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
@@ -219,28 +220,35 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/computer-product.md). Protocol 134 (133 is unused).
+[Plan](docs/plans/fallen-player.md). No message and no turn rule changed, so the protocol stays at 134 and old saves are untouched; 136, kept for this thread, is free again as far
+as this thread goes. `replay_started` in `moo3-net/src/save.rs` was left alone, as another thread works there.
 
-* **It was a rule.** When an entourage leader dies, or is struck down by an assassin or an event, the original still counts what the leader does
-  while the planets work that turn. The port took it away first, which cost that empire 3 to 14% for the turn. A leader hired at the end of a turn now
-  also counts from the next orders on, not while the turn is open ([`leaders.md`](docs/reverse-engineering/leaders.md), "Effects").
-* The turns that no dice could explain because of a leader now match. The computers' shortfall after one turn went from 0.08% to 0.03% of their product, and
-  their people grow 0.15% less instead of 0.20%. Of the rest, what I looked at was technologies found by luck; they come as often in both (1,509 against 1,516).
-* **It does not explain the planets.** Played on from turn 1 the computers still hold 98 planets at turn 100 against 103 (z 2.6), though their product there is
-  now 1.7% short instead of 2.9%.
+* **One rule says who is out for good** (`moo3_net::turn::fallen`): the empire is dead, or a breakaway empire has its slot since. The second matters: a
+  fallen player who came back late would have got the rebels' empire.
+* **No way back in.** The game list no longer counts a fallen empire, and its player is told that it has fallen. This holds for a fallen guest and a fallen
+  host, and with a new host too, as all use the same door.
+* **No turn waits.** A fallen player's machine leaves by itself as the turn is over, also with the end screen or a movie up, and the host lets go of such a seat anyway.
+  When a host falls, the next living player hosts at once; before, the others could wait 15 seconds for another who fell on the same turn.
+* **A resumed save** has seats for the living alone. If one is left, they can press LAUNCH alone. The save is played again before players come in ("Reading
+  the saved game ..."), which takes about a turn's time, so a save that cannot go on now says so there and not after LAUNCH.
+
+## Checked
+
+* Tests for a fallen guest, a fallen host, a host and the next in line falling together, coming back under one's own and another name, and a resumed save.
+* Every test program of the workspace, and all network tests of the client four times over on four busy processors; results are in the pull request.
+* Two windows on one PC with QA's save (`qaB_r97_siege_5df7509f`, turn 96). The guest fell on turn 110; with its end screen still up the host played on to 115.
+  The list said "1 of 1, in play", and the guest was told "The empire Name7960 has fallen: the others play on without it". The same with the empires swapped, so
+  that the host fell: the guest hosted at once and played on. The host's autosave of turn 111 went on with one player.
 
 ## Left
 
-* The 98 against 103 planets, from ten games. No single turn shows a cause, and from turn 80 on both agree. More games of the original would say more than
-  another look at these ten.
-* One odd turn the other way: `h2_1` turn 120 empire 5 makes 12% less in the original than with any of 12 dice, all of it at star 17. Not looked into.
-* What [the thread on people under auto-run](docs/handoffs/auto-run-people/handoff.md), the threads after it and those before it list under "Left" stands, but for the lead on single turns.
+* Between two PCs it was not tried; nothing in it depends on that.
+* A fallen player who loads their own last save alone still gets the map of the dead empire. It holds nobody up; the original has no such save to compare.
+* What [the thread before](docs/handoffs/computer-product/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `people_compare`'s `one_turn` changes the dice after the save has loaded. For one odd turn change them in the save's bytes instead, as the probe does.
-* When every planet of an empire is off by a like share, compare its leaders and technologies before its planets.
-* Technology effects of a loaded save stand in another order than in a game played on: compare them as sets.
-* `MOO3_RE/product134` has the probe (`zz_product.rs`: `empires` for leaders and effects, `product` for planets, `MOO3_WANT=game:turn:empire`),
-  the tables (`one.tsv`, `final/on1.tsv`) and scripts (`emp.py`, `pl.py`, `z.py`).
+* A name decides who comes back. Once somebody has fallen, a player who dropped must type their empire's name, as the message tells them; the only free empire is not given to just anyone.
+* `Command::Resign` makes an empire fall on any turn, which is how the tests do it without a war.
+* `MOO3_RE/fallen` has `fp.py`, which drives two client windows with QA's save (steps on stdin).
