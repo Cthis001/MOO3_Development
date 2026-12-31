@@ -563,6 +563,7 @@ impl Plan<'_> {
             let all = pool.clone();
             let built = crate::fleet::build_transport(
                 &self.fleet_rules.task_forces,
+                self.state.past.ship_order(),
                 self.designs,
                 ships,
                 &mut pool,
@@ -695,6 +696,7 @@ impl Plan<'_> {
                 let mut left = pool.clone();
                 let rings = crate::fleet::build(
                     &self.fleet_rules.task_forces,
+                    self.state.past.ship_order(),
                     self.designs,
                     ships,
                     &mut left,
@@ -2296,7 +2298,7 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
         return None;
     }
     let size = expedition_size(&rules.task_forces, want, ready)?;
-    build_expedition(rules, &fleets, designs, me, size)
+    build_expedition((rules, state.past.ship_order()), &fleets, designs, me, size)
 }
 
 /// The Victory screen's DEPLOY EXPEDITION: a person's expedition of the
@@ -2312,7 +2314,7 @@ pub fn expedition_of_size(
     let rules = state.fleet_rules.as_deref()?;
     let designs = state.empire(me)?.designs.as_slice();
     let fleets = fleets_after(state, me, rules, designs, earlier);
-    build_expedition(rules, &fleets, designs, me, size)
+    build_expedition((rules, state.past.ship_order()), &fleets, designs, me, size)
 }
 
 /// An empire's free starships of ship missions below 7, out of the delay
@@ -2387,7 +2389,7 @@ fn past_reserves(
 
 /// `0x62d0a0`: one task force for an expedition, `size` or below.
 fn build_expedition(
-    rules: &FleetRules,
+    (rules, order): (&FleetRules, crate::fleet::ShipOrder),
     fleets: &Fleets,
     designs: &[Design],
     me: EmpireId,
@@ -2420,6 +2422,7 @@ fn build_expedition(
             let mut left = pool.clone();
             if crate::fleet::build(
                 &rules.task_forces,
+                order,
                 designs,
                 &fleets.ships,
                 &mut left,
@@ -2491,6 +2494,7 @@ pub fn fleets_after(
             } => {
                 crate::fleet::form_task_force(
                     tf,
+                    state.past.ship_order(),
                     &mut fleets,
                     me,
                     designs,
@@ -2504,6 +2508,7 @@ pub fn fleets_after(
             Command::FormTransport { star, units, .. } => {
                 crate::fleet::form_transport(
                     tf,
+                    state.past.ship_order(),
                     &mut fleets,
                     me,
                     designs,
@@ -3001,6 +3006,7 @@ pub fn smackdown(
             let mut left = pool.clone();
             let Some(rings) = crate::fleet::build(
                 &rules.task_forces,
+                state.past.ship_order(),
                 designs,
                 &fleets.ships,
                 &mut left,

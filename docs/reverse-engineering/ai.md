@@ -1599,8 +1599,11 @@ which the starting task forces use too). `ai.rs` `settle` orders one
 colony task force (mission 6, size 0) at the star of each free colony
 ship that has an open target within reach, while open targets last. The
 new task force is idle the next turn, when `settle` draws its target and
-sends it, one turn later than the original. The ready flag and the
-buckets are not ported (ship order instead).
+sends it, one turn later than the original. (Later passes: the task force now goes
+the same turn, from the whole reserve, and ships that wait are left out. The "twelve
+buckets" are the twelve slots of the core ring of the builder, so the ship is the one the
+builder took: the fastest, since network protocol 143. See
+[`ships-and-task-forces.md`](ships-and-task-forces.md), "Building a task force".)
 
 ## In the port
 
