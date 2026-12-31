@@ -1,9 +1,10 @@
-# Handoff: a player just back stays when the host leaves (row 4.18), 2026-12-31
+# Handoff: the fastest ships leave the reserve first (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
+([a player just back stays when the host leaves](docs/handoffs/rejoined-player-new-host/handoff.md),
+[what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
 [trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
 [players notice who hosts now](docs/handoffs/new-host-noticed/handoff.md),
 [computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
@@ -242,30 +243,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and what was seen](docs/plans/rejoined-player-new-host.md). `PROTOCOL` is 142; no turn rule changed, older saves load.
+[Plan and figures](docs/plans/fastest-ships-first.md). Network protocol 143; 144 is free.
 
-* **The fault was real.** A player who had come back, with the host gone before the next turn was over, was turned away by the new
-  host: "Network connection lost." in both windows, each in a game of their own. The same with two players just back, and on the first
-  turn of a saved game in which a player had been away.
-* **Now all who are at the table go on together**, and the next turn gives the returned player their empire, as if the
-  host had stayed. Every machine keeps who is away (`Successor::away`); one who comes back is told who is, before the game
-  comes (`Door::admit`), and does not wait for them.
-* The original has no rule for it: its game ends with the host.
-* Seen with three windows on this PC, old build and new, and in tests (`just_back` and those after it in `net.rs`).
+* **The colony of turn 221 (`h3_3`, empire 9) is a rule, not chance.** Whenever the original forms a task force it takes the
+  fastest ships of the reserve first; the port took them as they stood there. The original's colony ship was fast enough
+  to land the same turn. Now every one of 12 dice founds the colony (none of 40 before).
+* Two more colonies of the same game come with it, and a third with some dice. Over 667 late turns the port founds none the original lacks
+  that it did not found before, and its number of task forces is 0.45% above the original's (0.83% before). No parity floor fell.
+* It holds for all task forces: warships, scouts, colony, outpost and transport ships. Older saves keep the old order
+  (`PastRules::ships_as_listed`).
 
 ## Left, as leads
 
-* Not covered: the others know a returned player's old address only. If they came back from another machine or address, and
-  are the one to host next, the others do not find them. Read in the code, not played.
-* Not played: three PCs.
-* The waiting screen counts a player just back among the computers on a saved game's first turn (from the thread on who hosts).
-* What [the thread on a big fleet's bombardment](docs/handoffs/big-fleet-bombardment/handoff.md), [the one on who hosts](docs/handoffs/new-host-noticed/handoff.md), the threads before them and those they name list under "Left" stands.
+* `h3_4` turn 228, star 7, planet 2 (empire 2): 1.014 million people in the original, 0.995 with every die in the port, so no
+  colony. The people landed or their losses that turn differ by 2%. Not looked at.
+* The network test `two_players_whose_host_stands_still_play_on_together` failed once on Linux in PR 870's checks ("this computer
+  lost touch with the host": one of the two took the game for gone on elsewhere). That PR does not touch the code. Cause not
+  found: 12 of 12 runs on two starved Windows processors pass, and calls that meet themselves are guarded. Not looked at: another test
+  given the same port at 127.0.0.1, as the test holds it only at 127.0.0.2.
+* What [the thread on a player just back](docs/handoffs/rejoined-player-new-host/handoff.md), [the one on a big fleet's bombardment](docs/handoffs/big-fleet-bombardment/handoff.md),
+  the threads before them and those they name list under "Left" stands, but for the colony of turn 221.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* All machines must come to the same list of who goes on (`Successor::goes_on`), in the same order; else two of them host. Change it only with `PROTOCOL`.
-* `NetTurns::news` empties the list: a test that waits for two lines must look for both at once.
-* `MOO3_RE/rejoined_left/rl.py TAG [turn]` (WHICH=old or new) plays it in three windows, about 2 minutes, on port 25811. Look at the
-  `3back` picture before believing a run.
-* Do not copy the source for a second build while a test change is in it: one run here failed for that alone.
+* A count that is even over all turns can hide a rule: look at the cases no die reaches, one by one.
+* `MOO3_RE/colony221`: `founded.py` lists the colonies founded in one game only; `zz_colony.rs` with `cases.sh` follows one planet in both games;
+  `zz_taken.rs` with `score.py` tells which waiting ships the original sent.
+* On a full PC `nice -n 15` in Git Bash means Idle priority and a build hardly moves; `nice -n 8` is BelowNormal.

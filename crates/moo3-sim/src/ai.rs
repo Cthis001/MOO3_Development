@@ -1068,6 +1068,7 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                 let made = AS.iter().copied().find(|&m| {
                     crate::fleet::form_task_force(
                         &rules.task_forces,
+                        state.past.ship_order(),
                         &mut fleets,
                         empire,
                         &e.designs,
@@ -1408,7 +1409,8 @@ fn draw_listed(
 /// The empire's free starships with the pods `list` wants (the empire's
 /// `+0x3ac` list), New Orions aside. Ships of an obsolete design still
 /// count: a redesign only stops new ones being built. A ship with both
-/// kinds of pods counts as a colony ship.
+/// kinds of pods counts as a colony ship. The fastest come first, as the
+/// builder that takes them has them ([`crate::fleet::ShipOrder`]).
 fn free_settlers(
     state: &GameState,
     empire: EmpireId,
@@ -1418,7 +1420,7 @@ fn free_settlers(
         return Vec::new();
     };
     let ships = state.fleets.ships.iter();
-    ships
+    let mut free: Vec<_> = ships
         .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none() && s.regroup == 0)
         .filter(|s| {
             e.designs.get(usize::from(s.design)).is_some_and(|d| {
@@ -1429,7 +1431,10 @@ fn free_settlers(
             })
         })
         .map(|s| s.id)
-        .collect()
+        .collect();
+    let order = state.past.ship_order();
+    order.sort(&e.designs, &state.fleets.ships, &mut free);
+    free
 }
 
 /// What planets are worth to an empire's settlers (planet slot `0x264`,

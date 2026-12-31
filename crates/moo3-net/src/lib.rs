@@ -260,6 +260,7 @@ pub use turn::{
 /// won and land their troops there;
 /// 142 a player who comes back is told first who is away, and all count one just
 /// back as playing when the host is lost;
+/// 143 a new task force takes the fastest ships of the reserve first;
 /// 144 the version the game is played by, the original's or 1.3, in the
 /// settings (no turn plays another way for it).
 pub const PROTOCOL: u16 = 144;
