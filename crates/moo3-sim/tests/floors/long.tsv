@@ -10,7 +10,7 @@ empire item 1 mil grants	426.782	440.125	654.000
 empire item 2 research	471.109	483.375	654.000
 empire item 3 unrest	467.521	478.969	654.000
 empire maintenance	653.000	653.000	654.000
-empire region unrest	369.509	383.344	654.000
+empire region unrest	385.342	397.969	654.000
 empire tax empire	654.000	654.000	654.000
 empire tax planet	654.000	654.000	654.000
 empire tax system	654.000	654.000	654.000
@@ -26,12 +26,12 @@ planet granted	4858.425	4957.656	6660.312
 planet gross	4765.136	4809.562	6660.875
 planet income	4550.667	4594.344	6660.875
 planet industry	5824.685	5857.250	6660.875
-planet infrastructure	4932.956	4959.031	7498.406
+planet infrastructure	7426.381	7441.594	7498.875
 planet ledger au	5061.665	5099.219	6660.875
 planet research	6181.163	6236.375	6660.406
 planet tax rate	7481.382	7489.219	7498.312
 planet trade	6635.307	6644.719	6660.875
-planet unrest	6622.813	6677.438	7498.312
+planet unrest	6702.229	6753.812	7498.875
 planet upkeep	5871.756	5906.844	6659.844
 shared stars	715.986	718.875	723.000
 trade size	106.000	106.000	106.000

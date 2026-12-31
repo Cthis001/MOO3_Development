@@ -57,3 +57,8 @@ On those later turns one empire falls apart in the original on a single turn and
 the port (`g3_4_350` turn 358 empire 2); without it the computers are at -0.03%.
 
 What is left is what finishes, falls or is founded that turn.
+
+The parity floors for infrastructure went up in every game: all 68 and all 64 planets of
+the two early ones (27 and 20 before), 7,442 of 7,499 in the long one (4,959), 1,776 of
+1,802 at turn 200 (1,222) and 1,463 of 1,474 at turn 250 (1,167). Regions' unrest matches
+more often too. All 247 older saves we keep still load.
