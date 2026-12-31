@@ -1014,6 +1014,16 @@ impl StableHash for Planet {
                     h.u8(r);
                     h.u8(kind);
                 }
+                Ruin::Seat(r, slot, id) => {
+                    h.u8(r);
+                    h.u8(slot);
+                    h.bytes(&id.0);
+                }
+                Ruin::Held(r, kind, n) => {
+                    h.u8(r);
+                    h.u8(kind);
+                    h.u8(n);
+                }
             }
         }
         if let Some((e, ability)) = self.leader {
