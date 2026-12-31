@@ -1,9 +1,10 @@
-# Handoff: technology levels and the Antaran field (row 7.4), 2026-12-31
+# Handoff: one star that made less on turn 120 (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
+([technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
+[the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
 [nothing of a network game stays once it is over](docs/handoffs/network-game-left/handoff.md),
 [whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
 [older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
@@ -225,24 +226,21 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/late-technology.md). Protocol 136.
+[Plan and figures](docs/plans/star-17-product.md). No rule and no code changed; the protocol stays at 136.
 
-* **The original has no Antaran field of study.** Its table lists one, but the code that reads the table skips that row (`0x555690`), so no empire ever has it.
-  The port opened it to every empire, new games included, and it took about half of the Energy school's points. Energy came out one to two levels behind, and the Antaran
-  field's own levels, which give nothing, made the sum look 3 to 4% ahead.
-* **Now nobody researches it** (`ResearchRules::opens`), and the computers' research ministry leaves it out. From turns 100, 150 and 200 to 50 turns on, and from turn 1 to 50 and 100, the levels agree to 0.5%.
-* Older saves keep the old rule for the turns they were played by (`PastRules::antaran_field_opens`). A game carried on keeps the levels the field had; nothing reads or shows them.
-* `technology_compare` (`crates/moo3-sim/tests/`) prints every field, project and research figure of the original's saves and of the port played on from them.
+* **It was chance: a spy.** On turn 120 of `h2_1` empire 2's spy wrecks empire 5's Security building in the government area of its capital, beside both seats of government. That
+  takes the area down a level, so every planet at star 17 has 10% less infrastructure that turn and makes 10 to 26% less.
+* The port does the same with other dice: the same building goes in 29 of 600, and the empire then makes 52,227 to 53,194 against the original's 52,428.
+* Buildings are lost as often in both: 1,192 in 1,600 turns of the original's Easy games, 1,148.5 a run in the port (z 1.0), the Security building 70 against 77.5.
 
 ## Left
 
-* A little of Energy may be left from turn 200 to 250 (-0.33 levels, z -2.7, 12 empires); from the earlier turns nothing is.
-* What [the thread on the end screen's History](docs/handoffs/end-screen-history/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on technology.
+* Hydroponic farms of computer empires are lost 196 times against 159 (z 2.2), the largest difference among some 40 kinds of building, so it may well be chance. Not looked into.
+* What [the thread on technology](docs/handoffs/late-technology/handoff.md), the threads before it and those they name list under "Left" stands, but for this lead.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A sum can hide two faults that cancel. Compare field by field before calling a total alike: whole games looked alike at turn 100 for that reason.
-* A row in the original's tables is no proof that the game uses it. Look at what reads the table.
-* The kept test games of `past-battles.txt` have no Antaran field, so their hashes do not tell this rule from the one before.
-* `MOO3_RE/tech136` has the tables (`on*.tsv` before, `new*.tsv` after), `cmp.py` and the scripts.
+* Twelve dice do not rule out chance: something that happens in 1 of 20 is missed by twelve dice more often than not. Take some hundreds for one turn (600 take 45 seconds).
+* When every planet at one star is off by a like share and the rest of the empire is not, compare the capital's or seat's government area and its buildings (`area_buildings`, not the region's `buildings`).
+* `MOO3_RE/star17` has the probe (`zz_product.rs`: `star`, `without`, `many`, `spies`, `losses`), `flat.py`, which lists every field that differs at a star, and the tables.
