@@ -1,9 +1,10 @@
-# Handoff: trade income and research after turn 200 (row 7.4), 2026-12-31
+# Handoff: a player just back stays when the host leaves (row 4.18), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([players notice who hosts now](docs/handoffs/new-host-noticed/handoff.md),
+([trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
+[players notice who hosts now](docs/handoffs/new-host-noticed/handoff.md),
 [computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
 [FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
 [a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
@@ -240,22 +241,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/late-trade-income.md). No rule changed; `PROTOCOL` 141 was not used and is free.
+[Plan and what was seen](docs/plans/rejoined-player-new-host.md). `PROTOCOL` is 142 (141 is for other work); no turn rule changed, older saves load.
 
-* **The player's trade income rising faster in the port was chance.** It climbs in both games while the three trade partners stay and falls when one of them declares war, which is dice. 60 port games and 12 of the original from the same save spread alike.
-* **No more treaties or partners in the port, and research is not higher.** It follows the planets the player loses, not the trade income.
-* **Wormhole trade (138) and the late research rules (137) are not behind it**: without either or both the spread is the same.
-* Over 14 other late games agreements end as often in both (0.80% and 0.77% of turns).
+* **The fault was real.** A player who had come back, with the host gone before the next turn was over, was turned away by the new
+  host: "Network connection lost." in both windows, each in a game of their own. The same with two players just back, and on the first
+  turn of a saved game in which a player had been away.
+* **Now all who are at the table go on together**, and the next turn gives the returned player their empire, as if the
+  host had stayed. Every machine keeps who is away (`Successor::away`); one who comes back is told who is, before the game
+  comes (`Door::admit`), and does not wait for them.
+* The original has no rule for it: its game ends with the host.
+* Seen with three windows on this PC, old build and new, and in tests (`just_back` and those after it in `net.rs`).
 
 ## Left, as leads
 
-* **One strike from a big fleet kills too many people in the port. Next to take up.** From kl200, 8 games each, stars 50 and 52: the first strike on a planet of 42 to 49 million leaves 4 to 13 in the original and mostly 0.01 in the port. The original needs two or three turns to empty a planet, the port mostly one. It is not the size of the fleet: star 52's first planet, struck on turn 201 by the same 26 task forces of empire 8, goes from 47.42 to 4.46 in the original and to 0.01 in the port (die 10; `MOO3_RE/trade141/strike.py` lists them all). Measured before `PROTOCOL` 140 (infrastructure) was in, so measure once more first. Not traced; it may also make the player's research a little lower in the port (z -1.4 on turn 214).
-* What [the thread on who hosts](docs/handoffs/new-host-noticed/handoff.md), [the one on infrastructure](docs/handoffs/late-infrastructure/handoff.md), the threads before them and those they name list under "Left" stands.
+* Not covered: the others know a returned player's old address only. If they came back from another machine or address, and
+  are the one to host next, the others do not find them. Read in the code, not played.
+* Not played: three PCs.
+* The waiting screen counts a player just back among the computers on a saved game's first turn (from the thread on who hosts).
+* What [the thread on trade income](docs/handoffs/late-trade-income/handoff.md) (one strike from a big fleet kills too many people: next to
+  take up), [the one on who hosts](docs/handoffs/new-host-noticed/handoff.md), the threads before them and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* **A probe that plays on a save of the original must call `state.fleets.relist()` after loading**, as the client does (bug 104). Without it big fleets stay at home that leave at once in the original.
-* Two QA runs of the original from one save start with the same dice: here they were the same up to turn 202. They do not count as two.
-* A save holds no order of the turn being played, so no agreement ends on the first turn after a load, in either game. Count from the second turn on.
-* `MOO3_RE/trade141` has 11 games of the original from kl200 (turns 200 to 215, `games/`), `zz_trade.rs` (agreements, orders sent, owners, task forces turn by turn) and the scripts (`cmp.py`, `sum.py`, `ends4.py`, `ownb.py`).
+* All machines must come to the same list of who goes on (`Successor::goes_on`), in the same order; else two of them host. Change it only with `PROTOCOL`.
+* `NetTurns::news` empties the list: a test that waits for two lines must look for both at once.
+* `MOO3_RE/rejoined_left/rl.py TAG [turn]` (WHICH=old or new) plays it in three windows, about 2 minutes, on port 25811. Look at the
+  `3back` picture before believing a run.

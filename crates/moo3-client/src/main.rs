@@ -25938,6 +25938,7 @@ mod tests {
             notes: Vec::new(),
             stored: None,
             empire: u8::try_from(me.unwrap().0).unwrap(),
+            away: Vec::new(),
             role: moo3_client::net::Role::Host(Vec::new()),
             door: None,
             room: None,
