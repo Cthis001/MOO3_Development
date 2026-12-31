@@ -394,8 +394,13 @@ fn versions(install: Option<&moo3_data::Install>) -> moo3_net::Versions {
 }
 
 /// A network game as it opens: the state, this machine's empire, the record to
-/// go on from, and the state before the last turn, if one was played.
-type NetLoaded = (GameState, EmpireId, moo3_net::SaveGame, Option<GameState>);
+/// go on from, and its last turn, if one was played.
+type NetLoaded = (
+    GameState,
+    EmpireId,
+    moo3_net::SaveGame,
+    Option<moo3_net::LastTurn>,
+);
 
 /// The game a network start describes, as every machine builds it (with
 /// the turns of a resumed game played again and checked), this machine's
@@ -417,7 +422,7 @@ fn network_state(
         .replay_started(start, told)
         .map_err(|e| format!("the saved game: {e}"))?;
     let me = EmpireId(u32::from(joined.empire));
-    Ok((state, me, record, last.map(|l| l.before)))
+    Ok((state, me, record, last))
 }
 
 /// The first state of the game a start describes: a new galaxy, or the
@@ -782,7 +787,8 @@ fn game_config(s: &moo3_net::Settings, install: Option<&str>) -> Result<GalaxyCo
 
 /// Host or join a network game (`--host` or `--join`), wait for the
 /// start, and build the game every machine builds from it. Returns the
-/// game, this player's empire and the turns' thread.
+/// game, this player's empire, the turns' thread, the record and, of a game
+/// gone on with, its last turn.
 fn network_game(
     args: &Args,
     install: Option<&moo3_data::Install>,
@@ -792,6 +798,7 @@ fn network_game(
         moo3_core::EmpireId,
         moo3_client::net::NetTurns,
         moo3_net::SaveGame,
+        Option<moo3_net::LastTurn>,
     ),
     String,
 > {
@@ -836,7 +843,7 @@ fn network_game(
         (None, None) => return Err("neither --host nor --join".into()),
     };
     let install = args.install.as_deref();
-    let (state, me, record, _) = network_state(&joined, &versions, install, &told_on_console)?;
+    let (state, me, record, last) = network_state(&joined, &versions, install, &told_on_console)?;
     println!(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
@@ -849,7 +856,7 @@ fn network_game(
         joined.door,
         Some(successor),
     );
-    Ok((state, me, turns, record))
+    Ok((state, me, turns, record, last))
 }
 
 /// A galaxy of one of the original's shapes, with its races and ships.
@@ -8216,10 +8223,11 @@ impl Hud {
     }
 
     /// The first map of a game made here or over the network: what was told
-    /// as the galaxy aged once (`0x4c68e0`) is turn 1's SitRep.
-    fn opening_news(&mut self, session: &Session) {
+    /// as the galaxy aged once (`0x4c68e0`) is turn 1's SitRep. A network game
+    /// gone on with opens on its `last` turn's, as one loaded alone does.
+    fn opening_news(&mut self, session: &Session, last: Option<&moo3_net::LastTurn>) {
         let (state, me) = (session.view(), session.player);
-        self.saved_sitrep(session.record.as_ref(), None, state, me);
+        self.saved_sitrep(session.record.as_ref(), last, state, me);
         self.galaxy_opens(state, me);
     }
 
@@ -17345,7 +17353,7 @@ impl App {
     /// The SitRep of a game that opens with no turn played, and the galaxy
     /// map, which brings it up if it has anything.
     fn opening_news(&mut self) {
-        self.hud.opening_news(&self.session);
+        self.hud.opening_news(&self.session, None);
     }
 
     /// In a network game, keeps which Master's notes the player has seen as
@@ -17760,7 +17768,7 @@ impl App {
         &mut self,
         joined: moo3_client::net::Joined,
         v: moo3_net::Versions,
-        (state, me, mut record, before): NetLoaded,
+        (state, me, mut record, last): NetLoaded,
     ) {
         if !record.turns.is_empty() {
             let own = &moo3_client::saves::dir();
@@ -17775,9 +17783,9 @@ impl App {
         let flag = state.empire(me).map_or(1, |e| e.flag);
         use moo3_client::planet_screen::PlanetScreen;
         let hud = Hud::load(install.as_ref(), flag, None);
-        let last = std::mem::replace(&mut self.hud, hud);
-        self.hud.planet = PlanetScreen::default().viewed_as(&last.planet);
-        self.hud.settings = last.settings;
+        let old = std::mem::replace(&mut self.hud, hud);
+        self.hud.planet = PlanetScreen::default().viewed_as(&old.planet);
+        self.hud.settings = old.settings;
         let successor = moo3_client::net::Successor::new(&joined, v);
         self.net = Some(moo3_client::net::NetTurns::spawn_with(
             joined.role,
@@ -17787,7 +17795,6 @@ impl App {
             Some(successor),
         ));
         self.session = Session::new(state, Some(me));
-        self.session.came_from = before;
         self.played();
         self.hud.host_scheduler = Some(scheduler_of(&record));
         self.hud.new_game_notes(Some(&record));
@@ -17797,7 +17804,8 @@ impl App {
         if new {
             self.autosave();
         }
-        self.opening_news();
+        self.hud.opening_news(&self.session, last.as_ref());
+        self.session.came_from = last.map(|l| l.before);
         self.scene = Scene::build_for(self.session.view(), Some(me));
         if opens_on_home(new, self.map_seen) {
             self.open_view();
@@ -19780,8 +19788,9 @@ fn run() -> ExitCode {
         }
     } else if networked {
         match network_game(&args, install.as_ref()) {
-            Ok((state, me, turns, save)) => {
+            Ok((state, me, turns, save, played)) => {
                 record = Some(save);
+                last = played;
                 (state, Some(me), Some(turns))
             }
             Err(e) => {
@@ -25576,7 +25585,7 @@ mod tests {
                     people: Vec::new(),
                 },
             ));
-            hud.opening_news(&session);
+            hud.opening_news(&session, None);
             assert_eq!(hud.sitrep.len(), usize::from(news));
             let up = (news && !notes).then_some(main_screen::SITREP);
             assert_eq!((hud.open.as_deref(), hud.sitrep_waits), (up, false));
@@ -25587,6 +25596,48 @@ mod tests {
                 assert_eq!((hud.notes.showing(), hud.open.as_deref()), (None, None));
             }
         }
+    }
+
+    /// A network game gone on with opens on the news of its last turn, as a
+    /// loaded one does: that turn may tell of troops lost.
+    #[test]
+    fn a_resumed_network_game_opens_on_its_last_turns_news() {
+        let (state, me, mut record) = a_game(4);
+        let mut session = Session::new(state, me);
+        session.record = Some(record.clone());
+        for _ in 0..2 {
+            session.end_turn();
+        }
+        record.turns = session.record.as_ref().unwrap().turns.clone();
+        let joined = moo3_client::net::Joined {
+            start: record.start.clone(),
+            turns: record.turns.clone(),
+            original: None,
+            waiting: None,
+            notes: Vec::new(),
+            stored: None,
+            empire: u8::try_from(me.unwrap().0).unwrap(),
+            role: moo3_client::net::Role::Host(Vec::new()),
+            door: None,
+            room: None,
+        };
+        let (state, me, record, last) =
+            network_state(&joined, &versions(None), None, &|_, _| {}).unwrap();
+        let mut last = last.expect("the last turn");
+        assert_eq!(last.report.turn, state.turn);
+        assert_eq!(last.before.turn + 1, state.turn);
+        let lost = moo3_sim::reports::kind::GROUND_ATTACK_LOST;
+        last.report.reports = vec![moo3_sim::reports::Report::new(me, lost)
+            .value1(moo3_sim::reports::Value::Empire(EmpireId(2)))
+            .value3(moo3_sim::reports::Value::Number(99))];
+        let (mut hud, _) = notes_game();
+        hud.settings.sitrep_every_turn = true;
+        hud.settings.masters_notes = false;
+        let mut session = Session::new(state, Some(me));
+        session.keep(record);
+        hud.opening_news(&session, Some(&last));
+        assert_eq!(hud.sitrep.len(), 1);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
     }
 
     /// AGENT INSERTION is an open tab while its box is, and only on the

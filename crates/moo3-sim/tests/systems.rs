@@ -3746,6 +3746,79 @@ fn real_invasion_in_the_turn() {
     assert_eq!(run().0, hash);
 }
 
+/// Besiegers whose last region is won back have lost, however many of them
+/// are left (`0x595400`, `0x5952b0`): the force breaks up that same turn, its
+/// survivors go to the reserve to regroup, and the SitRep tells both.
+#[test]
+fn real_besiegers_who_lose_their_last_region_go_to_the_reserve() {
+    use moo3_sim::ground::{self, unit, GroundForce, Siege, Trooper, UnitRows};
+    use moo3_sim::reports::kind;
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let (mut s, _, _, star, orbit) = invasion_setup(Vec::new());
+    std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
+    let me = s.empires[1].id;
+    let marine = Trooper {
+        rows: UnitRows {
+            kind: unit::MARINE,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let planet = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    let planet = planet.unwrap();
+    planet.troops = vec![GroundForce {
+        empire: me,
+        units: vec![marine; 5],
+        breaking: false,
+        kind: 0,
+        formed: None,
+        fought: true,
+        name: "1 Marine Corps".into(),
+    }];
+    planet.body.regions[0].holder = Some(me);
+    planet.body.regions[0].unrest_state = 5;
+    s.ground.sieges = vec![Siege {
+        star,
+        orbit,
+        turns: 1,
+    }];
+    s.empires[1].troop_pool.clear();
+    s.reports.clear();
+    // The first turn whose dice beat them with some left.
+    let (after, record) = (0..500)
+        .find_map(|turn| {
+            let mut s = s.clone();
+            s.turn = turn;
+            let record = ground::fight_ground_battles(&mut s).remove(0);
+            (record.result == ground::REPULSED && record.after[0].units > 0).then_some((s, record))
+        })
+        .expect("no battle was lost with units left");
+    let left = record.after[0].units;
+    assert_eq!(troops_on(&after, (star, orbit)), []);
+    assert!(after.ground.sieges.is_empty());
+    let planets = &after.galaxy.systems[star.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets;
+    let planet = planets.iter().find(|p| p.orbit == orbit).unwrap();
+    assert!(planet.body.regions.iter().all(|r| r.holder.is_none()));
+    let pool: Vec<_> = after.empires[1].troop_pool.iter().flatten().collect();
+    assert_eq!(pool.len(), left);
+    assert!(pool.iter().all(|u| u.regroup == ground::REGROUP_TURNS));
+    let name = "1 Marine Corps".to_owned();
+    assert_eq!(disbands(&after.reports), [(name, me, left as i64)]);
+    let told = moo3_sim::reports::ground(&record);
+    assert_eq!(
+        (told[0].empire, told[0].kind.as_ref()),
+        (me, kind::GROUND_ATTACK_LOST)
+    );
+}
+
 /// The shipped designs: the colony ships carry one pod, the outpost ship
 /// one outpost, and the starting ships fly at warp 85.
 #[test]

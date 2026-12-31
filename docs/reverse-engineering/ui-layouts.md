@@ -1992,6 +1992,8 @@ first (`0x734c60`), until it is pressed (`0x44dd80`) or the next turn comes.
 game shows its SitRep first over the map, after the Master's notes, by the
 same rule. The port rebuilds the SitRep of its own saves from their last turn
 (`SaveGame::replay_to_last`); an original save holds its own (`SITREPSV`).
+A network game gone on with does so too, for each player their own news (since
+2026-12-30; it opened with none).
 
 **The lists** (`0x43b610`). A law's row is `LawTempR` (`0x43b370`), a
 bill's `FO_SenateBill`'s `BillTmpR` (`0x437a30`): 151x24, 12 point, the

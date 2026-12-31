@@ -688,7 +688,8 @@ owner takes back, or a subjugated one of the owner's, goes to Unrest2
 marked beaten (`0x595400`); then each side's forces are brought up to
 date (`0x5952b0`): units out of the battle leave their force, a beaten
 side's forces other than the militia disband, and losses go into an
-event against the other empire (`0x5becb0`). The battlefield region then
+event against the other empire (`0x5becb0`). So besiegers who hold one region and
+lose it are off the planet that turn, however many are left; they go to the reserve. The battlefield region then
 takes collateral damage twice (region slot `0x100`, the bombardment
 routine above) from each side's strength.
 

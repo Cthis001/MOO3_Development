@@ -55,6 +55,8 @@ with the fields' names, then zlib), 1 to 3 MB late in a game.
 * **The state before the last turn**, not after it: a loaded game opens with
   that turn's reports, so the turn is played anyway, and its hash then
   proves the state. The stored state's own hash is compared first.
+  A tool that reads the file and stops at this state is a turn behind what the
+  player sees.
 * **A state that does not fit is passed over**, and every turn is played as before.
   So a change to the state costs players one slow load of each older save,
   and never the save. The save made after it is quick again.
