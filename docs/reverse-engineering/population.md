@@ -175,7 +175,8 @@ in the planet's own figure: Persea V 15, Pinell V 41, Rigil-B II 71
 
 SURVEY of the Muror's Alahain-B I bears out its row: on that save just loaded the
 running original reads 66020 the first time and 52488 every time after, on two
-loads (QA, 2026-12-27).
+loads (QA, 2026-12-27). So does Pinell V of a KLACKON save at turn 207: 69979, then
+66767, in the original and in the port (2026-12-31).
 
 **What counts as another look.** SURVEY is made anew when another planet or the
 star was picked, after the FORCES tab, and when the system is opened again. A

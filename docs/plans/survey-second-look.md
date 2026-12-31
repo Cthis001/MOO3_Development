@@ -37,3 +37,23 @@ noted only afterwards, so the later figure waited for a layout that never came.
 
 Outcome: E and F hold. The window tests pass (112), and in the running window QA's clicks
 read 66020, then 52488 on reopening the system and on coming back from planet II.
+
+## Pinell V (2026-12-31)
+
+QA on build `d8dbb9cf`, `pinellv_empty_T207.gam` just loaded: SURVEY of the Trghugu's
+Pinell V reads 45 / 66767 in the port and 45 / 69979 in the original.
+
+| Step | What | Done when |
+|---|---|---|
+| G | Both figures worked out from the save, for both looks | the two figures explained or not |
+| H | The same clicks in both running games: SURVEY of Pinell V, FORCES, SURVEY | both looks read in both |
+
+Outcome: no fault, nothing changed. QA's pictures are of different looks.
+
+| Look, after loading | Original | Port (QA's build) |
+|---|---|---|
+| First | 45 / 69979 | 45 / 69979 |
+| After FORCES and back | 45 / 66767 | 45 / 66767 |
+
+The one lived-in region of 11 goes by the player's species on the first look and by its
+own Silicoids after it; the ten empty ones are the same in both.
