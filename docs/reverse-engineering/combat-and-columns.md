@@ -418,7 +418,8 @@ fight too; see `diplomacy.md`, which the port follows
 task forces (`0x9055d0`), in the order of the star's list. Each empire of
 the side with a system ship there takes one place first, for the "System
 Defense Ships" task force that the battle makes for it (`0x46bd90`), which
-holds at most 18 of them. The other task forces sit the battle out. Ships
+holds at most 18 of them. The other task forces sit the battle out, and the
+bombardment and landing after it (ground-combat.md, "At most ten task forces"). Ships
 in reserve are on the empire's own list, not at a star, so they never
 fight.
 

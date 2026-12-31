@@ -1,9 +1,10 @@
-# Handoff: computer empires' infrastructure late in a game (row 7.4), 2026-12-31
+# Handoff: what a big fleet's bombardment leaves (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
+([computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
+[FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
 [a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
 [the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
 [the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
@@ -238,25 +239,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/late-infrastructure.md). Network protocol 140; 141 is free.
+[Plan and figures](docs/plans/big-fleet-bombardment.md). Network protocol 141; 142 is free.
 
-* **The gap in infrastructure was three rules**, and it is gone: -0.09% to within chance on turns 200 to 250, and nearly every planet now has the original's figure exactly. The gap in taxes collected went with it.
-* What bombs destroy (government areas, seats, a region's infrastructure buildings) counts once more in the original (`PastRules::fallen_areas_idle` has the old rule; [bug 231](docs/original-bugs.md), kept).
-* A planet with a government area works by the people it had before the battles (`factors_after_battles`).
-* The port counted government areas once too often, to plan gifts (`areas_counted_again`).
-* The four single turns this began with were not the cause: one was our measurement, two are chance, and one is a colony the original founds and the port does not.
+* **A rule, not chance: only the task forces that were in the battle bombard, ten a side at most.** The port bombed with every fleet at the star. Star 52's first planet now keeps 3.5 to 4.4 of its 47.4 million (4.1 to 4.9 in the original, 0.01 before).
+* Of 104 other strikes by more than ten task forces 20 leave fewer than 0.1 million now, 19 in the original, 67 before; many are the original's to the hundredth. Strikes by ten or fewer are as they were.
+* The same ten land troops, and the bombardment page counts only them. Older saves keep the old rule (`PastRules::idle_fleets_bombard`).
 
 ## Left, as leads
 
-* **The colony at `h3_3` turn 221** (empire 9, ten regions): none of 40 dice founds it.
-* **Region ecosystem** -0.11% (z -6): not looked at. A region's destroyed ecology building may count once more too (`0x6bd500` against `refresh_ecosystem`).
-* **An empire that falls apart** in the original on turn 358 (`g3_4_350`, empire 2) and not in the port.
-* Task forces +0.8% (z 5.7), ship queues +0.4% (z 6.4), region queues +1.0% (z 5.4), people who move +0.9% (z 3.7), of the shares of planets' spending the fourth -0.7% and the sixth +0.6%.
-* What [the thread on FLEETS by Size](docs/handoffs/fleets-by-size/handoff.md), [the one on the bombed planet](docs/handoffs/bombed-only-in-the-port/handoff.md), the threads before it and those they name list under "Left" stands, but for infrastructure and taxes.
+* QA could look at the bombardment page with more than ten task forces at a planet a person won: Allied Strength counts those in the battle only. Read in the code, not compared with a picture.
+* `p6_1_101_d1` turn 205, star 26: 14.6 of 59.7 million left against 36.4; one die, fewer ships there after it in the original. Not looked at.
+* What [the thread on infrastructure](docs/handoffs/late-infrastructure/handoff.md), the threads before it and those they name list under "Left" stands, but for the big strike.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Look at how many planets match exactly, not at the mean of the empires alone: a small gap spread over many planets is a rule, and a big one on a few turns is often chance.
-* `MOO3_RE/infra140` has the tools: `one.sh` (single turns), `cmpall.py` (old against new), `cmpn.py` (planet by planet), `keep/zz_infra.rs` (what one planet has and builds, in both games).
-* Late games in `MOO3_RE/research137/games` and `figures138/games`: always `MOO3_IDLE=1 MOO3_LOADED=1`.
+* When fleets are counted at a star, ask whether the original goes by the star's list or by the battle's.
+* `MOO3_RE/strike141`: `zz_strike.rs` with `run.sh` plays one turn from every save of a game by both rules and lists each planet bombed; `cmp.py` sets them against the original.

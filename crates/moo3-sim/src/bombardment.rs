@@ -178,11 +178,21 @@ pub fn buildings(planet: &Planet) -> usize {
 /// The task forces of `side` at `star`. Those that got away from the battle are
 /// still there and take part: the original asks only whether one was destroyed
 /// (`0x525c70`), or not even that (`0x479bf0`, `0x637770`).
-fn task_forces(state: &GameState, side: &[EmpireId], star: StarId) -> Vec<TaskForceId> {
+///
+/// Only those in the battle, `fought`, have a part: the phase works on the
+/// battle's own list (`0x475bd0`), which holds at most ten a side. `None` asks
+/// for every one there, as until network protocol 140.
+fn task_forces(
+    state: &GameState,
+    side: &[EmpireId],
+    star: StarId,
+    fought: Option<&[u32]>,
+) -> Vec<TaskForceId> {
     let away = |t: &crate::fleet::TaskForce| t.blocked && state.past.retreats_take_all;
     let all = state.fleets.task_forces.iter();
     all.filter(|t| t.active() && t.travel.is_none() && !away(t) && t.star == star)
         .filter(|t| side.contains(&t.owner))
+        .filter(|t| fought.is_none_or(|f| f.contains(&t.id.0)))
         .map(|t| t.id)
         .collect()
 }
@@ -198,6 +208,8 @@ struct Place<'a> {
     side: &'a [EmpireId],
     star: StarId,
     orbit: u8,
+    /// The side's task forces in the battle; `None` for all there.
+    fought: Option<&'a [u32]>,
     /// How many of the side's task forces came with troops.
     carrying: usize,
     /// Whether the screen offers the landings.
@@ -211,12 +223,12 @@ impl Place<'_> {
 
     /// The side's task forces there.
     fn all(&self, state: &GameState) -> Vec<TaskForceId> {
-        task_forces(state, self.side, self.star)
+        task_forces(state, self.side, self.star, self.fought)
     }
 
     /// The task forces of `whose` there with troops aboard.
     fn carriers(&self, state: &GameState, whose: &[EmpireId]) -> Vec<TaskForceId> {
-        let all = task_forces(state, whose, self.star).into_iter();
+        let all = task_forces(state, whose, self.star, self.fought).into_iter();
         all.filter(|t| !state.fleets.task_forces[t.0 as usize].troops.is_empty())
             .collect()
     }
@@ -304,7 +316,7 @@ impl Place<'_> {
     }
 
     fn can_destroy(&self, state: &GameState) -> bool {
-        let own = task_forces(state, &[self.by], self.star);
+        let own = task_forces(state, &[self.by], self.star, self.fought);
         own.iter().any(|t| {
             let tf = &state.fleets.task_forces[t.0 as usize];
             crate::destroy::carries_destroyer(state, tf)
@@ -499,15 +511,21 @@ fn leader(state: &GameState, side: &[EmpireId]) -> Option<EmpireId> {
     only.or(side.first().copied())
 }
 
+/// A planet won by assault, for its winner to attack from orbit.
+struct Won {
+    by: EmpireId,
+    side: Vec<EmpireId>,
+    /// The side's task forces in the battle.
+    fought: Vec<u32>,
+    star: StarId,
+    orbit: u8,
+}
+
 /// The planets won by assault this turn that the winner attacks from orbit
 /// (`0x4758f0`): for each battle whose winner went in to assault a planet of
 /// the other side, unless an empire of the winning side lost or drew a
 /// battle at the star or has a planet there to attack already.
-fn won(
-    state: &GameState,
-    battles: &[BattleRecord],
-    schedule: &[Scheduled],
-) -> Vec<(EmpireId, Vec<EmpireId>, StarId, u8)> {
+fn won(state: &GameState, battles: &[BattleRecord], schedule: &[Scheduled]) -> Vec<Won> {
     // The original asks only who did not win (`0x475ec0`), so a battle
     // called off counts against both sides.
     let unfought = schedule.iter().filter(|s| {
@@ -555,7 +573,13 @@ fn won(
         let by = leader(state, ours);
         let apart = |e: EmpireId| e == NEW_ORIONS && state.past.strikes_at_target_only;
         if let Some(by) = by.filter(|&e| !apart(e)) {
-            out.push((by, ours.clone(), b.star, p.orbit));
+            out.push(Won {
+                by,
+                side: ours.clone(),
+                fought: s.forces[side].clone(),
+                star: b.star,
+                orbit: p.orbit,
+            });
         }
     }
     out
@@ -571,7 +595,14 @@ pub fn phase(
 ) -> Vec<Attack> {
     let orders = std::mem::take(&mut state.ground.attacks);
     let mut out = Vec::new();
-    for (by, side, star, orbit) in won(state, battles, schedule) {
+    for won in won(state, battles, schedule) {
+        let Won {
+            by,
+            side,
+            fought,
+            star,
+            orbit,
+        } = won;
         let Some(owner) = planet(state, star, orbit).and_then(|p| p.owner) else {
             continue;
         };
@@ -580,6 +611,7 @@ pub fn phase(
             side: &side,
             star,
             orbit,
+            fought: (!state.past.idle_fleets_bombard).then_some(&fought[..]),
             carrying: 0,
             offered: false,
         };
@@ -692,6 +724,7 @@ mod tests {
                 side: &[me],
                 star,
                 orbit: 1,
+                fought: None,
                 carrying: 0,
                 offered: true,
             };
@@ -775,6 +808,7 @@ mod tests {
                 side: &[NEW_ORIONS],
                 star: at,
                 orbit,
+                fought: None,
                 carrying: 0,
                 offered: false,
             };
