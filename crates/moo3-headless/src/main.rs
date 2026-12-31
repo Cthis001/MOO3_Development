@@ -18,7 +18,7 @@ use moo3_data::Install;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 
 const USAGE: &str =
-    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N] [--load FILE] [--save FILE] [--time] [--no-space-combat] [--no-ground-combat]";
+    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N] [--load FILE] [--save FILE] [--time] [--no-space-combat] [--no-ground-combat] [--rules original|1.3]";
 
 struct Args {
     seed: u64,
@@ -38,6 +38,9 @@ struct Args {
     time: bool,
     /// Parts of the turn to leave out, for tests (plan 9.53).
     skip: moo3_sim::Skip,
+    /// The version a new game is played by (`--rules`); a loaded one has its
+    /// own.
+    rules: moo3_sim::Edition,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -54,6 +57,7 @@ fn parse_args() -> Result<Args, String> {
         save: None,
         time: false,
         skip: Default::default(),
+        rules: Default::default(),
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -83,6 +87,11 @@ fn parse_args() -> Result<Args, String> {
             "--load" => args.load = Some(value("--load")?),
             "--save" => args.save = Some(value("--save")?),
             "--time" => args.time = true,
+            "--rules" => {
+                let v = value("--rules")?;
+                args.rules = moo3_sim::Edition::from_key(&v)
+                    .ok_or_else(|| format!("--rules takes original or 1.3, not {v}"))?;
+            }
             "--no-space-combat" => args.skip.space_battles = true,
             "--no-ground-combat" => args.skip.ground_battles = true,
             "--players" => {
@@ -162,6 +171,7 @@ fn main() -> ExitCode {
             turn_timer: moo3_net::Settings::TURN_TIMER,
             combats: moo3_net::Settings::COMBATS,
             scheduler: None,
+            edition: args.rules,
         },
     };
     let mut config = if settings.galaxy.is_empty() {
@@ -183,6 +193,7 @@ fn main() -> ExitCode {
     if let Some(stars) = settings.stars {
         config.star_count = stars;
     }
+    config.edition = settings.edition;
     let mut empires: Vec<_> = (1..=8)
         .map(|i| EmpireSetup {
             name: format!("AI {i}"),

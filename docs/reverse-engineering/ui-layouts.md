@@ -3342,7 +3342,8 @@ presses CEDE CONTROL AND COMMIT ALL REMAINING BATTLES (`CedeAllB`) on
 the scheduler, or the ground phase's unload and done buttons. With no
 limit `TimerT` is left empty. In a network game the host's setting
 travels in the game's settings (`0x4eadb0`), in the port too
-(`Settings::scheduler`).
+(`Settings::scheduler`). The port remembers the time from one start of the program to the next, as it does
+DON'T SHOW MASTER'S NOTES; cthis decided to keep both so (2026-12-31).
 
 SET ALARM FOR is two spinners (`AlrmHUpR`, `AlrmHDnR`, `AlrmMUpR`,
 `AlrmMDnR`, handler `0x4559f0`) round the time `%d:%02d`: the hour runs
@@ -3393,6 +3394,9 @@ to `_off`. The words are dim at rest.
 
 **The version** (`VersNumT`, the text of `MainMnuR`) is set to `v1.2.5`
 (the string at `0x8f4dc0`) over the layout's `v1.00`.
+The port writes "alpha based on v1.2.5" and has a drop-down box after it, which the original has not (cthis, 2026-12-31,
+plan row 10.0): Original or 1.3, the version of the games begun from then on. A click on the line or the box
+opens the list above it. The box is a copy of the Policies screen's (`menu::add_version_box`).
 
 **The buttons' clicks**: NEW GAME `0x42e940` (CHOOSE PLAYER RACE),
 LOAD GAME `0x42e980`, QUICK GAME `0x42e9b0`, OPTIONS `0x42ea00`, CREDITS

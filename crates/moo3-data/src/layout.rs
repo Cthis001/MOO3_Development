@@ -399,8 +399,38 @@ impl Layout {
         at: [f32; 2],
         size: [f32; 2],
     ) -> Option<u32> {
-        let rect = self.node(from).filter(|n| n.kind == Kind::Rect)?.clone();
-        let hooks: Vec<Node> = self.hooks(&rect).into_iter().cloned().collect();
+        let part = self.part(from)?;
+        self.put_part(part, into, name, at, size)
+    }
+
+    /// [`Self::copy_rect`] of a rect of another layout, `other`.
+    pub fn copy_rect_of(
+        &mut self,
+        other: &Layout,
+        from: u32,
+        into: u32,
+        name: Tag,
+        at: [f32; 2],
+        size: [f32; 2],
+    ) -> Option<u32> {
+        self.put_part(other.part(from)?, into, name, at, size)
+    }
+
+    /// The rect `id` and its hooks.
+    fn part(&self, id: u32) -> Option<(Node, Vec<Node>)> {
+        let rect = self.node(id).filter(|n| n.kind == Kind::Rect)?;
+        let hooks = self.hooks(rect).into_iter().cloned().collect();
+        Some((rect.clone(), hooks))
+    }
+
+    fn put_part(
+        &mut self,
+        (rect, hooks): (Node, Vec<Node>),
+        into: u32,
+        name: Tag,
+        at: [f32; 2],
+        size: [f32; 2],
+    ) -> Option<u32> {
         let last = self.children(self.node(into)?).last().map(|n| n.id);
         let id = self.nodes.iter().map(|n| n.id).max()?.checked_add(1)?;
         let count = u32::try_from(hooks.len()).ok()?;
