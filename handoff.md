@@ -1,9 +1,10 @@
-# Handoff: older saves that the leader rule refused load again (row 7.1), 2026-12-30
+# Handoff: whether computer empires hold fewer planets at turn 100 (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
+([older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
+[a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
 [why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
 [which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
@@ -221,26 +222,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-No rule was changed: the protocol stays 134, and 136 is still free (135 is set aside for another thread).
+[Plan and figures](docs/plans/planets-more-games.md). Protocol 135.
 
-* **#846 made some older saves stop at turn 3.** They were all of games where a leader is hired in the first turns. The loader plays each saved turn by
-  today's rules and goes back to older ones when the turn's hash comes out different. The turn a leader is hired comes out alike by both rules, because
-  what leaders do is worked out from the rest of the state and is not in the hash. But the game it leaves is not the same, so the next turn was wrong by every rule.
-* **The loader now goes back one turn more** (`play_two` in `crates/moo3-net/src/save.rs`). When a turn comes out right by no rules, the turn before it is played by
-  each of the others that give its hash, and each other game that comes of that is tried. It holds both ways round: for a save of an older build, and for one that a
-  newer build carried on right after such a turn.
-* `a_save_loads_when_the_rules_first_differ_unseen` (`crates/moo3-net/tests/saves.rs`) plays such games, and fails without the change.
-* **All 247 older saves I know of load** (210 different ones), the refused six among them. A damaged save is still refused at its own turn: 33 s
-  for one of 30 turns, against 20 s before.
+* **The gap is at most 2 planets of 96, not 5 of 103.** 28 new Easy games of the original, never compared before, have 96.4 planets for the eight computers
+  together at turn 100; played on in the port from their own turn 1 they have 94.3 (z 1.9, so 28 games do not tell it from chance). At turn 80 they are equal, 77.2 and 76.9.
+* **One rule was late.** People of its own that a task force finds on a planet (a splinter colony) make it the empire's colony the same turn in the original,
+  because task forces explore before people migrate and before the ownership check. In the port it came a turn later. It does not move the count at turn 100.
+  Single turns of 50 games (4,533 turns) now gain 4,829 planets against 4,823.
+* `planet_compare` changes the dice in the save before it loads (`common::load_with_dice`), and `MOO3_IDLE=1` plays a person who gives no orders.
 
 ## Left
 
-* What [the thread on fallen players](docs/handoffs/fallen-player/handoff.md), [the one on computer empires' product](docs/handoffs/computer-product/handoff.md), the threads before it and those they name list under "Left" stands.
+* **The 2 planets.** The older Easy and Hard games lean the same way, so a small rule may still be behind it. It builds up in turns 81 to 100 (22.4 gained against
+  24.4), all in planets where an empire's people grow into a colony; played on from the original's own turn 80 the two are equal (100.9 and 100.2, 22 games).
+* Planets that change owner without a war or a revolt: about one in ten games in the port, none in these 28 of the original. Not looked into.
+* Of 1,786 planets a lone system colony ship drew, 12 fall below half of what the port rates best, as if the best planet were not there. Too few to matter for the count.
+* A system colony ship that waits because others' ships are at its star draws again in the port after a load: the order in the save is not read.
+* The computers make 0.07% less on single turns of the Hard games (z 5), mostly turns 41 to 80. Not looked into. Nor is `h2_1` turn 120 empire 5.
+* What [the thread on refused saves](docs/handoffs/refused-older-saves/handoff.md), [the one on computer empires' product](docs/handoffs/computer-product/handoff.md) and those before it list under "Left" stands, but for the planets.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A new rule can change something the hash leaves out. Then the kept hashes of `past-battles.txt` stay right and saves still stop, one turn later. Load real saves of
-  the build just before, of a game played from its start, before merging such a rule: #846 was tried on 131 saves and none of them showed it.
-* The loader goes back one turn, not more. A rule whose unhashed difference shows only two turns later needs more than that.
-* `MOO3_RE/saves134` has the list of saves (`go.txt`), a loader for them (`loadall.exe LIST THREADS`) and one that damages a save (`damage.exe IN OUT TURNS`).
+* Ten games are too few for a figure that was picked because it stood out. Play new ones before looking for a cause.
+* A case where every die of the port agrees and the original differs may still be chance: an empire's choices are drawn before most dice matter. Count such cases both ways.
+* `MOO3_RE/planets135` has the 28 games (`games/`), tables and scripts: `batch.sh` plays rounds of six, `new.sh` and `on135.sh` play them on, `cmp.py`, `kinds.py`, `flow1.py` and `cases.py` compare, `probes/zz_case.rs` lists picks and saved requests.

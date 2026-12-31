@@ -4,6 +4,7 @@
 //! Measuring tools, ignored by default, run as those of `warship_compare`
 //! are: `one_turn`, `played_on` and `new_games` print a tab separated line for
 //! every empire a turn, with the planets it gained and lost that turn by cause.
+//! `MOO3_IDLE=1` leaves the player's empire to a person who gives no orders.
 
 #![allow(clippy::unwrap_used)]
 
@@ -204,17 +205,16 @@ fn count_failed_landings(state: &mut GameState) {
 fn one_turn() {
     let config = common::config();
     let dice: u64 = number("MOO3_DICE", 1);
+    let idle = number("MOO3_IDLE", 0) == 1;
     println!("{COLUMNS}");
     common::each_turn(&common::saves(), &config, |t| {
         let game = std::path::Path::new(&t.file).parent().unwrap();
         let game = game.file_name().unwrap().to_string_lossy().into_owned();
         let was = before(&t.a);
-        let mut start = t.a.clone();
-        count_failed_landings(&mut start);
         let mut out = lines("orig", &game, 0, &t.b, &was);
         for die in 0..dice {
-            let mut state = start.clone();
-            state.seed = state.seed.wrapping_add(die.wrapping_mul(STEP));
+            let mut state = common::load_with_dice(t.file.as_ref(), &config, die, idle);
+            count_failed_landings(&mut state);
             state.advance(&[]);
             out += &lines("port", &game, die, &state, &was);
         }
@@ -245,6 +245,7 @@ fn played_on() {
     let from: u32 = number("MOO3_FROM", 1);
     let turns: u32 = number("MOO3_TURNS", 40);
     let dice: u64 = number("MOO3_DICE", 4);
+    let idle = number("MOO3_IDLE", 0) == 1;
     println!("{COLUMNS}");
     let mut paths = common::saves();
     paths.retain(|p| p.to_string_lossy().contains(&format!("{from:05}.")));
@@ -252,9 +253,7 @@ fn played_on() {
         let path = &paths[n / dice as usize];
         let die = n as u64 % dice;
         let game = path.parent().and_then(|p| p.file_name()).unwrap();
-        // The player's empire stays the computer's.
-        let mut state = common::load_auto_run(path, &config);
-        state.seed = state.seed.wrapping_add(die.wrapping_mul(STEP));
+        let mut state = common::load_with_dice(path, &config, die, idle);
         for _ in 0..turns {
             let was = before(&state);
             state.advance(&[]);
