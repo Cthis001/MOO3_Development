@@ -41,4 +41,17 @@ colony ships and had them of more than one design:
 | the fastest, where the speeds differ | 417 of 431 |
 | the first in the reserve (the port until now) | 137 of 503 |
 
-@@RESULT@@
+**After the change.** The first three of these four are founded with every one of 12 dice now, none before:
+
+| Colony | Before | Now |
+|---|---|---|
+| `h3_3` turn 221, star 15 planet 5 (empire 9) | 0 | 12 of 12 |
+| `h3_3` turn 216, star 32 planet 1 (empire 6) | 0 | 12 of 12 |
+| `h3_3` turn 200, star 32 planet 1 (empire 6) | 0 | 12 of 12 |
+| `h3_6` turn 246, star 4 planet 3 (empire 5) | 0 | 3 of 12 |
+
+Three more of the eight were chance all along (1, 2 and 4 of 12 dice). The last, `h3_4` turn 228, is still never founded: 0.995
+million people against 1.014 million in the original. That is a lead, not looked at.
+
+Over all 667 turns (3 dice each) no colony is founded that the original lacks and the old rule did not found too (12 a die both ways).
+The number of task forces is 0.45% above the original's, 0.83% before. All parity floors hold.
