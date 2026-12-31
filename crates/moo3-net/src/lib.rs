@@ -234,8 +234,11 @@ pub use turn::{
 /// units, as the original's never do;
 /// 130 a game begun from a save of the original keeps what the diplomatic
 /// messages in it give, ask for and counter with (128 and 129 were given to
-/// other work).
-pub const PROTOCOL: u16 = 130;
+/// other work);
+/// 131 a spy who has been fingered escapes far less often, as the original
+/// reads -1.5 in its table as -15, and a game begun from a save of the original
+/// opens with its spy offices' edges.
+pub const PROTOCOL: u16 = 131;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

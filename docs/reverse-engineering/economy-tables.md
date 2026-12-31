@@ -13,7 +13,11 @@ each table lands, so cross-references to them find the code that reads it.
 The loader asks the sheet for cell `(column, row)` with fixed loop bounds
 for each table. Two readers are used:
 
-- **Integers** (`0x6e6230`) read like `atoi`: the leading digits.
+- **Integers** (`0x6e6230`, the digits at `0x6e70c0`) take every digit in
+  the cell and pass over anything else, so `7x` is 7 but `-1.5` is -15 and
+  `0.5` is 5. Most of the port's readers stop at the first other character
+  (`atoi`), which is the same for a plain whole number. The spies' table of
+  roll modifiers holds fractions and is read with `all_digits`.
 - **Decimals** (`0x6f3da0`) go into 48.16 fixed point with the fraction
   truncated (so 0.67 is a little under 0.67).
 

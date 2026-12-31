@@ -1,9 +1,10 @@
-# Handoff: what waits in an original save's diplomatic messages (rows 7.5, 8.4), 2026-12-30
+# Handoff: how spies fare in the field and in prison (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
+([what waits in an original save's messages](docs/handoffs/pending-diplomacy/handoff.md),
+[a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
 [a player who leaves on purpose says so](docs/handoffs/goodbye-after-a-stop/handoff.md),
 [how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
 [why computer empires held fewer planets](docs/handoffs/planets-build-up/handoff.md),
@@ -212,35 +213,44 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-QA saw a planet given away in an original save stay with its owner in the port. [Plan and what was found](docs/plans/pending-diplomacy-in-original-saves.md).
+[Plan and outcome](docs/plans/spy-fates.md). Protocol 131.
 
-* The port read an original save's waiting messages without their contents. Now it reads what a gift, a demand and an exchange give and ask for, and
-  what a counter-offer to any proposal wants besides: planets, technologies, promises and promises about a third empire. Everything else in
-  those messages (treaties, trades, peace offers, declarations, answers) was read before.
-* **No declaration of war was waiting in QA's save.** The original forgets every order of the turn being played when it saves (original bug 217). QA's
-  save of turn 201, played on in the original on this PC, brings no war with the Kinokovi; the battle at Tegmine comes from the gift alone.
-* Protocol 130, `PastRules::loads_without_items`: games begun from an original save on an older build start as they did there.
+* **Spies leave prison less often, as in the original.** Over 37 of its games 144 of its prisoners got back into the field where the port expected 209;
+  now it expects 155, within chance. The original misreads one number of its own table ([bug 225](docs/original-bugs.md)), below.
+* **Spies get into the field as often as in the original** (2,459 against 2,450). The gap the thread before saw was how it was counted: a spy sent again to the
+  empire it was at last looks, when it fails, as if it was never sent.
+* A game begun from a save of the original opens with its spy offices' edges over each other. They were 0 until the first turn was over.
+
+## How the original misreads a number, for whoever checks the other tables
+
+* **The reader:** `0x6e6230` calls `0x6e6210`, which calls `0x6e70c0`. It passes over leading blanks, takes a `-` or `+`, then takes *every* digit in the cell
+  and passes over anything else. It does not stop at a point. Only the reader for whole numbers does so; decimals (`0x6f3da0`, `0x6f3f70`) are read properly.
+* **So a cell is misread when** it has a fraction or any other mark between digits and the code reads it as a whole number:
+  `-1.5` is -15, `0.5` is 5, `1,000` is 1000, `10-20` is 1020. A plain whole number, or one with a word after it, is the same either way.
+* **In the port:** `rules::diplomacy::atoi` (and its twins in `rules::government`, `dea`, `starsheet` and `ground`) stop at the first other character: -1.5 is -1. That was
+  taken from [economy-tables.md](docs/reverse-engineering/economy-tables.md), which said so wrongly and is corrected. `rules::diplomacy::all_digits` reads as the original does. Only
+  `SpyRules::misc` (`MiscMissionRollMods` in `SpyMissionDieMods`) uses it so far. The spies' other sheets have no fraction in a whole-number cell.
+* **To check the rest:** make those readers print each cell where `atoi` and `all_digits` differ, load the rules once, and look at each table named. A change to a turn rule needs its
+  own protocol and flag. `MOO3_RE/spyfates128/memtab.py` reads a table out of the running original to confirm one.
 
 ## Checked
 
-* QA's save: Tegmine III is the Kinokovi's after the turn and a battle between the two is fought there, as in the original; without the change it stays.
-* 65 pairs of the original's own saves: given technologies 12 of 12 and given planets 3 of 3 change hands, before none. In exchanges and
-  counter-offers 48 technologies moved in the original and 40 here (before 2), 8 planets and 9 (before 0). Whether an offer is taken is dice.
-* Tests of the kept saves of every earlier build, parity (5 of 5), the client's `planet_screen` tests (56), Clippy.
-* The port's own older saves on this PC, the longest of each game (165): the first 33, all begun from an original save, load and none is refused. The rest
-  were still loading when this was written; the list with each result is `MOO3_RE/pend130/loaded.txt`.
-* The macOS check of the first push failed because GitHub had no Mac free, not because of a test.
+* `spy_odds` over 3,453 turns of 37 games: the table is in the plan. Recorded rolls of the running original on four turns add up and lead on as the port's do.
+* A unit test for a fingered prisoner. All 2,247 tests pass on this PC.
+* Parity, the `planet_screen` tests and the loading of two old saves (PSILON turn 52, `dea_t201`): results are in pull request 840.
+* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-131.moo3save`.
 
 ## Left
 
-* Nothing else that is pending in an original save was found lost: other orders of the turn being played (fleets, taxes, designs, spies) are not in
-  its saves either, so there is nothing to carry over.
-* What [the thread before](docs/handoffs/host-says-goodbye/handoff.md) lists under "Left" stands. The ordered list of what comes next is section 5 of
-  [the plan](docs/project-plan.md).
+* Spies in the field are still lost a little more often in the original (1,638 against 1,541 of 11,536, 2.8 spreads). Dead empires, lost contact and changed oppression are not it.
+* The other tables' whole numbers with fractions, as above.
+* What [the thread before](docs/handoffs/pending-diplomacy/handoff.md) and those before it list under "Left" stands, but for its lead on spies' fates, which this thread took.
+* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A save named after an order given in that turn does not hold the order. Look in the file before calling it lost by the port.
-* `MOO3_RE/pend130`: `one.sh SAVE NEXT TAG` plays a turn of a save in a copy of the original (about 40 s), ceding all battles and closing the Master's Notes;
-  `zz_pend.rs` (in `crates/moo3-data/examples`) prints every waiting message. `crates/moo3-sim/tests/pending_diplomacy.rs` counts what changes hands
-  over pairs of saves.
+* `spy_odds` in `crates/moo3-sim/tests/autosave_compare.rs` gives each spy's own odds from the spies' part of the turn alone. 37 games at 30 seeds take 15 minutes at idle priority.
+* Reading the original's code again showed nothing, twice; the table's values in its memory did. When code agrees and results do not, compare what the code reads.
+* `MOO3_RE/spyfates128/go.py SAVE TURNS TAG` loads a save in a copy of the original and records every spy roll with its modifier (`trace.py`); `chk.py` sets the modifiers beside the
+  table. It needs a copy of the install in `orig/`.
+* The older rule is `PastRules::spy_fractions_cut`, true for every build before 131.
