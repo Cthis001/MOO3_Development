@@ -1400,6 +1400,19 @@ pub fn planet_ledger(
     l
 }
 
+/// What the region at `index` of `planet` researches (`+0x30` of region slot
+/// 19's ledger), at the staffing its areas were last given.
+pub(crate) fn region_research(cx: &Context<'_>, planet: &Planet, index: usize) -> Fixed {
+    let mut research = Fixed::ZERO;
+    each_region(cx, planet, |rcx, at| {
+        if at.0 == index {
+            let mut kept = at.1.kept;
+            research = region_ledger(rcx, planet, at, planet.economy.staffing, &mut kept).research;
+        }
+    });
+    research
+}
+
 /// The planet's industry (planet slot 42, `0x69fe90`) with the goods it
 /// has after the empire shared them, then its gross product (slot 22).
 /// `l` is the planet's [`planet_ledger`], and `cx` the context it was made

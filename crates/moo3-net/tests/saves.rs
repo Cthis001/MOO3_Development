@@ -494,6 +494,8 @@ fn a_game_carried_on_by_a_newer_build_loads() {
             leaders_go_at_once: true,
             explores_after_settling: true,
             antaran_field_opens: true,
+            terraforms_for_owner: true,
+            listed_regions_idle: true,
             ..Default::default()
         };
         first_by(s, past)
