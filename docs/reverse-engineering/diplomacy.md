@@ -575,6 +575,20 @@ holds a new message each turn. In the long game's saves the Mochlamg's message
 of turn 68 is praise (kind 1) and that of turn 69 a trade offer (kind 29).
 Whether one comes is dice ([figures](../plans/unanswered-messages.md)).
 
+### Messages waiting in a save (network protocol 130)
+
+A message sent on turn T is read on turn T and settled as turn T+1's orders are,
+so the save of turn T+1 holds it, and what a gift gives changes hands in the turn
+played from that save. QA's save of turn 201 has Tegmine III given to the Kinokovi:
+in the original the planet is theirs that same turn, before the battles, and as
+a trade agreement stops no fight ("Attacks and relations") the giver's ships there
+meet them in the Combat Scheduler. Until network protocol 129 the port read such
+messages without their items, from a gift, a demand, an exchange or a counter-offer
+(`original::message`), so nothing moved.
+
+An order of the turn being played is in no save of the original (original-bugs.md,
+217): a war declared before SAVE GAME is not declared once that save is loaded.
+
 ### Keeping a message (`0x5b2b90`)
 
 | Kind | Kept as |

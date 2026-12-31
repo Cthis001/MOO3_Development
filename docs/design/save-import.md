@@ -100,7 +100,10 @@ kind of object in a new save gets that object added.
      contact, relation and its base, the war and peace counts, the
      declaration of war, peace, treaty, pronouncements and trade
      agreements in force, and each side's casus belli, reactions,
-     proposal counters, border policy, war score and messages. Loading
+     proposal counters, border policy, war score and messages. What a
+     message gives, asks for or counters with is read since network
+     protocol 130; until then a planet given the turn before the save
+     never changed hands. Loading
      a game clears the declared-war flags, as the original's loader
      does. The military's record of the stance it last saw is read from its
      `+0x1f0` table (by slot, -1 for none). It was taken to be today's stance

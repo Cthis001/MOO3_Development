@@ -653,18 +653,23 @@ pub struct PastRules {
     /// ground units, as many as the row's number times the dagger
     /// ([`crate::spies`], `with_dagger`). As until network protocol 126.
     pub leaders_untouched: bool,
+    /// A game begun from a save of the original forgets what the diplomatic
+    /// messages in it give, ask for and counter with
+    /// ([`crate::original::relations`]), so a planet given the turn before
+    /// never changes hands. As until network protocol 129.
+    pub loads_without_items: bool,
     /// The fractions in the table of the spies' rolls are cut, where the
     /// original takes -1.5 for -15 ([`crate::spies`], `Dice::modifier`), and a
     /// game begun from a save of the original has no edge of one spy office
     /// over another until its first turn is over ([`crate::original::spies`]).
-    /// As until network protocol 127.
+    /// As until network protocol 130.
     pub spy_fractions_cut: bool,
 }
 
 impl PastRules {
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 82] = [
+    pub const ALL: [PastRules; 83] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -760,6 +765,105 @@ impl PastRules {
             unexplored_uncounted: false,
             settlers_unasked: false,
             leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -857,6 +961,7 @@ impl PastRules {
             unexplored_uncounted: false,
             settlers_unasked: false,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -954,6 +1059,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1051,6 +1157,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1148,6 +1255,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1245,6 +1353,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1342,6 +1451,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1439,6 +1549,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1536,6 +1647,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1633,6 +1745,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1730,6 +1843,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1827,6 +1941,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -1924,6 +2039,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2021,6 +2137,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2118,6 +2235,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2215,6 +2333,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2312,6 +2431,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2409,6 +2529,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2506,6 +2627,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2603,6 +2725,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2700,6 +2823,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2797,6 +2921,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2894,6 +3019,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -2991,6 +3117,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3088,6 +3215,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3185,6 +3313,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3282,6 +3411,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3379,6 +3509,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3476,6 +3607,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3573,6 +3705,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3670,6 +3803,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3767,6 +3901,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3864,6 +3999,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -3961,6 +4097,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4058,6 +4195,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4155,6 +4293,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4252,6 +4391,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4349,6 +4489,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4446,6 +4587,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4543,6 +4685,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4640,6 +4783,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4737,6 +4881,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4834,6 +4979,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -4931,6 +5077,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5028,6 +5175,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5125,6 +5273,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5222,6 +5371,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5319,6 +5469,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5416,6 +5567,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5513,6 +5665,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5610,6 +5763,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5707,6 +5861,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5804,6 +5959,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5901,6 +6057,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -5998,6 +6155,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6095,6 +6253,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6192,6 +6351,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6289,6 +6449,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6386,6 +6547,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6483,6 +6645,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6580,6 +6743,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6677,6 +6841,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6774,6 +6939,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6871,6 +7037,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -6968,6 +7135,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7065,6 +7233,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7162,6 +7331,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7259,6 +7429,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7356,6 +7527,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7453,6 +7625,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7550,6 +7723,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7647,6 +7821,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7744,6 +7919,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7841,6 +8017,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -7938,6 +8115,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -8035,6 +8213,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -8132,6 +8311,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -8229,6 +8409,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -8326,6 +8507,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -8423,6 +8605,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -8520,6 +8703,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
         PastRules {
@@ -8617,6 +8801,7 @@ impl PastRules {
             unexplored_uncounted: true,
             settlers_unasked: true,
             leaders_untouched: true,
+            loads_without_items: true,
             spy_fractions_cut: true,
         },
     ];
@@ -9104,6 +9289,7 @@ impl GameState {
         crate::original::relations(
             &small.relations,
             seen,
+            (!past.loads_without_items).then_some(&*races.research.applications),
             &|s| e.of_slot(s),
             &mut state.diplomacy,
         );

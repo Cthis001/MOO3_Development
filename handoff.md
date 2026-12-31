@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
+([what waits in an original save's messages](docs/handoffs/pending-diplomacy/handoff.md),
+[a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
 [a player who leaves on purpose says so](docs/handoffs/goodbye-after-a-stop/handoff.md),
 [how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
 [why computer empires held fewer planets](docs/handoffs/planets-build-up/handoff.md),
@@ -212,7 +213,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/spy-fates.md). Protocol 128.
+[Plan and outcome](docs/plans/spy-fates.md). Protocol 131.
 
 * **Spies leave prison less often, as in the original.** Over 37 of its games 144 of its prisoners got back into the field where the port expected 209;
   now it expects 155, within chance. The original misreads one number of its own table ([bug 225](docs/original-bugs.md)), below.
@@ -235,15 +236,15 @@ what they list under "Left", as do the older ones they name.
 ## Checked
 
 * `spy_odds` over 3,453 turns of 37 games: the table is in the plan. Recorded rolls of the running original on four turns add up and lead on as the port's do.
-* A unit test for a fingered prisoner. All 2,240 tests pass on this PC.
-@@MORE@@
-* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-128.moo3save`.
+* A unit test for a fingered prisoner. All 2,247 tests pass on this PC.
+* Parity, the `planet_screen` tests and the loading of two old saves (PSILON turn 52, `dea_t201`): results are in pull request 840.
+* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-131.moo3save`.
 
 ## Left
 
 * Spies in the field are still lost a little more often in the original (1,638 against 1,541 of 11,536, 2.8 spreads). Dead empires, lost contact and changed oppression are not it.
 * The other tables' whole numbers with fractions, as above.
-* What [the thread before](docs/handoffs/host-says-goodbye/handoff.md) and those before it list under "Left" stands, but for its lead on spies' fates, which this thread took.
+* What [the thread before](docs/handoffs/pending-diplomacy/handoff.md) and those before it list under "Left" stands, but for its lead on spies' fates, which this thread took.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
@@ -252,4 +253,4 @@ what they list under "Left", as do the older ones they name.
 * Reading the original's code again showed nothing, twice; the table's values in its memory did. When code agrees and results do not, compare what the code reads.
 * `MOO3_RE/spyfates128/go.py SAVE TURNS TAG` loads a save in a copy of the original and records every spy roll with its modifier (`trace.py`); `chk.py` sets the modifiers beside the
   table. It needs a copy of the install in `orig/`.
-* The older rule is `PastRules::spy_fractions_cut`, true for every build before 128.
+* The older rule is `PastRules::spy_fractions_cut`, true for every build before 131.
