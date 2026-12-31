@@ -527,11 +527,11 @@ fn a_game_carried_on_by_a_newer_build_loads() {
 #[test]
 fn a_save_loads_when_the_rules_first_differ_unseen() {
     use moo3_sim::modifiers::{Combine, Entry, Tag};
-    let now = moo3_sim::PastRules::default();
-    let old = moo3_sim::PastRules {
-        leaders_go_at_once: true,
-        ..now
-    };
+    // The last build to play by the old rule and the first by the new one.
+    // Later rules may show in every turn's hash.
+    let all = moo3_sim::PastRules::ALL;
+    let at = all.iter().position(|p| p.leaders_go_at_once).unwrap();
+    let (old, now) = (all[at], all[at - 1]);
     // Whoever is hired doubles what buildings and factories do, so that the
     // turn shows whether they counted.
     let mut begun = first(&start_with(false));
@@ -545,7 +545,7 @@ fn a_save_loads_when_the_rules_first_differ_unseen() {
         l.modifiers = ["mBuildAU", "mMaintAU", "ManufEff"].map(double).to_vec();
     }
     let mut unseen = [0; 2];
-    // The old build plays up to the turn `change`, and it or today's after it.
+    // The old build plays up to the turn `change`, and it or the next one after it.
     for (i, after) in [old, now].into_iter().enumerate() {
         for change in 1..4 {
             let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
