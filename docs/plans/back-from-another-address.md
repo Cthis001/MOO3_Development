@@ -25,4 +25,11 @@ It has no change of host: its game ends with the host. So it has no rule to keep
 
 ## Outcome (2026-12-31, three windows on Windows 11)
 
-@@
+A game of three. The second player joins by an address at which nobody hosts later, goes, a turn is played, they come back from the
+PC's own address, and the host leaves before the next turn is over.
+
+* The build before: the third player knocks at the old address again and again, then both windows say "Network connection lost.",
+  and each goes on in a game of their own.
+* The new build, the host leaving between turns and while both wait in one: both windows say within 8 seconds who hosts now, and turns 3 and 4
+  open in both. Nobody knocks at the old address.
+* The test of step 1 fails without the change and passes with it.
