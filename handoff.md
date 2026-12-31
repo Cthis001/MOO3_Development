@@ -1,9 +1,10 @@
-# Handoff: research shares on turn 1 (row 7.4), 2026-12-31
+# Handoff: the New Orions' treasury late in a game (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
+([research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
+[late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
 [research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
@@ -233,20 +234,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/turn-1-research-shares.md). No rule and no code changed; the protocol stays at 138, so 139 is free.
+[Plan and figures](docs/plans/orions-late-treasury.md). No turn rule changed; `PROTOCOL` stays 138, so 139 and 140 are both free again.
 
-* **The six schools' shares on turn 1 spread as far in the original as in the port.** QA's four narrow games were luck: 27% of the original's empires have a share of 12 or less, 30% of the port's.
-* **The port's rule, rolled with the original's own dice, gives the player's exact shares in 159 of 164 of its saves.** So no rule is missing there.
-* The Antaran field (protocol 136) has no part in these shares.
+* **The New Orions' missing money is a bug of the original that we correct on purpose** (205 in [original-bugs](docs/original-bugs.md)), not a rule we lack. Once a save is loaded, the original no longer knows which warships the New Orions began with, scraps them past 200 in reserve and keeps the money. The late games we compare with were all loaded.
+* Games of the original that were never loaded keep those ships (173 on turn 264); in loaded ones all that can be scrapped are gone by turn 251.
+* With the bug copied for a test the gap goes from -2.33% to -0.16% (z -0.5) on turns 200 to 250, and from -10.94% to -0.05% (z -0.1) on turns 250 to 385.
+* `empire_compare.rs` has `MOO3_LOADED=1` for such games.
+* The multiplayer document was already right about a defeated host (PR 847); nothing to correct.
 
 ## Left, as leads
 
-* Nothing of this one. What [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands; its first is the New Orions' treasury.
+* **A planet bombed only in the port**: game `h3_5`, star 24, orbit 2, bombed on 31 of 51 turns and never in the original. It alone puts empire 3 2% short of people and 6% of farms.
+* **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
+* `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
+* Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
+* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The original's turn 1 save is written before turn 1's orders. What the advisers did on turn 1 is in the save of turn 2.
-* **A roll can be checked exactly, not only counted.** A save's seeds give each computer player's and the player's own dice (`MOO3_RE/shares139/dice.py`). If the port's rule gives the original's result at a like place in the stream in game after game, the rule is right, whatever a count of 100 games seems to say.
-* One figure of dozens can look impossible by chance. The player's Energy share did.
-* When dropping copies of a game, compare whole saves, not single empires: many empires have the same even shares and no points.
+* Every late game in `MOO3_RE/research137/games` and `figures138/games` was loaded and played on. Whatever the original keeps out of its saves is lost there. Look at the unbroken games in `MOO3_RE/whole92/games` (a save every 25 or 50 turns) before calling a gap a rule.
+* Compare the New Orions' money with `MOO3_LOADED=1`, or it comes out short.
+* `MOO3_RE/treasury140` has the scripts (`one.sh`, `gap.py`, `led.py` for the ledger turn by turn, `zz_orion.rs` for ships by design) and the tables.

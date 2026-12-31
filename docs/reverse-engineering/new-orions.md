@@ -47,7 +47,8 @@ empires start at slot 1. What slot 0 gets:
   208 and 216 at turns 196, 200, 201 and 204, and marked 4, 6, 8 and 16.
   The range of starting designs is not in a save, so after one is loaded
   the original scraps those too, which the port does not
-  ([original-bugs.md](../original-bugs.md), 205).
+  ([original-bugs.md](../original-bugs.md), 205). So their treasury falls short of a
+  loaded game's ([figures](../plans/orions-late-treasury.md)).
 * The "smackdown" (`tClearOrionSmackdownEvent`): their military's
   punishment of empires, which caused the v1.2 multiplayer desync.
 
