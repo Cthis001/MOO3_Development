@@ -114,7 +114,26 @@ or Escape, leads to the main menu: the game is over.
   shows three, 142 apart (`SDYNHOOK`); PAGE UP and PAGE DOWN go three.
 * **HISTORY** opens `EndGame_History` with the Victory screen's own
   `Victory_Powergraph_Panel` in it, told to show every empire whether met
-  or not (`0x460e90` with 1, `0x958654`); its CONFIRM closes the box.
+  or not (`0x460e90` with 1, `0x958654`); its CONFIRM closes the box. What is
+  behind it goes dark, to a quarter of its light (`0x7092d0` with 12).
+  * **It sets no turn and no empire** (`0x4b93c0`). Turn (`0x95864c`), empire
+    (`0x958650`, by slot), what is graphed (`0x958648`), Y scale (`0x8fb5c8`)
+    and grid (`0x8fb5cc`) are as they were last left. Only opening the Victory
+    screen sets the first two, to that turn and the player's empire
+    (`0x461490`); nothing sets any of them back, not even another game. In a
+    program where Victory was never opened they are 0, so the box opens on
+    turn 1 and slot 0, the New Orions. How the game ended plays no part.
+    Every opening ticks all empires and puts their list at its top.
+  * **The graph starts wrong.** The panel is filled before it is on the
+    screen, and what is looked for from the screen's root is not found. The
+    graph stands at its top left (turn 1) though both thumbs are at their far
+    ends, the line of the turn is at the left edge, and neither axis has
+    numbers or grid lines. A press on a bar, or the wheel, brings the graph to
+    that bar; the Y scale and "Graph Empire History By" number the Y axis and
+    show the foot; a turn or an empire picked puts the line right. The turns
+    are never numbered in this box. Closed and opened again it starts so again.
+  * Watched on 2026-12-31 in the original (`kl206.gam`, which ends by a revolt), with
+    Victory never opened, opened before, and in a second game of one run.
 
 The port: `moo3_client::end_game`. A screenshot of it: `--open
-Screen_EndGame`. No capture of the original's to compare.
+Screen_EndGame`.

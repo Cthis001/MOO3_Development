@@ -310,6 +310,10 @@ These original faults are corrected:
   ([ui-layouts.md](reverse-engineering/ui-layouts.md), "The HISTORY graph").
 * **A click on the HISTORY graph cannot pick the newest turn** (`0x460a70`): the graph ends there.
   Seen: on turn 200 its last pixel gives 199. The port does the same (same page).
+* **The end screen's HISTORY box opens on whatever Victory last showed**, also a turn of an earlier
+  game, or on turn 1 and the New Orions if Victory was never opened, and its graph starts out of step
+  with its bars and without numbers (`0x4b93c0`). The port does the same
+  ([victory.md](reverse-engineering/victory.md), "HISTORY").
 * Two Master's Notes shown one after the other (NEXT, or `m` on a screen with several) leave the
   hover help off after CLOSE until the options are set again: `0x4ee2f0` keeps the help's switch
   (`0x9361d4`) and turns it off, and the second time it keeps the "off". Read, not watched. The port
