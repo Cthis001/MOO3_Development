@@ -224,6 +224,8 @@ pub struct Tactics {
     before_volleys: bool,
     /// As until network protocol 72 ([`Tactics::before_reaches`]).
     before_reaches: bool,
+    /// As until network protocol 138 ([`Tactics::covers_before_looks`]).
+    covers_before_looks: bool,
     /// As until network protocol 76 ([`Tactics::stops_when_decided`]).
     stops_when_decided: bool,
     /// As until network protocol 115 ([`Tactics::retreats_by_ships`]).
@@ -347,6 +349,7 @@ impl Tactics {
             before_wings: false,
             before_volleys: false,
             before_reaches: false,
+            covers_before_looks: false,
             stops_when_decided: false,
             retreats_by_ships: false,
             takes_fighters_away: false,
@@ -588,6 +591,20 @@ impl Tactics {
     /// ten seconds or so.
     pub(super) fn before_reaches(&mut self) {
         self.before_reaches = true;
+    }
+
+    /// As until network protocol 138: both sides' task forces on cover orders
+    /// chose what to aim at before anybody had looked who is in sight, and
+    /// took task forces before planets.
+    pub(super) fn covers_before_looks(&mut self) {
+        self.covers_before_looks = true;
+    }
+
+    /// How those on cover orders choose: whether planets come last, and
+    /// whether the sides take turns ([`act`]).
+    pub(super) fn covers(&self) -> (bool, bool) {
+        let before = self.covers_before_looks;
+        (before, self.detects && !before)
     }
 
     /// As until network protocol 76: a battle was over the moment it was
@@ -1180,10 +1197,11 @@ fn volley(m: &Missile) -> Volley {
     (m.side, m.from, m.launched_at)
 }
 
-/// The looks at whether an enemy is seen that are due at `t` (`0x552740`).
+/// The looks at whether something of `sides` is seen by its enemy that are due
+/// at `t` (`0x552740`).
 fn look_out(
-    ships: &[CombatShip],
-    flying: &[Missile],
+    sides: std::ops::Range<u8>,
+    (ships, flying): (&[CombatShip], &[Missile]),
     (map, of): (&Map, &[usize]),
     (tactics, alive): (&mut Tactics, &[bool]),
     t: i64,
@@ -1204,6 +1222,13 @@ fn look_out(
     tactics
         .launched
         .retain(|aim, _| about.binary_search(aim).is_ok());
+    let its = |aim: &Aim| {
+        sides.contains(&match *aim {
+            Aim::Piece(p) | Aim::Fighters(p, _) => map.pieces[p].side,
+            Aim::Missiles(key) => key.0,
+        })
+    };
+    about.retain(its);
     for &aim in &about {
         tactics.launched.entry(aim).or_insert_with(|| Sight {
             seen: true,
@@ -1213,7 +1238,7 @@ fn look_out(
             },
         });
     }
-    let pieces = (0..alive.len()).map(Aim::Piece);
+    let pieces = (0..alive.len()).map(Aim::Piece).filter(its);
     for aim in pieces.chain(about) {
         if let Aim::Piece(p) = aim {
             if !alive[p] {
@@ -1285,21 +1310,31 @@ pub(super) fn act(
         map,
         of,
         tactics: Some(tactics),
+        rng: ways,
         ..
     } = ground
     else {
         return 0;
     };
     let alive = alive(ships, of, map.pieces.len());
+    // The sides take turns (`0x46caa0`): one gives its orders, then it is
+    // looked at which of its own are in sight, then it fires (`0x545710`). So
+    // the first side chooses and fires by what of the second's was in sight
+    // before, and the second by what of the first's is now.
+    let (by_kind, turns) = tactics.covers();
     look_out(
-        ships,
-        flying,
+        if turns { 0..1 } else { 0..2 },
+        (ships, flying),
         (map, of),
         (tactics, &alive),
         t,
         ai,
         film.as_deref_mut(),
     );
+    if turns {
+        let seen = |q: usize| tactics.sees_piece(q);
+        super::cover((&mut *map, &alive), 1..2, by_kind, seen, ways, t);
+    }
     for (p, &here) in alive.iter().enumerate() {
         if !here || tactics.posts[p].leaves {
             let post = &mut tactics.posts[p];
@@ -1611,6 +1646,17 @@ pub(super) fn act(
         if gone && !attack {
             shooter.aim = None;
         }
+    }
+    if turns {
+        look_out(
+            1..2,
+            (ships, flying),
+            (map, of),
+            (tactics, &alive),
+            t,
+            ai,
+            film,
+        );
     }
     volleys
 }
@@ -2470,9 +2516,59 @@ mod tests {
         };
         assert_eq!(run(false, false), (0, true));
         let (changes, seen_at_first) = run(true, false);
-        assert!(changes > 5 && !seen_at_first, "{changes}");
+        assert!(changes >= 5 && !seen_at_first, "{changes}");
         let (changes, seen_at_first) = run(true, true);
-        assert!(changes > 5 && seen_at_first, "{changes}");
+        assert!(changes >= 5 && seen_at_first, "{changes}");
+    }
+
+    /// Carriers so far off that the fleet beside a planet is mostly out of
+    /// sight launch at the planet at once then: they choose once that is
+    /// known. Until network protocol 138 they chose the fleet first, and
+    /// launched at nobody until they looked again.
+    #[test]
+    fn carriers_launch_at_once_at_what_they_see() {
+        let first = |before: bool, seed: u64| {
+            let gun = ship(0, 1, 1).mounts[0].weapon;
+            let mut carrier = ship(1, 0, 1_000_000);
+            carrier.cover = true;
+            carrier.bays.push(crate::battle::BayMount {
+                bay: crate::combat::Bay {
+                    weapon: gun,
+                    fighter: crate::combat::Defenses::of_craft(f(1_000), &[Fixed::ZERO; 5]),
+                },
+                ready_at: 0,
+            });
+            let mut planet = ship(0, 1, 1_000_000);
+            planet.planet = true;
+            let fleet = group(ship(0, 1, 1_000_000), 1);
+            let ships = vec![fleet, group(carrier, 2), planet];
+            let mut field = ground(&ships, 1, &[], Firing::Ticks, true);
+            if let Ground::Map { map, .. } = &mut field {
+                map.pieces[0] = Piece::new(0, [-4_675, 0], f(0), 1_000);
+                let cover = map.pieces[1].cover;
+                map.pieces[1] = Piece::new(1, [-28_000, -28_000], f(0), 1_000);
+                map.pieces[1].cover = cover;
+            }
+            if before {
+                field.covers_before_looks();
+            }
+            field.detect(&mut GameRng::new(seed));
+            let mut film = Film::default();
+            let rngs = [&mut GameRng::new(seed), &mut GameRng::new(2)];
+            let rules = ([None; 2], &Lead::default());
+            resolve_on(ships, field, 1_000, rules, rngs, Some(&mut film));
+            film.flights.first().map(|x| (x.since, x.to))
+        };
+        let all = |before| (0..40).map(|n| first(before, n)).collect::<Vec<_>>();
+        let now = all(false);
+        // Fleet or planet, but never later.
+        assert!(now.iter().all(|x| x.is_some_and(|x| x.0 == 0)), "{now:?}");
+        for to in [0, 2] {
+            assert!(now.iter().any(|x| x.is_some_and(|x| x.1 == to)), "{now:?}");
+        }
+        let late = |x: &Option<(i64, usize)>| x.map_or(true, |x| x.0 >= 330);
+        let before = all(true);
+        assert!(before.iter().filter(|x| late(x)).count() > 10, "{before:?}");
     }
 
     /// A planet's moons keep a lookout for whoever has it, and for nobody
