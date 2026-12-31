@@ -261,8 +261,10 @@ pub use turn::{
 /// 142 a player who comes back is told first who is away, and all count one just
 /// back as playing when the host is lost;
 /// 143 a new task force takes the fastest ships of the reserve first;
-/// 144 the host tells where a player who comes back is.
-pub const PROTOCOL: u16 = 144;
+/// 144 the host tells where a player who comes back is;
+/// 146 a computer empire keeps all its troop transports or none, by the star of
+/// the last group of free task forces.
+pub const PROTOCOL: u16 = 146;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
