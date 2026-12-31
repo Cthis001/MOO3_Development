@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
+([players notice who hosts now](docs/handoffs/new-host-noticed/handoff.md),
+[computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
 [FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
 [a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
 [the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
@@ -249,7 +250,7 @@ what they list under "Left", as do the older ones they name.
 
 * QA could look at the bombardment page with more than ten task forces at a planet a person won: Allied Strength counts those in the battle only. Read in the code, not compared with a picture.
 * `p6_1_101_d1` turn 205, star 26: 14.6 of 59.7 million left against 36.4; one die, fewer ships there after it in the original. Not looked at.
-* What [the thread on infrastructure](docs/handoffs/late-infrastructure/handoff.md), the threads before it and those they name list under "Left" stands, but for the big strike.
+* What [the thread on who hosts now](docs/handoffs/new-host-noticed/handoff.md), the threads before it and those they name list under "Left" stands, but for the big strike.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

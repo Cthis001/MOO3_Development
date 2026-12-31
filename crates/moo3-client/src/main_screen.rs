@@ -1584,6 +1584,10 @@ pub const HOST_SILENT: &str =
 pub const HOST_ANSWERS: &str = "is answering again.";
 /// What follows the name of a host that is silent while its players wait.
 const NOT_ANSWERING: &str = "(not answering)";
+/// What the chat panel says when the host has gone and this player hosts the
+/// game, and after the empire's name when another does.
+pub const YOU_HOST: &str = "You host the game now; it goes on as before.";
+pub const NEW_HOST: &str = "hosts the game now; it goes on as before.";
 /// This computer hosts and was away, and nobody plays on without it.
 pub const WOKE: &str = "This computer did not answer for a while, and the other players are gone.";
 /// What the chat panel says when a player leaves, after their empire's

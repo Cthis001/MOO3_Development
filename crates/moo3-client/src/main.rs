@@ -1482,6 +1482,9 @@ struct Hud {
     /// was shut, and whether it is lit now.
     chat_blink: Option<std::time::Instant>,
     chat_lit: bool,
+    /// The chat panel opens with the turn: another player hosts the game,
+    /// which came while the panel could not open.
+    host_changed: bool,
     /// The network game stopped: the box that says so is up.
     net_lost: bool,
     /// The player ended the game for the main menu: a network game is to
@@ -3193,6 +3196,7 @@ impl Hud {
             players_back: Default::default(),
             host_silent: None,
             chat_blink: None,
+            host_changed: false,
             chat_lit: false,
             net_lost: false,
             game_left: false,
@@ -4601,6 +4605,7 @@ impl Hud {
         self.chat_out.clear();
         self.chat_blink = None;
         self.chat_lit = false;
+        self.host_changed = false;
         self.movers.chat = Default::default();
         self.ended.clear();
         self.left_said.clear();
@@ -5829,8 +5834,11 @@ impl Hud {
         self.follow_new_forces(session);
         self.list_fleets(&session.state);
         // The map as a turn opens it has the chat panel shut (`0x44f210`), but
-        // for what it says under the box of a lost connection.
+        // for what it says under the box of a lost connection, or of a new host.
         self.chat.open = self.net_lost;
+        if std::mem::take(&mut self.host_changed) {
+            self.open_chat();
+        }
         // Nor has it a task force box (`0x450220` makes it all anew).
         self.fleet_panel = None;
         moo3_client::thumb::release();
@@ -10587,6 +10595,30 @@ impl Hud {
         self.chat_line();
     }
 
+    /// The player of the empire `id` hosts the game, as the host has gone. The
+    /// original has no such case, its game ends with the host; here the chat
+    /// panel opens to say so, as it does for a stopped game, where a blinking
+    /// tab was missed. Not over the waiting screen, which has it up, nor over a
+    /// text box the player is typing in: then as the turn opens.
+    fn new_host(&mut self, state: &GameState, id: EmpireId, me: Option<EmpireId>) {
+        self.chat.note(&match Some(id) == me {
+            true => main_screen::YOU_HOST.to_owned(),
+            false => format!("{} {}", empire_name(state, id), main_screen::NEW_HOST),
+        });
+        if self.waiting || !self.chat.open && self.focused_field().is_some() {
+            self.host_changed = true;
+            self.chat_line();
+        } else {
+            self.open_chat();
+        }
+    }
+
+    /// The chat panel opens by itself.
+    fn open_chat(&mut self) {
+        self.chat.open = true;
+        self.chat_blink = None;
+    }
+
     /// It says too that they are back, once; not of this machine's own
     /// player, whom the turn after a rejoin gives their empire.
     fn player_back(&mut self, state: &GameState, id: EmpireId, me: Option<EmpireId>) {
@@ -10600,7 +10632,8 @@ impl Hud {
 
     /// A line has come: with the chat panel shut its tab blinks, a second at
     /// rest and a second lit, until the panel is opened (`0x4516b0`,
-    /// `0x734c60`). The original's panel never opens by itself.
+    /// `0x734c60`). The original's panel never opens by itself; here it does
+    /// for a new host and a stopped game.
     fn chat_line(&mut self) {
         if !self.chat.open && self.chat_blink.is_none() {
             self.chat_blink = Some(std::time::Instant::now());
@@ -10612,6 +10645,7 @@ impl Hud {
     fn press_chat(&mut self) {
         self.chat.open = !self.chat.open;
         self.chat_blink = None;
+        self.host_changed = false;
         self.close_list();
     }
 
@@ -18700,13 +18734,8 @@ impl App {
                 self.autosave();
                 // A player who left: the computer plays their empire now.
                 let left = moo3_client::chat::left(&before, self.session.view());
-                let back = moo3_client::chat::rejoined(&before, self.session.view());
                 for id in left {
                     self.hud.player_left(self.session.view(), id);
-                }
-                let me = self.session.player;
-                for id in back {
-                    self.hud.player_back(self.session.view(), id, me);
                 }
                 // The turn has given them their empires.
                 self.hud.players_back.clear();
@@ -18776,6 +18805,10 @@ impl App {
                 }
                 News::Answers { empire } => {
                     self.hud.host_word(state, EmpireId(empire.into()), false);
+                }
+                News::Hosts { empire } => {
+                    let me = self.session.player;
+                    self.hud.new_host(state, EmpireId(empire.into()), me);
                 }
                 News::Alone { open } => {
                     self.hud.lost_touch(if open {
@@ -25594,6 +25627,44 @@ mod tests {
         assert!(!hud.chat.open);
     }
 
+    /// The next player hosts as the host leaves (QA, 2026-12-31): the chat panel
+    /// opens to say so, and shuts with the turn after.
+    #[test]
+    fn a_new_host_opens_the_chat_panel() {
+        let (mut hud, state) = notes_game();
+        let (session, quiet) = told(&state, &[]);
+        let me = Some(EmpireId(1));
+        hud.player_left(&state, EmpireId(3));
+        assert!(!hud.chat.open && hud.chat_blink.is_some());
+        hud.new_host(&state, EmpireId(2), me);
+        assert!(hud.chat.open && hud.chat_blink.is_none());
+        let said = format!("{} hosts the game now", empire_name(&state, EmpireId(2)));
+        assert!(hud.chat.lines[1].starts_with(&said), "{:?}", hud.chat.lines);
+        hud.turn_done(&session, &quiet);
+        assert!(!hud.chat.open);
+        // While the turn is out: the waiting screen has the panel, and the
+        // turn opens with it.
+        hud.waiting = true;
+        hud.new_host(&state, EmpireId(1), me);
+        assert_eq!(hud.chat.lines[2], main_screen::YOU_HOST);
+        assert!(!hud.chat.open && hud.chat_blink.is_some());
+        hud.waiting = false;
+        hud.turn_done(&session, &quiet);
+        assert!(hud.chat.open && hud.chat_blink.is_none());
+        hud.turn_done(&session, &quiet);
+        assert!(!hud.chat.open);
+        // Not over a box the player types in, whose letters it would take.
+        hud.encyclopedia = Some(Default::default());
+        hud.encyclopedia.as_mut().unwrap().typing = true;
+        hud.new_host(&state, EmpireId(2), me);
+        assert!(!hud.chat.open && hud.host_changed);
+        // Opened and shut by the player, it is read.
+        hud.press_chat();
+        hud.press_chat();
+        hud.turn_done(&session, &quiet);
+        assert!(!hud.chat.open);
+    }
+
     /// What a network game whose host has left writes into the window.
     fn network_left_overs(hud: &mut Hud, state: &GameState) {
         hud.player_left(state, EmpireId(2));
@@ -25604,6 +25675,7 @@ mod tests {
         hud.players_back.insert(EmpireId(3));
         hud.ended.insert(EmpireId(2));
         hud.host_silent = Some(EmpireId(2));
+        hud.host_changed = true;
         hud.host_scheduler = Some(7);
         hud.shared = true;
         let meeting = moo3_net::Meeting {
@@ -25624,6 +25696,7 @@ mod tests {
         assert!(hud.chat_out.is_empty() && hud.chat_blink.is_none(), "{way}");
         assert!(hud.left_said.is_empty() && hud.players_back.is_empty());
         assert!(hud.ended.is_empty() && hud.host_silent.is_none(), "{way}");
+        assert!(!hud.host_changed, "{way}");
         assert_eq!(hud.scheduler_limit(), hud.settings.scheduler, "{way}");
         assert!(!hud.shared && hud.committed.is_empty(), "{way}");
         assert!(Movers::part(&hud.movers.chat).is_none(), "{way}: it slides");

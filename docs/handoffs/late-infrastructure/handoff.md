@@ -16,7 +16,7 @@
 * **Region ecosystem** -0.11% (z -6): not looked at. A region's destroyed ecology building may count once more too (`0x6bd500` against `refresh_ecosystem`).
 * **An empire that falls apart** in the original on turn 358 (`g3_4_350`, empire 2) and not in the port.
 * Task forces +0.8% (z 5.7), ship queues +0.4% (z 6.4), region queues +1.0% (z 5.4), people who move +0.9% (z 3.7), of the shares of planets' spending the fourth -0.7% and the sixth +0.6%.
-* What [the thread on FLEETS by Size](../../handoffs/fleets-by-size/handoff.md), [the one on the bombed planet](../../handoffs/bombed-only-in-the-port/handoff.md), the threads before it and those they name list under "Left" stands, but for infrastructure and taxes.
+* What [the thread on FLEETS by Size](../fleets-by-size/handoff.md), [the one on the bombed planet](../bombed-only-in-the-port/handoff.md), the threads before it and those they name list under "Left" stands, but for infrastructure and taxes.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps
