@@ -81,6 +81,31 @@ pub fn load_auto_run(path: &Path, config: &GalaxyConfig) -> GameState {
     GameState::from_original_auto_run(&data, &path.display().to_string(), config).unwrap()
 }
 
+/// [`load_auto_run`] with other dice, or as a person's game who gives no orders
+/// (`idle`). The dice are changed in the save itself: viceroys fill their build
+/// queues with them while it loads. `die` 0 is the save as it is.
+pub fn load_with_dice(path: &Path, config: &GalaxyConfig, die: u64, idle: bool) -> GameState {
+    let mut data = std::fs::read(path).unwrap();
+    if die > 0 {
+        // The generator's three states stand 21 bytes after this mark, big-endian.
+        let at = data.windows(8).position(|w| w == b"VSRGMMAG").unwrap() + 29;
+        let mut x = die.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x1234_5678_9abc;
+        for state in data[at..at + 12].chunks_exact_mut(4) {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let v = 1 + u32::try_from((x >> 20) % 29_999).unwrap();
+            state.copy_from_slice(&v.to_be_bytes());
+        }
+    }
+    let file = path.display().to_string();
+    if idle {
+        GameState::from_original(&data, &file, config).unwrap()
+    } else {
+        GameState::from_original_auto_run(&data, &file, config).unwrap()
+    }
+}
+
 /// Two saves of one game a turn apart: the one to play from and the one
 /// the original made of it.
 pub struct Turn {

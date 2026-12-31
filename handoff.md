@@ -1,9 +1,10 @@
-# Handoff: why a computer empire earned less on some single turns (row 7.4), 2026-12-30
+# Handoff: whether computer empires hold fewer planets at turn 100 (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
+([why a computer empire earned less on some single turns](docs/handoffs/dying-leaders/handoff.md),
+[which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
 [besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
 [whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
@@ -219,28 +220,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/computer-product.md). Protocol 134 (133 is unused).
+[Plan and figures](docs/plans/planets-more-games.md). Protocol 135.
 
-* **It was a rule.** When an entourage leader dies, or is struck down by an assassin or an event, the original still counts what the leader does
-  while the planets work that turn. The port took it away first, which cost that empire 3 to 14% for the turn. A leader hired at the end of a turn now
-  also counts from the next orders on, not while the turn is open ([`leaders.md`](docs/reverse-engineering/leaders.md), "Effects").
-* The turns that no dice could explain because of a leader now match. The computers' shortfall after one turn went from 0.08% to 0.03% of their product, and
-  their people grow 0.15% less instead of 0.20%. Of the rest, what I looked at was technologies found by luck; they come as often in both (1,509 against 1,516).
-* **It does not explain the planets.** Played on from turn 1 the computers still hold 98 planets at turn 100 against 103 (z 2.6), though their product there is
-  now 1.7% short instead of 2.9%.
+* **The gap is at most 2 planets of 96, not 5 of 103.** 28 new Easy games of the original, never compared before, have 96.4 planets for the eight computers
+  together at turn 100; played on in the port from their own turn 1 they have 94.3 (z 1.9, so 28 games do not tell it from chance). At turn 80 they are equal, 77.2 and 76.9.
+* **One rule was late.** People of its own that a task force finds on a planet (a splinter colony) make it the empire's colony the same turn in the original,
+  because task forces explore before people migrate and before the ownership check. In the port it came a turn later. It does not move the count at turn 100.
+  Single turns of 50 games (4,533 turns) now gain 4,829 planets against 4,823.
+* `planet_compare` changes the dice in the save before it loads (`common::load_with_dice`), and `MOO3_IDLE=1` plays a person who gives no orders.
 
 ## Left
 
-* The 98 against 103 planets, from ten games. No single turn shows a cause, and from turn 80 on both agree. More games of the original would say more than
-  another look at these ten.
-* One odd turn the other way: `h2_1` turn 120 empire 5 makes 12% less in the original than with any of 12 dice, all of it at star 17. Not looked into.
-* What [the thread on people under auto-run](docs/handoffs/auto-run-people/handoff.md), the threads after it and those before it list under "Left" stands, but for the lead on single turns.
+* **The 2 planets.** The older Easy and Hard games lean the same way, so a small rule may still be behind it. It builds up in turns 81 to 100 (22.4 gained against
+  24.4), all in planets where an empire's people grow into a colony; played on from the original's own turn 80 the two are equal (100.9 and 100.2, 22 games).
+* Planets that change owner without a war or a revolt: about one in ten games in the port, none in these 28 of the original. Not looked into.
+* Of 1,786 planets a lone system colony ship drew, 12 fall below half of what the port rates best, as if the best planet were not there. Too few to matter for the count.
+* A system colony ship that waits because others' ships are at its star draws again in the port after a load: the order in the save is not read.
+* The computers make 0.07% less on single turns of the Hard games (z 5), mostly turns 41 to 80. Not looked into. Nor is `h2_1` turn 120 empire 5.
+* What [the thread before](docs/handoffs/dying-leaders/handoff.md) and those before it list under "Left" stands, but for the planets.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `people_compare`'s `one_turn` changes the dice after the save has loaded. For one odd turn change them in the save's bytes instead, as the probe does.
-* When every planet of an empire is off by a like share, compare its leaders and technologies before its planets.
-* Technology effects of a loaded save stand in another order than in a game played on: compare them as sets.
-* `MOO3_RE/product134` has the probe (`zz_product.rs`: `empires` for leaders and effects, `product` for planets, `MOO3_WANT=game:turn:empire`),
-  the tables (`one.tsv`, `final/on1.tsv`) and scripts (`emp.py`, `pl.py`, `z.py`).
+* Ten games are too few for a figure that was picked because it stood out. Play new ones before looking for a cause.
+* A case where every die of the port agrees and the original differs may still be chance: an empire's choices are drawn before most dice matter. Count such cases both ways.
+* `MOO3_RE/planets135` has the 28 games (`games/`), tables and scripts: `batch.sh` plays rounds of six, `new.sh` and `on135.sh` play them on, `cmp.py`, `kinds.py`, `flow1.py` and `cases.py` compare, `probes/zz_case.rs` lists picks and saved requests.

@@ -5327,6 +5327,100 @@ fn empires_hire_entourage_leaders() {
     assert_ne!(before.empires[id].leader_effects, with);
 }
 
+/// People of its own that a task force finds on a planet make it the
+/// empire's colony that same turn: every star's turn, exploring included,
+/// comes before the ownership check.
+#[test]
+fn people_a_task_force_finds_are_a_colony_the_same_turn() {
+    use moo3_core::{Fixed, StarId};
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::reports::{kind, Value};
+    use moo3_sim::specials::{Class, Extra, Special};
+    // Only a person starts with task forces.
+    let setup = |i: u8| moo3_sim::EmpireSetup {
+        name: format!("E{i}"),
+        controller: moo3_sim::Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    };
+    let setups = [setup(0), setup(1)];
+    let mut s = moo3_sim::GameState::with_empires(5, &fleet_config(), &setups);
+    let id = s.empires[1].id;
+    let (home, orbit) = home_planet(&s, 1);
+    let planets = |s: &moo3_sim::GameState, star: StarId| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref();
+        system.map_or_else(Vec::new, |s| s.planets.clone())
+    };
+    let mut body = planets(&s, home)
+        .into_iter()
+        .find(|p| p.orbit == orbit)
+        .unwrap()
+        .body;
+    for r in &mut body.regions {
+        r.population = Fixed::ZERO;
+        r.holder = None;
+        r.buildings.clear();
+    }
+    // A planet as good as its own, at a star it has not seen.
+    let stars = (0..s.galaxy.systems.len() as u32).map(StarId);
+    let star = stars
+        .filter(|&t| !s.fog.is_explored(id, t))
+        .find(|&t| planets(&s, t).iter().any(|p| p.owner.is_none()))
+        .unwrap();
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let mut there = system.planets.iter_mut();
+    let p = there.find(|p| p.owner.is_none()).unwrap();
+    p.body = body;
+    p.specials = vec![Special {
+        class: Class::SplinterColony,
+        name: Tag::new("spSplnt"),
+        description: Tag::new("spSplntD"),
+        guard: 0,
+        durable: 50,
+        outreach: 0,
+        effect: Vec::new(),
+        discover: Vec::new(),
+        flags: [0; 2],
+        extra: Extra::Splinter {
+            max_pop: Fixed::from_int(3),
+            field_48: 0,
+        },
+    }];
+    let found = p.orbit;
+    let mut forces = s.fleets.task_forces.iter_mut();
+    let tf = forces.find(|t| t.owner == id && t.active()).unwrap();
+    tf.star = star;
+    let ships = tf.rings.core.iter().chain(&tf.rings.escorts);
+    for ship in ships.chain(&tf.rings.pickets) {
+        s.fleets.ships[ship.0 as usize].star = star;
+    }
+    let owner = |s: &moo3_sim::GameState| {
+        let all = planets(s, star);
+        all.iter().find(|p| p.orbit == found).unwrap().owner
+    };
+    let new = Some(Value::Planet { star, orbit: found });
+    let told = |r: &moo3_sim::TurnReport| {
+        let mut all = r.reports.iter();
+        all.any(|r| r.kind == kind::NEW_COLONY && r.value1 == new)
+    };
+    let mut before = s.clone();
+    let report = s.advance_turn();
+    assert_eq!(owner(&s), Some(id));
+    assert!(told(&report));
+    // Until network protocol 134 the colony came a turn later.
+    let past = moo3_sim::PastRules {
+        explores_after_settling: true,
+        ..Default::default()
+    };
+    let report = before.advance_by(&[], past);
+    assert_eq!(owner(&before), None);
+    assert!(!told(&report));
+    before.advance_by(&[], past);
+    assert_eq!(owner(&before), Some(id));
+}
+
 /// A planet whose people have all but gone is lost at the turn's end, and
 /// its owner is told.
 #[test]
