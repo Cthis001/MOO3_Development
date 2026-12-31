@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
+([Pinell V's most people in SURVEY](docs/handoffs/survey-second-look/handoff.md),
+[Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
 [one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
 [technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
 [the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
@@ -239,7 +240,7 @@ what they list under "Left", as do the older ones they name.
 ## Left
 
 * The player's empire buys up to 6% less additional research in late games where auto-run was switched on after loading a save. In unbroken auto-run games up to turn 101 it agrees, so it looks like the switch; late saves of an unbroken auto-run game would prove it.
-* What [the thread on Energy](docs/handoffs/energy-late-turns/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on research points.
+* What [the thread on Pinell V](docs/handoffs/survey-second-look/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on research points.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

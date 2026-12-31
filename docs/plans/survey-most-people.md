@@ -65,4 +65,5 @@ Not proved, so left as they were: the colony value, an empty region's moons,
 whose technologies count where migrants look for a place, and damage to a
 region on a planet nobody owns (all in that table). Not watched in the running
 original: SURVEY of another empire's planet, of the Guardian's, and any figure
-after a turn is played.
+after a turn is played. (Another empire's planet has been watched since:
+[`survey-second-look.md`](survey-second-look.md).)
