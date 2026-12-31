@@ -8974,6 +8974,7 @@ fn real_beaten_planets_lose_their_bases() {
 #[test]
 fn real_bombardment_knocks_down_buildings() {
     use moo3_sim::modifiers::Tag;
+    use moo3_sim::planet_buildings::{collateral, Leaves};
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
     let Some(install) = moo3_data::Install::from_env() else {
         eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
@@ -9031,8 +9032,8 @@ fn real_bombardment_knocks_down_buildings() {
     for _ in 0..20 {
         for i in 0..home.body.regions.len() {
             let research = &races.research;
-            destroyed +=
-                moo3_sim::planet_buildings::collateral(research, home, i, 0, 500, true, &mut rng);
+            let leaves = Leaves::Seats;
+            destroyed += collateral(research, home, i, 0, 500, leaves, &mut rng);
         }
     }
     assert!(destroyed > 0);

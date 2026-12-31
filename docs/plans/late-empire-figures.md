@@ -60,9 +60,8 @@ The parity check has a fifth set, turns 241 to 251 of one of these games
 * One planet (game `h3_5`, star 24, orbit 2) is bombed in the port on 31 of 51
   turns and never in the original. It alone puts its empire 2% short of people
   and 6% short of farms. Explained since: [the measurement, no rule](bombed-only-in-the-port.md).
-* Infrastructure -0.10% (z -11): on some single turns it rises by about 10 in
-  the original and with none of the dice in the port.
+* Infrastructure -0.10% (z -11). Found since: [three rules](late-infrastructure.md).
 * One empire (game `p5_3`, empire 9) has 1.4% fewer people and 4.6% fewer
   government areas after a turn. The same.
-* Taxes collected -0.065% (z -4.8), and the last tenth of the trade gap.
+* Taxes collected -0.065% (z -4.8; gone since, with the infrastructure), and the last tenth of the trade gap.
 * Task forces +0.7%, ship queues +0.4%.

@@ -27,7 +27,7 @@ use crate::ground::{Trooper, UnitRows};
 use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
 use crate::modifiers::Tag;
-use crate::planet_buildings::Ruin;
+use crate::planet_buildings::{Leaves, Ruin, FALLEN};
 use crate::system::{Body, Planet, Region, StarInfo, StarSystem};
 use crate::targets::Target;
 
@@ -246,8 +246,9 @@ fn region(r: &gam::Region) -> Region {
 
 /// What each planet of a save lost in the turn before, by star and orbit
 /// ([`Ruin`]): the planet's and its regions' buildings and the general areas
-/// marked destroyed.
-pub fn ruins(g: &gam::Galaxy) -> Vec<(usize, u8, Vec<Ruin>)> {
+/// marked destroyed, with the seats of government among the marked buildings
+/// of an area when `leaves` keeps those.
+pub fn ruins(g: &gam::Galaxy, leaves: Leaves) -> Vec<(usize, u8, Vec<Ruin>)> {
     let lost = |units: &[gam::Unit]| -> Vec<Tag> {
         let gone = units.iter().filter(|u| u.field_1c[0] != 0);
         gone.map(|u| tag(u.tag)).collect()
@@ -259,9 +260,23 @@ pub fn ruins(g: &gam::Galaxy) -> Vec<(usize, u8, Vec<Ruin>)> {
             let mut found: Vec<Ruin> = lost(&c.units).into_iter().map(Ruin::Planet).collect();
             for (i, r) in (0u8..).zip(&p.regions) {
                 found.extend(lost(&r.units).into_iter().map(|b| Ruin::Region(i, b)));
-                let areas = r.activities[..2].iter().flatten();
-                for a in areas.filter(|a| a.field_0c[0] != 0) {
-                    found.push(Ruin::Area(i, a.kind as u8));
+                // An area that stands takes the first slot when the one there
+                // is destroyed.
+                let mut stands = 0;
+                for a in r.activities[..2].iter().flatten() {
+                    let gone = a.field_0c[0] != 0;
+                    if gone {
+                        found.push(Ruin::Area(i, a.kind as u8));
+                    }
+                    let slot = if gone { usize::from(FALLEN) } else { stands };
+                    stands += usize::from(!gone);
+                    let seats = lost(&a.units).into_iter();
+                    found.extend(seats.filter_map(|b| leaves.seat(usize::from(i), slot, b)));
+                    let held = labourers(&a.population).len();
+                    if gone && held > 0 && leaves == Leaves::Seats {
+                        let held = u8::try_from(held).unwrap_or(u8::MAX);
+                        found.push(Ruin::Held(i, a.kind as u8, held));
+                    }
                 }
             }
             if !found.is_empty() {

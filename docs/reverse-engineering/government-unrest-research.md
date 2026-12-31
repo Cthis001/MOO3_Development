@@ -699,7 +699,38 @@ save went from 10,577 of 12,617 to 11,340 with the slave oppression and
 11,776 with the earlier labourers too (`tests/original.rs`,
 `saved_infrastructure_goes_by_last_turns_labourers`). On the saves of turns 1
 to 10 alone, 905 of 998 do: some home planets come out 0.01 short in every
-region at once, on some turns and not on others. The cause is not known.
+region at once, on some turns and not on others. That was the port counting the
+areas a third time (below).
+
+**What was destroyed counts once more** (2026-12-31,
+[plan](../plans/late-infrastructure.md)). A destroyed building or area is only
+marked (building `+0x1c`, area `+0xc`) and goes as its planet's own turn starts
+(`0x6a5760`, region slot 65 `0x6c12c0`). Empire slot 47 runs before that and does
+not look at the mark:
+
+* Slots 86 and 85 run slot 5 and slot 4 of every area, so a destroyed government,
+  military or recreation area gives its share once more. Its buildings no longer
+  work and give nothing (building `+0x1d`), so its level is the lowest.
+* Slot 5 and slot 4 look for a seat among all of an area's buildings (building slot
+  4), so a destroyed `SystSeat` or `ImpeSeat` still gives its system or sector share.
+* Region slot 87 (`0x6bff60`) puts every region building's values on the region's
+  list, so a destroyed `SanInfra`, `TransInf`, `PowerInf` or `CommInfr` still gives
+  its `Infrastr` +0.25.
+
+A seat lost because its planet changed hands (`0x6a2eb0`) is marked and cleared
+in one step and gives nothing.
+
+**The work factor is read once a turn** (`0x698ba0`, colony `+0x1f8`). Only planet
+slot 9 (`0x693430`) sets it back to -1; slot 49, which clears the lists for the
+second count, does not. On a planet with a government area the first count reads
+it, in the step after the orders (`0x4ac530`), so a planet bombed in that turn's
+battles still works by the people it had before them.
+
+In the port: `planet_buildings::with_fallen` and `with_ruined_buildings`, and
+`homeworld::Factors`, which the spending hands on to the ageing. Until network
+protocol 139 the port dropped what fell at once, read the factor after the
+battles, and counted the areas a third time to plan the planets' gifts, by who had
+worked in the turn itself; the regions kept that figure.
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 

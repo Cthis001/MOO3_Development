@@ -175,7 +175,7 @@ All are `capacity × efficiency`, added to the ledger:
   with `v` the pollution left for each region (planet slot 124, colony
   `+0xc4`; see "Pollution" below). It is 0 in every sample.
 - **Planet slot 136** (`0x698ba0`, pass 123) is colony `+0x1f8`, which
-  `0x693010` sets to -1 each turn; the first read fills it. With `u` the
+  planet slot 9 (`0x693430`) sets to -1 each turn; the first read fills it. With `u` the
   employed share (planet `+0x170`, the smaller of people and jobs, set by
   slot 31, over the people, slot 19) and `idle` planet `+0x48`: 1, unless
   `0 < u < 1`, when it is `2 - 1 / ((1 - idle - u) / u + 1)`, that is

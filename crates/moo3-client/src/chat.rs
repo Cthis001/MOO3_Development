@@ -160,21 +160,12 @@ impl Chat {
 
 /// The empires a person played before a turn and the computer plays
 /// after it: players who left (the host hands their empires to the AI).
+///
+/// The other way round says nothing: a saved game gives an empire back on its
+/// first turn to a player who was away when it was saved, and who has sat at
+/// the table with the others since. Who comes back is told by the host.
 pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<EmpireId> {
-    changed(before, after, moo3_sim::Controller::Ai)
-}
-
-/// The empires the computer played before a turn and a person plays
-/// after it: players who came back.
-pub fn rejoined(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<EmpireId> {
-    changed(before, after, moo3_sim::Controller::Human)
-}
-
-fn changed(
-    before: &moo3_sim::GameState,
-    after: &moo3_sim::GameState,
-    to: moo3_sim::Controller,
-) -> Vec<EmpireId> {
+    let to = moo3_sim::Controller::Ai;
     after
         .empires
         .iter()
@@ -240,8 +231,7 @@ mod tests {
         bo.controller = Controller::Ai;
         let bo = bo.id;
         assert_eq!(left(&before, &after), [bo]);
-        assert_eq!(rejoined(&after, &before), [bo]);
-        assert!(rejoined(&before, &after).is_empty());
+        assert!(left(&after, &before).is_empty());
     }
 
     #[test]

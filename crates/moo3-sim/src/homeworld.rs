@@ -1814,6 +1814,12 @@ pub(crate) struct EmpireEconomy<'a> {
     pub viceroys_ran: bool,
     /// [`crate::PastRules::conquests_in_battle`].
     pub conquests_in_battle: bool,
+    /// [`crate::PastRules::fallen_areas_idle`].
+    pub fallen_areas_idle: bool,
+    /// [`crate::PastRules::areas_counted_again`].
+    pub areas_counted_again: bool,
+    /// [`crate::PastRules::factors_after_battles`].
+    pub factors_after_battles: bool,
     /// An earlier build's rule ([`crate::PastRules::before_prompt_footing`]).
     pub owners_work_moons: bool,
     /// Others.
@@ -1899,6 +1905,9 @@ fn economies<'a>(state: &'a crate::GameState, effects: &'a [Vec<Entry>]) -> Vec<
             kept_orders: &e.kept_orders,
             viceroys_ran: false,
             conquests_in_battle: state.past.conquests_in_battle,
+            fallen_areas_idle: state.past.fallen_areas_idle,
+            areas_counted_again: state.past.areas_counted_again,
+            factors_after_battles: state.past.factors_after_battles,
             owners_work_moons: state.past.before_prompt_footing,
             sites: SiteRules::of(&state.past),
             military_grants: 0,
@@ -1921,6 +1930,7 @@ pub(crate) fn refresh_government_figures(state: &mut crate::GameState) {
         &Links::new(&state.galaxy),
         &economies(state, &effects),
         &FreshAreas::new(),
+        Factors::new(),
         Some(state.areas_counted()),
     );
     for (to, from) in regions_of(&mut state.galaxy.systems).zip(regions_of(&mut systems)) {
@@ -1956,6 +1966,7 @@ fn standing_modifiers(
         &links,
         &economies,
         &FreshAreas::new(),
+        Factors::new(),
         Some(state.areas_counted()),
     );
     let mut out: Vec<Vec<Modifiers>> = systems
@@ -2363,6 +2374,8 @@ type RegionLists = std::collections::BTreeMap<(usize, usize, usize), Vec<Entry>>
 struct AreaLists {
     planets: Vec<Vec<Vec<Entry>>>,
     regions: RegionLists,
+    /// The colony factor of every planet with a government area.
+    factors: Factors,
 }
 
 /// What joins the systems, by how far an area's push goes along it.
@@ -2481,6 +2494,11 @@ where
 /// [`crate::gov_areas::Staffing`]).
 pub(crate) type FreshAreas = std::collections::BTreeSet<(usize, usize, usize, usize)>;
 
+/// The colony factors read so far in a turn (colony `+0x1f8`), by star and place
+/// in its system. The first read works one out and the turn keeps it
+/// ([`crate::economy::planet_factor`]).
+type Factors = std::collections::BTreeMap<(usize, usize), Fixed>;
+
 /// Every area on every planet, with its kind.
 fn all_areas(
     systems: &[Option<StarSystem>],
@@ -2518,10 +2536,11 @@ fn government_areas(
     empires: &[EmpireEconomy<'_>],
     stood: &Labourers,
     fresh: &FreshAreas,
+    read: Factors,
 ) -> AreaLists {
     let now = labourers(systems);
     set_labourers(systems, stood);
-    let lists = push_areas(rules, systems, links, empires, fresh, None);
+    let lists = push_areas(rules, systems, links, empires, fresh, read, None);
     set_labourers(systems, &now);
     lists
 }
@@ -2559,7 +2578,9 @@ fn keep_figures(
         return;
     };
     for &(region, slot, v) in kept {
+        // One that is destroyed itself keeps nothing.
         let region = planet.body.regions.get_mut(region);
+        let region = region.filter(|r| r.areas.0[slot].is_some());
         let Some(figures) = region.and_then(|r| r.kept.get_mut(slot)) else {
             continue;
         };
@@ -2576,6 +2597,7 @@ fn push_areas(
     links: &Links,
     empires: &[EmpireEconomy<'_>],
     fresh: &FreshAreas,
+    mut factors: Factors,
     standing: Option<usize>,
 ) -> AreaLists {
     let counted = standing.unwrap_or(1);
@@ -2606,11 +2628,24 @@ fn push_areas(
         let mut areas = p.body.regions.iter().flat_map(|r| &r.areas.0);
         areas.any(|a| *a == Some(kind))
     };
+    // The planets where something fell since their last turn, as they are counted.
+    let mut fallen = std::collections::BTreeMap::new();
+    for (star, s) in systems.iter().enumerate() {
+        for (i, p, _, e, _) in owned_planets(rules, s.as_ref(), empires) {
+            if e.fallen_areas_idle {
+                continue;
+            }
+            if let Some(p) = crate::planet_buildings::with_fallen(p) {
+                fallen.insert((star, i), p);
+            }
+        }
+    }
     // How many military and recreation areas share each planet's and each
     // system's calming (the areas' slot 3).
     let mut shared = std::collections::BTreeMap::new();
     for (star, s) in systems.iter().enumerate() {
         for (i, p, o, e, info) in owned_planets(rules, s.as_ref(), empires) {
+            let p = fallen.get(&(star, i)).unwrap_or(p);
             for kind in CALMING.into_iter().filter(|&k| has(p, k)) {
                 let mods = planet_modifiers(&info, rules, e.effects, p);
                 let locals = locals(rules, &info, p);
@@ -2638,13 +2673,16 @@ fn push_areas(
     let mut pushes = Vec::new();
     for (star, s) in systems.iter().enumerate() {
         for (i, p, o, e, info) in owned_planets(rules, s.as_ref(), empires) {
+            let p = fallen.get(&(star, i)).unwrap_or(p);
             if count(p) > 0 {
                 let mods = planet_modifiers(&info, rules, e.effects, p);
                 let locals = locals(rules, &info, p);
                 let mut cx = planet_context(rules, &info, p, &mods, &locals);
                 cx.conditions.colony_factor = match standing {
                     Some(_) => crate::economy::standing_factor(p),
-                    None => crate::economy::planet_factor(p),
+                    None => *factors
+                        .entry((star, i))
+                        .or_insert_with(|| crate::economy::planet_factor(p)),
                 };
                 cx.conditions.slave_oppression = e.slave_oppression;
                 pushes.push((star, i, o, infrastructure_pushes(&cx, p, counted)));
@@ -2661,6 +2699,11 @@ fn push_areas(
             let mut mods = planet_modifiers(&info, rules, e.effects, p);
             mods.0.extend(lists.read(star, i, o));
             for (r, region) in p.body.regions.iter().enumerate() {
+                let ruin = crate::planet_buildings::with_ruined_buildings(p, r);
+                let region = match &ruin {
+                    Some(ruin) if !e.fallen_areas_idle => ruin,
+                    _ => region,
+                };
                 let m = crate::planet_buildings::region_modifiers(
                     &rules.research,
                     region,
@@ -2672,6 +2715,10 @@ fn push_areas(
         }
     }
     for (star, i, r, x) in regions {
+        let counted = fallen.get_mut(&(star, i));
+        if let Some(region) = counted.and_then(|p| p.body.regions.get_mut(r)) {
+            region.infrastructure = x;
+        }
         if let Some(region) = systems[star]
             .as_mut()
             .and_then(|s| s.planets.get_mut(i))
@@ -2682,6 +2729,7 @@ fn push_areas(
     }
     for (star, s) in systems.iter().enumerate() {
         for (i, p, o, e, info) in owned_planets(rules, s.as_ref(), empires) {
+            let p = fallen.get(&(star, i)).unwrap_or(p);
             if count(p) == 0 && !CALMING.iter().any(|&k| has(p, k)) {
                 continue;
             }
@@ -2752,6 +2800,7 @@ fn push_areas(
     AreaLists {
         planets: out,
         regions: lists.regions,
+        factors,
     }
 }
 
@@ -3111,6 +3160,8 @@ pub(crate) struct Spent {
     pub income: Vec<EmpireIncome>,
     /// The areas just finished.
     fresh: FreshAreas,
+    /// The colony factors the spending read.
+    factors: Factors,
     /// What forced labour reads of each planet, as it was before anything
     /// was finished.
     pub labour: Vec<(Held, crate::labour::Facts)>,
@@ -3131,12 +3182,13 @@ pub(crate) fn spend(
 ) -> Spent {
     let mut income = vec![EmpireIncome::default(); empires.len()];
     let before = all_areas(systems);
-    spend_budgets(rules, systems, links, empires, facts, &mut income, rng);
+    let factors = spend_budgets(rules, systems, links, empires, facts, &mut income, rng);
     let fresh = all_areas(systems)
         .difference(&before)
         .map(|&(star, i, r, slot, _)| (star, i, r, slot))
         .collect();
     Spent {
+        factors,
         income,
         fresh,
         labour: Vec::new(),
@@ -3262,13 +3314,10 @@ fn gift_loss(rules: &RaceRules) -> Fixed {
 fn plan_gifts(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    links: &Links,
     empires: &[EmpireEconomy<'_>],
     income: &mut [EmpireIncome],
-    stood: &Labourers,
-    fresh: &FreshAreas,
+    government: &AreaLists,
 ) {
-    let government = government_areas(rules, systems, links, empires, stood, fresh);
     let factor = rules.planet_ai.get("Gift2Emp").round();
     let loss = gift_loss(rules);
     for (star, s) in systems.iter_mut().enumerate() {
@@ -3320,7 +3369,7 @@ fn spend_budgets(
     turn: &SpendingFacts<'_>,
     income: &mut [EmpireIncome],
     rng: &mut GameRng,
-) {
+) -> Factors {
     let &SpendingFacts {
         building_rate,
         opening,
@@ -3333,6 +3382,7 @@ fn spend_budgets(
         empires,
         turn.stood,
         &FreshAreas::new(),
+        Factors::new(),
     );
     let mut granted: Vec<Vec<_>> = empires.iter().map(|_| Vec::new()).collect();
     // The planets that finish a system seat.
@@ -3622,6 +3672,7 @@ fn spend_budgets(
             crate::system::set_main(system, index);
         }
     }
+    government.factors
 }
 
 /// A system seat was finished on the planet `at`: it is its system's main
@@ -3801,7 +3852,7 @@ pub(crate) fn unrest_turn(
     effects: &[Entry],
     planet: &mut Planet,
     fallen: bool,
-    ruins: bool,
+    ruins: crate::planet_buildings::Leaves,
     dice: &mut GameRng,
 ) -> u32 {
     let gov = &rules.government;
@@ -3876,7 +3927,10 @@ pub(crate) fn produce(
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
     let mut piracy = turn.piracy.to_vec();
     let Spent {
-        mut income, fresh, ..
+        mut income,
+        fresh,
+        factors,
+        ..
     } = match turn.spent.take() {
         Some(spent) => spent,
         None => {
@@ -3907,7 +3961,10 @@ pub(crate) fn produce(
     income.resize_with(empires.len(), EmpireIncome::default);
     // The ageing step (`0x4ac190`) fills every modifier list afresh, so
     // what was just finished counts from here on.
-    let government = government_areas(rules, systems, links, empires, turn.spending.stood, &fresh);
+    let late = empires.iter().any(|e| e.factors_after_battles);
+    let read = if late { Factors::new() } else { factors };
+    let stood = turn.spending.stood;
+    let government = government_areas(rules, systems, links, empires, stood, &fresh, read);
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -4054,8 +4111,9 @@ pub(crate) fn produce(
                 .fallen
                 .contains(&(moo3_core::StarId(star as u32), planet.orbit));
             // No build with this rule left ruins.
+            let none = crate::planet_buildings::Leaves::Nothing;
             let fx = empire.effects;
-            let wrecked = unrest_turn(rules, unrest, fx, planet, fallen, false, shared);
+            let wrecked = unrest_turn(rules, unrest, fx, planet, fallen, none, shared);
             // The planet tells its owner how much its revolts pulled down
             // (`0x699630`, `RevoltDestroyBuildings`).
             if wrecked > 0 {
@@ -4076,12 +4134,15 @@ pub(crate) fn produce(
                 // Planet slot 40: the planet's rate plus its parents'.
                 tax_rate: total_rate,
                 slave_oppression: empire.slave_oppression,
-                colony_factor: crate::economy::working_factor(
-                    &rules.dea,
-                    &rules.research,
-                    planet,
-                    total_rate,
-                ),
+                colony_factor: match government.factors.get(&(star, index)) {
+                    Some(&read) if !late => read,
+                    _ => crate::economy::working_factor(
+                        &rules.dea,
+                        &rules.research,
+                        planet,
+                        total_rate,
+                    ),
+                },
                 pollution_factor: planet.budget.pollution.output_factor(),
                 ..Conditions::default()
             },
@@ -4204,15 +4265,17 @@ pub(crate) fn produce(
         i.taxes = empire_taxes(product, trade, e.taxes.empire);
         i.worked = (product, trade);
     }
-    plan_gifts(
-        rules,
-        systems,
-        links,
-        empires,
-        &mut income,
-        turn.spending.stood,
-        &fresh,
-    );
+    // The gifts go by the lists the turn worked with, and the regions keep the
+    // infrastructure they had.
+    let again = empires.iter().any(|e| e.areas_counted_again);
+    let government = match again {
+        true => {
+            let read = Factors::new();
+            government_areas(rules, systems, links, empires, stood, &fresh, read)
+        }
+        false => government,
+    };
+    plan_gifts(rules, systems, empires, &mut income, &government);
     (income, restless)
 }
 
