@@ -1,0 +1,75 @@
+# Plan: walk through the original's bugs (section 10)
+
+cthis asked (2026-12-31) to go through the original's bugs one by one and choose what version 1.3 fixes. This
+thread only asks and records. Each accepted fix gets its own plan row and thread. Fixes belong to the 1.3 rules;
+the original version keeps its behaviour.
+
+## Steps
+
+1. Sort the open bugs in [`original-bugs.md`](../original-bugs.md), what a player notices most first. Bugs with one
+   cause or one fix are one stop.
+2. Bring one stop at a time to cthis: what goes wrong, what a fix changes in play, a recommendation, and the
+   choices fix in 1.3, leave as the original, or later.
+3. Record each answer in the table below, in `original-bugs.md` and, when accepted, as a row in section 10 of the
+   [project plan](../project-plan.md). Merge every few stops.
+4. Offer what nobody would notice in play together at the end. Then write the handoff.
+
+## Left out
+
+* Not bugs, or withdrawn: 19, 24, 59, 90, 229.
+* Already corrected or not kept: 36 (in part), 44, 66, 84, 104, 122, 133, 136, 156, 157, 185, 196, 205, 213, 217, 222,
+  and the entries under "Fixed rather than kept" that say so.
+
+## Order and decisions
+
+Numbers are rows of `original-bugs.md`; words in quotes are entries without a number, further down that file.
+
+| Stop | Bugs | Decision |
+|---|---|---|
+| 1. Senate laws do nothing | 125, 97 | asked |
+| 2. Tribute grows every turn and never arrives | 92, 93 | |
+| 3. Sensors, ECM and cloaks do nothing in battle | "Sensors, ECM and cloaks" | |
+| 4. A battle called off costs a side its planet | 108, 220 | |
+| 5. Computers never ask whether a swap is fair | 60 (second), 58, 61, 62, 64, 65 | |
+| 6. Missile and fighter fleets run away | 34, 33, 32, 77 | |
+| 7. Spy missions that do nothing | 23, 224 | |
+| 8. An empire short of money scraps its fleet | 30 | |
+| 9. The ground battle's intensity is ignored | 67, 218 | |
+| 10. Ground combat race picks do nothing | 56 | |
+| 11. Nuclear, biological and chemical weapons anger nobody | 68 | |
+| 12. Unrest from taxes counts twice | 45 | |
+| 13. Military spending and unrest | 6 | chosen for 1.3 on 2026-12-22 (10.4) |
+| 14. Research screen figures | "TURNS REMAINING", "The top bar's forecast", 144 | |
+| 15. What ambassadors say, gifts | 115, 116, 117, 177, 178, 103 | |
+| 16. Demanding is free | 57, "How an offer is worded" | |
+| 17. Embargoes, sanctions and open borders | 63, 98, 99, 184 | |
+| 18. How computers choose enemies | 26, 95, 126, 226, 147 | |
+| 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | |
+| 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | |
+| 21. Where people settle and move | 227, 37, 38, 39, 40, 41, 42 | |
+| 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | |
+| 23. Expeditions from a black hole are lost | 163 | |
+| 24. Spies: escape, checks, scandals, refunds | 25, 88, 164, 225, "A spy taken out of training" | |
+| 25. Militia gear, dead transports, allies' troops | 186, 198, 107, 106, 179, 69, 146 | |
+| 26. Spaceport trade | 52, 53, 54, 55 | |
+| 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | |
+| 28. Breakaway empires lose their technology | 130 | |
+| 29. Nebulae do nothing | 85 | |
+| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | |
+| 31. How space battles look and end | 207, 201, 102, 72, 76, 86, "Every task force starts", "Planets stand on their heads", "A notch of the wheel", "The shots seen", "The first ways", "Fighters now and then", "Some shadows" | |
+| 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228 | 101 chosen for 1.3 on 2026-12-22 (10.5) |
+| 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | |
+| 34. Powers and natives counted wrong | 35, 109 | |
+| 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | |
+| 36. Task force screen | 111, 112, 113, 114, 119, 165 | |
+| 37. Ship Design screen | 91, 137 to 141, 169 to 174, 182, 187 to 189, 208, 210 to 212 | |
+| 38. Planet and system screens | 148, 149, 150, 151, 166, 175, 180, 181, 194, 223, "Opening a planet's screen again", "A click on the star system screen's", "A press on the scroll track" | |
+| 39. Planets list | 142, 145 | |
+| 40. Saves and multiplayer setup | 14, 200, 215, 216, 230, "REFRESH SERVERS", "An address cannot be typed" | |
+| 41. Victory screen | 121, "The arrows of a sideways", "A click on the HISTORY", "The end screen's HISTORY" | |
+| 42. Keys, notes and clock | 79, 87, 135, 143, 183, "The `m` key", "Escape can stop", "`c` pressed", "`h`, `s`, `f`", "Ctrl+S" | |
+| 43. Personnel and scheduler lists | 120, 158, 176, 197, 206 | |
+| 44. Small money and building figures | 7, 13, 60 (first), 80, 81, 82, 83, 123, 128, 129, 131, 132, 1, 3, 4, 9 | |
+| 45. City overlay on planets | 96 | left out for now on 2026-12-22 (10.1) |
+| 46. Buildings that stop working | 100 | "do nothing now" on 2026-12-22 (10.3) |
+| 47. Too small to notice, together | 2, 5, 8, 10, 11, 15, 16, 17, 18, 20, 21, 70, 71, and the rest | |
