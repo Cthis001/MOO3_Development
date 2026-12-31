@@ -1,9 +1,10 @@
-# Handoff: do empires go bankrupt more often than in the original? (row 7.4), 2026-12-30
+# Handoff: besieging troops that seemed to vanish (row 4.6), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([numbers the original misreads in its tables](docs/handoffs/misread-tables/handoff.md),
+([whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
+[numbers the original misreads in its tables](docs/handoffs/misread-tables/handoff.md),
 [how spies fare in the field and in prison](docs/handoffs/spy-fates/handoff.md),
 [what waits in an original save's messages](docs/handoffs/pending-diplomacy/handoff.md),
 [a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
@@ -215,25 +216,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/bankruptcies.md). No rule was changed, so the protocol stays 132 and 134 is free.
+[Plan and outcome](docs/plans/vanished-besiegers.md). No turn rule changed, so the protocol stays at 132 and 134 is free.
 
-* **They do not.** QA's port game fell to bankruptcy on turn 183 and its original game went on to turn 418; that was chance.
-* **The money is the same.** Treasuries against gross product, and how often an empire is in debt, agree at every stage of 35 games of the original.
-* **The fall is the same.** Three of the original's own games ended in bankruptcy. Played on in the port, each has the same treasury to the
-  last AU and falls on the same turn.
-* **It is as rare.** Without orders, by turn 81 at Hard: 3 of 22 games in the original, 5 of 66 in the port. In both the empire had been taken down to its last planet first;
-  the debt is the end of a lost war, not its cause. With QA's set-up under auto-run none of 40 port games to turn 200 had a bankruptcy.
+* **The troops did not vanish.** In QA's save they lost their last region in the ground battle of the turn before the one QA ended. The SitRep of that turn
+  said "Your invasion has failed", and the 4 of 5 units left went to the reserve. The original does the same (`0x595400`, `0x5952b0`, `0x59d920`).
+* **QA's reader showed the turn before.** A save holds the state from *before* its last turn, and the game plays that turn as it loads.
+* **Corrected: a resumed network game opened with an empty SitRep**, so news of the last turn was lost to whoever stopped there. Each player now
+  gets their own, as in a loaded game played alone.
+
+## Checked
+
+* QA's save in two client windows: both open on turn 96 with their SitRep, the attacker's with "Your invasion has failed".
+* A test of each: `real_besiegers_who_lose_their_last_region_go_to_the_reserve`, `a_resumed_network_game_opens_on_its_last_turns_news`.
+* The whole test suite: results are in the pull request.
 
 ## Left
 
-* Under auto-run the player's empire holds somewhat fewer people and planets than in the original from turn 80 on (Cluster Small, Easy, 8 computers; 13 games against 30, about 2 spreads). It is
-  one look among many and was not followed; more games of either would tell.
-* What [the thread before](docs/handoffs/misread-tables/handoff.md) and those before it list under "Left" stands.
+* In the original the host's save holds one SitRep, the saver's. What another player sees there after a resume was read from the code, not watched.
+* What [the thread before](docs/handoffs/bankruptcies/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* An empire that has just fallen stands in the original's last autosave with a treasury of 0 and its planet still there. The debt is in the save before.
-* A bankruptcy at a few hundred AU means a gross product smaller than that. Look at when the planets went, not at the money.
-* `MOO3_RE/idle121/play/games` are games of a person who gives no orders, not of auto-run. `MOO3_IDLE=1` plays the like in `whole_games`.
-* `MOO3_RE/money134` has the tables of all games (`orig_all.tsv`, `port_*.tsv`, `giant.tsv`) and the scripts that compare them (`cmp.py`, `idle.py`, `rank.py`).
+* To read a port save, play its last turn: `SaveGame::replay_started`, not `SaveGame::stored`. The number on screen is the state's turn and one more.
+* `troop_pool` has empty places. Count `iter().flatten()`; CREATE GROUND TRANSPORT lists only units that are not regrouping.
+* The original's saves say little of besieged planets: of 5,447 read, 10 pairs of turns have troops on an enemy's planet at the start.
+* `MOO3_RE/vanish134` has the probes (`vanish.rs` plays a save on and prints its sieges, `sieges.rs` follows those of the original) and `win/`, which resumes QA's save in two windows.
