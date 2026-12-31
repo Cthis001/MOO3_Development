@@ -334,6 +334,9 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         if !past.loads_destroyed_buildings {
             state.empires[1].treasury += 4000;
         }
+        if !past.loads_without_items {
+            state.empires[1].treasury += 50_000;
+        }
         Ok(state)
     };
     let all = moo3_sim::PastRules::ALL;
@@ -351,7 +354,11 @@ fn a_game_begun_without_the_originals_kept_orders_loads() {
         .find(|p| p.loads_destroyed_buildings)
         .unwrap();
     assert!(!ruined.loads_ruins_by_slot);
-    for past in [today, ruined, by_slot, plain, bare, seen, before] {
+    let bare_words = all.into_iter().find(|p| p.loads_without_items).unwrap();
+    assert!(!bare_words.loads_destroyed_buildings);
+    for past in [
+        today, bare_words, ruined, by_slot, plain, bare, seen, before,
+    ] {
         let mut state = start(past).unwrap();
         let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
         save.original = Some(Vec::new());

@@ -179,7 +179,16 @@ original's. In outline:
   * A message (`0x5b5a10`) is a kind (1 to 33), then the class's
     reader (slot 25), around the base `0x5d6d00`. The base can hold a
     counter-offer of three exchange items (`0x5b92a0`: `ff` for none,
-    else a kind, 0 to 5).
+    else a kind, 0 to 5). A gift, a demand and an exchange hold three of the
+    sender's and three of the receiver's.
+  * An item is its kind and three numbers, its worth to the message's sender
+    and receiver and the weight it was drawn by, then: a planet (2) its
+    reference (star in the second byte, orbit in the third); a technology (3)
+    its tag; a promise (4) the pronouncement's kind; one about a third empire
+    (5) that kind and the empire's slot. Money (0) adds nothing.
+  * Only messages of turns that are over are in a save. One sent before SAVE
+    GAME in the turn being played is not
+    ([original-bugs.md](../original-bugs.md), 217).
 * **The senate** (`0x608cc0`). The members, then laws and bills. Each
   is a letter for its class (`0x5c4770`), then `0x6086c0` with each
   empire's vote. `M` and `p` have four bytes more.
