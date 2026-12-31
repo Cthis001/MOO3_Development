@@ -244,8 +244,9 @@ pub use turn::{
 /// 134 a leader who dies still helps its empire for the rest of that turn (133
 /// was given to other work);
 /// 135 task forces explore before people migrate and settle, so people a scout
-/// finds are a colony the same turn.
-pub const PROTOCOL: u16 = 135;
+/// finds are a colony the same turn;
+/// 136 no empire researches the Antaran field.
+pub const PROTOCOL: u16 = 136;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

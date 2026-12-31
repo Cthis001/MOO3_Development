@@ -254,7 +254,7 @@ them; they match the port's offsets:
   available, 3 known).
 
 Tags keep the first eight characters of an id: `PolyBldMt` is saved as
-`PolyBldM`. The Antaran field is not saved until an empire has it.
+`PolyBldM`. The Antaran field is never saved: no empire has it.
 
 ## The galaxy (pass 115)
 

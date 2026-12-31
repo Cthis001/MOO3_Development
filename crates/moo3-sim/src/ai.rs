@@ -2772,13 +2772,16 @@ fn research(
     let points = e.research.clamp(0, i64::from(u32::MAX));
     let mut tech = e.tech.clone();
     tech.allocate(r, points, false);
+    // The ministry goes over the fields its empire has.
+    let open: Vec<usize> = (0..r.fields.len()).filter(|&f| r.opens(f)).collect();
     let mut s = Sliders {
-        fields: tech.fields.iter().map(|f| f.slider).collect(),
+        fields: open.iter().map(|&f| tech.fields[f].slider).collect(),
         schools: tech.schools.iter().map(|s| s.slider).collect(),
-        field_school: r.fields.iter().map(|f| f.school).collect(),
+        field_school: open.iter().map(|&f| r.fields[f].school).collect(),
         field_target: (0..r.schools.len())
             .map(|k| {
-                let n = r.fields.iter().filter(|f| f.school == Some(k)).count();
+                let n = open.iter().filter(|&&f| r.fields[f].school == Some(k));
+                let n = n.count();
                 Fixed::from_int(100).div_int(n as i64)
             })
             .collect(),
@@ -2786,8 +2789,11 @@ fn research(
     };
     if let Some(app) = plan.project {
         for (f, _) in crate::research_requests::short_fields(r, &e.tech, app) {
-            if let Some(k) = s.field_school.get(f).copied().flatten() {
-                s.move_field(f, 10, false);
+            let Some(at) = open.iter().position(|&o| o == f) else {
+                continue;
+            };
+            if let Some(k) = s.field_school[at] {
+                s.move_field(at, 10, false);
                 s.move_school(k, 10, false);
             }
         }
@@ -2797,9 +2803,9 @@ fn research(
     // A person's sliders are their own after turn 1 (`0x6585a0`).
     let fields = if sliders { &s.fields[..] } else { &[] };
     let schools = if sliders { &s.schools[..] } else { &[] };
-    for (f, &v) in r.fields.iter().zip(fields) {
+    for (&f, &v) in open.iter().zip(fields) {
         out.push(Command::SetFieldSlider {
-            field: f.id.clone(),
+            field: r.fields[f].id.clone(),
             slider: v,
             raw: true,
         });
