@@ -1,9 +1,10 @@
-# Handoff: Energy from turn 200 to 250 (row 7.4), 2026-12-31
+# Handoff: research points from turn 200 on (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
+([Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
+[one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
 [technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
 [the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
 [nothing of a network game stays once it is over](docs/handoffs/network-game-left/handoff.md),
@@ -227,22 +228,23 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/energy-late-turns.md). No rule and no code changed; the protocol stays at 136.
+[Plan and figures](docs/plans/late-research-points.md). `PROTOCOL` is 137.
 
-* **Energy a third of a level behind from turn 200 to 250 is chance.** Its part of the points gained there is the same as in the original, and from turn 250 to 400 its level is too.
-* The research points are shared out as in the original: Energy's share is off by 0.02 points of 100 over 23,668 single turns (z -1.1), and by 0.008 (z -0.4) over the turns not looked at first.
-* Nothing of the Antaran field is in the original's saves, so none of it is left after loading one.
+* **Empires gained about 3% fewer research points a turn late in the game, and that was a rule, not chance.** Two causes, both corrected; five late games not used to find them go from -3.2% (z -8.6) to +0.05% (z +0.5).
+* **Terraforming** is wanted for the people with the most on a planet, not for the owner's race, so planets of other races keep more money for research.
+* **The empire's research capacity** also counts the regions its star systems list besides its planets, which makes the budget's additional research cheaper.
+* Older saves keep both old rules (`terraforms_for_owner`, `listed_regions_idle` in `PastRules`).
 
+@@STEPS@@
 ## Left
 
-* From turn 200 on the port's empires gain 6.8% fewer points in all fields together over 25 turns (z -2.3, but only 4 games, and empires that collapse weigh heavily). Not looked into; it may be chance.
-* Single turns were compared up to turn 101 only: the original's later games have a save every 25 or 50 turns.
-* What [the thread on star 17](docs/handoffs/star-17-product/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on Energy.
+* The player's empire buys up to 6% less additional research in late games where auto-run was switched on after loading a save. In unbroken auto-run games up to turn 101 it agrees, so it looks like the switch; late saves of an unbroken auto-run game would prove it.
+* What [the thread on Energy](docs/handoffs/energy-late-turns/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on research points.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* More dice in the port do not make more games of the original: 16 dice left the gap as it was, since the original has one run of each. Look for other games or other turns instead.
-* With seven fields and several stretches of turns, one figure at z 2.7 is no surprise. Test it on turns not used to find it.
-* `MOO3_RE/planets135/games` has 28 games with a save on each of turns 1 to 102; the best data for a rule of a single turn. All of them take about 9 minutes with two dice.
-* `MOO3_RE/energy137` has the scripts (`every.sh` and `every.py` for single turns, `steps.sh` and `steps.py` for stretches) and the tables.
+* Compare the computers and the player apart: my late games have auto-run switched on by hand, and the player's budget is off for it.
+* Means of per cent are thrown about by empires with few points. Weigh by points, or look at the median too.
+* The list of regions in a save (`references`) is star, orbit, moon and region, a byte each from the top.
+* `MOO3_RE/research137` has 14 late stretches of the original with a save every turn (`games/`, from turn 101 to 200 up to turn 176 or 251), the scripts (`one.sh`, `src.py`, `noplayer.py`) and the tables. `crates/moo3-sim/tests/research_compare.rs` is the tool.

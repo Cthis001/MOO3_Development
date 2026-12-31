@@ -22,3 +22,45 @@ games.
 6. **Checks**: format, clippy, all tests, `driver.sh parity`, the named saves
    and the 247 older saves.
 7. Plan row, hand-off, pull request, merge once Windows and Linux are green.
+
+## Outcome (2026-12-31)
+
+**It is a rule, two of them, both corrected (`PROTOCOL` 137).** Every figure is
+the port less the original after one turn from the original's own save, in per
+cent of the original's points; z is how many standard errors that is from none.
+
+| Games, turns | Empire turns | Before | Both corrected |
+|---|---|---|---|
+| Computers, 8 games, 36 to 100 | 576 | -0.41 (z -3.3), the first one corrected | -0.01 (z -0.1) |
+| Computers, 4 games, 200 to 251, where the causes were found | 68 | -3.61 (z -5.2) | +0.30 (z +2.0) |
+| Computers, 5 other games, 145 to 251, not used to find them | 427 | -3.20 (z -8.6) | +0.05 (z +0.5) |
+
+In four more games (turns 104 to 249, 595 empire turns) single empires with few
+points move the mean too much; weighted by points the computers go from -2.1% to
+-0.1%. The New Orions agreed all along.
+
+**1. Terraforming for the wrong people.** The viceroy decides how much of a
+planet's money terraforming wants. The port went by the climate the owner's race
+likes; the original goes by the people with the most there, and rounds the
+step's cost up ([planet-governor.md](../reverse-engineering/planet-governor.md),
+[terraforming.md](../reverse-engineering/terraforming.md)). Empires that rule
+many planets of other races, as they do late, put money into terraforming that
+the original puts into research. In one game an empire was 11.7% behind for it.
+
+**2. Regions a system still lists.** The budget's additional research is bought
+in price steps over the empire's research capacity. The original adds to that
+capacity the research of every region a star system lists for the empire besides
+its planets: its regions on planets nobody owns, and regions it lost that never
+came off the list ([economy-turn.md](../reverse-engineering/economy-turn.md)).
+In the saves the capacity is up to 150 above the planets' sum, and those
+regions' research follows it (23.9 against 24.4, 50.7 against 51.0, 37.6 against
+39.6; 128 against 150 in the worst case, where the regions' own buildings are
+left out of the quick sum).
+
+**Not a rule as far as seen: the player's empire.** In my late games its
+additional research is up to 6% of its points lower in the port. In the same
+games, up to turn 101, where the original's own auto-run played it, the budget
+item is mostly the same to the unit, and it differs from the first turns after I
+loaded the save and switched auto-run on. So I put it down to that switch, which
+the port's loader cannot see in a save. I have no late saves of an unbroken
+auto-run game with a save every turn to prove it.
