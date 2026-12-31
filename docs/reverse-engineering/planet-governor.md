@@ -480,7 +480,11 @@ money"). A person's kept shares are
 `a_persons_shares_hold_the_split`, `real_kept_shares_hold_the_viceroy`);
 a computer empire's planets have none. Until 2026-12-24 the viceroy moved
 a person's shares the next turn. The race for
-terraforming's class test is the owner's.
+terraforming's class test is that of the most numerous people on the planet
+(slot `0x2a8`), and what the next step costs is rounded up (`0x6f3bb0`). Until
+network protocol 137 the port took the owner's race: on planets where another
+people is the larger part the viceroy put an eighth to a fifth of its money
+into a climate the original leaves alone, and that came out of research.
 
 ### Asking for research (`0x643190`)
 

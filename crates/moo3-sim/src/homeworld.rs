@@ -2977,11 +2977,90 @@ impl Working {
     }
 }
 
+/// What the regions in each empire's system lists research, by its place in
+/// `empires`.
+///
+/// An empire's research capacity (`+0x118`) is summed over its systems, and a
+/// system (`tSystemImp` slot 21, `0x6db070`) adds the regions it lists
+/// (`+0x70`) to its planets: the empire's own on planets nobody owns, and
+/// those it lost without their coming off the list
+/// ([`crate::system::OldClaim`]), which count for it whoever they work for
+/// now. Each region works out what it makes by its planet's owner or, with
+/// none, by who holds it.
+fn listed_research(
+    rules: &RaceRules,
+    systems: &[Option<StarSystem>],
+    empires: &[EmpireEconomy<'_>],
+    working: &[Working],
+) -> Vec<Fixed> {
+    let mut sums = vec![Fixed::ZERO; empires.len()];
+    for (star, system) in systems.iter().enumerate() {
+        let Some(system) = system else { continue };
+        for (holder, index, region) in system.listed_regions() {
+            let Some(slot) = empires.iter().position(|e| e.id == holder) else {
+                continue;
+            };
+            let planet = &system.planets[index];
+            let worked = working
+                .iter()
+                .find(|w| (w.star, w.index) == (star, index))
+                .map(|w| crate::economy::region_research(&w.context(rules), planet, region));
+            sums[slot] += worked
+                .or_else(|| unowned_research(rules, empires, planet, region))
+                .unwrap_or(Fixed::ZERO);
+        }
+    }
+    sums
+}
+
+/// What a region of a planet nobody owns researches, as whoever holds it
+/// reads it; natives have no empire's modifiers.
+fn unowned_research(
+    rules: &RaceRules,
+    empires: &[EmpireEconomy<'_>],
+    planet: &Planet,
+    region: usize,
+) -> Option<Fixed> {
+    let here = planet.body.regions.get(region)?;
+    let holder = here
+        .holder
+        .and_then(|h| empires.iter().find(|e| e.id == h))
+        .and_then(|e| Some((e, rules.race_for(e.id, e.race)?)));
+    let (info, mods) = match holder {
+        Some((e, info)) => (info, planet_modifiers(&info, rules, e.effects, planet)),
+        None => (rules.people(here.others()?)?, Modifiers::default()),
+    };
+    let locals = match holder {
+        Some(_) => locals(rules, &info, planet),
+        None => Vec::new(),
+    };
+    let context = Context {
+        dea: &rules.dea,
+        base: &rules.base_values,
+        population: &rules.population,
+        species: species_of(&info, &rules.population, planet),
+        mods: &mods,
+        state_mods: &rules.state_mods,
+        conditions: Conditions {
+            colony_factor: planet.economy.factor,
+            pollution_factor: planet.budget.pollution.output_factor(),
+            ..Conditions::default()
+        },
+        research: &rules.research,
+        locals: &locals,
+    };
+    Some(crate::economy::region_research(&context, planet, region))
+}
+
 /// What else a turn of [`produce`] reads.
 pub(crate) struct TurnFacts<'a> {
     /// The regions' unrest is settled before their planets work, an earlier
     /// build's rule ([`crate::PastRules::unrest_before_work`]).
     pub unrest_first: bool,
+    /// The regions an empire's systems list besides its planets add no
+    /// research, an earlier build's rule
+    /// ([`crate::PastRules::listed_regions_idle`]).
+    pub listed_idle: bool,
     pub spending: SpendingFacts<'a>,
     /// What the planets did with their budgets before the turn's battles
     /// ([`spend`]). Without it they spend here first: as a game is made, and
@@ -4014,6 +4093,14 @@ pub(crate) fn produce(
         pollution.refresh(&planet.economy, &rules.base_values, &work.mods);
         income[slot].research_capacity += planet.economy.research;
         working.push(work);
+    }
+    if !turn.listed_idle {
+        for (sum, listed) in income
+            .iter_mut()
+            .zip(listed_research(rules, systems, empires, &working))
+        {
+            sum.research_capacity += listed;
+        }
     }
     // Ports trade before any planet's goods are shared or taxed.
     let mut trade_links = vec![Vec::new(); systems.len()];

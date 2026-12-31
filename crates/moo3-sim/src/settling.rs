@@ -822,6 +822,7 @@ mod tests {
         };
         let at = |s: &StarSystem| present(&[Some(s.clone())])[0].clone();
         assert_eq!(at(&s), [(me, false), (winner, false)]);
+        assert_eq!(s.listed_regions(), [(me, 0, 0), (winner, 0, 2)]);
 
         s.settle_claims(orbit, winner);
         s.planets[0].owner = Some(winner);
@@ -830,6 +831,8 @@ mod tests {
         }
         assert_eq!(at(&s), [(winner, true), (me, false)]);
         assert_eq!(s.old_claims.len(), 1);
+        // What the lost region makes still counts for who lists it.
+        assert_eq!(s.listed_regions(), [(me, 0, 0)]);
 
         // Left empty and settled by the one listed there: its entry goes.
         s.planets[0].owner = None;

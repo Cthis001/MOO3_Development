@@ -373,6 +373,26 @@ pub struct OldClaim {
 }
 
 impl StarSystem {
+    /// The regions the empires' systems here list besides their planets
+    /// (`tSystemImp` `+0x70`), each with the empire that lists it, its
+    /// planet's place among the planets and its own place there: those held on
+    /// planets nobody owns, then the old claims.
+    pub(crate) fn listed_regions(&self) -> Vec<(EmpireId, usize, usize)> {
+        let mut out = Vec::new();
+        for (i, planet) in self.planets.iter().enumerate() {
+            if planet.owner.is_none() {
+                let regions = planet.body.regions.iter().enumerate();
+                out.extend(regions.filter_map(|(r, region)| Some((region.holder?, i, r))));
+            }
+        }
+        out.extend(self.old_claims.iter().filter_map(|c| {
+            let i = self.planets.iter().position(|p| p.orbit == c.orbit)?;
+            let region = usize::from(c.region);
+            (region < self.planets[i].body.regions.len()).then_some((c.empire, i, region))
+        }));
+        out
+    }
+
     /// A planet nobody owned becomes `owner`'s: what the empires' lists of
     /// regions make of it ([`OldClaim`]). Call it while the regions are
     /// still held as they were.

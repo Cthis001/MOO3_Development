@@ -15,7 +15,7 @@ z 2.2, but as if each farm went by itself. A planet can lose ten in one turn, so
 
 ## Outcome (2026-12-31)
 
-**Chance. No rule and no code changed; the protocol stays at 136.** Farms gone in one turn from planets that kept their owner, all empires, from turn 25 on:
+**Chance. No rule and no code changed.** Measured with protocol 136; 137, which came since, changes terraforming and research, not how buildings are lost. Farms gone in one turn from planets that kept their owner, all empires, from turn 25 on:
 
 | | Original | Port, a run | z by planet and turn | z by game |
 |---|---|---|---|---|

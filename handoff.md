@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
+([research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
+[Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
 [Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
 [one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
 [technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
@@ -229,7 +230,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/farm-losses.md). No rule and no code changed; the protocol stays at 136 (138 was not used).
+[Plan and figures](docs/plans/farm-losses.md). No rule and no code changed; the protocol stays at 137 (138 was not used).
 
 * **Computer empires lose as many hydroponic farms as in the original.** On 28 games not looked at before: 393 in the original, 380 in the port (z -0.6).
 * Most farms go when a planet is bombed. On planets bombed in both games the port destroys as many farms (-0.01 a planet, give or take 0.07) and as many buildings in all (-0.08, give or take 0.08).
@@ -237,7 +238,7 @@ what they list under "Left", as do the older ones they name.
 
 ## Left
 
-* What [the thread on SURVEY](docs/handoffs/survey-first-look/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on farms.
+* What [the thread on late research points](docs/handoffs/late-research-points/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on farms.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
