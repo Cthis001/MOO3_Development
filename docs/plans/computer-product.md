@@ -35,7 +35,7 @@ struck down by an assassin or an event, still helps while the planets work. The 
 | `h1_4` 109, empire 6 | 78,748 | 72,713 to 78,781 | the same | luck: a technology, 2 of 12 |
 | `h3_3` 117, empire 6 | 80,566 | 65,981 to 80,867 | the same | luck, 4 of 12 |
 | `h3_4` 109, empire 5 | 44,370 | 39,677 to 40,216 | the same | a technology found that no dice of ours found |
-| `h2_1` 120, empire 5 | 52,428 | 59,693 to 59,999 | the same | not looked into: less in the original, all at one star |
+| `h2_1` 120, empire 5 | 52,428 | 59,693 to 59,999 | the same | luck: a spy wrecked a building at the capital, 29 of 600 dice ([looked into later](star-17-product.md)) |
 
 `h3_3` turns 132 and 136 (less in the original) are within what the dice give.
 
