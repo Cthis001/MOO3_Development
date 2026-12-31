@@ -1,9 +1,10 @@
-# Handoff: late empire figures and trade through wormholes (row 7.4), 2026-12-31
+# Handoff: research shares on turn 1 (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
+([late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
+[network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
 [research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
 [Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
@@ -232,29 +233,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/late-empire-figures.md). `PROTOCOL` is 138.
+[Plan and figures](docs/plans/turn-1-research-shares.md). No rule and no code changed; the protocol stays at 138, so 139 is free.
 
-* **Of all the empires' figures but research, what planets earn by trade was furthest off on turns 200 to 250, and that was a rule.** Computers were 0.33% short, the New Orions 1.17%, single empires up to 9.5%.
-* **The original's spaceports trade through wormholes too**, besides lanes and off-road links. Corrected; a tenth of the gap is left (-0.03% and -0.10%). On turns 250 to 385, not used to find it, the median empire goes from -0.09% to -0.05%.
-* Older saves keep the old rule (`wormholes_untraded` in `PastRules`). The 247 older saves all load to their last turn.
-* **A fifth parity set**, turns 241 to 251 (`MOO3_RE/floors_late`), which fails with the old rule. All floors now watch trade as well.
-* Row 230 in [original-bugs](docs/original-bugs.md): resumed network games that swap empires.
+* **The six schools' shares on turn 1 spread as far in the original as in the port.** QA's four narrow games were luck: 27% of the original's empires have a share of 12 or less, 30% of the port's.
+* **The port's rule, rolled with the original's own dice, gives the player's exact shares in 159 of 164 of its saves.** So no rule is missing there.
+* The Antaran field (protocol 136) has no part in these shares.
 
 ## Left, as leads
 
-* **The New Orions' treasury** is 2.3% short on turns 200 to 250 (z -5.1) and 10.9% on turns 250 to 385 (z -7.9). The largest one left; not traced.
-* **A planet bombed only in the port**: game `h3_5`, star 24, orbit 2, bombed on 31 of 51 turns and never in the original. It alone puts empire 3 2% short of people and 6% of farms.
-* **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
-* `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
-* Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
-* What [the thread on network messages](docs/handoffs/plain-network-messages/handoff.md), the threads before it and those they name list under "Left" stands.
+* Nothing of this one. What [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands; its first is the New Orions' treasury.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A mean gap of 0.3% can be a whole rule missing at a few stars. Look at the worst empires, then at their planets, before calling it chance.
-* Leave the player out: auto-run was switched on by hand in these games, and the player's figures are off for it.
-* From turn 250 on wars throw the sums about. Use the median empire.
-* `MOO3_RE/floors_late` must stay as it is, like the other four parity folders.
-* `MOO3_RE/figures138` has the scripts (`one.sh`, `gap.py`, `odd.py`, `oddp.py`, `star.py`), the tables and 17 stretches of the original between turns 250 and 386 with a save every turn (`games/`). `crates/moo3-sim/tests/empire_compare.rs` is the tool.
-* About half the copies of the original started together stay blank; play the missing ones again.
+* The original's turn 1 save is written before turn 1's orders. What the advisers did on turn 1 is in the save of turn 2.
+* **A roll can be checked exactly, not only counted.** A save's seeds give each computer player's and the player's own dice (`MOO3_RE/shares139/dice.py`). If the port's rule gives the original's result at a like place in the stream in game after game, the rule is right, whatever a count of 100 games seems to say.
+* One figure of dozens can look impossible by chance. The player's Energy share did.
+* When dropping copies of a game, compare whole saves, not single empires: many empires have the same even shares and no points.
