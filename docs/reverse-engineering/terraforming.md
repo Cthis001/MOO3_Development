@@ -137,7 +137,9 @@ research purchase, taking what was spent off the balance. Population
 limits shift the class by the `TFormRin` level.
 
 The ideal climate is that of the most numerous people on the planet (slot `0x2a8`,
-`homeworld::terraform_of`, plan 9.7), the level and `TFormPar` the owner's.
+`homeworld::terraform_of`, plan 9.7), the level and `TFormPar` the owner's. What a
+computer planet wants for it goes by the same people since network protocol
+137 (`ai::spending_split`; [`planet-governor.md`](planet-governor.md)).
 
 Left out: the fixed amounts for category 4. Computer planets set category 4's share in their spending split
 (pass 101, [`planet-governor.md`](planet-governor.md)).

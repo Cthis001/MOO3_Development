@@ -53,7 +53,7 @@ pub struct FieldRule {
 impl FieldRule {
     /// Whether empires have the field: none has the Antaran one in any of
     /// the original's saves, so averages and sums over an empire's fields
-    /// leave it out.
+    /// leave it out, and no points go to it ([`ResearchRules::opens`]).
     pub fn held(&self) -> bool {
         self.id.trim() != "Antar"
     }
@@ -78,6 +78,9 @@ pub struct ResearchRules {
     /// What the planet governor's goals start at, by war footing
     /// (`Modifiers.txt`; [`crate::governor::Goals::start`]).
     pub priorities: std::collections::BTreeMap<crate::modifiers::Tag, [i64; 5]>,
+    /// The Antaran field is open to every empire and shares the Energy
+    /// school's points ([`crate::PastRules::antaran_field_opens`]).
+    pub antaran_opens: bool,
     /// The technologies' map keys, side by side for looking them up.
     pub keys: AppKeys,
 }
@@ -279,6 +282,7 @@ impl ResearchRules {
         applications.sort_by_key(|a| map_key(&a.id));
         applications.dedup_by(|a, b| map_key(&a.id) == map_key(&b.id));
         Self {
+            antaran_opens: false,
             keys: AppKeys::default(),
             schools,
             fields,
@@ -304,6 +308,11 @@ impl ResearchRules {
 }
 
 impl ResearchRules {
+    /// Whether empires research field `i`.
+    pub fn opens(&self, i: usize) -> bool {
+        self.antaran_opens || self.fields.get(i).is_some_and(FieldRule::held)
+    }
+
     /// Fills in each technology's [`AppRule::named`] from the weapon and
     /// warhead tables. `0x656620` looks at the first value whose tag names
     /// a row and reads the stat's column there (`0x5a73c0`, `0x5a6f90`), 0
@@ -396,8 +405,8 @@ pub struct Field {
 pub struct Research {
     /// By [`ResearchRules::schools`].
     pub schools: Vec<School>,
-    /// By [`ResearchRules::fields`]. Every field is open from the start:
-    /// none in the shipped data depends on another.
+    /// By [`ResearchRules::fields`]. Every field but the Antaran one is open
+    /// from the start: none in the shipped data depends on another.
     pub fields: Vec<Field>,
     /// By [`ResearchRules::applications`]: the empire's tech tree and its
     /// projects.
@@ -759,6 +768,9 @@ impl Research {
     /// A person's field slider order (order 58, `0x55c240` then
     /// `0x55c350`), the same way within the field's school.
     pub fn set_field_slider(&mut self, rules: &ResearchRules, field: usize, slider: u8, raw: bool) {
+        if !rules.opens(field) {
+            return;
+        }
         if raw {
             self.fields[field].slider = slider;
             return;
@@ -780,13 +792,13 @@ impl Research {
         changed: Option<(usize, u8)>,
     ) {
         let total = self.schools[school].allocation;
-        let members: Vec<usize> = rules
-            .fields
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.school == Some(school))
-            .map(|(i, _)| i)
-            .collect();
+        let of_school = (0..rules.fields.len()).filter(|&i| rules.fields[i].school == Some(school));
+        let (members, closed): (Vec<usize>, Vec<usize>) = of_school.partition(|&i| rules.opens(i));
+        // A game an earlier build played may have given it some.
+        for i in closed {
+            self.fields[i].slider = 0;
+            self.fields[i].allocation = 0;
+        }
         let current: Vec<u8> = members.iter().map(|&i| self.fields[i].slider).collect();
         let sum: u32 = current.iter().map(|&v| u32::from(v)).sum();
         let mut sliders = if !reset && sum == u32::from(SLIDER_TOTAL) {
@@ -832,6 +844,9 @@ impl Research {
         for (i, (f, rule)) in self.fields.iter_mut().zip(&rules.fields).enumerate() {
             if left == 0 {
                 break;
+            }
+            if !rules.opens(i) {
+                continue;
             }
             let give = left.min(f.allocation.max(0));
             f.points += give;
@@ -959,6 +974,42 @@ mod tests {
         // One level a turn at most.
         let fa = res.fields[0];
         assert_eq!((fa.level, fa.points), (2, 30));
+    }
+
+    #[test]
+    fn the_antaran_field_gets_no_points() {
+        let mut r = rules();
+        let school = r.fields[0].school.unwrap();
+        r.fields.push(FieldRule {
+            id: "Antar".into(),
+            school: Some(school),
+            multiplier: Fixed::from_int(1000),
+            base: Fixed::from_ratio(3, 2).unwrap(),
+        });
+        let antaran = r.fields.len() - 1;
+        let of_school = |res: &Research| {
+            let all = r.fields.iter().zip(&res.fields);
+            let own = all.filter(|(f, _)| f.school == Some(school));
+            own.map(|(_, f)| f.allocation).sum::<i64>()
+        };
+        // As until network protocol 135: a share of its school's points.
+        let old = ResearchRules {
+            antaran_opens: true,
+            ..r.clone()
+        };
+        let mut res = Research::new(&old);
+        res.allocate(&old, 400, false);
+        res.spend(&old, 400);
+        let had = res.fields[antaran];
+        assert!(had.slider > 0 && had.allocation > 0 && had.points > 0);
+        // Now none, in a game that gave it some too: the others get it all.
+        res.allocate(&r, 400, false);
+        res.set_field_slider(&r, antaran, 50, false);
+        res.spend(&r, 400);
+        let has = res.fields[antaran];
+        assert_eq!((has.slider, has.allocation), (0, 0));
+        assert_eq!((has.level, has.points), (had.level, had.points));
+        assert_eq!(of_school(&res), res.schools[school].allocation);
     }
 
     #[test]

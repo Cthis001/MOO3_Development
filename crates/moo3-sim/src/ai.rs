@@ -2206,6 +2206,34 @@ fn planets(
     asks
 }
 
+/// What a viceroy wants to spend on the next step of terraforming: its cost
+/// for the people with the most there (planet slot `0x2a8`), rounded up
+/// (`0x6f3bb0`), at most what finishing costs. With `for_owner` (an earlier
+/// build's rule) for the owner's own people, cut.
+fn terraform_want(
+    rules: &crate::homeworld::RaceRules,
+    info: &crate::homeworld::RaceInfo<'_>,
+    mods: &crate::modifiers::Modifiers,
+    planet: &crate::system::Planet,
+    for_owner: bool,
+) -> i64 {
+    let mut terraform = crate::homeworld::terraform_of(rules, info, mods, planet);
+    if for_owner {
+        terraform.species = info.habitability;
+    }
+    if !terraform.possible(&planet.body) {
+        return 0;
+    }
+    let step = terraform.cost(&planet.body, Fixed::ONE);
+    let step = if for_owner {
+        step.trunc()
+    } else {
+        crate::projects::ceil(step)
+    };
+    let finish = terraform.to_finish(&planet.body).trunc().max(0);
+    finish.min(step.max(0))
+}
+
 /// A computer planet's spending shares for categories 0 to 5 (see
 /// `crate::spending_ai`), from last turn's figures and the queues with
 /// this turn's new items in them (but for the military's, which are
@@ -2248,21 +2276,7 @@ fn spending_split(
         left(&planet.improvement_queue),
     );
     let queue_costs = crate::spending_ai::queue_money([&mil, &plan, &imp], weights, money);
-    let tables = &rules.population;
-    let terraform = crate::terraform::Terraform::new(
-        &tables.terraform,
-        tables,
-        info.habitability,
-        mods,
-        planet.body.regions.len(),
-    );
-    let terraform_want = if terraform.possible(&planet.body) {
-        let finish = terraform.to_finish(&planet.body).trunc().max(0);
-        let step = terraform.cost(&planet.body, Fixed::ONE).trunc().max(0);
-        finish.min(step)
-    } else {
-        0
-    };
+    let terraform_want = terraform_want(rules, info, mods, planet, past.terraforms_for_owner);
     let factory_first = industry < 15
         && planet.improvement_queue.first().is_some_and(|i| {
             i.building.is_none()
@@ -2772,13 +2786,16 @@ fn research(
     let points = e.research.clamp(0, i64::from(u32::MAX));
     let mut tech = e.tech.clone();
     tech.allocate(r, points, false);
+    // The ministry goes over the fields its empire has.
+    let open: Vec<usize> = (0..r.fields.len()).filter(|&f| r.opens(f)).collect();
     let mut s = Sliders {
-        fields: tech.fields.iter().map(|f| f.slider).collect(),
+        fields: open.iter().map(|&f| tech.fields[f].slider).collect(),
         schools: tech.schools.iter().map(|s| s.slider).collect(),
-        field_school: r.fields.iter().map(|f| f.school).collect(),
+        field_school: open.iter().map(|&f| r.fields[f].school).collect(),
         field_target: (0..r.schools.len())
             .map(|k| {
-                let n = r.fields.iter().filter(|f| f.school == Some(k)).count();
+                let n = open.iter().filter(|&&f| r.fields[f].school == Some(k));
+                let n = n.count();
                 Fixed::from_int(100).div_int(n as i64)
             })
             .collect(),
@@ -2786,8 +2803,11 @@ fn research(
     };
     if let Some(app) = plan.project {
         for (f, _) in crate::research_requests::short_fields(r, &e.tech, app) {
-            if let Some(k) = s.field_school.get(f).copied().flatten() {
-                s.move_field(f, 10, false);
+            let Some(at) = open.iter().position(|&o| o == f) else {
+                continue;
+            };
+            if let Some(k) = s.field_school[at] {
+                s.move_field(at, 10, false);
                 s.move_school(k, 10, false);
             }
         }
@@ -2797,9 +2817,9 @@ fn research(
     // A person's sliders are their own after turn 1 (`0x6585a0`).
     let fields = if sliders { &s.fields[..] } else { &[] };
     let schools = if sliders { &s.schools[..] } else { &[] };
-    for (f, &v) in r.fields.iter().zip(fields) {
+    for (&f, &v) in open.iter().zip(fields) {
         out.push(Command::SetFieldSlider {
-            field: f.id.clone(),
+            field: r.fields[f].id.clone(),
             slider: v,
             raw: true,
         });
@@ -3106,6 +3126,46 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Terraforming is wanted for the people with the most on the planet, not
+    /// for its owner's, as it was until network protocol 137.
+    #[test]
+    fn terraforming_is_wanted_for_the_most_numerous_people() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../moo3-data/tests/fixtures/spreadsheets");
+        let set = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
+        let mut rules = (*crate::homeworld::RaceRules::new(&set.game_rules().unwrap(), 2)).clone();
+        let region = crate::planet_buildings::tests::region;
+        let regions = (0..4).map(|_| region([None; 3], 3)).collect();
+        let mut p = crate::planet_buildings::tests::planet(regions);
+        // The climate is just what the guests like, and not the owner.
+        let [t, a] = crate::population::climate(&p.body).map(Fixed::trunc);
+        let mut like = rules.habitability[0].clone();
+        like.species = 1;
+        (like.temperature_factor, like.atmosphere_factor) = (t, a);
+        rules.habitability[0].temperature_factor = if t > 50 { 0 } else { 100 };
+        rules.habitability[0].atmosphere_factor = if a > 50 { 0 } else { 100 };
+        rules.habitability.retain(|h| h.species != 1);
+        rules.habitability.push(like);
+        let info = rules.race(0).unwrap();
+        let mut mods = info.modifiers(&[]);
+        let level = crate::modifiers::Tag::new("TFormRin");
+        mods.push(level, crate::modifiers::Combine::Add, Fixed::from_int(4));
+        let want = |p: &crate::system::Planet, for_owner| {
+            terraform_want(&rules, &info, &mods, p, for_owner)
+        };
+        let own = want(&p, false);
+        assert!(own > 0);
+        assert!((0..=1).contains(&(own - want(&p, true))), "only rounded up");
+        for r in &mut p.body.regions[..3] {
+            r.people = Some(crate::system::People {
+                species: 1,
+                race: 0,
+            });
+        }
+        assert_eq!(want(&p, false), 0);
+        assert!(want(&p, true) > 0);
+    }
 
     /// The New Orions, and a member of the senate asked by an empire it
     /// isolates, answer peace offers only.

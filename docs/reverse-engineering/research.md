@@ -74,8 +74,13 @@ named and only the first dependency is short, by no more than the allowance
 (5 from the callers); otherwise not added. A state-1 field
 moves to 2 once its dependencies are met. The shipped `TechFields` table
 lists no dependencies, so every field opens at game start. The Antaran field
-(in the Energy school, at a cost multiplier of 1000) is not in the original's
-saves until an empire has it ([`save-files.md`](save-files.md)).
+(in the Energy school, at a cost multiplier of 1000) is the exception: what
+reads the table (`0x555690`) skips the row whose id is `Antar`, so the rules
+have no such field, no empire ever has it and no save holds it. The Energy
+school's points all go to `Energ`. Until 2026-12-31 (network protocol 135)
+the port opened it to everyone, and it took about half of that school's points
+for the whole game ([plan](../plans/late-technology.md)); now
+`ResearchRules::opens` leaves it out.
 
 A new field starts at **level 1**, with 0 points, slider 0 and 0 points a
 turn. Its cost is the cost of level 2.
@@ -200,9 +205,9 @@ turns, `+48` a roll for them, `+50` technology id, `+58` state.
 * A project already available (2) or known (3) keeps its state.
 * Not in the empire's tree: 0.
 * Otherwise, over the empire's requirement list: a field the empire does
-  not have gives 0. Only the New Orions have the Antaran fields
-  (`new-orions.md`), so for everyone else `AntarX01` to `AntarX05` never
-  open here, whatever level their tree copy rolled (it can roll to 0,
+  not have gives 0. No empire has the Antaran field, so `AntarX01` to
+  `AntarX05` (which the New Orions are given, `new-orions.md`) never open
+  here, whatever level their tree copy rolled (it can roll to 0,
   which would otherwise mean known from the start); an artifact is the
   only way in (`antarans.md`). The port missed this until the autosaves
   showed six empires learning Antaran technologies on their first turn. Levels of 0 are skipped. Any level above 0 means it is
@@ -517,7 +522,5 @@ seed does not give the original's tree or rolls.
 
 ## Open items
 
-* Whether the original really leaves the Antaran field open from the start
-  and splits the Energy school's points with it; the shipped data says so.
 * `0x55d250` (subtracted from the game-start total) looks like it returns
   0; confirm.

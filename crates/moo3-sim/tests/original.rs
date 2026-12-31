@@ -344,12 +344,12 @@ fn the_map_comes_from_the_save() {
                 .areas
                 .iter()
                 .any(|a| moo3_sim::original::names(&a.tag, &s.id))));
-            // Every saved field is one of the rules' (the Antaran field is
-            // not saved until an empire has it).
+            // Every saved field is one of the rules', and none is the Antaran
+            // one, which no empire ever has.
             assert!(own.fields.iter().all(|g| rr
                 .fields
                 .iter()
-                .any(|f| moo3_sim::original::names(&g.tag, &f.id))));
+                .any(|f| f.held() && moo3_sim::original::names(&g.tag, &f.id))));
             let r = moo3_sim::original::research(&tech, slot, rr);
             let projects = r.apps.iter().filter(|a| a.project.is_some()).count();
             let saved = own.progress.iter().filter(|p| p.field_04 == slot).count();

@@ -3,7 +3,13 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
+([hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
+[research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
+[Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
+[Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
+[one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
+[technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
+[the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
 [nothing of a network game stays once it is over](docs/handoffs/network-game-left/handoff.md),
 [whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
 [older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
@@ -246,7 +252,7 @@ what they list under "Left", as do the older ones they name.
 
 * `--host` and `--join` on the command line still print the technical text on the console.
 * The set-up screen says "Hosting ... on 0.0.0.0:25711." when a game is created; the address there helps nobody. It is no error, so it was left.
-* What [the thread on the end screen's History](docs/handoffs/end-screen-history/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on hydroponic farms](docs/handoffs/farm-losses/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

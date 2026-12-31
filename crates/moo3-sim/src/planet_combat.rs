@@ -393,6 +393,7 @@ mod tests {
         let mut apps = apps;
         apps.sort_by_key(|a| crate::research::map_key(&a.id));
         ResearchRules {
+            antaran_opens: false,
             keys: Default::default(),
             schools: Vec::new(),
             fields: Vec::new(),

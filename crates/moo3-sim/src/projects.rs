@@ -492,11 +492,10 @@ pub fn status_with(
     }
     let (mut known, mut met, mut near) = (true, true, true);
     for (k, r) in rules.applications[app].requires.iter().enumerate() {
-        // A field the empire does not have gives 0. Only the New Orions
-        // have the Antaran fields (`0x40a780` opens them for slot 0
-        // alone), and they know the five Antaran technologies from the
-        // start; everyone else gets one only from an artifact
-        // (`0x464d10`), which makes its project directly.
+        // A field the empire does not have gives 0, and nobody has the
+        // Antaran one. The New Orions know the five Antaran technologies
+        // from the start (`0x40a780`); everyone else gets one only from an
+        // artifact (`0x464d10`), which makes its project directly.
         let Some(f) = r.field.filter(|_| !r.antaran) else {
             return 0;
         };
@@ -969,6 +968,7 @@ mod tests {
             level,
         };
         ResearchRules {
+            antaran_opens: false,
             keys: Default::default(),
             schools: vec![SchoolRule { id: "AA".into() }],
             fields: vec![FieldRule {
