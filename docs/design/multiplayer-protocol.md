@@ -382,7 +382,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     read (`Connection::send` passes over it, and so do the heartbeats), and a host reads what is there before it sends a turn's first message.
     A player who is leaving does not take the game over.
   * A host that leaves on purpose says so too ([plan](../plans/host-says-goodbye.md)): it shuts its door, then sends every player
-    `PlayerLeft` for its own empire and waits up to 2 s for them to close. A guest that stood still does not look for that host
+    `PlayerLeft` for its own empire and waits up to 2 s for them to close. From the first goodbye on it tells nobody that another
+    player has left: they close because of it, and play on together. A guest that stood still does not look for that host
     (`Connection::goodbye`), whose program may be at the same port with another game. With nobody else left it goes on at once; with others it still
     looks for them, as one may have taken over while it stood still.
   * Catching up (9.33): with `PlayerJoined` each player sends the new
@@ -399,6 +400,10 @@ first. Until protocol 40 a turn with only such battles went straight on.
     (`turn::HOST_SILENCE`). After 10 s (`turn::HOST_QUIET`, 4.21) its player is told that the host is not answering, and
     when it is heard again (`News::Silent`, `News::Answers`): in the chat panel, and beside the host's name while the turn waits. The host sends heartbeats while it waits for
     commits and while battles are fought.
+  * Where a player is now (4.18, [plan](../plans/back-from-another-address.md)): a player may come back from another address than the
+    start message names. The host tells the others with `PlayerAt` as it lets them in, and a new host tells everyone where those
+    are who took over with it, so that whoever hosts next is found. A loopback address means the host's own machine, which each
+    player knows by the address it reached the host at.
   * The host passes each `Commit` on as it comes, and `PlayerLeft` and
     `PlayerJoined` when someone leaves or returns (`turn::News`), so every
     window can show who has ended the turn and who is gone.
@@ -498,6 +503,7 @@ The first message on a new connection is
 | `Desync` | H→all | turn, the empire whose machine differs (number 21) |
 | `Resync` | H→C | turn, compressed save, committed orders |
 | `PlayerLeft` / `PlayerJoined` | H→all; `PlayerLeft` for the sender's own empire, C→H or H→all: goodbye | empire |
+| `PlayerAt` | H→all | empire, the address its player is at now (number 23) |
 | `Chat` | C→H→recipients | recipients (all, allies, enemies, one empire), text |
 | `Heartbeat` | both | sequence number, for latency display and drop detection |
 | `BattleInput` | C→H | turn, the person's battle orders (a command buffer), and perhaps a step: commit to a battle, close it, done with the phase (4.8) |

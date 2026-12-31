@@ -45,6 +45,7 @@ use moo3_sim::desync::{compare, Divergence};
 use moo3_sim::diplomacy::Stance;
 use moo3_sim::{CommandBuffer, Controller, GameState, TurnReport};
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -179,6 +180,8 @@ pub enum News {
     Left { empire: u8 },
     /// `empire`'s player is back.
     Back { empire: u8 },
+    /// Where `empire`'s player is now, for this machine to find them.
+    At { empire: u8, ip: IpAddr },
     /// The host, `empire`'s player, has said nothing for [`HOST_QUIET`].
     Silent { empire: u8 },
     /// It says something again.
@@ -196,15 +199,25 @@ pub enum News {
 }
 
 impl News {
-    /// The news a message from the host holds, if it is news.
-    fn of(m: &Message) -> Option<News> {
+    /// The news a message from the host at `conn` holds, if it is news.
+    fn of(m: &Message, conn: &Connection) -> Option<News> {
         Some(match *m {
             Message::Commit { turn, empire, .. } => News::Ended { turn, empire },
             Message::PlayerLeft { empire } => News::Left { empire },
             Message::PlayerJoined { empire } => News::Back { empire },
+            Message::PlayerAt { empire, ip } => News::At {
+                empire,
+                ip: seen_from_here(ip, conn.peer().ok().map(|a| a.ip())),
+            },
             _ => return None,
         })
     }
+}
+
+/// Where a player is that the `host` sees at `ip`: one on the host's own machine
+/// is where the host is.
+fn seen_from_here(ip: IpAddr, host: Option<IpAddr>) -> IpAddr {
+    host.filter(|_| ip.is_loopback()).unwrap_or(ip)
 }
 
 /// How long a client hears nothing from the host before it counts as gone.
@@ -504,7 +517,7 @@ fn client_recv(
             Message::Chat { to, text } => heard.extend(heard_of(to, text)),
             Message::Heartbeat { .. } => {}
             m => {
-                let news = News::of(&m);
+                let news = News::of(&m, conn);
                 if let Some(n) = news {
                     side.news(n);
                 }
@@ -541,7 +554,7 @@ pub fn client_listen_news(
             Message::Chat { to, text } => heard.extend(heard_of(to, text)),
             Message::Heartbeat { .. } => {}
             // The others' commits come again when the turn is on.
-            m => match News::of(&m) {
+            m => match News::of(&m, conn) {
                 Some(n) => news.push(n),
                 None => return Err(unexpected(m)),
             },
@@ -939,5 +952,19 @@ pub fn client_turn_fought(
         Ok(Message::Desync { .. }) => Err(TurnError::HostSaysDesync),
         Ok(other) => Err(unexpected(other)),
         Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_player_on_the_hosts_machine_is_where_the_host_is() {
+        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let host = Some(ip("10.0.0.5"));
+        assert_eq!(seen_from_here(ip("127.0.0.1"), host), ip("10.0.0.5"));
+        assert_eq!(seen_from_here(ip("10.0.0.9"), host), ip("10.0.0.9"));
+        assert_eq!(seen_from_here(ip("127.0.0.1"), None), ip("127.0.0.1"));
     }
 }

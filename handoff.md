@@ -1,9 +1,10 @@
-# Handoff: why the port kept the Tania planets (row 7.4), 2026-12-31
+# Handoff: a player back from another address can host next (row 4.18), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
+([why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
+[the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
 [a player just back stays when the host leaves](docs/handoffs/rejoined-player-new-host/handoff.md),
 [what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
 [trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
@@ -244,28 +245,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/tania-owners.md). No rule and no code changed; network protocol 144 is free.
+[Plan and what was seen](docs/plans/back-from-another-address.md). `PROTOCOL` is 144 (145 is free); no turn rule changed, older saves load.
 
-* **Chance.** From QA's turn-200 KLACKON save the original loses Tania II, III, I and IV on turns 203 to 206, the port none. One draw decides it: where the
-  Trghugu's 14 armadas at Pinell go on turn 200. The original picks Tania with 6 of 18 dice, the port with 46 of 200, from the same five stars.
-* QA's three runs of the original loaded the same save, so they rolled the same dice.
-* Played to turn 206 with dice that pick Juza the original keeps all four planets too.
-* With dice that pick Tania the port loses the four planets on the original's turns, 7 of 7.
+* **The gap was real.** A player who came back from another address (another computer, a new Wi-Fi address) and was next to host was
+  looked for at the old address when the host was lost. Both who were left then played on alone.
+* **Now the host tells everyone where a returned player is** (`Message::PlayerAt`), and a new host tells where those are who
+  took over with it. A player on the host's own machine, whom the host sees at 127.0.0.1, is looked for where the host was.
+* **A second cause of the same split, found by a test that failed now and then:** a host that leaves says goodbye to each player from a
+  thread of its own. The first closes at once, and the host told the other "that player has left". If that one had just come
+  back, each played on alone. Now all connections count as leaving before the first goodbye, and a machine that leaves says of nobody
+  else that they have gone (`Farewell::say_all`, `Connection::send`). `two_players_just_back_go_on_in_one_game` and its like: 5
+  of 150 runs failed before, none of 240 after.
+* The original has no rule for it: its game ends with the host.
+* Seen with three windows on this PC, old build and new, and in tests (`back_from_elsewhere`, `a_new_host_tells_where_the_others_are`).
 
 ## Left, as leads
 
-* **A troop transport after a load.** Load the original's save of turn 201 instead: the port's Trghugu land on Tania II on turn 203 and hold it with 12 million people;
-  the original's do not (3 dice of the port, one run of the original). After the load the original breaks up the transport already on
-  its way and forms two new ones, the port lets it fly on. Start at `0x630560` and `0x6319c0`; the save's own list holds that transport already, so it is listed twice.
-* **The way round.** The Trghugu's small forces at Firma and Ket go to Pinell by Juza, Wazn and Hapi in the original (61 of 61), by Psi Caneri, Jotunhe
-  and Alahain-B in the port (151 of 151).
-* Tania IV keeps 18.15 million on turn 204 in the port with every die, 18.79 in the original with two different dice. Not looked at.
-* What [the thread on the fastest ships](docs/handoffs/fastest-ships-first/handoff.md), the threads before it and those they name list under "Left" stands.
+* Read in the code, not played: the start message still names a player on the host's own machine as 127.0.0.1. If that one is next to
+  host, players on other machines look for them on their own. Only for two players on one PC, until one of them comes back.
+* Not played: three PCs.
+* What [the thread on the Tania planets](docs/handoffs/tania-owners/handoff.md), [the one on the fastest ships](docs/handoffs/fastest-ships-first/handoff.md), [the one on a player just back](docs/handoffs/rejoined-player-new-host/handoff.md) (but for
+  the changed address), the threads before them and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Several runs of the original from one unchanged save are one run. Change its dice first (`play.py`).
-* A save loaded in the middle of a game is not that game played on: the computers look at all their fleets again (bug 104).
-* `MOO3_RE/tania-owners`: `play.py DIR SAVE FIRST TURNS SEEDS` plays a save on in a copy of the original with other dice and cedes its battles, one copy at a
-  time; `zz_tania.rs` with `run.sh` lists an empire's task forces and the owners at Tania in the port.
+* `MOO3_RE/back_elsewhere/many.sh EXE FILTER RUNS AT_ONCE` repeats a client test from a copied test exe: 2 failures in 100 do not show in one run.
+* The address goes out as the player is let in (`Door::admit`), not with "is back" in `tell_seats`: one who goes and comes back within one
+  look at the table is in neither list there.
+* `MOO3_RE/back_elsewhere/be.py TAG [turn]` (WHICH=old or new) plays it in three windows on port 25811, about 3 minutes; `way.py` gives
+  the second player a first address (127.0.0.9) at which nobody hosts later. Look at the `3back` picture before believing a run.
