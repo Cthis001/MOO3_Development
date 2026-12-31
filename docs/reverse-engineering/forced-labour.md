@@ -23,7 +23,7 @@ labourers in `crates/moo3-sim/src/labour.rs`.
 | `FLUSource2`, `UnrestPopMods`, `DisenfranchisedLevels` | `0x9c7268`, `0x9c7298`, `0x9c72c8` | not on the organic path |
 | `FLUModifiers` | strings from `0x9c72e0` | never read |
 | `PopulationPerFLU` | `0x9c7200`, `0x9c7208` | read as integers (1, 1) |
-| `PopulationPerEmancipatedFLU` | `0x9c7210` | read as an integer, so the shipped `0.1` is 0 |
+| `PopulationPerEmancipatedFLU` | `0x9c7210` | 0: the game asks for the table by a name spelled unlike the file's (`...FLU`, the file has `...Flu`) and never finds it, so the shipped `0.1` is not read at all |
 
 The port loads only what the organic path reads (`rules::labour`).
 

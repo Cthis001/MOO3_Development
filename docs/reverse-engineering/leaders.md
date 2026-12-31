@@ -310,4 +310,6 @@ in luck moves the style), and `LeaderStatMults`. No reader of
 `LeaderStats` or `LeaderStatMults` was found besides the loader, and a
 second search (9.38) found none either. `0x6919b0` is called only by
 leader slot 36 (`0x68ef60`), and no caller of that slot was found, so a
-leader's style never changes.
+leader's style never changes. One cell of `LeaderStats`, "This Means War" of
+an erratic leader, says `(-2:2)`, which the reader takes for 22; nothing
+comes of it.

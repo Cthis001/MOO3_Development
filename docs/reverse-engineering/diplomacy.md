@@ -270,9 +270,12 @@ saves a computer empire with a defensive front and a neutral stance
 moved it 14 times in 54 empire turns (26%); band 8 gives 28% and the old
 band 9 gave 20%.
 
-Several `GovBaseRel` cells in the Despot column start with an en dash
-(byte `0x96`) instead of a minus sign; `atoi` reads them as 0, and so does
-the port.
+Five `GovBaseRel` cells in the Despot column (Corporate -2, Democracy -5,
+Parliamentary -4, Republicanism -3, Unification -3) start with an en dash
+(byte `0x96`) instead of a minus sign. The reader passes over it, so they
+are **+2, +5, +4, +3 and +3**: seen in the running game's memory (the block
+at `[0x9e3844]`, `+0x6e4`) and in its saves. The port had them as 0 until
+protocol 132 ([`original-bugs.md`](../original-bugs.md), row 226).
 
 `ForeignRelations.txt` goes into a block at `0x9d91f4`: 34 message types
 of `0x40` bytes (`CRMinAsk` `+8`, `CRMaxAsk` `+0xc`, `CBMinAsk` `+0x10`,

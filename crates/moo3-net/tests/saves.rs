@@ -57,6 +57,7 @@ fn migration() -> MigrationTables {
         room: [[0; 3]; 8],
         moving: [(Fixed::from_int(100), f("0.25")); 7],
         pull: [[1, 1]; 11],
+        pull_cut: [[1, 1]; 11],
         misc: [
             [Fixed::ZERO; 2],
             [Fixed::ZERO; 2],
@@ -489,6 +490,7 @@ fn a_game_carried_on_by_a_newer_build_loads() {
             orions_explore: true,
             wormholes_unscouted: true,
             person_keeps_policies: true,
+            tables_by_file: true,
             ..Default::default()
         };
         first_by(s, past)

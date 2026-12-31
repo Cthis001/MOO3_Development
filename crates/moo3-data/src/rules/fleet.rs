@@ -300,8 +300,12 @@ pub struct MilitaryBuild {
     /// (`0x95c33c`, `0x95c348`, `0x95c360`, read by `0x6869b0`).
     pub planetary_defense: [DefenseRow; 3],
     /// `DeploymentCenterPriority` `percent` (`0x95c36c` to `0x95c380`,
-    /// read by `0x686a00`).
+    /// read by `0x686a00`). The original looks for the four in one column,
+    /// where the file has them in one row, so it finds only the first and
+    /// takes its own 10, 2.0 and 10 for the rest.
     pub deployment_center: DeploymentRow,
+    /// The same as the file has them, as earlier builds read it.
+    pub deployment_by_file: DeploymentRow,
     /// `SystemColonyShipPriority` `percent` (`0x95c384`, read by
     /// `0x686a40`).
     pub system_colony_ship: i64,
@@ -448,11 +452,24 @@ pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
         }
     }
     if let Some(row) = table("DeploymentCenterPriority").and_then(|t| t.rows.first()) {
-        out.deployment_center = DeploymentRow {
+        out.deployment_by_file = DeploymentRow {
             base: int(row, 0),
             per_jump: int(row, 1),
             border: dec(row, 2),
             cap: int(row, 3),
+        };
+    }
+    if let Some(t) = table("DeploymentCenterPriority") {
+        let first = |row: usize| t.rows.get(row).and_then(|r| text(r, 0));
+        let whole =
+            |row: usize, or: i64| first(row).map_or(or, |s| super::diplomacy::all_digits(&s));
+        out.deployment_center = DeploymentRow {
+            base: whole(0, 0),
+            per_jump: whole(1, 10),
+            border: first(2)
+                .and_then(|s| Fixed::parse_decimal(&s))
+                .unwrap_or(Fixed::from_int(2)),
+            cap: whole(3, 10),
         };
     }
     if let Some(row) = table("SystemColonyShipPriority").and_then(|t| t.rows.first()) {

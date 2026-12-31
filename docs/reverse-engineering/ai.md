@@ -796,8 +796,11 @@ count, counted up once per try, passes 2):
    try when it queues something.
 3. Otherwise, for the system's main planet (system `+0x1c`) outside the
    capital's system (system slot 27, `0x6db980`):
-   `DeploymentCenterPriority` (`base` -7, `per jump` 5, `border` 2.0,
-   `cap` 40, `0x686a00`) gives `D = base + per jump × jumps`, the jumps
+   `DeploymentCenterPriority` (`base` -7, `per jump` 10, `border` 2.0,
+   `cap` 10, `0x686a00`; the file says 5 and 40, but the game looks for the
+   four in one column where the file has them in one row, and takes its own
+   figures for the last three,
+   [`original-bugs.md`](../original-bugs.md), row 228) gives `D = base + per jump × jumps`, the jumps
    being the length of the path to the star from the nearest system it
    gathers its fleets at (0 without one, `0x6d3d30`; pass 159: the port
    measured from the capital alone until then, so a centre nearby did not

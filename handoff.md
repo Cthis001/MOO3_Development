@@ -1,9 +1,10 @@
-# Handoff: how spies fare in the field and in prison (row 7.4), 2026-12-30
+# Handoff: numbers the original misreads in its tables (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([what waits in an original save's messages](docs/handoffs/pending-diplomacy/handoff.md),
+([how spies fare in the field and in prison](docs/handoffs/spy-fates/handoff.md),
+[what waits in an original save's messages](docs/handoffs/pending-diplomacy/handoff.md),
 [a host that leaves on purpose says so](docs/handoffs/host-says-goodbye/handoff.md),
 [a player who leaves on purpose says so](docs/handoffs/goodbye-after-a-stop/handoff.md),
 [how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
@@ -213,44 +214,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/spy-fates.md). Protocol 131.
+[Plan and outcome](docs/plans/misread-tables.md). Protocol 132. The original takes every digit of a cell it reads as a whole number and passes over anything
+else, so a fraction or an odd mark gives another number. Every such cell is found now, and the port uses what the original uses
+([bugs 226 to 229](docs/original-bugs.md)):
 
-* **Spies leave prison less often, as in the original.** Over 37 of its games 144 of its prisoners got back into the field where the port expected 209;
-  now it expects 155, within chance. The original misreads one number of its own table ([bug 225](docs/original-bugs.md)), below.
-* **Spies get into the field as often as in the original** (2,459 against 2,450). The gap the thread before saw was how it was counted: a spy sent again to the
-  empire it was at last looks, when it fails, as if it was never sent.
-* A game begun from a save of the original opens with its spy offices' edges over each other. They were 0 until the first turn was over.
-
-## How the original misreads a number, for whoever checks the other tables
-
-* **The reader:** `0x6e6230` calls `0x6e6210`, which calls `0x6e70c0`. It passes over leading blanks, takes a `-` or `+`, then takes *every* digit in the cell
-  and passes over anything else. It does not stop at a point. Only the reader for whole numbers does so; decimals (`0x6f3da0`, `0x6f3f70`) are read properly.
-* **So a cell is misread when** it has a fraction or any other mark between digits and the code reads it as a whole number:
-  `-1.5` is -15, `0.5` is 5, `1,000` is 1000, `10-20` is 1020. A plain whole number, or one with a word after it, is the same either way.
-* **In the port:** `rules::diplomacy::atoi` (and its twins in `rules::government`, `dea`, `starsheet` and `ground`) stop at the first other character: -1.5 is -1. That was
-  taken from [economy-tables.md](docs/reverse-engineering/economy-tables.md), which said so wrongly and is corrected. `rules::diplomacy::all_digits` reads as the original does. Only
-  `SpyRules::misc` (`MiscMissionRollMods` in `SpyMissionDieMods`) uses it so far. The spies' other sheets have no fraction in a whole-number cell.
-* **To check the rest:** make those readers print each cell where `atoi` and `all_digits` differ, load the rules once, and look at each table named. A change to a turn rule needs its
-  own protocol and flag. `MOO3_RE/spyfates128/memtab.py` reads a table out of the running original to confirm one.
+* **A despot is liked, not disliked, by five governments** (+2 to +5), when the despot is the earlier empire in the list. The port had 0.
+* **New people settle regions of fertility 2 to 5, 7 or 8 before all others**, as those multipliers count a hundred times too much. The port cut them to 1 to 3.
+* **Computer empires' mobilization centers** go by 10% more a jump and at most 10%, not the file's 5% and 40%: the game looks for these in the wrong place.
+* The leaders' table with `(-2:2)` is read by nothing. The spies' table was done in PR 840.
 
 ## Checked
 
-* `spy_odds` over 3,453 turns of 37 games: the table is in the plan. Recorded rolls of the running original on four turns add up and lead on as the port's do.
-* A unit test for a fingered prisoner. All 2,247 tests pass on this PC.
-* Parity, the `planet_screen` tests and the loading of two old saves (PSILON turn 52, `dea_t201`): results are in pull request 840.
-* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-131.moo3save`.
+* The running original's memory for all three, and its saves for the first two: the figures are in the plan.
+* A unit test for each table, and one on the real files. Whole test suite, parity, `planet_screen` tests and two old saves (PSILON turn 52, `dea_t201`): results are in the pull request.
+* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-132.moo3save`.
 
 ## Left
 
-* Spies in the field are still lost a little more often in the original (1,638 against 1,541 of 11,536, 2.8 spreads). Dead empires, lost contact and changed oppression are not it.
-* The other tables' whole numbers with fractions, as above.
-* What [the thread before](docs/handoffs/pending-diplomacy/handoff.md) and those before it list under "Left" stands, but for its lead on spies' fates, which this thread took.
+* Mobilization centers were not counted in the original's saves; only the figures were read from its memory.
+* What [the thread before](docs/handoffs/spy-fates/handoff.md) and those before it list under "Left" stands, but for its lead on other tables, which this thread took.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `spy_odds` in `crates/moo3-sim/tests/autosave_compare.rs` gives each spy's own odds from the spies' part of the turn alone. 37 games at 30 seeds take 15 minutes at idle priority.
-* Reading the original's code again showed nothing, twice; the table's values in its memory did. When code agrees and results do not, compare what the code reads.
-* `MOO3_RE/spyfates128/go.py SAVE TURNS TAG` loads a save in a copy of the original and records every spy roll with its modifier (`trace.py`); `chk.py` sets the modifiers beside the
-  table. It needs a copy of the install in `orig/`.
-* The older rule is `PastRules::spy_fractions_cut`, true for every build before 131.
+* A cell the original does not find gets a default from its code, and it finds a table only by the name spelled exactly as the file has it. So the file alone does not say what a rule uses.
+* `MOO3_RE/misread133/hook2.py` starts a copy of the original and records every number read and every cell looked up, found or not; `mis.py` and `fails.py` list the misread and missing ones,
+  `mem.py` reads the tables from its memory. They need a copy of the install in `orig/`.
+* `MOO3_RE/misread133/tools/` has the two probes against saves. `spill_compare.rs` needs the logging `migration_logged.rs` next to it: the weights of a spill say far more than playing
+  the turn with many dice, which showed no difference.
+* The older reading is `PastRules::tables_by_file`, true for every build before 132. `RaceRules::read_tables` swaps the tables, so the rules themselves do not ask.

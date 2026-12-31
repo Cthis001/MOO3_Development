@@ -5745,10 +5745,10 @@ fn real_empires_meet() {
     };
     let g = install.unwrap().rules().unwrap().game_rules().unwrap();
     let d = &g.diplomacy;
-    // Column Cybernetik, row Humanoid; an en dash reads as 0 (column
-    // Despot, row Corporate); column Unique, row Despot.
+    // Column Cybernetik, row Humanoid; an en dash is no minus (column
+    // Despot, row Corporate to Unification); column Unique, row Despot.
     assert_eq!(d.species[3][0], -60);
-    assert_eq!(d.government[1][5], 0);
+    assert_eq!(d.government[1], [-8, 4, 2, 0, 0, 2, 5, 4, 3, 0, 3]);
     assert_eq!(d.government[0][1], -8);
     assert_eq!((d.pre_lapse, d.post_lapse), (4, 5));
     assert_eq!(d.gravitation[9], 6);
@@ -13915,6 +13915,7 @@ fn still_tables() -> moo3_data::rules::MigrationTables {
         room: [[0; 3]; 8],
         moving: [(Fixed::from_int(100), f("0.25")); 7],
         pull: [[1, 1]; 11],
+        pull_cut: [[1, 1]; 11],
         misc: [
             [Fixed::ZERO; 2],
             [Fixed::ZERO; 2],
@@ -17252,4 +17253,40 @@ fn an_order_that_formed_a_task_force_is_taken_back() {
     assert_eq!(orders, [form(1), go(10), go(3), form(3), go(11)]);
     Command::take_back(&mut orders, 1, 10);
     assert_eq!(orders, [form(1), go(3), form(3), go(11)]);
+}
+
+/// Two more tables as the running original has them in its memory (`0x6b8aa3`
+/// and `0x95c36c`): how a region pulls on people who move there, with every
+/// digit of a fraction, and the chance of a mobilization center, whose last
+/// three figures it looks for in the wrong place. Earlier builds' turns are
+/// played by the files' own figures, and today's again after them.
+#[test]
+fn real_tables_are_read_as_the_original_reads_them() {
+    use moo3_core::Fixed;
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let mut rules = moo3_sim::RaceRules::clone(&moo3_sim::RaceRules::new(&g, 1));
+    let today = rules.clone();
+    let pull = |r: &moo3_sim::RaceRules| r.migration.as_ref().unwrap().pull;
+    let center = |r: &moo3_sim::RaceRules| {
+        let d = r.military_build.deployment_center;
+        (d.base, d.per_jump, d.border, d.cap)
+    };
+    let two = Fixed::from_int(2);
+    let jobs = [1, 141, 173, 2, 224, 245, 265, 283, 3, 316, 332];
+    let fertility = [1, 1, 117, 135, 155, 176, 2, 227, 259, 3, 1];
+    assert_eq!(pull(&rules).map(|p| p[0]), jobs);
+    assert_eq!(pull(&rules).map(|p| p[1]), fertility);
+    assert_eq!(center(&rules), (-7, 10, two, 10));
+    rules.read_tables(true);
+    assert_eq!(pull(&rules)[..4], [[1, 1], [1, 1], [1, 1], [2, 1]]);
+    assert_eq!(center(&rules), (-7, 5, two, 40));
+    assert_eq!(rules.diplomacy.government[1][5..9], [0; 4]);
+    rules.read_tables(true);
+    assert_eq!(center(&rules), (-7, 5, two, 40));
+    rules.read_tables(false);
+    assert!(rules == today);
 }

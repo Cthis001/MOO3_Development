@@ -16,8 +16,11 @@ for each table. Two readers are used:
 - **Integers** (`0x6e6230`, the digits at `0x6e70c0`) take every digit in
   the cell and pass over anything else, so `7x` is 7 but `-1.5` is -15 and
   `0.5` is 5. Most of the port's readers stop at the first other character
-  (`atoi`), which is the same for a plain whole number. The spies' table of
-  roll modifiers holds fractions and is read with `all_digits`.
+  (`atoi`), which is the same for a plain whole number. Four tables hold
+  something else and are read with `all_digits`: the spies' roll modifiers
+  (`MiscMissionRollMods`), `GovBaseRel` and `PopGrowth`, and `LeaderStats`,
+  which nothing reads. A recording of every number the running game reads
+  from text found no others ([plan](../plans/misread-tables.md)).
 - **Decimals** (`0x6f3da0`) go into 48.16 fixed point with the fraction
   truncated (so 0.67 is a little under 0.67).
 

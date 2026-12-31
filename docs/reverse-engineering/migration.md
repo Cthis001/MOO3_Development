@@ -66,7 +66,14 @@ before the spill until 2026-12-24 (plan `original-save-tests.md`).
 | `PushPullPlanet` | 12 | The planet pull |
 | `PushPullRegion` | 13 | The region pull |
 
-`PopGrowth` is read as whole numbers, so `1.41` is 1.
+`PopGrowth` is read as whole numbers with every digit there is, so `1.41` is
+141 and the `2` two columns on is 2. In the running game's memory the jobs
+multipliers of levels 0 to 10 are 1, 141, 173, 2, 224, 245, 265, 283, 3, 316,
+332 and the fertility multipliers 1, 1, 117, 135, 155, 176, 2, 227, 259, 3, 1.
+So people spill to a region of fertility 2 to 5, 7 or 8 a hundred times more
+readily than to a better one at 6 or 9
+([`original-bugs.md`](../original-bugs.md), row 227). The port cut the
+fractions until protocol 132.
 
 ## The growth spill
 

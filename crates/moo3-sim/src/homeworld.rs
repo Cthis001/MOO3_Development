@@ -98,6 +98,9 @@ pub struct RaceRules {
     /// An earlier build's rule, set while a turn of its day is played again
     /// ([`crate::PastRules::moons_share_specials`]).
     pub moons_share_specials: bool,
+    /// Another: the tables the original misreads are as their files have them
+    /// ([`Self::read_tables`]).
+    pub tables_by_file: bool,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -169,7 +172,25 @@ impl RaceRules {
             special_events: rules.planet_specials.effects.clone(),
             scrap_value: rules.scrap_values[0],
             moons_share_specials: false,
+            tables_by_file: false,
         }
+    }
+
+    /// Have the governments' starting relations, the pull of a region on
+    /// people who move and the chance of a mobilization center as the original
+    /// reads them, or as earlier builds did ([`crate::PastRules::tables_by_file`]).
+    pub fn read_tables(&mut self, by_file: bool) {
+        if self.tables_by_file == by_file {
+            return;
+        }
+        self.tables_by_file = by_file;
+        let d = &mut self.diplomacy;
+        std::mem::swap(&mut d.government, &mut d.government_cut);
+        if let Some(m) = self.migration.as_mut() {
+            std::mem::swap(&mut m.pull, &mut m.pull_cut);
+        }
+        let b = &mut self.military_build;
+        std::mem::swap(&mut b.deployment_center, &mut b.deployment_by_file);
     }
 
     /// The race choice for a species family and its race number (as the
