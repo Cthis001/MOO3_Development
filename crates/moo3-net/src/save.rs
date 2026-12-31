@@ -68,7 +68,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// older saves have none.
 /// Version 23 added the network game's name ([`StartGame::game`]); older
 /// saves have none.
-pub(crate) const VERSION: u16 = 23;
+/// Version 24 added the version the game is played by
+/// ([`crate::Settings::edition`]); older saves are the original's.
+pub(crate) const VERSION: u16 = 24;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -622,6 +624,7 @@ mod tests {
                 turn_timer: Settings::TURN_TIMER,
                 combats: Settings::COMBATS,
                 scheduler: None,
+                edition: moo3_sim::Edition::Original,
             },
             seed: 5,
             empires: (0..2)
@@ -686,7 +689,8 @@ mod tests {
         save.record(&[b], r.hash.full);
         assert_eq!(save.waiting, None);
         // Version 19 was the same but for these, the stored state, the game's
-        // name and the scheduler's time, the last of the settings.
+        // name, and the scheduler's time and the version played, the last of the
+        // settings.
         let mut old = without[..without.len() - 2].to_vec();
         let mut settings = Writer::default();
         crate::lobby::put_settings(&mut settings, &start().settings);
@@ -695,10 +699,45 @@ mod tests {
         crate::lobby::put_start_game(&mut full, &start());
         crate::lobby::put_start_game_of(&mut nameless, &start(), true, true);
         old.splice(at..at + full.0.len(), nameless.0);
-        old.remove(at + settings.0.len() - 1);
+        let end = at + settings.0.len();
+        old.drain(end - 2..end);
         old[8..10].copy_from_slice(&19u16.to_le_bytes());
         let old = SaveGame::decode(&old).unwrap();
         assert_eq!((old.waiting, old.turns.len()), (None, 1));
+    }
+
+    /// A save of a 1.3 game is one of 1.3, by its turns and by its stored
+    /// state; its turns do not come out by the original's rules.
+    #[test]
+    fn a_save_keeps_the_version_played() {
+        use moo3_sim::Edition;
+        let by = |s: &StartGame| {
+            let config = GalaxyConfig {
+                star_count: 20,
+                edition: s.settings.edition,
+                ..GalaxyConfig::default()
+            };
+            GameState::with_empires(s.seed, &config, &s.empires)
+        };
+        let mut start = start();
+        start.settings.edition = Edition::V1_3;
+        let mut state = by(&start);
+        let mut save = SaveGame::new([1; 32], [2; 32], start);
+        let mut before = state.clone();
+        for _ in 0..3 {
+            before = state.clone();
+            save.record(&[], state.advance(&[]).hash.full);
+        }
+        for stored in [false, true] {
+            assert!(!stored || save.store(&before));
+            let back = SaveGame::decode(&save.encode()).unwrap();
+            assert_eq!(back.start.settings.edition, Edition::V1_3);
+            let loaded = back.replay(by).unwrap();
+            assert_eq!((loaded.edition, &loaded), (Edition::V1_3, &state));
+        }
+        save.start.settings.edition = Edition::Original;
+        save.stored = None;
+        assert!(save.replay(by).is_err());
     }
 
     #[test]
@@ -808,8 +847,8 @@ mod tests {
         let mut settings = Writer::default();
         crate::lobby::put_settings(&mut settings, &start.settings);
         // The events, victories, no combat timer, the specials, no turn
-        // timer and no limit on combats or on the scheduler.
-        let rest = 1 + 3 + 1 + 1 + 1 + 1 + 1;
+        // timer, no limit on combats or on the scheduler and the version.
+        let rest = 1 + 3 + 1 + 1 + 1 + 1 + 1 + 1;
         let old_settings = &settings.0[..settings.0.len() - rest];
         let bytes = save.encode();
         let at = 8 + 2 + 32 + 32;

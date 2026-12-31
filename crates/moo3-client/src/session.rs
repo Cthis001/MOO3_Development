@@ -1257,6 +1257,7 @@ mod tests {
                 turn_timer: moo3_net::Settings::TURN_TIMER,
                 combats: moo3_net::Settings::COMBATS,
                 scheduler: None,
+                edition: moo3_sim::Edition::Original,
             },
             seed: 9,
             empires: Vec::new(),

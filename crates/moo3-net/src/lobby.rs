@@ -17,7 +17,9 @@ use crate::message::Recipients;
 use crate::wire::{Reader, WireError, Writer};
 use moo3_core::EmpireId;
 use moo3_sim::empire::Banner;
-use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, PastRules, StartPreference};
+use moo3_sim::{
+    Controller, Edition, EmpireSetup, GalaxyConfig, GameState, PastRules, StartPreference,
+};
 
 /// The host's client id.
 pub const HOST: u8 = 0;
@@ -54,6 +56,8 @@ pub struct Settings {
     /// the host's option, for everyone (`0x4eadb0`, `0x97a034`); `None`
     /// for no limit (-1). A one-player game goes by the player's own.
     pub scheduler: Option<u32>,
+    /// The version the game is played by, for everyone in it.
+    pub edition: Edition,
 }
 
 impl Settings {
@@ -85,6 +89,7 @@ impl Settings {
             turn_timer: Self::TURN_TIMER,
             combats: Self::COMBATS,
             scheduler: None,
+            edition: Edition::Original,
         }
     }
 }
@@ -466,6 +471,7 @@ pub(crate) fn put_settings(w: &mut Writer, s: &Settings) {
     put_minutes(w, s.turn_timer);
     put_minutes(w, s.combats);
     put_minutes(w, s.scheduler);
+    w.u8(s.edition.code());
 }
 
 fn put_minutes(w: &mut Writer, m: Option<u32>) {
@@ -486,7 +492,7 @@ pub(crate) fn get_settings(r: &mut Reader) -> Result<Settings, WireError> {
 /// events, victories and combat timer, from 6 the specials setting
 /// (Average before), from 7 the turn timer (none before), from 9 the
 /// combats per turn (the default before), from 21 the scheduler's time
-/// (no limit before).
+/// (no limit before), from 24 the version played (the original before).
 fn get_settings_of(r: &mut Reader, version: u16) -> Result<Settings, WireError> {
     let rest = version >= 2;
     let galaxy = r.string()?;
@@ -516,6 +522,11 @@ fn get_settings_of(r: &mut Reader, version: u16) -> Result<Settings, WireError> 
     }
     if version >= 21 {
         s.scheduler = if get_flag(r)? { Some(r.u32()?) } else { None };
+    }
+    if version >= 24 {
+        let code = r.u8()?;
+        s.edition =
+            Edition::from_code(code).ok_or_else(|| r.err(format!("unknown version {code}")))?;
     }
     Ok(s)
 }
@@ -731,6 +742,7 @@ mod tests {
             turn_timer: Settings::TURN_TIMER,
             combats: Settings::COMBATS,
             scheduler: None,
+            edition: moo3_sim::Edition::Original,
         }
     }
 

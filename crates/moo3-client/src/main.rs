@@ -31,6 +31,10 @@
 //! games in [`moo3_client::saves::dir`]; `--load` opens one at the start,
 //! by its name there or by its path.
 //!
+//! `--rules 1.3` plays a game started at once, or with `--host`, by version
+//! 1.3 ([`moo3_sim::Edition`]); without it the first is the original's, and
+//! the second goes by the pick on the main menu, as the games begun there do.
+//!
 //! `--battle space` stages a space battle for QA (plan row 8.1), in a new
 //! game on an install galaxy (`--galaxy KEY`) or a `--load`ed one, before
 //! `--turns` (the test galaxy a new game gets without `--galaxy` has no
@@ -85,7 +89,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--battle space|invade|undefended|invaded [--battle-star N] [--battle-planet NAME|capital]] (--battle with --load SAVE or --galaxy KEY)";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--hold X,Y] [--screenshot FILE [--size WxH] [--borders] [--turn TURN,TILT] [--battle-time SECONDS]] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE [--slot N]] [--menu] [--rules original|1.3] [--battle space|invade|undefended|invaded [--battle-star N] [--battle-planet NAME|capital]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -145,6 +149,8 @@ struct Args {
     /// `--battle-time`: how far into a battle a screenshot is, in seconds,
     /// or how long the ships on its screens have been turning.
     battle_time: f32,
+    /// `--rules`: the version of a game started at once or with `--host`.
+    rules: Option<moo3_sim::Edition>,
 }
 
 /// Where `--battle-planet` has the enemy land: `capital`, or a planet by the
@@ -200,6 +206,7 @@ fn parse_args() -> Result<Args, String> {
         battle_star: None,
         battle_planet: None,
         battle_time: 0.0,
+        rules: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -250,6 +257,12 @@ fn parse_args() -> Result<Args, String> {
                 )
             }
             "--menu" => args.menu = true,
+            "--rules" => {
+                let v = value("--rules")?;
+                let edition = moo3_sim::Edition::from_key(&v);
+                args.rules =
+                    Some(edition.ok_or_else(|| format!("--rules takes original or 1.3, not {v}"))?);
+            }
             "--borders" => args.borders = true,
             "--battle" => {
                 args.battle = Some(match value("--battle")?.as_str() {
@@ -374,6 +387,12 @@ fn parse_args() -> Result<Args, String> {
         && args.open.is_none()
         && args.screenshot.is_none()
         && args.turns == 0;
+    if args.rules.is_some()
+        && (args.menu || args.multiplayer || args.load.is_some() || args.join.is_some())
+    {
+        // The menu has its own list, and the other games bring their version.
+        return Err("--rules is for a new game started at once, or with --host".into());
+    }
     Ok(args)
 }
 
@@ -788,6 +807,7 @@ fn game_config(s: &moo3_net::Settings, install: Option<&str>) -> Result<GalaxyCo
     config.event_frequency = s.events;
     config.victories = s.victories;
     config.combat_timer = s.combat_timer;
+    config.edition = s.edition;
     Ok(config)
 }
 
@@ -831,6 +851,7 @@ fn network_game(
             // The host's option goes for everyone (`0x4eadb0`).
             let own = moo3_client::options::Options::load(&moo3_client::options::path());
             settings.scheduler = u32::try_from(own.scheduler).ok();
+            settings.edition = args.rules.unwrap_or(own.edition);
             let senate = install
                 .and_then(moo3_client::choose_race::Races::load)
                 .map_or_else(Vec::new, |r| r.senate);
@@ -929,8 +950,8 @@ fn original_galaxy(
     })
 }
 
-/// A new game from the front screens: the player's race and empire name,
-/// and what START NEW GAME set. Returns the game, the player's empire and
+/// A new game from the front screens: the player's race and empire name, what
+/// START NEW GAME set and the version picked on the main menu. Returns the game, the player's empire and
 /// its record.
 fn menu_game(
     install_dir: Option<&str>,
@@ -939,6 +960,7 @@ fn menu_game(
     (choice, name, banner): (u8, &str, moo3_sim::empire::Banner),
     picks: Option<Vec<u32>>,
     choices: &moo3_client::new_game::Choices,
+    edition: moo3_sim::Edition,
 ) -> Result<(GameState, Option<moo3_core::EmpireId>, moo3_net::SaveGame), String> {
     let install = install_dir
         .map(moo3_data::Install::open)
@@ -946,6 +968,7 @@ fn menu_game(
         .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
     // Without the original's rules, the built-in galaxy.
     let mut settings = choices.settings();
+    settings.edition = edition;
     if install.is_none() {
         settings.galaxy.clear();
         settings.lanes = None;
@@ -1115,6 +1138,8 @@ impl Down {
 /// What a click or key on the front screens asked the app for.
 enum FrontAct {
     Menu(moo3_client::menu::Choice),
+    /// The version for new games was picked on the main menu.
+    Version(moo3_sim::Edition),
     Race(moo3_client::choose_race::Done),
     NewGame(moo3_client::new_game::Done),
     RacePicks(moo3_client::race_picks::Done),
@@ -2886,6 +2911,20 @@ fn setup_screen(name: &str) -> moo3_client::setup::Setup {
         .with_relay(&kept.relay)
 }
 
+/// Changes the settings file by `change`: read from the file first, so settings
+/// not loaded here are kept.
+fn keep_settings(change: impl FnOnce(&mut moo3_client::options::Options)) {
+    let path = moo3_client::options::path();
+    let was = moo3_client::options::Options::load(&path);
+    let mut kept = was.clone();
+    change(&mut kept);
+    if kept != was {
+        if let Err(e) = kept.save(&path) {
+            eprintln!("moo3-client: {e}");
+        }
+    }
+}
+
 /// Keeps the address in the setup screen's boxes as `lastIPAddress`, as
 /// the original does on BACK (`0x4efdf0`) and REQUEST JOIN (`0x4f0350`),
 /// the relay's, and the player's name (`defaultNetworkName`, kept at `0x4f0310`,
@@ -3462,15 +3501,14 @@ impl Hud {
             return;
         };
         self.settings.last_race_played = n;
-        // From the file, so settings not loaded here are kept.
-        let path = moo3_client::options::path();
-        let mut kept = moo3_client::options::Options::load(&path);
-        if kept.last_race_played != n {
-            kept.last_race_played = n;
-            if let Err(e) = kept.save(&path) {
-                eprintln!("moo3-client: {e}");
-            }
-        }
+        keep_settings(|kept| kept.last_race_played = n);
+    }
+
+    /// The version `edition` was picked on the main menu, for the games begun
+    /// from now on; it is remembered.
+    fn pick_edition(&mut self, edition: moo3_sim::Edition) {
+        self.settings.edition = edition;
+        keep_settings(|kept| kept.edition = edition);
     }
 
     fn picks_for(&self, choice: u8) -> Option<Vec<u32>> {
@@ -3499,7 +3537,11 @@ impl Hud {
                 let lit = moo3_client::screen::lit_name();
                 (
                     moo3_client::menu::LAYOUT,
-                    moo3_client::menu::content(self.settings.last_race_played, lit.as_deref()),
+                    moo3_client::menu::content(
+                        self.settings.last_race_played,
+                        lit.as_deref(),
+                        self.settings.edition,
+                    ),
                 )
             }
             Front::Race(s) => (s.layout(), s.content()),
@@ -3513,8 +3555,14 @@ impl Hud {
             }),
             Front::End(s) => (moo3_client::end_game::LAYOUT, s.view(&self.names)),
         };
-        let layout = self.all.get(&name.to_ascii_lowercase())?.clone();
+        let mut layout = self.all.get(&name.to_ascii_lowercase())?.clone();
         let mut view = view;
+        if let Some(Front::Menu) = self.front.as_ref() {
+            use moo3_client::menu::{add_version_box, BOX_FROM};
+            if let Some(other) = self.all.get(&BOX_FROM.0.to_ascii_lowercase()) {
+                add_version_box(&mut layout, other);
+            }
+        }
         if let Some(Front::RacePicks(s)) = self.front.as_ref() {
             // The pick lists' thumbs go where the lists are scrolled.
             let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
@@ -5457,6 +5505,15 @@ impl Hud {
                 self.front_act = s.click_at(&parts, q).map(FrontAct::RacePicks);
             }
             return;
+        }
+        if let (Some(Front::Menu), false) = (&self.front, right) {
+            use moo3_client::menu::{on_version_line, VERSION_BOX};
+            let version = parts.iter().find(|a| a.name == VERSION_BOX);
+            if let Some(a) = version.filter(|a| a.contains(q) || on_version_line(q)) {
+                hit(&parts, a.at);
+                self.open_list(ListBox::GameVersion, a);
+                return;
+            }
         }
         let Some(name) = hit(&parts, q).map(|a| a.name.clone()) else {
             return;
@@ -17291,6 +17348,7 @@ impl App {
         use moo3_client::net::LobbyOrder;
         use moo3_client::new_game;
         match act {
+            FrontAct::Version(edition) => self.hud.pick_edition(edition),
             FrontAct::Menu(Choice::NewGame) => self.hud.open_race_screen(0, ""),
             FrontAct::Menu(Choice::QuickGame) => {
                 if let Some((choice, name)) = self.hud.quick_game() {
@@ -17395,6 +17453,7 @@ impl App {
                         l.order(LobbyOrder::Start {
                             settings: moo3_net::Settings {
                                 scheduler: u32::try_from(self.hud.settings.scheduler).ok(),
+                                edition: self.hud.settings.edition,
                                 ..s.choices.settings()
                             },
                             computers: s.choices.computers(),
@@ -17437,6 +17496,7 @@ impl App {
             (choice, name, self.hud.banner),
             self.hud.picks_for(choice),
             choices,
+            self.hud.settings.edition,
         );
         let (state, player, record) = match made {
             Ok(g) => g,
@@ -17552,6 +17612,10 @@ impl App {
                     relay,
                 } => {
                     let dir = self.host.install.clone();
+                    let settings = moo3_net::Settings {
+                        edition: self.hud.settings.edition,
+                        ..self.host.settings.clone()
+                    };
                     let resume = resume.map(|path| -> moo3_client::net::Resume {
                         Box::new(move || hosted_save(&path, dir.as_deref()))
                     });
@@ -17562,7 +17626,7 @@ impl App {
                         self.lobby = Some(host_lobby(
                             HostAt::Relay(relay),
                             versions(install.as_ref()),
-                            self.host.settings.clone(),
+                            settings,
                             self.host.seeds.next_game(),
                             (name, game),
                             None,
@@ -17598,7 +17662,7 @@ impl App {
                             self.lobby = Some(host_lobby(
                                 listener,
                                 versions(install.as_ref()),
-                                self.host.settings.clone(),
+                                settings,
                                 self.host.seeds.next_game(),
                                 (name, game),
                                 listing,
@@ -19922,11 +19986,12 @@ fn run() -> ExitCode {
             }
         }
     } else {
-        let settings = moo3_net::Settings::new(
+        let mut settings = moo3_net::Settings::new(
             args.galaxy.as_deref().unwrap_or_default(),
             args.stars,
             DIFFICULTY,
         );
+        settings.edition = args.rules.unwrap_or_default();
         let config = match game_config(&settings, args.install.as_deref()) {
             Ok(c) => c,
             Err(e) => {
@@ -20219,6 +20284,7 @@ fn run() -> ExitCode {
             // The front screens lead on to each other here too.
             let mut start = None;
             match hud.front_act.take() {
+                Some(FrontAct::Version(edition)) => hud.pick_edition(edition),
                 Some(FrontAct::Menu(moo3_client::menu::Choice::NewGame)) => {
                     hud.open_race_screen(0, "");
                 }
@@ -20295,6 +20361,7 @@ fn run() -> ExitCode {
                     (choice, &name, hud.banner),
                     hud.picks_for(choice),
                     &choices,
+                    hud.settings.edition,
                 );
                 match made {
                     Ok((state, me, record)) => {
@@ -20493,6 +20560,7 @@ fn run() -> ExitCode {
                 turn_timer: moo3_net::Settings::TURN_TIMER,
                 combats: moo3_net::Settings::COMBATS,
                 scheduler: None,
+                edition: moo3_sim::Edition::default(),
             },
             seeds,
             at: args.host.clone().map_or_else(
@@ -22875,6 +22943,69 @@ mod tests {
         assert!(hud.saves.is_none() && !hud.hot_list && !hud.confirm_new);
     }
 
+    /// The main menu's list of versions: it opens from its box and from the
+    /// version line, a line picks, a click elsewhere or Escape only closes it.
+    #[test]
+    fn the_version_is_picked_on_the_main_menu() {
+        use moo3_client::menu;
+        use moo3_sim::Edition;
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let (_, state) = bars_game();
+        let mut hud = Hud::load(Some(&install), 1, None);
+        hud.front = Some(Front::Menu);
+        hud.fit = (1.0, [0.0, 0.0]);
+        let (layout, view) = hud.front_view().unwrap();
+        let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+        let at = parts.iter().find(|a| a.name == menu::VERSION_BOX).unwrap();
+        let on = at.at.map(|v| v + 4.0);
+        let click = |hud: &mut Hud, p| hud.click(p, false, &state, None, &[]);
+        for from in [on, [60.0, 590.0]] {
+            click(&mut hud, from);
+            let list = hud.list(&state, None, &[]).unwrap();
+            let words: Vec<_> = list.items.iter().map(|i| i.words.as_str()).collect();
+            assert_eq!((words, list.picked), (vec!["Original", "1.3"], 0));
+            // At the screen's foot it opens above its box.
+            assert!(list.at[1] < at.at[1]);
+            assert!(hud.escape_list() && hud.front_act.is_none());
+            click(&mut hud, from);
+            click(&mut hud, [400.0, 300.0]);
+            assert!(hud.list(&state, None, &[]).is_none() && hud.front_act.is_none());
+            click(&mut hud, from);
+            click(
+                &mut hud,
+                [list.at[0] + 4.0, list.at[1] + 1.5 * list.size[1]],
+            );
+            let picked = hud.front_act.take();
+            assert!(matches!(picked, Some(FrontAct::Version(Edition::V1_3))));
+        }
+        // The buttons work as before.
+        let new = parts.iter().find(|a| a.name == "NewGameR").unwrap();
+        click(&mut hud, new.at.map(|v| v + 8.0));
+        let act = hud.front_act.take();
+        assert!(matches!(act, Some(FrontAct::Menu(menu::Choice::NewGame))));
+    }
+
+    /// A game keeps the version it was begun with, through its record too.
+    #[test]
+    fn a_new_game_is_of_the_version_picked() {
+        use moo3_sim::Edition;
+        let races = moo3_client::choose_race::Races::default();
+        let choices = moo3_client::new_game::Choices::default();
+        for edition in Edition::ALL {
+            let me = (0, "Me", Default::default());
+            let made = menu_game(None, 9, &races, me, None, &choices, edition);
+            let (state, _, record) = made.unwrap();
+            assert_eq!(state.edition, edition);
+            let read = moo3_net::SaveGame::decode(&record.encode()).unwrap();
+            assert_eq!(read.start.settings.edition, edition);
+            let again = start_state_from(&read.start, None, None).unwrap();
+            assert_eq!(again, state);
+        }
+    }
+
     /// Escape on the main menu does nothing (QA: it closed the program); from
     /// the screens it opens it goes back (`0x4bd870`).
     #[test]
@@ -25103,7 +25234,8 @@ mod tests {
             "Me",
             Default::default(),
         );
-        let (mut state, me, _) = menu_game(None, 9, &races, me, None, &choices).unwrap();
+        let (mut state, me, _) =
+            menu_game(None, 9, &races, me, None, &choices, Default::default()).unwrap();
         state.senate.seats[1] = moo3_sim::senate::seat::MEMBER;
         let mut hud = Hud::load(Some(&install), 1, None);
         hud.main = true;
@@ -25991,7 +26123,7 @@ mod tests {
         let races = moo3_client::choose_race::Races::default();
         let choices = moo3_client::new_game::Choices::default();
         let me = (0, "Me", Default::default());
-        menu_game(None, seed, &races, me, None, &choices).unwrap()
+        menu_game(None, seed, &races, me, None, &choices, Default::default()).unwrap()
     }
 
     #[test]
@@ -27590,6 +27722,7 @@ mod tests {
             (choice, "Testers", Default::default()),
             Some(picks.clone()),
             &choices,
+            Default::default(),
         )
         .unwrap();
         assert_eq!(record.start.empires[0].picks.as_ref(), Some(&picks));
@@ -27618,7 +27751,8 @@ mod tests {
         }
         let drawn = |seed| {
             let me = (choice, "Testers", Default::default());
-            let (_, _, r) = menu_game(None, seed, &races, me, None, &choices).unwrap();
+            let (_, _, r) =
+                menu_game(None, seed, &races, me, None, &choices, Default::default()).unwrap();
             r.start.empires.iter().map(|e| e.race).collect::<Vec<_>>()
         };
         let own: Vec<_> = record.start.empires.iter().map(|e| e.race).collect();
@@ -27671,7 +27805,7 @@ mod tests {
                 ..Default::default()
             };
             let me = (choice, "Testers", Default::default());
-            menu_game(None, 9, &races, me, None, &choices).unwrap()
+            menu_game(None, 9, &races, me, None, &choices, Default::default()).unwrap()
         };
         let (plain, me, _) = made(0);
         let (state, _, record) = made(4);

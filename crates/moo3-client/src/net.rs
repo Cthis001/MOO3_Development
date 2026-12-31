@@ -1068,6 +1068,9 @@ pub fn host_lobby(
         let seats = resume
             .as_ref()
             .map_or(moo3_sim::empire::MAX_EMPIRES - 1, |r| r.start.people.len());
+        let edition = resume
+            .as_ref()
+            .map_or(settings.edition, |r| r.start.settings.edition);
         let mut lobby = Lobby::new(settings, seats);
         if let Err(e) = lobby.choose(moo3_net::lobby::HOST, &name, &seat(0)) {
             return fail(net_words::logged("the host's seat", e, net_words::FAULT));
@@ -1297,6 +1300,9 @@ pub fn host_lobby(
                             Some(Ok(())) => {
                                 let who = lobby.name_of(client).map_or(who, str::to_owned);
                                 lines.push(format!("{who} joined."));
+                                if let Some(line) = net_words::edition_played(edition) {
+                                    lines.push(line);
+                                }
                                 guests.push((conn, client, who));
                                 if people > 0 {
                                     assigned.push(first_free(&assigned, people));
@@ -3011,6 +3017,7 @@ mod tests {
     fn build(start: &StartGame) -> GameState {
         let mut c = GalaxyConfig::default();
         c.star_count = start.settings.stars.unwrap_or(c.star_count);
+        c.edition = start.settings.edition;
         GameState::with_empires(start.seed, &c, &start.empires)
     }
 
@@ -3058,6 +3065,7 @@ mod tests {
             turn_timer: moo3_net::Settings::TURN_TIMER,
             combats: moo3_net::Settings::COMBATS,
             scheduler: None,
+            edition: moo3_sim::Edition::V1_3,
         };
         let seed = crate::seeds::Seeds::default().next_game();
         let host = host_lobby(
@@ -3072,7 +3080,14 @@ mod tests {
         host.order(LobbyOrder::Launch);
         wait_for(&host, |e| line(e) == Some("Nobody has joined yet."));
         let guest = join_lobby(addr, versions(), "Bo".into());
-        wait_for(&guest, |e| line(e).is_some_and(|l| l.starts_with("Joined")));
+        // Whoever joins is told the version, which is the host's. The two lines
+        // may come at once, so they are waited for together.
+        let joined = std::cell::Cell::new(false);
+        wait_for(&guest, |e| {
+            joined.set(joined.get() || line(e).is_some_and(|l| l.starts_with("Joined")));
+            line(e) == Some("This game is played by version 1.3.")
+        });
+        assert!(joined.get());
         wait_for(&host, |e| line(e) == Some("Bo joined."));
         guest.order(LobbyOrder::Say("hello".into()));
         wait_for(&host, |e| line(e) == Some("Bo: hello"));
@@ -3094,6 +3109,7 @@ mod tests {
         });
         let mut later = settings_of(20);
         later.difficulty = 3;
+        later.edition = moo3_sim::Edition::V1_3;
         host.order(LobbyOrder::Start {
             settings: later.clone(),
             computers: 2,
@@ -3122,7 +3138,7 @@ mod tests {
         // The guest builds the host's galaxy.
         assert_eq!(them.start.seed, seed);
         assert_eq!((me.empire, them.empire), (1, 2));
-        assert_eq!(me.start.settings, later);
+        assert_eq!((&me.start.settings, &them.start.settings), (&later, &later));
         assert_eq!(them.start.game, "Ann's game");
         let empires: Vec<_> = me
             .start
@@ -3139,6 +3155,7 @@ mod tests {
         assert_eq!(picks, [None, Some(vec![1, 2, 3]), None, None]);
         // The game plays on the connections the lobby made.
         let mut states = [build(&me.start), build(&them.start)];
+        assert!(states.iter().all(|s| s.edition == later.edition));
         let mut turns = [
             NetTurns::spawn(me.role, me.empire, &states[0], me.door),
             NetTurns::spawn(them.role, them.empire, &states[1], them.door),
@@ -5303,6 +5320,7 @@ mod tests {
             turn_timer: moo3_net::Settings::TURN_TIMER,
             combats: moo3_net::Settings::COMBATS,
             scheduler: None,
+            edition: moo3_sim::Edition::Original,
         };
         let mut heard = Vec::new();
         let me = host_game(&mut host, settings, 1, 77, &[], &mut |m| {
@@ -5365,6 +5383,7 @@ mod tests {
                 turn_timer: moo3_net::Settings::TURN_TIMER,
                 combats: moo3_net::Settings::COMBATS,
                 scheduler: None,
+                edition: moo3_sim::Edition::Original,
             },
             seed: 9,
             empires: (0..2)

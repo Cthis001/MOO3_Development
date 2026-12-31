@@ -32,6 +32,7 @@ pub mod destroy;
 pub mod desync;
 pub mod diplomacy;
 pub mod economy;
+pub mod edition;
 pub mod empire;
 pub mod events;
 pub mod exchange;
@@ -103,6 +104,7 @@ pub mod victory;
 pub mod zoning;
 
 pub use command::{Command, CommandBuffer, Issuer};
+pub use edition::Edition;
 pub use empire::{Controller, Empire, EmpireSetup};
 pub use fleet::{FleetRules, Fleets};
 pub use galaxy::{Galaxy, GalaxyConfig, Star, StarKind};

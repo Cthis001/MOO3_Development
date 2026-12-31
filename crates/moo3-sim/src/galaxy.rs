@@ -94,6 +94,8 @@ pub struct GalaxyConfig {
     /// Regional and planetary specials for the specials setting; none
     /// are placed when `None`.
     pub planet_specials: Option<Arc<crate::specials::SpecialRules>>,
+    /// The version the game is played by; the original by default.
+    pub edition: crate::Edition,
 }
 
 impl Default for GalaxyConfig {
@@ -129,6 +131,7 @@ impl Default for GalaxyConfig {
             victories: [true; 3],
             combat_timer: Some(5),
             planet_specials: None,
+            edition: crate::Edition::default(),
         }
     }
 }
@@ -190,6 +193,7 @@ impl GalaxyConfig {
             victories: [true; 3],
             combat_timer: Some(5),
             planet_specials: None,
+            edition: crate::Edition::default(),
         })
     }
 }

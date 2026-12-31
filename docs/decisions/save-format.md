@@ -132,6 +132,24 @@ saved again.
 Since version 23 (protocol 91, 2026-12-29) a save has the network game's name (`StartGame::game`), as the
 original's header does. RESUME GAME fills it in; an older or single-player save has none.
 
+## The game's version
+
+A game is played by the original's rules or by version 1.3 (`moo3_sim::Edition`, since version 24 and protocol 144,
+2026-12-31, plan row 10.0). The player picks it on the main menu for the games begun from then on, and the pick is remembered
+(`gameVersion` in `Settings.ini`). The save has it in the settings (`Settings::edition`), so a game keeps the version it was
+begun with, whatever the menu says later; in a network game all play the host's, and a resumed one keeps its save's.
+
+* A save of before is the original's, and so is a game begun from one of the original's own saves.
+* `GameState::edition` is neither hashed nor written into a stored state while it is the original's. So nothing about older
+  saves changed: their hashes and stored states are the same byte for byte. In a 1.3 game it is in both.
+* **A rule of 1.3** (plan section 10) asks `state.edition`, or `config.edition` while the galaxy is made, and leaves the
+  original's way as it is, dice too: `if self.edition.is_original() { ... } else { ... }`. What it adds to the
+  state must stay out of the hash and the stored state while the game is the original's, as the edition does.
+* It is not a `PastRules` entry: those are for faults of earlier builds of the port. But once players can have 1.3 saves, a
+  change to what 1.3 does breaks them as any changed rule does, and needs a new protocol and a past rule, asked together with the
+  edition. The kept saves in `crates/moo3-net/tests/saves/` are all the original's; the first 1.3 rule should add one of 1.3.
+* `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
+
 ## When a rule changes
 
 `crates/moo3-net/tests/saves/` keeps a save written by each build's rules,

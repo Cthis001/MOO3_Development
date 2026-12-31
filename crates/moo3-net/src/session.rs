@@ -232,6 +232,7 @@ mod tests {
                 turn_timer: Settings::TURN_TIMER,
                 combats: Settings::COMBATS,
                 scheduler: None,
+                edition: moo3_sim::Edition::Original,
             },
             seed: 1,
             empires: Vec::new(),

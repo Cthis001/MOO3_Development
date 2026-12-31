@@ -26,6 +26,11 @@ Game and Quit Game.
 
 Alt+Enter, on any screen, switches to full screen and back.
 
+The version at the foot of the main menu is a list: Original or 1.3. It counts
+for the games you start or host from then on. A saved game keeps the version it
+was started with, and in a network game everyone plays the host's. For now 1.3
+plays exactly as the original does; its changes come later.
+
 Playing with others
 -------------------
 

@@ -219,6 +219,7 @@ fn a_lobby_starts_the_same_game_everywhere() {
         turn_timer: Settings::TURN_TIMER,
         combats: Settings::COMBATS,
         scheduler: None,
+        edition: moo3_sim::Edition::Original,
     };
     let mut lobby = Lobby::new(settings, 4);
     lobby
@@ -292,6 +293,7 @@ fn a_resync_rebuilds_the_hosts_game() {
             turn_timer: Settings::TURN_TIMER,
             combats: Settings::COMBATS,
             scheduler: None,
+            edition: moo3_sim::Edition::Original,
         },
         seed: 99,
         empires: ["Host", "Ann"]
@@ -362,6 +364,7 @@ fn drops_and_host_migration() {
             turn_timer: Settings::TURN_TIMER,
             combats: Settings::COMBATS,
             scheduler: None,
+            edition: moo3_sim::Edition::Original,
         },
         seed: 3,
         empires: ["Host", "Bo", "Cy"]
