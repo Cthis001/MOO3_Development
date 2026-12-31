@@ -33,3 +33,8 @@ PC's own address, and the host leaves before the next turn is over.
 * The new build, the host leaving between turns and while both wait in one: both windows say within 8 seconds who hosts now, and turns 3 and 4
   open in both. Nobody knocks at the old address.
 * The test of step 1 fails without the change and passes with it.
+
+Beside it: `two_players_just_back_go_on_in_one_game`, there since protocol 142, failed now and then (5 of 150 runs). A leaving host's
+first player closes as soon as it hears the goodbye, and the host passed that on as "has left" to the other before saying goodbye there.
+Whoever had just come back was then left out again. Now a machine that leaves says of nobody else that they have gone: none of
+240 runs fails.

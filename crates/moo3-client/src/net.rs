@@ -2529,12 +2529,7 @@ impl Leaving {
             hold(&e).shut(None);
         }
         let farewells = std::mem::take(&mut *hold(&self.farewells));
-        // All at once: one of them may stand still.
-        thread::scope(|s| {
-            for f in &farewells {
-                s.spawn(|| f.say());
-            }
-        });
+        moo3_net::conn::Farewell::say_all(&farewells);
     }
 }
 

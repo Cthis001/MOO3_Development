@@ -382,7 +382,8 @@ first. Until protocol 40 a turn with only such battles went straight on.
     read (`Connection::send` passes over it, and so do the heartbeats), and a host reads what is there before it sends a turn's first message.
     A player who is leaving does not take the game over.
   * A host that leaves on purpose says so too ([plan](../plans/host-says-goodbye.md)): it shuts its door, then sends every player
-    `PlayerLeft` for its own empire and waits up to 2 s for them to close. A guest that stood still does not look for that host
+    `PlayerLeft` for its own empire and waits up to 2 s for them to close. From the first goodbye on it tells nobody that another
+    player has left: they close because of it, and play on together. A guest that stood still does not look for that host
     (`Connection::goodbye`), whose program may be at the same port with another game. With nobody else left it goes on at once; with others it still
     looks for them, as one may have taken over while it stood still.
   * Catching up (9.33): with `PlayerJoined` each player sends the new
