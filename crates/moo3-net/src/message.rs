@@ -17,6 +17,7 @@ use crate::lobby::{self, LobbyChoice, LobbyState, StartGame};
 use crate::save::SaveGame;
 use crate::wire::{Reader, WireError, Writer};
 use moo3_sim::{CommandBuffer, StateHash};
+use std::net::IpAddr;
 
 /// A commit hash, salt or build or data id.
 pub type Digest = [u8; 32];
@@ -89,6 +90,13 @@ pub enum Message {
     PlayerJoined {
         empire: u8,
     },
+    /// Where `empire`'s player is now, as the host sees them: they may have
+    /// come back from another address than the one the game started with. A
+    /// loopback address means the host's own machine.
+    PlayerAt {
+        empire: u8,
+        ip: IpAddr,
+    },
     Chat {
         to: Recipients,
         text: String,
@@ -147,6 +155,7 @@ pub mod kind {
     pub const HOST_CHANGE: u16 = 20;
     pub const DESYNC: u16 = 21;
     pub const CHOOSE_RACE: u16 = 22;
+    pub const PLAYER_AT: u16 = 23;
 }
 
 /// Largest body: saves in `Resync` may be large, anything else is small.
@@ -187,6 +196,7 @@ impl Message {
             Message::Desync { .. } => kind::DESYNC,
             Message::PlayerLeft { .. } => kind::PLAYER_LEFT,
             Message::PlayerJoined { .. } => kind::PLAYER_JOINED,
+            Message::PlayerAt { .. } => kind::PLAYER_AT,
             Message::Chat { .. } => kind::CHAT,
             Message::Heartbeat { .. } => kind::HEARTBEAT,
             Message::HostChange { .. } => kind::HOST_CHANGE,
@@ -273,6 +283,10 @@ impl Message {
             Message::PlayerLeft { empire }
             | Message::PlayerJoined { empire }
             | Message::HostChange { empire } => w.u8(*empire),
+            Message::PlayerAt { empire, ip } => {
+                w.u8(*empire);
+                w.string(&ip.to_string());
+            }
             Message::Chat { to, text } => {
                 match to {
                     Recipients::All => w.u8(0),
@@ -368,6 +382,14 @@ impl Message {
             },
             kind::PLAYER_LEFT => Message::PlayerLeft { empire: r.u8()? },
             kind::PLAYER_JOINED => Message::PlayerJoined { empire: r.u8()? },
+            kind::PLAYER_AT => {
+                let empire = r.u8()?;
+                let ip = r.string()?;
+                let ip = ip
+                    .parse()
+                    .map_err(|_| r.err(format!("not an address: {ip:?}")))?;
+                Message::PlayerAt { empire, ip }
+            }
             kind::CHAT => {
                 let to = match r.u8()? {
                     0 => Recipients::All,
@@ -551,6 +573,10 @@ mod tests {
             },
             Message::PlayerLeft { empire: 1 },
             Message::PlayerJoined { empire: 1 },
+            Message::PlayerAt {
+                empire: 1,
+                ip: [10, 0, 0, 5].into(),
+            },
             Message::Chat {
                 to: Recipients::One(4),
                 text: "hi".into(),

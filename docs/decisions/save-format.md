@@ -134,7 +134,7 @@ original's header does. RESUME GAME fills it in; an older or single-player save 
 
 ## The game's version
 
-A game is played by the original's rules or by version 1.3 (`moo3_sim::Edition`, since version 24 and protocol 144,
+A game is played by the original's rules or by version 1.3 (`moo3_sim::Edition`, since version 24 and protocol 145,
 2026-12-31, plan row 10.0). The player picks it on the main menu for the games begun from then on, and the pick is remembered
 (`gameVersion` in `Settings.ini`). The save has it in the settings (`Settings::edition`), so a game keeps the version it was
 begun with, whatever the menu says later; in a network game all play the host's, and a resumed one keeps its save's.

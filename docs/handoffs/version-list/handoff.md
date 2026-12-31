@@ -2,7 +2,7 @@
 
 ## What this thread did
 
-[Plan](../../plans/version-list.md). Network protocol 144, save version 24; 145 is free.
+[Plan](../../plans/version-list.md). Network protocol 145, save version 24; 146 is free.
 
 * The version at the foot of the main menu opens a list, Original or 1.3. The pick is remembered (`gameVersion` in
   `Settings.ini`) and counts for new games, those a player hosts too.

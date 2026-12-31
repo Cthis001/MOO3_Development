@@ -353,13 +353,34 @@ impl Farewell {
     /// a few seconds: it may stand still. Said once, however often it is
     /// called.
     pub fn say(&self) {
-        let Some(line) = self.line.upgrade() else {
-            return;
-        };
-        if line.leaving.swap(true, Ordering::SeqCst) {
-            return;
+        if let Some(line) = self.leaves() {
+            self.say_on(&line);
         }
-        if !self.said_on(&line) {
+    }
+
+    /// [`say`](Self::say) to several, all at once: one of them may stand still.
+    /// All count as told before the first hears it, who may close at once: the
+    /// others must not hear then that this one has gone ([`Connection::send`]).
+    pub fn say_all(farewells: &[Farewell]) {
+        let lines: Vec<_> = farewells
+            .iter()
+            .filter_map(|f| Some((f, f.leaves()?)))
+            .collect();
+        std::thread::scope(|s| {
+            for (f, line) in lines {
+                s.spawn(move || f.say_on(&line));
+            }
+        });
+    }
+
+    /// The connection to say it on, the first time.
+    fn leaves(&self) -> Option<Arc<Line>> {
+        let line = self.line.upgrade()?;
+        (!line.leaving.swap(true, Ordering::SeqCst)).then_some(line)
+    }
+
+    fn say_on(&self, line: &Arc<Line>) {
+        if !self.said_on(line) {
             let _ = line.stream.shutdown(std::net::Shutdown::Both);
             return;
         }
@@ -370,7 +391,7 @@ impl Farewell {
         while Instant::now() < until {
             match readable(&line.stream, Duration::from_millis(10)) {
                 Ok(false) => {}
-                Ok(true) if Arc::strong_count(&line) == 1 => {
+                Ok(true) if Arc::strong_count(line) == 1 => {
                     if !(&line.stream).read(&mut [0; 1 << 12]).is_ok_and(|n| n > 0) {
                         return;
                     }
@@ -536,6 +557,12 @@ impl Connection {
         self.line.touch();
         let _writing = hold(&self.line.writing);
         if self.them.is_some() && self.line.goodbye_waits() == self.them {
+            return Ok(());
+        }
+        // Whoever goes while this machine leaves goes because of that, and plays
+        // on with the others.
+        let leaving = self.line.leaving.load(Ordering::SeqCst);
+        if leaving && matches!(m, Message::PlayerLeft { .. }) {
             return Ok(());
         }
         frame::write(&mut &self.line.stream, m)
@@ -756,6 +783,21 @@ mod tests {
         }
         assert!(a.recv().is_err());
         assert!(a.goodbye().load(Ordering::Relaxed));
+    }
+
+    /// A host leaves, and one of its players closes before the other has heard the
+    /// goodbye: the other does not hear that the first one has left the game.
+    #[test]
+    fn who_leaves_says_of_nobody_else_that_they_have_gone() {
+        let (mut a, mut host) = pair();
+        a.plays_with(1);
+        let bye = host.farewell(1);
+        let line = bye.leaves().unwrap();
+        host.send(&Message::PlayerLeft { empire: 3 }).unwrap();
+        let said = std::thread::spawn(move || bye.say_on(&line));
+        assert!(a.recv().is_err());
+        assert!(a.goodbye().load(Ordering::Relaxed));
+        said.join().unwrap();
     }
 
     /// A game stuck for good is no longer spoken for, and is again once it

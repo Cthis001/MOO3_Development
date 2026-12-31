@@ -20,7 +20,7 @@ Until the first of them is in, a 1.3 game plays as the original's.
 
 1. `moo3_sim::Edition` (`Original`, `V1_3`) in `GalaxyConfig` and `GameState`. A game of the original's hashes and is stored
    byte for byte as before, so older saves and their stored states go on loading; a 1.3 game counts its edition in the hash.
-2. `moo3_net::Settings::edition`: save version 24, protocol 144. No past rule: no turn plays another way. `rules-144.moo3save`.
+2. `moo3_net::Settings::edition`: save version 24, protocol 145. No past rule: no turn plays another way. `rules-145.moo3save`.
 3. `Options::edition`, the box and its list on the main menu, the host's settings, the lobby's line. `--rules original|1.3` for the
    client and the headless program, for tests of the rows to come.
 4. Tests: old saves, both editions through save and load, two players with a 1.3 host, the menu's clicks.
