@@ -1,9 +1,10 @@
-# Handoff: the planet at Tania and when carriers launch (row 8.1), 2026-12-31
+# Handoff: FLEETS sorted by Size (row 8.7), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the New Orions' late treasury](docs/handoffs/orions-late-treasury/handoff.md),
+([the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
+[the New Orions' late treasury](docs/handoffs/orions-late-treasury/handoff.md),
 [research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
 [late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
@@ -235,20 +236,19 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/8.1-carriers-launch-at-once.md). Network protocol 139; 140 is free.
+[Plan and findings](docs/plans/fleets-by-size.md). Drawing only; protocol 139 stands, 140 is free.
 
-* **Enemy carriers that start in a corner launch at once now**, as in the original. The port's chose our fleet, lost sight of it in the same moment and launched some 3 to 4 seconds late. So the planet at Tania held out some 4 seconds too long when the enemy came from the west.
-* **Two rules** (`PastRules::covers_before_looks` has the old ones): the sides take turns, so the second one's carriers choose once it is settled who of ours is in sight; and they take the nearest enemy in sight, planets too, not task forces first.
-* The planet's time under Control Combat is 2.2 seconds off by side on average (3.7 before).
-* Much of what QA saw is the side the enemy starts from: its four dice all start in a corner in the port, the longest kind of battle.
+* **The FLEETS list by Size ran backwards.** The original goes smallest first: system fleets from the fewest ships up, then task forces from Detach to Armada. On the turn-217 save the rows that show are now the original's, ties included.
+* **Choosing Size twice does not turn it round** in the original, and no other list uses that comparison.
+* **The ship list beside it** had Size and Number of Ships the wrong way round too: small hulls first, most ships first. Read in the code, not compared with a picture.
 
 ## Left, as leads
 
-* **From the west the planet at Tania now falls 1 to 2 seconds too early.** The original's fighters take 1 to 3 seconds longer over the last third of their way in; moons beside the way do not explain it. Hardly noticed in play.
-* What [the thread on the New Orions' treasury](docs/handoffs/orions-late-treasury/handoff.md), the threads before it and those they name list under "Left" stands.
+* A picture of the original's ship list sorted by Size and by Number of Ships would confirm the second part.
+* QA's folder `main85_checks/lists` also has pictures of the Planets screen's Sort By boxes; this thread did not look into them.
+* What [the thread on carriers](docs/handoffs/carriers-launch-at-once/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Compare battles by the side the enemy starts from, and Control Combat with Control Combat: a fleet ceded or watched moves, one controlled stays.
-* A copy of the original plays its opening movies unless their `.bik` files are gone, and two copies minimise each other; `MOO3_RE/ctl139` has scripts that see to both.
+* Ghidra's C leaves out which object a comparison reads (`ECX`), so "a below b" can be read either way: look at the machine code (`tools/re/disasm.py`) before writing down a direction.
