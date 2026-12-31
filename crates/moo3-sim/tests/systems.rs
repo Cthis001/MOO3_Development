@@ -863,6 +863,7 @@ fn give_task_force(
         .find_map(|mission| {
             moo3_sim::fleet::form_task_force(
                 &rules.task_forces,
+                moo3_sim::fleet::ShipOrder::FastestFirst,
                 &mut s.fleets,
                 owner,
                 &designs,
@@ -6976,6 +6977,7 @@ fn real_computer_empires_defend_their_systems() {
     let designs = s.empires[1].designs.clone();
     let free = moo3_sim::fleet::form_task_force(
         &fleet.task_forces,
+        moo3_sim::fleet::ShipOrder::FastestFirst,
         &mut s.fleets,
         me,
         &designs,
@@ -13399,6 +13401,7 @@ fn real_transports_follow_the_attack() {
         }
         moo3_sim::fleet::form_task_force(
             &fleet.task_forces,
+            moo3_sim::fleet::ShipOrder::FastestFirst,
             &mut s.fleets,
             me,
             &designs,

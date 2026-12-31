@@ -52,8 +52,18 @@ calls it `mission`). The shipped designs agree with their names: colony
 
 ## Building a task force (`0x5a2170`)
 
-The builder starts from the empire's free star ships at a place
-(`0x5a11c0`). With the size's numbers `min`, `max`, `pickets`,
+The builder starts from the empire's free star ships (`0x5a11c0`), **the fastest
+first**: each time it takes them from the reserve it sorts them (`0x5a3a90`) by
+warp speed (design `+0x90`), then by sub-light speed (`+0x88`), both falling
+(`0x5a42e0`). Ships of the same speeds come out mixed
+([original bug 119](../original-bugs.md)), or as they stand in the reserve with the
+switch for a repeatable game on. So every task force takes the fastest ships that
+fit, and a transport's core, filled from the end of the list, the slowest
+transports. Until network protocol 142 the port took ships in the reserve's order
+(`PastRules::ships_as_listed`; [plan](../plans/fastest-ships-first.md)). In 431
+turns of 24 late games where the reserve held colony ships of different speeds the
+original sent the fastest on 417; on the others the faster ship may have come into
+the reserve that turn. With the size's numbers `min`, `max`, `pickets`,
 `escorts`, `mission`, and the empire's two size settings `a` and `b`
 (empire `+0x210` and `+0x211`, each capped at 4; the starting government sets
 both to 4, `0x685140`, and nothing else writes them, so a task force
