@@ -57,7 +57,9 @@ For a turn played on, which of the three a report shows is random in the origina
 and cannot be matched: the visual QA (plan 8.6) saw `StlTch01`
 ("Our counter espionage agents inform us...") where the port showed
 `StlTch03`, and `DIPLO006` where it could show `DIPLO004` or `DIPLO005`,
-all three texts of one row.
+all three texts of one row. Each comes a third of the time: the saves hold 17,096,
+17,159 and 17,452 lines with the first, second and third
+([figures](../plans/accepted-offer-wording.md)).
 
 The four strings of the args block are at `+0x10`, `+0x28`, `+0x40` and
 `+0x58`. A planet's link (`0x587170`: `<H>` with its `planetID` and
@@ -464,8 +466,9 @@ built. The port does the same (from the captures; not traced in the exe).
 
 Every report the sim raises is written from its `ReportType` row's own
 `wStrings` texts (`crates/moo3-data/examples/sitrep_ls.rs` prints all 291
-rows with their three texts). The client picks one of the three by the
-turn and the report's place, not by `rand()`. The client's own lines have
+rows with their three texts). The client draws one of the three by
+chance too (`sitrep::drawn_pick`), from the seed, the turn, its count of dice
+and the report's place, so it stays the same after a load. The client's own lines have
 no row in the original, which tells none of them:
 
 | Port line | Original |
