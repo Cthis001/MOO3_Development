@@ -1,9 +1,10 @@
-# Handoff: one star that made less on turn 120 (row 7.4), 2026-12-31
+# Handoff: Energy from turn 200 to 250 (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
+([one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
+[technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
 [the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
 [nothing of a network game stays once it is over](docs/handoffs/network-game-left/handoff.md),
 [whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
@@ -226,21 +227,22 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/star-17-product.md). No rule and no code changed; the protocol stays at 136.
+[Plan and figures](docs/plans/energy-late-turns.md). No rule and no code changed; the protocol stays at 136.
 
-* **It was chance: a spy.** On turn 120 of `h2_1` empire 2's spy wrecks empire 5's Security building in the government area of its capital, beside both seats of government. That
-  takes the area down a level, so every planet at star 17 has 10% less infrastructure that turn and makes 10 to 26% less.
-* The port does the same with other dice: the same building goes in 29 of 600, and the empire then makes 52,227 to 53,194 against the original's 52,428.
-* Buildings are lost as often in both: 1,192 in 1,600 turns of the original's Easy games, 1,148.5 a run in the port (z 1.0), the Security building 70 against 77.5.
+* **Energy a third of a level behind from turn 200 to 250 is chance.** Its part of the points gained there is the same as in the original, and from turn 250 to 400 its level is too.
+* The research points are shared out as in the original: Energy's share is off by 0.02 points of 100 over 23,668 single turns (z -1.1), and by 0.008 (z -0.4) over the turns not looked at first.
+* Nothing of the Antaran field is in the original's saves, so none of it is left after loading one.
 
 ## Left
 
-* Hydroponic farms of computer empires are lost 196 times against 159 (z 2.2), the largest difference among some 40 kinds of building, so it may well be chance. Not looked into.
-* What [the thread on technology](docs/handoffs/late-technology/handoff.md), the threads before it and those they name list under "Left" stands, but for this lead.
+* From turn 200 on the port's empires gain 6.8% fewer points in all fields together over 25 turns (z -2.3, but only 4 games, and empires that collapse weigh heavily). Not looked into; it may be chance.
+* Single turns were compared up to turn 101 only: the original's later games have a save every 25 or 50 turns.
+* What [the thread on star 17](docs/handoffs/star-17-product/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on Energy.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Twelve dice do not rule out chance: something that happens in 1 of 20 is missed by twelve dice more often than not. Take some hundreds for one turn (600 take 45 seconds).
-* When every planet at one star is off by a like share and the rest of the empire is not, compare the capital's or seat's government area and its buildings (`area_buildings`, not the region's `buildings`).
-* `MOO3_RE/star17` has the probe (`zz_product.rs`: `star`, `without`, `many`, `spies`, `losses`), `flat.py`, which lists every field that differs at a star, and the tables.
+* More dice in the port do not make more games of the original: 16 dice left the gap as it was, since the original has one run of each. Look for other games or other turns instead.
+* With seven fields and several stretches of turns, one figure at z 2.7 is no surprise. Test it on turns not used to find it.
+* `MOO3_RE/planets135/games` has 28 games with a save on each of turns 1 to 102; the best data for a rule of a single turn. All of them take about 9 minutes with two dice.
+* `MOO3_RE/energy137` has the scripts (`every.sh` and `every.py` for single turns, `steps.sh` and `steps.py` for stretches) and the tables.
