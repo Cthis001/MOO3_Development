@@ -39,3 +39,5 @@ Antaran levels cost twelve times as much and come late, so at turn 100 what they
 
 Single turns were not needed: the whole gap was in one field. The tool is `crates/moo3-sim/tests/technology_compare.rs`, the tables and scripts are in
 `MOO3_RE/tech136`.
+
+The -0.33 left from turn 200 to 250 was looked into since and is chance ([energy-late-turns.md](energy-late-turns.md)).
