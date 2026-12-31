@@ -1,9 +1,10 @@
-# Handoff: older saves that the leader rule refused load again (row 7.1), 2026-12-30
+# Handoff: nothing of a network game stays once it is over for a player (row 4.15), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
+([older saves that the leader rule refused load again](docs/handoffs/older-saves-leader-rule/handoff.md),
+[a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
 [why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
 [which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
@@ -221,26 +222,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-No rule was changed: the protocol stays 134, and 136 is still free (135 is set aside for another thread).
+[Plan](docs/plans/network-game-left.md). No message and no turn rule changed, so the protocol stays as it is.
 
-* **#846 made some older saves stop at turn 3.** They were all of games where a leader is hired in the first turns. The loader plays each saved turn by
-  today's rules and goes back to older ones when the turn's hash comes out different. The turn a leader is hired comes out alike by both rules, because
-  what leaders do is worked out from the rest of the state and is not in the hash. But the game it leaves is not the same, so the next turn was wrong by every rule.
-* **The loader now goes back one turn more** (`play_two` in `crates/moo3-net/src/save.rs`). When a turn comes out right by no rules, the turn before it is played by
-  each of the others that give its hash, and each other game that comes of that is tried. It holds both ways round: for a save of an older build, and for one that a
-  newer build carried on right after such a turn.
-* `a_save_loads_when_the_rules_first_differ_unseen` (`crates/moo3-net/tests/saves.rs`) plays such games, and fails without the change.
-* **All 247 older saves I know of load** (210 different ones), the refused six among them. A damaged save is still refused at its own turn: 33 s
-  for one of 30 turns, against 20 s before.
+* **The fault.** On the end screen the network game still runs, unless the player's empire fell. When the host left then, the box "Network connection
+  lost." and the chat lines were set behind the end screen, and no way out cleared them.
+* **One place forgets it all** (`Hud::leave_network`, `App::leave_network` in `moo3-client/src/main.rs`): the box, the chat, who left or came back, the
+  battles, and the host's scheduler time, which went on in the next game too. It is called from the end screen's OK, QUIT, New Game..., a new game, a loaded
+  save, and where the window lets go of the network game. A game that goes on alone does not pass there, so its box and chat stay as they were.
+* **The box over a menu screen** is drawn there, takes the clicks before that screen, and closes by OK, Enter and Escape.
+* **A lost lobby.** A guest who was choosing a race as the host quit stayed there, and could start a game for one player under the set-up screen. Now the
+  set-up screen comes back with the reason; also when a game cannot start.
+
+## Checked
+
+* Tests for each in `main.rs`, and all the client's tests; results are in the pull request.
+* QA's save (`qaB_r107_connection_lost`) in two windows on one PC. The old build showed the fault as QA told it. The new one: no box on the Multi-player screen
+  and no chat in the new game after it. The host leaving in mid-game: box and chat as before, and a clean menu after New Game.... The host leaving
+  while the guest chose a race: back on the set-up screen.
+* The box itself over the main menu, with `--menu --open NetworkDisconnected_Error`.
 
 ## Left
 
-* What [the thread on fallen players](docs/handoffs/fallen-player/handoff.md), [the one on computer empires' product](docs/handoffs/computer-product/handoff.md), the threads before it and those they name list under "Left" stands.
+* The set-up screen's reason reads "the host left: connection: failed to fill whole buffer". The last part means nothing to a player.
+* In a running game Enter still does not close the box, only OK does, as asked.
+* What [the thread on older saves](docs/handoffs/older-saves-leader-rule/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A new rule can change something the hash leaves out. Then the kept hashes of `past-battles.txt` stay right and saves still stop, one turn later. Load real saves of
-  the build just before, of a game played from its start, before merging such a rule: #846 was tried on 131 saves and none of them showed it.
-* The loader goes back one turn, not more. A rule whose unhashed difference shows only two turns later needs more than that.
-* `MOO3_RE/saves134` has the list of saves (`go.txt`), a loader for them (`loadall.exe LIST THREADS`) and one that damages a save (`damage.exe IN OUT TURNS`).
+* Something new that a network game keeps in `Hud` or `App` must be added to `leave_network`.
+* `MOO3_RE/net_left` has `nl.py` (steps on stdin, `WHICH=old` or `new` for `bin/*.exe`): `r1.py` and `r2.py` play QA's save to the end screens.
