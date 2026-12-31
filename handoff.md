@@ -268,3 +268,4 @@ what they list under "Left", as do the older ones they name.
 * `NetTurns::news` empties the list: a test that waits for two lines must look for both at once.
 * `MOO3_RE/rejoined_left/rl.py TAG [turn]` (WHICH=old or new) plays it in three windows, about 2 minutes, on port 25811. Look at the
   `3back` picture before believing a run.
+* Do not copy the source for a second build while a test change is in it: one run here failed for that alone.

@@ -25,3 +25,13 @@ seats them all again. So it has no rule to keep to; that everyone who is there g
    back is told who is away before they get the game. All then count the same people as playing.
 4. Machines that count differently could split a game, so the `PROTOCOL` number goes up (142, reserved).
 5. The same three windows with the new build; all tests; documents, plan row, handoff; merge on green Windows and Linux.
+
+## Outcome (2026-12-31, three windows on Windows 11)
+
+A game of three; the third player goes, a turn is played, they come back, and the host leaves before the next turn is over.
+
+* The build before: "Network connection lost." in both windows. The second player hosts alone, and the third is told that no other
+  player could take over.
+* The new build, the host leaving between turns and while both wait in one: both windows say who hosts now, and turns 3 and 4
+  open in both.
+* The tests of step 1 fail without the change and pass with it.
