@@ -1,9 +1,10 @@
-# Handoff: the end screen's History opens as the original's (row 8.6), 2026-12-31
+# Handoff: network messages in plain words (row 4.15), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([nothing of a network game stays once it is over](docs/handoffs/network-game-left/handoff.md),
+([the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
+[nothing of a network game stays once it is over](docs/handoffs/network-game-left/handoff.md),
 [whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
 [older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
 [a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
@@ -224,30 +225,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/end-screen-history.md). Drawing and clicks only: no turn rule and no message changed, so the protocol stays as it is.
+[Plan](docs/plans/network-messages-in-plain-words.md). Words only: no turn rule and no network message changed, so the protocol stays as it is.
 
-* **The original's box sets no turn and no empire.** It opens on what the Victory screen last showed in that run of the program, by whatever the game ended:
-  a win, a fall or another's win. Opening Victory sets both, to that turn and the player's empire. Where Victory was never opened they are still 0, which is turn 1
-  and the New Orions; that is what QA saw. The port does the same now (`Hud::victory_opens`, `HistoryView::analysed`, `shown_turn`).
-* **What is graphed, the Y scale and Show Grid stay** too, from the Victory screen to the end and on to the next game.
-* **The graph starts at turn 1, with its bars at the far ends**, no numbers, no grid and the turn's line at the left edge, until a control puts each right
-  (`main_screen::EndBox`; the rules are in [victory.md](docs/reverse-engineering/victory.md)). An original fault, kept and listed.
-* **The screen behind the box is darkened**, as in the original.
+* **One place has the sentences**, `moo3_client::net_words`: a function for each occasion (joining by address or room, being turned away, the host lost in
+  the lobby or while a race is chosen, a caller the host cannot let in, a port in use, a saved game that cannot be hosted, a game that cannot
+  start, a turn that stops the game, a take-over that fails). Each says what happened and, where something helps, what to do.
+* **The original's words** are used where it has some: "Network connection lost." for a lost host, "Version Mismatch" for another version.
+  A version mismatch now says whose version is the newer.
+* **The technical text goes to the log** (standard error), as `network: ...`.
+* **A host sends the same reasons as before**, and the guest puts them into words. So hosts of older versions read well too.
 
 ## Checked
 
-* The original run on this PC with `kl206.gam` to its end by a revolt: Victory never opened, opened before, and a second game in one run. The port with the same
-  clicks: the pictures agree control by control. Two new tests hold the rules.
-* Not seen in the original: a win of our own. The same code opens the box then.
+* Every kind of error on every occasion gives plain text (a test); over real sockets: the host quitting before and during the race choice, nobody at the
+  address, another program there, a relay that is not running, an older version, other rule files, a full game.
+* Pictures of the set-up screen and the chat panel at 1280x800 with the longest lines: they fit.
+* Not seen in a running game: a turn that comes out different, and orders that do not match. Their sentences are tested, not provoked.
 
 ## Left
 
-* What [the thread on what a network game leaves behind](docs/handoffs/network-game-left/handoff.md), the threads before it and those they name list under "Left" stands.
+* `--host` and `--join` on the command line still print the technical text on the console.
+* The set-up screen says "Hosting ... on 0.0.0.0:25711." when a game is created; the address there helps nobody. It is no error, so it was left.
+* What [the thread on the end screen's History](docs/handoffs/end-screen-history/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A QA picture of this box says little without knowing whether Victory was opened before in that run.
-* The debug client answers clicks a second or two late, so pictures after a click show the step before. Use a release build.
-* `MOO3_RE/endhist` has `orig.py` (its own copy of the original) and `live.py` with the same step scripts for both games; `mem.py` prints and sets the
-  original's kept values.
+* A new error that reaches the window must go through `net_words` (`logged` writes the technical text). `every_error_is_put_into_plain_words` checks the sentences,
+  not that they are used.
+* The chat panel shows three lines and the last is "The game goes on here alone; save it to keep it.": a stopped game has two for the reason.
