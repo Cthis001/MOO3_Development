@@ -44,6 +44,6 @@ Twelve dice miss something that comes in 29 of 600 more often than not (55%). Ta
 | Computers' system and imperial seats | 174 | 178.5 (z -0.2) |
 | Computers' hydroponic farms | 196 | 159 (z 2.2) |
 
-The farms are the largest difference of some 40 kinds, about what chance gives among so many. Not looked into.
+The farms are the largest difference of some 40 kinds, about what chance gives among so many. Looked into since: chance ([farm-losses.md](farm-losses.md)).
 
 The probe, tables and scripts are in `MOO3_RE/star17`.
