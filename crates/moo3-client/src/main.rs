@@ -3536,6 +3536,7 @@ impl Hud {
 
     /// Out of the end game screen, to the main menu; the game is over.
     fn leave_end(&mut self) {
+        self.leave_network();
         self.front = Some(Front::Menu);
         self.game_left = true;
         self.history = Default::default();
@@ -4585,9 +4586,75 @@ impl Hud {
         self.unseen.clear();
         // A note over the question goes too.
         self.new_game_notes(None);
+        self.leave_network();
         self.front = Some(Front::Menu);
         self.game_left = true;
         self.turn_ending = false;
+    }
+
+    /// The player is done with a network game, or another game begins: what
+    /// it left in the window goes, its battles, its chat and the box of a lost
+    /// connection. Not for a game that goes on alone.
+    fn leave_network(&mut self) {
+        self.leave_battles();
+        self.net_lost = false;
+        self.chat = Default::default();
+        self.chat_out.clear();
+        self.chat_blink = None;
+        self.chat_lit = false;
+        self.movers.chat = Default::default();
+        self.ended.clear();
+        self.left_said.clear();
+        self.players_back.clear();
+        self.host_silent = None;
+        self.host_scheduler = None;
+    }
+
+    /// Back from the lobby of a network game to MULTI-PLAYER SETUP, which says
+    /// `why`.
+    fn leave_lobby(&mut self, why: &str) {
+        self.front = None;
+        if let Some(s) = &mut self.setup {
+            s.hosting = false;
+            s.joining = false;
+            s.say(why);
+        }
+    }
+
+    /// Whether the box of a lost connection is up. A game that is over for
+    /// the player needs none, and GAME MENU's Race Picks lies over it.
+    fn lost_box(&self) -> bool {
+        self.net_lost && !self.picks_in_game && !matches!(self.front, Some(Front::End(_)))
+    }
+
+    /// A click at `q` with that box up: its OK closes it.
+    fn lost_box_click(&mut self, q: [f32; 2]) {
+        let Some(panel) = self.layout_named(main_screen::NET_LOST) else {
+            return;
+        };
+        let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+        let hit = moo3_client::screen::hit(&parts, q);
+        if hit.is_some_and(|a| a.name == main_screen::NET_LOST_OK) {
+            self.close_lost_box();
+        }
+    }
+
+    fn close_lost_box(&mut self) {
+        self.net_lost = false;
+        self.sounds.push(moo3_client::screen::PANEL_CLOSES);
+    }
+
+    /// A key (`None` for Escape) with that box up over a screen before a game:
+    /// Enter and Escape close it, and no key goes to that screen. During a
+    /// game the keys do what they did. Whether the box took it.
+    fn lost_box_key(&mut self, key: Option<&moo3_client::setup::Key>) -> bool {
+        if !self.lost_box() || (self.front.is_none() && self.setup.is_none()) {
+            return false;
+        }
+        if matches!(key, None | Some(moo3_client::setup::Key::Enter)) {
+            self.close_lost_box();
+        }
+        true
     }
 
     /// The scheduler is up, in one of its three phases.
@@ -5263,7 +5330,7 @@ impl Hud {
         // What runs past the screen's edge (the main menu's logo) is cut.
         clip(&mut screen, [main_screen::WIDTH, main_screen::HEIGHT]);
         out.extend(screen);
-        out.extend(self.panels(&mut painter));
+        out.extend(self.over_all(&mut painter));
         transform(&mut out, scale, at);
         self.assets = Some(assets);
         self.fonts = fonts;
@@ -8659,6 +8726,10 @@ impl Hud {
         if let Some(order) = self.list_click(q, state, player, queued) {
             return (true, order);
         }
+        if self.lost_box() {
+            self.lost_box_click(q);
+            return (true, None);
+        }
         if self.front.is_some() {
             self.front_click(p, right, state, player);
             return (true, None);
@@ -8671,17 +8742,6 @@ impl Hud {
             return (false, None);
         };
         let layout = layout.clone();
-        if self.net_lost {
-            if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
-                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
-                let hit = moo3_client::screen::hit(&parts, q);
-                if hit.is_some_and(|a| a.name == main_screen::NET_LOST_OK) {
-                    self.net_lost = false;
-                    self.sounds.push(moo3_client::screen::PANEL_CLOSES);
-                }
-            }
-            return (true, None);
-        }
         // Then the panels, over all that is open.
         if self.panel_click(q) {
             return (true, None);
@@ -11514,7 +11574,7 @@ impl Hud {
     /// Master's note, and the word that the network game is lost.
     fn over_all(&self, painter: &mut InstallPainter) -> Vec<Placed> {
         let mut out = self.panels(painter);
-        if self.net_lost {
+        if self.lost_box() {
             if let Some(panel) = self.layout_named(main_screen::NET_LOST) {
                 moo3_client::screen::cover();
                 out.push(shaded());
@@ -17347,7 +17407,7 @@ impl App {
         }
         self.hud.list_fleets(self.session.view());
         self.autosave();
-        self.net = None;
+        self.leave_network();
         self.hud.leave_game();
         self.opening_news();
         self.scene = Scene::build_for(self.session.view(), self.session.player);
@@ -17408,12 +17468,14 @@ impl App {
     /// Leave the network game being set up, back on the setup screen.
     fn leave_lobby(&mut self, why: &str) {
         self.lobby = None;
-        self.hud.front = None;
-        if let Some(s) = &mut self.hud.setup {
-            s.hosting = false;
-            s.joining = false;
-            s.say(why);
-        }
+        self.hud.leave_lobby(why);
+    }
+
+    /// The network game is over for this player, or another game begins.
+    fn leave_network(&mut self) {
+        self.net = None;
+        self.fight = None;
+        self.hud.leave_network();
     }
 
     /// Carry out what the setup screen's clicks and keys asked for.
@@ -17602,12 +17664,8 @@ impl App {
                         .open_race_screen_for(0, &name.unwrap_or_default(), true);
                 }
                 LobbyEvent::Failed(why) => {
-                    self.lobby = None;
-                    if let Some(s) = &mut self.hud.setup {
-                        s.hosting = false;
-                        s.joining = false;
-                        s.say(why);
-                    }
+                    // Also from choosing a race or setting the game up.
+                    self.leave_lobby(&why);
                     break;
                 }
                 LobbyEvent::Started(joined) => {
@@ -17704,9 +17762,7 @@ impl App {
             Some(Ok(Opened::Network(joined, v, made))) => match *made {
                 Ok(game) => self.open_network(*joined, v, game),
                 Err(e) => {
-                    if let Some(s) = &mut self.hud.setup {
-                        s.say(format!("The game could not start: {e}"));
-                    }
+                    self.leave_lobby(&format!("The game could not start: {e}"));
                 }
             },
             // The replay's own panic, here where it would have been.
@@ -17744,7 +17800,7 @@ impl App {
         self.session.keep(record);
         self.hud.list_fleets(self.session.view());
         // A loaded game is played here, not over the network.
-        self.net = None;
+        self.leave_network();
         let hud = &mut self.hud;
         hud.leave_game();
         hud.saved_sitrep(
@@ -18588,9 +18644,7 @@ impl App {
 
     fn poll_net(&mut self, event_loop: &ActiveEventLoop) {
         if std::mem::take(&mut self.hud.game_left) {
-            self.net = None;
-            self.fight = None;
-            self.hud.shared = false;
+            self.leave_network();
             self.hud.waiting = false;
         }
         let Some(net) = &mut self.net else {
@@ -19332,6 +19386,22 @@ impl ApplicationHandler for App {
                         self.hud.settings.wheel,
                     ));
                     self.refresh_soon();
+                }
+            }
+            // The box of a lost connection over a screen before a game.
+            WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && self.hud.lost_box()
+                    && (self.hud.front.is_some() || self.hud.setup.is_some()) =>
+            {
+                let key = typed(&event, self.hud.keys);
+                if key.is_some() || is_escape(&event) {
+                    self.hud.lost_box_key(key.as_ref());
+                    if let Some(a) = &self.audio {
+                        let sounds = std::mem::take(&mut self.hud.sounds);
+                        sounds.into_iter().for_each(|s| a.play(s));
+                    }
+                    self.refresh();
                 }
             }
             // SAVE GAME's text box takes what is typed, but not Escape,
@@ -25494,6 +25564,159 @@ mod tests {
         hud.net_lost = false;
         hud.turn_done(&session, &quiet);
         assert!(!hud.chat.open);
+    }
+
+    /// What a network game whose host has left writes into the window.
+    fn network_left_overs(hud: &mut Hud, state: &GameState) {
+        hud.player_left(state, EmpireId(2));
+        hud.lost_touch(&main_screen::ALONE_LINES);
+        hud.chat.entry.text = "are you th".into();
+        hud.chat_out = vec![(moo3_net::Recipients::All, "bye".into())];
+        hud.chat_blink = Some(std::time::Instant::now());
+        hud.players_back.insert(EmpireId(3));
+        hud.ended.insert(EmpireId(2));
+        hud.host_silent = Some(EmpireId(2));
+        hud.host_scheduler = Some(7);
+        hud.shared = true;
+        let meeting = moo3_net::Meeting {
+            star: moo3_core::StarId(1),
+            empires: [EmpireId(1), EmpireId(2)],
+        };
+        hud.committed.insert((meeting, 0));
+        let start = std::time::Instant::now();
+        for ms in [0, 40] {
+            let at = start + std::time::Duration::from_millis(ms);
+            hud.slide_on(at, moo3_client::slide::speed(2), state, None, &[]);
+        }
+    }
+
+    fn assert_nothing_left(hud: &Hud, way: &str) {
+        assert!(!hud.net_lost, "{way}: the box");
+        assert_eq!(hud.chat, Default::default(), "{way}");
+        assert!(hud.chat_out.is_empty() && hud.chat_blink.is_none(), "{way}");
+        assert!(hud.left_said.is_empty() && hud.players_back.is_empty());
+        assert!(hud.ended.is_empty() && hud.host_silent.is_none(), "{way}");
+        assert_eq!(hud.scheduler_limit(), hud.settings.scheduler, "{way}");
+        assert!(!hud.shared && hud.committed.is_empty(), "{way}");
+        assert!(Movers::part(&hud.movers.chat).is_none(), "{way}: it slides");
+    }
+
+    /// The host leaves while the player is on the end screen, or the player
+    /// ends the game with the box up: neither the main menu nor the next game
+    /// knows of the old one (QA, 2026-12-31).
+    #[test]
+    fn nothing_of_a_network_game_stays_once_it_is_left() {
+        let (mut hud, state) = notes_game();
+        let me = EmpireId(1);
+        let lost = moo3_client::end_game::Ending::Beaten(0);
+        hud.open_end_game(lost, &state, &state, me);
+        network_left_overs(&mut hud, &state);
+        // The game is over for the player: the box is for one that is not.
+        assert!(!hud.lost_box());
+        hud.leave_end();
+        assert_nothing_left(&hud, "the end screen's QUIT");
+        assert!(hud.game_left && matches!(hud.front, Some(Front::Menu)));
+
+        let (mut hud, state) = notes_game();
+        network_left_overs(&mut hud, &state);
+        assert!(hud.lost_box());
+        hud.end_game();
+        assert_nothing_left(&hud, "GAME MENU's New Game");
+    }
+
+    /// A game that goes on alone keeps the box and what the chat panel says
+    /// as its unfinished battles go.
+    #[test]
+    fn a_game_that_goes_on_alone_keeps_its_chat() {
+        let (mut hud, state) = notes_game();
+        network_left_overs(&mut hud, &state);
+        hud.leave_battles();
+        hud.leave_game();
+        assert!(hud.lost_box() && hud.chat.open);
+        assert_eq!(hud.chat.lines.len(), 1 + main_screen::ALONE_LINES.len());
+    }
+
+    /// The box over a screen before a game goes by OK, Enter and Escape, and
+    /// until then that screen gets no click and no key.
+    #[test]
+    fn a_lost_connections_box_closes_on_the_menu_screens() {
+        use moo3_client::setup::{Key, Setup};
+        let (mut hud, state) = notes_game();
+        let menus: [fn(&mut Hud); 2] = [
+            |h| h.front = Some(Front::Menu),
+            |h| h.setup = Some(Setup::new("Cy")),
+        ];
+        for menu in menus {
+            for (key, closes) in [
+                (Some(Key::Enter), true),
+                (None, true),
+                (Some(Key::Text("x".into())), false),
+            ] {
+                hud.front = None;
+                hud.setup = None;
+                menu(&mut hud);
+                hud.net_lost = true;
+                assert!(hud.lost_box_key(key.as_ref()), "the key is the box's");
+                assert_eq!(hud.net_lost, !closes, "{key:?}");
+            }
+            hud.net_lost = false;
+            assert!(!hud.lost_box_key(Some(&Key::Enter)));
+        }
+        // During a game no key closes it, as before; nor is it up over GAME
+        // MENU's Race Picks, but after them.
+        hud.front = None;
+        hud.setup = None;
+        hud.net_lost = true;
+        assert!(!hud.lost_box_key(Some(&Key::Enter)) && hud.lost_box());
+        hud.front = Some(Front::Menu);
+        hud.picks_in_game = true;
+        assert!(!hud.lost_box());
+        hud.picks_in_game = false;
+
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        for menu in menus {
+            let mut hud = Hud::load(Some(&install), 1, None);
+            menu(&mut hud);
+            hud.net_lost = true;
+            hud.fit = (1.0, [0.0, 0.0]);
+            let panel = hud.layout_named(main_screen::NET_LOST).unwrap();
+            let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+            let ok = parts
+                .iter()
+                .find(|a| a.name == main_screen::NET_LOST_OK)
+                .unwrap();
+            let ok = [ok.at[0] + 5.0, ok.at[1] + 5.0];
+            // Beside it, on what lies under it: nothing.
+            for x in (10..800).step_by(20) {
+                hud.click([x as f32, 545.0], false, &state, None, &[]);
+            }
+            assert!(hud.net_lost && hud.front_act.is_none());
+            assert!(hud.setup_actions.is_empty());
+            hud.click(ok, false, &state, None, &[]);
+            assert!(!hud.net_lost, "OK closes it");
+            assert!(hud.front_act.is_none() && hud.setup_actions.is_empty());
+        }
+    }
+
+    /// A game being set up that is refused, or whose host goes, leaves the
+    /// player on MULTI-PLAYER SETUP with the reason, whatever screen they had
+    /// come to.
+    #[test]
+    fn a_lobby_that_is_lost_goes_back_to_the_setup_screen() {
+        use moo3_client::setup::Setup;
+        let (mut hud, _) = notes_game();
+        let mut setup = Setup::new("Cy");
+        setup.joining = true;
+        hud.setup = Some(setup);
+        hud.open_race_screen_for(0, "Cy", true);
+        hud.leave_lobby("The host has left.");
+        assert!(hud.front.is_none());
+        let setup = hud.setup.as_ref().unwrap();
+        assert!(!setup.joining && !setup.hosting);
+        assert_eq!(setup.lines.last().unwrap(), "The host has left.");
     }
 
     /// The SitRep comes up after a turn only with a report its filters
