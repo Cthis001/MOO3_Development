@@ -1,9 +1,10 @@
-# Handoff: what a big fleet's bombardment leaves (row 7.4), 2026-12-31
+# Handoff: a player just back stays when the host leaves (row 4.18), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
+([what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
+[trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
 [players notice who hosts now](docs/handoffs/new-host-noticed/handoff.md),
 [computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
 [FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
@@ -241,20 +242,30 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/big-fleet-bombardment.md). Network protocol 141; 142 is free.
+[Plan and what was seen](docs/plans/rejoined-player-new-host.md). `PROTOCOL` is 142; no turn rule changed, older saves load.
 
-* **A rule, not chance: only the task forces that were in the battle bombard, ten a side at most.** The port bombed with every fleet at the star. Star 52's first planet now keeps 3.5 to 4.4 of its 47.4 million (4.1 to 4.9 in the original, 0.01 before).
-* Of 104 other strikes by more than ten task forces 20 leave fewer than 0.1 million now, 19 in the original, 67 before; many are the original's to the hundredth. Strikes by ten or fewer are as they were.
-* The same ten land troops, and the bombardment page counts only them. Older saves keep the old rule (`PastRules::idle_fleets_bombard`).
+* **The fault was real.** A player who had come back, with the host gone before the next turn was over, was turned away by the new
+  host: "Network connection lost." in both windows, each in a game of their own. The same with two players just back, and on the first
+  turn of a saved game in which a player had been away.
+* **Now all who are at the table go on together**, and the next turn gives the returned player their empire, as if the
+  host had stayed. Every machine keeps who is away (`Successor::away`); one who comes back is told who is, before the game
+  comes (`Door::admit`), and does not wait for them.
+* The original has no rule for it: its game ends with the host.
+* Seen with three windows on this PC, old build and new, and in tests (`just_back` and those after it in `net.rs`).
 
 ## Left, as leads
 
-* QA could look at the bombardment page with more than ten task forces at a planet a person won: Allied Strength counts those in the battle only. Read in the code, not compared with a picture.
-* `p6_1_101_d1` turn 205, star 26: 14.6 of 59.7 million left against 36.4; one die, fewer ships there after it in the original. Not looked at.
-* What [the thread on trade income](docs/handoffs/late-trade-income/handoff.md), the threads before it and those they name list under "Left" stands, but for the big strike.
+* Not covered: the others know a returned player's old address only. If they came back from another machine or address, and
+  are the one to host next, the others do not find them. Read in the code, not played.
+* Not played: three PCs.
+* The waiting screen counts a player just back among the computers on a saved game's first turn (from the thread on who hosts).
+* What [the thread on a big fleet's bombardment](docs/handoffs/big-fleet-bombardment/handoff.md), [the one on who hosts](docs/handoffs/new-host-noticed/handoff.md), the threads before them and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* When fleets are counted at a star, ask whether the original goes by the star's list or by the battle's.
-* `MOO3_RE/strike141`: `zz_strike.rs` with `run.sh` plays one turn from every save of a game by both rules and lists each planet bombed; `cmp.py` sets them against the original.
+* All machines must come to the same list of who goes on (`Successor::goes_on`), in the same order; else two of them host. Change it only with `PROTOCOL`.
+* `NetTurns::news` empties the list: a test that waits for two lines must look for both at once.
+* `MOO3_RE/rejoined_left/rl.py TAG [turn]` (WHICH=old or new) plays it in three windows, about 2 minutes, on port 25811. Look at the
+  `3back` picture before believing a run.
+* Do not copy the source for a second build while a test change is in it: one run here failed for that alone.
