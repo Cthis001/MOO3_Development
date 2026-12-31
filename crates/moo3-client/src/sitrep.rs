@@ -11,7 +11,7 @@
 // - 0x587500: Leader names as links, and which of a report's texts is shown.
 // - 0x7bc1f0: Leader names as links, and which of a report's texts is shown.
 
-use moo3_core::EmpireId;
+use moo3_core::{EmpireId, GameRng};
 use moo3_data::rules::sitrep::{Priority, ReportType};
 use moo3_sim::reports::{kind, Report, Value};
 use moo3_sim::senate::BillId;
@@ -647,8 +647,8 @@ fn fill(text: Written, values: &[(&str, Written)]) -> Written {
 }
 
 /// A report written out. The original picks one of its texts with C
-/// `rand()`; here `pick` chooses, so a report reads the same each time
-/// the screen is drawn. A kind with no row or no text shows its name.
+/// `rand()`; here `pick` chooses ([`drawn_pick`]), so a report reads the
+/// same each time the screen is drawn. A kind with no row or no text shows its name.
 pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> Item {
     let kind = names.reports.get(&report.kind);
     let severity = severity(kind.and_then(|k| k.priority));
@@ -717,6 +717,19 @@ fn file<'a>(out: &mut Vec<Item>, kinds: &mut Vec<&'a str>, kind: &'a str, item: 
     }
 }
 
+/// Which of its row's texts a report just told shows: by chance, each as
+/// often as the others, as the original's `rand() % 3` (`0x5cc4c0`). It is
+/// drawn from the game's seed, the turn, how many numbers that turn drew
+/// (`draws`) and the report's place, so the line stays the same when the
+/// list is made again, after a load too. The turn's own dice are not touched.
+fn drawn_pick(seed: u64, turn: u32, draws: u64, place: usize) -> usize {
+    /// Sets these apart from the sim's streams, which have small numbers here.
+    const WORDING: u64 = u64::from_be_bytes(*b"SITREP  ");
+    let key = [u64::from(turn), WORDING, draws, place as u64];
+    // A row has one to three texts; 6 leaves each as likely for all of them.
+    GameRng::stream(seed, &key).aside(0, 6) as usize
+}
+
 /// Which of a row's `texts` a saved report was drawn with: a column of the
 /// `ReportType` row, whose texts start at the fifth. `None` for one not
 /// drawn yet (`0xff`) or past the row's end, which `0x5cc4c0` draws anew.
@@ -753,7 +766,7 @@ pub fn from_save(
         let written = match kind.filter(|k| !k.texts.is_empty()) {
             Some(k) => {
                 let pick = saved_pick(saved.field_last, k.texts.len())
-                    .unwrap_or((state.turn as usize).wrapping_add(i) % k.texts.len());
+                    .unwrap_or(drawn_pick(state.seed, state.turn, state.draws, i) % k.texts.len());
                 let keys = ["%subject%", "%value1%", "%value2%", "%value3%"];
                 let mut values: Vec<_> = keys
                     .into_iter()
@@ -778,7 +791,9 @@ pub fn from_save(
     for (i, r) in state.reports.iter().enumerate() {
         let known = names.reports.is_empty() || names.reports.contains_key(&r.kind);
         if r.empire == player && known {
-            let pick = (state.turn as usize).wrapping_add(i);
+            // After the saved lines, so that none shares a draw with them.
+            let place = items.len() + i;
+            let pick = drawn_pick(state.seed, state.turn, state.draws, place);
             file(&mut out, &mut kinds, &r.kind, write(state, names, r, pick));
         }
     }
@@ -807,7 +822,7 @@ pub fn changes(
         if !names.reports.is_empty() && !names.reports.contains_key(&r.kind) {
             continue;
         }
-        let pick = (report.turn as usize).wrapping_add(i);
+        let pick = drawn_pick(after.seed, report.turn, report.hash.draws, i);
         file(&mut out, &mut kinds, &r.kind, write(after, names, r, pick));
     }
     let mut add = |severity, text: String| {
@@ -1227,6 +1242,53 @@ mod tests {
         }
     }
 
+    /// The same news at the same place of the same turn's list: each of the
+    /// three texts comes as often, as in the original's saves (an accepted
+    /// offer 112, 111 and 133 times), and a list made again reads the same.
+    #[test]
+    fn which_of_three_texts_a_report_shows_is_chance() {
+        let mut names = Names::default();
+        let kind = Kind {
+            texts: ["One", "Two", "Three"].map(String::from).to_vec(),
+            ..Kind::default()
+        };
+        for k in [kind::ACCEPTED_OFFER, kind::DECLINED_OFFER] {
+            names.reports.insert(k.into(), kind.clone());
+        }
+        let me = EmpireId(1);
+        let mut state = GameState::new(3, &GalaxyConfig::default());
+        let mut turn = state.clone().advance_turn();
+        turn.turn = 100;
+        turn.reports = vec![
+            Report::new(me, kind::ACCEPTED_OFFER),
+            Report::new(me, kind::DECLINED_OFFER),
+        ];
+        let mut seen = std::collections::BTreeMap::<String, u32>::new();
+        let mut alike = 0;
+        for seed in 0..900 {
+            state.seed = seed;
+            let before = moo3_core::rng::draws();
+            let told = changes(&state, &turn, me, &names);
+            assert_eq!(moo3_core::rng::draws(), before, "no dice of the turn's");
+            assert_eq!(told[..2], changes(&state, &turn, me, &names)[..2]);
+            *seen.entry(told[0].text.clone()).or_default() += 1;
+            alike += u32::from(told[0].text == told[1].text);
+        }
+        assert_eq!(seen.len(), 3);
+        for n in seen.values().chain([&alike]) {
+            assert!((240..=360).contains(n), "{seen:?}, {alike} alike");
+        }
+        // Another number of dice in the turn may give another text.
+        state.seed = 1;
+        let told: std::collections::BTreeSet<_> = (0..40)
+            .map(|draws| {
+                turn.hash.draws = draws;
+                changes(&state, &turn, me, &names)[0].text.clone()
+            })
+            .collect();
+        assert_eq!(told.len(), 3);
+    }
+
     #[test]
     fn a_saved_report_shows_its_links_names() {
         let shown = |text: &str| {
@@ -1504,8 +1566,8 @@ mod tests {
         ];
         let mut turn = state.clone().advance_turn();
         for (r, line) in lines {
-            // The same report over three turns gives its three texts.
-            let told: std::collections::BTreeSet<_> = (0..3)
+            // The same report over many turns gives its three texts.
+            let told: std::collections::BTreeSet<_> = (0..40)
                 .map(|t| {
                     turn.turn = t;
                     turn.reports = vec![r.clone()];
