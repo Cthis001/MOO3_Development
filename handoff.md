@@ -1,9 +1,10 @@
-# Handoff: whether computer empires hold fewer planets at turn 100 (row 7.4), 2026-12-31
+# Handoff: nothing of a network game stays once it is over for a player (row 4.15), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
+([whether computer empires hold fewer planets at turn 100](docs/handoffs/planets-more-games/handoff.md),
+[older saves that the leader rule refused load again](docs/handoffs/refused-older-saves/handoff.md),
 [a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
 [why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
 [which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
@@ -222,28 +223,33 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/planets-more-games.md). Protocol 135.
+[Plan](docs/plans/network-game-left.md). No message and no turn rule changed, so the protocol stays as it is.
 
-* **The gap is at most 2 planets of 96, not 5 of 103.** 28 new Easy games of the original, never compared before, have 96.4 planets for the eight computers
-  together at turn 100; played on in the port from their own turn 1 they have 94.3 (z 1.9, so 28 games do not tell it from chance). At turn 80 they are equal, 77.2 and 76.9.
-* **One rule was late.** People of its own that a task force finds on a planet (a splinter colony) make it the empire's colony the same turn in the original,
-  because task forces explore before people migrate and before the ownership check. In the port it came a turn later. It does not move the count at turn 100.
-  Single turns of 50 games (4,533 turns) now gain 4,829 planets against 4,823.
-* `planet_compare` changes the dice in the save before it loads (`common::load_with_dice`), and `MOO3_IDLE=1` plays a person who gives no orders.
+* **The fault.** On the end screen the network game still runs, unless the player's empire fell. When the host left then, the box "Network connection
+  lost." and the chat lines were set behind the end screen, and no way out cleared them.
+* **One place forgets it all** (`Hud::leave_network`, `App::leave_network` in `moo3-client/src/main.rs`): the box, the chat, who left or came back, the
+  battles, and the host's scheduler time, which went on in the next game too. It is called from the end screen's OK, QUIT, New Game..., a new game, a loaded
+  save, and where the window lets go of the network game. A game that goes on alone does not pass there, so its box and chat stay as they were.
+* **The box over a menu screen** is drawn there, takes the clicks before that screen, and closes by OK, Enter and Escape.
+* **A lost lobby.** A guest who was choosing a race as the host quit stayed there, and could start a game for one player under the set-up screen. Now the
+  set-up screen comes back with the reason; also when a game cannot start.
+
+## Checked
+
+* Tests for each in `main.rs`, and all the client's tests; results are in the pull request.
+* QA's save (`qaB_r107_connection_lost`) in two windows on one PC. The old build showed the fault as QA told it. The new one: no box on the Multi-player screen
+  and no chat in the new game after it. The host leaving in mid-game: box and chat as before, and a clean menu after New Game.... The host leaving
+  while the guest chose a race: back on the set-up screen.
+* The box itself over the main menu, with `--menu --open NetworkDisconnected_Error`.
 
 ## Left
 
-* **The 2 planets.** The older Easy and Hard games lean the same way, so a small rule may still be behind it. It builds up in turns 81 to 100 (22.4 gained against
-  24.4), all in planets where an empire's people grow into a colony; played on from the original's own turn 80 the two are equal (100.9 and 100.2, 22 games).
-* Planets that change owner without a war or a revolt: about one in ten games in the port, none in these 28 of the original. Not looked into.
-* Of 1,786 planets a lone system colony ship drew, 12 fall below half of what the port rates best, as if the best planet were not there. Too few to matter for the count.
-* A system colony ship that waits because others' ships are at its star draws again in the port after a load: the order in the save is not read.
-* The computers make 0.07% less on single turns of the Hard games (z 5), mostly turns 41 to 80. Not looked into. Nor is `h2_1` turn 120 empire 5.
-* What [the thread on refused saves](docs/handoffs/refused-older-saves/handoff.md), [the one on computer empires' product](docs/handoffs/computer-product/handoff.md) and those before it list under "Left" stands, but for the planets.
+* The set-up screen's reason reads "the host left: connection: failed to fill whole buffer". The last part means nothing to a player.
+* In a running game Enter still does not close the box, only OK does, as asked.
+* What [the thread on the computers' planets](docs/handoffs/planets-more-games/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Ten games are too few for a figure that was picked because it stood out. Play new ones before looking for a cause.
-* A case where every die of the port agrees and the original differs may still be chance: an empire's choices are drawn before most dice matter. Count such cases both ways.
-* `MOO3_RE/planets135` has the 28 games (`games/`), tables and scripts: `batch.sh` plays rounds of six, `new.sh` and `on135.sh` play them on, `cmp.py`, `kinds.py`, `flow1.py` and `cases.py` compare, `probes/zz_case.rs` lists picks and saved requests.
+* Something new that a network game keeps in `Hud` or `App` must be added to `leave_network`.
+* `MOO3_RE/net_left` has `nl.py` (steps on stdin, `WHICH=old` or `new` for `bin/*.exe`): `r1.py` and `r2.py` play QA's save to the end screens.

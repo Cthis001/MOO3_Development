@@ -4905,7 +4905,9 @@ A host that has said nothing for 10 seconds is red with "(not answering)" after 
 menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection
 lost.", or `MMNHOLST` "Host empire lost the game!". The port shows the first
 over the game, which goes on alone, when the host is gone and nobody else is left or when the
-others gave this machine up (4.15). A player who leaves is a chat line,
+others gave this machine up (4.15). A game that is over for the player (the end
+screen, or New Game...) leaves no box; one that is up on a screen before a game
+closes by OK, Enter and Escape. A player who leaves is a chat line,
 `MLTPLRDC` "has disconnected. Empire is reverting to AI control." after the
 empire's name (`0x4c6ac0`).
 
