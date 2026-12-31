@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
+([what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
+[trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
 [players notice who hosts now](docs/handoffs/new-host-noticed/handoff.md),
 [computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
 [FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
@@ -241,7 +242,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and what was seen](docs/plans/rejoined-player-new-host.md). `PROTOCOL` is 142 (141 is for other work); no turn rule changed, older saves load.
+[Plan and what was seen](docs/plans/rejoined-player-new-host.md). `PROTOCOL` is 142; no turn rule changed, older saves load.
 
 * **The fault was real.** A player who had come back, with the host gone before the next turn was over, was turned away by the new
   host: "Network connection lost." in both windows, each in a game of their own. The same with two players just back, and on the first
@@ -258,8 +259,7 @@ what they list under "Left", as do the older ones they name.
   are the one to host next, the others do not find them. Read in the code, not played.
 * Not played: three PCs.
 * The waiting screen counts a player just back among the computers on a saved game's first turn (from the thread on who hosts).
-* What [the thread on trade income](docs/handoffs/late-trade-income/handoff.md) (one strike from a big fleet kills too many people: next to
-  take up), [the one on who hosts](docs/handoffs/new-host-noticed/handoff.md), the threads before them and those they name list under "Left" stands.
+* What [the thread on a big fleet's bombardment](docs/handoffs/big-fleet-bombardment/handoff.md), [the one on who hosts](docs/handoffs/new-host-noticed/handoff.md), the threads before them and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

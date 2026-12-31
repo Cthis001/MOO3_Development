@@ -256,8 +256,10 @@ pub use turn::{
 /// their share once more, and so do a region's destroyed buildings; a planet with
 /// a government area works by the people it had before the battles; and the
 /// regions keep the infrastructure the turn worked with;
+/// 141 only the task forces in the battle, at most ten a side, bombard the planet
+/// won and land their troops there;
 /// 142 a player who comes back is told first who is away, and all count one just
-/// back as playing when the host is lost (141 was given to other work).
+/// back as playing when the host is lost.
 pub const PROTOCOL: u16 = 142;
 
 /// The original game's port, so existing firewall rules keep working.

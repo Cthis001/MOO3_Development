@@ -73,4 +73,5 @@ million are left with 0.1 to 6 in the original and with none in the port. The or
 two or three turns for a planet, the port mostly one (two port planets took longer). By turn 210 star 50's eighth planet was empty
 in 22 of 40 port games and none of 11 of the original's, star 52's fifth in 18 of 40 and 1 of
 11. The player's three planets at star 10 go in 20 of 40 and 3 of 11, which may be why its
-research is a little lower in the port. It needs a thread of its own.
+research is a little lower in the port. Settled the same
+day: [a rule, corrected](big-fleet-bombardment.md).
