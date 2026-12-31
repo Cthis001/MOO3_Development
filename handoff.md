@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
+([computer empires' infrastructure late in a game](docs/handoffs/late-infrastructure/handoff.md),
+[FLEETS sorted by Size](docs/handoffs/fleets-by-size/handoff.md),
 [a planet bombed only in the port](docs/handoffs/bombed-only-in-the-port/handoff.md),
 [the planet at Tania and when carriers launch](docs/handoffs/carriers-launch-at-once/handoff.md),
 [the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
@@ -255,7 +256,7 @@ what they list under "Left", as do the older ones they name.
   (`Successor::take_over`, `others_playing`). With two or more others the next host does not wait for them, and may turn them away.
 * The waiting screen counts such a player among the computers on a saved game's first turn.
 * A host whose empire fell is said to have "disconnected", in the original's words for any player who goes.
-* What [the thread on FLEETS by Size](docs/handoffs/fleets-by-size/handoff.md), the threads before it and those they name
+* What [the thread on infrastructure](docs/handoffs/late-infrastructure/handoff.md), the threads before it and those they name
   list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 

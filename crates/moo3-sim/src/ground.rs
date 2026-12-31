@@ -1719,7 +1719,7 @@ pub fn hit_planet(
         return;
     };
     let gear = equipment(state);
-    let ruins = !state.past.ruins_go_at_once;
+    let ruins = state.past.leaves();
     let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
         .empires
         .iter()
@@ -2370,7 +2370,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let mut records = Vec::new();
     let rules = &races.ground;
     let seats_go = !state.past.before_lost_seats;
-    let ruins = !state.past.ruins_go_at_once;
+    let ruins = state.past.leaves();
     let empties = !state.past.before_lost_orbitals;
     let at_once = state.past.conquests_in_battle;
     let waits = !state.past.fallen_settle_at_once;

@@ -193,6 +193,113 @@ pub enum Ruin {
     Region(u8, Tag),
     /// An area of the region, by its kind.
     Area(u8, u8),
+    /// A seat of government in the area in this slot of the region, or in one
+    /// that is destroyed itself ([`FALLEN`]). It counts until the planet's next
+    /// turn ([`with_fallen`]).
+    Seat(u8, u8, Tag),
+    /// Forced labourers in a destroyed area: the region, the area's kind and how
+    /// many.
+    Held(u8, u8, u8),
+}
+
+/// The slot of a [`Ruin::Seat`] whose area is destroyed too.
+pub(crate) const FALLEN: u8 = 0xff;
+
+/// What is left of what is destroyed, by the rules of the turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaves {
+    /// Nothing ([`crate::PastRules::ruins_go_at_once`]).
+    Nothing,
+    /// Buildings and areas ([`crate::PastRules::fallen_areas_idle`]).
+    Ruins,
+    /// Seats of government and an area's labourers too.
+    Seats,
+}
+
+impl Leaves {
+    /// What the building `id`, destroyed in the area in `slot` of `region`,
+    /// leaves.
+    pub(crate) fn seat(self, region: usize, slot: usize, id: Tag) -> Option<Ruin> {
+        (self == Leaves::Seats && (id == SYSTEM_SEAT || id == IMPERIAL_SEAT)).then_some(Ruin::Seat(
+            region as u8,
+            slot as u8,
+            id,
+        ))
+    }
+}
+
+/// Stand in an area's buildings for a seat that is destroyed: the areas still
+/// find it, but it gives none of its values.
+pub(crate) const FALLEN_SYSTEM_SEAT: Tag = Tag::new("SystGone");
+pub(crate) const FALLEN_IMPERIAL_SEAT: Tag = Tag::new("ImpeGone");
+
+/// `planet` as its empire counts what its government, military and recreation
+/// areas give (empire slot 47, `0x678210`): the areas destroyed since its last
+/// turn still give theirs, by what stands in them, which is nothing. The
+/// original runs them all, marked or not (region slots 86 and 85, `0x6c0000`
+/// and `0x6c0040`), and clears the marked away only as the planet's own turn
+/// starts. A government area looks for its seats among all its buildings, the
+/// destroyed too (`0x66b730`, `0x66bc60`), so a lost seat gives its share once
+/// more, at the level of a bare area. `None` when nothing of the kind fell.
+pub(crate) fn with_fallen(planet: &Planet) -> Option<Planet> {
+    let counts = |r: &Ruin| matches!(r, Ruin::Area(..) | Ruin::Seat(..));
+    if !planet.ruins.iter().any(counts) {
+        return None;
+    }
+    let mut out = with_ruins(planet).into_owned();
+    for ruin in &planet.ruins {
+        match *ruin {
+            Ruin::Seat(region, slot, id) => {
+                let Some(r) = out.body.regions.get_mut(usize::from(region)) else {
+                    continue;
+                };
+                let governs = |s: &usize| r.areas.0[*s] == Some(AreaKind::Government);
+                let slot = match slot {
+                    FALLEN => (0..2).filter(governs).find(|&s| ruined(r, s)),
+                    s => Some(usize::from(s)).filter(|s| *s < 2 && governs(s)),
+                };
+                let Some(slot) = slot else { continue };
+                r.area_buildings[slot].push(match id {
+                    SYSTEM_SEAT => FALLEN_SYSTEM_SEAT,
+                    _ => FALLEN_IMPERIAL_SEAT,
+                });
+            }
+            Ruin::Held(region, kind, n) => {
+                let Some(r) = out.body.regions.get_mut(usize::from(region)) else {
+                    continue;
+                };
+                let kind = AreaKind::from_code(i64::from(kind));
+                let bare = |s: &usize| {
+                    ruined(r, *s) && r.areas.0[*s] == kind && r.labourers[*s].is_empty()
+                };
+                if let Some(slot) = (0..2).find(bare) {
+                    let one = crate::labour::Labourer {
+                        kind: 0,
+                        race: 0,
+                        species: 0,
+                    };
+                    r.labourers[slot] = vec![one; usize::from(n)];
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(out)
+}
+
+/// Region `r` of `planet` with the buildings destroyed there since its last
+/// turn: the region's list takes every one's values, marked or not (`0x6bff60`).
+/// `None` when none fell.
+pub(crate) fn with_ruined_buildings(planet: &Planet, r: usize) -> Option<Region> {
+    let gone = planet.ruins.iter().filter_map(|x| match *x {
+        Ruin::Region(at, id) if usize::from(at) == r => Some(id),
+        _ => None,
+    });
+    let gone: Vec<Tag> = gone.collect();
+    let region = planet.body.regions.get(r).filter(|_| !gone.is_empty())?;
+    let mut out = region.clone();
+    out.buildings.extend(gone);
+    Some(out)
 }
 
 /// What [`Region::marked`](crate::system::Region) says of an area that
@@ -739,14 +846,14 @@ enum Spot {
 ///
 /// Whatever it destroys, the planet counts as struck
 /// ([`crate::classes::Standing::struck`]). `ruins` is whether what falls
-/// leaves a [`Ruin`]: not by [`crate::PastRules::ruins_go_at_once`].
+/// leaves a [`Ruin`], and of which kinds.
 pub fn collateral(
     rules: &ResearchRules,
     planet: &mut Planet,
     region: usize,
     class: i64,
     strength: u32,
-    ruins: bool,
+    ruins: Leaves,
     rng: &mut moo3_core::GameRng,
 ) -> u32 {
     let regions = planet.body.regions.len() as i64;
@@ -806,6 +913,8 @@ pub fn collateral(
             u += 1;
         }
     }
+    let leaves = ruins;
+    let ruins = leaves != Leaves::Nothing;
     let mut areas_gone = [false; 2];
     for (slot, area_gone) in areas_gone.iter_mut().enumerate() {
         if r.areas.0[slot].is_none() {
@@ -843,7 +952,8 @@ pub fn collateral(
                 planet.ruins.extend(ruins.then_some(ruin));
             }
             Spot::Area(s, i) => {
-                planet.body.regions[region].area_buildings[s].remove(i);
+                let id = planet.body.regions[region].area_buildings[s].remove(i);
+                planet.ruins.extend(leaves.seat(region, s, id));
             }
         }
     }
@@ -852,6 +962,22 @@ pub fn collateral(
             let kind = planet.body.regions[region].areas.0[slot];
             let ruin = kind.map(|k| Ruin::Area(region as u8, k.code()));
             planet.ruins.extend(ruin.filter(|_| ruins));
+            if leaves == Leaves::Seats {
+                let held = planet.body.regions[region].labourers[slot].len();
+                let held = u8::try_from(held).unwrap_or(u8::MAX);
+                let kind = kind.filter(|_| held > 0);
+                let held = kind.map(|k| Ruin::Held(region as u8, k.code(), held));
+                planet.ruins.extend(held);
+                // Its seats go with it, and a second area takes its slot.
+                for r in &mut planet.ruins {
+                    match r {
+                        Ruin::Seat(at, s, _) if usize::from(*at) != region || *s == FALLEN => {}
+                        Ruin::Seat(_, s, _) if usize::from(*s) == slot => *s = FALLEN,
+                        Ruin::Seat(_, s, _) if usize::from(*s) > slot => *s -= 1,
+                        _ => {}
+                    }
+                }
+            }
             remove_area(planet, region, slot);
         }
     }
@@ -1452,6 +1578,43 @@ pub(crate) mod tests {
         assert_ne!(place_code(&farm, &p, &W, &f), 0);
     }
 
+    /// A government area destroyed with its seats, and a region building, still
+    /// count as the empires' areas do, but give nothing of what stood in them.
+    #[test]
+    fn what_fell_gives_its_share_once_more() {
+        let general = [Some(AreaKind::Mine), None, None];
+        let mut p = planet(vec![region(general, 6)]);
+        assert!(with_fallen(&p).is_none());
+        p.ruins = vec![Ruin::Region(0, Tag::new("Shed"))];
+        assert!(with_fallen(&p).is_none(), "no area fell");
+        let seen = with_ruined_buildings(&p, 0).unwrap();
+        assert_eq!(seen.buildings, [Tag::new("Shed")]);
+        assert!(p.body.regions[0].buildings.is_empty());
+        assert!(with_ruined_buildings(&p, 1).is_none());
+        let government = AreaKind::Government;
+        p.ruins = vec![
+            Ruin::Area(0, government.code()),
+            Ruin::Seat(0, FALLEN, SYSTEM_SEAT),
+            Ruin::Held(0, government.code(), 2),
+        ];
+        let seen = with_fallen(&p).unwrap();
+        let r = &seen.body.regions[0];
+        assert_eq!(r.areas.0, [Some(AreaKind::Mine), Some(government), None]);
+        assert_eq!(r.area_buildings[1], [FALLEN_SYSTEM_SEAT]);
+        assert_eq!(r.labourers[1].len(), 2);
+        // A seat lost from an area that stands is the only thing put back.
+        p.body.regions[0].areas.0[1] = Some(government);
+        p.ruins = vec![Ruin::Seat(0, 1, IMPERIAL_SEAT)];
+        let seen = with_fallen(&p).unwrap();
+        assert_eq!(seen.body.regions[0].areas.0, p.body.regions[0].areas.0);
+        assert_eq!(
+            seen.body.regions[0].area_buildings[1],
+            [FALLEN_IMPERIAL_SEAT]
+        );
+        assert!(crate::gov_areas::holds_the_seat(&seen));
+        assert!(!crate::gov_areas::holds_the_seat(&p));
+    }
+
     fn collat_rules(size: i64, chance: i64) -> ResearchRules {
         let mut apps = vec![
             app(
@@ -1479,7 +1642,7 @@ pub(crate) mod tests {
         // roll lands on it, and its ` CollatDs` of 100 always destroys it.
         let r = collat_rules(1000, 100);
         let mut rng = moo3_core::GameRng::new(4);
-        assert_eq!(collateral(&r, &mut p, 0, 3, 1, true, &mut rng), 1);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 1, Leaves::Seats, &mut rng), 1);
         assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
         assert_eq!(p.ruins, [Ruin::Region(0, Tag::new("Bunker"))]);
         // A chance of 0 never destroys; a building without ` CollatSz` is
@@ -1487,14 +1650,14 @@ pub(crate) mod tests {
         let mut p = planet(vec![region([None; 3], 5)]);
         p.body.regions[0].buildings = vec![Tag::new("Bunker"), Tag::new("Shed")];
         let r = collat_rules(1000, 0);
-        assert_eq!(collateral(&r, &mut p, 0, 3, 50, true, &mut rng), 0);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, Leaves::Seats, &mut rng), 0);
         assert_eq!(p.body.regions[0].buildings.len(), 2);
         let r = collat_rules(0, 100);
         let before = rng.clone();
-        assert_eq!(collateral(&r, &mut p, 0, 3, 50, true, &mut rng), 0);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, Leaves::Seats, &mut rng), 0);
         assert_eq!(rng, before, "no targets, no rolls");
         assert_eq!(
-            collateral(&r, &mut p, 7, 3, 50, true, &mut rng),
+            collateral(&r, &mut p, 7, 3, 50, Leaves::Seats, &mut rng),
             0,
             "no region"
         );
@@ -1510,10 +1673,10 @@ pub(crate) mod tests {
         let mut rng = moo3_core::GameRng::new(11);
         // Content, or in revolt with nobody there: no dice.
         let before = rng.clone();
-        assert_eq!(revolt(&r, &mut p, 0, max, true, &mut rng), 0);
+        assert_eq!(revolt(&r, &mut p, 0, max, Leaves::Seats, &mut rng), 0);
         p.body.regions[1].unrest_state = REVOLT;
         p.body.regions[1].population = Fixed::ZERO;
-        assert_eq!(revolt(&r, &mut p, 1, max, true, &mut rng), 0);
+        assert_eq!(revolt(&r, &mut p, 1, max, Leaves::Seats, &mut rng), 0);
         assert_eq!(rng, before, "no revolt, no rolls");
         // In revolt: two dice of [1, 51) make the strength, then the
         // region's collateral damage at class 2 (the bunker, the only
@@ -1522,7 +1685,7 @@ pub(crate) mod tests {
         let mut dice = rng.clone();
         let strength = dice.range_i64(1, 51) + dice.range_i64(1, 51);
         assert!((2..=100).contains(&strength));
-        assert_eq!(revolt(&r, &mut p, 0, max, true, &mut rng), 1);
+        assert_eq!(revolt(&r, &mut p, 0, max, Leaves::Seats, &mut rng), 1);
         assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
         let left = crate::ground::bombard_population(Fixed::from_int(5), max, strength as u32);
         assert_eq!(p.body.regions[0].population, left);
@@ -1542,7 +1705,10 @@ pub(crate) mod tests {
         // and falls, the mine moving into the first slot.
         let r = collat_rules(0, 0);
         let mut rng = moo3_core::GameRng::new(9);
-        assert_eq!(collateral(&r, &mut p, 0, 0, 2000, true, &mut rng), 1);
+        assert_eq!(
+            collateral(&r, &mut p, 0, 0, 2000, Leaves::Seats, &mut rng),
+            1
+        );
         let reg = &p.body.regions[0];
         assert_eq!(reg.areas.0, [Some(AreaKind::Mine), None, None]);
         assert_eq!(reg.area_buildings[0], vec![Tag::new("Bunker")]);

@@ -12,7 +12,7 @@
 
 * A picture of the original's ship list sorted by Size and by Number of Ships would confirm the second part.
 * QA's folder `main85_checks/lists` also has pictures of the Planets screen's Sort By boxes; this thread did not look into them.
-* What [the thread on the bombed planet](../bombed-only-in-the-port/handoff.md), [the one on carriers](../carriers-launch-at-once/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on the bombed planet](../../handoffs/bombed-only-in-the-port/handoff.md), [the one on carriers](../../handoffs/carriers-launch-at-once/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps
