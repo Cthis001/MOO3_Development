@@ -1,9 +1,10 @@
-# Handoff: hydroponic farms lost by computer empires (row 7.4), 2026-12-31
+# Handoff: network messages in plain words (row 4.15), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
+([hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
+[research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
 [Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
 [Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
 [one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
@@ -230,20 +231,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/farm-losses.md). No rule and no code changed; the protocol stays at 137 (138 was not used).
+[Plan](docs/plans/network-messages-in-plain-words.md). Words only: no turn rule and no network message changed, so the protocol stays as it is.
 
-* **Computer empires lose as many hydroponic farms as in the original.** On 28 games not looked at before: 393 in the original, 380 in the port (z -0.6).
-* Most farms go when a planet is bombed. On planets bombed in both games the port destroys as many farms (-0.01 a planet, give or take 0.07) and as many buildings in all (-0.08, give or take 0.08).
-* The gap in the older games (226 against 198 with four dice, z -2.1 by planet, -1.6 by game) comes from which planets happened to be bombed, not from how many farms a bombed planet loses.
+* **One place has the sentences**, `moo3_client::net_words`: a function for each occasion (joining by address or room, being turned away, the host lost in
+  the lobby or while a race is chosen, a caller the host cannot let in, a port in use, a saved game that cannot be hosted, a game that cannot
+  start, a turn that stops the game, a take-over that fails). Each says what happened and, where something helps, what to do.
+* **The original's words** are used where it has some: "Network connection lost." for a lost host, "Version Mismatch" for another version.
+  A version mismatch now says whose version is the newer.
+* **The technical text goes to the log** (standard error), as `network: ...`.
+* **A host sends the same reasons as before**, and the guest puts them into words. So hosts of older versions read well too.
+
+## Checked
+
+* Every kind of error on every occasion gives plain text (a test); over real sockets: the host quitting before and during the race choice, nobody at the
+  address, another program there, a relay that is not running, an older version, other rule files, a full game.
+* Pictures of the set-up screen and the chat panel at 1280x800 with the longest lines: they fit.
+* Not seen in a running game: a turn that comes out different, and orders that do not match. Their sentences are tested, not provoked.
 
 ## Left
 
-* What [the thread on late research points](docs/handoffs/late-research-points/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on farms.
+* `--host` and `--join` on the command line still print the technical text on the console.
+* The set-up screen says "Hosting ... on 0.0.0.0:25711." when a game is created; the address there helps nobody. It is no error, so it was left.
+* What [the thread on hydroponic farms](docs/handoffs/farm-losses/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A hint among some 40 kinds of building needs turns not used to find it. More dice on the same turns kept this one; other games did not show it.
-* Do not pick turns because the original bombed there and then compare the totals: the port then looks 20% short. Compare only planets bombed in both.
-* Farms are the region's `buildings`, not `area_buildings`.
-* `MOO3_RE/farms138` has the probe (`zz_farms.rs`, `run.sh`), which plays on from the save already loaded and so needs one load a turn, the counts (`cmp.py`, `how.py`) and the tables. 28 games from turn 25 take 15 minutes on a busy PC.
+* A new error that reaches the window must go through `net_words` (`logged` writes the technical text). `every_error_is_put_into_plain_words` checks the sentences,
+  not that they are used.
+* The chat panel shows three lines and the last is "The game goes on here alone; save it to keep it.": a stopped game has two for the reason.

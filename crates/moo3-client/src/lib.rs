@@ -53,6 +53,7 @@ pub mod model;
 pub mod movie;
 pub mod nebula;
 pub mod net;
+pub mod net_words;
 pub mod new_game;
 pub mod options;
 pub mod orbital;
