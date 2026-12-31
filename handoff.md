@@ -1,9 +1,10 @@
-# Handoff: a fallen player holds nobody up in a network game (rows 4.6, 4.7), 2026-12-30
+# Handoff: older saves that the leader rule refused load again (row 7.1), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
+([a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
+[why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
 [which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
 [besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
@@ -220,35 +221,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/fallen-player.md). No message and no turn rule changed, so the protocol stays at 134 and old saves are untouched; 136, kept for this thread, is free again as far
-as this thread goes. `replay_started` in `moo3-net/src/save.rs` was left alone, as another thread works there.
+No rule was changed: the protocol stays 134, and 136 is still free (135 is set aside for another thread).
 
-* **One rule says who is out for good** (`moo3_net::turn::fallen`): the empire is dead, or a breakaway empire has its slot since. The second matters: a
-  fallen player who came back late would have got the rebels' empire.
-* **No way back in.** The game list no longer counts a fallen empire, and its player is told that it has fallen. This holds for a fallen guest and a fallen
-  host, and with a new host too, as all use the same door.
-* **No turn waits.** A fallen player's machine leaves by itself as the turn is over, also with the end screen or a movie up, and the host lets go of such a seat anyway.
-  When a host falls, the next living player hosts at once; before, the others could wait 15 seconds for another who fell on the same turn.
-* **A resumed save** has seats for the living alone. If one is left, they can press LAUNCH alone. The save is played again before players come in ("Reading
-  the saved game ..."), which takes about a turn's time, so a save that cannot go on now says so there and not after LAUNCH.
-
-## Checked
-
-* Tests for a fallen guest, a fallen host, a host and the next in line falling together, coming back under one's own and another name, and a resumed save.
-* Every test program of the workspace, and all network tests of the client four times over on four busy processors; results are in the pull request.
-* Two windows on one PC with QA's save (`qaB_r97_siege_5df7509f`, turn 96). The guest fell on turn 110; with its end screen still up the host played on to 115.
-  The list said "1 of 1, in play", and the guest was told "The empire Name7960 has fallen: the others play on without it". The same with the empires swapped, so
-  that the host fell: the guest hosted at once and played on. The host's autosave of turn 111 went on with one player.
+* **#846 made some older saves stop at turn 3.** They were all of games where a leader is hired in the first turns. The loader plays each saved turn by
+  today's rules and goes back to older ones when the turn's hash comes out different. The turn a leader is hired comes out alike by both rules, because
+  what leaders do is worked out from the rest of the state and is not in the hash. But the game it leaves is not the same, so the next turn was wrong by every rule.
+* **The loader now goes back one turn more** (`play_two` in `crates/moo3-net/src/save.rs`). When a turn comes out right by no rules, the turn before it is played by
+  each of the others that give its hash, and each other game that comes of that is tried. It holds both ways round: for a save of an older build, and for one that a
+  newer build carried on right after such a turn.
+* `a_save_loads_when_the_rules_first_differ_unseen` (`crates/moo3-net/tests/saves.rs`) plays such games, and fails without the change.
+* **All 247 older saves I know of load** (210 different ones), the refused six among them. A damaged save is still refused at its own turn: 33 s
+  for one of 30 turns, against 20 s before.
 
 ## Left
 
-* Between two PCs it was not tried; nothing in it depends on that.
-* A fallen player who loads their own last save alone still gets the map of the dead empire. It holds nobody up; the original has no such save to compare.
-* What [the thread before](docs/handoffs/computer-product/handoff.md) and those before it list under "Left" stands.
+* What [the thread on fallen players](docs/handoffs/fallen-player/handoff.md), [the one on computer empires' product](docs/handoffs/computer-product/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A name decides who comes back. Once somebody has fallen, a player who dropped must type their empire's name, as the message tells them; the only free empire is not given to just anyone.
-* `Command::Resign` makes an empire fall on any turn, which is how the tests do it without a war.
-* `MOO3_RE/fallen` has `fp.py`, which drives two client windows with QA's save (steps on stdin).
+* A new rule can change something the hash leaves out. Then the kept hashes of `past-battles.txt` stay right and saves still stop, one turn later. Load real saves of
+  the build just before, of a game played from its start, before merging such a rule: #846 was tried on 131 saves and none of them showed it.
+* The loader goes back one turn, not more. A rule whose unhashed difference shows only two turns later needs more than that.
+* `MOO3_RE/saves134` has the list of saves (`go.txt`), a loader for them (`loadall.exe LIST THREADS`) and one that damages a save (`damage.exe IN OUT TURNS`).

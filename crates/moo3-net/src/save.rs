@@ -18,7 +18,7 @@ use crate::lobby::{get_start_game_of, put_start_game, StartGame};
 use crate::message::Digest;
 use crate::wire::{Reader, WireError, Writer};
 use moo3_core::EmpireId;
-use moo3_sim::{Command, CommandBuffer, GameState, Issuer, PastRules};
+use moo3_sim::{Command, CommandBuffer, GameState, Issuer, PastRules, TurnReport};
 
 const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 2 added the events, victories and combat timer to the
@@ -163,6 +163,79 @@ impl From<WireError> for LoadError {
     }
 }
 
+/// A saved turn played again, and the rules it came out by.
+struct Played {
+    before: GameState,
+    state: GameState,
+    report: TurnReport,
+    by: PastRules,
+}
+
+/// Today's rules and those of every earlier build, the newest first.
+fn all_rules() -> impl Iterator<Item = PastRules> {
+    std::iter::once(PastRules::default()).chain(PastRules::ALL)
+}
+
+/// Plays `turn` from the state `before` it by the rules `first` or, if it does
+/// not come out as saved, by whichever do. The state comes back with the error.
+fn play_turn(
+    before: GameState,
+    turn: &SavedTurn,
+    first: PastRules,
+) -> Result<Played, Box<(GameState, LoadError)>> {
+    let mut now = None;
+    let rules = std::iter::once(first).chain(all_rules().filter(|r| *r != first));
+    for by in rules {
+        let mut state = before.clone();
+        let report = state.advance_by(&turn.orders, by);
+        if report.hash.full == turn.hash {
+            return Ok(Played {
+                before,
+                state,
+                report,
+                by,
+            });
+        }
+        if by == PastRules::default() {
+            now = Some((report.turn, report.hash.full));
+        }
+    }
+    let (number, got) = now.unwrap_or((before.turn, 0));
+    let stopped = LoadError::Diverged {
+        turn: number,
+        saved: turn.hash,
+        got,
+    };
+    Err(Box::new((before, stopped)))
+}
+
+/// Plays `turn` once more after no rules gave it from `tried`, the state that
+/// the turn before it, `earlier`, led to from `start`. The hash leaves out what
+/// is worked out from the rest of the state, as what an empire's leaders do is
+/// ([`moo3_sim::Empire::leader_effects`]). So `earlier` can come out right by
+/// rules it was not played by and still lead to another state, which shows only
+/// here: each state that other rules lead to is played on from too.
+fn play_two(
+    start: &GameState,
+    earlier: &SavedTurn,
+    tried: GameState,
+    turn: &SavedTurn,
+) -> Option<Played> {
+    let mut seen = vec![tried];
+    for by in all_rules() {
+        let mut state = start.clone();
+        let report = state.advance_by(&earlier.orders, by);
+        if report.hash.full != earlier.hash || seen.contains(&state) {
+            continue;
+        }
+        match play_turn(state, turn, by) {
+            Ok(played) => return Some(played),
+            Err(failed) => seen.push(failed.0),
+        }
+    }
+    None
+}
+
 impl SaveGame {
     pub fn new(build: Digest, data: Digest, start: StartGame) -> Self {
         Self {
@@ -302,33 +375,24 @@ impl SaveGame {
         mut by: PastRules,
         told: &dyn Fn(usize, usize),
     ) -> Result<(GameState, Option<LastTurn>), LoadError> {
-        let mut last = None;
+        let mut last: Option<LastTurn> = None;
         for (i, t) in turns.iter().enumerate() {
             told(i, turns.len());
-            let before = state.clone();
-            let mut report = state.advance_by(&t.orders, by);
-            if report.hash.full != t.hash {
-                let mut now = (by == PastRules::default()).then_some(report.hash.full);
-                let tried = by;
-                let others = std::iter::once(PastRules::default()).chain(PastRules::ALL);
-                let found = others.filter(|r| *r != tried).find_map(|rules| {
-                    let mut again = before.clone();
-                    let report = again.advance_by(&t.orders, rules);
-                    if rules == PastRules::default() {
-                        now = Some(report.hash.full);
-                    }
-                    (report.hash.full == t.hash).then_some((rules, again, report))
-                });
-                let Some(found) = found else {
-                    return Err(LoadError::Diverged {
-                        turn: report.turn,
-                        saved: t.hash,
-                        got: now.unwrap_or(report.hash.full),
-                    });
-                };
-                (by, state, report) = found;
-            }
-            last = Some(LastTurn { before, report });
+            let played = match play_turn(state, t, by) {
+                Ok(played) => played,
+                Err(failed) => {
+                    let (state, stopped) = *failed;
+                    last.as_ref()
+                        .and_then(|l| play_two(&l.before, &turns[i - 1], state, t))
+                        .ok_or(stopped)?
+                }
+            };
+            by = played.by;
+            state = played.state;
+            last = Some(LastTurn {
+                before: played.before,
+                report: played.report,
+            });
         }
         Ok((state, last))
     }
