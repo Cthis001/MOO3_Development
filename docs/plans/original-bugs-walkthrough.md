@@ -28,9 +28,9 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 |---|---|---|
 | 1. Senate laws do nothing | 125, 97 | **Fix in 1.3** (2026-12-31), plan row 10.2 |
 | 2. Tribute grows every turn and never arrives | 92, 93 | **Fix in 1.3** (2026-12-31), plan row 10.7 |
-| 3. Sensors, ECM and cloaks do nothing in battle | "Sensors, ECM and cloaks" | asked |
-| 4. A battle called off costs a side its planet | 108, 220 | asked |
-| 5. Computers never ask whether a swap is fair | 60 (second), 58, 61, 62, 64, 65 | |
+| 3. Sensors, ECM and cloaks do nothing in battle | "Sensors, ECM and cloaks" | **Fix in 1.3** (2026-12-31), plan row 10.8 |
+| 4. A battle called off costs a side its planet | 108, 220 | **Fix both in 1.3** (2026-12-31), plan row 10.9 |
+| 5. Computers never ask whether a swap is fair | 60 (second), 58, 61, 62, 64, 65 | asked |
 | 6. Missile and fighter fleets run away | 34, 33, 32, 77 | |
 | 7. Spy missions that do nothing | 23, 224 | |
 | 8. An empire short of money scraps its fleet | 30 | |
