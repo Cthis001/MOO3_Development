@@ -703,3 +703,165 @@ fn spy_reports() {
         );
     }
 }
+
+/// Each computer spy's own odds, from the spies' part of the turn alone: from
+/// every save of the original, with the spies sent where its next save says,
+/// over `MOO3_SPY_SEEDS` seeds (40). Per fate the original's count, the port's
+/// expected one with how many spreads apart they are, and the same by the rule
+/// until protocol 127. A spy sent to the empire it was at last is left out: if
+/// it fails, the next save does not show it was sent. First, how many
+/// of the edges and risks in the next save a whole turn from every
+/// `MOO3_SPY_STEP`-th save (10) works out alike. Run as the probe above, with
+/// `spy_odds` for the test name.
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn spy_odds() {
+    use moo3_sim::spies::{order, status, Spy};
+    use moo3_sim::PastRules;
+    let number = |name: &str, or: u64| {
+        let set = std::env::var(name).ok();
+        set.and_then(|s| s.parse().ok()).unwrap_or(or)
+    };
+    let seeds = number("MOO3_SPY_SEEDS", 40);
+    let step = number("MOO3_SPY_STEP", 10) as usize;
+    let saves = common::saves();
+    let config = common::config();
+    let word = |status: u8| match status {
+        status::BENCH => "home",
+        status::PRISON => "prison",
+        _ => "field",
+    };
+    let same = |a: &Spy, b: &Spy| a.name == b.name && a.cost == b.cost;
+    let at = |s: &GameState, i: usize, k: usize| -> Option<Spy> {
+        s.spies.offices.get(i)?.spies.get(k)?.clone()
+    };
+    let pairs: Vec<&[PathBuf]> = saves.windows(2).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    // Per fate: the original's count, then expected count and variance now and
+    // by the older rule; per figure: alike, all.
+    type Fates = BTreeMap<String, [f64; 5]>;
+    let all = std::sync::Mutex::new((Fates::new(), BTreeMap::<String, [u32; 2]>::new(), 0));
+    let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).max(1));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(pair) = pairs.get(i) else { break };
+                let Some(turn) = common::Turn::load(pair, &config) else {
+                    continue;
+                };
+                let (mut a, b) = (turn.a, turn.b);
+                let mut alike: BTreeMap<String, [u32; 2]> = BTreeMap::new();
+                if i % step == 0 {
+                    let mut played = a.clone();
+                    played.advance(&[]);
+                    for (e, office) in b.spies.offices.iter().enumerate() {
+                        for t in b.empires.iter().filter(|t| t.alive) {
+                            let t = t.id.0 as usize;
+                            let ours = &played.spies.offices[e];
+                            for (what, x, y) in [
+                                ("edge", office.advantage[t], ours.advantage[t]),
+                                ("risk", office.risk[t], ours.risk[t]),
+                            ] {
+                                let n = alike.entry(what.into()).or_default();
+                                n[0] += u32::from(x == y);
+                                n[1] += 1;
+                                let n = alike.entry(format!("{what} not 0")).or_default();
+                                n[0] += u32::from(x == y && x != 0);
+                                n[1] += u32::from(x != 0);
+                            }
+                        }
+                    }
+                }
+                // The computers' spies, sent as the original sent them.
+                let mut spies: Vec<(usize, usize, Spy, bool)> = Vec::new();
+                for e in 0..a.spies.offices.len() {
+                    if a.empires.get(e).map(|e| e.controller) != Some(moo3_sim::Controller::Ai) {
+                        continue;
+                    }
+                    for k in 0..a.spies.offices[e].spies.len() {
+                        let Some(s) = at(&a, e, k) else { continue };
+                        let now = at(&b, e, k).filter(|n| same(n, &s));
+                        let to = now.and_then(|n| {
+                            let went = n.target != s.target || n.status != status::BENCH;
+                            n.target.filter(|_| s.status == status::BENCH && went)
+                        });
+                        if let (Some(to), Some(spy)) = (to, &mut a.spies.offices[e].spies[k]) {
+                            spy.order = order::INSERT;
+                            spy.order_target = Some(to);
+                        }
+                        // One on the bench and not sent rolls only its luck.
+                        if to.map_or(s.status != status::BENCH, |to| s.target != Some(to)) {
+                            spies.push((e, k, s, to.is_some()));
+                        }
+                    }
+                }
+                let fate = |s: &Spy, sent: bool, now: Option<Spy>| {
+                    let from = if sent { "sent" } else { word(s.status) };
+                    let to = now
+                        .filter(|n| same(n, s))
+                        .map_or("gone", |n| word(n.status));
+                    format!("{from} to {to}")
+                };
+                let mut fates = Fates::new();
+                for (e, k, s, sent) in &spies {
+                    fates.entry(fate(s, *sent, at(&b, *e, *k))).or_default()[0] += 1.0;
+                }
+                for (way, older) in [false, true].into_iter().enumerate() {
+                    let past = if older {
+                        PastRules::ALL[0]
+                    } else {
+                        PastRules::default()
+                    };
+                    let mut odds: Vec<BTreeMap<String, f64>> = vec![BTreeMap::new(); spies.len()];
+                    for seed in 0..seeds {
+                        let mut played = a.clone();
+                        played.seed = seed * 100_000 + i as u64 + 1;
+                        played.play_spies(past);
+                        for ((e, k, s, sent), odds) in spies.iter().zip(&mut odds) {
+                            let f = fate(s, *sent, at(&played, *e, *k));
+                            *odds.entry(f).or_default() += 1.0 / seeds as f64;
+                        }
+                    }
+                    // One sent and lost at once looks like one lost on the
+                    // bench in the next save, so the odds of a spy sent are
+                    // those of one still there.
+                    for odds in &mut odds {
+                        let left = 1.0 - odds.remove("sent to gone").unwrap_or(0.0);
+                        odds.values_mut()
+                            .filter(|_| left > 0.0)
+                            .for_each(|p| *p /= left);
+                    }
+                    for (f, p) in odds.into_iter().flatten() {
+                        let n = fates.entry(f).or_default();
+                        n[1 + 2 * way] += p;
+                        n[2 + 2 * way] += p * (1.0 - p);
+                    }
+                }
+                let mut all = all.lock().unwrap();
+                for (f, n) in fates {
+                    let t = all.0.entry(f).or_default();
+                    (0..5).for_each(|k| t[k] += n[k]);
+                }
+                for (what, n) in alike {
+                    let t = all.1.entry(what).or_default();
+                    (0..2).for_each(|k| t[k] += n[k]);
+                }
+                all.2 += 1;
+            });
+        }
+    });
+    let (fates, alike, pairs) = all.into_inner().unwrap();
+    println!("{pairs} pairs of saves, {seeds} seeds");
+    for (what, [n, of]) in alike {
+        println!("  {what}: {n} of {of} as in the next save after a turn");
+    }
+    for (what, [original, now, v, then, w]) in fates {
+        let apart = |x: f64, v: f64| (original - x) / v.sqrt().max(0.5);
+        println!(
+            "  {what:<16} original {original:>5}  port {now:>7.1} {:+.1} spreads  by the older rule {then:>7.1} {:+.1}",
+            apart(now, v),
+            apart(then, w)
+        );
+    }
+}

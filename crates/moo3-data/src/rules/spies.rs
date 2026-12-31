@@ -14,7 +14,7 @@
 
 use moo3_core::Fixed;
 
-use super::diplomacy::atoi;
+use super::diplomacy::{all_digits, atoi};
 use super::RuleSet;
 use crate::error::Result;
 use crate::sheet::Table;
@@ -152,9 +152,11 @@ pub struct SpyRules {
     pub saving: [i64; 3],
     /// `SpyMissionRollMods`: what each skill adds to each roll.
     pub skill_mods: [[i64; ROWS]; SKILLS],
-    /// `MiscMissionRollMods` by column then row, read as whole numbers
-    /// (the original's `atoi` drops fractions).
+    /// `MiscMissionRollMods` by column then row, read as the original reads
+    /// whole numbers: `-1.5` is -15 ([`all_digits`]).
     pub misc: Vec<[i64; ROWS]>,
+    /// The same with the fractions cut, as games until protocol 127 had it.
+    pub misc_cut: Vec<[i64; ROWS]>,
     /// `SpyPanicMods`: oppression multipliers for the three groups of
     /// governments, then the luck and the loyalty the roll is taken from.
     pub panic: [Fixed; 5],
@@ -383,15 +385,13 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
         }
         if let Some(t) = sheet.table("MiscMissionRollMods") {
             let columns = t.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
-            s.misc = (0..columns)
-                .map(|c| {
-                    let mut col = [0; ROWS];
-                    for (row, v) in col.iter_mut().enumerate() {
-                        *v = atoi(text(t, c, row));
-                    }
-                    col
-                })
-                .collect();
+            let read = |number: fn(&str) -> i64| {
+                (0..columns)
+                    .map(|c| std::array::from_fn(|row| number(text(t, c, row))))
+                    .collect()
+            };
+            s.misc = read(all_digits);
+            s.misc_cut = read(atoi);
         }
         let t = sheet.table("SpyPanicMods");
         for (i, p) in s.panic.iter_mut().enumerate() {
@@ -603,7 +603,8 @@ mod tests {
         assert_eq!(s.outcome(row::INSERTION, 1000), None);
         assert_eq!((s.saving_die, s.saving), (50, [1, 2, 3]));
         assert_eq!(s.skill_mod(1, row::PAPERS), 7);
-        assert_eq!(s.misc(1, row::INSERTION), -1);
+        assert_eq!(s.misc(1, row::INSERTION), -15);
+        assert_eq!(s.misc_cut[1][row::INSERTION], -1);
         assert_eq!(s.panic[1], Fixed::from_ratio(3, 2).unwrap());
         assert!(s.missions.is_empty());
     }

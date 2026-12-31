@@ -221,6 +221,21 @@ pub fn atoi(s: &str) -> i64 {
     }
 }
 
+/// A whole number as the original reads one (`0x6e70c0`): leading blanks, a
+/// sign, then every digit there is. Any other character is passed over
+/// rather than ending the number, so `-1.5` is -15 and `0.5` is 5.
+pub fn all_digits(s: &str) -> i64 {
+    let s = s.trim_start_matches(' ');
+    let v = s.bytes().filter(u8::is_ascii_digit).fold(0i32, |v, b| {
+        v.wrapping_mul(10).wrapping_add(i32::from(b - b'0'))
+    });
+    i64::from(if s.starts_with('-') {
+        v.wrapping_neg()
+    } else {
+        v
+    })
+}
+
 /// Cell at `column`, `row` by position, read with [`atoi`].
 fn cell(table: &crate::sheet::Table, column: usize, row: usize) -> i64 {
     table
@@ -424,6 +439,8 @@ mod tests {
         assert_eq!(atoi(" 7x"), 7);
         assert_eq!(atoi("\u{2013}5"), 0);
         assert_eq!(atoi(""), 0);
+        let read = ["-1.5", "0.5", " +12", "7x", "", "-"].map(all_digits);
+        assert_eq!(read, [-15, 5, 12, 7, 0, 0]);
     }
 
     #[test]

@@ -280,6 +280,11 @@ pub trait Host {
     fn dagger_counts(&self) -> bool {
         false
     }
+    /// Whether the rolls' table is read with its fractions cut, as by
+    /// [`crate::state::PastRules::spy_fractions_cut`].
+    fn fractions_cut(&self) -> bool {
+        false
+    }
     /// `thief` steals one of `victim`'s technologies
     /// (`tStealTechnologyEffect` slot 4, `0x680e00`); the technology, if
     /// any.
@@ -626,17 +631,25 @@ impl Dice<'_> {
             + Fixed::from_int(bench).div_int(self.rules.reserve_per_oppression.max(1))
     }
 
-    /// `0x68e2a0`: what the spy adds to a roll of `row`.
+    /// `0x68e2a0`: what the spy adds to a roll of `row`. The original reads
+    /// the table's -1.5 for an escape as -15, so each point fingered costs a
+    /// spy as much as ten were meant to; see `docs/original-bugs.md`.
     fn modifier(&self, s: &Spy, row: usize) -> i64 {
         let r = self.rules;
+        let table = if self.host.fractions_cut() {
+            &r.misc_cut
+        } else {
+            &r.misc
+        };
+        let misc = |column: usize| table.get(column).map_or(0, |c| c[row]);
         let mut m: i64 = s
             .skills
             .iter()
             .map(|&k| r.skill_mod(usize::from(k), row))
             .sum();
         m += self.advantage[s.slot()];
-        m += self.cloak(s) * r.misc(misc::CLOAK, row) + self.dagger(s) * r.misc(misc::DAGGER, row);
-        m += self.operations * r.misc(misc::OPERATIONS, row);
+        m += self.cloak(s) * misc(misc::CLOAK) + self.dagger(s) * misc(misc::DAGGER);
+        m += self.operations * misc(misc::OPERATIONS);
         let (pressure, government) = match self.target(s) {
             Some(t) => (self.pressure(t), Some(t.government)),
             None => (Fixed::from_int(2), None),
@@ -646,8 +659,8 @@ impl Dice<'_> {
             Some(1 | 5 | 10) => misc::DESPOTIC,
             _ => misc::OTHER,
         };
-        m += pressure.round() * r.misc(column, row);
-        m + self.fingered(s) * r.misc(misc::FINGERED, row)
+        m += pressure.round() * misc(column);
+        m + self.fingered(s) * misc(misc::FINGERED)
     }
 
     /// One roll of `row`'s die plus the spy's modifier and `extra`.
@@ -2559,6 +2572,50 @@ mod tests {
         assert_eq!(told(1), ["SpyPrisonSqueezeE", "SpyDeadKilledSqueezeE"]);
     }
 
+    /// The table's -1.5 for an escape counts as -15, so a spy fingered once
+    /// stays in a prison it left by the older rule.
+    #[test]
+    fn a_fingered_spy_hardly_escapes() {
+        let mut r = rules();
+        let table = |v: i64| {
+            let mut t = vec![[0; moo3_data::rules::spies::ROWS]; misc::FINGERED + 1];
+            t[misc::FINGERED][row::ESCAPE] = v;
+            t
+        };
+        (r.misc, r.misc_cut) = (table(-15), table(-1));
+        r.dice[row::ESCAPE].size = 1;
+        r.dice[row::ESCAPE].outcomes = vec![-5, -4, -3, -2, -1, 1000];
+        r.saving_die = i64::from(i32::MAX);
+        fix(&mut r, row::IMPRISONED, 5);
+        fix(&mut r, row::SQUEEZED, 2);
+        for (cut, fingered, left) in [
+            (false, 0, status::FIELD),
+            (false, 1, status::PRISON),
+            (true, 1, status::FIELD),
+        ] {
+            let mut spies = Spies::default();
+            let jailed = Spy {
+                fingered,
+                luck: 9,
+                ..spy(Some(1), status::PRISON)
+            };
+            spies.office_mut(EmpireId(0)).spies = vec![Some(jailed)];
+            let empires = empires();
+            let world = World {
+                rules: &r,
+                empires: &empires,
+                planets: &[],
+            };
+            let mut log = Log {
+                cut,
+                ..Log::default()
+            };
+            phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(3));
+            let now = spies.offices[0].spies[0].as_ref().unwrap().status;
+            assert_eq!(now, left, "cut {cut}, fingered {fingered}");
+        }
+    }
+
     /// `SpLuck`, `SpCloak` and `SpDagger` as QA's turn 100 save has them,
     /// and a cheaper `SpyCost`.
     fn spy_mods() -> Modifiers {
@@ -2674,6 +2731,8 @@ mod tests {
         /// The leaders struck, and whether a dagger's number counts.
         struck: Vec<(EmpireId, Vec<Entry>)>,
         digits: bool,
+        /// Whether the rolls' table is read with its fractions cut.
+        cut: bool,
     }
 
     impl Host for Log {
@@ -2698,6 +2757,9 @@ mod tests {
         }
         fn dagger_counts(&self) -> bool {
             self.digits
+        }
+        fn fractions_cut(&self) -> bool {
+            self.cut
         }
         fn steal(&mut self, victim: EmpireId, thief: EmpireId, _: &mut GameRng) -> Option<usize> {
             self.stolen.push((victim, thief));

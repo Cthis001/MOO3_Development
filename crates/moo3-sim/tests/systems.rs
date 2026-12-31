@@ -6052,7 +6052,8 @@ fn real_spies() {
     assert_eq!((r.saving_die, r.saving), (100, [5, 3, 2]));
     assert_eq!(r.skill_mod(4, row::INSERTION), 15, "Deep Cover");
     assert_eq!((r.misc(0, 0), r.misc(1, 0)), (2, -10));
-    assert_eq!(r.misc(9, row::EVASION), 0, "0.5 reads as 0");
+    assert_eq!(r.misc(9, row::EVASION), 5, "0.5 reads as 5");
+    assert_eq!(r.misc(8, row::ESCAPE), -15, "-1.5 reads as -15");
     assert_eq!(r.misc(10, row::ESCAPE), 2);
     assert_eq!(r.panic[1], moo3_core::Fixed::from_ratio(3, 2).unwrap());
     assert!(r.names > 100);

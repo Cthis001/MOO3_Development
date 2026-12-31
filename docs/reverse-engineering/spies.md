@@ -209,6 +209,15 @@ government (Unique and Hive; Despotism, Corporate and Unification; the
 rest; with no target 2 times column 3), and fingered times column 8.
 Insertion and extraction add `SpInsert` less the target's `SpRepel`.
 
+The table holds four fractions, and the game reads whole numbers by taking
+every digit and passing over the point (`0x6e70c0`). So Escape's
+"Fingered Value Multiplier" of -1.5 counts as -15, and the 0.5 for operation
+points in Evasion, Imprisoned and Secret Police Search as 5 (seen in the
+running game's memory, `[[0x9d8d94] + 0x70] + 0x470`, by column then row).
+Computers give no operation points, so only the first matters to them: a spy
+fingered once rolls 15 lower to escape, twice 30 lower. See row 225 of
+[original-bugs.md](../original-bugs.md).
+
 Two checks recur: a d150 (`0x68a2b0`) under twice the experience, twice
 cloak plus dagger, 10 when the target's risk is 0 (else -5), luck,
 loyalty, 10 for Fully Indoctrinated, 5 for Old School, less the target's

@@ -757,10 +757,13 @@ fn tax_collector<T>(reference: u32, star: u8, planets: &[(u8, T)]) -> Option<u8>
 /// (`+0x5c`), turns in the field (`+0x60`), exposed and twice (`+0x64`),
 /// a failed insertion or extraction (`+0x68`) with its slot (`+0x70`),
 /// and the standing order (`+0x78`) with its slot (`+0x80`). A recruit:
-/// circle, turns to train, turns left, cost, loyalty.
+/// circle, turns to train, turns left, cost, loyalty. `edges` takes the
+/// office's edge over each empire (`+0x110`) as well: it is worked out as a
+/// turn starts, so the spies' dice of the first turn go by the saved one.
 pub fn spies(
     players: &[moo3_data::gam::players::Player],
     of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+    edges: bool,
     out: &mut crate::spies::Spies,
 ) {
     use crate::spies::{Recruit, Spy};
@@ -773,6 +776,13 @@ pub fn spies(
             if let Some(e) = u8::try_from(k).ok().and_then(of_slot) {
                 if let Some(place) = office.risk.get_mut(e.0 as usize) {
                     *place = i64::from(r as i32);
+                }
+            }
+        }
+        for (k, &v) in i.field_e.iter().enumerate().filter(|_| edges) {
+            if let Some(e) = u8::try_from(k).ok().and_then(of_slot) {
+                if let Some(place) = office.advantage.get_mut(e.0 as usize) {
+                    *place = i64::from(v as i32);
                 }
             }
         }

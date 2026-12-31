@@ -1,9 +1,10 @@
-# Handoff: how often spies sabotage (row 7.4), 2026-12-30
+# Handoff: how spies fare in the field and in prison (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([why computer empires held fewer planets](docs/handoffs/planets-build-up/handoff.md),
+([how often spies sabotage](docs/handoffs/spy-sabotage/handoff.md),
+[why computer empires held fewer planets](docs/handoffs/planets-build-up/handoff.md),
 [a third empire's fleet at a won planet](docs/handoffs/third-fleet-at-a-won-planet/handoff.md),
 [a trade partner's planet and a ceded battle](docs/handoffs/treaty-partners-ceded-battles/handoff.md),
 [how many planets computer empires hold](docs/handoffs/planets-from-turn-100/handoff.md),
@@ -209,34 +210,44 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and outcome](docs/plans/spy-sabotage.md). Protocol 127.
+[Plan and outcome](docs/plans/spy-fates.md). Protocol 128.
 
-* **Spies wreck buildings as often as in the original.** QA's 18 against 9 lines was chance: over 1,479 turns of the original's own saves the
-  player loses 137 buildings there and 139 in the port. Scientists, projects, thefts and frightened citizens agree as well.
-* Two rules did differ and are the original's now. An assassin, or a random event of the same kind, strikes one of the target's four
-  leaders (luck and ability); it did nothing to the target before. Training Depots, Support Disrupted and Mobilization Center do nothing at all
-  in the original ([bug 224](docs/original-bugs.md)), so the target is no longer told of them.
-* A leader named in "was killed" is plain text in the SitRep, not a link, as in the original.
+* **Spies leave prison less often, as in the original.** Over 37 of its games 144 of its prisoners got back into the field where the port expected 209;
+  now it expects 155, within chance. The original misreads one number of its own table ([bug 225](docs/original-bugs.md)), below.
+* **Spies get into the field as often as in the original** (2,459 against 2,450). The gap the thread before saw was how it was counted: a spy sent again to the
+  empire it was at last looks, when it fails, as if it was never sent.
+* A game begun from a save of the original opens with its spy offices' edges over each other. They were 0 until the first turn was over.
+
+## How the original misreads a number, for whoever checks the other tables
+
+* **The reader:** `0x6e6230` calls `0x6e6210`, which calls `0x6e70c0`. It passes over leading blanks, takes a `-` or `+`, then takes *every* digit in the cell
+  and passes over anything else. It does not stop at a point. Only the reader for whole numbers does so; decimals (`0x6f3da0`, `0x6f3f70`) are read properly.
+* **So a cell is misread when** it has a fraction or any other mark between digits and the code reads it as a whole number:
+  `-1.5` is -15, `0.5` is 5, `1,000` is 1000, `10-20` is 1020. A plain whole number, or one with a word after it, is the same either way.
+* **In the port:** `rules::diplomacy::atoi` (and its twins in `rules::government`, `dea`, `starsheet` and `ground`) stop at the first other character: -1.5 is -1. That was
+  taken from [economy-tables.md](docs/reverse-engineering/economy-tables.md), which said so wrongly and is corrected. `rules::diplomacy::all_digits` reads as the original does. Only
+  `SpyRules::misc` (`MiscMissionRollMods` in `SpyMissionDieMods`) uses it so far. The spies' other sheets have no fraction in a whole-number cell.
+* **To check the rest:** make those readers print each cell where `atoi` and `all_digits` differ, load the rules once, and look at each table named. A change to a turn rule needs its
+  own protocol and flag. `MOO3_RE/spyfates128/memtab.py` reads a table out of the running original to confirm one.
 
 ## Checked
 
-* `spy_reports` over the original's 1,479 turns with the new rules: leaders killed 36 in both, none of the three false reports, the rest as before.
-* In the original's saves 35 of 36 leaders named as killed had left in that same save.
-* `driver.sh parity`: no figure under its floor. The client's `planet_screen` tests pass.
-* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-127.moo3save`. How many older saves of this PC were loaded is in the pull request.
+* `spy_odds` over 3,453 turns of 37 games: the table is in the plan. Recorded rolls of the running original on four turns add up and lead on as the port's do.
+* A unit test for a fingered prisoner. All 2,240 tests pass on this PC.
+@@MORE@@
+* New lines in `past-battles.txt` and `past-ruins.txt`, and `rules-128.moo3save`.
 
 ## Left
 
-* A lead, not looked into: over six Easy games the original's computer spies get into the field a little more often (764 of 1,043 sent, against 719 of
-  1,046) and out of prison less often (35 against 53), and in the SitReps fewer of those caught kill themselves. The code of these
-  dice was read again and is the same.
-* What [the thread before](docs/handoffs/planets-build-up/handoff.md) lists under "Left" stands.
+* Spies in the field are still lost a little more often in the original (1,638 against 1,541 of 11,536, 2.8 spreads). Dead empires, lost contact and changed oppression are not it.
+* The other tables' whole numbers with fractions, as above.
+* What [the thread before](docs/handoffs/spy-sabotage/handoff.md) and those before it list under "Left" stands, but for its lead on spies' fates, which this thread took.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* The original's saves keep the player's SitRep, so `spy_reports` in `crates/moo3-sim/tests/autosave_compare.rs` counts every kind of
-  report against it without running the original. Compare kinds the player suffers; their own spies differ, as the original's games were auto-run.
-* `LeaderDied` is told only for a leader whose luck is -5 or more: one who is struck down is told as killed instead.
-* Old rules are in `PastRules::leaders_untouched`, true for every build before 127.
-* Output and scripts are in `MOO3_RE/sabotage127`.
+* `spy_odds` in `crates/moo3-sim/tests/autosave_compare.rs` gives each spy's own odds from the spies' part of the turn alone. 37 games at 30 seeds take 15 minutes at idle priority.
+* Reading the original's code again showed nothing, twice; the table's values in its memory did. When code agrees and results do not, compare what the code reads.
+* `MOO3_RE/spyfates128/go.py SAVE TURNS TAG` loads a save in a copy of the original and records every spy roll with its modifier (`trace.py`); `chk.py` sets the modifiers beside the
+  table. It needs a copy of the install in `orig/`.
+* The older rule is `PastRules::spy_fractions_cut`, true for every build before 128.

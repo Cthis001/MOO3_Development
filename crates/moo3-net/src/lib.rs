@@ -231,8 +231,11 @@ pub use turn::{
 /// that place's number; and they weigh planets for the people aboard;
 /// 127 assassins and the random event strike a leader of the entourage, who is
 /// gone the next turn, and spies no longer hold up or destroy ships and ground
-/// units, as the original's never do.
-pub const PROTOCOL: u16 = 127;
+/// units, as the original's never do;
+/// 128 a spy who has been fingered escapes far less often, as the original
+/// reads -1.5 in its table as -15, and a game begun from a save of the original
+/// opens with its spy offices' edges.
+pub const PROTOCOL: u16 = 128;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
