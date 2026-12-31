@@ -1,9 +1,10 @@
-# Handoff: Pinell V's most people in SURVEY (row 7.14), 2026-12-31
+# Handoff: hydroponic farms lost by computer empires (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
+([Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
+[Energy from turn 200 to 250](docs/handoffs/energy-late-turns/handoff.md),
 [one star that made less on turn 120](docs/handoffs/star-17-product/handoff.md),
 [technology levels and the Antaran field](docs/handoffs/late-technology/handoff.md),
 [the end screen's History opens as the original's](docs/handoffs/end-screen-history/handoff.md),
@@ -228,20 +229,20 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and evidence](docs/plans/survey-second-look.md), its last part. No code and no rule changed; the protocol stays at 136 (138 was set aside for this and is free).
+[Plan and figures](docs/plans/farm-losses.md). No rule and no code changed; the protocol stays at 136 (138 was not used).
 
-* **45 / 66767 in the port and 45 / 69979 in the original is no fault.** Both games show both figures: 69979 on the first look at the planet after loading QA's save, 66767 on every look after it. QA's two pictures are of different looks.
-* Seen in both running games with the same clicks: SURVEY of Pinell V, FORCES, SURVEY again. The port was QA's own build, d8dbb9cf.
-* It also settles what PR 602 left open: SURVEY of another empire's planet with an ecosystem, empty regions and two moons matches the original to the last digit.
+* **Computer empires lose as many hydroponic farms as in the original.** On 28 games not looked at before: 393 in the original, 380 in the port (z -0.6).
+* Most farms go when a planet is bombed. On planets bombed in both games the port destroys as many farms (-0.01 a planet, give or take 0.07) and as many buildings in all (-0.08, give or take 0.08).
+* The gap in the older games (226 against 198 with four dice, z -2.1 by planet, -1.6 by game) comes from which planets happened to be bombed, not from how many farms a bombed planet loses.
 
 ## Left
 
-* SURVEY of the Guardian's planets has still not been watched in the original.
-* What [the thread on Energy](docs/handoffs/energy-late-turns/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on SURVEY](docs/handoffs/survey-first-look/handoff.md), the threads before it and those they name list under "Left" stands, but for the lead on farms.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* To compare SURVEY of another empire's planet on an original save just loaded, load the save anew in each game and take the first look in both. Going to FORCES and back, picking another planet and back, or having the planet's line in view in the Planets list already makes the next look the later one.
-* The original's window comes up minimised, or black with "DirectX surface unavailable", when several other copies start at the same moment. Stop your own copy and start it again.
-* `MOO3_RE/dead138` has the scripts (`live/look2.py` for the port, `look.py`, `look2.py` and `look3.py` for the original), the pictures and a probe that prints both figures for every species.
+* A hint among some 40 kinds of building needs turns not used to find it. More dice on the same turns kept this one; other games did not show it.
+* Do not pick turns because the original bombed there and then compare the totals: the port then looks 20% short. Compare only planets bombed in both.
+* Farms are the region's `buildings`, not `area_buildings`.
+* `MOO3_RE/farms138` has the probe (`zz_farms.rs`, `run.sh`), which plays on from the save already loaded and so needs one load a turn, the counts (`cmp.py`, `how.py`) and the tables. 28 games from turn 25 take 15 minutes on a busy PC.
