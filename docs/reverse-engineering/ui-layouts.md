@@ -4247,8 +4247,9 @@ Size and mission names run past their 40-wide cells in the port's font.
 `0x513a10` sorts them. Reserves and Delay Box come first, in that order.
 The rest go by the Sort By drop-down (`sdfDDFle`, string list `FLESO`:
 Name, Size, Mission, Location, Number of Ships, Maintenance Cost).
-Name, mission and location go A first; size, ships and cost largest
-first. A System line sorts by its star's name, the mission "1: System"
+Name, mission and location go A first; ships and cost largest first;
+size **smallest** first (`0x513b9f`: the first line's `0x513610` below the
+second's), corrected 2026-12-31. A System line sorts by its star's name, the mission "1: System"
 and its star. The cost is what the line's ships cost a turn
 (`0x5132f0`, `0x4626b0`): reserve rates for the reserve lines, service
 rates for the rest, halved for system ships and orbitals.
@@ -4258,7 +4259,11 @@ bit 2, `sdfCBSys` bit 1, `sdfCBTaF` bit 4) and the two drop-downs: the
 list's (setting `+0x20`) and the ship list's (`sdfDDShi`, `SHISO`: Name,
 Size, Mission, Number of Ships, Maintenance Cost; setting `+0x24`). The
 ship list (`0x5133d0`) groups the line's ships by design; `0x513790`
-sorts it, name and mission A first, size and cost largest first.
+sorts it: name and mission A first, size smallest first (`0x513861`, the
+hull's number `0x49f0f0`), number of ships (`0x5138fe`) and cost largest
+first. Before that the rows stand by the design's number (`0x51ebf0`).
+Neither list turns round when the same Sort By is chosen again: the
+comparisons know no direction, and nothing else in the exe calls them.
 
 A picked task force shows `FleetList_ButtonsTF` (`0x515a70`): DISBAND
 TASK FORCE (`SDSRDSTF`) and SCRAP TASK FORCE (`SDSRSCTF`). Once one is
@@ -6121,12 +6126,17 @@ rows stand as far apart as the template is high:
   Show box, and when Sort By changes to another line.
 - **What goes in:** Reserves, Delay Box, the systems in the order the empire
   came to have them, then the task forces by their places. By size a system
-  counts as its ships less 100,000,000, so systems go last.
+  counts as its ships less 100,000,000, so systems go first, the one with the
+  fewest ships at the top (QA's turn-217 save).
 - On the KLACKON turn-200 save the first sort puts Drakka's `10  I.F. Det`
   before Achird's; of the nine counter values only 2 puts Achird's first. The
   port has the same sort and counter (`main_screen::sort_fleets`). It lists
   task forces by id, not by place, so names alike can still differ once a new
   one has taken an empty place.
+- The ship list has a third copy of the sort (`0x51d8d0`, counter
+  `0x958ecc`, also -4 at the start), run each time the list is filled
+  (`0x514770`). The port uses the same sort but does not keep that counter, so
+  only equals in a list of 21 designs or more can differ.
 
 ## FLEETS: short names, rows and scrap marks (QA round 15)
 

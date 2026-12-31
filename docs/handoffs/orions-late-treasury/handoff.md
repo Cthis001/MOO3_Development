@@ -16,7 +16,7 @@
 * **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
 * `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
 * Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
-* What [the thread on research shares](../turn-1-research-shares/handoff.md), [the thread on late empire figures](../late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
+* What [the thread on research shares](../../handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](../../handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps

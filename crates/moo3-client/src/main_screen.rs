@@ -4700,7 +4700,7 @@ pub fn line_facts(state: &GameState, me: EmpireId, line: FleetLine, names: &Name
         ),
         FleetLine::System(star) => {
             let at = fleet_star(state, star);
-            // By size it goes after every task force.
+            // By size it goes before every task force.
             let size = ships.len() as i64 - 100_000_000;
             (at.clone(), size, "1: System".to_owned(), at)
         }
@@ -4734,8 +4734,9 @@ pub fn line_facts(state: &GameState, me: EmpireId, line: FleetLine, names: &Name
 
 /// Whether `a` goes before `b` in the task force list sorted by `sort`
 /// (`0x513a10`): the reserve and the delay box first, in that order, then
-/// the rest by name, mission or location (A first), or by size, ships or
-/// cost (largest first).
+/// the rest by name, mission or location (A first), by size (smallest
+/// first, so the systems before every task force), or by ships or cost
+/// (largest first).
 pub fn fleet_order(a: &LineFacts, b: &LineFacts, sort: u8) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     match (a.kind < 2, b.kind < 2) {
@@ -4746,7 +4747,7 @@ pub fn fleet_order(a: &LineFacts, b: &LineFacts, sort: u8) -> std::cmp::Ordering
     }
     match sort {
         0 => a.name.cmp(&b.name),
-        1 => b.size.cmp(&a.size),
+        1 => a.size.cmp(&b.size),
         2 => a.mission.cmp(&b.mission),
         3 => a.location.cmp(&b.location),
         4 => b.ships.cmp(&a.ships),
@@ -5053,13 +5054,13 @@ pub(crate) fn scrap_marks(queued: &[Command]) -> std::collections::BTreeSet<moo3
 }
 
 /// The ship list's order by `sort` (`0x513790`): name and mission A
-/// first, size and cost largest first, number of ships fewest first.
+/// first, size smallest first, number of ships and cost largest first.
 fn ship_order(a: &ShipRow, b: &ShipRow, sort: u8) -> std::cmp::Ordering {
     match sort {
         0 => a.name.cmp(&b.name),
-        1 => b.size.cmp(&a.size),
+        1 => a.size.cmp(&b.size),
         2 => a.mission.cmp(&b.mission),
-        3 => a.ships.len().cmp(&b.ships.len()),
+        3 => b.ships.len().cmp(&a.ships.len()),
         4 => b.cost.cmp(&a.cost),
         _ => std::cmp::Ordering::Equal,
     }
@@ -5140,6 +5141,8 @@ pub fn fleet_ship_rows(
             None => by_design.push((s.design, vec![s.id])),
         }
     }
+    // The original lists them by the design's number before its sort.
+    by_design.sort_by_key(|(d, _)| *d);
     let mut rows: Vec<ShipRow> = by_design
         .into_iter()
         .filter_map(|(d, ships)| {
@@ -5164,7 +5167,10 @@ pub fn fleet_ship_rows(
             })
         })
         .collect();
-    rows.sort_by(|a, b| ship_order(a, b, picks.ship_sort));
+    // The same sort as the task force list's (`0x51d8d0`). Its counter only
+    // counts from 21 designs on; here it always stands at its start.
+    let less = |a: &ShipRow, b: &ShipRow| ship_order(a, b, picks.ship_sort).is_lt();
+    crate::task_force_window::quick_sort(&mut rows, &less, &mut FLEET_COUNTER.clone());
     rows
 }
 
@@ -12431,14 +12437,75 @@ pub(crate) mod tests {
             names(&lines),
             ["Reserves", "Delay Box", "Alpha", "Bravo", "Charlie"]
         );
-        // Size, ships and cost go largest first.
+        // Size goes smallest first, ships and cost largest first.
         lines.sort_by(|a, b| fleet_order(a, b, 1));
-        assert_eq!(names(&lines)[2..], ["Charlie", "Bravo", "Alpha"]);
+        assert_eq!(names(&lines)[2..], ["Alpha", "Bravo", "Charlie"]);
         lines.sort_by(|a, b| fleet_order(a, b, 4));
         assert_eq!(names(&lines)[2..], ["Bravo", "Alpha", "Charlie"]);
         lines.sort_by(|a, b| fleet_order(a, b, 5));
         assert_eq!(names(&lines)[2..], ["Alpha", "Bravo", "Charlie"]);
         assert_eq!(names(&lines)[..2], ["Reserves", "Delay Box"]);
+    }
+
+    /// QA's turn-217 save by size: the systems from the fewest ships to the
+    /// most, then the task forces from Detach to Armada.
+    #[test]
+    fn by_size_systems_come_before_the_smallest_task_forces() {
+        let system = |name: &str, ships: usize| LineFacts {
+            kind: 3,
+            name: name.into(),
+            size: ships as i64 - 100_000_000,
+            mission: String::new(),
+            location: String::new(),
+            ships,
+            cost: moo3_core::Fixed::ZERO,
+        };
+        let force = |name: &str, size| LineFacts {
+            kind: 2,
+            size,
+            ..system(name, 1)
+        };
+        let mut lines = [
+            force("15  Carr Armad", 5),
+            system("Voross", 27),
+            force("10  I.F. Det", 0),
+            system("Drakka", 6),
+            force("14  Short Flot", 2),
+            system("Enzu", 12),
+        ];
+        lines.sort_by(|a, b| fleet_order(a, b, 1));
+        assert_eq!(
+            lines.map(|l| l.name),
+            [
+                "Drakka",
+                "Enzu",
+                "Voross",
+                "10  I.F. Det",
+                "14  Short Flot",
+                "15  Carr Armad"
+            ]
+        );
+    }
+
+    /// The ship list beside it: small hulls first, but the design with the
+    /// most ships first and the dearest first.
+    #[test]
+    fn the_ship_list_sorts_as_the_original() {
+        let row = |name: &str, size, ships: u32, cost| ShipRow {
+            name: name.into(),
+            size,
+            mission: String::new(),
+            cost: moo3_core::Fixed::from_int(cost),
+            obsolete: false,
+            ships: (0..ships).map(moo3_core::ShipId).collect(),
+            marked: Vec::new(),
+        };
+        let mut rows = [row("B", 3, 1, 4), row("A", 7, 2, 1), row("C", 1, 9, 2)];
+        let mut by = |sort| {
+            rows.sort_by(|a, b| ship_order(a, b, sort));
+            rows.each_ref().map(|r| r.name.clone()).concat()
+        };
+        assert_eq!([0, 1, 3, 4].map(&mut by), ["ABC", "CBA", "CAB", "BCA"]);
     }
 
     #[test]

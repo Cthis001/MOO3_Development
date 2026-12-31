@@ -12,7 +12,8 @@ What the original does (traced this thread, written up in
   ships, then the task forces. Each only when it has ships.
 * `0x513a10` sorts it: Reserves and Delay Box first, the rest by the Sort
   By drop-down (`FLESO`: Name, Size, Mission, Location, Number of Ships,
-  Maintenance Cost; size, ships and cost largest first).
+  Maintenance Cost; ships and cost largest first, size smallest first,
+  corrected in `fleets-by-size.md`).
 * `0x515dc0` sets the Show boxes (Reserves, System, Active Task Forces)
   and the two drop-downs (`FLESO`, and `SHISO` for the ship list).
 * `0x515a70`, `0x515940`: a picked task force shows DISBAND TASK FORCE

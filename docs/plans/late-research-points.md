@@ -74,5 +74,6 @@ its additional research is up to 6% of its points lower in the port. In the same
 games up to turn 101, where the original's own auto-run played, the budget item
 is mostly the same to the unit; it differs from the first turns after I loaded
 the save and switched auto-run on. In the stretches above, from games on auto-run
-throughout, the player is not behind. So I put it down to that switch, but have
-not traced it in the original's code.
+throughout, the player is not behind. It is that switch: the original drops it
+within the turn, and the empire is a person's again
+([traced since](bombed-only-in-the-port.md)).

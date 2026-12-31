@@ -249,8 +249,10 @@ pub use turn::{
 /// 137 a viceroy wants the terraforming that suits the people with the most on
 /// the planet, not its owner's, and the research of regions an empire's systems
 /// list besides its planets counts for its budget's additional research;
-/// 138 spaceports trade through wormholes too.
-pub const PROTOCOL: u16 = 138;
+/// 138 spaceports trade through wormholes too;
+/// 139 in a space battle carriers and missile ships on cover orders aim at the
+/// nearest enemy in sight, planets too, once it is known who is in sight.
+pub const PROTOCOL: u16 = 139;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

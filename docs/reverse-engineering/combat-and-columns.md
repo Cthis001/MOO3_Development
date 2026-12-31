@@ -1107,14 +1107,28 @@ lost (8 of 8 each), and Atria under Assault Planet is won (6 of 6).
 again every 5 seconds (`+0x38`), moved each time by a jitter as the
 shooting's is (a coin flip, then 0 to 17 tenths of a second). Each time:
 
-1. **Its aim** (`0x54dbe0`): the nearest of its targets (the same list a
-   group attack has: the enemy's task forces, else its planets) that is
-   not gone, away or unseen. A shooting order (`0x54de80`, made with its
+1. **Its aim** (`0x54dbe0`): the nearest of its targets that is
+   not gone, away or unseen. The list has the enemy's task forces, orbitals
+   and armed planets together: `0x5438c0` and `0x544340` join the three
+   (`+0x60`, `+0x6c`, `+0x78`) before they make the order. A shooting order (`0x54de80`, made with its
    indirect flag set) fires at it whatever the distance; `0x54c2e0`
    makes a new one when the aim changes and else points the old one at it.
 2. **Where it goes** (`0x54be60`): where it is hidden best, or, when
    there is nothing to hide behind, a place rolled at random: each of x
    and y is a roll below 45333 less another (`0xb115`).
+
+**One side after the other.** `0x46caa0` steps side 0 and then side 1, each
+by `0x545710`: its goals, its task forces' orders (cover and group attack),
+then in the order they were made its looks at who *of its own* is in sight and
+its shooters. So side 1 chooses and fires by what of side 0's is in sight now, and
+side 0 by what of side 1's was the step before. It matters at the first step, when everybody
+starts in sight: at Tania the enemy is side 1, and from a far corner our fleet is
+mostly out of sight before its carriers choose. They then take the planet and
+launch at once: in all 36 recordings from a corner five groups are out at the
+first reading, whether the fleet is in sight or not. Until network protocol 138
+(`PastRules::covers_before_looks`) the port let both sides choose first and
+took task forces before planets, so carriers far off launched at nobody for five
+seconds ([plan](../plans/8.1-carriers-launch-at-once.md)).
 
 **The cover map** (`0x54c5f0`). Everything in the battle but itself
 counts. Its side's other task forces (not of kinds 3 and 4 of field
