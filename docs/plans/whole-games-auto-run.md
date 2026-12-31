@@ -57,5 +57,6 @@ New games only, protocol 92; it changes whole games too little to see.
   Followed and fixed since: [auto-run-difficulty-modifiers.md](auto-run-difficulty-modifiers.md), protocol 93.
 * From the original's saves of turns 150 and 200, technology levels come out about 4% higher in the port 50 turns on, in all 20 empires. In whole
   games there is no such difference.
+  Followed and corrected since: the port researched the Antaran field, which nobody has in the original ([late-technology.md](late-technology.md), protocol 136).
 
 The tools are the ignored tests of `crates/moo3-sim/tests/whole_games.rs`; the scripts that play the original are in `MOO3_RE/whole92`.

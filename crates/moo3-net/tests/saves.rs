@@ -493,6 +493,7 @@ fn a_game_carried_on_by_a_newer_build_loads() {
             tables_by_file: true,
             leaders_go_at_once: true,
             explores_after_settling: true,
+            antaran_field_opens: true,
             ..Default::default()
         };
         first_by(s, past)

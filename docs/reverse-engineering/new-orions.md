@@ -12,7 +12,7 @@ empires start at slot 1. What slot 0 gets:
 
 * Seat 2 in the Orion Senate and the presidency at start, and their own
   `VoteParams` row (`senate.md`).
-* Every Antaran field and the five Antaran technologies, known at once
+* The five Antaran technologies, known at once
   (`0x40a780`, called from `0x405260`: fields open with `0x55b6a0(0, 5)`,
   `AntarX01` to `AntarX05` made at state 3 with `0x55d3c0(0, tech, 3, 0)`,
   then every project of empire 0 not yet known completed, the fields

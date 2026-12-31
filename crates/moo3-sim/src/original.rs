@@ -2439,8 +2439,8 @@ pub fn names(saved: &str, id: &str) -> bool {
 /// * each school's lock, slider and points a turn (`+0x08`, `+0x09`,
 ///   `+0x0c`) and each field's level, highest level, points needed and
 ///   so far, slider and points a turn (`+0x10` to `+0x20`), with its
-///   lock at `+0x08`, matched by id (a field the save lacks, as the
-///   Antaran one is until an empire has it, keeps its start);
+///   lock at `+0x08`, matched by id (a field the save lacks, as it does the
+///   Antaran one, which no empire has, keeps its start);
 /// * each technology's place in the tree (the slot's bit of application
 ///   `+0x1e8`) and first field level (the slot's own requirement list),
 ///   matched by its tag ([`names`]);
