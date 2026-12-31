@@ -33,8 +33,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 5. Computers never ask whether a swap is fair | 60 (second), 58, 61, 62, 64, 65 | **Fix all in 1.3** (2026-12-31), plan row 10.10 |
 | 6. Missile and fighter fleets run away | 34, 33, 32, 77 | **Fix all in 1.3** (2026-12-31), plan row 10.11 |
 | 7. Spy missions that do nothing | 23, 224 | **Fix all in 1.3** (2026-12-31), plan row 10.12 |
-| 8. An empire short of money scraps its fleet | 30 | asked |
-| 9. The ground battle's intensity is ignored | 67, 218 | |
+| 8. An empire short of money scraps its fleet | 30 | **Fix in 1.3** (2026-12-31), plan row 10.13 |
+| 9. The ground battle's intensity is ignored | 67, 218 | asked |
 | 10. Ground combat race picks do nothing | 56 | |
 | 11. Nuclear, biological and chemical weapons anger nobody | 68 | |
 | 12. Unrest from taxes counts twice | 45 | |
