@@ -829,7 +829,8 @@ so the turn 1 save lists every port's worth twice. It earns nothing by it:
 the planet takes its own worth out again, and it has nobody to sell to.
 
 **From afar** (star slot 64, `0x6d4e40`). The star walks outward over its
-lanes, off-road links included, at most 4 jumps. From each star `d` jumps
+links (`+0x48`: lanes, off-road links and wormholes, each asked for its far
+end by its slot 16), at most 4 jumps. From each star `d` jumps
 away it takes the ports that reach `d` or further, leaving out blockaded
 ones, into its own list for `d` (`+0xe0`). Two oddities, both kept:
 
@@ -873,7 +874,10 @@ of them. Their worth, efficiency and local travel fit in every save, and
 with no other port in reach the trade is 0, as saved. So the trade between
 planets is read from the code and not yet seen in a save. In the turns from
 the autosaves the New Orions gained the 5 to 6 AU a turn they were short,
-and one more of their treasuries is exact.
+and one more of their treasuries is exact. Since then late saves have shown
+it: planets' trade comes out to the unit wherever the ports in reach are the
+same, once wormholes count (protocol 138,
+[figures](../plans/late-empire-figures.md)).
 
 **In the port:** `spaceports::{worth, trade}`, `economy::ports` and
 `homeworld::produce`. `Ledger::trade` is planet `+0x38`, read from saves

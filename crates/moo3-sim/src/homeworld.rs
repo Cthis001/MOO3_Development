@@ -3069,9 +3069,13 @@ pub(crate) struct TurnFacts<'a> {
     /// The planets taken in this turn's ground battles
     /// ([`crate::ground::Ground::fallen`]).
     pub fallen: &'a [(moo3_core::StarId, u8)],
-    /// The star lanes and off-road links, which spaceports trade along.
+    /// The star lanes, off-road links and wormholes, which spaceports trade
+    /// along: all of a star's links (`+0x48`), by their slot 16, the far end.
+    /// No wormholes by an earlier build's rule
+    /// ([`crate::PastRules::wormholes_untraded`]).
     pub lanes: &'a [crate::lanes::Lane],
     pub offroad: &'a [crate::lanes::Lane],
+    pub wormholes: &'a [crate::galaxy::Wormhole],
     /// The blockades that end once the ports have traded
     /// ([`crate::blockade::lifted`]).
     pub lifted: &'a [(moo3_core::StarId, moo3_core::EmpireId)],
@@ -4104,8 +4108,11 @@ pub(crate) fn produce(
     }
     // Ports trade before any planet's goods are shared or taxed.
     let mut trade_links = vec![Vec::new(); systems.len()];
-    for lane in turn.lanes.iter().chain(turn.offroad) {
-        let (a, b) = (lane.from.0 as usize, lane.to.0 as usize);
+    let lanes = turn.lanes.iter().chain(turn.offroad);
+    let lanes = lanes.map(|l| (l.from, l.to));
+    let holes = turn.wormholes.iter().map(|w| (w.a, w.b));
+    for (a, b) in lanes.chain(holes) {
+        let (a, b) = (a.0 as usize, b.0 as usize);
         if a < trade_links.len() && b < trade_links.len() {
             trade_links[a].push(b);
             trade_links[b].push(a);

@@ -15432,6 +15432,54 @@ fn spaceports_bring_in_money() {
     assert!(both.2 >= alone.2);
 }
 
+/// Ports reach through a wormhole as along a lane (star slot 64 walks every
+/// link of a star). Until network protocol 137 they did not.
+#[test]
+fn spaceports_trade_through_wormholes() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|rules| {
+        let names = std::iter::repeat_n(String::new(), 18);
+        rules.dea.base_values = names.map(|n| (n, Fixed::ZERO)).collect();
+        for v in [2, 1, 1, 1, 1, 1] {
+            let v = Fixed::from_int(v);
+            rules.dea.base_values.push((String::new(), v));
+        }
+        rules.dea.population_req[7] = [Fixed::ZERO; 2];
+        // Ports reach one jump.
+        rules.dea.base_capacity[7][0] = 2;
+        rules.dea.port_distance = [[Fixed::ONE; 12]; 4];
+    });
+    let homes = [home_planet(&s, 1), home_planet(&s, 2)];
+    for (star, orbit) in homes {
+        let p = planet_at(&mut s, star, orbit);
+        let region = p.body.regions.iter_mut();
+        let region = region.max_by_key(|r| r.population).unwrap();
+        region.areas.0[2] = Some(AreaKind::Spaceport);
+    }
+    s.galaxy.lanes.clear();
+    s.galaxy.offroad.clear();
+    s.galaxy.wormholes.clear();
+    let trade = |s: &moo3_sim::GameState, past| {
+        let mut s = s.clone();
+        s.advance_by(&[], past);
+        homes.map(|(star, orbit)| planet_at(&mut s, star, orbit).economy.trade)
+    };
+    assert_eq!(trade(&s, Default::default()), [0, 0]);
+    s.galaxy.wormholes.push(moo3_sim::galaxy::Wormhole {
+        a: homes[0].0,
+        b: homes[1].0,
+        two_way: false,
+        length: 4,
+    });
+    let [mine, theirs] = trade(&s, Default::default());
+    assert!(mine > 0 && theirs > 0, "{mine} {theirs}");
+    let past = moo3_sim::PastRules {
+        wormholes_untraded: true,
+        ..Default::default()
+    };
+    assert_eq!(trade(&s, past), [0, 0]);
+}
+
 /// The relations' trade multiplier (sanctions, an embargo, an open
 /// border) is back at 1 before the orders (`0x5bebf0`), so planets of two
 /// empires trade in full whatever the last turn left there; and an
