@@ -10,7 +10,7 @@
 
 ## Left, as leads
 
-* Nothing of this one. What [the thread on late empire figures](../late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands; its first is the New Orions' treasury.
+* Nothing of this one. What [the thread on late empire figures](../../handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands; its first is the New Orions' treasury.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps

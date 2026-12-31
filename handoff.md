@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
+([the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
+[research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
 [late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
@@ -251,7 +252,7 @@ what they list under "Left", as do the older ones they name.
   (`Successor::take_over`, `others_playing`). With two or more others the next host does not wait for them, and may turn them away.
 * The waiting screen counts such a player among the computers on a saved game's first turn.
 * A host whose empire fell is said to have "disconnected", in the original's words for any player who goes.
-* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), the threads before it and those they name
+* What [the thread on the New Orions' treasury](docs/handoffs/orions-late-treasury/handoff.md), the threads before it and those they name
   list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
