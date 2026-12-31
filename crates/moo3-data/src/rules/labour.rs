@@ -27,8 +27,9 @@ pub struct LabourRules {
     /// `FLUSource1`, first row, `Domestic Aliens` (`0x9c7248`): the bound
     /// of the roll for a planet's new labourers.
     pub domestic_aliens: Fixed,
-    /// `PopulationPerEmancipatedFlu`, `Organic` (`0x9c7210`), read as an
-    /// integer as the original does: the shipped `0.1` is 0.
+    /// `PopulationPerEmancipatedFlu`, `Organic` (`0x9c7210`): 0 for the
+    /// shipped `0.1`, as in the original, which asks for the table by a name
+    /// spelled differently and never finds it.
     pub emancipated_population: i64,
 }
 

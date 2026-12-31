@@ -237,8 +237,11 @@ pub use turn::{
 /// other work);
 /// 131 a spy who has been fingered escapes far less often, as the original
 /// reads -1.5 in its table as -15, and a game begun from a save of the original
-/// opens with its spy offices' edges.
-pub const PROTOCOL: u16 = 131;
+/// opens with its spy offices' edges;
+/// 132 the governments' starting relations, the pull of a region on people who
+/// move there and the chance of a mobilization center go by what the original
+/// makes of its tables, not by what the files say.
+pub const PROTOCOL: u16 = 132;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

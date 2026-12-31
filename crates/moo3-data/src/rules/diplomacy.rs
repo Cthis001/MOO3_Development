@@ -5,10 +5,9 @@
 //! `docs/reverse-engineering/diplomacy.md`.
 //!
 //! The original reads these tables by position (column, then row), not by
-//! heading, and turns each cell into a number with a C `atoi`: a cell that
-//! does not start with a digit or a sign counts as 0. Several cells of
-//! `GovBaseRel` start with an en dash instead of a minus sign and so count
-//! as 0; [`atoi`] keeps that.
+//! heading, and takes every digit of a cell, whatever stands between
+//! ([`all_digits`]). Five cells of `GovBaseRel` start with an en dash instead
+//! of a minus sign, which it passes over, so they count as above 0.
 
 use super::RuleSet;
 use crate::error::Result;
@@ -100,8 +99,11 @@ pub struct DiplomacyRules {
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
     pub species: Vec<[i64; SPECIES]>,
-    /// `GovBaseRel`, `[column][row]` by government.
+    /// `GovBaseRel`, `[column][row]` by government, as the original reads it:
+    /// a cell that starts with an en dash is above 0.
     pub government: [[i64; GOVERNMENTS]; GOVERNMENTS],
+    /// The same with such a cell as 0, as earlier builds read it.
+    pub government_cut: [[i64; GOVERNMENTS]; GOVERNMENTS],
     /// `RelationBar`: lowest relation of each band.
     pub relation_bar: [i64; BANDS],
     /// `CasusBelli`: lowest casus belli of each band.
@@ -176,6 +178,7 @@ impl Default for DiplomacyRules {
             ended_wars_stay_declared: false,
             species: vec![[0; SPECIES]; SPECIES],
             government: [[0; GOVERNMENTS]; GOVERNMENTS],
+            government_cut: [[0; GOVERNMENTS]; GOVERNMENTS],
             relation_bar: [0; BANDS],
             casus_belli: [0; BANDS],
             gravitation: [0; 10],
@@ -390,9 +393,10 @@ pub fn load(set: &RuleSet) -> Result<DiplomacyRules> {
         }
     }
     if let Some(t) = sheet.table("GovBaseRel") {
-        for (c, col) in d.government.iter_mut().enumerate() {
-            for (r, v) in col.iter_mut().enumerate() {
-                *v = cell(t, c, r);
+        for c in 0..GOVERNMENTS {
+            for r in 0..GOVERNMENTS {
+                d.government[c][r] = all_digits(text(t, c, r));
+                d.government_cut[c][r] = cell(t, c, r);
             }
         }
     }
@@ -439,8 +443,25 @@ mod tests {
         assert_eq!(atoi(" 7x"), 7);
         assert_eq!(atoi("\u{2013}5"), 0);
         assert_eq!(atoi(""), 0);
-        let read = ["-1.5", "0.5", " +12", "7x", "", "-"].map(all_digits);
-        assert_eq!(read, [-15, 5, 12, 7, 0, 0]);
+        let read = ["-1.5", "0.5", " +12", "7x", "", "-", "\u{2013}5"].map(all_digits);
+        assert_eq!(read, [-15, 5, 12, 7, 0, 0, 5]);
+    }
+
+    #[test]
+    fn an_en_dash_in_the_governments_table_is_no_minus() {
+        let text = "TableStart\tGovBaseRel\n\
+                    ColumnHeadingsStart\tA\tB\n\
+                    RowHeadingsStart\n\
+                    A\t-8\t\u{2013}2\n\
+                    B\t+4\t\u{2013}5\n\
+                    TableEnd\n";
+        let mut set = RuleSet::default();
+        set.insert(Spreadsheet::parse_str(FILE, text).unwrap());
+        let d = load(&set).unwrap();
+        assert_eq!(d.government[0][..2], [-8, 4]);
+        assert_eq!(d.government[1][..2], [2, 5]);
+        assert_eq!(d.government_cut[0][..2], [-8, 4]);
+        assert_eq!(d.government_cut[1][..2], [0, 0]);
     }
 
     #[test]

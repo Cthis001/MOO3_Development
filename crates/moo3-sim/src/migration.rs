@@ -1754,6 +1754,7 @@ mod tests {
                 (f("1"), f("0.0625")),
             ],
             pull: [[2, 3]; 11],
+            pull_cut: [[2, 3]; 11],
             misc: [
                 [Fixed::ZERO; 2],
                 [Fixed::ZERO; 2],

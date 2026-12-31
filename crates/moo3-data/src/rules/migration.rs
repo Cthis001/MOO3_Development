@@ -4,7 +4,7 @@
 
 use moo3_core::Fixed;
 
-use super::diplomacy::atoi;
+use super::diplomacy::{all_digits, atoi};
 use super::RuleSet;
 
 pub const FILE: &str = "Population";
@@ -27,9 +27,12 @@ pub struct MigrationTables {
     /// share of its people who may then move (`Eligible`).
     pub moving: [(Fixed, Fixed); 7],
     /// `PopGrowth`, by level 0 to 10: the jobs multiplier and the
-    /// fertility multiplier. The original reads them as whole numbers,
-    /// so the shipped `1.41` is 1.
+    /// fertility multiplier. The original reads them as whole numbers
+    /// with every digit there is ([`all_digits`]), so the shipped `1.41`
+    /// is 141 and the `2` after it is 2.
     pub pull: [[i64; 2]; 11],
+    /// The same with the fractions cut, as earlier builds read them.
+    pub pull_cut: [[i64; 2]; 11],
     /// `PopMisc`: five rows of two entries. Row 3 (`PopDensity`) is the
     /// natural limit and the overcrowding limit as shares of a region's
     /// limit; row 4 (`Immigration cap`) is the least a planet takes in a
@@ -91,6 +94,7 @@ pub fn load(set: &RuleSet) -> Option<MigrationTables> {
         room: [[0; 3]; 8],
         moving: [(Fixed::ZERO, Fixed::ZERO); 7],
         pull: [[0; 2]; 11],
+        pull_cut: [[0; 2]; 11],
         misc: [[Fixed::ZERO; 2]; 5],
         push: [0; 5],
         planet_pull: [0; 12],
@@ -108,9 +112,11 @@ pub fn load(set: &RuleSet) -> Option<MigrationTables> {
             fixed(set, "PopulationMoving", 1, row),
         );
     }
-    for (level, slot) in t.pull.iter_mut().enumerate() {
-        for (row, v) in slot.iter_mut().enumerate() {
-            *v = cell(set, "PopGrowth", level, row).map_or(0, atoi);
+    for level in 0..t.pull.len() {
+        for row in 0..2 {
+            let text = cell(set, "PopGrowth", level, row).unwrap_or_default();
+            t.pull[level][row] = all_digits(text);
+            t.pull_cut[level][row] = atoi(text);
         }
     }
     for (row, slot) in t.misc.iter_mut().enumerate() {
@@ -168,8 +174,9 @@ mod tests {
         let q = |n| Fixed::from_ratio(n, 8).unwrap();
         assert_eq!(t.moving[0], (q(2), q(4)));
         assert_eq!(t.moving[1], (q(6), q(1)));
-        // Whole numbers only: 1.9 is 1 and 4.7 is 4.
-        assert_eq!(t.pull[..3], [[1, 1], [1, 3], [2, 4]]);
+        // Whole numbers of every digit: 1.9 is 19 and 4.7 is 47.
+        assert_eq!(t.pull[..3], [[1, 1], [19, 3], [22, 47]]);
+        assert_eq!(t.pull_cut[..3], [[1, 1], [1, 3], [2, 4]]);
         assert_eq!(t.misc[0], [Fixed::from_int(2), Fixed::ZERO]);
         assert_eq!((t.natural(), t.overcrowded()), (q(4), q(6)));
         assert_eq!(t.misc[4], [q(2), Fixed::from_int(3)]);
