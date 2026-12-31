@@ -535,15 +535,19 @@ fn import_game(
     Ok((state, player, record))
 }
 
-/// The saved game at `path`, to host again: the port's, or one of the
-/// original's with every person in it.
+/// The saved game at `path`, to host again, with every person whose empire
+/// lives: the port's, or one of the original's.
 fn hosted_save(
     path: &std::path::Path,
     install: Option<&str>,
 ) -> Result<moo3_net::SaveGame, String> {
     use moo3_client::saves;
     if !saves::is_original(path) {
-        return saves::read(path);
+        let save = saves::read(path)?;
+        return moo3_client::net::only_the_living(save, |save| {
+            let start = |past| start_state_by(&save.start, save.original.as_deref(), install, past);
+            save.replay_started(start, &|_, _| {})
+        });
     }
     let (state, _, mut save) = import_game(path, install, None)?;
     save.start.people = state
@@ -17436,16 +17440,10 @@ impl App {
                     resume,
                     relay,
                 } => {
-                    let resume = match resume {
-                        None => None,
-                        Some(path) => match hosted_save(&path, self.host.install.as_deref()) {
-                            Ok(save) => Some(save),
-                            Err(e) => {
-                                setup.say(e);
-                                continue;
-                            }
-                        },
-                    };
+                    let dir = self.host.install.clone();
+                    let resume = resume.map(|path| -> moo3_client::net::Resume {
+                        Box::new(move || hosted_save(&path, dir.as_deref()))
+                    });
                     if let Some(relay) = relay {
                         keep_address(setup);
                         setup.say(format!("Opening a room on {relay} ..."));

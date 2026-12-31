@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([why a computer empire earned less on some single turns](docs/handoffs/dying-leaders/handoff.md),
+([a fallen player holds nobody up in a network game](docs/handoffs/fallen-player/handoff.md),
+[why a computer empire earned less on some single turns](docs/handoffs/computer-product/handoff.md),
 [which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
 [besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
@@ -234,7 +235,7 @@ No rule was changed: the protocol stays 134, and 136 is still free (135 is set a
 
 ## Left
 
-* What [the thread on dying leaders](docs/handoffs/dying-leaders/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on fallen players](docs/handoffs/fallen-player/handoff.md), [the one on computer empires' product](docs/handoffs/computer-product/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
