@@ -26,8 +26,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 
 | Stop | Bugs | Decision |
 |---|---|---|
-| 1. Senate laws do nothing | 125, 97 | asked |
-| 2. Tribute grows every turn and never arrives | 92, 93 | |
+| 1. Senate laws do nothing | 125, 97 | **Fix in 1.3** (2026-12-31), plan row 10.2 |
+| 2. Tribute grows every turn and never arrives | 92, 93 | asked |
 | 3. Sensors, ECM and cloaks do nothing in battle | "Sensors, ECM and cloaks" | |
 | 4. A battle called off costs a side its planet | 108, 220 | |
 | 5. Computers never ask whether a swap is fair | 60 (second), 58, 61, 62, 64, 65 | |
