@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
+([why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
+[the fastest ships leave the reserve first](docs/handoffs/fastest-ships-first/handoff.md),
 [a player just back stays when the host leaves](docs/handoffs/rejoined-player-new-host/handoff.md),
 [what a big fleet's bombardment leaves](docs/handoffs/big-fleet-bombardment/handoff.md),
 [trade income and research after turn 200](docs/handoffs/late-trade-income/handoff.md),
@@ -263,7 +264,7 @@ what they list under "Left", as do the older ones they name.
 * Read in the code, not played: the start message still names a player on the host's own machine as 127.0.0.1. If that one is next to
   host, players on other machines look for them on their own. Only for two players on one PC, until one of them comes back.
 * Not played: three PCs.
-* What [the thread on the fastest ships](docs/handoffs/fastest-ships-first/handoff.md), [the one on a player just back](docs/handoffs/rejoined-player-new-host/handoff.md) (but for
+* What [the thread on the Tania planets](docs/handoffs/tania-owners/handoff.md), [the one on the fastest ships](docs/handoffs/fastest-ships-first/handoff.md), [the one on a player just back](docs/handoffs/rejoined-player-new-host/handoff.md) (but for
   the changed address), the threads before them and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 

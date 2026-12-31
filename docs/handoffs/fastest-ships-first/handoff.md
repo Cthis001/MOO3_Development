@@ -20,7 +20,7 @@
   lost touch with the host": one of the two took the game for gone on elsewhere). That PR does not touch the code. Cause not
   found: 12 of 12 runs on two starved Windows processors pass, and calls that meet themselves are guarded. Not looked at: another test
   given the same port at 127.0.0.1, as the test holds it only at 127.0.0.2.
-* What [the thread on a player just back](../rejoined-player-new-host/handoff.md), [the one on a big fleet's bombardment](../big-fleet-bombardment/handoff.md),
+* What [the thread on a player just back](../../handoffs/rejoined-player-new-host/handoff.md), [the one on a big fleet's bombardment](../../handoffs/big-fleet-bombardment/handoff.md),
   the threads before them and those they name list under "Left" stands, but for the colony of turn 221.
 * The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
