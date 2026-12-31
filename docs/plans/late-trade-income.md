@@ -70,7 +70,7 @@ people.** With that in, planets under a big fleet empty faster in the port. In 8
 from this save, looked at for stars 50 and 52, the first strike on a planet of 42 to 49
 million leaves 4 to 13 in the original and mostly 0.01 in the port; planets of 20 to 26
 million are left with 0.1 to 6 in the original and with none in the port. The original needs
-two or three turns for a planet, the port one. By turn 210 star 50's eighth planet was empty
+two or three turns for a planet, the port mostly one (two port planets took longer). By turn 210 star 50's eighth planet was empty
 in 22 of 40 port games and none of 11 of the original's, star 52's fifth in 18 of 40 and 1 of
 11. The player's three planets at star 10 go in 20 of 40 and 3 of 11, which may be why its
 research is a little lower in the port. It needs a thread of its own.

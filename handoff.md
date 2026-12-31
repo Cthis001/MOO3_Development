@@ -247,7 +247,7 @@ what they list under "Left", as do the older ones they name.
 
 ## Left, as leads
 
-* **One strike from a big fleet kills too many people in the port. Next to take up.** From kl200, 8 games each, stars 50 and 52: the first strike on a planet of 42 to 49 million leaves 4 to 13 in the original and mostly 0.01 in the port. The original needs two or three turns to empty a planet, the port one. Not traced; it may also make the player's research a little lower in the port (z -1.4 on turn 214).
+* **One strike from a big fleet kills too many people in the port. Next to take up.** From kl200, 8 games each, stars 50 and 52: the first strike on a planet of 42 to 49 million leaves 4 to 13 in the original and mostly 0.01 in the port. The original needs two or three turns to empty a planet, the port mostly one. It is not the size of the fleet: star 52's first planet, struck on turn 201 by the same 26 task forces of empire 8, goes from 47.42 to 4.46 in the original and to 0.01 in the port (die 10; `MOO3_RE/trade141/strike.py` lists them all). Not traced; it may also make the player's research a little lower in the port (z -1.4 on turn 214).
 * What [the thread on FLEETS by Size](docs/handoffs/fleets-by-size/handoff.md), [the one on the bombed planet](docs/handoffs/bombed-only-in-the-port/handoff.md), the threads before them and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
