@@ -8,7 +8,10 @@
 //! empire (`E`) and, with `MOO3_PLANETS=1`, for every planet with an owner (`P`):
 //! of the save played from (`was`), the original's next save (`orig`) and the
 //! port's turn (`port`). `MOO3_ONLY` keeps the saves whose path holds one of its
-//! parts, split by `;`.
+//! parts, split by `;`. `MOO3_LOADED=1` is for games the original played on from a
+//! loaded save: its New Orions then scrap the ships they began with too
+//! (`docs/original-bugs.md`, 205), which the port does not. Without it their
+//! treasury comes out 2 to 11% short.
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_COMPARE_DIR=... MOO3_FROM=200 \
@@ -26,7 +29,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Once;
+use std::sync::{Arc, Once};
 
 use moo3_sim::system::Planet;
 use moo3_sim::{Empire, GameState};
@@ -249,7 +252,11 @@ fn one_turn() {
     let (from, to) = (number("MOO3_FROM", 1), number("MOO3_TO", u32::MAX));
     let (every, planets) = (number("MOO3_EVERY", 1), number("MOO3_PLANETS", 0) != 0);
     let only = std::env::var("MOO3_ONLY").unwrap_or_default();
-    let config = common::config();
+    let mut config = common::config();
+    if number("MOO3_LOADED", 0) != 0 {
+        // No starting rows, no starting designs to spare.
+        Arc::make_mut(config.fleet.as_mut().unwrap()).start.clear();
+    }
     let saves = common::saves();
     let there: BTreeSet<PathBuf> = saves.iter().cloned().collect();
     let starts: Vec<(&PathBuf, PathBuf)> = saves

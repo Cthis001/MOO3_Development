@@ -56,7 +56,7 @@ The parity check has a fifth set, turns 241 to 251 of one of these games
 ## Gaps left as leads
 
 * The New Orions' treasury: -2.3% (z -5.1) on turns 200 to 250 and -10.9%
-  (z -7.9) on turns 250 to 385. Few empires, and not traced.
+  (z -7.9) on turns 250 to 385. Traced since: [bug 205](orions-late-treasury.md), no rule.
 * One planet (game `h3_5`, star 24, orbit 2) is bombed in the port on 31 of 51
   turns and never in the original. It alone puts its empire 2% short of people
   and 6% short of farms.

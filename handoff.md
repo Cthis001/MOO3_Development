@@ -1,9 +1,10 @@
-# Handoff: late empire figures and trade through wormholes (row 7.4), 2026-12-31
+# Handoff: the New Orions' treasury late in a game (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
+([late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
+[network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
 [research points from turn 200 on](docs/handoffs/late-research-points/handoff.md),
 [Pinell V's most people in SURVEY](docs/handoffs/survey-first-look/handoff.md),
@@ -232,29 +233,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/late-empire-figures.md). `PROTOCOL` is 138.
+[Plan and figures](docs/plans/orions-late-treasury.md). No turn rule changed; `PROTOCOL` stays 138, so 140 is free again.
 
-* **Of all the empires' figures but research, what planets earn by trade was furthest off on turns 200 to 250, and that was a rule.** Computers were 0.33% short, the New Orions 1.17%, single empires up to 9.5%.
-* **The original's spaceports trade through wormholes too**, besides lanes and off-road links. Corrected; a tenth of the gap is left (-0.03% and -0.10%). On turns 250 to 385, not used to find it, the median empire goes from -0.09% to -0.05%.
-* Older saves keep the old rule (`wormholes_untraded` in `PastRules`). The 247 older saves all load to their last turn.
-* **A fifth parity set**, turns 241 to 251 (`MOO3_RE/floors_late`), which fails with the old rule. All floors now watch trade as well.
-* Row 230 in [original-bugs](docs/original-bugs.md): resumed network games that swap empires.
+* **The New Orions' missing money is a bug of the original that we correct on purpose** (205 in [original-bugs](docs/original-bugs.md)), not a rule we lack. Once a save is loaded, the original no longer knows which warships the New Orions began with, scraps them past 200 in reserve and keeps the money. The late games we compare with were all loaded.
+* Games of the original that were never loaded keep those ships (173 on turn 264); in loaded ones all that can be scrapped are gone by turn 251.
+* With the bug copied for a test the gap goes from -2.33% to -0.16% (z -0.5) on turns 200 to 250, and from -10.94% to -0.05% (z -0.1) on turns 250 to 385.
+* `empire_compare.rs` has `MOO3_LOADED=1` for such games.
+* The multiplayer document was already right about a defeated host (PR 847); nothing to correct.
 
 ## Left, as leads
 
-* **The New Orions' treasury** is 2.3% short on turns 200 to 250 (z -5.1) and 10.9% on turns 250 to 385 (z -7.9). The largest one left; not traced.
 * **A planet bombed only in the port**: game `h3_5`, star 24, orbit 2, bombed on 31 of 51 turns and never in the original. It alone puts empire 3 2% short of people and 6% of farms.
 * **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
 * `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
 * Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
-* What [the thread on network messages](docs/handoffs/plain-network-messages/handoff.md), the threads before it and those they name list under "Left" stands.
+* What [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A mean gap of 0.3% can be a whole rule missing at a few stars. Look at the worst empires, then at their planets, before calling it chance.
-* Leave the player out: auto-run was switched on by hand in these games, and the player's figures are off for it.
-* From turn 250 on wars throw the sums about. Use the median empire.
-* `MOO3_RE/floors_late` must stay as it is, like the other four parity folders.
-* `MOO3_RE/figures138` has the scripts (`one.sh`, `gap.py`, `odd.py`, `oddp.py`, `star.py`), the tables and 17 stretches of the original between turns 250 and 386 with a save every turn (`games/`). `crates/moo3-sim/tests/empire_compare.rs` is the tool.
-* About half the copies of the original started together stay blank; play the missing ones again.
+* Every late game in `MOO3_RE/research137/games` and `figures138/games` was loaded and played on. Whatever the original keeps out of its saves is lost there. Look at the unbroken games in `MOO3_RE/whole92/games` (a save every 25 or 50 turns) before calling a gap a rule.
+* Compare the New Orions' money with `MOO3_LOADED=1`, or it comes out short.
+* `MOO3_RE/treasury140` has the scripts (`one.sh`, `gap.py`, `led.py` for the ledger turn by turn, `zz_orion.rs` for ships by design) and the tables.
