@@ -600,7 +600,7 @@ pub fn revolt(
     planet: &mut crate::system::Planet,
     region: usize,
     max: Fixed,
-    ruins: bool,
+    ruins: crate::planet_buildings::Leaves,
     rng: &mut GameRng,
 ) -> u32 {
     let Some(r) = planet.body.regions.get(region) else {

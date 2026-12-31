@@ -25,7 +25,9 @@ use moo3_data::rules::dea::DeaTables;
 
 use crate::economy::{self, AreaKind, Context};
 use crate::modifiers::{Combine, Entry, Modifiers, Tag};
-use crate::planet_buildings::{IMPERIAL_SEAT, SYSTEM_SEAT};
+use crate::planet_buildings::{
+    FALLEN_IMPERIAL_SEAT, FALLEN_SYSTEM_SEAT, IMPERIAL_SEAT, SYSTEM_SEAT,
+};
 use crate::system::{Planet, Region};
 
 /// Infrastructure, which region `+0x40` reads.
@@ -150,10 +152,15 @@ fn infrastructure_level(capacity: Fixed) -> usize {
     level(capacity).unwrap_or(4)
 }
 
-/// The seats in one area (building slot 4: `SystSeat` 1, `ImpeSeat` 2).
+/// The seats in one area (building slot 4: `SystSeat` 1, `ImpeSeat` 2), those
+/// destroyed this turn too: the original does not ask.
 fn seats(region: &Region, slot: usize) -> (bool, bool) {
     let b = region.area_buildings.get(slot).map_or(&[][..], |b| &b[..]);
-    (b.contains(&SYSTEM_SEAT), b.contains(&IMPERIAL_SEAT))
+    let one = |standing: Tag, fallen: Tag| b.contains(&standing) || b.contains(&fallen);
+    (
+        one(SYSTEM_SEAT, FALLEN_SYSTEM_SEAT),
+        one(IMPERIAL_SEAT, FALLEN_IMPERIAL_SEAT),
+    )
 }
 
 /// Whether one of the planet's areas is the empire's seat.
