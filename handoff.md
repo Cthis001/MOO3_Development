@@ -1,9 +1,10 @@
-# Handoff: do we have fewer people under auto-run than in the original? (row 7.4), 2026-12-30
+# Handoff: why a computer empire earned less on some single turns (row 7.4), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
+([people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
+[besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
 [whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
 [numbers the original misreads in its tables](docs/handoffs/misread-tables/handoff.md),
 [how spies fare in the field and in prison](docs/handoffs/spy-fates/handoff.md),
@@ -217,28 +218,28 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/auto-run-people.md). No rule was changed, so the protocol stays 132 and 134 is free.
+[Plan and figures](docs/plans/computer-product.md). Protocol 134 (133 is unused).
 
-* **It is chance: the original's 13 Easy games had lucky starts.** Played on in the port from their own first turn, the player's empire has as many
-  people as in the original (102 against 102 at turn 80). New galaxies give 84, which is what the thread before had compared.
-* **Every single turn agrees**: over 1,545 turns, what grows, moves in, leaves, is settled and is lost comes out the same.
-* **Easy gives the auto-run empire no bonus**, in new games and in loaded ones.
-* **A fault in our measuring tools is corrected.** They gave the player's empire to the computer after a save had opened for a person. On turn 1 half of its
-  first ships were then scrapped and it founded nothing for 25 turns. `GameState::from_original_auto_run` loads such a game right. The game itself was never affected.
+* **It was a rule.** When an entourage leader dies, or is struck down by an assassin or an event, the original still counts what the leader does
+  while the planets work that turn. The port took it away first, which cost that empire 3 to 14% for the turn. A leader hired at the end of a turn now
+  also counts from the next orders on, not while the turn is open ([`leaders.md`](docs/reverse-engineering/leaders.md), "Effects").
+* The turns that no dice could explain because of a leader now match. The computers' shortfall after one turn went from 0.08% to 0.03% of their product, and
+  their people grow 0.15% less instead of 0.20%. Of the rest, what I looked at was technologies found by luck; they come as often in both (1,509 against 1,516).
+* **It does not explain the planets.** Played on from turn 1 the computers still hold 98 planets at turn 100 against 103 (z 2.6), though their product there is
+  now 1.7% short instead of 2.9%.
 
 ## Left
 
-* Computer empires still end a little short in planets when the original's turn 1 is played on (98 against 103 for all eight at turn 100, z 2.6), but not from turn 80
-  (103 against 103), and no single turn shows it. The faulty start of the player's empire was not the cause.
-* **A lead:** the computers' gross product after one turn is 0.08% lower in the port (z 5.1, 12,360 turns), and their people grow 0.2% less (z 2.7). It comes from
-  single turns where one empire makes 3 to 10% more in the original than with any dice tried, such as `h1_5` turn 132 empire 2, `h3_3` turn 117 empire 6
-  and `h1_5` turn 103 empire 6. Look at which planets make the difference there. This may be what leaves the computers short.
-* What [the thread before](docs/handoffs/vanished-besiegers/handoff.md) and those before it list under "Left" stands.
+* The 98 against 103 planets, from ten games. No single turn shows a cause, and from turn 80 on both agree. More games of the original would say more than
+  another look at these ten.
+* One odd turn the other way: `h2_1` turn 120 empire 5 makes 12% less in the original than with any of 12 dice, all of it at star 17. Not looked into.
+* What [the thread before](docs/handoffs/auto-run-people/handoff.md) and those before it list under "Left" stands, but for its lead on single turns.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Compare the original's games with *their own* first turn played on before looking for a rule. A dozen galaxies differ by a third in people.
-* Load the original's auto-run games with `common::load_auto_run`. Figures for empire 1 in older `played_on` tables that start at turn 1 are wrong.
-* `h3_1` from turn 111 and `h3_2` from turn 108 are another game's saves; the bankruptcy thread's `rank.py` did not leave them out.
-* `MOO3_RE/people135` has the tables (`final/one.tsv`, `final/on1.tsv`, `on80.tsv`, `on100.tsv`) and scripts (`on1.py` for games played on, `flow.py` and `prod.py` for single turns).
+* `people_compare`'s `one_turn` changes the dice after the save has loaded. For one odd turn change them in the save's bytes instead, as the probe does.
+* When every planet of an empire is off by a like share, compare its leaders and technologies before its planets.
+* Technology effects of a loaded save stand in another order than in a game played on: compare them as sets.
+* `MOO3_RE/product134` has the probe (`zz_product.rs`: `empires` for leaders and effects, `product` for planets, `MOO3_WANT=game:turn:empire`),
+  the tables (`one.tsv`, `final/on1.tsv`) and scripts (`emp.py`, `pl.py`, `z.py`).

@@ -240,8 +240,10 @@ pub use turn::{
 /// opens with its spy offices' edges;
 /// 132 the governments' starting relations, the pull of a region on people who
 /// move there and the chance of a mobilization center go by what the original
-/// makes of its tables, not by what the files say.
-pub const PROTOCOL: u16 = 132;
+/// makes of its tables, not by what the files say;
+/// 134 a leader who dies still helps its empire for the rest of that turn (133
+/// was given to other work).
+pub const PROTOCOL: u16 = 134;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

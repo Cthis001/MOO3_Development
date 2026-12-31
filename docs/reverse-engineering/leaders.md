@@ -65,6 +65,18 @@ random stream and hire if the roll is below `round(chance × 1000)` (slot
 slot 24, `0x68e9e0`, through `tEntourageLeaderEffect`). The port adds them
 to the empire's technology modifiers wherever those are read.
 
+They go on the empire's list (`+0x50`) when empire slot 47 (`0x678210`) fills it:
+after the orders (`0x4ac530`) and again in ageing (`0x4ac190`), there **before** slot 44
+ages the entourage. Nothing fills it again until the next turn's orders. So
+
+- a leader who dies, or whom an assassin or an event has struck down, still helps while
+  the planets work that turn, though the save after it no longer has the leader;
+- one hired at the turn's end counts from the next turn's orders on.
+
+The port took a dead leader's effects away before the planets worked until network protocol
+132, which cost an empire 3 to 14% of its gross product for that turn
+([plan](../plans/computer-product.md)).
+
 **How often.** 200 games of the port from one turn-2 save of the
 original's, by seed, to turn 27: 10 with no leader hired, 116 with one, 60
 with two, 14 with three. The first came on turn 3 in 22 of them. The
