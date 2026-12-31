@@ -1,9 +1,10 @@
-# Handoff: why a computer empire earned less on some single turns (row 7.4), 2026-12-30
+# Handoff: older saves that the leader rule refused load again (row 7.1), 2026-12-30
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
+([why a computer empire earned less on some single turns](docs/handoffs/dying-leaders/handoff.md),
+[which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
 [people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
 [besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
 [whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
@@ -219,28 +220,26 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/computer-product.md). Protocol 134 (133 is unused).
+No rule was changed: the protocol stays 134, and 136 is still free (135 is set aside for another thread).
 
-* **It was a rule.** When an entourage leader dies, or is struck down by an assassin or an event, the original still counts what the leader does
-  while the planets work that turn. The port took it away first, which cost that empire 3 to 14% for the turn. A leader hired at the end of a turn now
-  also counts from the next orders on, not while the turn is open ([`leaders.md`](docs/reverse-engineering/leaders.md), "Effects").
-* The turns that no dice could explain because of a leader now match. The computers' shortfall after one turn went from 0.08% to 0.03% of their product, and
-  their people grow 0.15% less instead of 0.20%. Of the rest, what I looked at was technologies found by luck; they come as often in both (1,509 against 1,516).
-* **It does not explain the planets.** Played on from turn 1 the computers still hold 98 planets at turn 100 against 103 (z 2.6), though their product there is
-  now 1.7% short instead of 2.9%.
+* **#846 made some older saves stop at turn 3.** They were all of games where a leader is hired in the first turns. The loader plays each saved turn by
+  today's rules and goes back to older ones when the turn's hash comes out different. The turn a leader is hired comes out alike by both rules, because
+  what leaders do is worked out from the rest of the state and is not in the hash. But the game it leaves is not the same, so the next turn was wrong by every rule.
+* **The loader now goes back one turn more** (`play_two` in `crates/moo3-net/src/save.rs`). When a turn comes out right by no rules, the turn before it is played by
+  each of the others that give its hash, and each other game that comes of that is tried. It holds both ways round: for a save of an older build, and for one that a
+  newer build carried on right after such a turn.
+* `a_save_loads_when_the_rules_first_differ_unseen` (`crates/moo3-net/tests/saves.rs`) plays such games, and fails without the change.
+* **All 247 older saves I know of load** (210 different ones), the refused six among them. A damaged save is still refused at its own turn: 33 s
+  for one of 30 turns, against 20 s before.
 
 ## Left
 
-* The 98 against 103 planets, from ten games. No single turn shows a cause, and from turn 80 on both agree. More games of the original would say more than
-  another look at these ten.
-* One odd turn the other way: `h2_1` turn 120 empire 5 makes 12% less in the original than with any of 12 dice, all of it at star 17. Not looked into.
-* What [the thread on people under auto-run](docs/handoffs/auto-run-people/handoff.md), the threads after it and those before it list under "Left" stands, but for the lead on single turns.
+* What [the thread on dying leaders](docs/handoffs/dying-leaders/handoff.md), the threads before it and those they name list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* `people_compare`'s `one_turn` changes the dice after the save has loaded. For one odd turn change them in the save's bytes instead, as the probe does.
-* When every planet of an empire is off by a like share, compare its leaders and technologies before its planets.
-* Technology effects of a loaded save stand in another order than in a game played on: compare them as sets.
-* `MOO3_RE/product134` has the probe (`zz_product.rs`: `empires` for leaders and effects, `product` for planets, `MOO3_WANT=game:turn:empire`),
-  the tables (`one.tsv`, `final/on1.tsv`) and scripts (`emp.py`, `pl.py`, `z.py`).
+* A new rule can change something the hash leaves out. Then the kept hashes of `past-battles.txt` stay right and saves still stop, one turn later. Load real saves of
+  the build just before, of a game played from its start, before merging such a rule: #846 was tried on 131 saves and none of them showed it.
+* The loader goes back one turn, not more. A rule whose unhashed difference shows only two turns later needs more than that.
+* `MOO3_RE/saves134` has the list of saves (`go.txt`), a loader for them (`loadall.exe LIST THREADS`) and one that damages a save (`damage.exe IN OUT TURNS`).
