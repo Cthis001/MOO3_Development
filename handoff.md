@@ -1,9 +1,10 @@
-# Handoff: the New Orions' treasury late in a game (row 7.4), 2026-12-31
+# Handoff: a planet bombed only in the port (row 7.4), 2026-12-31
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
+([the New Orions' treasury late in a game](docs/handoffs/orions-late-treasury/handoff.md),
+[research shares on turn 1](docs/handoffs/turn-1-research-shares/handoff.md),
 [late empire figures and trade through wormholes](docs/handoffs/late-empire-figures/handoff.md),
 [network messages in plain words](docs/handoffs/plain-network-messages/handoff.md),
 [hydroponic farms lost by computer empires](docs/handoffs/farm-losses/handoff.md),
@@ -234,25 +235,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/orions-late-treasury.md). No turn rule changed; `PROTOCOL` stays 138, so 139 and 140 are both free again.
+[Plan and figures](docs/plans/bombed-only-in-the-port.md). No turn rule changed; `PROTOCOL` stays 138, so 140 is free again (139 was given to the thread on Tania).
 
-* **The New Orions' missing money is a bug of the original that we correct on purpose** (205 in [original-bugs](docs/original-bugs.md)), not a rule we lack. Once a save is loaded, the original no longer knows which warships the New Orions began with, scraps them past 200 in reserve and keeps the money. The late games we compare with were all loaded.
-* Games of the original that were never loaded keep those ships (173 on turn 264); in loaded ones all that can be scrapped are gone by turn 251.
-* With the bug copied for a test the gap goes from -2.33% to -0.16% (z -0.5) on turns 200 to 250, and from -10.94% to -0.05% (z -0.1) on turns 250 to 385.
-* `empire_compare.rs` has `MOO3_LOADED=1` for such games.
-* The multiplayer document was already right about a defeated host (PR 847); nothing to correct.
+* **The bombing was a fault of our measurement, not a rule.** The bomber at star 24 is the player's own empire. In the late games we compare with, auto-run was switched on by hand after loading a save. The original drops that within the turn: from the next one a person has the empire and gives no fleet orders. Our tool let the port's computer play it.
+* Played as the original did, nobody bombs the planet, and empire 3 goes from 2.0% short of people to 0.06% over.
+* `MOO3_IDLE=1` does that in `empire_compare`, `research_compare` and `technology_compare`.
+* **Three more leads were the same fault**: `p5_3` empire 9 (people -1.4%, now -0.03%), its empire 1 (+2.0%, now -0.2%), and the player's budget and research after auto-run was switched on by hand (treasury -15.6%, now -0.07%).
 
 ## Left, as leads
 
-* **A planet bombed only in the port**: game `h3_5`, star 24, orbit 2, bombed on 31 of 51 turns and never in the original. It alone puts empire 3 2% short of people and 6% of farms.
-* **Infrastructure** -0.10% (z -11): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
-* `p5_3` empire 9: 1.4% fewer people and 4.6% fewer government areas after a turn. Its empire 1 has 2% more people.
-* Taxes collected -0.065% (z -4.8), task forces +0.7%, ship queues +0.4%.
-* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury.
+* **Infrastructure** -0.09% (z -10): on some single turns it rises by about 10 in the original and with none of the port's dice (`h3_6` turn 219 empire 2, `q4` 200 empire 2, `p5_3` 207 empire 9, `h3_3` 221 empire 9).
+* Task forces +0.8% (z 5.7), ship queues +0.4% (z 6.4), of the shares of planets' spending the fourth -0.7% and the sixth +0.6%.
+* Taxes collected -0.03% (z -2.6), half of what it was: may be chance.
+* What [the thread on research shares](docs/handoffs/turn-1-research-shares/handoff.md), [the thread on late empire figures](docs/handoffs/late-empire-figures/handoff.md), the threads before it and those they name list under "Left" stands, but for the New Orions' treasury and the leads above.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* Every late game in `MOO3_RE/research137/games` and `figures138/games` was loaded and played on. Whatever the original keeps out of its saves is lost there. Look at the unbroken games in `MOO3_RE/whole92/games` (a save every 25 or 50 turns) before calling a gap a rule.
-* Compare the New Orions' money with `MOO3_LOADED=1`, or it comes out short.
-* `MOO3_RE/treasury140` has the scripts (`one.sh`, `gap.py`, `led.py` for the ledger turn by turn, `zz_orion.rs` for ships by design) and the tables.
+* Late games in `MOO3_RE/research137/games` and `figures138/games`: always `MOO3_IDLE=1 MOO3_LOADED=1`. The unbroken ones (`MOO3_RE/whole92/games`) were on auto-run throughout and need neither.
+* Look at who gives the orders before tracing a rule: the first run here showed no bombing at all, only because it loaded the save as a person's.
+* `empire_compare` on nine threads beside another thread's work ran out of memory once and lost a turn; use fewer.
+* `MOO3_RE/star140` has `zz_star.rs` (a star, an empire's task forces, raids by the player), `trace.py` with `play.py` (every order of a save played on in the original) and the tables.

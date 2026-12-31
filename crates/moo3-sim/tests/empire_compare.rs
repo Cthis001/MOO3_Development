@@ -11,7 +11,11 @@
 //! parts, split by `;`. `MOO3_LOADED=1` is for games the original played on from a
 //! loaded save: its New Orions then scrap the ships they began with too
 //! (`docs/original-bugs.md`, 205), which the port does not. Without it their
-//! treasury comes out 2 to 11% short.
+//! treasury comes out 2 to 11% short. `MOO3_IDLE=1` is for them too: auto-run
+//! switched on by hand after loading ends with that turn, so the original leaves
+//! the player's empire to a person who gives no orders. Without it the port's
+//! computer has it and sends its fleets at the others
+//! (`docs/plans/bombed-only-in-the-port.md`).
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_COMPARE_DIR=... MOO3_FROM=200 \
@@ -252,6 +256,7 @@ fn one_turn() {
     let (from, to) = (number("MOO3_FROM", 1), number("MOO3_TO", u32::MAX));
     let (every, planets) = (number("MOO3_EVERY", 1), number("MOO3_PLANETS", 0) != 0);
     let only = std::env::var("MOO3_ONLY").unwrap_or_default();
+    let idle = number("MOO3_IDLE", 0) == 1;
     let mut config = common::config();
     if number("MOO3_LOADED", 0) != 0 {
         // No starting rows, no starting designs to spare.
@@ -288,16 +293,16 @@ fn one_turn() {
                 let (game, turn) = (game.to_string_lossy(), turn_in_name(path));
                 let out = match job {
                     0 => {
-                        let state = common::load_auto_run(path, &config);
+                        let state = common::load_with_dice(path, &config, 0, idle);
                         lines("was", &game, 0, turn, &state, planets)
                     }
                     1 => {
-                        let state = common::load_auto_run(next, &config);
+                        let state = common::load_with_dice(next, &config, 0, idle);
                         lines("orig", &game, 0, turn, &state, planets)
                     }
                     _ => {
                         let die = job as u64 - 2;
-                        let mut state = common::load_with_dice(path, &config, die, false);
+                        let mut state = common::load_with_dice(path, &config, die, idle);
                         state.advance(&[]);
                         lines("port", &game, die, turn, &state, planets)
                     }

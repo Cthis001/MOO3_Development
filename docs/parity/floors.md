@@ -12,7 +12,7 @@ in `crates/moo3-sim/tests/floors/`.
 | `lan.tsv` | network game, turns 1 to 5 | `savegames_backup/LanGame_2026-12-17` |
 | `long.tsv` | long game, turns 30 to 100 | `longrun` |
 | `late.tsv` | Klackon, turns 196 to 200 | `saves_install_2026-12-23/AutoSaveHistory` |
-| `turn250.tsv` | auto-run game, turns 241 to 251 | `floors_late` |
+| `turn250.tsv` | begun under auto-run, loaded and played on without orders, turns 241 to 251 | `floors_late` |
 
 The saves are the original's and never go into the repository. Without them,
 as on GitHub, each test says `skipped: parity floors, ...` and passes, so a
