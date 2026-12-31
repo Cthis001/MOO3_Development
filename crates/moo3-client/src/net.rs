@@ -688,6 +688,10 @@ impl Door {
             .chain([Message::Resync(Box::new(self.record.clone()))])
             .chain(turn_so_far(state, seats, me, empire));
         if word.into_iter().all(|m| conn.send(&m).is_ok()) {
+            // The others may have to find them if this host is lost.
+            if let Ok(at) = conn.peer() {
+                tell_where(seats, empire, at.ip());
+            }
             seats.push(moo3_net::turn::Seat::new(conn, empire));
         }
     }
@@ -1738,7 +1742,10 @@ impl BattleSide for Watcher<'_> {
     }
 
     fn news(&mut self, news: News) {
-        if matches!(news, News::Left { .. } | News::Back { .. }) {
+        if matches!(
+            news,
+            News::Left { .. } | News::Back { .. } | News::At { .. }
+        ) {
             self.moved.push(news);
         }
         note_away(self.away, news);
@@ -1984,11 +1991,18 @@ impl Successor {
         })
     }
 
-    /// Somebody left the table or came back to it.
+    /// Somebody left the table or came back to it, or is elsewhere now.
     fn note(&mut self, news: News) {
         note_away(&mut self.away, news);
-        if let News::Back { empire } = news {
-            self.gone.retain(|e| *e != empire);
+        match news {
+            News::Back { empire } => self.gone.retain(|e| *e != empire),
+            News::At { empire, ip } => {
+                let mut people = self.roster.people.iter_mut();
+                if let Some(p) = people.find(|p| p.empire == empire) {
+                    p.address = ip.to_string();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -2280,6 +2294,11 @@ impl Successor {
         renumber(&mut record.start.people, &came);
         let word = last_turn(&latest);
         seats.retain_mut(|s| s.conn.send(&word).is_ok());
+        for (_, empire, address) in &came {
+            if let Ok(ip) = address.parse() {
+                tell_where(&mut seats, *empire, ip);
+            }
+        }
         let name = state
             .empire(EmpireId(me.into()))
             .map_or_else(String::new, |e| format!("{}'s game", e.name));
@@ -2389,6 +2408,14 @@ fn on_local_network(ip: IpAddr) -> bool {
 fn person_plays(state: &GameState, empire: u8) -> bool {
     let empire = state.empire(EmpireId(empire.into()));
     empire.is_some_and(|e| e.controller == moo3_sim::Controller::Human)
+}
+
+/// The host tells the players at its table where `empire`'s is.
+fn tell_where(seats: &mut [moo3_net::turn::Seat], empire: u8, ip: IpAddr) {
+    for s in seats.iter_mut().filter(|s| s.empire != empire) {
+        // Who is gone is found when next read.
+        let _ = s.conn.send(&Message::PlayerAt { empire, ip });
+    }
 }
 
 /// Keeps in `away` who has left and not come back, as this machine was told.
@@ -5088,6 +5115,101 @@ mod tests {
     fn two_players_just_back_go_on_in_one_game() {
         just_back(&[1, 2], false);
         just_back(&[1, 2], true);
+    }
+
+    /// Bo, the next to host, comes back from another address than the one the
+    /// game started with, and the host goes. Cy still finds them.
+    fn back_from_elsewhere(in_a_turn: bool) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (mut players, _) = three_start(listener.into(), |_| JoinAt::Address(addr.clone()));
+        let bo = players[1].empire;
+        assert!(bo < players[2].empire);
+        // Where Bo was, as Cy was told: nobody is there now.
+        let mut people = players[2].start.people.iter_mut();
+        people.find(|p| p.1 == bo).unwrap().2 = "192.0.2.1".into();
+        let mut game: Vec<Player> = players.into_iter().map(at_the_table).collect();
+        all_play(&mut game, &[]);
+        drop(game.remove(1));
+        hears(&game[0].2, &[News::Left { empire: bo }]);
+        all_play(&mut game, &[]);
+        let back = started(&join_lobby(addr, versions(), "Bo".into()));
+        assert_eq!(back.empire, bo);
+        game.push(at_the_table(back));
+        for g in &game {
+            hears(&g.2, &[News::Back { empire: bo }]);
+        }
+        let mut waiting = Vec::new();
+        if in_a_turn {
+            for g in &mut game[1..] {
+                ends_turn(g);
+                waiting.push(g.0);
+            }
+            let turn = game[0].1.turn;
+            let ended = |&empire: &u8| News::Ended { turn, empire };
+            hears(&game[0].2, &waiting.iter().map(ended).collect::<Vec<_>>());
+        }
+        drop(game.remove(0));
+        for g in &game {
+            hears(&g.2, &[News::Hosts { empire: bo }]);
+        }
+        all_play(&mut game, &waiting);
+        all_play(&mut game, &[]);
+        for g in &game {
+            assert_eq!(who_plays(&game[0].1, g.0), Controller::Human);
+        }
+    }
+
+    /// A new host tells those who take over with it where the others are: one of
+    /// them may have moved since the game began.
+    #[test]
+    fn a_new_host_tells_where_the_others_are() {
+        let setups = ["Ann", "Bo", "Cy", "Di"].map(|name| moo3_sim::EmpireSetup {
+            name: name.into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let state = GameState::with_empires(1, &GalaxyConfig::default(), &setups);
+        let awake = Awake::always();
+        let (listener, host, _bo) = guest_of((&state, &[1, 2, 3, 4]), 2, None, awake, |_| {});
+        let port = listener.local_addr().unwrap().port();
+        drop((listener, host));
+        let turn = state.turn;
+        let comes = |empire: u8| {
+            thread::spawn(move || {
+                let begun = Instant::now();
+                let mut conn = loop {
+                    match Connection::connect(("127.0.0.1", port)) {
+                        Ok(c) => break c,
+                        Err(e) => assert!(begun.elapsed().as_secs() < 60, "{e}"),
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                };
+                conn.set_timeout(Some(Duration::from_secs(60)));
+                let name = format!("{TAKES_OVER}{empire}");
+                conn.hello(&versions(), &name).unwrap();
+                conn.send(&Message::PlayerJoined { empire }).unwrap();
+                conn.send(&last_turn(&(turn, Vec::new()))).unwrap();
+                loop {
+                    if let Message::PlayerAt { empire, ip } = conn.recv().unwrap() {
+                        break (empire, ip);
+                    }
+                }
+            })
+        };
+        let [cy, di] = [3, 4].map(comes);
+        let here = IpAddr::from([127, 0, 0, 1]);
+        assert_eq!(cy.join().unwrap(), (4, here));
+        assert_eq!(di.join().unwrap(), (3, here));
+    }
+
+    #[test]
+    fn a_player_back_from_another_address_is_found_as_the_new_host() {
+        back_from_elsewhere(false);
+        back_from_elsewhere(true);
     }
 
     /// Who comes back learns who else is away: they do not wait for them when the
