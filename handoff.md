@@ -3,7 +3,8 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
+([which sentence says that an empire accepted an offer](docs/handoffs/accepted-offer-wording/handoff.md),
+[people under auto-run at Easy](docs/handoffs/auto-run-people/handoff.md),
 [besieging troops that seemed to vanish](docs/handoffs/vanished-besiegers/handoff.md),
 [whether empires go bankrupt too often](docs/handoffs/bankruptcies/handoff.md),
 [numbers the original misreads in its tables](docs/handoffs/misread-tables/handoff.md),
@@ -233,7 +234,7 @@ what they list under "Left", as do the older ones they name.
 * The 98 against 103 planets, from ten games. No single turn shows a cause, and from turn 80 on both agree. More games of the original would say more than
   another look at these ten.
 * One odd turn the other way: `h2_1` turn 120 empire 5 makes 12% less in the original than with any of 12 dice, all of it at star 17. Not looked into.
-* What [the thread before](docs/handoffs/auto-run-people/handoff.md) and those before it list under "Left" stands, but for its lead on single turns.
+* What [the thread on people under auto-run](docs/handoffs/auto-run-people/handoff.md), the threads after it and those before it list under "Left" stands, but for the lead on single turns.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps

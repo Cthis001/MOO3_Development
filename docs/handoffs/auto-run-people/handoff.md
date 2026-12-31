@@ -19,7 +19,6 @@
   single turns where one empire makes 3 to 10% more in the original than with any dice tried, such as `h1_5` turn 132 empire 2, `h3_3` turn 117 empire 6
   and `h1_5` turn 103 empire 6. Look at which planets make the difference there. This may be what leaves the computers short.
 * What [the thread before](../vanished-besiegers/handoff.md) and those before it list under "Left" stands.
-* The ordered list of what comes next is section 5 of [the plan](../../project-plan.md).
 
 ## Traps
 
