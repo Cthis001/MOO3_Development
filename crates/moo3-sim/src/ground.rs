@@ -984,8 +984,8 @@ pub fn usable_plan(
 }
 
 /// Whether a side fights at high intensity (`0x599640`, `0x5996c0`): as
-/// its plan says, or as it rolled (`rolled`, [`SideOrders::high`]) when
-/// the plan leaves it open.
+/// its plan says, or as it rolled (`rolled`, [`SideOrders::high`]), or in
+/// version 1.3 ordered, when the plan leaves it open.
 pub fn high_intensity(rules: &moo3_data::rules::GroundRules, plan: usize, rolled: bool) -> bool {
     use moo3_data::rules::ground::Intensity;
     match rules.plan_limits.get(plan).map(|l| l.intensity) {
@@ -1520,6 +1520,11 @@ pub struct Ground {
     pub plans: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, u8)>,
     /// Weapons authorized this turn, for the same step.
     pub weapons: Vec<WeaponsOrder>,
+    /// Battle intensities ordered this turn in a game of version 1.3, for
+    /// the same step: empire, star, orbit and whether high. Hashed and stored
+    /// only when there are any, as a game of the original's has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intensities: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, bool)>,
     /// By the rules until network protocol 88, which gave a planet to its
     /// conqueror in the battle ([`crate::state::PastRules::conquests_in_battle`]):
     /// the planets taken in this turn's battles, until its ownership check, so
@@ -1568,6 +1573,15 @@ impl moo3_core::StableHash for Ground {
                     h.u8(u8::from(on));
                 }
                 h.u8(w.collateral);
+            }
+        }
+        if !self.intensities.is_empty() {
+            h.str("ground intensities");
+            for (e, star, orbit, high) in &self.intensities {
+                h.u32(e.0);
+                h.u32(star.0);
+                h.u8(*orbit);
+                h.u8(u8::from(*high));
             }
         }
     }
@@ -2380,6 +2394,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
     let weapons = std::mem::take(&mut state.ground.weapons);
+    let intensities = std::mem::take(&mut state.ground.intensities);
     let mut kept = Vec::with_capacity(sieges.len());
     let mut lost_planets = Vec::new();
     let mut lost_units = Vec::new();
@@ -2509,6 +2524,13 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                 race: species.and_then(|s| rules.race_modifiers[0].get(s).copied()),
                 plan,
                 special: authorized(e).map(|w| w.special),
+                high: intensities
+                    .iter()
+                    .rev()
+                    .find(|&&(ie, star, orbit, _)| {
+                        (ie, star, orbit) == (e, siege.star, siege.orbit)
+                    })
+                    .map(|&(_, _, _, high)| high),
             }
         };
         let gather = |e: moo3_core::EmpireId| -> (Vec<Trooper>, Vec<(usize, usize)>) {
@@ -2911,6 +2933,9 @@ pub struct Force {
     /// Its owner's orders, replacing the defaults when given.
     pub plan: Option<usize>,
     pub special: Option<[bool; 3]>,
+    /// The intensity ordered, only in a game of version 1.3: it replaces the
+    /// roll where the plan leaves it open.
+    pub high: Option<bool>,
 }
 
 impl Force {
@@ -3011,9 +3036,10 @@ pub fn muster(
 /// the result) and `gravity` its gravity column (0 to 4).
 ///
 /// Each side is counted ([`makeup`]) and draws default orders, the
-/// attacker first; a side's own orders replace them, but for the
-/// intensity, which is the one it rolled or its plan's
-/// ([`high_intensity`]; original bug 67). The battle opens,
+/// attacker first; a side's own orders replace them. The intensity is its
+/// plan's or, where that leaves it open, the one it rolled
+/// ([`high_intensity`]; original bug 67) or, in version 1.3, ordered
+/// ([`Force::high`]). The battle opens,
 /// picks its region and battleground, musters both sides and fights its
 /// rounds while both have units, then [`finish_battle`] scores it. The
 /// regions won change hands ([`transfer_regions`], all of them on a
@@ -3038,7 +3064,10 @@ pub fn fight_invasion(
         let plan = forces[i].plan.unwrap_or(defaults[i].plan);
         usable_plan(rules, plan, i == 0, makeups[i].vertical)
     });
-    let extra = [0, 1].map(|i| high_intensity(rules, plans[i], defaults[i].high));
+    let extra = [0, 1].map(|i| {
+        let open = forces[i].high.unwrap_or(defaults[i].high);
+        high_intensity(rules, plans[i], open)
+    });
     let special = [0, 1].map(|i| forces[i].special.unwrap_or(defaults[i].special));
     let opening = open_battle(rules, plans[0], plans[1], extra, rng);
     let races = [forces[0].race.as_ref(), forces[1].race.as_ref()];
@@ -4045,6 +4074,69 @@ mod tests {
             fight_invasion(&rules, [&a, &d], &mut [2; 3], &[0; 3], 2, &mut rng).opening
         };
         assert_eq!(opening([2, 25]).rounds, opening([5, 25]).rounds + 1);
+    }
+
+    /// An ordered intensity counts where the plan fought leaves it open, for
+    /// either side, and no die is saved or spent for it.
+    #[test]
+    fn an_ordered_intensity_replaces_the_roll_only() {
+        use moo3_data::rules::ground::{Intensity, PlanLimits};
+        let mut rules = after_rules();
+        rules.plan_limits = vec![PlanLimits::default(); 46];
+        // Plan 3 cannot be made without the units for it: 19 is fought.
+        for (high, either, vertical, fallback) in [(2, 4, 3, 19), (25, 27, 26, 41)] {
+            rules.plan_limits[high].intensity = Intensity::High;
+            rules.plan_limits[either].intensity = Intensity::Either;
+            rules.plan_limits[vertical].intensity = Intensity::High;
+            rules.plan_limits[vertical].vertical = true;
+            rules.plan_limits[fallback].intensity = Intensity::Either;
+        }
+        for plan in &mut rules.plan_params {
+            plan[param::ROUNDS] = 1;
+        }
+        let fight = |side: usize, plan: usize, high, seed| {
+            let force = |i: usize| Force {
+                empire: i as u8 + 1,
+                units: vec![Trooper::default()],
+                // The other side's fixes low.
+                plan: Some(if i == side { plan } else { [5, 28][i] }),
+                high: if i == side { high } else { None },
+                ..Default::default()
+            };
+            let mut rng = GameRng::new(seed);
+            fight_invasion(
+                &rules,
+                [&force(0), &force(1)],
+                &mut [2; 3],
+                &[0; 3],
+                2,
+                &mut rng,
+            )
+        };
+        for (side, [high, low, either, vertical]) in
+            [[2, 5, 4, 3], [25, 28, 27, 26]].iter().enumerate()
+        {
+            let mut rolled = [0; 2];
+            for seed in 0..40 {
+                let rounds = |plan: usize, order| fight(side, plan, order, seed).opening.rounds;
+                let least = rounds(*low, None);
+                for order in [None, Some(false), Some(true)] {
+                    assert_eq!(rounds(*low, order), least, "a low plan stays low");
+                    assert_eq!(rounds(*high, order), least + 1, "a high one high");
+                }
+                for open in [*either, *vertical] {
+                    assert_eq!(rounds(open, Some(false)), least);
+                    assert_eq!(rounds(open, Some(true)), least + 1);
+                }
+                // As rolled without an order, and the same battle as when
+                // ordered what was rolled.
+                let plain = fight(side, *either, None, seed);
+                let high = plain.opening.rounds > least;
+                rolled[usize::from(high)] += 1;
+                assert_eq!(fight(side, *either, Some(high), seed), plain);
+            }
+            assert!(rolled.iter().all(|&n| n > 5), "{rolled:?}");
+        }
     }
 
     #[test]

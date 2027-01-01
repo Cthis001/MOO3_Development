@@ -39,7 +39,8 @@
 //!
 //! What a person does in the bombardment phase (`Command::OrbitalAttack`)
 //! goes the same way, and so do their orders in the ground phase
-//! (`Command::GroundPlan` and `Command::GroundWeapons`). A ground battle is
+//! (`Command::GroundPlan`, `Command::GroundWeapons` and, in a game of version
+//! 1.3, `Command::GroundIntensity`). A ground battle is
 //! over once every person in it has committed
 //! ([`BattleStep::CommitGround`]), as in the original (`0x59c6c0`): each
 //! gives their orders once, and nobody sees how it ends before
@@ -248,7 +249,8 @@ pub(crate) fn get_news(r: &mut Reader) -> Result<Option<BattleNews>, WireError> 
 pub enum BattleMove {
     /// Orders for the battles (only `Command::BattleOrder`,
     /// `Command::BattleMission`, `Command::BattleTarget`, `Command::OrbitalAttack`,
-    /// `Command::GroundPlan` and `Command::GroundWeapons`).
+    /// `Command::GroundPlan`, `Command::GroundWeapons` and
+    /// `Command::GroundIntensity`).
     Orders(Vec<Command>),
     Step(BattleStep),
 }
@@ -356,6 +358,7 @@ fn battle_orders(b: &CommandBuffer) -> Result<u8, TurnError> {
                 | Command::OrbitalAttack { .. }
                 | Command::GroundPlan { .. }
                 | Command::GroundWeapons { .. }
+                | Command::GroundIntensity { .. }
         )
     });
     match (b.issuer, only) {
@@ -500,7 +503,8 @@ impl Table {
             // A person's first orders for a ground battle count, given
             // before they commit to it.
             Command::GroundPlan { star, orbit, .. }
-            | Command::GroundWeapons { star, orbit, .. } => {
+            | Command::GroundWeapons { star, orbit, .. }
+            | Command::GroundIntensity { star, orbit, .. } => {
                 let at = Landing {
                     star: *star,
                     orbit: *orbit,
@@ -843,7 +847,12 @@ mod tests {
             special: [false; 3],
             collateral: 2,
         };
-        let b = buffer(2, 5, vec![plan, weapons]);
+        let intensity = Command::GroundIntensity {
+            star: StarId(3),
+            orbit: 1,
+            high: true,
+        };
+        let b = buffer(2, 5, vec![plan, weapons, intensity]);
         assert_eq!(battle_orders(&b).ok(), Some(2));
     }
 
@@ -972,17 +981,23 @@ mod tests {
             orbit,
             plan: 5,
         };
+        let intensity = |orbit| Command::GroundIntensity {
+            star: at.star,
+            orbit,
+            high: true,
+        };
         let mut t = Table::default();
         let left = |t: &Table, empire| {
-            let mut b = buffer(empire, 5, vec![plan(1), plan(2)]);
+            let all = vec![plan(1), plan(2), intensity(1), intensity(2)];
+            let mut b = buffer(empire, 5, all);
             t.sift(&mut b, empire);
             b.commands.len()
         };
-        assert_eq!(left(&t, 2), 2);
+        assert_eq!(left(&t, 2), 4);
         // No such battle, or not the phase for it.
         let none = turn([]);
         assert_eq!(t.step(2, BattleStep::CommitGround(at), &none), None);
         t.ground.entry(at).or_default().insert(2);
-        assert_eq!((left(&t, 2), left(&t, 6)), (1, 2));
+        assert_eq!((left(&t, 2), left(&t, 6)), (2, 4));
     }
 }

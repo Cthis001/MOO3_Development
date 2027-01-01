@@ -17686,6 +17686,7 @@ impl GameState {
                 | Command::TakePart { .. }
                 | Command::OrbitalAttack { .. }
                 | Command::GroundWeapons { .. }
+                | Command::GroundIntensity { .. }
                 | Command::SendMessage { .. }
                 | Command::CallAlly { .. }
                 | Command::ReplyMessage { .. }
@@ -18800,6 +18801,24 @@ impl GameState {
                     special: *special,
                     collateral: *collateral,
                 });
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::GroundIntensity { star, orbit, high }) => {
+                // The original's order has no such choice (original bug 67).
+                if self.edition.is_original() {
+                    return Err(Rejection::Invalid(
+                        "the original's ground battles take no intensity".into(),
+                    ));
+                }
+                self.galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.planets.iter().find(|p| p.orbit == *orbit))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                    })?;
+                self.ground.intensities.push((id, *star, *orbit, *high));
                 Ok(())
             }
             (
