@@ -773,6 +773,10 @@ pub struct PastRules {
     /// demand costs nothing and the tone of a message does not count, as in the
     /// original's (`GameState::weighs_trades`). As until network protocol 158.
     pub trades_unweighed: bool,
+    /// Wherever a turn rule asks what a planet is worth, it is worked out as
+    /// things stand, not the one its last turn left
+    /// ([`crate::planet_value::Valuer::kept`]). As until network protocol 159.
+    pub worth_anew: bool,
 }
 
 impl PastRules {
@@ -834,7 +838,131 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 105] = [
+    pub const ALL: [PastRules; 106] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -957,6 +1085,7 @@ impl PastRules {
             breakaways_fully_equipped: false,
             full_areas_idle: false,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1080,6 +1209,7 @@ impl PastRules {
             breakaways_fully_equipped: false,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1203,6 +1333,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1326,6 +1457,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1449,6 +1581,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1572,6 +1705,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1695,6 +1829,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1818,6 +1953,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1941,6 +2077,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2064,6 +2201,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2187,6 +2325,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2310,6 +2449,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2433,6 +2573,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2556,6 +2697,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2679,6 +2821,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2802,6 +2945,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2925,6 +3069,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3048,6 +3193,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3171,6 +3317,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3294,6 +3441,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3417,6 +3565,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3540,6 +3689,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3663,6 +3813,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3786,6 +3937,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3909,6 +4061,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4032,6 +4185,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4155,6 +4309,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4278,6 +4433,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4401,6 +4557,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4524,6 +4681,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4647,6 +4805,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4770,6 +4929,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4893,6 +5053,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5016,6 +5177,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5139,6 +5301,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5262,6 +5425,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5385,6 +5549,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5508,6 +5673,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5631,6 +5797,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5754,6 +5921,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5877,6 +6045,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6000,6 +6169,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6123,6 +6293,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6246,6 +6417,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6369,6 +6541,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6492,6 +6665,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6615,6 +6789,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6738,6 +6913,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6861,6 +7037,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6984,6 +7161,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7107,6 +7285,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7230,6 +7409,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7353,6 +7533,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7476,6 +7657,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7599,6 +7781,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7722,6 +7905,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7845,6 +8029,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7968,6 +8153,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8091,6 +8277,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8214,6 +8401,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8337,6 +8525,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8460,6 +8649,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8583,6 +8773,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8706,6 +8897,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8829,6 +9021,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8952,6 +9145,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9075,6 +9269,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9198,6 +9393,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9321,6 +9517,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9444,6 +9641,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9567,6 +9765,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9690,6 +9889,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9813,6 +10013,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9936,6 +10137,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10059,6 +10261,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10182,6 +10385,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10305,6 +10509,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10428,6 +10633,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10551,6 +10757,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10674,6 +10881,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10797,6 +11005,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10920,6 +11129,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11043,6 +11253,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11166,6 +11377,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11289,6 +11501,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11412,6 +11625,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11535,6 +11749,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11658,6 +11873,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11781,6 +11997,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11904,6 +12121,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12027,6 +12245,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12150,6 +12369,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12273,6 +12493,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12396,6 +12617,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12519,6 +12741,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12642,6 +12865,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12765,6 +12989,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12888,6 +13113,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13011,6 +13237,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13134,6 +13361,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13257,6 +13485,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: true,
@@ -13380,6 +13609,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: true,
@@ -13503,6 +13733,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: true,
@@ -13626,6 +13857,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
         PastRules {
             migration_by_star: true,
@@ -13749,6 +13981,7 @@ impl PastRules {
             breakaways_fully_equipped: true,
             full_areas_idle: true,
             trades_unweighed: true,
+            worth_anew: true,
         },
     ];
 
@@ -18774,7 +19007,7 @@ impl GameState {
             income: p.budget.income,
             balance: p.budget.balance,
             fixed: p.budget.fixed_costs(),
-            value: values.value(star, p).total(),
+            value: values.kept(star, p),
         };
         let mut at: Vec<(moo3_core::StarId, u8)> = Vec::new();
         let mut askers = Vec::new();
@@ -19158,7 +19391,7 @@ impl GameState {
                                 effects.get(e.id.0 as usize).map_or(&[], Vec::as_slice),
                                 p,
                             ),
-                            value: i64::from(values.value(star, p).total()),
+                            value: i64::from(values.kept(star, p)),
                         },
                         None => crate::labour::Facts::default(),
                     })
@@ -23106,6 +23339,45 @@ mod spy_tests {
         assert_eq!(count(&mut s), before - 1);
         // Another empire's areas are not searched.
         assert_eq!(s.destroy_area_building(EmpireId(2), 6, &mut rng), None);
+    }
+
+    /// The grants to planets (`0x65d830`) and the forced labour step go by the
+    /// planets' kept values: of planets that lack nothing the one worth least
+    /// gets its grant first.
+    #[test]
+    fn grants_and_labour_go_by_the_kept_value() {
+        use crate::planet_value::tests::{colonies, now, planet, ME};
+        let served = |worth, anew| {
+            let (mut s, at) = colonies(worth, anew);
+            let planets = s.galaxy.systems.iter_mut().flatten();
+            for p in planets.flat_map(|s| &mut s.planets) {
+                p.budget = Default::default();
+            }
+            // The homeworld is asked for nothing.
+            let e = s.empire_mut(ME).unwrap();
+            e.asks = at.map(|(star, orbit)| (star, orbit, 1)).to_vec();
+            s.grant_planets(ME, 1, Fixed::ZERO);
+            at.map(|a| planet(&s, a).budget.granting)
+        };
+        assert_eq!(served([300, 900], false), [1, 0]);
+        assert_eq!(served([900, 300], false), [0, 1]);
+        assert_eq!(served([300, 900], true), served([900, 300], true));
+
+        for anew in [false, true] {
+            let (s, at) = colonies([300, 900], anew);
+            let facts = s.labour_facts(s.races.as_ref().unwrap());
+            let value = |i: usize| {
+                let (star, orbit) = at[i];
+                let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+                let k = system.planets.iter().position(|p| p.orbit == orbit);
+                facts[star.0 as usize][k.unwrap()].value
+            };
+            let want = match anew {
+                true => at.map(|a| i64::from(now(&s, a))),
+                false => [300, 900],
+            };
+            assert_eq!([value(0), value(1)], want);
+        }
     }
 
     /// An event that hires a leader (`EvLdrEnt`) tells its empire as the

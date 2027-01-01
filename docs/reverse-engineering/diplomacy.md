@@ -706,8 +706,8 @@ rounds the planets'.
 after the orders clears them (the port's equivalent of step 4). Space
 combat records the hull points of ships lost; a ground battle that takes
 a planet records one planet and its value to the old owner (pass 108,
-`planet_value::planet_value` worked out before the battle, as the
-original reads the figure from its last economy turn). The side turn
+the one its last economy turn left, as in the original:
+`planet_value::Valuer::kept`, since network protocol 160). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
 the victim. Bases lost in space combat, a planet destroyed (`0x6a27a0`),
 bombardment and units lost in ground battles count too (plan 9.45).

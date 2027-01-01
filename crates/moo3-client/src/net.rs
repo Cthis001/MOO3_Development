@@ -21,7 +21,7 @@ use crate::net_words;
 use std::collections::{BTreeMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{channel, Receiver, SendError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -521,6 +521,64 @@ impl Arrival {
     }
 }
 
+/// Those at a lobby's [`Entrance`] who have not been let in yet. Each is heard
+/// on a thread of its own: one may take [`moo3_net::conn::HELLO_TIMEOUT`] to say
+/// nothing, and the others in the lobby must not wait for that.
+struct Newcomers {
+    told: Sender<Result<Caller, NetError>>,
+    heard: Receiver<Result<Caller, NetError>>,
+    /// Each one's thread holds one.
+    there: Arc<()>,
+    /// Whether the host has launched: who is still about to say hello when the
+    /// lobby ends is told so.
+    launched: Arc<AtomicBool>,
+}
+
+impl Newcomers {
+    fn new() -> Newcomers {
+        let (told, heard) = channel();
+        Newcomers {
+            told,
+            heard,
+            there: Arc::new(()),
+            launched: Arc::default(),
+        }
+    }
+
+    /// The next who has said hello, or an error if that went wrong. The outer
+    /// error means that nobody can come in any more.
+    fn next(&self, entrance: &mut Entrance) -> Result<Option<Result<Caller, NetError>>, NetError> {
+        if Arc::strong_count(&self.there) <= AT_THE_DOOR {
+            if let Some(a) = entrance.arrival()? {
+                let (told, there) = (self.told.clone(), self.there.clone());
+                let launched = self.launched.clone();
+                thread::spawn(move || {
+                    let said = told.send(a.connection().and_then(Caller::hear));
+                    if let (Err(SendError(Ok(c))), true) = (said, launched.load(Ordering::SeqCst)) {
+                        c.refuse(net_words::LAUNCHED);
+                    }
+                    drop(there);
+                });
+            }
+        }
+        Ok(self.heard.try_recv().ok())
+    }
+
+    fn launched(&self) {
+        self.launched.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Drop for Newcomers {
+    fn drop(&mut self) {
+        if self.launched.load(Ordering::SeqCst) {
+            for c in self.heard.try_iter().flatten() {
+                c.refuse(net_words::LAUNCHED);
+            }
+        }
+    }
+}
+
 /// An [`Entrance`] looked after by a thread of its own, whatever the game is
 /// doing: a turn can take minutes, and a host that woke must hear meanwhile
 /// that somebody hosts here ([`Way::knock`]). Who says hello waits for the
@@ -999,6 +1057,11 @@ pub type Resume = Box<dyn FnOnce() -> Result<SaveGame, String> + Send>;
 /// can give a player another ([`LobbyOrder::Empire`]), and LAUNCH
 /// waits while two players have the same one (`0x4a85b0`). Every machine
 /// is sent the save to play again.
+///
+/// Nobody holds up the others' start. In a new game, who comes after LAUNCH is
+/// refused: the original's lobby ends there too (`0x4a88d0`, state 6 of
+/// `0x4a86d0`), and it never answers them. Who leaves, or says nothing for
+/// [`moo3_net::DROP_AFTER`], is not waited for.
 pub fn host_lobby(
     at: impl Into<HostAt>,
     versions: Versions,
@@ -1113,6 +1176,10 @@ pub fn host_lobby(
             return fail(net_words::logged("the host's seat", e, net_words::FAULT));
         }
         let mut guests: Vec<(Connection, u8, String)> = Vec::new();
+        let newcomers = Newcomers::new();
+        // How long each guest has said nothing, from their first "still here"
+        // on: an older program says none before the game starts.
+        let mut quiet: BTreeMap<u8, Quiet> = BTreeMap::new();
         // In a saved game, the person (of its people) each player plays:
         // the host's first (the one who saved it, where the save tells), then
         // the guests' in order.
@@ -1154,6 +1221,46 @@ pub fn host_lobby(
                 l.update(guests.len() + 1, seats, false);
             }
             let mut lines = Vec::new();
+            // First who has left: nothing below may wait for them.
+            let mut left = Vec::new();
+            for (i, (conn, client, who)) in guests.iter_mut().enumerate() {
+                if !conn.ready(Duration::ZERO).unwrap_or(true) {
+                    let silence = quiet.get_mut(client).map(|q| q.nothing(Instant::now()));
+                    if silence.is_some_and(|s| s > moo3_net::DROP_AFTER) {
+                        eprintln!("network: no word from {who} for too long");
+                        left.push(i);
+                    }
+                    continue;
+                }
+                let said = conn.recv();
+                if let Some(q) = quiet.get_mut(client) {
+                    q.heard(Instant::now());
+                }
+                match said {
+                    Ok(Message::Chat { text, .. }) => lines.push(format!("{who}: {text}")),
+                    Ok(Message::LobbyChoice(c)) if choosing => {
+                        if lobby.choose_race(*client, &c) {
+                            chosen.insert(*client);
+                            lines.push(format!("{who} chose a race."));
+                        }
+                    }
+                    Ok(Message::Heartbeat { .. }) => {
+                        let now = Instant::now();
+                        quiet.entry(*client).or_insert_with(|| Quiet::new(now));
+                    }
+                    Ok(_) => {}
+                    Err(_) => left.push(i),
+                }
+            }
+            for i in left.into_iter().rev() {
+                let (_, client, who) = guests.remove(i);
+                if i + 1 < assigned.len() {
+                    assigned.remove(i + 1);
+                }
+                seats_changed = true;
+                lobby.leave(client);
+                lines.push(format!("{who} left."));
+            }
             match inbox.try_recv() {
                 Ok(LobbyOrder::Launch) if guests.is_empty() && people != 1 => {
                     lines.push("Nobody has joined yet.".to_owned());
@@ -1181,20 +1288,17 @@ pub fn host_lobby(
                     let addresses: Vec<String> = std::iter::once(String::new())
                         .chain(guests.iter().map(|g| address_of(Some(&g.0))))
                         .collect();
+                    newcomers.launched();
                     let save = resume
                         .as_ref()
                         .map(|r| reseat(r, (&clients, &addresses), &assigned));
                     let started = save.ok_or_else(String::new).and_then(|mut save| {
                         save.start.game.clone_from(&game);
-                        let mut seats = Vec::new();
-                        for (mut conn, client, who) in guests.drain(..) {
-                            // Each gets no orders but their own.
-                            let empire = empire_of(&save.start, client)?;
+                        // Each gets no orders but their own.
+                        let seats = seat_guests(guests, &save.start, |empire| {
                             let theirs = save.for_empire(EmpireId(empire.into()));
-                            conn.send(&Message::Resync(Box::new(theirs)))
-                                .map_err(|e| not_sent(e, &who))?;
-                            seats.push(moo3_net::turn::Seat::new(conn, empire));
-                        }
+                            Message::Resync(Box::new(theirs))
+                        })?;
                         let empire = empire_of(&save.start, moo3_net::lobby::HOST)?;
                         let save = save.for_empire(EmpireId(empire.into()));
                         Ok(Joined {
@@ -1227,6 +1331,7 @@ pub fn host_lobby(
                     // Everyone chooses a race, as the original's players
                     // do after LAUNCH.
                     choosing = true;
+                    newcomers.launched();
                     for (conn, _, _) in &mut guests {
                         let _ = conn.send(&Message::ChooseRace);
                     }
@@ -1274,7 +1379,12 @@ pub fn host_lobby(
                 waiting_said = true;
                 lines.push("Waiting for the other players to choose their races.".into());
             }
-            let ready = if all_chosen { plan.take() } else { None };
+            // What there is to say is said first.
+            let ready = if all_chosen && lines.is_empty() {
+                plan.take()
+            } else {
+                None
+            };
             if let Some((settings, computers, races, senate)) = ready {
                 lobby.state.settings = settings;
                 // The players' races count as taken.
@@ -1295,12 +1405,8 @@ pub fn host_lobby(
                         let own = |race| senate_pick(&senate, race);
                         moo3_sim::start::by_race(&mut start.empires, own);
                         start.game.clone_from(&game);
-                        let mut seats = Vec::new();
-                        for (mut conn, client, who) in guests.drain(..) {
-                            conn.send(&Message::StartGame(start.clone()))
-                                .map_err(|e| not_sent(e, &who))?;
-                            seats.push(moo3_net::turn::Seat::new(conn, empire_of(&start, client)?));
-                        }
+                        let word = |_| Message::StartGame(start.clone());
+                        let seats = seat_guests(guests, &start, word)?;
                         Ok(Joined {
                             empire: empire_of(&start, moo3_net::lobby::HOST)?,
                             start,
@@ -1327,9 +1433,15 @@ pub fn host_lobby(
                 });
                 return;
             }
-            match entrance.next() {
-                Ok(Some(conn)) => match host.admit(conn) {
-                    Ok((conn, client, who)) => {
+            match newcomers.next(&mut entrance) {
+                Ok(Some(caller)) => match caller.and_then(|c| host.welcome(c)) {
+                    Ok((mut conn, _, who)) if choosing => {
+                        let _ = conn.send(&Message::Refused {
+                            reason: net_words::LAUNCHED.into(),
+                        });
+                        lines.push(net_words::too_late(&who));
+                    }
+                    Ok((mut conn, client, who)) => {
                         let slots = &lobby.state.slots;
                         let free = slots
                             .iter()
@@ -1342,6 +1454,9 @@ pub fn host_lobby(
                                 if let Some(line) = net_words::edition_played(edition) {
                                     lines.push(line);
                                 }
+                                conn.stay_heard();
+                                // One lost in the middle of a message.
+                                conn.set_timeout(Some(moo3_net::DROP_AFTER));
                                 guests.push((conn, client, who));
                                 if people > 0 {
                                     assigned.push(first_free(&assigned, people));
@@ -1349,7 +1464,6 @@ pub fn host_lobby(
                                 seats_changed = true;
                             }
                             _ => {
-                                let mut conn = conn;
                                 let _ = conn.send(&Message::Refused {
                                     reason: "the game is full".into(),
                                 });
@@ -1367,32 +1481,6 @@ pub fn host_lobby(
                     let words = net_words::entrance_lost(room.is_some());
                     return fail(net_words::logged("nobody can come in", e, words));
                 }
-            }
-            let mut left = Vec::new();
-            for (i, (conn, client, who)) in guests.iter_mut().enumerate() {
-                if !conn.ready(std::time::Duration::ZERO).unwrap_or(true) {
-                    continue;
-                }
-                match conn.recv() {
-                    Ok(Message::Chat { text, .. }) => lines.push(format!("{who}: {text}")),
-                    Ok(Message::LobbyChoice(c)) if choosing => {
-                        if lobby.choose_race(*client, &c) {
-                            chosen.insert(*client);
-                            lines.push(format!("{who} chose a race."));
-                        }
-                    }
-                    Ok(_) => {}
-                    Err(_) => left.push(i),
-                }
-            }
-            for i in left.into_iter().rev() {
-                let (_, client, who) = guests.remove(i);
-                if i + 1 < assigned.len() {
-                    assigned.remove(i + 1);
-                }
-                seats_changed = true;
-                lobby.leave(client);
-                lines.push(format!("{who} left."));
             }
             if std::mem::take(&mut seats_changed)
                 && out
@@ -1419,8 +1507,19 @@ pub fn host_lobby(
 }
 
 /// Join the game at `to`, an address or a room, as `name`, and wait in its lobby for the host to
-/// start it, passing chat both ways.
+/// start it, passing chat both ways. A host that says nothing for
+/// [`moo3_net::HOST_SILENCE`] is lost, as in the game.
 pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> LobbyTask {
+    join_lobby_within(to, versions, name, moo3_net::HOST_SILENCE)
+}
+
+/// [`join_lobby`] with a host that may say nothing for `silence`.
+fn join_lobby_within(
+    to: impl Into<JoinAt>,
+    versions: Versions,
+    name: String,
+    silence: Duration,
+) -> LobbyTask {
     let to = to.into();
     let (orders, inbox) = channel();
     let (out, events) = channel();
@@ -1465,6 +1564,9 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
         // once: a game under way lets in or refuses, and then it is not true.
         let mut joined = Some(format!("Joined {to}. Waiting for the host to launch."));
         let mut away = Vec::new();
+        // How long the host has said nothing, from its first "still here" on: an
+        // older program says none before the game starts.
+        let mut quiet: Option<Quiet> = None;
         loop {
             match inbox.try_recv() {
                 Ok(LobbyOrder::Say(text)) => {
@@ -1500,9 +1602,22 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                 Err(TryRecvError::Disconnected) => return,
             }
             if !conn.ready(LOBBY_TICK).unwrap_or(true) {
+                let silent = quiet.as_mut().map(|q| q.nothing(Instant::now()));
+                if silent.is_some_and(|s| s > silence) {
+                    let e = NetError::Io(std::io::ErrorKind::TimedOut.into());
+                    return fail("no word from the host", &e, net_words::lost_host(&e));
+                }
                 continue;
             }
-            let event = match conn.recv() {
+            let said = conn.recv();
+            if let Some(q) = &mut quiet {
+                q.heard(Instant::now());
+            }
+            let event = match said {
+                Ok(Message::Heartbeat { .. }) => {
+                    quiet.get_or_insert_with(|| Quiet::new(Instant::now()));
+                    continue;
+                }
                 Ok(Message::StartGame(start)) => match empire_of(&start, client) {
                     Ok(empire) => LobbyEvent::Started(Box::new(Joined {
                         empire,
@@ -1538,6 +1653,9 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
                     Err(e) => LobbyEvent::Failed(e),
                 },
                 Ok(Message::Chat { text, .. }) => {
+                    // This is a lobby, and it has let this player in. Before, it
+                    // could be about to refuse, and a word too many could lose that.
+                    conn.stay_heard();
                     for l in joined.take().into_iter().chain([text]) {
                         if out.send(LobbyEvent::Line(l)).is_err() {
                             return;
@@ -1663,6 +1781,29 @@ fn empire_of(start: &StartGame, client: u8) -> Result<u8, String> {
             let e = format!("client {client} has no empire");
             net_words::logged("the start", e, net_words::FAULT)
         })
+}
+
+/// Sends the `guests` the game that starts, which `word` makes for each one's
+/// empire, and seats them. Who is lost at this very moment gets a seat too, as
+/// one who is lost right after: the game finds them gone, plays on, and lets
+/// them in again. Some may have the game already, so it has to start.
+fn seat_guests(
+    guests: Vec<(Connection, u8, String)>,
+    start: &StartGame,
+    word: impl Fn(u8) -> Message,
+) -> Result<Vec<moo3_net::turn::Seat>, String> {
+    let mut seats = Vec::new();
+    for (mut conn, client, who) in guests {
+        let empire = empire_of(start, client)?;
+        match conn.send(&word(empire)) {
+            Ok(()) => {}
+            Err(NetError::Io(e)) => eprintln!("network: {who} is lost as the game starts: {e}"),
+            Err(e) => return Err(not_sent(e, &who)),
+        }
+        conn.set_timeout(None);
+        seats.push(moo3_net::turn::Seat::new(conn, empire));
+    }
+    Ok(seats)
 }
 
 /// The player `who` could not be sent the start.
@@ -6699,5 +6840,271 @@ mod tests {
             until(&host, &mut None, |n| *n == BattleNews::PhaseOver);
         }
         assert!(host.wait().unwrap().is_ok());
+    }
+
+    /// After LAUNCH: who comes, goes or falls silent while races are chosen must
+    /// not hold up the others' start.
+    mod race_choice {
+        use super::*;
+
+        fn race(choice: u8) -> LobbyOrder {
+            LobbyOrder::Race {
+                choice,
+                name: String::new(),
+                banner: Default::default(),
+                picks: None,
+            }
+        }
+
+        fn start_game(host: &LobbyTask) {
+            host.order(LobbyOrder::Start {
+                settings: settings_of(20),
+                computers: 1,
+                races: Vec::new(),
+                senate: Vec::new(),
+            });
+        }
+
+        /// Ann has launched her new game, and the guests G1 and on choose.
+        fn launched(people: u8) -> (LobbyTask, Vec<LobbyTask>, JoinAt) {
+            let (host, guests, at) = full_lobby(people, None);
+            host.order(LobbyOrder::Launch);
+            for t in std::iter::once(&host).chain(&guests) {
+                wait_for(t, |e| matches!(e, LobbyEvent::ChooseRace));
+            }
+            (host, guests, at)
+        }
+
+        fn address(at: &JoinAt) -> String {
+            match at {
+                JoinAt::Address(a) => a.clone(),
+                JoinAt::Room(_) => unreachable!(),
+            }
+        }
+
+        /// The game starts for `host` and `guests` and nobody else.
+        fn starts(host: &LobbyTask, guests: &[LobbyTask]) -> Vec<Joined> {
+            let players: Vec<Joined> = std::iter::once(host).chain(guests).map(started).collect();
+            assert_eq!(players[0].start.people.len(), players.len());
+            assert!(players.iter().all(|p| p.start == players[0].start));
+            players
+        }
+
+        /// The host plays a turn, and the game goes on.
+        fn plays_on(players: Vec<Joined>) {
+            let state = build(&players[0].start);
+            let mut turns: Vec<_> = players
+                .into_iter()
+                .map(|j| (j.empire, NetTurns::spawn(j.role, j.empire, &state, j.door)))
+                .collect();
+            for (me, t) in &mut turns {
+                t.end_turn(state.clone(), orders_of(*me, &state, false));
+            }
+            for (_, t) in &mut turns {
+                assert_eq!(t.wait().unwrap().unwrap().0.turn, state.turn + 1);
+            }
+        }
+
+        const TOO_LATE: &str = "The host has already launched this game. Nobody new can join it.";
+
+        /// The original's LAUNCH ends its lobby (`0x4a88d0`, state 6), and who
+        /// comes later is not waited for. Here they are also told.
+        #[test]
+        fn who_comes_after_launch_is_refused_and_not_waited_for() {
+            let (host, guests, at) = launched(2);
+            assert_eq!(turned_away(&at, "Zed"), TOO_LATE);
+            let said = "Zed could not join: the players are already choosing their races.";
+            wait_for(&host, |e| line(e) == Some(said));
+            wait_for(&guests[0], |e| line(e) == Some(said));
+            guests[0].order(race(2));
+            host.order(race(1));
+            start_game(&host);
+            plays_on(starts(&host, &guests));
+        }
+
+        /// Just coming in as the game starts.
+        #[test]
+        fn who_comes_in_as_the_game_starts_is_told() {
+            let (host, guests, at) = launched(2);
+            let mut zed = Connection::connect(address(&at)).unwrap();
+            // The host hears them from here on.
+            thread::sleep(LOBBY_TICK * 8);
+            guests[0].order(race(2));
+            host.order(race(1));
+            start_game(&host);
+            let players = starts(&host, &guests);
+            match zed.hello(&versions(), "Zed") {
+                Err(NetError::Refused(why)) => assert_eq!(net_words::refusal(&why), TOO_LATE),
+                other => panic!("{other:?}"),
+            }
+            plays_on(players);
+        }
+
+        /// Leaving, by CANCEL or by closing the window, drops the lobby.
+        #[test]
+        fn who_leaves_while_choosing_is_not_waited_for() {
+            for chosen in [false, true] {
+                let (host, mut guests, _) = launched(3);
+                guests[0].order(race(2));
+                host.order(race(1));
+                let leaves = guests.pop().unwrap();
+                if chosen {
+                    leaves.order(race(3));
+                    wait_for(&host, |e| line(e) == Some("G2 chose a race."));
+                    drop(leaves);
+                    wait_for(&host, |e| line(e) == Some("G2 left."));
+                    start_game(&host);
+                } else {
+                    start_game(&host);
+                    wait_for(&host, |e| {
+                        line(e) == Some("Waiting for the other players to choose their races.")
+                    });
+                    drop(leaves);
+                }
+                plays_on(starts(&host, &guests));
+            }
+        }
+
+        /// Everybody left: the host plays with the computers.
+        #[test]
+        fn a_host_left_alone_while_choosing_starts() {
+            let (host, guests, _) = launched(2);
+            host.order(race(1));
+            start_game(&host);
+            drop(guests);
+            plays_on(starts(&host, &[]));
+        }
+
+        /// A computer or a network that is gone says nothing any more, not
+        /// even that it is.
+        #[test]
+        fn who_falls_silent_is_not_waited_for() {
+            let (host, guests, at) = full_lobby(2, None);
+            let mut silent = Connection::connect(address(&at)).unwrap();
+            silent.hello(&versions(), "Sy").unwrap();
+            wait_for(&host, |e| line(e) == Some("Sy joined."));
+            silent.send(&Message::Heartbeat { seq: 1 }).unwrap();
+            host.order(LobbyOrder::Launch);
+            for t in [&host, &guests[0]] {
+                wait_for(t, |e| matches!(e, LobbyEvent::ChooseRace));
+            }
+            host.order(race(1));
+            start_game(&host);
+            // Longer than a silent one is waited for: G1 is there and takes long.
+            wait_for(&host, |e| line(e) == Some("Sy left."));
+            thread::sleep(Duration::from_secs(3));
+            guests[0].order(race(2));
+            plays_on(starts(&host, &guests));
+            drop(silent);
+        }
+
+        /// Somebody at the door who says nothing.
+        #[test]
+        fn a_silent_caller_holds_nobody_up() {
+            let (host, guests, at) = launched(2);
+            let callers: Vec<_> = (0..3)
+                .map(|_| TcpStream::connect(address(&at)).unwrap())
+                .collect();
+            thread::sleep(LOBBY_TICK * 8);
+            let asked = Instant::now();
+            guests[0].order(race(2));
+            host.order(race(1));
+            start_game(&host);
+            starts(&host, &guests);
+            assert!(asked.elapsed() < moo3_net::conn::HELLO_TIMEOUT / 2);
+            drop(callers);
+        }
+
+        /// Lost in the moment the start is sent: the others have it already.
+        #[test]
+        fn who_is_lost_as_the_start_is_sent_does_not_end_the_game() {
+            let (host, mut guests, _) = launched(3);
+            guests[0].order(race(2));
+            guests[1].order(race(3));
+            host.order(race(1));
+            start_game(&host);
+            let mut players = starts(&host, &guests);
+            guests.clear();
+            let start = players[0].start.clone();
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let pair = || {
+                let there = Connection::connect(listener.local_addr().unwrap()).unwrap();
+                let here = Connection::from_stream(listener.accept().unwrap().0).unwrap();
+                (here, there)
+            };
+            let (mut lost, gone) = pair();
+            // With something unread the connection breaks off at once.
+            lost.send(&Message::ChooseRace).unwrap();
+            thread::sleep(Duration::from_millis(200));
+            drop(gone);
+            thread::sleep(Duration::from_millis(200));
+            assert!(lost.send(&Message::ChooseRace).is_err(), "it is lost");
+            let (there, stays) = pair();
+            let clients: Vec<u8> = start.people.iter().map(|p| p.0).collect();
+            let seated = vec![
+                (lost, clients[1], "G1".to_owned()),
+                (there, clients[2], "G2".to_owned()),
+            ];
+            let seats = seat_guests(seated, &start, |_| Message::StartGame(start.clone()));
+            let mut g2 = players.pop().unwrap();
+            let g1 = players.pop().unwrap();
+            let mut ann = players.pop().unwrap();
+            drop(g1);
+            ann.role = Role::Host(seats.unwrap());
+            let mut stays = stays;
+            assert!(matches!(stays.recv(), Ok(Message::StartGame(_))));
+            g2.role = Role::guest(stays);
+            plays_on(vec![ann, g2]);
+        }
+
+        /// Until `t`'s lobby ends: why.
+        fn ends(t: &LobbyTask) -> String {
+            let start = Instant::now();
+            loop {
+                let failed = t.poll().into_iter().find_map(|e| match e {
+                    LobbyEvent::Failed(why) => Some(why),
+                    _ => None,
+                });
+                if let Some(why) = failed {
+                    return why;
+                }
+                assert!(start.elapsed().as_secs() < 60, "timed out");
+                thread::sleep(LOBBY_TICK);
+            }
+        }
+
+        /// The host's computer or network is gone without a word.
+        #[test]
+        fn a_guest_does_not_wait_for_a_silent_host() {
+            let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+            let at = host.local_addr().unwrap().to_string();
+            let silence = Duration::from_secs(3);
+            let guest = join_lobby_within(at, versions(), "Bo".into(), silence);
+            let (mut conn, _, _) = host.accept().unwrap();
+            let text = "Bo joined.".to_owned();
+            let to = Recipients::All;
+            conn.send(&Message::Chat { to, text }).unwrap();
+            conn.send(&Message::ChooseRace).unwrap();
+            wait_for(&guest, |e| matches!(e, LobbyEvent::ChooseRace));
+            // It is waited for as long as it says that it is there.
+            for seq in 0..10 {
+                conn.send(&Message::Heartbeat { seq }).unwrap();
+                thread::sleep(silence / 6);
+                assert!(guest.poll().is_empty());
+            }
+            let why = ends(&guest);
+            assert!(why.contains("cannot be reached"), "{why}");
+        }
+
+        #[test]
+        fn the_guests_hear_that_the_host_left() {
+            let (host, guests, _) = launched(3);
+            guests[0].order(race(2));
+            drop(host);
+            for g in &guests {
+                let why = ends(g);
+                assert!(why.contains("The host has left the game"), "{why}");
+            }
+        }
     }
 }
