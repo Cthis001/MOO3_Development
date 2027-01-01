@@ -47,3 +47,5 @@ owners and saves, 30 of them by 3 points or less.
 
 Computers read the value too: for garrisons, where a capital moves, which planet to assault and what a war cost. So this is a
 turn rule. Older saves keep the old one (`PastRules::full_areas_add_worth`).
+
+**Older saves and parity.** All 247 older saves still load, and `driver.sh parity` is at or above every floor.
