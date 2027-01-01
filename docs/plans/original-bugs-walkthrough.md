@@ -54,8 +54,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 26. Spaceport trade | 52, 53, 54, 55 | **Fix all in 1.3** (2026-12-31), plan row 10.30 |
 | 27. Dead or half-taken planets | 214, 219, 168, 167, 231 | **Fix all in 1.3** (2026-12-31), plan row 10.31 |
 | 28. Breakaway empires lose their technology | 130 | **Fix in 1.3** (2026-12-31), plan row 10.32 |
-| 29. Nebulae do nothing | 85 | asked |
-| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | |
+| 29. Nebulae do nothing | 85 | **Slower growth and no shields in 1.3** (2026-12-31), plan row 10.33 |
+| 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | asked |
 | 31. How space battles look and end | 207, 201, 102, 72, 76, 86, "Every task force starts", "Planets stand on their heads", "A notch of the wheel", "The shots seen", "The first ways", "Fighters now and then", "Some shadows" | |
 | 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, "troop transports sent home by the wrong star" (being added by its own thread, 2026-12-31) | 101 chosen for 1.3 on 2026-12-22 (10.5) |
 | 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | |
