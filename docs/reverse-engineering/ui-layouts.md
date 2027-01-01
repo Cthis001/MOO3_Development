@@ -4003,9 +4003,16 @@ orbital ships (`PLSDMORB`, planet slot `0x274`) and the viewer's ground units
   | Planets list, Build Queue | `0x4ca950`, slot 198 | 0 | 2147483647 (`%lld`, `0x737c40`) |
   | Planet screen, BUILD QUEUES | `0x577250`, slot 198 | no text | no text (`0x5772f8`: `0x7fffffff` and up) |
   | Improvements under way | `0x581330`, slot `0x320` (`0x69b7e0`) | 0 | the sum so far: 2147483647, then 4294967294 (32 bits, unsigned) |
-  | An area asked for in a region | `0x580ff0`, slot `0x31c` (`0x69b660`) | text not set | the same sum, signed: 2147483647, then -2 |
+  | An area asked for in a region | `0x580ff0`, slot `0x31c` (`0x69b660`) | no text (`0x5811b5`) | the same sum, signed: 2147483647, then -2 |
 
-  The port does as the first two. For the last two it says "-- turns" in both cases.
+  Improvements: the money is the slider's whole AU (`0x958fb4`, filled from slot `0x3f4` at
+  `0x572c50`). PLANETARY's block (`0x5815e0`, at `0x5829e1`) gives `0x581330` every queued one but
+  the areas 1 to 7, and nothing drops a row for its turns; an area's turns show while its place is
+  queued (`0x581179`). The table holds the queue's first four; what the original shows past them
+  (by the code 0 for a building, -1 for an area) the port does not copy.
+
+  The port does all four in Original games (`queue_turns`, `build_queues`, `turns_said`). In 1.3
+  the last two say "-- turns" in both cases.
 
 At turn 200 of the KLACKON game the four Achird planets show the
 original's AU (11838, 1582, 10447, 1795) and unrest (0). Achird

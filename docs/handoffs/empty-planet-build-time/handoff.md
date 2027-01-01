@@ -5,19 +5,22 @@ Status lives in [`docs/project-plan.md`](../../project-plan.md).
 ## What this thread did
 
 [Plan and outcome](../../plans/empty-planet-build-time.md). QA saw "Space Environment Module, 2147483647 trn."
-in the Planets list. The original's code gives the same number in the same case, so no code changed.
+in the Planets list. The original's code gives the same number in the same case, so that list is unchanged.
 
 * The number means: the queue gets money, but the planet has no industry to turn it into points. With no
   money the line says "0 trn.", as Achird III's does in both programs.
 * All four places where the original shows a build time are in the table in
   [`ui-layouts.md`](../../reverse-engineering/ui-layouts.md), "The AU, Unrest and Build Queue lines".
+* **Improvements under way** on the planet screen said "-- turns" whenever they got no points. Original games now
+  say what the original says (`economics::turns_said`): the huge number with money but no industry, "0 turns" for a
+  building without money, nothing for an economy area without money. 1.3 keeps "-- turns". Screen text only.
 * New row 235 in [`original-bugs.md`](../../original-bugs.md).
 
 ## Left
 
 * **cthis decides what 1.3 shows** in the Planets list for such a planet. Until then both versions show the number.
-* **Improvements under way** on the planet screen say "-- turns" in the port. The original says "0 turns" with no
-  money for them, and the huge number with money but no industry. Left as it is; it belongs to the same decision.
+* Past the queue's fourth entry the original's table ends: by the code a building says "0 turns" and an area
+  "-1 turns" even with points. The port does not copy that.
 
 ## Not checked
 
