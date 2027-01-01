@@ -3938,7 +3938,12 @@ impl Hud {
         if let Some(row) = self.phase.viewed(&self.schedule) {
             let state = self.before_battles.as_deref().unwrap_or(state);
             match sch::system_click(q, state, row) {
-                Some(sch::SystemClick::Back) => self.phase.system = false,
+                Some(sch::SystemClick::Back) => {
+                    self.phase.system = false;
+                    if let Some(row) = self.schedule.get_mut(self.phase.picked) {
+                        row.count_again();
+                    }
+                }
                 Some(sch::SystemClick::Target(orbit)) => {
                     self.mission_out.push(Command::BattleTarget {
                         star: row.battle.star,
@@ -24318,6 +24323,7 @@ mod tests {
             ships: [2, 3],
             strength: [vec![1], vec![3]],
             left: [vec![1], vec![3]],
+            recount: Default::default(),
             open: [[true, true, false, false, false]; 2],
             computer: [1, 1],
             missions: [1, 1],
@@ -26803,6 +26809,7 @@ mod tests {
             ships: [2, 3],
             strength: [vec![1; friends.len()], vec![3]],
             left: [vec![1; friends.len()], vec![3]],
+            recount: Default::default(),
             open: [[true, true, false, false, false]; 2],
             computer: [1, 1],
             missions: [1, 1],
@@ -27481,6 +27488,7 @@ mod tests {
             ships: [1, 1],
             strength: [vec![1], vec![1]],
             left: [vec![1], vec![1]],
+            recount: [vec![1], vec![2]],
             open: [[true; 5]; 2],
             computer: [1, 1],
             missions: [1, 1],
@@ -27525,6 +27533,28 @@ mod tests {
         report.battles.pop();
         hud.turn_again(&session, &report);
         assert!(hud.battle.is_none() && hud.scheduling);
+    }
+
+    /// RETURN TO COMBAT SCHEDULER counts the strengths again (`0x47f2ad`),
+    /// with the planet assaulted; picking the mission alone does not.
+    #[test]
+    fn coming_back_from_system_view_counts_the_strengths_again() {
+        use moo3_client::scheduler::rows;
+        let (mut hud, state) = bars_game();
+        let me = EmpireId(1);
+        let mut battle = scheduled_battle(EmpireId(2));
+        battle.missions[0] = moo3_sim::battle_missions::ASSAULT;
+        hud.schedule = rows(&[battle], me, &[]);
+        hud.phase.pressed = true;
+        assert_eq!(hud.schedule[0].battle.strength, [[1], [1]]);
+        let (at, size) = moo3_client::scheduler::SYSTEM_VIEW;
+        let button = [0, 1].map(|i| at[i] + size[i] / 2.0);
+        hud.schedule_click(button, &state);
+        assert!(hud.phase.system);
+        assert_eq!(hud.schedule[0].battle.strength, [[1], [1]]);
+        hud.schedule_click(button, &state);
+        assert!(!hud.phase.system);
+        assert_eq!(hud.schedule[0].battle.strength, [[1], [2]]);
     }
 
     /// The command panel shows to whoever is in the battle, controlled or

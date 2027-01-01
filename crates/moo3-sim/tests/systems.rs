@@ -16837,6 +16837,44 @@ fn orbital_turn(
     (s, report)
 }
 
+/// The strength a battle is found with goes by the computer's missions, and a
+/// person's choice of Assault Planet does not change it (`0x474d00`). Only the
+/// count of `0x47f2ad` has the planet, once one is picked.
+#[test]
+fn a_person_s_assault_counts_the_planet_only_when_counted_again() {
+    use moo3_sim::battle_missions::{ASSAULT, BLOCKADE};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (s, me, star, orbit) = orbital_setup(0);
+    let them = s.empires[2].id;
+    let with = |mission: u8, orbit: Option<u8>| {
+        let mut s = s.clone();
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::BattleMission {
+            star,
+            against: them,
+            mission,
+        });
+        if let Some(orbit) = orbit {
+            b.push(Command::BattleTarget {
+                star,
+                against: them,
+                orbit,
+            });
+        }
+        let report = s.advance(&[b]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        let row = report.schedule.into_iter().find(|b| b.star == star);
+        let row = row.unwrap();
+        let theirs = 1 - row.side_of(me).unwrap();
+        let recount = row.recount[theirs].iter().sum::<usize>();
+        (row.strength_of(theirs), recount)
+    };
+    let (brought, without) = with(BLOCKADE, None);
+    assert_eq!(with(ASSAULT, Some(orbit)), (brought, without + 1));
+    // With none picked there is no planet to count (`0x6921c0`).
+    assert_eq!(with(ASSAULT, None), (brought, without));
+}
+
 /// The planet a person picks in the scheduler's system view is the one their
 /// side assaults (`0x48fb00`); one that is not the other side's is passed over.
 #[test]
