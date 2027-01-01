@@ -19,6 +19,25 @@ Read in the decompiled and machine code, 2027-01-01. The details are in
 
 ## The rules
 
+Two things differ from the original's figures, both in `Design::range_parts` (`crates/moo3-sim/src/fleet.rs`) and nowhere else:
+
+* **An eighth of the strength.** Each part's figure is halved in strength three times (`RANGE_PARTS_HALVED = 3`): three square roots, its eighth root. The
+  parts keep their order, and a sensor makes up for a cloak in the same proportion as before. 0 is the original's own figures.
+* **Only the best of each kind counts**: the best sensor or ECCM, and the best ECM or cloak. In the original different parts multiply each other.
+  All nine ECM and cloaks would make 2.5 even at an eighth, a sure win again, and the four cloaks 2.0; they are cheap and small. A task force already goes by its
+  best ship when it looks and hides, so this is the same idea. Computers fit one of each in nearly all designs (702 of 712 looked at had one such part).
+
+| Part | Original | In 1.3 | | Part | Original | In 1.3 |
+|---|---|---|---|---|---|---|
+| ECM I | 1.12 | 1.014 | | Sensor I | 0.85 | 0.980 |
+| ECM II | 1.17 | 1.020 | | Sensor II | 0.79 | 0.971 |
+| ECM III | 1.33 | 1.036 | | Sensor III | 0.63 | 0.944 |
+| ECM IV | 1.6 | 1.061 | | Sensor IV | 0.46 | 0.907 |
+| ECM V, Cloaking Device | 2.2 | 1.104 | | Sensor V | 0.25 | 0.841 |
+| Phased Cloaking | 3.3 | 1.161 | | ECCM I, II | 0.87, 0.81 | 0.983, 0.974 |
+| Reactive Cloaking | 4.95 | 1.221 | | ECCM III, IV | 0.67, 0.5 | 0.951, 0.917 |
+| Ghost Device | 7.425 | 1.285 | | ECCM V | 0.3 | 0.860 |
+
 1. **Seeing**: the 75% becomes `75% / (looker's OffTgtRg x target's DefTgtRg)`, at most 100%. What is added near by and taken off far away is as before, by the
    true distance.
 2. **Hitting**: the distance of a shot is multiplied by the target ship's `DefTgtRg`, and by the firing ship's `OffTgtRg`. The second goes beyond the
@@ -53,6 +72,8 @@ by the fix, and no second modifier counts today. Weapon and missile modification
 The builder leaves out a design's first item too. That is always the empty space (`tShipEmt`; all 1,517 designs looked at).
 
 ## Worked examples
+
+By the original's own figures, one part each.
 
 The chance to see in a hundred, at 2000 / 8500 / 15000:
 

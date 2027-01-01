@@ -401,6 +401,7 @@ These original faults are corrected:
   for its `OffTgtRg` (`0x5a7d90`).
   **Fixed in 1.3** (cthis, 2026-12-31): plan row 10.8, network protocol 172. There sensors help to hit as well,
   which goes beyond this mistake: it uses the answer the hull holds and the original never asks for (`0x53f7f9`).
+  The parts are weaker than the sheets have them, or a cloak would win every even fight.
 * **Every task force starts a space battle facing the same way** (`0x46c410`): the heading is half a
   circle in its own units, given to a function that takes radians. The port does the same (same page).
   **Fixed in 1.3** (cthis, 2026-12-31): plan row 10.35.

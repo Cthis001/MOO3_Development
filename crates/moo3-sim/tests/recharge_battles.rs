@@ -707,9 +707,13 @@ fn plain_designs(s: &GameState) -> Vec<(&'static str, Design)> {
         *built.entry((x.owner, x.design)).or_default() += 1;
     }
     type Is = fn(&Design) -> bool;
-    let sorts: [(&str, Is); 3] = [
+    let sorts: [(&str, Is); 4] = [
         ("guns", |d| {
             !d.combat.mounts.is_empty() && d.combat.racks.is_empty() && d.combat.bays.is_empty()
+        }),
+        ("long guns", |d| {
+            let far = |m: &moo3_sim::combat::Weapon| m.accuracy_end > Fixed::from_int(12_000);
+            d.combat.mounts.iter().any(far) && d.combat.racks.is_empty() && d.combat.bays.is_empty()
         }),
         ("missiles", |d| {
             !d.combat.racks.is_empty() && d.combat.bays.is_empty()
@@ -772,48 +776,63 @@ fn part_by_part() {
         let its = parts.filter(|(_, s)| s.modifiers.iter().any(|m| m.target == Tag::new(tag)));
         its.map(|(c, s)| {
             let by = s.modifiers[0].value.0 as f64 / 65536.0;
+            println!(
+                "{} x{by:.3} takes {:.1} room",
+                s.base.code,
+                s.amount.0 as f64 / 65536.0
+            );
             (format!("{} x{by:.3}", s.base.code), c.clone())
         })
         .collect()
     };
-    let (mut looks, mut hides) = (having("OffTgtRg"), having("DefTgtRg"));
-    let by = |x: &(String, Component)| x.0.rsplit('x').next().unwrap().parse::<f64>().unwrap();
-    looks.sort_by(|a, b| by(b).total_cmp(&by(a)));
-    hides.sort_by(|a, b| by(a).total_cmp(&by(b)));
+    let named = |all: &[(String, Component)], name: &str| -> (String, Component) {
+        let found = all.iter().find(|x| x.0.starts_with(name));
+        found.unwrap_or_else(|| panic!("no {name}")).clone()
+    };
+    let (looks, hides) = (having("OffTgtRg"), having("DefTgtRg"));
     let set = |x: &[(String, Component)]| -> Parts { x.iter().map(|p| p.1.clone()).collect() };
-    let mut duels: Vec<(String, Parts, Parts)> = vec![("nothing".into(), vec![], vec![])];
-    for x in looks.iter().chain(&hides) {
-        duels.push((x.0.clone(), vec![x.1.clone()], vec![]));
+    let mut duels: Vec<(String, Parts, Parts)> = vec![
+        ("nothing".into(), vec![], vec![]),
+        // Other dice, by its place among these ([`part_by_part`]'s `n`).
+        ("nothing, other dice".into(), vec![], vec![]),
+    ];
+    // Each ECM and cloak, and the sensor that is known at about the same time.
+    let pairs = [
+        ("ECM_1", 1),
+        ("ECM_2", 2),
+        ("ECM_3", 3),
+        ("ECM_4", 4),
+        ("ECM_5", 5),
+        ("FakeClo1", 3),
+        ("FakeClo2", 4),
+        ("FakeClo3", 4),
+        ("FakeClo4", 5),
+    ];
+    let mut against_all = |name: &str, parts: Parts, same: u8| {
+        duels.push((name.into(), parts.clone(), vec![]));
+        for (what, n) in [("mid", 3), ("its time's", same)] {
+            let eye = named(&looks, &format!("Sensor_{n}"));
+            let name = format!("{} / {what}, Sensor {n}", name.split(' ').next().unwrap());
+            duels.push((name, parts.clone(), vec![eye.1]));
+        }
+    };
+    for (name, same) in pairs {
+        let x = named(&hides, name);
+        against_all(&x.0, vec![x.1.clone()], same);
     }
-    // Sensor V, the best sensor: the last of them.
-    let (eye, ghost) = (
-        vec![looks.last().unwrap().1.clone()],
-        vec![hides.last().unwrap().1.clone()],
-    );
-    for h in &hides[hides.len() - 4..] {
-        duels.push((
-            format!("{} against Sensor V", h.0),
-            vec![h.1.clone()],
-            eye.clone(),
-        ));
+    let cloaks: Vec<_> = { hides.iter() }
+        .filter(|x| x.0.starts_with("Fake"))
+        .cloned()
+        .collect();
+    against_all("the 4 cloaks", set(&cloaks), 5);
+    against_all("all 9 ECM and cloaks", set(&hides), 5);
+    for n in 1..=5 {
+        let x = named(&looks, &format!("Sensor_{n}"));
+        duels.push((x.0, vec![x.1], vec![]));
     }
     duels.push(("all 10 sensors and ECCM".into(), set(&looks), vec![]));
-    duels.push(("all 9 ECM and cloaks".into(), set(&hides), vec![]));
-    duels.push((
-        "the 4 cloaks".into(),
-        set(&hides[hides.len() - 4..]),
-        vec![],
-    ));
-    duels.push((
-        "all 10 sensors against best cloak".into(),
-        set(&looks),
-        ghost.clone(),
-    ));
-    duels.push((
-        "sensor and cloak against nothing".into(),
-        [eye, ghost].concat(),
-        vec![],
-    ));
+    let best = [named(&looks, "Sensor_5").1, named(&hides, "FakeClo4").1];
+    duels.push(("Sensor V and Ghost Device".into(), best.to_vec(), vec![]));
     let dice: u64 = number("MOO3_BATTLE_DICE", 100);
     let threads: usize = number("MOO3_THREADS", 6);
     for (sort, design) in plain_designs(&begun) {
@@ -836,7 +855,8 @@ fn part_by_part() {
                         let mut its = Duel::default();
                         for n in 0..dice / 2 {
                             let mut s = made.clone();
-                            s.seed = s.seed.wrapping_add(n * 7919);
+                            let other = if job / 2 == 1 { 1_000_003 } else { 0 };
+                            s.seed = s.seed.wrapping_add(n * 7919 + other);
                             let all = fight_battles(&mut s, std::slice::from_ref(&c));
                             let fought = all.first().filter(|b| b.fought.limit > 0);
                             its.add(fought.expect("a battle fought"), sides[0]);

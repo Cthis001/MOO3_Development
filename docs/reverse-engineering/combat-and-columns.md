@@ -1129,7 +1129,8 @@ distance, so a gun can fire with no chance at all.
 **`OffTgtRg` never helps to hit.** The hull has an answer for a shot (case 4, `0x53f7f9`: the distance times `OffTgtRg`, and the accuracy and the
 two damages times theirs) and one for the computer's estimate (case 5, `0x53f7af`). But the shot is sent to the one gun that fires
 (`0x5a7d90`), and the estimate to the components from the fifth on (`0x5a7dd0`), so the hull hears of neither. Counting the first
-modifier would not change that. In 1.3 the port uses the hull's answer for a shot.
+modifier would not change that. In 1.3 the port uses the hull's answer for a shot. There only the best part of each kind
+counts, and by the eighth root of its figure (`RANGE_PARTS_HALVED`): at full strength every cloak wins an even fight.
 
 **What the computer knows of it.** Its estimates (`0x5a7ef0`, `0x5a8010`, `0x5a7e30`) and the distance it keeps leave these parts out. Its designs do take
 them: the sensor or ECCM with the smallest `OffTgtRg` that fits in half of the free room, and ECM or a cloak by `DefTgtRg`.

@@ -103,6 +103,13 @@ pub struct Design {
     pub data: Option<std::sync::Arc<moo3_data::ShipDesign>>,
 }
 
+/// How often the strength of sensors, ECCM, ECM and cloaks in a space battle of 1.3 is halved:
+/// each time the square root of a part's figure is taken, so that the parts keep their order
+/// and a sensor still makes up for a cloak. 0 is the original's own figures, by which every
+/// cloak and the last two ECM win an even fight for certain
+/// (docs/plans/sensors-cloaks-1.3.md).
+pub const RANGE_PARTS_HALVED: u32 = 3;
+
 /// A design's weapons and defenses as combat builds them.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CombatProfile {
@@ -256,19 +263,22 @@ impl Design {
         .collect()
     }
 
-    /// What its sensors and ECCM make of a distance (`OffTgtRg`), and its ECM and
-    /// cloaks (`DefTgtRg`), in a space battle where they count
-    /// (`GameState::range_parts_count`). A part multiplies once, however many of it
-    /// there are, and different parts multiply each other (`0x520260`).
+    /// What its best sensor or ECCM makes of a distance (`OffTgtRg`), and its best ECM
+    /// or cloak (`DefTgtRg`), in a space battle where they count
+    /// (`GameState::range_parts_count`): the part's own figure, brought nearer to 1 by
+    /// [`RANGE_PARTS_HALVED`]. The original would multiply all that a design has
+    /// (`0x520260`), which here more than one of a kind would make a sure win.
     pub fn range_parts(&self) -> (Fixed, Fixed) {
-        let of = |tag: &[u8; 8]| {
+        let best = |tag: &[u8; 8], better: fn(Fixed, Fixed) -> Fixed| {
             let parts = self.data.iter().flat_map(|d| standards(d));
             let its = parts
                 .flat_map(|s| &s.modifiers)
-                .filter(|m| m.target.0 == *tag);
-            its.fold(Fixed::ONE, |all, m| all * Fixed::from_raw(m.value.0))
+                .filter(|m| m.target.0 == *tag)
+                .map(|m| Fixed::from_raw(m.value.0));
+            let figure = its.fold(Fixed::ONE, better);
+            (0..RANGE_PARTS_HALVED).fold(figure, |x, _| x.sqrt())
         };
-        (of(b"OffTgtRg"), of(b"DefTgtRg"))
+        (best(b"OffTgtRg", Fixed::min), best(b"DefTgtRg", Fixed::max))
     }
 
     /// Whether its ships are hidden on the galaxy screen: a `Cloaking`
@@ -2036,9 +2046,9 @@ pub(crate) fn push_task_force(
 mod tests {
     use super::*;
 
-    /// `0x520260`: a part multiplies once, and different ones multiply each other.
+    /// The best of each kind counts, once, and by less than its own figure.
     #[test]
-    fn range_parts_multiply_once_each_however_many_there_are() {
+    fn the_best_range_part_of_each_kind_counts() {
         use moo3_data::ships::{Component, Item, ItemBase, Standard, Tag, TagModifier};
         let part = |count, modifiers: &[(&str, i64)]| Component {
             class: Tag::new("ShpMItem"),
@@ -2094,24 +2104,31 @@ mod tests {
             obsolete: false,
             combat: Default::default(),
         };
-        let quarters = |looks, hides| {
-            let of = |n| Fixed::from_ratio(n, 4).unwrap();
+        let soft = |looks, hides| {
+            let of = |n| {
+                let figure = Fixed::from_ratio(n, 4).unwrap();
+                (0..RANGE_PARTS_HALVED).fold(figure, |x, _| x.sqrt())
+            };
             (of(looks), of(hides))
         };
+        let plain = (Fixed::ONE, Fixed::ONE);
         let (half, cloak) = (("OffTgtRg", 2), ("DefTgtRg", 10));
         let other = ("UniSpace", 3);
-        assert_eq!(with(vec![part(1, &[other])]).range_parts(), quarters(4, 4));
+        assert_eq!(with(vec![part(1, &[other])]).range_parts(), plain);
         let d = with(vec![part(3, &[half]), part(2, &[cloak, ("Cloaking", 8)])]);
-        assert_eq!(d.range_parts(), quarters(2, 10));
+        assert_eq!(d.range_parts(), soft(2, 10));
+        let (looks, hides) = d.range_parts();
+        assert!(looks > Fixed::from_ratio(1, 2).unwrap() && looks < Fixed::ONE);
+        assert!(hides < Fixed::from_ratio(5, 2).unwrap() && hides > Fixed::ONE);
         let d = with(vec![
+            part(1, &[("OffTgtRg", 3)]),
             part(1, &[half]),
-            part(1, &[half]),
-            part(1, &[("DefTgtRg", 6)]),
             part(1, &[cloak]),
+            part(1, &[("DefTgtRg", 6)]),
         ]);
-        assert_eq!(d.range_parts(), quarters(1, 15));
+        assert_eq!(d.range_parts(), soft(2, 10));
         let bare = Design { data: None, ..d };
-        assert_eq!(bare.range_parts(), quarters(4, 4));
+        assert_eq!(bare.range_parts(), plain);
     }
 
     /// One look at the ships finds at every star what a look for that star
