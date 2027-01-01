@@ -1001,12 +1001,20 @@ fn a_game_of_1_3_with_a_lost_expedition_loads() {
     let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
     let phase = |s: &GameState| s.antarans.expeditions[0].phase;
     for turn in 0..4 {
-        let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
+        let mut orders = Vec::new();
         if turn == 0 {
+            // The game begins under auto-run, and the person ends this turn.
+            let mut share = CommandBuffer::new(Issuer::System, state.turn);
+            share.push(Command::ShareTurn {
+                empire: me,
+                controller: Controller::Ai,
+            });
+            let mut b = CommandBuffer::new(Issuer::Empire(me), state.turn);
             b.push(leave_hole(&state, me).unwrap());
+            orders = vec![share, b];
         }
-        let orders = [b];
         let report = state.advance_by(&orders, before);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
         if turn == 0 {
             assert_ne!(today.advance(&orders).hash.full, report.hash.full);
             assert_eq!((phase(&state), phase(&today)), (TRAVEL, DESTINATION));
