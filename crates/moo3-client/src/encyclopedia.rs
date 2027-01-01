@@ -399,7 +399,6 @@ impl Window {
         // The list's rows are drawn by [`Window::rows_drawn`].
         v.hide.push("SR000001".into());
         self.bar.show_thumb(LIST_THUMB, self.fit(book), &mut v);
-        v.greyed.push(BODY.into());
         // With none picked, the welcome topic (`0x4b7b60`); a title's
         // leading "*" is dropped (`0x4b7540`).
         let shown = self.picked.or_else(|| book.welcome());

@@ -72,7 +72,6 @@ pub const DISMISS: &str = "EUINRect@69,2";
 const DISMISS_SIZE: [f32; 2] = [246.0, 40.0];
 const ABOUT_SIZE: [f32; 2] = [317.0, 83.0];
 const ABOUT: &str = "SR000000";
-const ABOUT_BAR: &str = "SH000000";
 /// AGENT INSERTION's tab, on the spy list.
 const INSERTION_TAB: &str = "espRApAI";
 
@@ -803,21 +802,15 @@ impl<'a> Office<'a> {
         }]
     }
 
-    /// The scroll bars of the lists in `layout`: with all of a list shown
-    /// there is no thumb, and the arrows are greyed unless it is empty (as
-    /// the original's empty AGENTS IN THE FIELD).
+    /// The scroll bars of the lists in `layout`: with all of a list shown,
+    /// or nothing in it, there is no thumb and the arrows are greyed.
     pub fn bars(&self, layout: &Layout, picks: &Picks, view: &mut View) {
         for &list in List::within(&layout.name) {
             let Some(bar) = screen::bar_name(layout, list.parts().frame) else {
                 continue;
             };
-            let count = self.count(list);
-            if count == 0 {
-                view.thumbs.insert(bar, [0.0, 0.0]);
-            } else {
-                let fit = list.fit(layout, count);
-                picks.bars[list as usize].show_thumb(&bar, fit, view);
-            }
+            let fit = list.fit(layout, self.count(list));
+            picks.bars[list as usize].show_thumb(&bar, fit, view);
         }
     }
 
@@ -1074,9 +1067,6 @@ pub fn leaders_content(office: &Office<'_>, picks: &Picks) -> ScreenContent {
     v.texts.insert(ABOUT.into(), about.unwrap_or_default());
     if shown.is_some() {
         v.scroll.insert(ABOUT.into(), picks.about);
-    } else {
-        // No words: the bar has no thumb.
-        v.thumbs.insert(ABOUT_BAR.into(), [0.0, 0.0]);
     }
     for (at, y) in [21, 98, 172].into_iter().enumerate() {
         let sign = shown.and_then(|l| l.rule.icons.get(at));

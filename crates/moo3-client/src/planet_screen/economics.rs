@@ -707,7 +707,6 @@ impl PlanetScreen {
         l.view
             .scroll
             .insert(TEXT_LIST.into(), self.bar_of(TEXT_LIST));
-        l.view.bare.push(TEXT_LIST.into());
         let (key, or) = match last {
             Some(i) if i.scrap => ("BQUNSCRP", "UNSCRAP ITEM"),
             Some(_) => ("BQSCRAP", "SCRAP ITEM"),

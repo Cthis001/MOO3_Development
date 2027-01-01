@@ -18,7 +18,7 @@ use crate::main_screen::{Names, ScreenContent};
 use crate::mixer::Cue;
 use crate::scheduler::{self as sch, Name};
 use crate::screen::{self, Area};
-use crate::scroll_bar::{Bar, Fit};
+use crate::scroll_bar::Bar;
 use crate::siege_globe::{self, Fire};
 
 /// A planet's row, and where its picture goes in it.
@@ -519,12 +519,6 @@ fn report(a: &Attack, told: usize, strings: &Strings) -> Vec<String> {
         was = s.after;
     }
     out
-}
-
-/// The report's scroll bar, when all of it was in its box as last drawn.
-pub fn still_bar(layout: &moo3_data::layout::Layout) -> Option<String> {
-    let fits = screen::scrolled(REPORT).is_none_or(Fit::fits);
-    fits.then(|| screen::bar_name(layout, REPORT_BOX)).flatten()
 }
 
 /// The report's scroll bar after a click on it.
