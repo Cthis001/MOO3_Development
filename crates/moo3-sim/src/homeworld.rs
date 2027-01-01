@@ -3151,6 +3151,9 @@ pub(crate) struct SpendingFacts<'a> {
     /// An earlier build's rule: a system's old main planet keeps its seat
     /// ([`crate::state::PastRules`]).
     pub old_main_keeps: bool,
+    /// Recruits have their race's ground combat picks
+    /// ([`crate::GameState::ground_picks_count`]).
+    pub ground_picks: bool,
 }
 
 /// What came of the planets' spending ([`spend`]), for the ageing step of
@@ -3549,6 +3552,7 @@ fn spend_budgets(
                 info,
                 (here, planet),
                 item,
+                turn.ground_picks,
                 &mut income[slot],
             ));
         }
@@ -3648,6 +3652,7 @@ fn spend_budgets(
                     info,
                     (here, planet),
                     item,
+                    turn.ground_picks,
                     &mut income[slot],
                 ));
             }
@@ -3740,6 +3745,7 @@ fn military_item(
     info: RaceInfo<'_>,
     (here, planet): (moo3_core::StarId, &Planet),
     item: crate::shipyard::BuildItem,
+    ground_picks: bool,
     income: &mut EmpireIncome,
 ) -> Option<crate::shipyard::BuildItem> {
     let told = (here, planet.orbit, item.clone(), true);
@@ -3756,9 +3762,11 @@ fn military_item(
             Some(_) => Some(info),
             None => None,
         };
-        income
-            .recruits
-            .extend(crate::ground::recruits(&item, people.as_ref()));
+        income.recruits.extend(crate::ground::recruits(
+            &item,
+            people.as_ref(),
+            ground_picks,
+        ));
     } else if item.building.is_some() {
         return Some(item);
     } else {

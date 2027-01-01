@@ -1633,7 +1633,7 @@ fn saved_events_rates_and_labourers_carry_on() {
             for e in &state.empires {
                 let races = state.races.as_ref().unwrap();
                 let own = races.race_for(e.id, e.race).map(|i| {
-                    let rows = moo3_sim::ground::people_rows(&i, 0);
+                    let rows = moo3_sim::ground::people_rows(&i, 0, false);
                     (rows.species, rows.race_trait)
                 });
                 for u in e.troop_pool.iter().flatten() {

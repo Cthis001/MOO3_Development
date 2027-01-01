@@ -910,7 +910,7 @@ inverted for `/`, as it is for any other operator, 0 without one.
 An empire's picks are added after its race's own modifiers (`0x6c9410`),
 and every race has a `GndCombt` of its own. So the picks that add to
 `GndCombt` are never found, and nothing else reads the tag (original bug
-56).
+56). Version 1.3 adds them (plan row 10.15, [ground-picks-1.3.md](../plans/ground-picks-1.3.md)).
 
 Every race's `GndCombt` is 3 or more, so units had been fighting with the
 table's lowest row in the port.

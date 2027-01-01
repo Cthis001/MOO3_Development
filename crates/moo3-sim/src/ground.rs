@@ -2390,6 +2390,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let waits = !state.past.fallen_settle_at_once;
     let by_target = state.past.older_landings;
     let own_arms = state.past.militia_bear_own_arms;
+    let picks = state.ground_picks_count();
     let mut fallen = Vec::new();
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
@@ -2564,7 +2565,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                         kind: unit::MILITIA,
                         ..Default::default()
                     },
-                    |i| people_rows(&i, unit::MILITIA),
+                    |i| people_rows(&i, unit::MILITIA, picks),
                 ),
                 ..Default::default()
             }
@@ -3153,10 +3154,11 @@ const REVOLT: u8 = 4;
 
 /// The `RaceTrait` row of a people's units (`0x6cacb0`): the first
 /// `GndCombt` of its race's row, whatever its operator but `-` and `/`,
-/// truncated; 0 without one. An empire's picks come after its race's own
-/// values, so they never count (original bug 56).
-pub fn race_trait(info: &crate::homeworld::RaceInfo<'_>) -> usize {
-    use crate::modifiers::{Combine, Tag};
+/// truncated; 0 without one. Its picks come after its race's own values, so
+/// in the original they never count (original bug 56). With `picks` they are
+/// added, as in version 1.3 ([`crate::GameState::ground_picks_count`]).
+pub fn race_trait(info: &crate::homeworld::RaceInfo<'_>, picks: bool) -> usize {
+    use crate::modifiers::{Combine, Entry, Modifiers, Tag};
     const GROUND: Tag = Tag::new("GndCombt");
     let row = info.modifiers(&[]);
     let first = row.0.iter().find(|e| e.tag == GROUND);
@@ -3165,17 +3167,23 @@ pub fn race_trait(info: &crate::homeworld::RaceInfo<'_>) -> usize {
         Combine::Div => Fixed::ONE.checked_div(e.value).unwrap_or(Fixed::ZERO),
         _ => e.value,
     });
+    if picks {
+        let added = info.race.picks.iter().filter_map(Entry::from_data);
+        let v = Modifiers(added.collect()).apply(GROUND, v);
+        return usize::try_from(v.trunc()).unwrap_or(0);
+    }
     // A row past the table's end, as a negative one is, adds nothing.
     usize::try_from(v.trunc()).unwrap_or(usize::MAX)
 }
 
 /// The table rows of a new unit of `kind` raised from a people
-/// (`0x59e3b0`): its species, and its race's [`race_trait`].
-pub fn people_rows(info: &crate::homeworld::RaceInfo<'_>, kind: usize) -> UnitRows {
+/// (`0x59e3b0`): its species, and its race's [`race_trait`], with its `picks`
+/// or without.
+pub fn people_rows(info: &crate::homeworld::RaceInfo<'_>, kind: usize, picks: bool) -> UnitRows {
     UnitRows {
         kind,
         species: usize::try_from(info.race.species).unwrap_or(0),
-        race_trait: race_trait(info),
+        race_trait: race_trait(info, picks),
         ..Default::default()
     }
 }
@@ -3245,10 +3253,12 @@ pub fn recruit_order(
 /// recruits of its type (1 when the count is 0 or over 10), of `people`,
 /// the planet's most numerous (planet slot 170). With nobody there they
 /// are no one's, and only their type counts. In the original each also
-/// takes a number from the empire's counter (slot 256).
+/// takes a number from the empire's counter (slot 256). `picks` as for
+/// [`race_trait`].
 pub fn recruits(
     item: &crate::shipyard::BuildItem,
     people: Option<&crate::homeworld::RaceInfo<'_>>,
+    picks: bool,
 ) -> Vec<Trooper> {
     let count = if item.count == 0 || item.count > crate::shipyard::MAX_BATCH {
         1
@@ -3262,7 +3272,7 @@ pub fn recruits(
             species: usize::MAX,
             ..Default::default()
         },
-        |p| people_rows(p, kind),
+        |p| people_rows(p, kind, picks),
     );
     let unit = Trooper {
         rows,
