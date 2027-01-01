@@ -848,7 +848,7 @@ pub fn host_game(
     Ok(Joined {
         empire: empire_of(&start, moo3_net::lobby::HOST)?,
         start,
-        build: versions.build,
+        build: host.versions().build,
         turns: Vec::new(),
         original: None,
         waiting: None,
