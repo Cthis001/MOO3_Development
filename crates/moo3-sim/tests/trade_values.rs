@@ -6,7 +6,9 @@
 //! away on the whole, by its own reckoning. With `MOO3_BEGGAR=1` the first empire is a
 //! person's who gives no other orders, and asks every other each turn for its dearest
 //! technology in exchange for the cheapest it has; with 2 it demands it. The same offers
-//! are also put to both rules with the same dice, `MOO3_DICE` times.
+//! are also put to both rules with the same dice, `MOO3_DICE` times. `MOO3_TRACE=1` prints
+//! every trade accepted, with the relation, the message's value without what it gives and
+//! takes, both empires' places and what the taker got and gave.
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_GAMES=8 MOO3_TURNS=200 \
@@ -232,7 +234,26 @@ fn beg(s: &GameState, me: EmpireId, how: u32) -> CommandBuffer {
     out
 }
 
-fn play(mut s: GameState, turns: u32, past: PastRules, beggar: u32) -> Count {
+/// One accepted trade, by its taker's reckoning.
+fn trace(s: &GameState, m: &d::Message, (got, gave): (i64, i64), name: &str) {
+    let r = s.diplomacy.relation(m.from, m.to).unwrap();
+    let place = |e: EmpireId| s.events.ranks[e.0 as usize];
+    println!(
+        "{name} turn {} {} {}->{} relation {} value {} places {}/{} product {} got {got} gave {gave}",
+        s.turn,
+        if m.kind == d::DEMAND { "demand" } else { "exchange" },
+        m.from.0,
+        m.to.0,
+        r.relation,
+        d::message_value(r, m),
+        place(m.from),
+        place(m.to),
+        s.gross_product(m.to).0,
+    );
+}
+
+fn play(mut s: GameState, turns: u32, past: PastRules, beggar: u32, name: &str) -> Count {
+    let tracing = number("MOO3_TRACE", 0) != 0;
     let mut c = Count::default();
     let mut ahead: BTreeMap<u32, i64> = BTreeMap::new();
     let first = s.empires[1].id;
@@ -244,6 +265,7 @@ fn play(mut s: GameState, turns: u32, past: PastRules, beggar: u32) -> Count {
         put_to_both(&s, number("MOO3_DICE", 4), &mut c.same);
         let orders = (beggar > 0).then(|| beg(&s, first, beggar));
         let before = s.diplomacy.clone();
+        let then = tracing.then(|| s.clone());
         let report = s.advance_by(orders.as_slice(), past);
         assert!(
             beggar == 0 || report.rejected.len() < 3,
@@ -292,6 +314,9 @@ fn play(mut s: GameState, turns: u32, past: PastRules, beggar: u32) -> Count {
             let [given, asked] = &m.items;
             let (got, gave) = (worth(given, 1), worth(asked, 1));
             let (gained, offered) = (worth(asked, 0), worth(given, 0));
+            if let Some(s) = &then {
+                trace(s, m, (got, gave), name);
+            }
             c.got += got;
             c.gave += gave;
             c.gained += gained;
@@ -304,6 +329,9 @@ fn play(mut s: GameState, turns: u32, past: PastRules, beggar: u32) -> Count {
         if s.victory.over() {
             break;
         }
+    }
+    if tracing {
+        println!("{name} ahead by {ahead:?}");
     }
     c.worst = ahead.values().copied().min().unwrap_or(0);
     c.best = ahead.values().copied().max().unwrap_or(0);
@@ -364,7 +392,8 @@ fn what_trades_are_worth() {
                 }
                 let state = begun(&config, &playable, first + n as u64 / 2);
                 let past = [without, PastRules::default()][n % 2];
-                let count = play(state, turns, past, beggar);
+                let name = format!("game {} {}", n / 2, ["without", "with"][n % 2]);
+                let count = play(state, turns, past, beggar, &name);
                 all.lock().unwrap()[n % 2].add(&count);
             });
         }
