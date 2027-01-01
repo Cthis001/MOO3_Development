@@ -282,6 +282,20 @@ what they list under "Left", as do the older ones they name.
 * **Who comes back while their old seat is still silent gets it at once** (same name), where they would have waited out the minute.
 * **A player who was dropped hears it at once, also while the others fight a battle.** Through a relay (or with several players on
   one PC) the host held them at the door until the battle was over, and they fought on for 30 seconds in one that no longer counted.
+* **A host that wakes inside a battle hears at once that the others play on without it** (a follow-up, after PR 910). It asked only
+  when its battles were over, up to ten minutes later. If nobody plays on, its battle goes on as it stands.
+
+## Seen in windows
+
+Three windows on one PC, a staged battle, one process stopped from outside:
+
+* A guest stopped for 20 s: everybody reads it, and it plays on. For over a minute in the battle: dropped, the others read so, it is told
+  within 5 s of waking, comes back, and the game goes on. The three saves two turns later differ in no more than two bytes.
+* The host stopped for 20 s in the battle: the guests read it, and the battle goes on. For good: within 70 s the next player hosts
+  and the battle starts again. The old host, started again, joined by address and played two turns with them.
+* The box at 800x600, and the line on the bombardment and ground combat screens.
+* Not in windows: the follow-up for a host that wakes in a battle (tests only), and a dropped guest through a relay. Not tried: two PCs, a
+  pulled cable.
 
 ## What the original does
 
@@ -305,6 +319,7 @@ side with them fights on until the clock ends.
 * On the map and the other full screens only the chat tab's blinking says it, as for any chat line.
 * While somebody waits at the door, the setup screen still has "Waiting for the host to start" over its buttons.
 * On the scheduler the line stands close under the buttons. There is no other free strip.
+* On the ground combat screen it covers part of the last visible row of the unit table while it is up.
 
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
@@ -312,4 +327,5 @@ side with them fights on until the clock ends.
 
 * A battle staged by a patch is not in the save. Who joins again builds the game without it, finds another result, and tries all
   older rules ("Loading Game" for minutes). Stage it in the game's first state, as `C:\Users\c_thi\MOO3_RE\frozen-live\patch.py` does.
-* `frozen-live\fl.py` runs three windows and stops one of them from outside; `s1.py` to `s11.py` are the cases.
+* `frozen-live\fl.py` runs three windows and stops one of them from outside; `s1.py` to `s16.py` are the cases. On one PC a new host can only take over if
+  the old one has an address of its own (`MOO3_AT=127.0.0.2` in the staged build, see `s14.py`).
