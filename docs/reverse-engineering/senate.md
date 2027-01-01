@@ -248,6 +248,13 @@ random events' step calls (`0x6baf20`). The saves agree: on turns 196 to
 it do the members' Heavy Foot and planets' industry match (original bug
 125).
 
+Version 1.3 puts them there (plan row 10.2, `GameState::apply_laws`, right after
+the events'): what each law does, and why some entries count another way, is in
+[senate-laws-1.3.md](../plans/senate-laws-1.3.md). Had the original called slot 5,
+some of its laws would still do nothing or the reverse of their text: no code
+compares a tag with `FltMaint`, `OpprCost` or `UnresNBC`, `SpInsert` helps the
+member's own spies, and `PolluCln` makes cleaning up cheaper.
+
 Only the interface ignores a law (the law's panel): order `0x28`
 (`0x6755d9`) sets the empire's flag for that law, on or off, and asks for
 no seat. No computer empire sends it. The flags are in the save (the
