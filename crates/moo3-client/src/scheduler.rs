@@ -114,9 +114,19 @@ pub struct Row {
     /// over; and so has everyone on their side (`0x481750`).
     pub committed: bool,
     pub progress: bool,
+    /// The strengths as the player last came back from SYSTEM VIEW, which the
+    /// row keeps for the rest of the turn.
+    pub counted: Option<[Vec<usize>; 2]>,
 }
 
 impl Row {
+    /// The strengths counted again, by the missions as they are now: RETURN TO
+    /// COMBAT SCHEDULER does so for the row picked (`0x47f2ad`).
+    pub fn count_again(&mut self) {
+        self.battle.strength = self.battle.recount.clone();
+        self.counted = Some(self.battle.recount.clone());
+    }
+
     /// The player's mission.
     pub fn mission(&self) -> u8 {
         self.battle.missions[self.side]
@@ -140,8 +150,13 @@ pub fn rows(schedule: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
             let was = before
                 .iter()
                 .find(|r| r.battle.star == b.star && r.against == b.empires[1 - side]);
+            let counted = was.and_then(|r| r.counted.clone());
+            let mut battle = b.clone();
+            if let Some(strength) = &counted {
+                battle.strength.clone_from(strength);
+            }
             Some(Row {
-                battle: b.clone(),
+                battle,
                 side,
                 against: b.empires[1 - side],
                 missions,
@@ -150,6 +165,7 @@ pub fn rows(schedule: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
                 done: was.is_some_and(|r| r.done),
                 committed: was.is_some_and(|r| r.committed),
                 progress: was.is_some_and(|r| r.progress),
+                counted,
             })
         })
         .collect()
@@ -853,6 +869,7 @@ mod tests {
             // Side 0 also has the planet under assault.
             strength: [vec![3], vec![2, 1]],
             left: [vec![3], vec![2, 1]],
+            recount: [vec![3], vec![3, 1]],
             open: [[false, true, false, true, false], open],
             computer: [3, 1],
             missions: [3, 1],
@@ -1141,6 +1158,30 @@ mod tests {
         again[4].mode = Mode::Watch;
         assert!(commit(&mut again, 4, false));
         assert_eq!(done(&again), [false; 5]);
+    }
+
+    /// A planet assaulted by a person's choice is among those left but not
+    /// among those brought ("6 / 5"), as in the original, unless the player
+    /// came back from SYSTEM VIEW, which counts again (`0x47f2ad`).
+    #[test]
+    fn strengths_counted_again_stay_as_the_turn_is_played_again() {
+        let state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        let words = WORDS.map(|(_, w)| w.to_owned());
+        let me = EmpireId(1);
+        let mut b = battle([true; 5]);
+        b.left = b.recount.clone();
+        let shown = |r: &Row| {
+            let (c, _) = result_content(&state, r, None, &words);
+            c.view.texts["HostileR/@173,7"].clone()
+        };
+        let mut first = rows(std::slice::from_ref(&b), me, &[]);
+        assert_eq!(shown(&first[0]), "4 / 3");
+        first[0].count_again();
+        assert_eq!(shown(&first[0]), "4 / 4");
+        // The turn played again for another mission keeps that count.
+        b.recount = b.strength.clone();
+        let again = rows(&[b], me, &first);
+        assert_eq!(shown(&again[0]), "4 / 4");
     }
 
     #[test]

@@ -2610,6 +2610,7 @@ fn plan(
         ships: found.ships,
         strength: found.strength.clone(),
         left: Default::default(),
+        recount: Default::default(),
         open,
         computer: found.missions,
         missions: went,
@@ -3284,6 +3285,9 @@ pub fn fight_scheduled_battles(
         } else {
             (found.ships, found.strength.clone())
         };
+        // By the missions as the players left them, before they are paired.
+        let (m, t) = (plan.scheduled.missions, plan.scheduled.targets);
+        let recount = strengths(state, c.star, &owners, &now(state), &held, m, t);
         schedule.push(crate::battle_missions::Scheduled {
             ships,
             strength,
@@ -3292,6 +3296,7 @@ pub fn fight_scheduled_battles(
                 .map(|&m| [conflicts[m].empires.0, conflicts[m].empires.1])
                 .collect(),
             left: left(state),
+            recount,
             ..plan.scheduled.clone()
         });
         // A battle is at one planet, which is all of the system there is on

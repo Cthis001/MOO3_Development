@@ -2277,6 +2277,19 @@ were still Neutral at turn 80, bombardment and all.
   the port loses 10 with 1 away and the enemy loses none, played,
   watched or ceded. "0/1" does not mean the ship was destroyed. The save's own timer (ten minutes) does not change
   that: the battle is over after 59 seconds.
+* **"6 / 5"** (2027-01-01, [plan](../plans/battle-texts.md); read in the program, not watched). The two numbers of a
+  finished row are counted at two times, each by the missions of that moment. `0x471710` adds the planet when side 0's
+  mission (`+0x38`) is Assault Planet, at its target (`+0x84`), else when side 1's is (`+0x88`, `+0xd4`). It has three
+  callers:
+  * `0x475083`, as the battles are found: the first number brought (`+0x130`), by the computer's missions;
+  * `0x469ec3`, when the battle is over: what is left (`+0x158`), by the missions it was fought with;
+  * `0x47f2ad`, as RETURN TO COMBAT SCHEDULER leaves SYSTEM VIEW (`0x47f0e0`): the brought number of the row picked, again.
+
+  Picking a mission (`0x474d00`) or a planet (`0x474dd0`) counts nothing. So when a person changes to Assault Planet and
+  the computer had meant something else, the planet is only among those left, and a defender who loses nothing reads "6 / 5".
+  Who picked the planet in SYSTEM VIEW and came back from it reads "6 / 6", on that computer alone; with no planet picked
+  there is none to count (`0x6921c0`). The port has done that last part too since
+  2027-01-01 (`Scheduled::recount`, `Row::count_again`).
 * The count is taken after the turn's building. On QA's KLACKON turn-202
   save Tania shows 11 against 180: nine system ships in the save, a tenth
   (`SysDesPtD438`) that Tania finishes as the turn is played, and 1 for the
@@ -2420,7 +2433,7 @@ number; here they stay in the order of the empires.
 
 All of a turn's battles are planned before the first is fought. The find-battles step (`0x4d0a50`) fills each side's task
 forces, the open missions and the computer's choices, and ends with `0x474fe0`, which counts every battle's strengths
-(`0x471710` with 1, kept at combat `+0x130`). Nothing counts those again. So:
+(`0x471710` with 1, kept at combat `+0x130`). Only RETURN TO COMBAT SCHEDULER counts them again ("6 / 5" below). So:
 
 * **The strength shown** for a star's second battle has the ships the first one cost, lost or away (bug 220). While
   it waits the row says "???"; after that it shows the old count.

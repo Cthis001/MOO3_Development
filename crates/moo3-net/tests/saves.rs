@@ -7,8 +7,9 @@
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
-//! black hole, since 155 a planet that breaks away and since 156 forces not paid for.
-//! When a test here fails after a change to the simulation, see "When a rule changes" in
+//! black hole, since 155 a planet that breaks away, since 156 forces not paid for
+//! and since 158 a homeworld whose areas are all fully built. When a test here
+//! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
@@ -34,12 +35,17 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_SHORTFALL.into();
+    s.game = WITH_AREAS.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since an empire deep in debt
+/// What the kept game of version 1.3 is called since an empire's homeworld has
+/// every economy area fully built in it.
+const WITH_AREAS: &str =
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall and full areas";
+
+/// And what it was called since an empire deep in debt
 /// cannot pay for all its forces in it.
 const WITH_SHORTFALL: &str =
     "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway and a shortfall";
@@ -158,7 +164,15 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if v13 {
         Arc::make_mut(&mut races).senate.laws = laws();
     }
-    if [WITH_PICKS, WITH_EXPEDITION, WITH_BREAKAWAY, WITH_SHORTFALL].contains(&s.game.as_str()) {
+    if [
+        WITH_PICKS,
+        WITH_EXPEDITION,
+        WITH_BREAKAWAY,
+        WITH_SHORTFALL,
+        WITH_AREAS,
+    ]
+    .contains(&s.game.as_str())
+    {
         let pick = moo3_data::modifier::parse_list("GndCombt += 2").unwrap();
         Arc::make_mut(&mut races).races[0].picks.extend(pick);
     }
@@ -168,6 +182,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
+        WITH_AREAS,
     ]
     .contains(&s.game.as_str());
     if fights {
@@ -180,6 +195,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
+        WITH_AREAS,
     ]
     .contains(&s.game.as_str())
     {
@@ -264,6 +280,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
+        WITH_AREAS,
     ]
     .contains(&s.game.as_str())
     {
@@ -277,24 +294,73 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_EXPEDITION,
         WITH_BREAKAWAY,
         WITH_SHORTFALL,
+        WITH_AREAS,
     ]
     .contains(&s.game.as_str())
     {
         no_combat(&mut state, [ids[0], ids[3], ids[4]]);
     }
-    if [WITH_PICKS, WITH_EXPEDITION, WITH_BREAKAWAY, WITH_SHORTFALL].contains(&s.game.as_str()) {
+    if [
+        WITH_PICKS,
+        WITH_EXPEDITION,
+        WITH_BREAKAWAY,
+        WITH_SHORTFALL,
+        WITH_AREAS,
+    ]
+    .contains(&s.game.as_str())
+    {
         raise_troops(&mut state, ids[0]);
     }
-    if [WITH_EXPEDITION, WITH_BREAKAWAY, WITH_SHORTFALL].contains(&s.game.as_str()) {
+    if [WITH_EXPEDITION, WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
         force_at_hole(&mut state, ids[0]);
     }
-    if [WITH_BREAKAWAY, WITH_SHORTFALL].contains(&s.game.as_str()) {
+    if [WITH_BREAKAWAY, WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
         rebel(&mut state, ids[4]);
     }
-    if s.game == WITH_SHORTFALL {
+    if [WITH_SHORTFALL, WITH_AREAS].contains(&s.game.as_str()) {
         carriers(&mut state, ids[2]);
     }
+    if s.game == WITH_AREAS {
+        build_up(&mut state, ids[3]);
+    }
     state
+}
+
+/// An empire knows a building for research areas, and every area of its homeworld
+/// is one with that building.
+fn build_up(s: &mut GameState, of: EmpireId) {
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::modifiers::{Combine, Entry, Tag};
+    let races = Arc::make_mut(s.races.as_mut().unwrap());
+    let apps = &mut races.research.applications;
+    let at = apps.iter().position(|a| a.effects.is_empty()).unwrap();
+    let (app, value) = (&mut apps[at], Fixed::from_int(40));
+    app.building.place = Some(moo3_sim::planet_buildings::Place::Area(AreaKind::Research));
+    app.cost = Some(value);
+    let (tag, op) = (Tag::new("Cost"), Combine::Set);
+    app.values.push(Entry { tag, op, value });
+    let id = Tag::new(&app.id);
+    let rules = s.races.clone().unwrap();
+    let e = s.empires.iter_mut().find(|e| e.id == of).unwrap();
+    let mut rng = moo3_core::GameRng::stream(1, &[1]);
+    moo3_sim::projects::know(&rules.research, &mut e.tech, at, 0, &mut rng);
+    for r in &mut capital(s, of).body.regions {
+        r.areas.0[..2].fill(Some(AreaKind::Research));
+        r.area_buildings[..2].fill(vec![id]);
+    }
+}
+
+fn capital(s: &mut GameState, of: EmpireId) -> &mut moo3_sim::system::Planet {
+    let e = s.empire(of).unwrap();
+    let (star, orbit) = (e.home.unwrap(), e.capital.unwrap());
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let mut planets = system.planets.iter_mut();
+    planets.find(|p| p.orbit == orbit).unwrap()
+}
+
+/// What an empire's homeworld was worth as its last turn left it.
+fn worth(s: &mut GameState, of: EmpireId) -> u32 {
+    capital(s, of).standing.worth.unwrap()
 }
 
 /// An empire knows a technology that gives an empire something, and a planet of its
@@ -987,6 +1053,11 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
             assert_eq!(given(&early), 1, "with what its technology gives");
             let (left, ..) = carried(&early, early.empires[3].id);
             assert_eq!(left, 4, "two of its six carriers pay for it");
+            let (mut plain, past) = (first(&now.start), moo3_sim::PastRules::ALL[0]);
+            plain.advance_by(&now.turns[0].orders, past);
+            let of = early.empires[4].id;
+            let worths = (worth(&mut early, of), worth(&mut plain, of));
+            assert!(worths.0 > worths.1, "full areas count: {worths:?}");
             // The first turn's battle goes by the intensity ordered.
             let fought = |wanted: bool| {
                 let mut orders = now.turns[0].orders.clone();
@@ -1031,6 +1102,11 @@ fn a_1_3_game_of_before_the_laws_acted_loads() {
     let mut original = begun;
     original.edition = Edition::Original;
     let mut old = original.clone();
+    // Its full areas counted in the original's games too by then.
+    let before = moo3_sim::PastRules {
+        full_areas_add_worth: false,
+        ..before
+    };
     for _ in 0..5 {
         let (a, b) = (original.advance(&[]), old.advance_by(&[], before));
         assert_eq!(a.hash, b.hash);
@@ -1264,6 +1340,35 @@ fn a_game_with_a_fully_equipped_breakaway_loads() {
     assert_eq!(weapon(&state), 2);
     let (loaded, _) = save.replay_started(|p| Ok(begun(p)), &|_, _| {}).unwrap();
     assert_eq!(loaded, state);
+}
+
+/// A game of 1.3 begun before fully built areas counted for what a planet is worth
+/// loads, and goes on by today's rule.
+#[test]
+fn a_game_of_1_3_with_full_areas_idle_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.full_areas_idle).unwrap();
+    assert!(!before.full_areas_add_worth);
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let of = state.empires[4].id;
+    let areas = 2 * capital(&mut state, of).body.regions.len() as u32;
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+            assert_eq!(worth(&mut today, of), worth(&mut state, of) + areas);
+        }
+        save.record(&[], report.hash.full);
+    }
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    let mut old = loaded.clone();
+    loaded.advance(&[]);
+    old.advance_by(&[], before);
+    assert!(worth(&mut loaded, of) > worth(&mut old, of));
 }
 
 /// A game begun in the build before and carried on in this one loads: each

@@ -12,8 +12,8 @@ use crate::system::Planet;
 /// The four parts of a planet's value, each with its own cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PlanetValue {
-    /// Economy areas up to date (`0x6a6cf0`), at most 350: in fact always 0
-    /// (original bug 233).
+    /// Economy areas up to date (`0x6a6cf0`), a point each and at most 350. In
+    /// a game of the original's always 0 (original bug 233).
     pub areas: u32,
     /// How full it is of people (`0x6a72c0`), at most 200.
     pub people: u32,
@@ -65,10 +65,10 @@ fn area_costs(
 /// kind's that the empire knows do (`costs`), truncated. Otherwise none counts.
 ///
 /// An area's own cost (`0x66a6f0`) is the `+` and `-` entries of its buildings'
-/// `Cost` (`0x418260`), and every `Cost` in the game's data is an `=`: no area
-/// ever adds anything (original bug 233). `by_price` is the port's rule of
-/// before, which added the `=` entries: 1 for an area with every building
-/// known ([`crate::PastRules::full_areas_add_worth`]).
+/// `Cost` (`0x418260`), and every `Cost` in the game's data is an `=`: in the
+/// original no area ever adds anything (original bug 233). `by_price` is the rule
+/// of version 1.3 (`GameState::full_areas_count`), which adds the `=` entries:
+/// 1 for an area with every building known.
 fn areas_score(
     rules: &crate::research::ResearchRules,
     costs: &AreaCosts,
@@ -532,12 +532,7 @@ impl<'a> Valuer<'a> {
         let at = moo3_core::StarId(star as u32);
         let ships = self.orbitals.at(owner, at, planet.orbit);
         PlanetValue {
-            areas: areas_score(
-                &races.research,
-                costs,
-                planet,
-                state.past.full_areas_add_worth,
-            ),
+            areas: areas_score(&races.research, costs, planet, state.full_areas_count()),
             people,
             land: land_score(tables, planet, &classes, building),
             defence: defence_score(

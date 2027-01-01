@@ -1809,7 +1809,8 @@ a planet to assault, which goes by the figure kept (`Standing::worth`):
 
 * An area's cost is its buildings' `+` and `-` entries of `Cost`, so none, as the
   original's. Until network protocol 149 the port added the `=` ones
-  (`PastRules::full_areas_add_worth`). After one turn from six of the original's
+  (`PastRules::full_areas_add_worth`), and a game of version 1.3 does since 158: a
+  point for each such area ([plan](../plans/full-areas-1.3.md)). After one turn from six of the original's
   saves (turns 60 to 249) 1,387 of 1,457 owned planets have the next save's value
   exactly, 664 before ([plan](../plans/planet-value-areas.md)).
 * A region goes by the people living in it, an empty one by the people most
