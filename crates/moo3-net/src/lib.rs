@@ -274,8 +274,10 @@ pub use turn::{
 /// known;
 /// 151 in a game of 1.3 a ground battle is fought at the intensity ordered
 /// (`Command::GroundIntensity`), where the plan leaves it open;
-/// 152 in a game of 1.3 a race's picks count in its ground units' combat rating.
-pub const PROTOCOL: u16 = 152;
+/// 152 in a game of 1.3 a race's picks count in its ground units' combat rating;
+/// 153 in a game of 1.3 an expedition sent from a black hole, or from the star
+/// farthest from Orion, arrives the next turn.
+pub const PROTOCOL: u16 = 153;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
