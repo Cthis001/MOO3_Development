@@ -348,6 +348,13 @@ impl<'a> Layer<'a> {
         self.view.hide.extend(names.iter().map(|n| (*n).to_owned()));
     }
 
+    /// Hides what the screen draws itself, but for its help.
+    fn draw_by_hand(&mut self, names: &[&str]) {
+        self.hide(names);
+        let names = names.iter().map(|n| (*n).to_owned());
+        self.view.drawn.extend(names);
+    }
+
     fn part(&mut self, what: Extra<'a>) {
         self.parts.push(Part { what, clip: None });
     }
