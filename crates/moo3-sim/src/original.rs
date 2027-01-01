@@ -845,6 +845,7 @@ pub fn spies(
                     left: i64::from(o.field_a[2] as i32),
                     cost: i64::from(o.field_a[3] as i32),
                     loyalty: i64::from(o.field_a[4] as i32),
+                    paid: None,
                 })
             })
             .collect();
