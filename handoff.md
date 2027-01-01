@@ -1,9 +1,10 @@
-# Handoff: turn rules go by the value a planet's last turn left (row 7.4), 2027-01-01
+# Handoff: players who freeze for a while in a network game (row 4.23), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
+([turn rules by the value a planet's last turn left](docs/handoffs/kept-planet-value/handoff.md),
+[the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
 [who comes in while a network game starts](docs/handoffs/late-join-race-choice/handoff.md),
 [a new network game takes 16 people](docs/handoffs/network-player-limit/handoff.md),
 [the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
@@ -264,32 +265,48 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Every use in the original, the figures and the checks](docs/plans/kept-planet-value.md). Network protocol 160 (`PastRules::worth_anew` is the rule before).
+[Plan and decisions](docs/plans/frozen-players.md). `PROTOCOL` is 164 for one new message (`PlayerQuiet`). No turn rule changed, so
+`PastRules` has nothing new. `rules-164.moo3save` and `rules-164-v13.moo3save` hold this build's own play, as a raised number needs.
 
-* The original works a planet's value out once, in the planet's turn, and keeps it (planet `+0x168`). Seven turn rules of the port
-  worked it out anew when they asked: garrisons, which threatened system is defended first, planets in exchanges, where a lost capital moves, the
-  grants to planets, forced labour and the war loss for a planet. They read the one kept now (`planet_value::Valuer::kept`).
-  A planet destroyed is worth 0 from then on.
-* **The original's saves bear it out for the grants:** in `driver.sh parity` the grant a planet got matches more often in all three
-  late sets, by about the same number with each of three sets of dice (+34 of 1,284, +33 of 6,660, +11 of 1,610), and the money planets hold with it.
-* **Whole games** do not come out differently: 12 seeds to turn 120, wars, captures, planets and empires left within chance.
-* **Version 1.3 goes by it too**, with its fully built areas (protocol 158). Of the rules for fair trades (159) only the planet value they read has changed.
-  Over 24 games empires lost no more by trading than by 159's rule (the most was 10,681 AU, against 25,374), and no planet was swapped at a stale value.
+* **A player who stalls keeps the seat for a minute**, as the host does already. It was 15 seconds. A closed connection still
+  counts at once. The lobby keeps 15 seconds: who is dropped there joins again in a moment.
+* **Everybody is told** after 10 seconds who does not answer, when they do again, and who has gone: in the chat panel, in the list
+  of who has ended the turn, and in a line over the scheduler, bombardment, ground and battle screens, which have no chat.
+* **Two silent players cost one minute**, not two: the host listens to all at once.
+* **The box "Network connection lost." says what happens now** and how to join again. It was dimmed behind the box.
+* **Who comes back in the middle of a turn reads why they wait**: "The others are in the middle of a turn. You come in when its
+  battles are over, which can take some minutes."
+* **Who comes back while their old seat is still silent gets it at once** (same name), where they would have waited out the minute.
+
+## What the original does
+
+Read in its code, not watched ([notes](docs/reverse-engineering/turn-and-multiplayer.md#a-player-who-says-nothing)): it waits for a
+silent player without limit and tells nobody. Only a closed connection ends their part.
+
+**A battle after a general retreat** (GAME1686, turn 40, Eridani) was left alone: three system ships ("Hawk Defense") stayed, as they
+cannot retreat, and kept it open. The original has the same rule (`0x544d10`; [notes](docs/reverse-engineering/combat-and-columns.md)). Played
+again with a retreat of all task forces at 10 s, the side without system ships is away at 25 s and the battle closes at 36.8 s; the
+side with them fights on until the clock ends.
+
+## What QA should check, between two PCs
+
+* A player's PC stalls or sleeps for 20 to 50 seconds: on the map, in the scheduler, in a battle. They stay, and the others read so.
+* More than a minute: the computer takes over, and the player can come back.
+* The network cable pulled, for less and for more than a minute.
+* All PCs need this build: an older one is refused.
 
 ## Left, as leads
 
-* **The chance that a conqueror captures a technology** (`0x595cfd`) goes by a value worked out anew after the battle (`0x595cec`), whose dead
-  garrison no longer counts. The port's (`ground.rs`) is from before it, up to 30 points of 1,000 more. Not measured, not changed.
-* **A system that changes hands**: the original keeps the sum its last turn made until the next one (system slot 111), and the defence order reads it. The port adds up
-  the kept values of the planets the empire has now.
-* **A capital's move and forced labour rest on the code alone.** Neither came up in the games measured. For garrisons, exchanges, the defence order and war
-  losses the original's saves could not tell the two rules apart.
-* What [the thread on the classifications](docs/handoffs/planet-classifications/handoff.md) and those before it list under "Left" stands, but for the other
-  readers of the kept value, which are done here.
+* On the map and the other full screens only the chat tab's blinking says it, as for any chat line.
+* While somebody waits at the door, the setup screen still has "Waiting for the host to start" over its buttons.
+* On the scheduler the line stands close under the buttons. There is no other free strip.
+
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* **The newest entry of `PastRules::ALL` is not always the rule a test means.** Tests that took "the last build" had to ask for the build
-  before their own rule (`full_areas.rs`, `saves.rs`).
-* **Parity twice more with other dice** (`MOO3_PARITY_DICE_FROM=100`, 200) tells a small gain from luck in two minutes. Compare with the same dice on main.
+* **Written before protocols 161 to 163 were in.** Once main has them and is merged in here, `rules-164*.moo3save` have to be written again (delete
+  both, then `cargo test -p moo3-net --test saves -- --ignored --exact write_a_save`), as 1.3's rules change with them. Nobody has saves of 164 before the merge.
+* A battle staged by a patch is not in the save. Who joins again builds the game without it, finds another result, and tries all
+  older rules ("Loading Game" for minutes). Stage it in the game's first state, as `C:\Users\c_thi\MOO3_RE\frozen-live\patch.py` does.
+* `frozen-live\fl.py` runs three windows and stops one of them from outside; `s1.py` to `s5.py` are the cases.

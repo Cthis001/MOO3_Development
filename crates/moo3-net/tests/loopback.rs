@@ -1,6 +1,8 @@
 //! A host and clients on this machine: the handshake, refusals, and one
 //! turn of commit, reveal, orders and hashes over real sockets.
 
+#![allow(clippy::unwrap_used)]
+
 use moo3_core::EmpireId;
 use moo3_net::{
     build_id, commit_hash, data_id, new_salt, reveal_matches, Connection, Host, Message, NetError,
@@ -838,4 +840,139 @@ fn a_silent_player_is_dropped_and_a_busy_one_kept() {
     assert_eq!(seats.iter().map(|s| s.empire).collect::<Vec<_>>(), [1]);
     assert_eq!(state.empires[2].controller, Controller::Ai);
     assert_eq!(theirs.state_hash().full, state.state_hash().full);
+}
+
+/// Somebody at a turn who notes what they learn of the other players.
+#[derive(Default)]
+struct Notes(Vec<moo3_net::News>);
+
+impl moo3_net::BattleSide for Notes {
+    fn shown(&mut self, _: &GameState, _: &GameState, _: &moo3_sim::TurnReport) {}
+
+    fn next(&mut self, _: std::time::Duration) -> Option<moo3_net::BattleMove> {
+        Some(moo3_net::BattleMove::Step(moo3_net::BattleStep::Done))
+    }
+
+    fn news(&mut self, n: moo3_net::News) {
+        if !matches!(n, moo3_net::News::Ended { .. }) {
+            self.0.push(n);
+        }
+    }
+}
+
+/// A turn of three people: the host (empire 0), a player who notes what they
+/// hear (empire 1), and empire 2's, who does `acts` on their connection. Gives
+/// what the host and the second player heard, who still has a seat, and who
+/// plays empire 2 after it. `silence` is how long a player may say nothing.
+fn turn_of_three(
+    silence: std::time::Duration,
+    acts: fn(Connection, GameState),
+) -> ([Vec<moo3_net::News>; 2], Vec<u8>, Controller) {
+    use moo3_net::turn::Seat;
+    use moo3_net::{client_turn_fought, host_turn_fought};
+    let three = || {
+        let setups = [0, 1, 2].map(|_| EmpireSetup {
+            name: "E".into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        GameState::with_empires(11, &GalaxyConfig::default(), &setups)
+    };
+    let orders =
+        |e: u8, s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn);
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let join = move || {
+        let mut c = Connection::connect(addr).unwrap();
+        c.hello(&versions(), "p").unwrap();
+        c
+    };
+    let listener = thread::spawn(move || {
+        let mut c = join();
+        let (mut state, mut notes) = (three(), Notes::default());
+        let mine = orders(1, &state);
+        client_turn_fought(&mut state, &mut c, 1, mine, &mut Vec::new(), &mut notes).unwrap();
+        (state, notes)
+    });
+    let (conn, _, _) = host.accept().unwrap();
+    let other = thread::spawn(move || acts(join(), three()));
+    let (conn_b, _, _) = host.accept().unwrap();
+    let mut seats = vec![Seat::new(conn, 1), Seat::new(conn_b, 2)];
+    for s in &mut seats {
+        s.patience = std::time::Duration::from_secs(3);
+    }
+    seats[1].silence = silence;
+    let (mut state, mut notes) = (three(), Notes::default());
+    let own = orders(0, &state);
+    let heard = &mut Vec::new();
+    host_turn_fought(
+        &mut state,
+        Some(0),
+        Some(own),
+        &mut seats,
+        heard,
+        &mut notes,
+    )
+    .unwrap();
+    let seated = seats.iter().map(|s| s.empire).collect();
+    let (theirs, told) = listener.join().unwrap();
+    assert_eq!(theirs.state_hash().full, state.state_hash().full);
+    drop(seats);
+    other.join().unwrap();
+    ([notes.0, told.0], seated, state.empires[2].controller)
+}
+
+const QUIET: moo3_net::News = moo3_net::News::Silent {
+    empire: 2,
+    host: false,
+};
+
+/// A player who stalls for less than the others wait keeps their seat, and
+/// everyone hears that they say nothing and that they answer again.
+#[test]
+fn everyone_hears_of_a_player_who_stalls() {
+    use std::time::Duration;
+    let (heard, seated, plays) = turn_of_three(Duration::from_secs(60), |mut c, mut state| {
+        thread::sleep(Duration::from_secs(5));
+        let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
+        moo3_net::client_turn_played(&mut state, &mut c, 2, mine).unwrap();
+    });
+    let both = vec![QUIET, moo3_net::News::Answers { empire: 2 }];
+    assert_eq!(heard, [both.clone(), both]);
+    assert_eq!((seated, plays), (vec![1, 2], Controller::Human));
+}
+
+/// A player who freezes with the turn ended, their orders not shown yet, is
+/// waited for and then gone, and everyone hears both while they wait.
+#[test]
+fn everyone_hears_of_a_player_who_freezes_with_the_turn_ended() {
+    use std::time::Duration;
+    let (heard, seated, plays) = turn_of_three(Duration::from_secs(6), |mut c, state| {
+        let commit = Message::Commit {
+            turn: state.turn,
+            empire: 2,
+            hash: [0; 32],
+        };
+        c.send(&commit).unwrap();
+        // The connection stays open until the host is done with it.
+        while c.recv().is_ok() {}
+    });
+    let both = vec![QUIET, moo3_net::News::Left { empire: 2 }];
+    assert_eq!(heard, [both.clone(), both]);
+    assert_eq!((seated, plays), (vec![1], Controller::Ai));
+}
+
+/// One whose connection closes is gone at once, without a word of silence.
+#[test]
+fn who_is_gone_at_once_was_never_silent() {
+    let begun = std::time::Instant::now();
+    let silence = std::time::Duration::from_secs(600);
+    let (heard, seated, plays) = turn_of_three(silence, |c, _| drop(c));
+    let both = vec![moo3_net::News::Left { empire: 2 }];
+    assert_eq!(heard, [both.clone(), both]);
+    assert_eq!((seated, plays), (vec![1], Controller::Ai));
+    assert!(begun.elapsed() < silence / 2);
 }

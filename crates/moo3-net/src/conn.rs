@@ -115,12 +115,18 @@ struct Line {
     away: Mutex<Away>,
     /// This machine's player says goodbye here, and closes it after.
     leaving: AtomicBool,
+    /// This side has closed it ([`Connection::hang_up`]).
+    hung_up: AtomicBool,
 }
 
-/// A machine that stood still (or heard nothing) this long may have been
-/// given up by the other side: [`DROP_AFTER`], less what a heartbeat or two
-/// under way can hide.
-const GIVEN_UP: Duration = DROP_AFTER.saturating_sub(HEARTBEAT_EVERY.saturating_mul(2));
+/// A machine that stood still (or heard nothing) this long and then finds the
+/// connection lost may have been given up by the other side. Far less than
+/// [`DROP_AFTER`]: a sleep can break a connection long before that, and all
+/// that follows is a look for the others.
+const GIVEN_UP: Duration = Duration::from_secs(11);
+/// The other side still talks this long after a stop for which it gives this
+/// machine up, at most: what it had said before, and a moment of its own.
+const LAST_WORDS: Duration = Duration::from_secs(15);
 /// How long after it went on again a machine finds out.
 const FOUND_OUT: Duration = Duration::from_secs(60);
 
@@ -196,7 +202,7 @@ impl Away {
         self.pretend.unwrap_or_else(|| {
             self.woken(now, clock)
                 .unanswered
-                .is_some_and(|b| self.heard < b + DROP_AFTER)
+                .is_some_and(|b| self.heard < b + LAST_WORDS)
         })
     }
 
@@ -456,6 +462,7 @@ impl Connection {
                 used: Mutex::new(Instant::now()),
                 away: Mutex::new(Away::new(Instant::now())),
                 leaving: AtomicBool::new(false),
+                hung_up: AtomicBool::new(false),
             }),
             timeout: None,
             heard: None,
@@ -536,6 +543,12 @@ impl Connection {
         Ok(self.line.stream.peer_addr()?)
     }
 
+    /// Closes the connection: the next look for a message finds it gone.
+    pub fn hang_up(&self) {
+        self.line.hung_up.store(true, Ordering::SeqCst);
+        let _ = self.line.stream.shutdown(std::net::Shutdown::Both);
+    }
+
     /// How long `recv` waits before failing; `None` waits forever.
     pub fn set_timeout(&mut self, t: Option<Duration>) {
         self.timeout = t;
@@ -547,6 +560,10 @@ impl Connection {
     /// `recv` to report it.
     pub fn ready(&self, wait: Duration) -> Result<bool, NetError> {
         self.line.touch();
+        // The system may not tell this side of its own closing.
+        if self.line.hung_up.load(Ordering::SeqCst) {
+            return Err(io::Error::from(io::ErrorKind::ConnectionAborted).into());
+        }
         let wait = wait.max(Duration::from_millis(1));
         Ok(readable(&self.line.stream, wait)?)
     }
@@ -917,27 +934,27 @@ mod tests {
             away
         };
         let blamed = |away: Away, s: u64| away.did_not_answer(at(s).0, at(s).1);
-        let slept = stop(4, 5, 25);
-        assert!(blamed(slept, 27) && blamed(slept, 28));
+        let slept = stop(4, 5, 70);
+        assert!(blamed(slept, 72) && blamed(slept, 73));
         // The host is found lost only after the longest wait for it.
         let mut later = slept;
-        later.round = Some(at(90));
-        assert!(blamed(later, 90));
+        later.round = Some(at(135));
+        assert!(blamed(later, 135));
         // Before the thread wakes.
         let mut asleep = Away::new(now);
         asleep.round(at(0).0, at(0).1, Duration::ZERO);
-        assert!(blamed(asleep, 20) && !blamed(asleep, 14));
+        assert!(blamed(asleep, 65) && !blamed(asleep, 59));
         // It said what it had said before the stop was noticed.
-        later.heard = at(26).0;
-        assert!(blamed(later, 90));
+        later.heard = at(71).0;
+        assert!(blamed(later, 135));
         // It went on for long after it: the stop is not why it is lost.
-        later.heard = at(41).0;
-        assert!(!blamed(later, 90));
+        later.heard = at(86).0;
+        assert!(!blamed(later, 135));
         // Shorter than the other side waits, though it looks for a new host.
         let short = stop(4, 5, 18);
         assert!(short.given_up(at(20).0, at(20).1) && !blamed(short, 20));
         // Lost before the stop, and only then the computer was slow.
-        assert!(!blamed(stop(4, 20, 40), 42));
+        assert!(!blamed(stop(4, 20, 85), 87));
         // Never away at all.
         assert!(!blamed(stop(4, 60, 61), 63));
     }

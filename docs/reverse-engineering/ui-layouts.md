@@ -4985,11 +4985,14 @@ only then, so the count stays as it is. The chat panel is drawn where that
 screen has its own, and is always up there (the original's set-up of that screen also
 calls `0x44f210`, so it may start shut there: not traced). A player who came back is
 listed as a person at once, though their empire is theirs only when the turn is played.
-A host that has said nothing for 10 seconds is red with "(not answering)" after its name, which is the port's own (4.21).
+A player, the host or another, who has said nothing for 10 seconds is red with "(not answering)" after the name, which is the port's own (4.21, 4.23).
+A battle's screens hide the chat panel, so there a line over the screen says it: at the foot of the scheduler, bombardment and
+ground screens, and under the clock of a space battle. It says who does not answer, for 10 seconds who answers again, and until the turn is over who has left.
 
 `NetworkDisconnected_Error` (`FirstMenus.dat`) is a box with OK over the main
 menu once a game has broken off (`0x4bdc00`): `MMNDISCN` "Network connection
-lost.", or `MMNHOLST` "Host empire lost the game!". The port shows the first
+lost.", or `MMNHOLST` "Host empire lost the game!". The port shows the first,
+with what happens now and how to join again in a second box under it (4.23),
 over the game, which goes on alone, when the host is gone and nobody else is left or when the
 others gave this machine up (4.15). A game that is over for the player (the end
 screen, or New Game...) leaves no box; one that is up on a screen before a game

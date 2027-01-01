@@ -90,6 +90,12 @@ pub enum Message {
     PlayerJoined {
         empire: u8,
     },
+    /// From the host: it has heard nothing from `empire`'s player for a while
+    /// ([`HOST_QUIET`](crate::HOST_QUIET)), or hears them again.
+    PlayerQuiet {
+        empire: u8,
+        quiet: bool,
+    },
     /// Where `empire`'s player is now, as the host sees them: they may have
     /// come back from another address than the one the game started with. A
     /// loopback address means the host's own machine.
@@ -156,6 +162,7 @@ pub mod kind {
     pub const DESYNC: u16 = 21;
     pub const CHOOSE_RACE: u16 = 22;
     pub const PLAYER_AT: u16 = 23;
+    pub const PLAYER_QUIET: u16 = 24;
 }
 
 /// Largest body: saves in `Resync` may be large, anything else is small.
@@ -197,6 +204,7 @@ impl Message {
             Message::PlayerLeft { .. } => kind::PLAYER_LEFT,
             Message::PlayerJoined { .. } => kind::PLAYER_JOINED,
             Message::PlayerAt { .. } => kind::PLAYER_AT,
+            Message::PlayerQuiet { .. } => kind::PLAYER_QUIET,
             Message::Chat { .. } => kind::CHAT,
             Message::Heartbeat { .. } => kind::HEARTBEAT,
             Message::HostChange { .. } => kind::HOST_CHANGE,
@@ -283,6 +291,10 @@ impl Message {
             Message::PlayerLeft { empire }
             | Message::PlayerJoined { empire }
             | Message::HostChange { empire } => w.u8(*empire),
+            Message::PlayerQuiet { empire, quiet } => {
+                w.u8(*empire);
+                w.u8(u8::from(*quiet));
+            }
             Message::PlayerAt { empire, ip } => {
                 w.u8(*empire);
                 w.string(&ip.to_string());
@@ -382,6 +394,10 @@ impl Message {
             },
             kind::PLAYER_LEFT => Message::PlayerLeft { empire: r.u8()? },
             kind::PLAYER_JOINED => Message::PlayerJoined { empire: r.u8()? },
+            kind::PLAYER_QUIET => Message::PlayerQuiet {
+                empire: r.u8()?,
+                quiet: r.u8()? != 0,
+            },
             kind::PLAYER_AT => {
                 let empire = r.u8()?;
                 let ip = r.string()?;
@@ -573,6 +589,14 @@ mod tests {
             },
             Message::PlayerLeft { empire: 1 },
             Message::PlayerJoined { empire: 1 },
+            Message::PlayerQuiet {
+                empire: 2,
+                quiet: true,
+            },
+            Message::PlayerQuiet {
+                empire: 2,
+                quiet: false,
+            },
             Message::PlayerAt {
                 empire: 1,
                 ip: [10, 0, 0, 5].into(),

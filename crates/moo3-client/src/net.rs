@@ -578,12 +578,17 @@ impl Drop for Newcomers {
 
 /// An [`Entrance`] looked after by a thread of its own, whatever the game is
 /// doing: a turn can take minutes, and a host that woke must hear meanwhile
-/// that somebody hosts here ([`Way::knock`]). Who says hello waits for the
-/// game to seat them. It shuts when this is dropped.
+/// that somebody hosts here ([`Way::knock`]). Who says hello is welcomed at
+/// once, or told why not, and then waits for the game to seat them: so they
+/// know that there is a game and that it is busy ([`BUSY_GAME`]). It shuts when
+/// this is dropped.
 struct Doorman {
     entrance: Arc<Mutex<Entrance>>,
-    callers: Receiver<Caller>,
+    callers: Receiver<Guest>,
 }
+
+/// Somebody let in: their connection, number and name.
+type Guest = (Connection, u8, String);
 
 /// How often a [`Doorman`] looks.
 const LOOK_OUT: Duration = Duration::from_millis(20);
@@ -595,9 +600,10 @@ fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Doorman {
-    fn new(entrance: Entrance) -> Doorman {
+    fn new(entrance: Entrance, host: Host) -> Doorman {
         let entrance = Arc::new(Mutex::new(entrance));
-        let (caller, callers) = channel::<Caller>();
+        let host = Arc::new(Mutex::new(host));
+        let (caller, callers) = channel::<Guest>();
         let watched = Arc::downgrade(&entrance);
         // Each caller's thread holds one.
         let there = Arc::new(());
@@ -609,9 +615,12 @@ impl Doorman {
                 match arrival {
                     Ok(Some(a)) if Arc::strong_count(&there) <= AT_THE_DOOR => {
                         let (caller, there) = (caller.clone(), there.clone());
+                        let host = host.clone();
                         thread::spawn(move || {
-                            if let Ok(c) = a.connection().and_then(Caller::hear) {
-                                let _ = caller.send(c);
+                            let caller_there = a.connection().and_then(Caller::hear);
+                            let guest = caller_there.and_then(|c| hold(&host).welcome(c));
+                            if let Ok(g) = guest {
+                                let _ = caller.send(g);
                             }
                             drop(there);
                         });
@@ -663,7 +672,8 @@ pub struct Door {
     doorman: Doorman,
     /// Whether the player was last told that others can come in.
     told_open: bool,
-    host: Host,
+    /// Who waits for the seat of one who says nothing any more.
+    waits: Option<Guest>,
     record: SaveGame,
     /// The state before the last turn played, for a returning player to go on
     /// from ([`SaveGame::store`]).
@@ -708,12 +718,28 @@ impl Door {
     /// earlier turns, to know who goes on if this host is lost. The next turn
     /// gives them their empire back. Anyone else is told why not.
     fn admit(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, me: u8, state: &GameState) {
-        let Ok(caller) = self.doorman.callers.try_recv() else {
+        let waited = self.waits.take();
+        let Some(guest) = waited.or_else(|| self.doorman.callers.try_recv().ok()) else {
             return;
         };
-        let Ok((mut conn, client, name)) = self.host.welcome(caller) else {
-            return;
+        // Their computer may have stopped without a word and be back before this
+        // host gives it up: then the old connection goes, and the next look at
+        // the players finds its seat free.
+        let called = |e: u8| {
+            let people = &self.record.start.people;
+            let k = people.iter().position(|p| p.1 == e);
+            k.map(|k| saved_empire(&self.record.start, k))
         };
+        let same = |n: String| n.trim().to_lowercase() == guest.2.trim().to_lowercase();
+        let old = seats
+            .iter()
+            .find(|s| s.is_quiet() && called(s.empire).is_some_and(same));
+        if let Some(old) = old {
+            old.conn.hang_up();
+            self.waits = Some(guest);
+            return;
+        }
+        let (mut conn, client, name) = guest;
         let address = address_of(Some(&conn));
         let start = &mut self.record.start;
         let free = |p: &(u8, u8, String)| p.1 != me && !seats.iter().any(|s| s.empire == p.1);
@@ -1056,7 +1082,7 @@ pub type Resume = Box<dyn FnOnce() -> Result<SaveGame, String> + Send>;
 /// Nobody holds up the others' start. In a new game, who comes after LAUNCH is
 /// refused: the original's lobby ends there too (`0x4a88d0`, state 6 of
 /// `0x4a86d0`), and it never answers them. Who leaves, or says nothing for
-/// [`moo3_net::DROP_AFTER`], is not waited for.
+/// [`moo3_net::LOBBY_SILENCE`], is not waited for.
 pub fn host_lobby(
     at: impl Into<HostAt>,
     versions: Versions,
@@ -1222,7 +1248,7 @@ pub fn host_lobby(
             for (i, (conn, client, who)) in guests.iter_mut().enumerate() {
                 if !conn.ready(Duration::ZERO).unwrap_or(true) {
                     let silence = quiet.get_mut(client).map(|q| q.nothing(Instant::now()));
-                    if silence.is_some_and(|s| s > moo3_net::DROP_AFTER) {
+                    if silence.is_some_and(|s| s > moo3_net::LOBBY_SILENCE) {
                         eprintln!("network: no word from {who} for too long");
                         left.push(i);
                     }
@@ -1450,7 +1476,7 @@ pub fn host_lobby(
                                 }
                                 conn.stay_heard();
                                 // One lost in the middle of a message.
-                                conn.set_timeout(Some(moo3_net::DROP_AFTER));
+                                conn.set_timeout(Some(moo3_net::LOBBY_SILENCE));
                                 guests.push((conn, client, who));
                                 if people > 0 {
                                     assigned.push(first_free(&assigned, people));
@@ -1507,6 +1533,13 @@ pub fn join_lobby(to: impl Into<JoinAt>, versions: Versions, name: String) -> Lo
     join_lobby_within(to, versions, name, moo3_net::HOST_SILENCE)
 }
 
+/// How long a player who was let in hears nothing before they are told why: a
+/// lobby speaks at once.
+const BUSY_AFTER: Duration = Duration::from_secs(3);
+/// What they are told.
+const BUSY_GAME: &str = "The others are in the middle of a turn. You come in when its battles \
+                         are over, which can take some minutes.";
+
 /// [`join_lobby`] with a host that may say nothing for `silence`.
 fn join_lobby_within(
     to: impl Into<JoinAt>,
@@ -1557,6 +1590,8 @@ fn join_lobby_within(
         // Said once the host speaks as one in a lobby does, which it does at
         // once: a game under way lets in or refuses, and then it is not true.
         let mut joined = Some(format!("Joined {to}. Waiting for the host to launch."));
+        // Let in, and nothing more: a game under way, in the middle of a turn.
+        let mut busy = Some(Instant::now() + BUSY_AFTER);
         let mut away = Vec::new();
         // How long the host has said nothing, from its first "still here" on: an
         // older program says none before the game starts.
@@ -1596,6 +1631,12 @@ fn join_lobby_within(
                 Err(TryRecvError::Disconnected) => return,
             }
             if !conn.ready(LOBBY_TICK).unwrap_or(true) {
+                if busy.is_some_and(|b| Instant::now() >= b) {
+                    busy = None;
+                    if out.send(LobbyEvent::Line(BUSY_GAME.into())).is_err() {
+                        return;
+                    }
+                }
                 let silent = quiet.as_mut().map(|q| q.nothing(Instant::now()));
                 if silent.is_some_and(|s| s > silence) {
                     let e = NetError::Io(std::io::ErrorKind::TimedOut.into());
@@ -1603,6 +1644,7 @@ fn join_lobby_within(
                 }
                 continue;
             }
+            busy = None;
             let said = conn.recv();
             if let Some(q) = &mut quiet {
                 q.heard(Instant::now());
@@ -1688,8 +1730,8 @@ fn with_door(
 ) -> Joined {
     let mut door = Door {
         told_open: entrance.is_open(),
-        doorman: Doorman::new(entrance),
-        host,
+        doorman: Doorman::new(entrance, host),
+        waits: None,
         record: SaveGame {
             build,
             data,
@@ -1886,7 +1928,7 @@ impl HostWord<'_> {
     fn quiet(&mut self, silence: Duration) {
         if let (Some(empire), true) = (self.empire, silence >= moo3_net::HOST_QUIET) {
             if !std::mem::replace(self.silent, true) {
-                let _ = self.told.send(News::Silent { empire });
+                let _ = self.told.send(News::Silent { empire, host: true });
             }
         }
     }
@@ -2523,8 +2565,8 @@ impl Successor {
         });
         let door = Door {
             told_open: entrance.is_open(),
-            doorman: Doorman::new(entrance),
-            host,
+            doorman: Doorman::new(entrance, host),
+            waits: None,
             record,
             before: self.before.clone(),
             listing,
@@ -3103,6 +3145,8 @@ impl NetTurns {
                         }
                         let mut opened = false;
                         if let (Role::Host(seats), Some(d)) = (&mut role, &mut door) {
+                            // Who was just lost may be let in again here.
+                            tell_seats(seats, &mut known, &mut away, &told);
                             d.admit(seats, empire, &last);
                             d.list(seats.len(), fallen_people(&d.record.start, &last));
                             opened = !d.told_open && d.doorman.is_open();
@@ -3727,9 +3771,9 @@ mod tests {
         assert_eq!(far.stored.as_ref().map(|s| s.played), Some(1));
         let mut guest_state = far.replay(build).unwrap();
         assert_eq!(guest_state.state_hash(), state.state_hash());
-        // A long game takes longer to play again than the host waits for a
-        // silent player; one who is still loading is not silent (4.14).
-        thread::sleep(moo3_net::DROP_AFTER + Duration::from_secs(3));
+        // A long game takes longer to play again than the host waits before it
+        // calls a player silent; one who is still loading is not (4.14).
+        thread::sleep(moo3_net::HOST_QUIET + Duration::from_secs(3));
         let came_and_went: Vec<News> = host_turns
             .news()
             .into_iter()
@@ -3869,6 +3913,14 @@ mod tests {
         GameState::with_empires(1, &GalaxyConfig::default(), &setups)
     }
 
+    const HOST_SAYS_NOTHING: News = News::Silent {
+        empire: 1,
+        host: true,
+    };
+    /// Long enough for a player to hear that the host is silent and to count as
+    /// maybe given up, and too short for the host to count as gone.
+    const LONG_SILENT: Duration = Duration::from_secs(15);
+
     /// The host closes its game: the last player hears that they are alone,
     /// at once and not at their next turn, and plays on as the host.
     #[test]
@@ -3918,12 +3970,11 @@ mod tests {
         let mut games = [0; 2].map(|_| two_patient(&state, Awake::always()));
         let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
         games[1].2.end_turn(state.clone(), mine);
-        // As long as a host waits.
-        thread::sleep(moo3_net::DROP_AFTER);
+        thread::sleep(LONG_SILENT);
         for (listener, host, mut turns) in games {
             listener.set_nonblocking(true).unwrap();
             let door = door_at(Entrance::Port(listener));
-            assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
+            assert_eq!(hear_news(&turns, 1), [HOST_SAYS_NOTHING]);
             drop(host);
             // This computer was there all the time.
             assert_eq!(stopped(&mut turns).as_deref(), Some(CUT_OFF));
@@ -3956,8 +4007,8 @@ mod tests {
     fn a_player_waits_for_the_answer_of_a_busy_host() {
         let state = two_people();
         let (listener, host, mut turns) = two_patient(&state, Awake::always());
-        thread::sleep(moo3_net::DROP_AFTER);
-        assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
+        thread::sleep(LONG_SILENT);
+        assert_eq!(hear_news(&turns, 1), [HOST_SAYS_NOTHING]);
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 thread::spawn(move || {
@@ -3993,9 +4044,9 @@ mod tests {
         let mut games = [two(&state), two(&state)];
         let mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
         games[1].2.end_turn(state.clone(), mine.clone());
-        thread::sleep(moo3_net::DROP_AFTER);
+        thread::sleep(LONG_SILENT);
         for (i, (listener, host, mut turns)) in games.into_iter().enumerate() {
-            assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
+            assert_eq!(hear_news(&turns, 1), [HOST_SAYS_NOTHING]);
             drop(host);
             // Whether the port can be had while the host has it depends on
             // the system.
@@ -4031,7 +4082,7 @@ mod tests {
             assert!(g.2.news().is_empty(), "too soon");
         }
         for (_listener, mut host, turns) in games {
-            assert_eq!(hear_news(&turns, 1), [News::Silent { empire: 1 }]);
+            assert_eq!(hear_news(&turns, 1), [HOST_SAYS_NOTHING]);
             for seq in 0..2 {
                 host.send(&Message::Heartbeat { seq }).unwrap();
             }
@@ -4086,7 +4137,7 @@ mod tests {
             turns.end_turn(state.clone(), mine);
             (turns, there)
         });
-        thread::sleep(moo3_net::DROP_AFTER);
+        thread::sleep(LONG_SILENT);
         for (_, there) in &players {
             there.shutdown(std::net::Shutdown::Both).unwrap();
         }
@@ -4134,12 +4185,61 @@ mod tests {
         };
         Door {
             told_open: entrance.is_open(),
-            doorman: Doorman::new(entrance),
-            host: Host::unlistening(versions()),
+            doorman: Doorman::new(entrance, Host::unlistening(versions())),
+            waits: None,
             record: SaveGame::new([0; 32], [0; 32], start),
             before: None,
             listing: None,
         }
+    }
+
+    /// A player's computer went off without a word, and they are back before the
+    /// host gives the old one up: they get their seat at once. Somebody of
+    /// another name does not.
+    #[test]
+    fn who_is_back_takes_the_seat_that_says_nothing() {
+        let state = two_people();
+        let (role, _silent) = host_of_two();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap().to_string();
+        listener.set_nonblocking(true).unwrap();
+        let door = Box::new(door_at(Entrance::Port(listener)));
+        let turns = NetTurns::spawn_awake(role, 1, &state, Some(door), None, Awake::always());
+        let silent = News::Silent {
+            empire: 2,
+            host: false,
+        };
+        assert_eq!(hear_news(&turns, 1), [silent]);
+        let begun = Instant::now();
+        let other = join_lobby(at.clone(), versions(), "Cy".into());
+        let said = wait_for(&other, |e| matches!(e, LobbyEvent::Failed(_)));
+        assert!(matches!(said, LobbyEvent::Failed(why) if why.contains("full")));
+        assert!(turns.news().is_empty());
+        let back = started(&join_lobby(at, versions(), "empire 2".into()));
+        assert_eq!(back.empire, 2);
+        let both = [News::Left { empire: 2 }, News::Back { empire: 2 }];
+        assert_eq!(hear_news(&turns, 2), both);
+        assert!(begun.elapsed() < Duration::from_secs(30), "waited for");
+    }
+
+    /// Who comes back in the middle of a turn is let in at once, and told why
+    /// nothing happens; an older game's player is turned away at once too.
+    #[test]
+    fn who_waits_at_the_door_is_told_why() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap().to_string();
+        listener.set_nonblocking(true).unwrap();
+        // Its game is busy: it seats nobody.
+        let door = door_at(Entrance::Port(listener));
+        let begun = Instant::now();
+        let back = join_lobby(at.clone(), versions(), "Bo".into());
+        wait_for(&back, |e| line(e) == Some(BUSY_GAME));
+        assert!(begun.elapsed() >= BUSY_AFTER);
+        let mut older = versions();
+        older.protocol -= 1;
+        let refused = join_lobby(at, older, "Bo".into());
+        wait_for(&refused, |e| matches!(e, LobbyEvent::Failed(_)));
+        drop(door);
     }
 
     /// The host's computer slept, and its player took over meanwhile: the
