@@ -1102,6 +1102,11 @@ fn a_1_3_game_of_before_the_laws_acted_loads() {
     let mut original = begun;
     original.edition = Edition::Original;
     let mut old = original.clone();
+    // Its full areas counted in the original's games too by then.
+    let before = moo3_sim::PastRules {
+        full_areas_add_worth: false,
+        ..before
+    };
     for _ in 0..5 {
         let (a, b) = (original.advance(&[]), old.advance_by(&[], before));
         assert_eq!(a.hash, b.hash);

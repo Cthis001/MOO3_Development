@@ -16,7 +16,8 @@
 
 * **Two past rules for one thing.** The points were on until protocol 149, off in both versions from 150, and are on again in 1.3. So
   `full_areas_count` asks an older field as well as its own. A rule that comes back needs both.
-* **The kept 1.3 game** has one homeworld with every area full (`build_up` in `crates/moo3-net/tests/saves.rs`), of the fourth empire.
+* **The kept 1.3 game** has one homeworld with every area full (`build_up` in `crates/moo3-net/tests/saves.rs`), of the fourth empire. So a test
+  that plays it as an original game by a build up to protocol 149 has to leave those points out (`a_1_3_game_of_before_the_laws_acted_loads`).
 * **To measure a 1.3 rule** without changing any code, play one state twice: `advance_by(&[], PastRules { the_field: true, ..Default::default() })`
   is the game without it. Take a clone each turn to see what the rule alone changes: two whole games drift apart by chance at once.
 
