@@ -162,6 +162,8 @@ begun with, whatever the menu says later; in a network game all play the host's,
   its race has a ground combat pick, and infantry is raised on the first turn.
   Since protocol 153 (`PastRules::expeditions_may_start_at_zero`, the fifth) it is called "Kept with tribute, no combat, a landing, picks
   and an expedition": a task force is sent from a black hole on the first turn.
+  Since protocol 155 (`PastRules::breakaways_lack_effects`, the sixth) it is called "Kept with tribute, no combat, a landing, picks,
+  an expedition and a breakaway": a planet breaks away on the first turn, from an empire that knows a technology with an effect.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
 
 ## When a rule changes

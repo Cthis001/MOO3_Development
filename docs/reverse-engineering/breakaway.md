@@ -177,8 +177,15 @@ orbits, and lanes in the galaxy's order.
   copied to the new one and its "known by" bit (`+0x1e8`) set as the old
   one's (`0x4af090`, `0x559a50`); the old empire's research tables are
   copied whole (`0x4af3a0`, `0x559b70`). Their effects are not: none of the
-  four calls `0x55ec90`, which adds them (original bug 130). An empire founded from the New
-  Orions also gets the five Antaran technologies (`0x55d3c0`).
+  four calls `0x55ec90`, which adds them (original bug 130). Nor is the
+  ground equipment, which that code raises too. For an empire founded from the
+  New Orions the five Antaran technologies are then set to state 0, not known
+  (`0x55d3c0` with 0), so they stay with the New Orions, as the artifacts do.
+  (These notes had it the other way round until plan row 10.32.) The port
+  lets such an empire keep them in an original game, and reads the ground equipment
+  off what is known, so it has that there too.
+  In a game of version 1.3 the new empire has the effects of all it knows, and
+  not the five (`GameState::breakaways_have_effects`, protocol 155).
 * **The capital.** Empire slot 341 (`0x675c00`) makes the planet its
   capital (`+0x84`, reason `+0x88` = 4).
 * **A name** (`0x63f020`, with the race's key): grown letter by letter
