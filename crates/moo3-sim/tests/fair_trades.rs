@@ -494,6 +494,7 @@ fn no_planet_is_asked_for_on_top_below_its_worth() {
             .flat_map(|x| &mut x.planets)
             .filter(|p| p.owner == Some(a))
         {
+            p.standing.worth = Some(50);
             for r in &mut p.body.regions {
                 r.ecosystem = -2;
                 r.population = moo3_core::Fixed::ONE;
