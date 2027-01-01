@@ -1,0 +1,24 @@
+# Handoff: fully built economy areas count in 1.3 (row 10.49), 2027-01-01
+
+## What this thread did
+
+[Plan, with the figures](../../plans/full-areas-1.3.md). Network protocol 158.
+
+* In a game of 1.3 an economy area that holds every building of its kind the owner knows adds a point to what its planet is worth
+  (`GameState::full_areas_count`, asked by `planet_value::Valuer`), when every area of the planet is built.
+* A game of the original's is as it was: same hashes, same dice, same saves. 1.3 games begun on protocol 150 to 157 load by
+  `PastRules::full_areas_idle`. Older ones had the points in both versions (`PastRules::full_areas_add_worth`).
+* How much it changes what computers attack is in the plan.
+
+## For the next 1.3 threads
+
+* **Two past rules for one thing.** The points were on until protocol 149, off in both versions from 150, and are on again in 1.3. So
+  `full_areas_count` asks an older field as well as its own. A rule that comes back needs both.
+* **The kept 1.3 game** has one homeworld with every area full (`build_up` in `crates/moo3-net/tests/saves.rs`), of the fourth empire.
+* **To measure a 1.3 rule** without changing any code, play one state twice: `advance_by(&[], PastRules { the_field: true, ..Default::default() })`
+  is the game without it. Take a clone each turn to see what the rule alone changes: two whole games drift apart by chance at once.
+
+## Left, as leads
+
+* The points are small because the original drops the fraction and never scales the sum. To make a built-up planet matter more would be a new
+  rule, not this bug.
