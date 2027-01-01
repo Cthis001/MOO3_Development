@@ -9,7 +9,8 @@
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
 //! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
 //! since 158 a homeworld whose areas are all fully built, since 159 a demand, since 161 spies whose missions and
-//! scandals count and since 163 a planet offered too little for. When a test here
+//! scandals count and since 163 a planet offered too little for.
+//! The empires settled over in it have no old claims since 166. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 
@@ -1238,6 +1239,7 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         if !end.is_empty() {
             let last = now.replay(first).unwrap();
             assert_eq!(last.tributes().len(), 2, "what 1.3 changes comes up");
+            assert_eq!(claims(&last), 0, "an empire settled over has nothing left");
             let mut early = first(&now.start);
             early.advance(&now.turns[0].orders);
             let ours = ratings(&early, early.empires[1].id);
@@ -1747,6 +1749,37 @@ fn a_game_with_tribute_never_cleared_loads() {
     assert_eq!(loaded, state);
     loaded.advance(&[]);
     assert_eq!(of(&loaded), (40, 40));
+}
+
+/// How many old claims there are at all stars.
+fn claims(s: &GameState) -> usize {
+    let systems = s.galaxy.systems.iter().flatten();
+    systems.map(|x| x.old_claims.len()).sum()
+}
+
+/// A game of 1.3 begun before bombed, half-taken and orphaned planets recovered
+/// loads with what its turns left, and sheds it on the next.
+#[test]
+fn a_game_of_1_3_with_old_claims_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.planets_never_recover).unwrap();
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for turn in 0..4 {
+        let report = state.advance_by(&[], before);
+        if turn == 0 {
+            assert_ne!(today.advance(&[]).hash.full, report.hash.full);
+            assert_eq!(claims(&today), 0);
+        }
+        save.record(&[], report.hash.full);
+    }
+    assert_ne!(claims(&state), 0);
+    let (mut loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+    loaded.advance(&[]);
+    assert_eq!(claims(&loaded), 0);
 }
 
 /// A game begun in the build before and carried on in this one loads: each
