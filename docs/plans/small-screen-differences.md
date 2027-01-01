@@ -8,7 +8,7 @@ Each was looked up in the original first. Only what differs is changed.
 |---|---|---|---|
 | 1 | Research shares moved on the Technology screen are not in a save made while it is open | Orders go out as the screen closes (`0x45bae0`), and SAVE GAME keeps no order of the turn at all (original-bugs 217) | **Change**: the save holds the orders the open screen would give if it closed now. The screen and the game stay as they are |
 | 1b | A share of 9 or 17 read 10 or 16 after a load | Closing shifts the shares again (original-bugs 144) | Leave: the same without a save. Version 1.3 keeps the shares as shown |
-| 2 | "Owned Planets" is ticked at a fresh start | None is: read from memory and seen, with three saves | Leave |
+| 2 | "Owned Planets" is ticked at a fresh start | None is: read from memory and seen, with four saves | Leave |
 | 3 | The star panel's words stand too low | The words stand where the layout puts them. The middle of the panel's own rect goes on the star (`0x56edc0`), not the ring's | **Change**: no nudges by hand, and the panel 2 up |
 | 4 | "Project status:" is missing on a loaded save | The events are in the save (`NOSYNCSV`); those of last turn are shown, newest first (`0x4588f0`) | **Change**: read them as an original save opens |
 | 5 | Escape with HISTORY open on the end screen goes to the main menu | The same (`0x4b98f0`) | Leave |

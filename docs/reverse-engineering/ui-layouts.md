@@ -865,9 +865,11 @@ planet itself, not that view.
   box ticked, after the tab was left, after the save of turn 3 was loaded, on the main menu and in a
   new QUICK GAME. Where a loaded save opens with Owned Planets ticked, it was ticked
   earlier in that run. The port does the same, in a network game too since 2027-01-01.
-  Looked at again that day, as QA saw the box ticked at every fresh start: with the saves of turns 3 and
-  15 as well, each loaded right after the program started, the word was 0 on the main menu, after the load and with
-  the Planets screen open, and the picture of turn 15 showed all eight boxes empty.
+  Looked at again that day, as QA saw the box ticked at every fresh start under Wine: on Windows, with the saves of turns 3, 15,
+  30 and 80, each loaded right after the program started, the word was 0 on the main menu, after the load and with
+  the Planets screen open, and all eight boxes were empty on the screen. The Master's notes of the Planets screen tick
+  nothing either. The word is set to 0 as its object is made (`0x4b2d8c`), before anything reads it, and each box is
+  set from it as the screen opens (`0x4c8050`), so nothing was found that could differ between two machines but a click.
 * Revolt (`0x1000`) and Unrest (`0x2000`) are one test: `0x4ce5e2` checks
   both flags at once, and with either set keeps a worst unrest state (planet
   slot `0x2c4`, `+0x14c`) of 1 to 4, whoever holds the planet. The tests for

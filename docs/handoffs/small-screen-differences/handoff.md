@@ -11,8 +11,8 @@ saves only: no network protocol, no rule of play, no new save version.
 * **The star panel stands where the original's does.** Its own middle goes on the star, not its ring's (2 higher), and its
   words are no longer moved by hand.
 * **"Project status" shows on a save just loaded**, from the save's own list (`main_screen::SavedEvents`).
-* The other eight are the original's own and stay. "Owned Planets" ticked at a fresh start was not seen in the original: three
-  saves, each right after the program started, showed it empty.
+* The other eight are the original's own and stay. "Owned Planets" ticked at a fresh start was not seen in the original on Windows:
+  four saves (turns 3, 15, 30, 80), each right after the program started, showed it empty. QA saw it ticked under Wine; why is open.
 
 ## Left, as leads
 
