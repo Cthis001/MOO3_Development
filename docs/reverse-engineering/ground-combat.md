@@ -173,9 +173,21 @@ under bombardment, for whether a side can make vertical attacks, and in
 the AI's reckoning of a force (`0x59e160`). New equipment reaches every
 unit at once, wherever it is.
 
-In the port the record is not kept but worked out from the technologies
-known (`research::Research::gear`, `ground::equipment`), so neither saves
-nor the state hash changed.
+**An empire that broke away.** Founding one (`0x4adbf0`) copies what the old
+empire knows but not the record, so it starts with row 0 of each and rises only
+by what it learns itself. The setters (`0x59fae0`, `0x59fb00`, `0x59fb20`, `0x59fb40`) are
+called by the constructor and the end of `0x55ec90` alone, and the copy of the
+designs (`0x676e40`) does not touch the record. In 188 of the original's saves 1,924 of
+2,019 records are what the empire knows; the other 95 are all of empires that
+broke away. Neea has 0, 0, 0, 0 on turn 67 and 0, 2, 0, 0 from turn 73 on, by a material it
+learned; what it knows would give 0, 2, 1, 1. The save has the record right behind the
+designs (`Empire::equipment`).
+
+In the port the equipment is worked out from the technologies known
+(`research::Research::gear`, `ground::equipment`). Where the record is not that, the
+empire keeps it (`Research::own_gear`, since protocol 157), in the hash and the
+stored state only there. In a game of 1.3 none has one: its troops have what
+their empire knows (original bug 234).
 
 ## Landing troops (pass 27; the handler is in pass 39)
 
