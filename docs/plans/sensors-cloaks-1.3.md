@@ -25,7 +25,7 @@ Two things differ from the original's figures, both in `Design::range_parts` (`c
   parts keep their order, and a sensor makes up for a cloak in the same proportion as before. 0 is the original's own figures.
 * **Only the best of each kind counts**: the best sensor or ECCM, and the best ECM or cloak. In the original different parts multiply each other.
   All nine ECM and cloaks would make 2.5 even at an eighth, a sure win again, and the four cloaks 2.0; they are cheap and small. A task force already goes by its
-  best ship when it looks and hides, so this is the same idea. Computers fit one of each in nearly all designs (702 of 712 looked at had one such part).
+  best ship when it looks and hides, so this is the same idea. Of 712 computer designs with such a part, in two of the original's saves, 702 have just one.
 
 | Part | Original | In 1.3 | | Part | Original | In 1.3 |
 |---|---|---|---|---|---|---|
@@ -99,7 +99,82 @@ The chance to hit in a hundred with a Phasor (70 up to 4500, nothing from 17583)
 2. Tests that fail, then the rule.
 3. Protocol 172, one `PastRules` entry, `rules-172*.moo3save`, the lines of `past-battles.txt` and `past-ruins.txt`.
 4. Measure: the original's saves, watched battles, then part by part in even battles. Name what is too strong; cthis decides what to tone down.
+5. Tone them down in one place, measure again, and rewrite the kept saves (they came out the same).
 
 ## Figures
 
-To come.
+From `part_by_part` in `crates/moo3-sim/tests/recharge_battles.rs`: ten ships against ten of the same design from the long game, one side fitted
+with the part, 200 battles for each line with sides and dice changing. Each cell is the battles in a hundred that the fleet with the
+part wins, then the ships it loses / the other side loses in a hundred. A few battles have no winner, so 49 or 50 is even.
+
+Guns that reach 6200, nobody watches:
+
+| The fleet has, against a plain one or as said | Original figures | Half | A quarter | **An eighth** |
+|---|---|---|---|---|
+| Nothing on either side | 49 (77 / 77) | 49 (77 / 77) | 49 (77 / 77) | 49 (77 / 77) |
+| The same, other dice | 49 (76 / 76) | 49 (76 / 76) | 49 (76 / 76) | 49 (76 / 76) |
+| ECM I | 72 (58 / 89) | 62 (67 / 81) | 61 (70 / 83) | 53 (73 / 79) |
+| ECM II | 77 (54 / 91) | 65 (63 / 86) | 60 (68 / 82) | 52 (74 / 80) |
+| ECM III | 92 (36 / 97) | 76 (55 / 90) | 66 (64 / 83) | 58 (70 / 81) |
+| ECM IV | 98 (12 / 99) | 86 (45 / 94) | 72 (58 / 88) | 64 (66 / 82) |
+| ECM IV against Sensor IV | 12 (95 / 45) | 14 (94 / 48) | 26 (89 / 60) | 38 (81 / 68) |
+| ECM V or Cloaking Device | 100 (1 / 100) | 98 (18 / 100) | 82 (50 / 92) | 72 (58 / 88) |
+| Cloaking Device against Sensor III | 94 (28 / 97) | 76 (54 / 90) | 64 (63 / 85) | 58 (70 / 81) |
+| ECM V against Sensor V | 12 (95 / 45) | 12 (95 / 46) | 15 (94 / 48) | 28 (88 / 60) |
+| Phased Cloaking | 100 (0 / 100) | 100 (6 / 100) | 93 (31 / 97) | 78 (54 / 92) |
+| Phased Cloaking against Sensor IV | 98 (16 / 100) | 81 (49 / 92) | 73 (58 / 89) | 62 (67 / 82) |
+| Reactive Cloaking | 100 (0 / 100) | 100 (1 / 100) | 98 (18 / 99) | 83 (48 / 92) |
+| Reactive Cloaking against Sensor IV | 100 (1 / 100) | 97 (16 / 100) | 82 (49 / 92) | 71 (59 / 88) |
+| Ghost Device | 100 (0 / 100) | 100 (0 / 100) | 100 (9 / 100) | 92 (39 / 96) |
+| Ghost Device against Sensor III | 100 (0 / 100) | 100 (2 / 100) | 98 (18 / 99) | 80 (50 / 92) |
+| Ghost Device against Sensor V | 100 (6 / 100) | 94 (30 / 98) | 77 (55 / 90) | 65 (63 / 86) |
+| All nine ECM and cloaks | 100 (0 / 100) | 100 (0 / 100) | 100 (9 / 100) | 92 (39 / 96) |
+| Sensor I | 84 (48 / 94) | 76 (58 / 90) | 58 (70 / 81) | 55 (74 / 79) |
+| Sensor III | 88 (45 / 95) | 88 (44 / 94) | 82 (51 / 94) | 70 (62 / 88) |
+| Sensor V | 88 (45 / 95) | 88 (45 / 95) | 88 (45 / 95) | 86 (47 / 94) |
+| Sensor V and Ghost Device | 100 (0 / 100) | 100 (0 / 100) | 100 (4 / 100) | 96 (23 / 98) |
+
+Guns that reach 12000, a watched battle, where ships have to be seen as well:
+
+| The fleet has, against a plain one or as said | Original figures | Half | A quarter | **An eighth** |
+|---|---|---|---|---|
+| Nothing on either side | 50 (64 / 64) | 50 (64 / 64) | 50 (64 / 64) | 50 (64 / 64) |
+| The same, other dice | 50 (63 / 63) | 50 (63 / 63) | 50 (63 / 63) | 50 (63 / 63) |
+| ECM I | 66 (50 / 76) | 58 (58 / 71) | 56 (60 / 69) | 50 (64 / 65) |
+| ECM II | 74 (43 / 83) | 60 (56 / 71) | 56 (60 / 69) | 52 (63 / 67) |
+| ECM III | 86 (26 / 90) | 69 (45 / 79) | 58 (58 / 71) | 56 (60 / 70) |
+| ECM IV | 96 (10 / 98) | 82 (30 / 88) | 68 (49 / 77) | 60 (58 / 73) |
+| ECM IV against Sensor IV | 12 (93 / 31) | 27 (82 / 46) | 42 (72 / 58) | 46 (68 / 62) |
+| ECM V or Cloaking Device | 100 (1 / 100) | 92 (16 / 95) | 75 (37 / 83) | 62 (52 / 74) |
+| Cloaking Device against Sensor III | 94 (18 / 95) | 77 (39 / 84) | 62 (55 / 72) | 55 (60 / 68) |
+| ECM V against Sensor V | 6 (97 / 18) | 14 (93 / 32) | 28 (82 / 46) | 40 (73 / 58) |
+| Phased Cloaking | 100 (0 / 100) | 99 (4 / 99) | 90 (22 / 93) | 74 (43 / 81) |
+| Phased Cloaking against Sensor IV | 93 (13 / 95) | 78 (36 / 85) | 62 (53 / 74) | 56 (60 / 69) |
+| Reactive Cloaking | 100 (0 / 100) | 100 (1 / 100) | 93 (15 / 95) | 75 (37 / 84) |
+| Reactive Cloaking against Sensor IV | 100 (1 / 100) | 92 (14 / 95) | 80 (34 / 86) | 60 (54 / 73) |
+| Ghost Device | 100 (0 / 100) | 100 (0 / 100) | 96 (8 / 98) | 84 (29 / 88) |
+| Ghost Device against Sensor III | 100 (0 / 100) | 100 (1 / 100) | 92 (16 / 96) | 75 (38 / 84) |
+| Ghost Device against Sensor V | 100 (3 / 100) | 89 (22 / 93) | 75 (41 / 83) | 60 (55 / 72) |
+| All nine ECM and cloaks | 100 (0 / 100) | 100 (0 / 100) | 96 (8 / 98) | 84 (29 / 88) |
+| Sensor I | 74 (45 / 83) | 61 (56 / 74) | 57 (61 / 70) | 52 (65 / 68) |
+| Sensor III | 91 (23 / 96) | 82 (37 / 89) | 67 (51 / 78) | 56 (60 / 71) |
+| Sensor V | 94 (18 / 97) | 94 (18 / 97) | 88 (28 / 93) | 74 (44 / 84) |
+| Sensor V and Ghost Device | 100 (0 / 100) | 100 (0 / 100) | 100 (2 / 100) | 96 (14 / 97) |
+
+At the original's figures all nine multiply each other; in the other columns only the best counts.
+
+* **At the original's figures the parts are too strong.** Every cloak, ECM V and nearly ECM IV win for certain, and the Ghost Device does so even
+  against a Sensor V.
+* **At an eighth** the best cloak wins 74 to 92 in a hundred against ships without a sensor, and 56 to 65 against the Sensor V of its own time.
+  ECM III to V lose to the sensor of their own time, as with the original's figures, but by less.
+* **Parts that pile up would undo it**: at an eighth, the four cloaks multiplied win 98 to 100 in a hundred against no sensor and 92 to 100 against Sensor V.
+* A plain sensor is worth nearly as much as a cloak to a fleet of short guns (Sensor V wins 86): it lets every shot in reach hit at its best, and no
+  more, so there it stops at 88 whatever the strength.
+* Missiles do not ask for the parts when nobody watches, and little when watched (23 to 28 wins with the Ghost Device; most such battles have no winner). Fighters are harder
+  to hit from far off: watched, the Ghost Device brings a carrier fleet from 44 to 80.
+* **Sensors for seeing only**, at the original's figures: with nobody watching a sensor then does nothing at all, and every cloak wins 98 to 100 in a hundred whatever
+  sensor it meets. Sensors have to help to hit, or nothing answers a cloak.
+
+### Battles of the long game
+
+REAL
