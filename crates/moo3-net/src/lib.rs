@@ -265,8 +265,10 @@ pub use turn::{
 /// 145 the version the game is played by, the original's or 1.3, in the
 /// settings (no turn plays another way for it);
 /// 146 a computer empire keeps all its troop transports or none, by the star of
-/// the last group of free task forces.
-pub const PROTOCOL: u16 = 146;
+/// the last group of free task forces;
+/// 150 a planet is worth nothing more for economy areas that hold every building
+/// known (147 to 149 are other changes').
+pub const PROTOCOL: u16 = 150;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

@@ -14320,6 +14320,56 @@ fn a_planet_keeps_its_worth_until_its_next_turn() {
     assert_eq!(worth(&mut old), None);
 }
 
+/// A planet whose economy areas hold every building known is worth no more for
+/// them: the original adds up the `+` and `-` entries of their `Cost`, and every
+/// one is an `=` (original bug 233).
+#[test]
+fn full_economy_areas_add_nothing_to_a_planets_worth() {
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::modifiers::{Combine, Entry, Tag};
+    use moo3_sim::planet_buildings::Place;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let mut races = (**s.races.as_ref().unwrap()).clone();
+    let apps = &mut races.research.applications;
+    apps.iter_mut().for_each(|a| a.building.place = None);
+    let (id, cost) = (Tag::new(&apps[0].id), Fixed::from_int(40));
+    apps[0].building.place = Some(Place::Area(AreaKind::Research));
+    apps[0].cost = Some(cost);
+    apps[0].values = vec![Entry {
+        tag: Tag::new("Cost"),
+        op: Combine::Set,
+        value: cost,
+    }];
+    s.races = Some(std::sync::Arc::new(races));
+    for app in &mut s.empires[1].tech.apps[..1] {
+        app.project = Some(moo3_sim::projects::Project {
+            state: moo3_sim::projects::state::COMPLETE,
+            ..Default::default()
+        });
+    }
+    let p = planet_at(&mut s, star, orbit);
+    for r in &mut p.body.regions {
+        r.areas.0[..2].fill(Some(AreaKind::Research));
+        r.area_buildings[..2].fill(vec![id]);
+    }
+    let p = p.clone();
+    let value = moo3_sim::planet_value::planet_value(&s, star.0 as usize, &p);
+    assert_eq!(value.areas, 0, "{value:?}");
+
+    // Saves of before were played with a point for each of them.
+    let past = moo3_sim::PastRules {
+        full_areas_add_worth: true,
+        ..Default::default()
+    };
+    let mut old = s.clone();
+    s.advance(&[]);
+    old.advance_by(&[], past);
+    let worth = |s: &mut moo3_sim::GameState| planet_at(s, star, orbit).standing.worth;
+    let regions = p.body.regions.len() as u32;
+    assert_eq!(worth(&mut old), worth(&mut s).map(|w| w + 2 * regions));
+}
+
 /// An empire's planet counts the turns since it was struck down.
 #[test]
 fn an_owned_planet_calms_down_after_a_strike() {
