@@ -443,7 +443,9 @@ line whose figure is below 0 is left out. The figures (`0x420b50`,
 | Interest on debt | `-+0x328` when below 0 (slot 302; paid the next turn as item 4) |
 
 The balances: beginning of cycle is `+0x148`, the treasury the empire's
-turn started with; end of cycle is that plus the income less the
+turn started with (copied at `0x673713`, after the spending and before the
+turn's income, so after a large gift it is far below the top bar: 0 against
+35,910 in one of the original's saves); end of cycle is that plus the income less the
 expenses; the surplus is their difference; available is the beginning
 plus the income. The update after the orders (slot 78, `0x6777c0`) pays
 items 8, 2, 7, 4, 5, 1 and 9 out of the treasury, adds `+0x334`, then
@@ -616,6 +618,9 @@ the saves, most likely because only that one had asked: planets ask for
 money when they split their budget ([`planet-governor.md`](planet-governor.md),
 "Asking for money"). Nothing clears the list, so a request that gets no
 grant waits for a later turn.
+
+In 11,856 of 11,870 turns of empires with one colony in the original's saves,
+item 0 less 5% (rounded up) is the planet's `+0x3c` in the same save.
 
 The port does the same (`budget::grants`, `GameState::grant_planets`,
 `Empire::asks`, `Budget::granting` and `granted`), and adds up the losses
