@@ -3,7 +3,11 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a computer empire keeps all its troop transports or none](docs/handoffs/transports-all-or-none/handoff.md),
+([a battle nobody fought costs no planet in 1.3](docs/handoffs/called-off-battles-1.3/handoff.md),
+[a player who comes back is let in](docs/handoffs/rejoin-host-ended/handoff.md),
+[tribute in 1.3](docs/handoffs/tribute-1.3/handoff.md),
+[the Senate's laws in 1.3](docs/handoffs/senate-laws-1.3/handoff.md),
+[a computer empire keeps all its troop transports or none](docs/handoffs/transports-all-or-none/handoff.md),
 [the version is picked on the main menu](docs/handoffs/version-list/handoff.md),
 [a player back from another address can host next](docs/handoffs/back-from-another-address/handoff.md),
 [why the port kept the Tania planets](docs/handoffs/tania-owners/handoff.md),
@@ -250,13 +254,15 @@ what they list under "Left", as do the older ones they name.
 
 [Plan and figures](docs/plans/planet-value-areas.md). Network protocol 150 (147 to 149 belong to PRs 878, 876 and 879).
 
-* **The ring is the planet's value, not its infrastructure**, and infrastructure was right on every planet. Bleoberis II was
+* **The ring is the planet's value, not its infrastructure**, and infrastructure was right on every planet but one
+  (Achird IV, by chance). Bleoberis II was
   worth 306 in the port and 297 in the original, Que II 100 and 97: both just over a step of 50.
 * **The original never gives a planet the points for fully built economy areas.** It adds up an area's `Cost` with the routine for
   `+` and `-` entries, and every one is an `=` ([original bug 233](docs/original-bugs.md), kept in both versions, not yet decided
   for 1.3). The port gave them. Turns already in the port's saves play by the old rule (`PastRules::full_areas_add_worth`).
 * **Evidence:** after one turn from six of the original's saves (turns 60 to 249) 1,387 of 1,457 owned planets have the next save's
   value exactly, 664 before. None of the 756 with such points had it.
+* **Checked:** all 247 older saves load, and every parity figure is at or above its floor (three floors raised).
 
 ## Left, as leads
 
