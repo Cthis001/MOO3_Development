@@ -57,8 +57,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 29. Nebulae do nothing | 85 | **Slower growth and no shields in 1.3** (2026-12-31), plan row 10.33 |
 | 30. Reports never shown, filters | 22, 51, 89, 94, 105, 127 | **Fix all in 1.3** (2026-12-31), plan row 10.34 |
 | 31a. Space battle rules | 72, 76, 86, 207, "Every task force starts", "Fighters now and then", "Some shadows", "The first ways" | **Fix all in 1.3** (2026-12-31), plan row 10.35 |
-| 31b. How space battles look | 102, 201, "Planets stand on their heads", "A notch of the wheel", "The shots seen" | asked |
-| 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, "troop transports sent home by the wrong star" (being added by its own thread, 2026-12-31) | 101 chosen for 1.3 on 2026-12-22 (10.5) |
+| 31b. How space battles look | 102, 201, "Planets stand on their heads", "A notch of the wheel", "The shots seen" | **Fix all in 1.3** (2026-12-31), plan row 10.36 |
+| 32. Military AI | 27, 101, 209, 159, 161, 193, 221, 228, "troop transports sent home by the wrong star" (being added by its own thread, 2026-12-31) | asked; 101 chosen for 1.3 on 2026-12-22 (10.5) |
 | 33. Governors, advisers and research goals | 12, 28, 29, 46, 47, 48, 49, 50, 78, 110, 160, 162, 195 | |
 | 34. Powers and natives counted wrong | 35, 109 | |
 | 35. Galaxy map | 199, 202, 203, 204, "A new task force is not on the star map" | |
