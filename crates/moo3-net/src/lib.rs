@@ -267,8 +267,10 @@ pub use turn::{
 /// 146 a computer empire keeps all its troop transports or none, by the star of
 /// the last group of free task forces;
 /// 147 in a game of version 1.3 the senate's laws take effect;
-/// 148 in a game of 1.3 a tribute is paid once a turn and received, whole.
-pub const PROTOCOL: u16 = 148;
+/// 148 in a game of 1.3 a tribute is paid once a turn and received, whole;
+/// 149 in a game of version 1.3 a battle called off bars nobody from a planet won
+/// in another, and a star's later battle leaves out ships that are gone.
+pub const PROTOCOL: u16 = 149;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
