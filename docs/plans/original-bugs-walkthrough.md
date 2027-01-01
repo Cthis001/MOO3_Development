@@ -70,7 +70,7 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 41. Victory screen | 121, "The arrows of a sideways", "A click on the HISTORY", "The end screen's HISTORY" | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
 | 42. Keys, notes and clock | 79, 87, 135, 143, 183, "The `m` key", "Escape can stop", "`c` pressed", "`h`, `s`, `f`", "Ctrl+S" | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
 | 43. Personnel and scheduler lists | 120, 158, 176, 197, 206 | **Fix all in 1.3** (2026-12-31), plan row 10.45 |
-| 44. Small money and building figures | 7, 13, 60 (first), 80, 81, 82, 83, 123, 128, 129, 131, 132, 1, 3, 4, 9 | |
+| 44. Small money and building figures | 7, 13, 60 (first), 80, 81, 82, 83, 123, 128, 129, 131, 132, 1, 3, 4, 9 | **Fix all in 1.3** (2026-12-31), plan row 10.46 |
 | 45. City overlay on planets | 96 | left out for now on 2026-12-22 (10.1) |
 | 46. Buildings that stop working | 100 | "do nothing now" on 2026-12-22 (10.3) |
-| 47. Too small to notice, together | 2, 5, 8, 10, 11, 15, 16, 17, 18, 20, 21, 70, 71, and the rest | |
+| 47. Too small to notice, together | 2, 5, 8, 10, 11, 15, 16, 17, 18, 20, 21, 70, 71, "I am at war with", "A comment beside a heading", "How bright a tinted", "The treasury flashes" | asked |
