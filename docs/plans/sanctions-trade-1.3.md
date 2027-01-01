@@ -68,8 +68,20 @@ Agreements move by the sheet's figures. Spaceports move little, for most of thei
 * Use is about the same: computers do not know the new effect.
 * **No computer ever ends its sanctions or embargo**, by either rule: their weight to end one is 0 in the sheet, and the promise asks for a relation that an
   embargo wears away. So the promise is checked by tests only (`tests/sanctions.rs`), and matters to people.
-* The fall of the spaceports over the whole games is not the rule's own: the same states say 2.4%. Two sets of 12 games differ by chance;
-  more seeds are to tell how much.
+* The fall of the spaceports over the whole games is not the rule's own: the same states say 2.4%. 24 more pairs (`MOO3_SEED_FROM=13`, `MOO3_GAMES=24`)
+  show how far chance goes.
+
+**24 more pairs of games**, today's rule over the one before, the mean of the games with twice its error either way:
+
+| | Today's over before |
+|---|---|
+| Agreements | 132% (113% to 154%) |
+| Spaceports | 95% (84% to 107%) |
+| Last gross product | 96% (89% to 103%) |
+
+Only the gain of the agreements is clear of chance. A small fall of the other two cannot be ruled out; on the same states spaceports lose 0.6% to 1.4%.
+The three between all empires leave the same as in the table above, within two points. Computers pronounced sanctions 494 and 486 times, raised them 316 and 338, went
+straight to an embargo 78 and 68, and ended or promised to end none.
 
 ```sh
 MOO3_INSTALL_DIR="C:/GOG Games/Master of Orion 3" MOO3_GAMES=12 MOO3_TURNS=200 MOO3_THREADS=4 cargo test -p moo3-sim --release \

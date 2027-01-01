@@ -21,8 +21,8 @@ emphasis it rolled. Before, it gave no order and the sender heard nothing.
 4. Measure after: the same offers with the same dice.
 5. Plan row, bug row, fmt, clippy, draft pull request.
 
-Left for later: the 247 older saves and parity, once the pull requests ahead (protocols 164, 166 and 167) are merged. The kept saves of 168
-are written again then.
+The older saves, parity, the original-save tests and the planet screen tests ran once for protocols 166 to 168, on `d6794854`: all pass
+([handoff](../handoffs/refuse-instead-of-silence-1.3/handoff.md), "Checks").
 
 ## Figures
 
