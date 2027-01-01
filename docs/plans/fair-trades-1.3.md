@@ -40,8 +40,9 @@ A computer empire that gets a first offer of an exchange adds up, by its own rec
 ## Row 10.20
 
 * **A demand's size** is 400 times what is asked for over the giver's gross product, 100 at most **(original)**: a quarter of the product is
-  the most. Reading it costs the relation that many diplomacy points, and its value to the one who answers is that much lower
-  **(original)**; the original meant both and always found a size of 0.
+  the most. Reading it costs the relation that many diplomacy points (as with every loss, a third of them while the relation is above
+  0, twice as many a little below), and its value to the one who answers is that much lower **(original)**; the original meant both
+  and always found a size of 0.
 * The chance that a strong empire gives in to a weak one shrinks with the size, to none at 100 **(ours)**.
 * **The tone** counts in every answer by `EmphasisModifiers` and `MissedByModifier` **(original figures)**: 60 for begging or demanding, 30,
   10 and 5 for stating, times 1 when the tone is what the other's mood wants, 0.4 one step off, 0 two off, and down to -0.8. Moods near

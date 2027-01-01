@@ -96,6 +96,9 @@ pub struct DiplomacyRules {
     pub raised_sanctions_own_row: bool,
     /// Another: a war that lapses leaves its declaration held.
     pub ended_wars_stay_declared: bool,
+    /// Not from the tables either: a rule of version 1.3, on only in a game of
+    /// it. What a demand asks for sours the relation as it is read.
+    pub demands_sour: bool,
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
     pub species: Vec<[i64; SPECIES]>,
@@ -133,6 +136,10 @@ pub struct DiplomacyRules {
     /// `MissedByModifier` `CRmult`: how much of the emphasis counts, by
     /// how far the reply roll missed it (0 to 6).
     pub missed_by: [f64; 7],
+    /// `EmphasisModifiers` and `MissedByModifier` as their sheet means them,
+    /// whatever line the heading stands on: what version 1.3 reads.
+    pub tone: [i64; 7],
+    pub tone_missed: [f64; 7],
     /// `WarLossValues` `Factor`: `Troops`, `Hull Size`, `Population`,
     /// `Univalue`, `Planets`, `VictimMult`, `EnemyOfEnemyMult`.
     pub war_loss: [f64; 7],
@@ -176,6 +183,7 @@ impl Default for DiplomacyRules {
             gifts_take_no_answer: false,
             raised_sanctions_own_row: false,
             ended_wars_stay_declared: false,
+            demands_sour: false,
             species: vec![[0; SPECIES]; SPECIES],
             government: [[0; GOVERNMENTS]; GOVERNMENTS],
             government_cut: [[0; GOVERNMENTS]; GOVERNMENTS],
@@ -191,6 +199,8 @@ impl Default for DiplomacyRules {
             emphasis: [0; 7],
             min_trade: [0; BANDS],
             missed_by: [0.0; 7],
+            tone: [0; 7],
+            tone_missed: [0.0; 7],
             war_loss: [0.0; 7],
             war_loss_means_war: [0.0; 5],
             trade: Default::default(),
@@ -344,7 +354,17 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
     // These two have their column's heading on the `RowHeadingsStart` line,
     // so to the original's reader (`0x6f5670`) they have no columns and no
     // cell of them is found (`0x6f63b0`): all stays 0, and how an offer is
-    // worded never counts.
+    // worded never counts. Version 1.3 reads them all the same.
+    if let Some(t) = sheet.table("EmphasisModifiers") {
+        for (row, v) in d.tone.iter_mut().enumerate() {
+            *v = cell(t, 0, row);
+        }
+    }
+    if let Some(t) = sheet.table("MissedByModifier") {
+        for (row, v) in d.tone_missed.iter_mut().enumerate() {
+            *v = crate::sheet::parse_number(text(t, 0, row)).unwrap_or(0.0);
+        }
+    }
     let filled = |name| sheet.table(name).filter(|t| !t.columns.is_empty());
     if let Some(t) = filled("EmphasisModifiers") {
         for (row, v) in d.emphasis.iter_mut().enumerate() {
@@ -503,6 +523,9 @@ mod tests {
             let mut set = RuleSet::default();
             set.insert(Spreadsheet::parse_str(FOREIGN_FILE, &text).unwrap());
             let d = load(&set).unwrap();
+            // Version 1.3 reads them wherever the heading stands.
+            assert_eq!((d.tone[0], d.tone[1]), (60, 3));
+            assert_eq!((d.tone_missed[0], d.tone_missed[1]), (0.5, 3.0));
             (d.emphasis, d.missed_by)
         };
         assert_eq!(read("", "Value"), ([0; 7], [0.0; 7]));
