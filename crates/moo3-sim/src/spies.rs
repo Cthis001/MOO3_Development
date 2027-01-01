@@ -3479,8 +3479,10 @@ mod tests {
         assert_eq!(all, Some(paid));
         assert!(part <= paid * left);
         // One from before, when nothing was written down, gives the full price.
-        let mut o = Office::default();
-        o.queue = vec![Some(new_recruit(&r, &mods, 3))];
+        let mut o = Office {
+            queue: vec![Some(new_recruit(&r, &mods, 3))],
+            ..Office::default()
+        };
         assert_eq!(cancel(&mut o, 0), Some(bare));
     }
 
@@ -3488,8 +3490,10 @@ mod tests {
     #[test]
     fn what_was_paid_is_kept_only_when_known() {
         let (r, mods) = (rules(), spy_mods());
-        let mut o = Office::default();
-        o.queue = vec![Some(new_recruit(&r, &mods, 3))];
+        let mut o = Office {
+            queue: vec![Some(new_recruit(&r, &mods, 3))],
+            ..Office::default()
+        };
         let hash = |o: &Office| {
             let mut h = StateHasher::new();
             h.value(o);
