@@ -4,6 +4,7 @@ This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
+[whether a trade is fair in 1.3](docs/handoffs/fair-trades-1.3/handoff.md),
 [fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
 [three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
 [two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
