@@ -249,7 +249,7 @@ impl<'a> Speech<'a, '_> {
             // the quote ends in a mark of its own.
             let joined = out.clone() + &piece;
             out = match joined.rsplit_once("\" says ") {
-                Some((quote, rest)) if rest.is_empty() => {
+                Some((quote, "")) => {
                     let quote = quote.strip_suffix('.').unwrap_or(quote);
                     let comma = if quote.ends_with(['!', '?', ',']) {
                         ""
@@ -948,7 +948,7 @@ mod tests {
                 for (kind, word) in [(d::GIFT, "gift"), (d::DEMAND, "demand"), (d::EXCHANGE, "")] {
                     let mut m = new(kind);
                     (m.status, m.reply_emphasis) = (answer, put);
-                    m.counter = vec![goods.clone()];
+                    m.counter = vec![goods];
                     for s in all("%STY %REP", cube(), &terms, &m) {
                         assert!(!s.contains("gift") && !s.contains("demand"), "{s}");
                         let ours = ["counter-offer", "terms", "besides"];
@@ -1023,7 +1023,7 @@ mod tests {
     /// A message of `kind` with what such a message carries, and its terms.
     fn carrying(kind: u8, n: u32) -> (Message, Terms) {
         let mut m = new(kind);
-        let bare = n % 3 == 0;
+        let bare = n.is_multiple_of(3);
         let mut t = Terms::default();
         if bare {
             return (m, t);
@@ -1052,9 +1052,9 @@ mod tests {
         }
         t.counter = vec![of("yours", n / 3)];
         m.tribute = 12;
-        t.tribute = Some(12).filter(|_| kind == d::PAY_TRIBUTE);
-        t.turns = Some(8).filter(|_| d::is_peace(kind));
-        t.enemy = Some("Meklar".to_owned()).filter(|_| kind == d::FULFILL_OBLIGATION);
+        t.tribute = (kind == d::PAY_TRIBUTE).then_some(12);
+        t.turns = d::is_peace(kind).then_some(8);
+        t.enemy = (kind == d::FULFILL_OBLIGATION).then_some("Meklar".to_owned());
         (m, t)
     }
 
