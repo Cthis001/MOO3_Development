@@ -809,6 +809,10 @@ pub struct PastRules {
     /// empires, and promises to end them come, only as in the original's
     /// (`GameState::sanctions_act`). As until network protocol 168.
     pub sanctions_spare_trade: bool,
+    /// In a game of 1.3 what fights in a space battle fires every second and a half,
+    /// whatever is ready then, as in the original's (`GameState::firing`). As until
+    /// network protocol 170.
+    pub fires_on_ticks: bool,
 }
 
 impl PastRules {
@@ -866,6 +870,7 @@ impl PastRules {
                 weapons_anger_nobody: false,
                 silent_without_counter: false,
                 sanctions_spare_trade: false,
+                fires_on_ticks: false,
                 ..by
             };
         } else {
@@ -878,7 +883,139 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 113] = [
+    pub const ALL: [PastRules; 114] = [
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: false,
+            weapons_anger_nobody: false,
+            silent_without_counter: false,
+            sanctions_spare_trade: false,
+            fires_on_ticks: true,
+        },
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -1009,6 +1146,7 @@ impl PastRules {
             weapons_anger_nobody: false,
             silent_without_counter: false,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1140,6 +1278,7 @@ impl PastRules {
             weapons_anger_nobody: false,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1271,6 +1410,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1402,6 +1542,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1533,6 +1674,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1664,6 +1806,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1795,6 +1938,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -1926,6 +2070,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2057,6 +2202,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2188,6 +2334,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2319,6 +2466,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2450,6 +2598,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2581,6 +2730,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2712,6 +2862,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2843,6 +2994,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -2974,6 +3126,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3105,6 +3258,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3236,6 +3390,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3367,6 +3522,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3498,6 +3654,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3629,6 +3786,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3760,6 +3918,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -3891,6 +4050,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4022,6 +4182,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4153,6 +4314,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4284,6 +4446,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4415,6 +4578,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4546,6 +4710,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4677,6 +4842,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4808,6 +4974,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -4939,6 +5106,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5070,6 +5238,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5201,6 +5370,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5332,6 +5502,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5463,6 +5634,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5594,6 +5766,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5725,6 +5898,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5856,6 +6030,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -5987,6 +6162,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6118,6 +6294,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6249,6 +6426,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6380,6 +6558,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6511,6 +6690,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6642,6 +6822,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6773,6 +6954,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -6904,6 +7086,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7035,6 +7218,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7166,6 +7350,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7297,6 +7482,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7428,6 +7614,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7559,6 +7746,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7690,6 +7878,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7821,6 +8010,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -7952,6 +8142,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8083,6 +8274,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8214,6 +8406,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8345,6 +8538,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8476,6 +8670,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8607,6 +8802,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8738,6 +8934,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -8869,6 +9066,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9000,6 +9198,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9131,6 +9330,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9262,6 +9462,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9393,6 +9594,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9524,6 +9726,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9655,6 +9858,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9786,6 +9990,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -9917,6 +10122,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10048,6 +10254,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10179,6 +10386,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10310,6 +10518,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10441,6 +10650,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10572,6 +10782,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10703,6 +10914,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10834,6 +11046,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -10965,6 +11178,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11096,6 +11310,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11227,6 +11442,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11358,6 +11574,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11489,6 +11706,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11620,6 +11838,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11751,6 +11970,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -11882,6 +12102,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12013,6 +12234,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12144,6 +12366,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12275,6 +12498,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12406,6 +12630,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12537,6 +12762,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12668,6 +12894,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12799,6 +13026,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -12930,6 +13158,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13061,6 +13290,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13192,6 +13422,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13323,6 +13554,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13454,6 +13686,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13585,6 +13818,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13716,6 +13950,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13847,6 +14082,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -13978,6 +14214,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14109,6 +14346,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14240,6 +14478,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14371,6 +14610,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14502,6 +14742,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14633,6 +14874,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14764,6 +15006,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -14895,6 +15138,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15026,6 +15270,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: false,
@@ -15157,6 +15402,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: true,
@@ -15288,6 +15534,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: true,
@@ -15419,6 +15666,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: true,
@@ -15550,6 +15798,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
         PastRules {
             migration_by_star: true,
@@ -15681,6 +15930,7 @@ impl PastRules {
             weapons_anger_nobody: true,
             silent_without_counter: true,
             sanctions_spare_trade: true,
+            fires_on_ticks: true,
         },
     ];
 
@@ -19197,6 +19447,17 @@ impl GameState {
     /// version 1.3 (bugs 63, 98, 99 and 184 of `docs/original-bugs.md`).
     pub fn sanctions_act(&self) -> bool {
         !self.edition.is_original() && !self.past.sanctions_spare_trade
+    }
+
+    /// What sets the moments weapons fire in a space battle: in a game of version 1.3 each
+    /// as soon as it has recharged, and else the original's ticks
+    /// (docs/plans/fire-at-recharge-1.3.md).
+    pub fn firing(&self) -> crate::battle::tactics::Firing {
+        if self.edition.is_original() || self.past.fires_on_ticks {
+            crate::battle::tactics::Firing::Ticks
+        } else {
+            crate::battle::tactics::Firing::Recharge
+        }
     }
 
     /// The rules of diplomacy, with what [`Self::sanctions_act`] changes in them.

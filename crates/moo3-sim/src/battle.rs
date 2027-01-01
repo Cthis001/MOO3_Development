@@ -199,6 +199,14 @@ impl CombatShip {
         !self.defenses.destroyed
     }
 
+    /// When each of its weapons that still can fire has recharged.
+    fn ready(&self) -> impl Iterator<Item = i64> + '_ {
+        let mounts = self.mounts.iter().map(|m| m.ready_at);
+        let racks = self.racks.iter().filter(|r| r.ammo > 0);
+        let bays = self.bays.iter().map(|b| b.ready_at);
+        mounts.chain(racks.map(|r| r.ready_at)).chain(bays)
+    }
+
     /// Whether bay `b`'s fighter is the first of those one item launches
     /// (`0x5238c0`). An item's bays are alike and follow each other here.
     fn launches_first(&self, b: usize) -> bool {
@@ -1068,10 +1076,7 @@ fn sides_left(ships: &[CombatShip], roll: &Roll) -> (usize, Option<u8>) {
 /// When a ship next fires, launches or looks for something to fire at;
 /// never without weapons.
 fn due(s: &CombatShip) -> i64 {
-    let mounts = s.mounts.iter().map(|m| m.ready_at);
-    let racks = s.racks.iter().filter(|r| r.ammo > 0).map(|r| r.ready_at);
-    let bays = s.bays.iter().map(|b| b.ready_at);
-    mounts.chain(racks).chain(bays).min().unwrap_or(i64::MAX)
+    s.ready().min().unwrap_or(i64::MAX)
 }
 
 /// How a side's empire stands with its enemy's, which its retreat is
@@ -2767,6 +2772,7 @@ fn unfought(
         }),
         casualties: Vec::new(),
         film: None,
+        fought: Default::default(),
     }
 }
 
@@ -3563,7 +3569,7 @@ pub fn fight_scheduled_battles(
             ground.planets_face_north();
         }
         if today {
-            ground = ground.with_tactics(&ships, &stations, tactics::FIRING, led || played);
+            ground = ground.with_tactics(&ships, &stations, state.firing(), led || played);
             if state.past.launches_spare_incoming {
                 ground.spare_incoming();
             }
@@ -3650,6 +3656,7 @@ pub fn fight_scheduled_battles(
             }),
             casualties: Vec::new(),
             film: None,
+            fought: Default::default(),
         };
         let sided: Vec<usize> = ships.iter().map(|s| usize::from(s.side)).collect();
         for (ship, hull) in ships.iter().zip(&hulls) {
@@ -3680,6 +3687,9 @@ pub fn fight_scheduled_battles(
             }
         };
         let parties: Vec<(EmpireId, Party)> = (0..ships.len()).map(party).collect();
+        let launches = ships
+            .iter()
+            .any(|s| !s.racks.is_empty() || !s.bays.is_empty());
         // Orders go by side: whoever leads one has its allies' ships to tell
         // as well (`0x5300a0`). Someone who only watches, and calls the
         // general retreat, has them unless another person leads the side.
@@ -3772,6 +3782,14 @@ pub fn fight_scheduled_battles(
         );
         record.film = film;
         record.winner = report.winner.map(|w| record.empires[usize::from(w)]);
+        record.fought = Fought {
+            length: report.ended_at,
+            limit,
+            volleys: report.volleys,
+            defends: defending,
+            launches,
+            ..Fought::default()
+        };
         // Fighters were added after the fleet's ships.
         let mut hit = Vec::new();
         let mut away = Vec::new();
@@ -3858,6 +3876,8 @@ pub fn fight_scheduled_battles(
                 .and_then(|s| s.as_mut())
                 .and_then(|s| s.planets.get_mut(p));
             let n = planet.map_or(0, |p| crate::planet_combat::lose_bases(&mut p.buildings));
+            record.fought.beaten[side] += 1;
+            record.fought.bases[side] += n;
             if n > 0 {
                 for &by in &owners[1 - side] {
                     state
@@ -4025,6 +4045,26 @@ pub struct BattleRecord {
     pub casualties: Vec<(EmpireId, i64)>,
     /// How it went, when a person's empire was in it.
     pub film: Option<Film>,
+    /// For measuring only: no rule goes by it, and no screen shows it.
+    pub fought: Fought,
+}
+
+/// What a battle came to besides its [`BattleRecord`], for measuring. Nothing of one
+/// called off or won without a fight.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Fought {
+    /// When it ended, in hundredths of a second, and when its time ran out.
+    pub length: i64,
+    pub limit: i64,
+    pub volleys: u32,
+    /// Which sides held their place as it began: on a defending mission, or with the
+    /// planet fought over.
+    pub defends: [bool; 2],
+    /// Whether anyone in it had missile racks or fighter bays.
+    pub launches: bool,
+    /// Planets beaten and bases they lost, by side.
+    pub beaten: [u32; 2],
+    pub bases: [u32; 2],
 }
 
 /// An empire that joined an ally's battle, and what it brought and lost.

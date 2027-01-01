@@ -697,6 +697,7 @@ mod tests {
             allies: Default::default(),
             casualties: vec![(a, 40)],
             film: None,
+            fought: Default::default(),
         };
         let mut at = Assault {
             orbit: 4,
@@ -760,6 +761,7 @@ mod tests {
             allies: Default::default(),
             casualties: vec![(c, 100), (b, 86)],
             film: None,
+            fought: Default::default(),
         };
         r.allies[0].push(crate::battle::Ally {
             empire: c,
@@ -890,6 +892,7 @@ mod tests {
             allies: Default::default(),
             casualties: vec![(a, 33), (b, 100)],
             film: None,
+            fought: Default::default(),
         };
         let out = battle(&r, None);
         assert_eq!(out.len(), 2);
