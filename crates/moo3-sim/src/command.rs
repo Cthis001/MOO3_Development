@@ -179,6 +179,12 @@ pub enum Command {
         special: [bool; 3],
         collateral: u8,
     },
+    /// How hard the issuer's side fights in this turn's ground battle for
+    /// the planet at `orbit` of `star`, where its plan leaves that open:
+    /// at high or low intensity. Without one the side goes by its roll. Only
+    /// in a game of version 1.3; the original loses the choice (original
+    /// bug 67) and a game of its refuses the order.
+    GroundIntensity { star: StarId, orbit: u8, high: bool },
     /// An order to the issuer's own in this turn's space battle at `star`,
     /// given `at` hundredths of a second into it; the issuer then leads
     /// the battle. See [`crate::battle_orders`].
@@ -992,6 +998,7 @@ impl Command {
             Self::DestroyPlanet { .. } => 76,
             Self::CallAlly { .. } => 77,
             Self::GroundWeapons { .. } => 78,
+            Self::GroundIntensity { .. } => 142,
             Self::BattleOrder { .. } => 79,
             Self::BattleMission { .. } => 80,
             Self::BattleTarget { .. } => 140,
@@ -1649,6 +1656,11 @@ impl CommandBuffer {
                     w.extend(special.map(u8::from));
                     w.push(*collateral);
                 }
+                Command::GroundIntensity { star, orbit, high } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(u8::from(*high));
+                }
                 Command::BattleMission {
                     star,
                     against,
@@ -2152,6 +2164,11 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     special: [r.u8()? != 0, r.u8()? != 0, r.u8()? != 0],
                     collateral: r.u8()?,
+                },
+                142 => Command::GroundIntensity {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    high: r.u8()? != 0,
                 },
                 77 => Command::CallAlly {
                     to: EmpireId(r.u32()?),
@@ -2726,6 +2743,11 @@ mod tests {
             orbit: 2,
             special: [true, false, true],
             collateral: 2,
+        })
+        .push(Command::GroundIntensity {
+            star: StarId(9),
+            orbit: 2,
+            high: true,
         })
         .push(Command::BattleMission {
             star: StarId(9),

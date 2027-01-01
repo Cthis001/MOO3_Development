@@ -5,7 +5,8 @@
 //! [`moo3_net::PROTOCOL`] was N, by `write_a_save` below;
 //! `rules-22-40ec0b2.moo3save` by the older build it names, which had the same
 //! number; `rules-N-v13.moo3save` is a game of version 1.3, with laws of the
-//! senate in force and, since 148, tribute, and since 149 a battle called off. When a test here fails after a change to the simulation, see "When
+//! senate in force since 148 tribute, since 149 a battle called off, and since 151
+//! a ground battle. When a test here fails after a change to the simulation, see "When
 //! a rule changes" in `docs/decisions/save-format.md`.
 
 #![allow(clippy::unwrap_used)]
@@ -30,17 +31,21 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_BATTLE.into();
+    s.game = WITH_GROUND.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since there is tribute in it.
+/// What the kept game of version 1.3 was called from 148 on, since there is
+/// tribute in it.
 /// `rules-147-v13.moo3save` is called as the other game and has none.
 const WITH_TRIBUTE: &str = "Kept with tribute";
 
 /// And since there is a battle called off in it too, from protocol 149.
 const WITH_BATTLE: &str = "Kept with tribute and no combat";
+
+/// And since a ground battle is ordered in it too, from protocol 151.
+const WITH_GROUND: &str = "Kept with tribute, no combat and a landing";
 
 fn start_with(auto_run: bool) -> StartGame {
     StartGame {
@@ -133,7 +138,11 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
     if v13 {
         Arc::make_mut(&mut races).senate.laws = laws();
     }
-    let fleet = match s.game == WITH_BATTLE {
+    let fights = s.game == WITH_GROUND;
+    if fights {
+        ground_rules(&mut Arc::make_mut(&mut races).ground);
+    }
+    let fleet = match [WITH_BATTLE, WITH_GROUND].contains(&s.game.as_str()) {
         true => fleets(s).fleet,
         false => Some(Arc::new(FleetRules::new(g, &Default::default()))),
     };
@@ -204,14 +213,79 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
             break;
         }
     }
-    if [WITH_TRIBUTE, WITH_BATTLE].contains(&s.game.as_str()) {
+    if fights {
+        land(&mut state, ids[0], ids[1]);
+    }
+    if [WITH_TRIBUTE, WITH_BATTLE, WITH_GROUND].contains(&s.game.as_str()) {
         tribute(&mut state, (ids[1], ids[0]), 7);
         tribute(&mut state, (ids[2], ids[3]), 9);
     }
-    if s.game == WITH_BATTLE {
+    if [WITH_BATTLE, WITH_GROUND].contains(&s.game.as_str()) {
         no_combat(&mut state, [ids[0], ids[3], ids[4]]);
     }
     state
+}
+
+/// The attacker's plan in the kept ground battle, which leaves the intensity
+/// open.
+const OPEN_PLAN: u8 = 4;
+
+/// Where a plan's rounds are in its figures (`MiscParams`).
+const ROUNDS: usize = 11;
+
+/// Made-up units and plans by which a battle goes on for a few rounds.
+fn ground_rules(rules: &mut moo3_data::rules::GroundRules) {
+    use moo3_data::rules::ground::{stat, GroundRow, GroundTable, Intensity, PlanLimits};
+    rules.plan_matrix = vec![[100; 23]; 23];
+    rules.plan_params = vec![[0; 14]; 46];
+    for plan in &mut rules.plan_params {
+        plan[ROUNDS] = 1;
+    }
+    rules.plan_limits = vec![PlanLimits::default(); 46];
+    rules.plan_limits[usize::from(OPEN_PLAN)].intensity = Intensity::Either;
+    let mut stats = [0.0; 18];
+    for (s, v) in [
+        (stat::ATTACKS, 2.0),
+        (stat::ACCURACY, 60.0),
+        (stat::ATTACK_STRENGTH, 50.0),
+        (stat::HITS, 3.0),
+        (stat::MORALE, 5.0),
+        (stat::RALLY, 5.0),
+        (stat::STRENGTH, 3.0),
+    ] {
+        stats[s] = v;
+    }
+    let grunt = GroundRow {
+        name: "Grunt".into(),
+        tag: String::new(),
+        stats,
+        special: String::new(),
+    };
+    rules.tables = vec![GroundTable {
+        name: "UnitTypes".into(),
+        rows: vec![grunt; 11],
+    }];
+}
+
+/// Troops of `from` stand on the homeworld of `on`, with some of its own.
+fn land(s: &mut GameState, from: EmpireId, on: EmpireId) {
+    use moo3_sim::ground::{place_force, GroundForce, Trooper};
+    let star = s.empire(on).unwrap().home.unwrap();
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let mut planets = system.planets.iter_mut();
+    let planet = planets.find(|p| p.owner == Some(on)).unwrap();
+    for (empire, n) in [(on, 12), (from, 14)] {
+        let force = GroundForce {
+            empire,
+            units: vec![Trooper::default(); n],
+            breaking: false,
+            kind: 0,
+            formed: None,
+            fought: false,
+            name: String::new(),
+        };
+        place_force(planet, star, force, &mut s.ground);
+    }
 }
 
 /// Two empires meet, if they have not.
@@ -397,6 +471,14 @@ fn played_from(start: StartGame) -> SaveGame {
             b.push(Command::SetName {
                 name: format!("Name {turn}"),
             });
+            // The battle for the other's homeworld, if there is one.
+            if turn == 0 && !state.ground.sieges.is_empty() {
+                let (star, orbit) = (state.ground.sieges[0].star, state.ground.sieges[0].orbit);
+                let plan = OPEN_PLAN;
+                b.push(Command::GroundPlan { star, orbit, plan });
+                let high = true;
+                b.push(Command::GroundIntensity { star, orbit, high });
+            }
             // Taxes and spending set by hand, which hold the viceroy a while.
             if turn == 2 {
                 let home = state.empires[1].home.unwrap();
@@ -654,6 +736,19 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         if !end.is_empty() {
             let last = now.replay(first).unwrap();
             assert_eq!(last.tributes().len(), 2, "what 1.3 changes comes up");
+            // The first turn's battle goes by the intensity ordered.
+            let fought = |wanted: bool| {
+                let mut orders = now.turns[0].orders.clone();
+                let mut all = orders.iter_mut().flat_map(|b| &mut b.commands);
+                let order = all.find_map(|c| match c {
+                    Command::GroundIntensity { high, .. } => Some(high),
+                    _ => None,
+                });
+                *order.unwrap() = wanted;
+                first(&now.start).advance(&orders).hash.full
+            };
+            assert_eq!(fought(true), now.turns[0].hash);
+            assert_ne!(fought(false), now.turns[0].hash);
         }
         let turns = now.turns.iter().zip(&then.turns);
         for (turn, (a, b)) in turns.enumerate() {
