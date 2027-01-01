@@ -49,7 +49,7 @@
 use crate::conn::Connection;
 use crate::message::Message;
 use crate::session::Quiet;
-use crate::turn::{dropped, listen_seat, unexpected, Heard, Seat, TurnError};
+use crate::turn::{dropped, listen_seat, lose_seat, unexpected, Heard, News, Seat, TurnError};
 use crate::wire::{Reader, WireError, Writer};
 use moo3_core::{EmpireId, StarId};
 use moo3_sim::battle_missions::Scheduled;
@@ -643,14 +643,18 @@ pub(crate) fn host_round(
         let mut i = 0;
         while i < seats.len() {
             let wait = Duration::from_millis(1);
-            match listen_seat(seats, i, &round.state, me, wait, heard, &mut Vec::new()) {
+            let mut news = Vec::new();
+            match listen_seat(seats, i, &round.state, me, wait, heard, &mut news) {
                 Ok(()) => {}
                 Err(e) if dropped(&e) => {
                     table.leaves(seats[i].empire);
-                    seats.remove(i);
+                    lose_seat(seats, i, side);
                     continue;
                 }
                 Err(e) => return Err(e),
+            }
+            for n in news {
+                side.news(n);
             }
             for m in std::mem::take(&mut seats[i].held) {
                 match m {
@@ -798,7 +802,10 @@ pub(crate) fn client_round(
                         side.told(&news);
                     }
                 }
-                other => return Err(unexpected(other)),
+                other => match News::of(&other, conn) {
+                    Some(n) => side.news(n),
+                    None => return Err(unexpected(other)),
+                },
             }
         }
         let silence = quiet.nothing(Instant::now());

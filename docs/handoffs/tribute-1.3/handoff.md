@@ -18,5 +18,5 @@
 ## Traps
 
 * 1.3 keeps no tribute figure: it is worked out from the messages kept. Read `GameState::tribute_item` and `tribute_received`, never the
-  fields of `Empire`, which are the original's totals.
+  fields of `Empire`, which are the original's (this turn's amounts; until 2027-01-01 we took them for totals over the game).
 * A tribute needs both empires alive and in contact. In a test, seat them in the senate, or contact is lost on the first turn.

@@ -779,6 +779,24 @@ pub struct PastRules {
     /// things stand, not the one its last turn left
     /// ([`crate::planet_value::Valuer::kept`]). As until network protocol 159.
     pub worth_anew: bool,
+    /// In a game of 1.3 spy missions and scandals fall as short of the original's
+    /// tables as in the original, and so do the spies' dice and the refund of one
+    /// taken out of training (`GameState::spies_count`). As until network protocol
+    /// 160.
+    pub spies_fall_short: bool,
+    /// In a game of the original's the tribute paid and received adds up over the
+    /// game, so the payer pays more every turn, and after it ends too
+    /// ([`crate::Empire::tribute_paid`]). As until network protocol 161.
+    pub tribute_never_cleared: bool,
+    /// In a game of 1.3 a planet in an exchange counts by the same share of its
+    /// worth as anything else, so close friends sell it for a quarter
+    /// (`GameState::planets_cost_full`). As from network protocol 159 to 162; before
+    /// that no exchange was weighed ([`PastRules::trades_unweighed`]).
+    pub planets_sold_cheaply: bool,
+    /// In a game of 1.3 bombed, half-taken and orphaned planets are left as in the
+    /// original's ([`GameState::planets_recover`]). As until network protocol
+    /// 165.
+    pub planets_never_recover: bool,
     /// In a game of 1.3 nuclear, biological and chemical weapons used in a ground
     /// battle cost no relations, as in the original's (`GameState::weapons_anger`).
     /// As until network protocol 166.
@@ -834,18 +852,23 @@ impl PastRules {
                 force_cuts_overshoot: false,
                 full_areas_idle: false,
                 trades_unweighed: false,
+                spies_fall_short: false,
+                planets_sold_cheaply: false,
+                planets_never_recover: false,
                 weapons_anger_nobody: false,
                 ..by
             };
         } else {
             by.breakaways_fully_equipped = false;
+            // Asked in 1.3 too while its tribute went by the original's figures.
+            by.tribute_never_cleared &= by.tribute_adds_up;
         }
         by
     }
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 107] = [
+    pub const ALL: [PastRules; 111] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -969,6 +992,526 @@ impl PastRules {
             full_areas_idle: false,
             trades_unweighed: false,
             worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: false,
+            weapons_anger_nobody: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: false,
+            planets_never_recover: true,
+            weapons_anger_nobody: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: false,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
+            weapons_anger_nobody: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: false,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
+            weapons_anger_nobody: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: false,
+            full_areas_add_worth: false,
+            ground_picks_do_nothing: false,
+            expeditions_may_start_at_zero: false,
+            breakaways_lack_effects: false,
+            force_cuts_overshoot: false,
+            breakaways_fully_equipped: false,
+            full_areas_idle: false,
+            trades_unweighed: false,
+            worth_anew: false,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1094,6 +1637,10 @@ impl PastRules {
             full_areas_idle: false,
             trades_unweighed: false,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1219,6 +1766,10 @@ impl PastRules {
             full_areas_idle: false,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1344,6 +1895,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1469,6 +2024,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1594,6 +2153,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1719,6 +2282,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1844,6 +2411,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -1969,6 +2540,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2094,6 +2669,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2219,6 +2798,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2344,6 +2927,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2469,6 +3056,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2594,6 +3185,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2719,6 +3314,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2844,6 +3443,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -2969,6 +3572,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3094,6 +3701,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3219,6 +3830,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3344,6 +3959,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3469,6 +4088,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3594,6 +4217,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3719,6 +4346,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3844,6 +4475,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -3969,6 +4604,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4094,6 +4733,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4219,6 +4862,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4344,6 +4991,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4469,6 +5120,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4594,6 +5249,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4719,6 +5378,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4844,6 +5507,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -4969,6 +5636,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5094,6 +5765,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5219,6 +5894,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5344,6 +6023,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5469,6 +6152,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5594,6 +6281,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5719,6 +6410,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5844,6 +6539,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -5969,6 +6668,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6094,6 +6797,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6219,6 +6926,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6344,6 +7055,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6469,6 +7184,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6594,6 +7313,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6719,6 +7442,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6844,6 +7571,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -6969,6 +7700,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7094,6 +7829,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7219,6 +7958,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7344,6 +8087,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7469,6 +8216,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7594,6 +8345,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7719,6 +8474,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7844,6 +8603,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -7969,6 +8732,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8094,6 +8861,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8219,6 +8990,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8344,6 +9119,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8469,6 +9248,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8594,6 +9377,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8719,6 +9506,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8844,6 +9635,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -8969,6 +9764,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9094,6 +9893,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9219,6 +10022,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9344,6 +10151,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9469,6 +10280,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9594,6 +10409,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9719,6 +10538,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9844,6 +10667,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -9969,6 +10796,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10094,6 +10925,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10219,6 +11054,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10344,6 +11183,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10469,6 +11312,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10594,6 +11441,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10719,6 +11570,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10844,6 +11699,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -10969,6 +11828,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11094,6 +11957,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11219,6 +12086,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11344,6 +12215,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11469,6 +12344,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11594,6 +12473,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11719,6 +12602,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11844,6 +12731,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -11969,6 +12860,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12094,6 +12989,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12219,6 +13118,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12344,6 +13247,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12469,6 +13376,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12594,6 +13505,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12719,6 +13634,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12844,6 +13763,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -12969,6 +13892,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13094,6 +14021,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13219,6 +14150,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13344,6 +14279,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13469,6 +14408,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13594,6 +14537,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13719,6 +14666,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13844,6 +14795,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -13969,6 +14924,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -14094,6 +15053,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
         PastRules {
@@ -14219,6 +15182,10 @@ impl PastRules {
             full_areas_idle: true,
             trades_unweighed: true,
             worth_anew: true,
+            spies_fall_short: true,
+            tribute_never_cleared: true,
+            planets_sold_cheaply: true,
+            planets_never_recover: true,
             weapons_anger_nobody: true,
         },
     ];
@@ -14311,6 +15278,11 @@ pub struct GameState {
     /// hashed or saved: empty between turns).
     #[serde(skip)]
     pub(crate) weapons_used: Vec<(EmpireId, [bool; 3])>,
+    /// What this turn's spy missions and scandals do to empires and planets, in a
+    /// game of version 1.3, until the economy's lists take it (not hashed or
+    /// saved: empty between turns).
+    #[serde(skip)]
+    pub(crate) spy_effects: Vec<(crate::spies::On, Vec<crate::modifiers::Entry>)>,
     /// Steps a test leaves out (not hashed or saved: set for a whole run).
     #[serde(skip)]
     pub skip: Skip,
@@ -14665,6 +15637,7 @@ impl GameState {
             seed,
             edition: config.edition,
             weapons_used: Vec::new(),
+            spy_effects: Vec::new(),
             turn: u32::from(small.game.turn.max(1)) - 1,
             galaxy,
             empires: e.empires.clone(),
@@ -14726,6 +15699,7 @@ impl GameState {
         // the first orders of the player's own AI.
         state.past = past;
         state.read_races_by(past);
+        state.forget_ruins();
         // What found ruins give is among them. Only the research points expected
         // next turn read it before the turn fills the lists again.
         state.feed_finders();
@@ -15190,6 +16164,7 @@ impl GameState {
             seed,
             edition: config.edition,
             weapons_used: Vec::new(),
+            spy_effects: Vec::new(),
             turn: 0,
             galaxy,
             empires,
@@ -16380,12 +17355,18 @@ impl GameState {
             .filter(|e| e.alive)
             .map(|e| e.id)
             .collect();
+        let repairs_held = self.repairs_held();
         for s in self
             .fleets
             .ships
             .iter_mut()
             .filter(|s| !s.gone && s.task_force.is_none() && alive.contains(&s.owner))
         {
+            let held = repairs_held.iter().filter(|h| h.0 == s.owner).map(|h| h.1);
+            if s.regroup > 0 {
+                let longest = s.regroup.max(crate::fleet::LONGEST_REGROUP);
+                s.regroup = s.regroup.saturating_add(held.sum()).min(longest);
+            }
             s.regroup = s.regroup.saturating_sub(1);
         }
         for e in self.empires.iter_mut().filter(|e| e.alive) {
@@ -16498,6 +17479,7 @@ impl GameState {
             // original never add their modifiers (original bug 125).
             Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
             self.apply_laws(&rules.senate);
+            self.apply_spy_effects();
             // The lists are filled before a leader dies (slot 47, then slot
             // 44), so its effects last this turn out.
             for e in &mut self.empires {
@@ -17009,7 +17991,7 @@ impl GameState {
         };
         let effects: Vec<Vec<crate::modifiers::Entry>> =
             self.empires.iter().map(Empire::effects).collect();
-        let ruins = self.past.leaves();
+        let ruins = self.leaves();
         let mut dice = self.take_dice();
         for r in restless {
             let star = moo3_core::StarId(r.star as u32);
@@ -17061,8 +18043,9 @@ impl GameState {
         );
         // An empire's planets each start their turn by counting this down
         // (`0x699100`, from the empire's own turn). Those nobody owns have no
-        // such turn, and stay struck until someone settles them.
-        let calms = self.past.nobodys_planets_calm;
+        // such turn, and stay struck until someone settles them (original bug
+        // 219), but in version 1.3.
+        let calms = self.past.nobodys_planets_calm || self.planets_recover();
         for (star, system) in self.galaxy.systems.iter_mut().enumerate() {
             let star = moo3_core::StarId(star as u32);
             for p in system.iter_mut().flat_map(|s| &mut s.planets) {
@@ -17240,7 +18223,8 @@ impl GameState {
                 if p.migration_targets == 0 || fresh.contains(&(star, p.orbit)) {
                     continue;
                 }
-                if crate::breakaway::invaded(p) && !self.past.conquests_in_battle {
+                let asks_no_more = !self.past.conquests_in_battle && !self.planets_recover();
+                if asks_no_more && crate::breakaway::invaded(p) {
                     continue;
                 }
                 let Some(e) = self.empire(owner) else {
@@ -17632,11 +18616,75 @@ impl GameState {
         !self.edition.is_original() && !self.past.force_cuts_overshoot
     }
 
+    /// Whether spy missions and scandals have their effects, and the spies' dice
+    /// and money go as the original's tables say ([`crate::spies`]): in a game of
+    /// version 1.3.
+    pub(crate) fn spies_count(&self) -> bool {
+        !self.edition.is_original() && !self.past.spies_fall_short
+    }
+
+    /// How many turns longer each empire's reserve ships wait for their repairs
+    /// this turn (`BoxDelay`, which nothing in the original reads).
+    fn repairs_held(&self) -> Vec<(EmpireId, u8)> {
+        let tag = crate::modifiers::Tag::new("BoxDelay");
+        let on = |(on, mods): &(crate::spies::On, Vec<crate::modifiers::Entry>)| {
+            let crate::spies::On::Empire(id) = *on else {
+                return None;
+            };
+            let turns = crate::modifiers::Modifiers(mods.clone()).add(tag).trunc();
+            Some((id, u8::try_from(turns).ok().filter(|&t| t > 0)?))
+        };
+        self.spy_effects.iter().filter_map(on).collect()
+    }
+
+    /// What this turn's spy missions and scandals do, in a game of version 1.3, on
+    /// top of the events' effects.
+    fn apply_spy_effects(&mut self) {
+        for (on, mods) in std::mem::take(&mut self.spy_effects) {
+            match on {
+                crate::spies::On::Empire(id) => {
+                    if let Some(e) = self.empire_mut(id).filter(|e| e.alive) {
+                        e.event_effects.extend(mods);
+                    }
+                }
+                crate::spies::On::Planet(star, orbit) => {
+                    let system = self.galaxy.systems.get_mut(star.0 as usize);
+                    let mut planets = system.into_iter().flatten().flat_map(|s| &mut s.planets);
+                    if let Some(p) = planets.find(|p| p.orbit == orbit) {
+                        p.event_effects.extend(mods);
+                    }
+                }
+            }
+        }
+    }
+
     /// Whether computer empires judge a trade by what it gives and takes
     /// ([`crate::exchange::judge`]), a demand costs its sender and the tone of a
     /// message counts: in a game of version 1.3.
     pub(crate) fn weighs_trades(&self) -> bool {
         !self.edition.is_original() && !self.past.trades_unweighed
+    }
+
+    /// Whether a planet in an exchange costs its full worth at least, also between
+    /// close friends ([`crate::exchange::judge`]): in a game of version 1.3.
+    pub(crate) fn planets_cost_full(&self) -> bool {
+        self.weighs_trades() && !self.past.planets_sold_cheaply
+    }
+
+    /// Whether bombed, half-taken and orphaned planets come right again:
+    /// version 1.3's rule (bugs 167, 168, 214, 219 and 231 of
+    /// `docs/original-bugs.md`).
+    pub(crate) fn planets_recover(&self) -> bool {
+        !self.edition.is_original() && !self.past.planets_never_recover
+    }
+
+    /// What is left of what is destroyed: nothing in a game of version 1.3, so
+    /// that it stops counting at once.
+    pub(crate) fn leaves(&self) -> crate::planet_buildings::Leaves {
+        match self.planets_recover() {
+            true => crate::planet_buildings::Leaves::Nothing,
+            false => self.past.leaves(),
+        }
     }
 
     /// Whether the senate's laws do anything: in a game of version 1.3.
@@ -18123,11 +19171,13 @@ impl GameState {
     /// with it, back to no pool, and the regions it holds on those planets go
     /// to the planet's owner at Unrest2 (empire slot 125, `0x676df0`; planet
     /// slot 314, `0x6a56f0`). Regions on a planet where none of its forces
-    /// stands stay in its name.
+    /// stands stay in its name (original bug 168), but in version 1.3.
     fn end_occupations(&mut self, dead: EmpireId) {
+        let everywhere = self.planets_recover();
         let systems = self.galaxy.systems.iter_mut().flatten();
         for p in systems.flat_map(|s| &mut s.planets) {
-            if p.owner == Some(dead) || !p.troops.iter().any(|f| f.empire == dead) {
+            let stands = everywhere || p.troops.iter().any(|f| f.empire == dead);
+            if p.owner == Some(dead) || !stands {
                 continue;
             }
             p.troops.retain(|f| f.empire != dead);
@@ -18272,7 +19322,7 @@ impl GameState {
             return None;
         }
         let (at, r, slot, b) = found[rng.range_i64(0, found.len() as i64) as usize];
-        let leaves = self.past.leaves();
+        let leaves = self.leaves();
         let planet = self.planet_at_mut(at)?;
         let region = planet.body.regions.get_mut(r)?;
         let id = region.area_buildings[slot].remove(b);
@@ -18283,12 +19333,17 @@ impl GameState {
 
     /// By [`PastRules::ruins_go_at_once`], what a turn by later rules left
     /// counts no more. A turn by that rule leaves nothing itself: the battles and
-    /// the revolts come before some of what looks at the ruins.
+    /// the revolts come before some of what looks at the ruins. Version 1.3
+    /// ([`GameState::planets_recover`]) clears both those and the old claims
+    /// that a game of an earlier build, or one of the original's saves, brings.
     fn forget_ruins(&mut self) {
-        if self.past.ruins_go_at_once {
-            let planets = self.galaxy.systems.iter_mut().flatten();
-            for p in planets.flat_map(|s| &mut s.planets) {
-                p.ruins.clear();
+        let recover = self.planets_recover();
+        if self.past.ruins_go_at_once || recover {
+            for system in self.galaxy.systems.iter_mut().flatten() {
+                system.planets.iter_mut().for_each(|p| p.ruins.clear());
+                if recover {
+                    system.old_claims.clear();
+                }
             }
         }
     }
@@ -18384,11 +19439,11 @@ impl GameState {
         (expenses, income)
     }
 
-    /// Whether tribute goes by the original's two totals
+    /// Whether tribute goes by the original's two figures of an empire
     /// ([`Empire::tribute_paid`], [`Empire::tribute_received`]), by which the
-    /// payer pays more every turn and the receiver gets nothing. In 1.3 each
-    /// turn's amount goes from the one to the other ([`Self::tributes`]), and
-    /// the totals stay as they are.
+    /// payer pays and the receiver gets nothing. In 1.3 each turn's amount goes
+    /// from the one to the other ([`Self::tributes`]), and the two figures stay
+    /// as they are.
     fn tribute_adds_up(&self) -> bool {
         self.edition.is_original() || self.past.tribute_adds_up
     }
@@ -18413,8 +19468,8 @@ impl GameState {
         mine.map(|t| t.amount).sum()
     }
 
-    /// The tribute that counts as `e`'s income: all it was ever promised in
-    /// the original, this turn's in 1.3.
+    /// The tribute that counts as `e`'s income this turn. In the original it
+    /// never reaches the treasury.
     pub fn tribute_received(&self, e: &Empire) -> i64 {
         if self.tribute_adds_up() {
             return e.tribute_received;
@@ -18761,6 +19816,13 @@ impl GameState {
         // `+0x334`); their research points add to this turn's (`+0x110`),
         // which are spent in the next ([`Self::spend_research`]).
         let adds_up = self.tribute_adds_up();
+        if adds_up && !self.past.tribute_never_cleared {
+            // The original clears both as each turn starts (slot 9, `0x672960`),
+            // once the advisers made the one paid budget item 7.
+            for e in &mut self.empires {
+                (e.tribute_received, e.tribute_paid) = (0, 0);
+            }
+        }
         for g in gains {
             if let Some(e) = self.empire_mut(g.empire) {
                 e.trade_income = e.trade_income.saturating_add(g.income);
@@ -19215,7 +20277,7 @@ impl GameState {
             // Item 4: the interest on last turn's debt.
             let interest = -e.ledger.debt_interest.min(0);
             e.owed += interest;
-            // Item 7: tribute, in the original the total paid over the game.
+            // Item 7: tribute.
             let tribute = if adds_up {
                 e.tribute_item
             } else {
@@ -19421,6 +20483,7 @@ impl GameState {
             return;
         };
         let mut rng = self.take_dice();
+        let keep = self.spies_count();
         for i in 0..self.empires.len() {
             if !self.empires[i].alive {
                 continue;
@@ -19436,7 +20499,7 @@ impl GameState {
                 &mods,
                 office,
                 id,
-                (goal, foot),
+                (goal, foot, keep),
                 &mut self.reports,
                 &mut rng,
             );
@@ -20914,7 +21977,9 @@ impl GameState {
                 // Order 0x2a pays first; a full line keeps the money.
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.treasury -= cost;
-                crate::spies::enqueue(&rules.spies, &mods, self.spies.office_mut(id), *circle);
+                let paid = self.spies_count().then_some(cost);
+                let office = self.spies.office_mut(id);
+                crate::spies::enqueue(&rules.spies, &mods, office, *circle, paid);
                 Ok(())
             }
             (Issuer::Empire(id), Command::CancelRecruit { index }) => {
@@ -23276,6 +24341,45 @@ impl crate::spies::Host for EventHost<'_> {
         self.state.past.spy_fractions_cut
     }
 
+    fn spies_count(&self) -> bool {
+        self.state.spies_count()
+    }
+
+    fn keep_effect(&mut self, on: crate::spies::On, mods: Vec<crate::modifiers::Entry>) {
+        self.state.spy_effects.push((on, mods));
+    }
+
+    fn dislike(&self, a: EmpireId, b: EmpireId) -> Option<i64> {
+        let r = self.state.diplomacy.relation(a, b);
+        let r = r.filter(|r| r.contact != 0)?;
+        Some(-i64::from(r.relation) - i64::from(r.side(a)?.casus_belli))
+    }
+
+    fn offend(&mut self, target: EmpireId, accused: EmpireId, offence: crate::spies::Offence) {
+        let party = |id| {
+            let e = self.state.empire(id)?;
+            Some(self.state.party(self.rules, e))
+        };
+        let (Some(a), Some(b)) = (party(target), party(accused)) else {
+            return;
+        };
+        let Some(r) = self.state.diplomacy.relation_mut(target, accused) else {
+            return;
+        };
+        for (tag, value) in [
+            ("CasusBel", offence.casus_belli),
+            ("DiploPts", offence.relation),
+            ("BaseCore", offence.core),
+        ] {
+            let m = crate::diplomacy::Rolled {
+                tag: crate::modifiers::Tag::new(tag),
+                op: moo3_data::modifier::Op::Add,
+                value: Fixed::from_int(value),
+            };
+            crate::diplomacy::relation_modifier(r, &a, &b, &m);
+        }
+    }
+
     /// `tStealTechnologyEffect` slot 4 (`0x680e00`): a lottery (weights
     /// squared, the `"0.2"` threshold) over the technologies the victim
     /// knows and the thief does not (`0x55be80` state 3 with an
@@ -23445,7 +24549,7 @@ impl crate::events::Host for EventHost<'_> {
             .and_then(|o| self.state.empire(o))
             .map(|e| (e.id, e.race, e.effects()));
         let rules = self.rules;
-        let ruins = self.state.past.leaves();
+        let ruins = self.state.leaves();
         let Some(planet) = self.planet_mut(at) else {
             return;
         };

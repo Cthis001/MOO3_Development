@@ -180,6 +180,12 @@ begun with, whatever the menu says later; in a network game all play the host's,
   Since protocol 159 (`PastRules::trades_unweighed`) it is called "Kept with tribute, no combat, a landing, picks,
   an expedition, a breakaway, a shortfall, full areas and a demand": on the first turn an empire reads a demand for more than a quarter
   of its gross product, from one it gets on with.
+  Since protocol 161 (`PastRules::spies_fall_short`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand and spies":
+  a mission frightens one empire's people, another ends in a scandal that names the spy's owner, and a recruit in training remembers
+  what was paid (`Recruit::paid`, stored and hashed only when known).
+  Since protocol 163 (`PastRules::planets_sold_cheaply`) it is called "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies and a planet's price":
+  an empire reads a close friend's offer of three fifths of what one of its planets is worth.
+  Protocol 166 (`PastRules::planets_never_recover`) needed no new start: empires are settled over in the kept game as it was.
   Since protocol 167 (`PastRules::weapons_anger_nobody`) a side of its ground battle that draws nuclear weapons is minded for them; the
   game needed nothing new for that and keeps its name.
 * `--rules 1.3` starts such a game with `moo3-client` (a game started at once, or `--host`) and `moo3-headless`.
@@ -196,6 +202,7 @@ byte for byte. When it fails after a change you meant to make:
    names only the crate's version, which has never changed, so this number is all
    that keeps two builds with different rules from playing together. Raise
    `VERSION` (`save.rs`) as well when the bytes of a save changed.
+   A number raised for the network's messages alone needs the kept save of step 3 as well, and nothing of step 2.
 2. Keep the rule as it was behind a new field of `PastRules`, and put it first in
    `PastRules::ALL`. An entry there is a whole build's rules: the entries of
    older builds need the new field set too. Not needed when every order an

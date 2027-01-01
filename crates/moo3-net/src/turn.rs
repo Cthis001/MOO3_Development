@@ -22,9 +22,10 @@
 //!
 //! Every machine sends `Heartbeat` every two seconds from the game's start,
 //! whatever it is doing ([`Connection::stay_heard`]). The host drops a
-//! player it hears nothing from for fifteen seconds ([`Seat::silence`]),
+//! player it hears nothing from for a minute ([`Seat::silence`]),
 //! during a turn or between turns, and a client gives up a host silent for
-//! [`HOST_SILENCE`]. Only time spent listening counts ([`Quiet`]).
+//! [`HOST_SILENCE`]. Only time spent listening counts ([`Quiet`]). After
+//! [`HOST_QUIET`] the others hear that they are waiting for a silent player.
 //!
 //! The host passes each commit on as it comes, so that everyone can show
 //! who has ended their turn ([`News`]).
@@ -114,6 +115,11 @@ pub struct Seat {
     /// ([`DROP_AFTER`]; heartbeats come every
     /// [`HEARTBEAT_EVERY`](crate::HEARTBEAT_EVERY)).
     pub silence: Duration,
+    /// How long they may say nothing before the others hear of it
+    /// ([`HOST_QUIET`]).
+    pub patience: Duration,
+    /// Whether the others have heard that they say nothing.
+    told_quiet: bool,
 }
 
 impl Seat {
@@ -128,6 +134,8 @@ impl Seat {
             held: Vec::new(),
             quiet: Quiet::new(Instant::now()),
             silence: DROP_AFTER,
+            patience: HOST_QUIET,
+            told_quiet: false,
         }
     }
 
@@ -156,6 +164,11 @@ impl Seat {
         m
     }
 
+    /// Whether the others have been told that this player says nothing.
+    pub fn is_quiet(&self) -> bool {
+        self.told_quiet
+    }
+
     /// Nothing is there from them now: whether that has been so for longer
     /// than `silence`.
     fn silent(&mut self) -> bool {
@@ -182,9 +195,10 @@ pub enum News {
     Back { empire: u8 },
     /// Where `empire`'s player is now, for this machine to find them.
     At { empire: u8, ip: IpAddr },
-    /// The host, `empire`'s player, has said nothing for [`HOST_QUIET`].
-    Silent { empire: u8 },
-    /// It says something again.
+    /// `empire`'s player, the `host` or another, has said nothing for
+    /// [`HOST_QUIET`].
+    Silent { empire: u8, host: bool },
+    /// They say something again.
     Answers { empire: u8 },
     /// The host is gone, and `empire`'s player hosts the game now.
     Hosts { empire: u8 },
@@ -200,11 +214,18 @@ pub enum News {
 
 impl News {
     /// The news a message from the host at `conn` holds, if it is news.
-    fn of(m: &Message, conn: &Connection) -> Option<News> {
+    pub(crate) fn of(m: &Message, conn: &Connection) -> Option<News> {
         Some(match *m {
             Message::Commit { turn, empire, .. } => News::Ended { turn, empire },
             Message::PlayerLeft { empire } => News::Left { empire },
             Message::PlayerJoined { empire } => News::Back { empire },
+            Message::PlayerQuiet { empire, quiet } => match quiet {
+                true => News::Silent {
+                    empire,
+                    host: false,
+                },
+                false => News::Answers { empire },
+            },
             Message::PlayerAt { empire, ip } => News::At {
                 empire,
                 ip: seen_from_here(ip, conn.peer().ok().map(|a| a.ip())),
@@ -221,10 +242,9 @@ fn seen_from_here(ip: IpAddr, host: Option<IpAddr>) -> IpAddr {
 }
 
 /// How long a client hears nothing from the host before it counts as gone.
-/// Longer than [`DROP_AFTER`]: without a host the game has to find a new one.
 pub const HOST_SILENCE: Duration = Duration::from_secs(60);
-/// How long it hears nothing before its player is told so
-/// ([`BattleSide::host_quiet`]): five heartbeats missed.
+/// How long a machine hears nothing from another before its player is told so
+/// ([`BattleSide::host_quiet`], [`News::Silent`]): five heartbeats missed.
 pub const HOST_QUIET: Duration = Duration::from_secs(10);
 
 /// How long a machine waiting for the others looks for messages before it
@@ -299,30 +319,6 @@ pub fn host_say(
     relay(seats, state, None, (me, to, text), &mut Vec::new())
 }
 
-/// The next turn message from seat `i`, passing on any chat that comes
-/// first.
-fn seat_recv(
-    seats: &mut [Seat],
-    i: usize,
-    state: &GameState,
-    me: Option<u8>,
-    heard: &mut Vec<Heard>,
-) -> Result<Message, TurnError> {
-    if !seats[i].held.is_empty() {
-        return Ok(seats[i].held.remove(0));
-    }
-    loop {
-        match seats[i].recv()? {
-            Message::Chat { to, text } => {
-                let from = seats[i].empire;
-                relay(seats, state, me, (from, to, &text), heard)?;
-            }
-            Message::Heartbeat { .. } => {}
-            m => return Ok(m),
-        }
-    }
-}
-
 /// Between turns, the host reads the chat waiting on every seat (each
 /// waits at most `wait` for something to come) and passes it on. Returns
 /// the lines for the host's own player (`me`).
@@ -359,6 +355,9 @@ pub fn host_listen_news(
     Ok(heard)
 }
 
+/// Reads what seat `i` has sent, waiting at most `wait` while it has no turn
+/// message. The others, and `news`, hear when its player falls silent and when
+/// they answer again.
 pub(crate) fn listen_seat(
     seats: &mut [Seat],
     i: usize,
@@ -369,7 +368,14 @@ pub(crate) fn listen_seat(
     news: &mut Vec<News>,
 ) -> Result<(), TurnError> {
     // Also with their commit read already: one who goes then is gone at once.
-    while seats[i].conn.ready(wait)? {
+    loop {
+        let wait = match seats[i].held.is_empty() {
+            true => wait,
+            false => Duration::ZERO,
+        };
+        if !seats[i].conn.ready(wait)? {
+            break;
+        }
         match seats[i].recv()? {
             Message::Chat { to, text } => {
                 let from = seats[i].empire;
@@ -394,17 +400,82 @@ pub(crate) fn listen_seat(
     if seats[i].silent() {
         return Err(too_quiet().into());
     }
+    let s = &mut seats[i];
+    let quiet = s.quiet.so_far() >= s.patience;
+    if std::mem::replace(&mut s.told_quiet, quiet) != quiet {
+        let empire = s.empire;
+        for s in seats.iter_mut().filter(|s| s.empire != empire) {
+            // Who is gone is found when next read.
+            let _ = s.conn.send(&Message::PlayerQuiet { empire, quiet });
+        }
+        news.push(match quiet {
+            true => News::Silent {
+                empire,
+                host: false,
+            },
+            false => News::Answers { empire },
+        });
+    }
+    Ok(())
+}
+
+/// Takes out seat `i`, whose player is gone, and tells the others.
+pub(crate) fn lose_seat(seats: &mut Vec<Seat>, i: usize, side: &mut dyn BattleSide) {
+    let empire = seats.remove(i).empire;
+    for s in seats.iter_mut() {
+        // Who is gone is found when next read.
+        let _ = s.conn.send(&Message::PlayerLeft { empire });
+    }
+    side.news(News::Left { empire });
+}
+
+/// Sends each player what `of` makes for them. Who cannot be reached loses
+/// their seat.
+fn send_each(
+    seats: &mut Vec<Seat>,
+    side: &mut dyn BattleSide,
+    of: impl Fn(&Seat) -> Vec<Message>,
+) -> Result<(), TurnError> {
+    let mut i = 0;
+    while i < seats.len() {
+        let words = of(&seats[i]);
+        match words.iter().try_for_each(|m| seats[i].conn.send(m)) {
+            Ok(()) => i += 1,
+            Err(NetError::Io(_)) => lose_seat(seats, i, side),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+/// Waits until every player has sent their next turn message, listening to all
+/// of them at once: two who are silent hold the others up no longer than one.
+/// Who is gone loses their seat; `stops` as for [`read_seats`].
+fn hear_all(
+    seats: &mut Vec<Seat>,
+    state: &GameState,
+    me: Option<u8>,
+    stops: bool,
+    heard: &mut Vec<Heard>,
+    side: &mut dyn BattleSide,
+) -> Result<(), TurnError> {
+    while seats.iter().any(|s| s.held.is_empty()) {
+        read_seats(seats, state, me, LOOK, stops, heard, side)?;
+    }
     Ok(())
 }
 
 /// Between a turn's messages, the host reads once what each player has sent,
 /// waiting at most `wait` for each. A player who is gone loses their seat, and
-/// the others hear of it while they wait.
+/// the others hear of it while they wait. With `stops`, a host that has lost
+/// its last player may stop the turn for it ([`BattleSide::alone`]): only until
+/// the turn's orders are known.
 fn read_seats(
     seats: &mut Vec<Seat>,
     state: &GameState,
     me: Option<u8>,
     wait: Duration,
+    stops: bool,
     heard: &mut Vec<Heard>,
     side: &mut dyn BattleSide,
 ) -> Result<(), TurnError> {
@@ -414,14 +485,11 @@ fn read_seats(
         match listen_seat(seats, i, state, me, wait, heard, &mut news) {
             Ok(()) => i += 1,
             Err(e) if dropped(&e) => {
-                let empire = seats.remove(i).empire;
-                if seats.is_empty() && side.alone() {
+                if stops && seats.len() == 1 && side.alone() {
+                    seats.clear();
                     return Err(TurnError::Alone);
                 }
-                for s in seats.iter_mut() {
-                    let _ = s.conn.send(&Message::PlayerLeft { empire });
-                }
-                side.news(News::Left { empire });
+                lose_seat(seats, i, side);
                 continue;
             }
             Err(e) => return Err(e),
@@ -457,6 +525,14 @@ fn seat_returned(
                 hash,
             });
         }
+        let silent = seats.iter().filter(|s| s.told_quiet);
+        for empire in silent.map(|s| s.empire).collect::<Vec<_>>() {
+            let word = Message::PlayerQuiet {
+                empire,
+                quiet: true,
+            };
+            let _ = seats[i].conn.send(&word);
+        }
         for s in seats.iter_mut() {
             let _ = s.conn.send(&Message::PlayerJoined { empire });
         }
@@ -477,7 +553,7 @@ fn gather_commits(
 ) -> Result<(), TurnError> {
     loop {
         let mut missing = false;
-        read_seats(seats, state, me, LOOK, heard, side)?;
+        read_seats(seats, state, me, LOOK, true, heard, side)?;
         for seat in seats.iter_mut() {
             if let std::collections::btree_map::Entry::Vacant(slot) = commits.entry(seat.empire) {
                 if seat.held.is_empty() {
@@ -663,7 +739,7 @@ pub fn host_turn_fought(
     let mut revealed: BTreeMap<u8, (CommandBuffer, Digest)> = BTreeMap::new();
     let_go_of_fallen(state, seats);
     // Writing to a player who has left can lose the goodbye they sent.
-    read_seats(seats, state, my_empire, Duration::ZERO, heard, side)?;
+    read_seats(seats, state, my_empire, Duration::ZERO, true, heard, side)?;
     if let (Some(e), Some(b)) = (my_empire, mine) {
         let salt = new_salt();
         let hash = commit_hash(&b, &salt);
@@ -679,45 +755,29 @@ pub fn host_turn_fought(
         }
     }
     gather_commits(seats, state, my_empire, &mut commits, heard, side)?;
-    let mut i = 0;
-    while i < seats.len() {
-        let s = &mut seats[i];
-        let sent = commits
-            .iter()
-            .filter(|(&empire, _)| empire != s.empire)
-            .try_for_each(|(&empire, &hash)| s.conn.send(&Message::Commit { turn, empire, hash }))
-            .and_then(|()| s.conn.send(&Message::RevealRequest { turn }));
-        match sent {
-            Ok(()) => i += 1,
-            Err(NetError::Io(_)) => {
-                seats.remove(i);
-            }
-            Err(e) => return Err(e.into()),
-        }
-    }
-    let mut i = 0;
-    while i < seats.len() {
-        let empire = seats[i].empire;
-        match seat_recv(seats, i, state, my_empire, heard) {
-            Ok(Message::Reveal {
+    send_each(seats, side, |s| {
+        let others = commits.iter().filter(|(&empire, _)| empire != s.empire);
+        let commit = |(&empire, &hash): (&u8, &Digest)| Message::Commit { turn, empire, hash };
+        let ask = Message::RevealRequest { turn };
+        others.map(commit).chain([ask]).collect()
+    })?;
+    hear_all(seats, state, my_empire, true, heard, side)?;
+    for s in seats.iter_mut() {
+        let empire = s.empire;
+        match s.held.remove(0) {
+            Message::Reveal {
                 turn: t,
                 buffer,
                 salt,
                 ..
-            }) if t == turn => {
+            } if t == turn => {
                 if !reveal_matches(&commits[&empire], &buffer, &salt) {
                     return Err(TurnError::Cheat { empire });
                 }
                 revealed.insert(empire, (buffer, salt));
             }
-            Ok(other) => return Err(unexpected(other)),
-            Err(e) if dropped(&e) => {
-                seats.remove(i);
-                continue;
-            }
-            Err(e) => return Err(e),
+            other => return Err(unexpected(other)),
         }
-        i += 1;
     }
     // One buffer for them all: a second from the system would be refused.
     let mut changes = CommandBuffer::new(moo3_sim::Issuer::System, turn);
@@ -741,14 +801,10 @@ pub fn host_turn_fought(
         orders.push((changes, [0; 32]));
     }
     orders.extend(revealed.into_values());
-    seats.retain_mut(|s| {
-        s.conn
-            .send(&Message::TurnOrders {
-                turn,
-                orders: orders.clone(),
-            })
-            .is_ok()
-    });
+    send_each(seats, side, |_| {
+        let orders = orders.clone();
+        vec![Message::TurnOrders { turn, orders }]
+    })?;
     let buffers: Vec<CommandBuffer> = orders.into_iter().map(|(b, _)| b).collect();
     let before = state.clone();
     let report = state.advance(&buffers);
@@ -765,24 +821,17 @@ pub fn host_turn_fought(
     } else {
         (report, buffers)
     };
+    hear_all(seats, state, my_empire, false, heard, side)?;
     let mut bad = None;
-    let mut i = 0;
-    while i < seats.len() {
-        let empire = seats[i].empire;
-        match seat_recv(seats, i, state, my_empire, heard) {
-            Ok(Message::StateHash { turn: t, hash }) if t == report.turn => {
+    for s in seats.iter_mut() {
+        match s.held.remove(0) {
+            Message::StateHash { turn: t, hash } if t == report.turn => {
                 if let Some(d) = compare(t, &report.hash, &hash) {
-                    bad.get_or_insert((empire, d));
+                    bad.get_or_insert((s.empire, d));
                 }
             }
-            Ok(other) => return Err(unexpected(other)),
-            Err(e) if dropped(&e) => {
-                seats.remove(i);
-                continue;
-            }
-            Err(e) => return Err(e),
+            other => return Err(unexpected(other)),
         }
-        i += 1;
     }
     match bad {
         None => {

@@ -7,8 +7,9 @@
 use moo3_core::EmpireId;
 use moo3_net::turn::Seat;
 use moo3_net::{
-    build_id, client_turn_fought, data_id, host_turn_fought, BattleMove, BattleNews, BattleSide,
-    BattleStep, Connection, Host, Meeting, TakesPart, Versions, PHASES, PROTOCOL,
+    build_id, client_turn_fought, commit_hash, data_id, host_turn_fought, new_salt, BattleMove,
+    BattleNews, BattleSide, BattleStep, Connection, Host, Meeting, Message, News, TakesPart,
+    Versions, PHASES, PROTOCOL,
 };
 use moo3_sim::battle_orders::Order;
 use moo3_sim::{battle_orders::Party, TurnReport};
@@ -29,27 +30,33 @@ fn versions() -> Versions {
 /// star: two small ones of the first's against a big one of the second's.
 /// With no relation yet the two are hostile.
 fn game() -> GameState {
-    game_of(0)
+    game_of(0, &["Ann", "Bo"])
 }
 
 /// The same with ships that are no warships (design mission 7): the
 /// computer would have both sides hold their position, and no fight.
 fn quiet_game() -> GameState {
-    game_of(7)
+    game_of(7, &["Ann", "Bo"])
 }
 
-fn game_of(mission: u32) -> GameState {
+/// The first with a third person, who is in no battle.
+fn game_of_three() -> GameState {
+    game_of(0, &["Ann", "Bo", "Cy"])
+}
+
+fn game_of(mission: u32, people: &[&str]) -> GameState {
     use moo3_core::{Fixed, ShipId, StarId};
     use moo3_sim::combat::{Armor, Defenses, Weapon};
     use moo3_sim::fleet::{CombatProfile, Design, HullKind, Ship};
-    let setups = ["Ann", "Bo"].map(|name| EmpireSetup {
-        name: name.into(),
+    let setup = |name: &&str| EmpireSetup {
+        name: (*name).into(),
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
         banner: Default::default(),
         picks: None,
-    });
+    };
+    let setups: Vec<_> = people.iter().map(setup).collect();
     let mut s = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
     let gun = Weapon {
         max_accuracy: Fixed::ONE,
@@ -408,4 +415,93 @@ fn a_battle_the_computer_would_call_off_is_still_its_peoples() {
     let (here, _, guest) = play_from(quiet_game, &mut host, guest);
     assert!(host.shown > 0 && guest.shown > 0);
     assert_eq!(here.2.schedule[0].came, Came::CalledOff);
+}
+
+/// Somebody who watches nothing, is done with each phase at once, and notes
+/// what they learn of the other players.
+#[derive(Default)]
+struct Bystander(Vec<News>);
+
+impl BattleSide for Bystander {
+    fn shown(&mut self, _: &GameState, _: &GameState, _: &TurnReport) {}
+
+    fn next(&mut self, _: Duration) -> Option<BattleMove> {
+        Some(BattleMove::Step(BattleStep::Done))
+    }
+
+    fn news(&mut self, n: News) {
+        if !matches!(n, News::Ended { .. }) {
+            self.0.push(n);
+        }
+    }
+}
+
+/// A player freezes in the scheduler. The others hear that they say nothing and
+/// that they are gone while the turn's battles still run, and the turn goes on.
+#[test]
+fn everyone_hears_of_a_player_who_freezes_in_the_battles() {
+    let s = game_of_three();
+    let [a, b, c] = [1, 2, 3].map(|i| s.empires[i].id.0 as u8);
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let join = move || {
+        let mut conn = Connection::connect(addr).unwrap();
+        conn.hello(&versions(), "p").unwrap();
+        conn
+    };
+    // Who plays the turn up to its battles by hand, and then says nothing.
+    let freezes = thread::spawn(move || {
+        let (mut conn, state) = (join(), game_of_three());
+        let (turn, empire, salt) = (state.turn, b, new_salt());
+        let buffer = no_orders(EmpireId(b.into()), &state);
+        let hash = commit_hash(&buffer, &salt);
+        conn.send(&Message::Commit { turn, empire, hash }).unwrap();
+        loop {
+            match conn.recv() {
+                Ok(Message::RevealRequest { .. }) => {
+                    let (buffer, salt) = (buffer.clone(), salt);
+                    let reveal = Message::Reveal {
+                        turn,
+                        empire,
+                        buffer,
+                        salt,
+                    };
+                    conn.send(&reveal).unwrap();
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+    });
+    let (conn_b, _, _) = host.accept().unwrap();
+    let waits = thread::spawn(move || {
+        let (mut conn, mut state) = (join(), game_of_three());
+        let (mut side, mine) = (Bystander::default(), no_orders(EmpireId(c.into()), &state));
+        let heard = &mut Vec::new();
+        client_turn_fought(&mut state, &mut conn, c, mine, heard, &mut side).unwrap();
+        (state.state_hash().full, side.0)
+    });
+    let (conn_c, _, _) = host.accept().unwrap();
+    let mut seats = vec![Seat::new(conn_b, b), Seat::new(conn_c, c)];
+    for s in &mut seats {
+        s.patience = Duration::from_secs(3);
+    }
+    seats[0].silence = Duration::from_secs(6);
+    let (mut state, mut side) = (game_of_three(), Bystander::default());
+    let own = no_orders(EmpireId(a.into()), &state);
+    let heard = &mut Vec::new();
+    host_turn_fought(&mut state, Some(a), Some(own), &mut seats, heard, &mut side).unwrap();
+    let (theirs, told) = waits.join().unwrap();
+    let both = vec![
+        News::Silent {
+            empire: b,
+            host: false,
+        },
+        News::Left { empire: b },
+    ];
+    assert_eq!([side.0, told], [both.clone(), both]);
+    assert_eq!(theirs, state.state_hash().full);
+    assert_eq!(seats.iter().map(|s| s.empire).collect::<Vec<_>>(), [c]);
+    drop(seats);
+    freezes.join().unwrap();
 }

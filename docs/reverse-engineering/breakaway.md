@@ -216,7 +216,8 @@ Run for every planet by its star's last step of the turn (star slot 63,
   (`0x699100`), so a struck planet keeps its last people for a few turns.
   That turn is part of an empire's (`0x6b5010`): once nobody owns the planet the
   counter stands still, and migrants from other planets never choose it again
-  (original bug 219, `PastRules::nobodys_planets_calm`). Colony ships do not ask
+  (original bug 219, `PastRules::nobodys_planets_calm`; in version 1.3 it runs
+  down there too). Colony ships do not ask
   the counter and settle it.
   Lost with the counter still at 5, the reason is 0, a conquest. The
   constructor sets 0 and `0x6a27a0` (destroyed) -1. In the port
@@ -266,8 +267,8 @@ once took it for an AI ship budget that read the empire's count) and
 `0x6a7a54`; `0x697aa0` (in the planet code, which divides the answer by
 100) is taken to be one too. So nothing more clears the flag.
 
-**Tribute (9.5).** Item 7 is the tribute paid over the game and the income's
-tribute received is the received total (`+0x33c`, slot 299); both are in
+**Tribute (9.5).** Item 7 is the tribute paid this turn and the income's
+tribute received is this turn's too (`+0x33c`, slot 299); both are in
 the port's `cash_flow` now (see [diplomacy.md](diplomacy.md), "Tribute
 (9.5)").
 

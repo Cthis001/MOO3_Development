@@ -445,7 +445,8 @@ people on Keoan VIII were settled over. In all five planets of the autosaves
 settled over while others still lived there the entries stayed (turns 72, 79
 twice, 81 and 199). Port: `system::OldClaim`, read from a save's references
 and kept by `StarSystem::settle_claims`
-([original-bugs.md](../original-bugs.md), 167).
+([original-bugs.md](../original-bugs.md), 167). Version 1.3 keeps none (plan row
+10.31).
 
 **A person's way (`0x44d290`).** The flags are 10, then 0 when that way costs
 nothing (there is none). The first star gets no exemption in the tree
@@ -1959,11 +1960,11 @@ most `A`.
 **Fixed items.** Items 0 to 3 start at 0. Items 4 to 9 are what the
 empire owes: 4 debt interest (`-+0x328` when below 0), 5 robotic labour
 (`+0x2c4`), 6 negative trade (`-+0x334`), 7 tribute (`+0x340`, the
-tribute paid over the whole game; the update after the orders pays it,
+tribute paid this turn; the update after the orders pays it,
 see [diplomacy.md](diplomacy.md), "Tribute (9.5)"), 8 the spies' upkeep
 (intelligence office slot 30), 9 maintenance (`+0x2bc + +0x2c0`). The
-adviser's income (`0x678050`) also counts the tribute received over the
-game (`+0x33c`, slot 299). The port has these since 9.5
+adviser's income (`0x678050`) also counts the tribute received this
+turn (`+0x33c`, slot 299). The port has these since 9.5
 (`Empire::tribute_paid`, `tribute_received`, `tribute_item`,
 `Command::TributeBudget`).
 

@@ -669,6 +669,10 @@ pub fn demand(
 /// being counted. When it is the first, the original takes the side for
 /// empty and drops the whole exchange; kept, but not in version 1.3
 /// ([`GameState::weighs_trades`]).
+///
+/// Where a planet costs its full worth ([`GameState::planets_cost_full`]) it offers
+/// at least that for one it asks for, by what the planet is worth to it, and
+/// gives none of its own in an exchange that it would refuse.
 pub fn exchange(
     state: &GameState,
     me: EmpireId,
@@ -676,19 +680,44 @@ pub fn exchange(
     percent: i64,
     rng: &mut GameRng,
 ) -> Option<[Vec<Item>; 2]> {
+    let full = state.planets_cost_full();
     let goods = |giver, taker| match state.past.technologies_only_traded {
         true => technologies(state, giver, taker, me, None),
+        false if full => all_goods(state, giver, taker, me),
         false => drawn_goods(state, giver, taker, me),
     };
     let mine = wanted(goods(me, other));
     let theirs = wanted(goods(other, me));
-    balance(mine, theirs, percent, state.weighs_trades(), rng)
+    let shares = [percent, if full { percent.max(100) } else { percent }];
+    let sides = balance(mine, theirs, shares, state.weighs_trades(), rng)?;
+    let [gives, asks] = &sides;
+    let refused = full && gives.iter().any(is_planet) && sum(asks, 0) < priced(gives, 0, shares);
+    (!refused).then_some(sides)
+}
+
+fn is_planet(item: &Item) -> bool {
+    matches!(item.goods, Goods::Planet { .. })
+}
+
+/// These shares, in percent, of what the items are worth to one side: the first of
+/// technologies and promises, the second of planets. Rounded up.
+fn priced(list: &[Item], who: usize, shares: [i64; 2]) -> i64 {
+    (weighted(list, who, shares) + 99).div_euclid(100)
+}
+
+/// [`priced`] before it is divided by 100.
+fn weighted(list: &[Item], who: usize, [others, planets]: [i64; 2]) -> i64 {
+    let of = |i: &Item| {
+        let share = if is_planet(i) { planets } else { others };
+        i64::from(i.worth[who]).saturating_mul(share)
+    };
+    list.iter().map(of).fold(0, i64::saturating_add)
 }
 
 fn balance(
     mut mine: Vec<(Item, i64)>,
     mut theirs: Vec<(Item, i64)>,
-    percent: i64,
+    shares: [i64; 2],
     one_will_do: bool,
     rng: &mut GameRng,
 ) -> Option<[Vec<Item>; 2]> {
@@ -699,8 +728,8 @@ fn balance(
         };
         asks.push(item);
     }
-    let least = percent * sum(&asks, 0) / 100;
-    let most = (percent + 10) * sum(&asks, 0) / 100;
+    let least = weighted(&asks, 0, shares) / 100;
+    let most = weighted(&asks, 0, shares.map(|s| s + 10)) / 100;
     let mut gives = Vec::new();
     let mut counted = 0;
     while counted < MAX_ITEMS {
@@ -723,14 +752,16 @@ fn balance(
 
 /// What a computer empire wants besides, to take what `other` proposed
 /// (`0x620a70`): one thing worth to the other, as its own to give, 2% to
-/// 8% of the other's gross product, give or take a tenth.
+/// 8% of the other's gross product, give or take a tenth. No planet that the
+/// other would sell below its worth ([`sells_cheaply`]).
 pub fn counter(
     state: &GameState,
     me: EmpireId,
-    other: EmpireId,
+    message: &Message,
     gross_product: i64,
     rng: &mut GameRng,
 ) -> Option<Item> {
+    let other = message.from;
     let mut list = match state.past.technologies_only_traded {
         true => all_goods(state, other, me, other),
         false => drawn_goods(state, other, me, other),
@@ -738,7 +769,34 @@ pub fn counter(
     let dice = rng.range_i64(1, 5) + rng.range_i64(1, 5);
     let (low, high) = price(gross_product, dice);
     list.retain(|(i, _)| low < i64::from(i.worth[0]) && i64::from(i.worth[0]) < high);
+    let cheap = sells_cheaply(state, me, message);
+    list.retain(|(i, _)| !cheap.contains(&i.goods));
     take(&mut list, rng)
+}
+
+/// The planets that the sender of an exchange would give for less than it may
+/// ([`least`]) if they were asked for on top, so that a computer empire in its
+/// place would refuse. None where a planet does not cost its full worth
+/// ([`GameState::planets_cost_full`]), and none for another kind of message.
+fn sells_cheaply(state: &GameState, me: EmpireId, message: &Message) -> Vec<Goods> {
+    let other = message.from;
+    let known = state
+        .races
+        .as_ref()
+        .zip(state.diplomacy.relation(me, other));
+    let Some((rules, r)) = known.filter(|_| state.planets_cost_full()) else {
+        return Vec::new();
+    };
+    if message.kind != d::EXCHANGE {
+        return Vec::new();
+    }
+    let gets = sum(&message.items[1], 0);
+    let cheap = |i: &Item| {
+        let gives: Vec<Item> = message.items[0].iter().chain([i]).copied().collect();
+        gets < least(&rules.diplomacy, r.relation, (&gives, 0), true)
+    };
+    let all = planets(state, other, me, other).into_iter().map(|e| e.0);
+    all.filter(cheap).map(|i| i.goods).collect()
 }
 
 /// How a computer empire sees a proposal of goods in version 1.3
@@ -758,13 +816,20 @@ pub struct Verdict {
 /// The most that a generous exchange adds to the roll.
 const GENEROUS: i64 = 25;
 
-/// What an empire must get at least for what it `gives` at this relation: the
-/// share of `MinTradeAmt`, which the original uses to put an exchange together,
-/// rounded up.
-fn least(rules: &moo3_data::rules::diplomacy::DiplomacyRules, relation: i32, gives: i64) -> i64 {
+/// What an empire must get at least for what it `gives` at this relation, by the
+/// worth to that side of the message: the share of `MinTradeAmt`, which the
+/// original uses to put an exchange together, rounded up. With `full`, a
+/// planet counts by its whole worth where the share is less.
+fn least(
+    rules: &moo3_data::rules::diplomacy::DiplomacyRules,
+    relation: i32,
+    (gives, who): (&[Item], usize),
+    full: bool,
+) -> i64 {
     let band = crate::foreign_ai::band(&rules.relation_bar, relation);
     let percent = rules.min_trade.get(band).copied().unwrap_or(0);
-    (gives.max(0).saturating_mul(percent) + 99).div_euclid(100)
+    let planets = if full { percent.max(100) } else { percent };
+    priced(gives, who, [percent, planets]).max(0)
 }
 
 /// How the computer empire that gets `message` sees it by what it gives and
@@ -772,13 +837,15 @@ fn least(rules: &moo3_data::rules::diplomacy::DiplomacyRules, relation: i32, giv
 /// the relation alone.
 ///
 /// An exchange must bring it [`least`]; a quarter of each percent of what it
-/// gives that comes on top helps, to 25. A demand is the harder to accept the more it
+/// gives that comes on top helps, to 25. With `full` a planet costs its whole worth at
+/// least ([`GameState::planets_cost_full`]). A demand is the harder to accept the more it
 /// asks for ([`d::demand_size`], of its `gross_product`).
 pub fn judge(
     rules: &moo3_data::rules::diplomacy::DiplomacyRules,
     r: &d::Relation,
     message: &Message,
     gross_product: i64,
+    full: bool,
 ) -> Verdict {
     match message.kind {
         d::DEMAND => {
@@ -791,7 +858,7 @@ pub fn judge(
         }
         d::EXCHANGE => {
             let (gets, gives) = (received(message), sum(&message.items[1], 1));
-            let more = gets - least(rules, r.relation, gives);
+            let more = gets - least(rules, r.relation, (&message.items[1], 1), full);
             if more < 0 {
                 return Verdict {
                     short: -more,
@@ -817,7 +884,8 @@ pub fn judge(
 
 /// What a computer empire wants besides to take an unfair exchange in version
 /// 1.3: one thing worth to it at least what it is `short` of, and to the other,
-/// as its own to give, no more than a counter-offer may ask for ([`counter`]).
+/// as its own to give, no more than a counter-offer may ask for ([`counter`]), nor a
+/// planet below its worth.
 pub fn make_fair(
     state: &GameState,
     me: EmpireId,
@@ -835,6 +903,8 @@ pub fn make_fair(
         let new = message.items[0].iter().all(|o| o.goods != i.goods);
         new && worth >= short && costs < high
     });
+    let cheap = sells_cheaply(state, me, message);
+    list.retain(|(i, _)| !cheap.contains(&i.goods));
     take(&mut list, rng)
 }
 
@@ -856,7 +926,8 @@ fn price(gross_product: i64, dice: i64) -> (i64, i64) {
 /// them (`0x5bc780` reads `+8`), but for a planet by its worth to its
 /// owner; kept. In version 1.3 ([`GameState::weighs_trades`]) they count by what
 /// giving them costs, and the roll is no help with an exchange that they make
-/// unfair ([`judge`]).
+/// unfair ([`judge`]). One in which it gives a planet must be fair either way
+/// ([`GameState::planets_cost_full`]).
 pub fn takes_counter(
     state: &GameState,
     rules: &moo3_data::rules::diplomacy::DiplomacyRules,
@@ -870,12 +941,18 @@ pub fn takes_counter(
     let roll = rng.range_i64(1, 101) + i64::from(d::message_value(r, message));
     let row = rules.messages.get(usize::from(message.kind));
     let weighs = state.weighs_trades();
-    let fair = || {
-        let gives = sum(&message.items[0], 0) + sum(&message.counter, 0);
-        sum(&message.items[1], 0) >= least(rules, r.relation, gives)
-    };
+    let full = state.planets_cost_full();
+    let gives: Vec<Item> = message.items[0]
+        .iter()
+        .chain(&message.counter)
+        .copied()
+        .collect();
+    let fair = || sum(&message.items[1], 0) >= least(rules, r.relation, (&gives, 0), full);
     if row.is_some_and(|k| roll > k.max_counter) && (!weighs || fair()) {
         return true;
+    }
+    if full && gives.iter().any(is_planet) && !fair() {
+        return false;
     }
     let wanted: i64 = message
         .counter
@@ -1069,12 +1146,31 @@ mod tests {
             let mut rng = GameRng::new(seed);
             for one_will_do in [false, true] {
                 let asks = vec![item(9, 100)];
-                let both = balance(mine.clone(), asks, 75, one_will_do, &mut rng);
+                let both = balance(mine.clone(), asks, [75; 2], one_will_do, &mut rng);
                 let [gives, asks] = both.unwrap();
                 assert_eq!(asks.len(), 1);
                 assert_eq!(sum(&gives, 0), 80, "the dear one is put back");
             }
         }
+    }
+
+    #[test]
+    fn a_planet_asked_for_is_paid_in_full() {
+        let star = StarId(0);
+        let goods = Goods::Planet { star, orbit: 0 };
+        let worth = [100, 100];
+        let mine = |worth| vec![item(1, worth), item(3, 500)];
+        for seed in 0..20 {
+            let mut rng = GameRng::new(seed);
+            let asks = vec![(Item { goods, worth }, 1)];
+            let both = balance(mine(110), asks.clone(), [25, 100], true, &mut rng);
+            assert_eq!(sum(&both.unwrap()[0], 0), 110);
+            let cheap = balance(mine(30), asks.clone(), [25, 25], true, &mut rng);
+            assert_eq!(sum(&cheap.unwrap()[0], 0), 30);
+            assert_eq!(balance(mine(30), asks, [25, 100], true, &mut rng), None);
+        }
+        let both = [Item { goods, worth }, item(1, 100).0];
+        assert_eq!(priced(&both, 0, [25, 100]), 125);
     }
 
     #[test]
@@ -1091,16 +1187,16 @@ mod tests {
         let mut rng = GameRng::new(1);
         let theirs = vec![item(9, 100)];
         assert_eq!(
-            balance(vec![item(1, 80)], theirs.clone(), 75, false, &mut rng),
+            balance(vec![item(1, 80)], theirs.clone(), [75; 2], false, &mut rng),
             None
         );
         // Version 1.3 sends it.
-        let both = balance(vec![item(1, 80)], theirs.clone(), 75, true, &mut rng);
+        let both = balance(vec![item(1, 80)], theirs.clone(), [75; 2], true, &mut rng);
         assert_eq!(both.unwrap().map(|l| sum(&l, 0)), [80, 100]);
         // Nor is too little, or nothing to ask for.
         for one in [false, true] {
             for theirs in [theirs.clone(), Vec::new()] {
-                let none = balance(vec![item(1, 20)], theirs, 75, one, &mut rng);
+                let none = balance(vec![item(1, 20)], theirs, [75; 2], one, &mut rng);
                 assert_eq!(none, None);
             }
         }

@@ -157,6 +157,8 @@ pub struct SpyRules {
     pub misc: Vec<[i64; ROWS]>,
     /// The same with the fractions cut, as games until protocol 127 had it.
     pub misc_cut: Vec<[i64; ROWS]>,
+    /// The same as written, for games of version 1.3: `-1.5` is -1.5.
+    pub misc_exact: Vec<[Fixed; ROWS]>,
     /// `SpyPanicMods`: oppression multipliers for the three groups of
     /// governments, then the luck and the loyalty the roll is taken from.
     pub panic: [Fixed; 5],
@@ -392,6 +394,9 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
             };
             s.misc = read(all_digits);
             s.misc_cut = read(atoi);
+            s.misc_exact = (0..columns)
+                .map(|c| std::array::from_fn(|row| decimal(Some(t), c, row)))
+                .collect();
         }
         let t = sheet.table("SpyPanicMods");
         for (i, p) in s.panic.iter_mut().enumerate() {
@@ -605,6 +610,10 @@ mod tests {
         assert_eq!(s.skill_mod(1, row::PAPERS), 7);
         assert_eq!(s.misc(1, row::INSERTION), -15);
         assert_eq!(s.misc_cut[1][row::INSERTION], -1);
+        assert_eq!(
+            s.misc_exact[1][row::INSERTION],
+            Fixed::from_ratio(-3, 2).unwrap()
+        );
         assert_eq!(s.panic[1], Fixed::from_ratio(3, 2).unwrap());
         assert!(s.missions.is_empty());
     }

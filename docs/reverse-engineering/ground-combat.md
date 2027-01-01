@@ -774,7 +774,8 @@ planet is the old owner's in everything:
   computer player next runs (`0x654780`), or the person's turn opens.
 * A planet whose *first* region an invader holds gets no other check: it does not
   revolt, die out or stop being a migration target until the invader has all of it
-  or is gone (original bug 214).
+  or is gone (original bug 214). Version 1.3 makes those checks all the same
+  (plan row 10.31).
 * A region that empties keeps its owner while the planet has one (`0x6be030` looks
   at planet `+0x14`). The port gave an emptied region back to the planet's owner,
   so an invader could lose what it held and a won planet was not wholly won.
