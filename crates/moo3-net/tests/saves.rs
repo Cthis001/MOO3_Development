@@ -1793,7 +1793,7 @@ fn rules_no_turn_asks_change_none() {
     let wrong = at_once(&all, |&n| {
         let past = numbered(n);
         let begun = games.iter().map(|g| (first(&g.start), &g.turns[..3]));
-        let none = vec![moo3_net::SavedTurn {
+        let none = [moo3_net::SavedTurn {
             orders: Vec::new(),
             hash: 0,
         }];
