@@ -148,8 +148,9 @@ fn earlier_builds_keep_their_rule() {
                 full_areas_idle: true,
                 ..past
             };
-            let counts = !past.full_areas_idle && !edition.is_original();
-            let want = match past.full_areas_add_worth || counts {
+            // Since network protocol 158 they count again, in 1.3.
+            let again = !edition.is_original() && !past.full_areas_idle;
+            let want = match past.full_areas_add_worth || again {
                 true => areas(&mut start.clone()),
                 false => 0,
             };

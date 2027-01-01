@@ -284,8 +284,13 @@ pub use turn::{
 /// 157 in a game of the original's the troops of an empire that breaks away start
 /// with the lowest equipment, and the New Orions' own five stay with them too;
 /// 158 in a game of 1.3 an economy area that holds every building its owner
-/// knows adds a point to what its planet is worth.
-pub const PROTOCOL: u16 = 158;
+/// knows adds a point to what its planet is worth;
+/// 159 in a game of 1.3 computer empires judge a trade by what it gives and takes,
+/// a demand sours the relation by what it asks for and the tone of a message
+/// counts;
+/// 160 garrisons, the defence order, exchanges, capitals, grants, forced labour and
+/// war losses go by the value a planet's last turn left, as in the original.
+pub const PROTOCOL: u16 = 160;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

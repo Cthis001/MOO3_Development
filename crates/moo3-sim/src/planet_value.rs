@@ -254,7 +254,7 @@ pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireI
     let owner = planet.owner.and_then(|o| state.empire(o));
     let living = owner.and_then(|o| rules.race_for(o.id, o.race));
     let living = living.map(|i| crate::migration::people_of(&i));
-    let mut sum = region_worth(rules, e, planet, living);
+    let mut sum = region_worth(rules, e, planet, living, state.weighs_trades());
     let cost = crate::planet_buildings::costs(&rules.research, &planet.buildings);
     sum += cost * owner.map_or(Fixed::ONE, |o| o.heavy_foot);
     let l = &planet.economy;
@@ -275,13 +275,15 @@ pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireI
 /// the empire's technologies, times their gravity efficiency; and its
 /// people. A region of the empire's own species should count more, but
 /// counts only its people times 1.7, or 1.2 of another race: the original
-/// puts that in place of the rest. An empty region goes as the empire's
-/// own, so it counts nothing. `owner` is the planet's owner's own people.
+/// puts that in place of the rest. With `own_land`, as in version 1.3
+/// ([`GameState::weighs_trades`]), it counts both. An empty region goes as the
+/// empire's own, so it counts nothing. `owner` is the planet's owner's own people.
 fn region_worth(
     rules: &crate::homeworld::RaceRules,
     e: &crate::empire::Empire,
     planet: &Planet,
     owner: Option<crate::system::People>,
+    own_land: bool,
 ) -> Fixed {
     use crate::modifiers::{fixed_from_f64, Modifiers, Tag};
     let Some(info) = rules.race_for(e.id, e.race) else {
@@ -301,9 +303,12 @@ fn region_worth(
         if who.species == me.species {
             let more = if who.race == me.race { 1.7 } else { 1.2 };
             sum += r.population * fixed_from_f64(more);
-            continue;
+            if !own_land {
+                continue;
+            }
+        } else {
+            sum += r.population;
         }
-        sum += r.population;
         if !seen.iter().any(|s| s.0 == who) {
             let Some(people) = rules.people(who) else {
                 continue;

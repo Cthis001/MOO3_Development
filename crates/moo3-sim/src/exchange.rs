@@ -292,7 +292,8 @@ pub fn technologies(
 /// (item slots 7 and 8, `0x5b9960` and `0x5b9a60`). To its owner it is
 /// worth 3 times its value more when that is above 200, and all of that
 /// twice when most people there are the owner's own. Asked for a planet,
-/// the original adds those 3 times to the sender's side instead; kept.
+/// the original adds those 3 times to the sender's side instead; kept, but not
+/// in version 1.3 ([`GameState::weighs_trades`]).
 ///
 /// [`planet_value::worth_to`]: crate::planet_value::worth_to
 pub fn planets(
@@ -341,7 +342,7 @@ fn planet_items(
             let value = values.kept(star, p);
             if !drawn && i64::from(value) > DEAR_PLANET {
                 let more = 3 * i64::from(value);
-                if sender == giver {
+                if sender == giver || state.weighs_trades() {
                     give += more;
                 } else {
                     take += more;
@@ -666,7 +667,8 @@ pub fn demand(
 ///
 /// An item that brings its side into that range ends the search without
 /// being counted. When it is the first, the original takes the side for
-/// empty and drops the whole exchange; kept.
+/// empty and drops the whole exchange; kept, but not in version 1.3
+/// ([`GameState::weighs_trades`]).
 pub fn exchange(
     state: &GameState,
     me: EmpireId,
@@ -680,13 +682,14 @@ pub fn exchange(
     };
     let mine = wanted(goods(me, other));
     let theirs = wanted(goods(other, me));
-    balance(mine, theirs, percent, rng)
+    balance(mine, theirs, percent, state.weighs_trades(), rng)
 }
 
 fn balance(
     mut mine: Vec<(Item, i64)>,
     mut theirs: Vec<(Item, i64)>,
     percent: i64,
+    one_will_do: bool,
     rng: &mut GameRng,
 ) -> Option<[Vec<Item>; 2]> {
     let mut asks = vec![take(&mut theirs, rng)?];
@@ -711,6 +714,7 @@ fn balance(
         } else if worth > most {
             gives.pop();
         } else {
+            counted += usize::from(one_will_do);
             break;
         }
     }
@@ -737,6 +741,103 @@ pub fn counter(
     take(&mut list, rng)
 }
 
+/// How a computer empire sees a proposal of goods in version 1.3
+/// ([`judge`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Verdict {
+    /// What is added to its roll ([`d::weighed_reply_roll`]).
+    pub points: i64,
+    /// How much more an exchange would have to give it to be fair, above 0
+    /// when it is not.
+    pub short: i64,
+    /// Of 100 times that a strong empire gives in to a weak one, how often it
+    /// still does.
+    pub mercy: i64,
+}
+
+/// The most that a generous exchange adds to the roll.
+const GENEROUS: i64 = 25;
+
+/// What an empire must get at least for what it `gives` at this relation: the
+/// share of `MinTradeAmt`, which the original uses to put an exchange together,
+/// rounded up.
+fn least(rules: &moo3_data::rules::diplomacy::DiplomacyRules, relation: i32, gives: i64) -> i64 {
+    let band = crate::foreign_ai::band(&rules.relation_bar, relation);
+    let percent = rules.min_trade.get(band).copied().unwrap_or(0);
+    (gives.max(0).saturating_mul(percent) + 99).div_euclid(100)
+}
+
+/// How the computer empire that gets `message` sees it by what it gives and
+/// takes, in version 1.3 (`docs/plans/fair-trades-1.3.md`). The original asks
+/// the relation alone.
+///
+/// An exchange must bring it [`least`]; a quarter of each percent of what it
+/// gives that comes on top helps, to 25. A demand is the harder to accept the more it
+/// asks for ([`d::demand_size`], of its `gross_product`).
+pub fn judge(
+    rules: &moo3_data::rules::diplomacy::DiplomacyRules,
+    r: &d::Relation,
+    message: &Message,
+    gross_product: i64,
+) -> Verdict {
+    match message.kind {
+        d::DEMAND => {
+            let size = d::demand_size(message, gross_product);
+            Verdict {
+                points: -size,
+                short: 0,
+                mercy: 100 - size,
+            }
+        }
+        d::EXCHANGE => {
+            let (gets, gives) = (received(message), sum(&message.items[1], 1));
+            let more = gets - least(rules, r.relation, gives);
+            if more < 0 {
+                return Verdict {
+                    short: -more,
+                    ..Verdict::default()
+                };
+            }
+            let points = match gives {
+                ..=0 => GENEROUS,
+                _ => (more.saturating_mul(25) / gives).min(GENEROUS),
+            };
+            Verdict {
+                points,
+                short: 0,
+                mercy: 100,
+            }
+        }
+        _ => Verdict {
+            mercy: 100,
+            ..Verdict::default()
+        },
+    }
+}
+
+/// What a computer empire wants besides to take an unfair exchange in version
+/// 1.3: one thing worth to it at least what it is `short` of, and to the other,
+/// as its own to give, no more than a counter-offer may ask for ([`counter`]).
+pub fn make_fair(
+    state: &GameState,
+    me: EmpireId,
+    message: &Message,
+    gross_product: i64,
+    short: i64,
+    rng: &mut GameRng,
+) -> Option<Item> {
+    let other = message.from;
+    let mut list = drawn_goods(state, other, me, other);
+    let (_, high) = price(gross_product, 8);
+    list.retain(|(i, _)| {
+        let [costs, worth] = i.worth.map(i64::from);
+        // Not what it offers already.
+        let new = message.items[0].iter().all(|o| o.goods != i.goods);
+        new && worth >= short && costs < high
+    });
+    take(&mut list, rng)
+}
+
 /// What a counter-offer's item must be worth more and less than.
 fn price(gross_product: i64, dice: i64) -> (i64, i64) {
     let share = Fixed::from_int(gross_product * dice).div_int(1000);
@@ -753,7 +854,9 @@ fn price(gross_product: i64, dice: i64) -> (i64, i64) {
 ///
 /// The wanted items count by what they are worth to the empire that wants
 /// them (`0x5bc780` reads `+8`), but for a planet by its worth to its
-/// owner; kept.
+/// owner; kept. In version 1.3 ([`GameState::weighs_trades`]) they count by what
+/// giving them costs, and the roll is no help with an exchange that they make
+/// unfair ([`judge`]).
 pub fn takes_counter(
     state: &GameState,
     rules: &moo3_data::rules::diplomacy::DiplomacyRules,
@@ -766,13 +869,19 @@ pub fn takes_counter(
     }
     let roll = rng.range_i64(1, 101) + i64::from(d::message_value(r, message));
     let row = rules.messages.get(usize::from(message.kind));
-    if row.is_some_and(|k| roll > k.max_counter) {
+    let weighs = state.weighs_trades();
+    let fair = || {
+        let gives = sum(&message.items[0], 0) + sum(&message.counter, 0);
+        sum(&message.items[1], 0) >= least(rules, r.relation, gives)
+    };
+    if row.is_some_and(|k| roll > k.max_counter) && (!weighs || fair()) {
         return true;
     }
     let wanted: i64 = message
         .counter
         .iter()
         .map(|i| match i.goods {
+            _ if weighs => i64::from(i.worth[0]),
             Goods::Planet { star, orbit } => planet_worth(state, message.from, star, orbit),
             _ => i64::from(i.worth[1]),
         })
@@ -958,9 +1067,13 @@ mod tests {
         let mine = vec![item(1, 40), item(2, 40), item(3, 500)];
         for seed in 0..20 {
             let mut rng = GameRng::new(seed);
-            let [gives, asks] = balance(mine.clone(), vec![item(9, 100)], 75, &mut rng).unwrap();
-            assert_eq!(asks.len(), 1);
-            assert_eq!(sum(&gives, 0), 80, "the dear one is put back");
+            for one_will_do in [false, true] {
+                let asks = vec![item(9, 100)];
+                let both = balance(mine.clone(), asks, 75, one_will_do, &mut rng);
+                let [gives, asks] = both.unwrap();
+                assert_eq!(asks.len(), 1);
+                assert_eq!(sum(&gives, 0), 80, "the dear one is put back");
+            }
         }
     }
 
@@ -978,11 +1091,18 @@ mod tests {
         let mut rng = GameRng::new(1);
         let theirs = vec![item(9, 100)];
         assert_eq!(
-            balance(vec![item(1, 80)], theirs.clone(), 75, &mut rng),
+            balance(vec![item(1, 80)], theirs.clone(), 75, false, &mut rng),
             None
         );
+        // Version 1.3 sends it.
+        let both = balance(vec![item(1, 80)], theirs.clone(), 75, true, &mut rng);
+        assert_eq!(both.unwrap().map(|l| sum(&l, 0)), [80, 100]);
         // Nor is too little, or nothing to ask for.
-        assert_eq!(balance(vec![item(1, 20)], theirs, 75, &mut rng), None);
-        assert_eq!(balance(vec![item(1, 20)], Vec::new(), 75, &mut rng), None);
+        for one in [false, true] {
+            for theirs in [theirs.clone(), Vec::new()] {
+                let none = balance(vec![item(1, 20)], theirs, 75, one, &mut rng);
+                assert_eq!(none, None);
+            }
+        }
     }
 }

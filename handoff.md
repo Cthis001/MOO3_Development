@@ -1,9 +1,12 @@
-# Handoff: the classifications on a loaded save (row 7.14), 2027-01-01
+# Handoff: turn rules go by the value a planet's last turn left (row 7.4), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
+([computers judge whether a trade is fair in 1.3](docs/handoffs/fair-trades-1.3/handoff.md),
+[a new network game takes 16 people](docs/handoffs/network-player-limit/handoff.md),
+[the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
+[fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
 [three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
 [two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
 [a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
@@ -259,25 +262,31 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/planet-classifications.md). No network protocol: nothing a turn does has changed.
+[Every use in the original, the figures and the checks](docs/plans/kept-planet-value.md). Network protocol 160 (`PastRules::worth_anew` is the rule before).
 
-* **The planet screen's classifications go by the value the last turn left** (planet `+0x168`), as the original's do, not
-  by one worked out as the screen asks. On the original's save of turn 217 that put 4 of 14 planets on the wrong
-  side of the limit of 250 between Frontier and Secondary (Achird I, IV and VI, Bleoberis III). All 14 are right now.
-* **Only the screen was wrong.** The classes a planet keeps were right already: 457 of 458 as in the original's next save.
-  Turns come out the same before and after, by today's rules and by older ones.
+* The original works a planet's value out once, in the planet's turn, and keeps it (planet `+0x168`). Seven turn rules of the port
+  worked it out anew when they asked: garrisons, which threatened system is defended first, planets in exchanges, where a lost capital moves, the
+  grants to planets, forced labour and the war loss for a planet. They read the one kept now (`planet_value::Valuer::kept`).
+  A planet destroyed is worth 0 from then on.
+* **The original's saves bear it out for the grants:** in `driver.sh parity` the grant a planet got matches more often in all three
+  late sets, by about the same number with each of three sets of dice (+34 of 1,284, +33 of 6,660, +11 of 1,610), and the money planets hold with it.
+* **Whole games** do not come out differently: 12 seeds to turn 120, wars, captures, planets and empires left within chance.
+* **Version 1.3 goes by it too**, with its fully built areas (protocol 158). Of the rules for fair trades (159) only the planet value they read has changed.
 
 ## Left, as leads
 
-* **Other readers of the kept value, not checked.** The original reads it (planet slot `0x45c`) at about 20 places, among them the capital
-  check (`0x61dfd0`), the military AI (`0x628d52` to `0x629446`) and exchanges (`0x5b972c` to `0x5b9af3`). The port works it out
-  anew in `capital.rs`, `military_ai.rs`, `exchange.rs`, `ground.rs`, `breakaway.rs` and `destroy.rs`. Where people grew or moved in
-  between, the two differ by a few points. Those are turn rules: a change there needs a network protocol.
-* The one planet of 458 whose kept classes differ a turn later was not looked at.
-* What [the thread on planet values](docs/handoffs/planet-value-areas/handoff.md) and those before it list under "Left" stands.
+* **The chance that a conqueror captures a technology** (`0x595cfd`) goes by a value worked out anew after the battle (`0x595cec`), whose dead
+  garrison no longer counts. The port's (`ground.rs`) is from before it, up to 30 points of 1,000 more. Not measured, not changed.
+* **A system that changes hands**: the original keeps the sum its last turn made until the next one (system slot 111), and the defence order reads it. The port adds up
+  the kept values of the planets the empire has now.
+* **A capital's move and forced labour rest on the code alone.** Neither came up in the games measured. For garrisons, exchanges, the defence order and war
+  losses the original's saves could not tell the two rules apart.
+* What [the thread on the classifications](docs/handoffs/planet-classifications/handoff.md) and those before it list under "Left" stands, but for the other
+  readers of the kept value, which are done here.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* **Ask whether the original keeps a figure before working it out for a screen.** The rings (PR 800) had the same fault.
-  Comparing a loaded save with no turn played shows it at once.
+* **The newest entry of `PastRules::ALL` is not always the rule a test means.** Tests that took "the last build" had to ask for the build
+  before their own rule (`full_areas.rs`, `saves.rs`).
+* **Parity twice more with other dice** (`MOO3_PARITY_DICE_FROM=100`, 200) tells a small gain from luck in two minutes. Compare with the same dice on main.
