@@ -3209,6 +3209,15 @@ ones of the 32, from `0x20 - n` (`0x4c62d0`), so that 16 of each would share slo
 readme was also sent to GameSpy as `maxplayers` (`0x7699a6`), and nothing compares with it. The port refuses the 17th at
 the door ("The game is full.", `lobby::MAX_PEOPLE`), and says so in the host's chat.
 
+**Who comes after LAUNCH** (read 2027-01-01, not played). They are left out, without a word. LAUNCH sends the start once, to
+those accepted until then (`tStartUpInfo`, kind 7), and puts the lobby into state 6. The lobby's routine (`0x4a86d0`) makes
+the list of players in state 3 alone (`0x4a7be0`, `0x4a7350`) and does nothing in state 6. So the socket takes the connection
+(`0x76ac10`), but nobody lists them, sends them anything or waits for them. That much is plain in the code; what their
+screen shows meanwhile was not looked at. The port refuses them: "The host has already launched this game. Nobody
+new can join it.", and the others' chat says who it was. A player who drops is a chat line in the original
+(`0x4c6ac0`, `MLTPLRDC`); nothing was found that the race screen shows. The port writes "Bo left." there too,
+in the place of "SELECT A SPECIES:", until the next click.
+
 **How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
 on IP Address only when `0x9eba73` is set, which BACK clears), and no
 panel is loaded, so the top-right box is empty. The four address boxes
