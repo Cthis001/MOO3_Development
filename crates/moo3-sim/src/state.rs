@@ -804,6 +804,44 @@ impl PastRules {
         }
     }
 
+    /// These rules without the fields no turn of a game of `edition` asks. Two
+    /// that are then the same play every turn of it the same, so a turn
+    /// needs trying by one of them only. A field missing here costs a loaded game
+    /// time; one wrongly here stops saves.
+    pub fn in_a_turn(self, edition: crate::Edition) -> PastRules {
+        let mut by = PastRules {
+            // Asked only while a game's first state is made.
+            starts_in_task_forces: false,
+            starts_unstaffed: false,
+            loads_without_effects: false,
+            loads_without_picks: false,
+            loads_ruins_by_slot: false,
+            loads_destroyed_buildings: false,
+            loads_without_items: false,
+            cuts_star_specials: false,
+            homes_unmarked: false,
+            ..self
+        };
+        if edition.is_original() {
+            by = PastRules {
+                laws_do_nothing: false,
+                tribute_adds_up: false,
+                called_off_counts_as_lost: false,
+                ground_picks_do_nothing: false,
+                expeditions_may_start_at_zero: false,
+                breakaways_lack_effects: false,
+                force_cuts_overshoot: false,
+                full_areas_idle: false,
+                trades_unweighed: false,
+                spies_fall_short: false,
+                ..by
+            };
+        } else {
+            by.breakaways_fully_equipped = false;
+        }
+        by
+    }
+
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
     pub const ALL: [PastRules; 107] = [

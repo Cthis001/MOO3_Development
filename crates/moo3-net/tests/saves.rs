@@ -1229,6 +1229,11 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
         for (turn, (a, b)) in turns.enumerate() {
             assert_eq!(a.hash, b.hash, "turn {}{end}: {CHANGED}", turn + 1);
         }
+        // The kept one may have been written before a save told its rules.
+        let now = SaveGame {
+            build: kept[10..42].try_into().unwrap(),
+            ..now
+        };
         assert!(now.encode() == kept, "{end}: {CHANGED}");
     }
 }
@@ -1756,6 +1761,46 @@ fn a_stored_state_loads_the_same_game() {
     assert_eq!(save.stored, None);
 }
 
+/// What a save tells of the rules of its last turn is only what to try first:
+/// with a wrong or damaged note, and with none as older saves, it loads the same.
+#[test]
+fn a_wrong_note_of_the_rules_loads_the_same_game() {
+    let all = moo3_sim::PastRules::ALL;
+    let old = all.iter().find(|p| p.ruins_go_at_once).unwrap();
+    for by in [Default::default(), *old] {
+        let mut save = SaveGame::new([1; 32], [2; 32], start_with(false));
+        let mut state = embattled(&save.start, by);
+        let begun = state.clone();
+        let mut before = state.clone();
+        for _ in 0..4 {
+            before = state.clone();
+            let hash = state.advance_by(&[], by).hash.full;
+            save.record(&[], hash);
+        }
+        assert!(save.store(&before));
+        // As saves of before loaded, which have no note.
+        let mut plain = save.clone();
+        plain.build = [1; 32];
+        let without = plain.replay(|_| begun.clone());
+        assert_eq!(without.as_ref().unwrap().state_hash(), state.state_hash());
+        let note = |known: u32| {
+            let mut build = save.build;
+            build[20..24].copy_from_slice(&known.to_le_bytes());
+            build
+        };
+        // As an older build played the last turn, the note it has here is wrong too.
+        let mut torn = save.build;
+        torn[27] ^= 0x10;
+        for build in [save.build, note(0), note(40), note(u32::MAX), torn, [1; 32]] {
+            let mut save = save.clone();
+            save.build = build;
+            let save = SaveGame::decode(&save.encode()).unwrap();
+            let loaded = save.replay(|_| begun.clone());
+            assert!(loaded == without, "note {:?}", &build[20..]);
+        }
+    }
+}
+
 /// Whatever is wrong with the stored state, the save loads from its orders.
 #[test]
 fn a_stored_state_that_does_not_fit_is_passed_over() {
@@ -1904,6 +1949,37 @@ fn embattled(start: &StartGame, past: moo3_sim::PastRules) -> GameState {
     }
     stage_battle(&mut s, ids[0], None, Staging::Invaded).unwrap();
     s
+}
+
+/// The fields of [`moo3_sim::PastRules`] that
+/// [`moo3_sim::PastRules::in_a_turn`] leaves out change no turn, in a game of
+/// either version: a load never tries two rules that differ only in those.
+#[test]
+fn rules_no_turn_asks_change_none() {
+    let games = [played_from(start()), played_from(start_v13())];
+    let all: Vec<usize> = (1..=moo3_sim::PastRules::ALL.len()).collect();
+    let wrong = at_once(&all, |&n| {
+        let past = numbered(n);
+        let begun = games.iter().map(|g| (first(&g.start), &g.turns[..3]));
+        let none = [moo3_net::SavedTurn {
+            orders: Vec::new(),
+            hash: 0,
+        }];
+        let fight = embattled(&start_with(false), past);
+        for (mut state, turns) in begun.chain([(fight, &none[..])]) {
+            let asked = past.in_a_turn(state.edition);
+            for (i, t) in turns.iter().enumerate() {
+                let mut other = state.clone();
+                other.advance_by(&t.orders, asked);
+                state.advance_by(&t.orders, past);
+                if state != other {
+                    return Some(format!("rules {n}, {:?}, turn {}", state.edition, i + 1));
+                }
+            }
+        }
+        None
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// The rules numbered `n` in `past-battles.txt`, the oldest build's 1: those of

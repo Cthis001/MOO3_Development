@@ -1,9 +1,10 @@
-# Handoff: turn rules go by the value a planet's last turn left (row 7.4), 2027-01-01
+# Handoff: older saves open faster (row 7.1), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
 ([spy missions and scandals count in 1.3](docs/handoffs/spy-missions-1.3/handoff.md),
+[planet values kept from the last turn](docs/handoffs/kept-planet-value/handoff.md),
 [the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
 [who comes in while a network game starts](docs/handoffs/late-join-race-choice/handoff.md),
 [a new network game takes 16 people](docs/handoffs/network-player-limit/handoff.md),
@@ -265,32 +266,24 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Every use in the original, the figures and the checks](docs/plans/kept-planet-value.md). Network protocol 160 (`PastRules::worth_anew` is the rule before).
+[Plan, causes and figures](docs/plans/old-saves-open-faster.md). `PROTOCOL` (160), `VERSION` (24) and the turn rules are as they were.
 
-* The original works a planet's value out once, in the planet's turn, and keeps it (planet `+0x168`). Seven turn rules of the port
-  worked it out anew when they asked: garrisons, which threatened system is defended first, planets in exchanges, where a lost capital moves, the
-  grants to planets, forced labour and the war loss for a planet. They read the one kept now (`planet_value::Valuer::kept`).
-  A planet destroyed is worth 0 from then on.
-* **The original's saves bear it out for the grants:** in `driver.sh parity` the grant a planet got matches more often in all three
-  late sets, by about the same number with each of three sets of dice (+34 of 1,284, +33 of 6,660, +11 of 1,610), and the money planets hold with it.
-* **Whole games** do not come out differently: 12 seeds to turn 120, wars, captures, planets and empires left within chance.
-* **Version 1.3 goes by it too**, with its fully built areas (protocol 158). Of the rules for fair trades (159) only the planet value they read has changed.
-  Over 24 games empires lost no more by trading than by 159's rule (the most was 10,681 AU, against 25,374), and no planet was swapped at a stale value.
+* **Cause:** a load plays the last turn again, and an older save's turn was tried by every earlier build's rules, the newest first, about 4 s
+  each late in a game. So each new rule made every older save slower.
+* **Saves from now on tell their rules:** 12 bytes of `SaveGame::build` that nothing read note how many entries `PastRules::ALL` had, with a
+  check sum. A later build tries those rules first. A damaged note counts for nothing. Older builds open such saves.
+* **Saves of before tell only their format.** The search starts at the newest rules that format can hold (`NEWEST` in `save.rs`), skips
+  rules that cannot play the turn differently (`PastRules::in_a_turn`), and tries two at once.
 
-## Left, as leads
+## Left
 
-* **The chance that a conqueror captures a technology** (`0x595cfd`) goes by a value worked out anew after the battle (`0x595cec`), whose dead
-  garrison no longer counts. The port's (`ground.rs`) is from before it, up to 30 points of 1,000 more. Not measured, not changed.
-* **A system that changes hands**: the original keeps the sum its last turn made until the next one (system slot 111), and the defence order reads it. The port adds up
-  the kept values of the planets the empire has now.
-* **A capital's move and forced labour rest on the code alone.** Neither came up in the games measured. For garrisons, exchanges, the defence order and war
-  losses the original's saves could not tell the two rules apart.
-* What [the thread on the classifications](docs/handoffs/planet-classifications/handoff.md) and those before it list under "Left" stands, but for the other
-  readers of the kept value, which are done here.
-* The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
+* A save without a stored state (formats before 22, or a state this build cannot read) plays every turn again, as before.
+* What the threads before this one list under "Left" stands.
 
 ## Traps
 
-* **The newest entry of `PastRules::ALL` is not always the rule a test means.** Tests that took "the last build" had to ask for the build
-  before their own rule (`full_areas.rs`, `saves.rs`).
-* **Parity twice more with other dice** (`MOO3_PARITY_DICE_FROM=100`, 200) tells a small gain from luck in two minutes. Compare with the same dice on main.
+* **One entry in `PastRules::ALL` for each changed rule,** in front, never removed or merged: saves count them.
+* A field that only one version's games ask, or only the making of a first state, also goes into `PastRules::in_a_turn`. Forgotten, it costs time
+  only. Put there wrongly, it stops saves: `rules_no_turn_asks_change_none` plays games by every entry to catch that.
+* Every machine of a network game must try the rules in the same order, so the guests' record takes `build` from the host's save
+  (`Joined::build`), not from their own build.
