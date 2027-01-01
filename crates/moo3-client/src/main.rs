@@ -17763,6 +17763,9 @@ impl App {
             changed = true;
             match e {
                 LobbyEvent::Line(l) => {
+                    if let Some(Front::Race(s)) = &mut self.hud.front {
+                        s.hear(&l);
+                    }
                     if let Some(s) = &mut self.hud.setup {
                         s.say(l);
                     }

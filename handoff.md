@@ -1,9 +1,12 @@
-# Handoff: the Planets list's ticks and the bars of empty lists (row 7.14), 2027-01-01
+# Handoff: turn rules go by the value a planet's last turn left (row 7.4), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
+([the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
+[who comes in while a network game starts](docs/handoffs/late-join-race-choice/handoff.md),
+[a new network game takes 16 people](docs/handoffs/network-player-limit/handoff.md),
+[the classifications on a loaded save](docs/handoffs/planet-classifications/handoff.md),
 [whether a trade is fair in 1.3](docs/handoffs/fair-trades-1.3/handoff.md),
 [fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
 [three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
@@ -261,22 +264,32 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan](docs/plans/planets-filter-empty-lists.md). Screens only: no network protocol, no rule of play.
+[Every use in the original, the figures and the checks](docs/plans/kept-planet-value.md). Network protocol 160 (`PastRules::worth_anew` is the rule before).
 
-* **The Planets list's ticks belong to the program, not to a game or a save.** None is ticked as the original starts, and a
-  tick stays over other loads and new games. The "Owned Planets" QA saw ticked had been ticked earlier in the same run. The port
-  did the same but for a network game, which lost the ticks; it keeps them now.
-* **A list with nothing to scroll has grey arrows, or no bar where its layout says so** (`0x40` in the thumb's flags), and an
-  empty list is one of these. `screen.rs` does it for every such box now, also for one its screen says nothing of;
-  `View::bare` and `View::greyed` are gone.
+* The original works a planet's value out once, in the planet's turn, and keeps it (planet `+0x168`). Seven turn rules of the port
+  worked it out anew when they asked: garrisons, which threatened system is defended first, planets in exchanges, where a lost capital moves, the
+  grants to planets, forced labour and the war loss for a planet. They read the one kept now (`planet_value::Valuer::kept`).
+  A planet destroyed is worth 0 from then on.
+* **The original's saves bear it out for the grants:** in `driver.sh parity` the grant a planet got matches more often in all three
+  late sets, by about the same number with each of three sets of dice (+34 of 1,284, +33 of 6,660, +11 of 1,610), and the money planets hold with it.
+* **Whole games** do not come out differently: 12 seeds to turn 120, wars, captures, planets and empires left within chance.
+* **Version 1.3 goes by it too**, with its fully built areas (protocol 158). Of the rules for fair trades (159) only the planet value they read has changed.
+  Over 24 games empires lost no more by trading than by 159's rule (the most was 10,681 AU, against 25,374), and no planet was swapped at a stale value.
 
 ## Left, as leads
 
-* What [the thread on classifications](docs/handoffs/planet-classifications/handoff.md) and those before it list under "Left" stands.
+* **The chance that a conqueror captures a technology** (`0x595cfd`) goes by a value worked out anew after the battle (`0x595cec`), whose dead
+  garrison no longer counts. The port's (`ground.rs`) is from before it, up to 30 points of 1,000 more. Not measured, not changed.
+* **A system that changes hands**: the original keeps the sum its last turn made until the next one (system slot 111), and the defence order reads it. The port adds up
+  the kept values of the planets the empire has now.
+* **A capital's move and forced labour rest on the code alone.** Neither came up in the games measured. For garrisons, exchanges, the defence order and war
+  losses the original's saves could not tell the two rules apart.
+* What [the thread on the classifications](docs/handoffs/planet-classifications/handoff.md) and those before it list under "Left" stands, but for the other
+  readers of the kept value, which are done here.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* **When two pictures differ in a setting, ask what was done earlier in that run.** A loaded save does not reset the interface.
-* Two bars of one layout can share a thumb's name (MULTI-PLAYER SETUP's games and messages). Give `View::thumbs` the name
-  `box/thumb` there.
+* **The newest entry of `PastRules::ALL` is not always the rule a test means.** Tests that took "the last build" had to ask for the build
+  before their own rule (`full_areas.rs`, `saves.rs`).
+* **Parity twice more with other dice** (`MOO3_PARITY_DICE_FROM=100`, 200) tells a small gain from luck in two minutes. Compare with the same dice on main.

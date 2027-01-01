@@ -8,7 +8,7 @@
 //! senate in force since 148 tribute, since 149 a battle called off, since 151 a
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
 //! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
-//! since 158 a homeworld whose areas are all fully built and since 159 a demand and since 162 spies whose missions and scandals count. When a test here
+//! since 158 a homeworld whose areas are all fully built and since 159 a demand and since 161 spies whose missions and scandals count. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
 //! `docs/decisions/save-format.md`.
 
@@ -1255,9 +1255,11 @@ fn a_1_3_game_of_before_the_laws_acted_loads() {
     let mut original = begun;
     original.edition = Edition::Original;
     let mut old = original.clone();
-    // Its full areas counted in the original's games too by then.
+    // Its full areas counted in the original's games too by then, and a planet's
+    // value was worked out anew.
     let before = moo3_sim::PastRules {
         full_areas_add_worth: false,
+        worth_anew: false,
         ..before
     };
     for _ in 0..5 {
@@ -1522,6 +1524,28 @@ fn a_game_of_1_3_with_full_areas_idle_loads() {
     loaded.advance(&[]);
     old.advance_by(&[], before);
     assert!(worth(&mut loaded, of) > worth(&mut old, of));
+}
+
+/// Games begun while the turn rules worked a planet's value out anew load, turn
+/// for turn by that rule, which is not today's.
+#[test]
+fn games_with_values_worked_out_anew_load() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.worth_anew).unwrap();
+    for start in [start(), start_v13()] {
+        let begun = |past| Ok(first_by(&start, past));
+        let (mut today, mut state) = (first(&start), first_by(&start, before));
+        let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+        let mut same = true;
+        for _ in 0..12 {
+            let report = state.advance_by(&[], before);
+            same &= today.advance(&[]).hash.full == report.hash.full;
+            save.record(&[], report.hash.full);
+        }
+        assert!(!same, "the rule comes up");
+        let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+        assert_eq!(loaded, state);
+    }
 }
 
 /// A game of 1.3 begun before its empires weighed what they trade loads, and goes

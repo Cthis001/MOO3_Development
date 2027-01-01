@@ -8,7 +8,7 @@ is in `crates/moo3-sim/src/spies.rs`, its tables in
 `crates/moo3-data/src/rules/spies.rs`. The notes are in our own words; no
 decompiled code is kept in the repo.
 
-This page is how the original does it, and so a game of the original's. In a game of 1.3 (`GameState::spies_count`, protocol 162) missions,
+This page is how the original does it, and so a game of the original's. In a game of 1.3 (`GameState::spies_count`, protocol 161) missions,
 scandals, the cover-up, the two checks, fingered and operation points and the refund go by the tables instead:
 [the plan](../plans/spy-missions-1.3.md) has each difference and what was our own choice.
 

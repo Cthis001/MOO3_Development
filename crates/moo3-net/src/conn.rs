@@ -673,6 +673,13 @@ impl Caller {
             }
         }
     }
+
+    /// Turns them away, saying why.
+    pub fn refuse(mut self, reason: &str) {
+        let _ = self.conn.send(&Message::Refused {
+            reason: reason.into(),
+        });
+    }
 }
 
 /// The host's listening socket.
