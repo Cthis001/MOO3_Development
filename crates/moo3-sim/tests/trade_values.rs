@@ -388,6 +388,18 @@ fn begun(config: &GalaxyConfig, playable: &[u8], n: u64) -> GameState {
     state
 }
 
+/// The rules to compare with: those before any trade was weighed, or with
+/// `MOO3_AGAINST=159` those of that protocol, where a planet went by the same share as
+/// anything else.
+fn against(with: PastRules) -> PastRules {
+    let cheap = number("MOO3_AGAINST", 0) == 159;
+    PastRules {
+        trades_unweighed: !cheap,
+        planets_sold_cheaply: true,
+        ..with
+    }
+}
+
 #[test]
 #[ignore = "measuring tool: needs MOO3_INSTALL_DIR; run with --ignored --nocapture"]
 fn what_trades_are_worth() {
@@ -401,10 +413,7 @@ fn what_trades_are_worth() {
         worth_anew: number("MOO3_WORTH_ANEW", 0) != 0,
         ..PastRules::default()
     };
-    let without = PastRules {
-        trades_unweighed: true,
-        ..with
-    };
+    let without = against(with);
     let (next, all) = (
         AtomicUsize::new(0),
         Mutex::new([(); 2].map(|()| Count::default())),
@@ -582,13 +591,13 @@ fn how_large_demands_go() {
 }
 
 /// The swap a greedy player puts to `friend`: what brings it most for what costs it
-/// least, that the friend may accept at all. With `any` the friend does not
-/// mind what it gets.
+/// least, that the friend may accept at all. `full` is whether a planet counts by
+/// its whole worth, or `None` when the friend does not mind what it gets.
 fn milk(
     s: &GameState,
     me: EmpireId,
     friend: EmpireId,
-    any: bool,
+    full: Option<bool>,
     planets: bool,
 ) -> Option<d::Message> {
     let keep = |i: &Item| planets || !matches!(i.goods, Goods::Planet { .. });
@@ -621,7 +630,9 @@ fn milk(
                     let mut m = d::Message::new(d::EXCHANGE, me, friend, 3, true);
                     m.items = [mine[at..at + gives].to_vec(), asks.clone()];
                     let rules = &s.races.as_ref()?.diplomacy;
-                    if any || exchange::judge(rules, r, &m, product).short == 0 {
+                    if full.map_or(true, |f| {
+                        exchange::judge(rules, r, &m, product, f).short == 0
+                    }) {
                         return Some(m);
                     }
                 }
@@ -640,10 +651,7 @@ fn what_a_friend_gives_away() {
     let (mut config, playable) = set_up("D");
     config.edition = Edition::V1_3;
     let (games, turns) = (number("MOO3_GAMES", 4), number("MOO3_TURNS", 60u32));
-    let without = PastRules {
-        trades_unweighed: true,
-        ..PastRules::default()
-    };
+    let without = against(PastRules::default());
     let begun: Vec<Mutex<Option<GameState>>> = (0..games).map(|_| Mutex::new(None)).collect();
     share_out(games, |g| {
         let mut s = begun_at(&config, &playable, g);
@@ -694,6 +702,7 @@ fn what_a_friend_gives_away() {
         let (mut put, mut yes, mut got, mut gave, mut promised) = (0, 0, 0i64, 0i64, 0);
         let (mut lost, mut last, mut silent) = (0, 0, 0);
         let past = if with { PastRules::default() } else { without };
+        let full = (!past.trades_unweighed).then_some(!past.planets_sold_cheaply);
         for turn in 0..turns {
             if held {
                 if let Some(r) = s.diplomacy.relation_mut(me, friend) {
@@ -705,7 +714,7 @@ fn what_a_friend_gives_away() {
             };
             let war = at.stance == Stance::War;
             let mut orders = CommandBuffer::new(Issuer::Empire(me), s.turn);
-            if let Some(m) = milk(&s, me, friend, !with, planets).filter(|_| !war) {
+            if let Some(m) = milk(&s, me, friend, full, planets).filter(|_| !war) {
                 put += 1;
                 orders.push(Command::SendOffer {
                     to: friend,

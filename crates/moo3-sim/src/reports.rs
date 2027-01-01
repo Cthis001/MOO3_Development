@@ -631,6 +631,13 @@ pub mod kind {
     /// A scandal stirs unrest in an empire (`0x689ed0`): value 1 its
     /// capital.
     pub const CITIZEN_FEAR: &str = "CitizenFearT";
+    /// A scandal, in a game of version 1.3 (the original has the texts and never
+    /// posts them): to the empire that blames another (value 1), to the spy's
+    /// owner rightly blamed and to an empire wrongly blamed (value 1 who blames
+    /// it).
+    pub const SCANDAL_ACCUSER: &str = "ScandalAccuser";
+    pub const SCANDAL_CORRECT: &str = "ScandalCorrect";
+    pub const SCANDAL_LIE: &str = "ScandalLie";
     /// A project sabotaged (`0x55fd80`): value 1 the technology, value 2
     /// the turns left, value 3 its points a turn. The table has no such
     /// row, so nothing shows.

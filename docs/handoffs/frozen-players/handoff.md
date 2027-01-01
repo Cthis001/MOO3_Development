@@ -14,6 +14,8 @@
 * **Who comes back in the middle of a turn reads why they wait**: "The others are in the middle of a turn. You come in when its
   battles are over, which can take some minutes."
 * **Who comes back while their old seat is still silent gets it at once** (same name), where they would have waited out the minute.
+* **A player who was dropped hears it at once, also while the others fight a battle.** Through a relay (or with several players on
+  one PC) the host held them at the door until the battle was over, and they fought on for 30 seconds in one that no longer counted.
 
 ## What the original does
 
@@ -40,8 +42,6 @@ side with them fights on until the clock ends.
 
 ## Traps
 
-* **Written before protocols 161 to 163 were in.** Once main has them and is merged in here, `rules-164*.moo3save` have to be written again (delete
-  both, then `cargo test -p moo3-net --test saves -- --ignored --exact write_a_save`), as 1.3's rules change with them. Nobody has saves of 164 before the merge.
 * A battle staged by a patch is not in the save. Who joins again builds the game without it, finds another result, and tries all
   older rules ("Loading Game" for minutes). Stage it in the game's first state, as `C:\Users\c_thi\MOO3_RE\frozen-live\patch.py` does.
-* `frozen-live\fl.py` runs three windows and stops one of them from outside; `s1.py` to `s5.py` are the cases.
+* `frozen-live\fl.py` runs three windows and stops one of them from outside; `s1.py` to `s11.py` are the cases.
