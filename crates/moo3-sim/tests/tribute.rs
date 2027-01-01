@@ -176,6 +176,30 @@ fn in_1_3_the_clearing_changes_nothing() {
     }
 }
 
+/// Games of 1.3 begun while its tribute went by the original's two figures do
+/// read them: what a load leaves out of the rules it tries must keep that.
+#[test]
+fn in_1_3_the_clearing_counts_by_the_rules_of_before_its_own() {
+    let all = moo3_sim::PastRules::ALL;
+    let before = *all.iter().find(|p| p.tribute_adds_up).unwrap();
+    let asked = before.in_a_turn(Edition::V1_3);
+    assert!(asked.tribute_never_cleared);
+    assert!(
+        !before_cleared()
+            .in_a_turn(Edition::V1_3)
+            .tribute_never_cleared
+    );
+    let (mut s, ids) = game(Edition::V1_3);
+    pays(&mut s, ids[0], ids[1], 40);
+    let mut other = s.clone();
+    for turn in 1..=4 {
+        s.advance_by(&[], before);
+        other.advance_by(&[], asked);
+        assert_eq!(s.empire(ids[0]).unwrap().tribute_paid, 40 * turn);
+        assert_eq!(s, other);
+    }
+}
+
 /// 1.3: each turn the same amount goes from the one to the other, and is what
 /// the forecasts said before it.
 #[test]

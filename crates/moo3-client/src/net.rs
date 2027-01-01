@@ -66,6 +66,9 @@ impl Role {
 /// connections.
 pub struct Joined {
     pub start: StartGame,
+    /// [`SaveGame::build`] of the saved game that is resumed, which tells the
+    /// rules to try first: every machine must try the same. Else this build's.
+    pub build: moo3_net::Digest,
     /// The turns already played, when a saved game is resumed: every
     /// machine plays them again from the start.
     pub turns: Vec<SavedTurn>,
@@ -903,6 +906,7 @@ pub fn host_game(
     Ok(Joined {
         empire: empire_of(&start, moo3_net::lobby::HOST)?,
         start,
+        build: host.versions().build,
         turns: Vec::new(),
         original: None,
         waiting: None,
@@ -925,6 +929,7 @@ pub fn join_game(mut conn: Connection, versions: &Versions, name: &str) -> Resul
                 return Ok(Joined {
                     empire: empire_of(&start, client)?,
                     start,
+                    build: versions.build,
                     turns: Vec::new(),
                     original: None,
                     waiting: None,
@@ -1130,7 +1135,6 @@ pub fn host_lobby(
                 }
             }
         };
-        let (build, data) = (versions.build, versions.data);
         // How many people the game takes, and how many empires: a new one has
         // room for computer empires too.
         let (seats, empires) = match &resume {
@@ -1300,6 +1304,7 @@ pub fn host_lobby(
                         Ok(Joined {
                             empire,
                             start: save.start,
+                            build: save.build,
                             turns: save.turns,
                             original: save.original,
                             waiting: save.waiting,
@@ -1316,7 +1321,7 @@ pub fn host_lobby(
                             j,
                             (entrance, listing),
                             host,
-                            (build, data),
+                            versions.data,
                         ))),
                         Err(e) => LobbyEvent::Failed(e),
                     });
@@ -1405,6 +1410,7 @@ pub fn host_lobby(
                         Ok(Joined {
                             empire: empire_of(&start, moo3_net::lobby::HOST)?,
                             start,
+                            build: versions.build,
                             turns: Vec::new(),
                             original: None,
                             waiting: None,
@@ -1421,7 +1427,7 @@ pub fn host_lobby(
                         j,
                         (entrance, listing),
                         host,
-                        (build, data),
+                        versions.data,
                     ))),
                     Err(e) => LobbyEvent::Failed(e),
                 });
@@ -1616,6 +1622,7 @@ fn join_lobby_within(
                     Ok(empire) => LobbyEvent::Started(Box::new(Joined {
                         empire,
                         start,
+                        build: versions.build,
                         turns: Vec::new(),
                         original: None,
                         waiting: None,
@@ -1632,6 +1639,7 @@ fn join_lobby_within(
                     Ok(empire) => LobbyEvent::Started(Box::new(Joined {
                         empire,
                         start: save.start,
+                        build: save.build,
                         turns: save.turns,
                         original: save.original,
                         waiting: save.waiting,
@@ -1684,14 +1692,14 @@ fn with_door(
     mut joined: Joined,
     (entrance, listing): (Entrance, Option<Listing>),
     host: Host,
-    (build, data): (moo3_net::Digest, moo3_net::Digest),
+    data: moo3_net::Digest,
 ) -> Joined {
     let mut door = Door {
         told_open: entrance.is_open(),
         doorman: Doorman::new(entrance),
         host,
         record: SaveGame {
-            build,
+            build: joined.build,
             data,
             start: joined.start.clone(),
             original: joined.original.clone(),
@@ -2165,7 +2173,7 @@ impl Successor {
             gone: Vec::new(),
             away: joined.away.clone(),
             record: SaveGame {
-                build: versions.build,
+                build: joined.build,
                 data: versions.data,
                 start: joined.start.clone(),
                 original: joined.original.clone(),
@@ -3841,6 +3849,7 @@ mod tests {
             away: Vec::new(),
             empire: 2,
             start,
+            build: [0; 32],
             turns: Vec::new(),
             original: None,
             waiting: None,
@@ -4067,6 +4076,7 @@ mod tests {
                 away: Vec::new(),
                 empire: me,
                 start,
+                build: [0; 32],
                 turns: Vec::new(),
                 original: None,
                 waiting: None,
@@ -4348,6 +4358,7 @@ mod tests {
                 empires: Vec::new(),
                 people: people.iter().enumerate().map(person).collect(),
             },
+            build: [0; 32],
             turns: Vec::new(),
             original: None,
             waiting: None,
@@ -6620,6 +6631,7 @@ mod tests {
         assert_eq!(fallen_people(&start, &state), 1);
         let joined = Joined {
             start,
+            build: [0; 32],
             turns: Vec::new(),
             original: None,
             waiting: None,
