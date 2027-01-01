@@ -81,8 +81,9 @@ pub struct AppRule {
     pub building: crate::planet_buildings::BuildingRule,
 }
 
-/// A technology learned: its effects are the empire's ([`add_effects`]), and its
-/// kind of ship part is one to redesign for.
+/// A technology learned: its effects are the empire's ([`add_effects`]), its
+/// kind of ship part is one to redesign for, and it raises the record of ground
+/// equipment where one is kept.
 pub(crate) fn learn(rules: &ResearchRules, research: &mut crate::research::Research, app: usize) {
     // `0x55f3fa`: a ship part class goes on the list the AI's designers
     // read (`+0x274`), here kept as the groups of missions it marks.
@@ -92,6 +93,9 @@ pub(crate) fn learn(rules: &ResearchRules, research: &mut crate::research::Resea
         }
     }
     add_effects(rules, &mut research.effects, app);
+    if let Some(gear) = &mut research.own_gear {
+        *gear = gear.best(rules.applications[app].gear);
+    }
 }
 
 /// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
@@ -131,6 +135,9 @@ pub(crate) fn effects_of_known(
 
 /// Where a project stands (`+0x58`).
 pub mod state {
+    /// Not in the tree: as one of the five Antaran technologies is left to an
+    /// empire that broke away from the New Orions.
+    pub const NONE: u8 = 0;
     /// Shown, but its fields are not there yet.
     pub const VISIBLE: u8 = 1;
     /// Its fields are there: being researched.

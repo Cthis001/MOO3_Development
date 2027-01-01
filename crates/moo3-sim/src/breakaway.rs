@@ -297,6 +297,18 @@ impl GameState {
         // the effects finishing a technology gives (`0x55ec90`), so the
         // new empire never has them (original bug 130). In 1.3 it has.
         e.tech.effects = Default::default();
+        // Nor the record of its ground equipment, nor do the New Orions' five
+        // Antaran technologies stay known: their projects do, with their points.
+        e.tech.own_gear = None;
+        if let Some(rules) = self.races.as_ref().filter(|_| self.breakaways_start_bare()) {
+            if parent == NEW_ORIONS {
+                let apps = e.tech.apps.iter_mut().zip(&rules.research.applications);
+                apps.filter(|(_, rule)| rule.antaran_x)
+                    .filter_map(|(app, _)| app.project.as_mut())
+                    .for_each(|p| p.state = crate::projects::state::NONE);
+            }
+            e.tech.set_gear(&rules.research, Default::default());
+        }
         if let Some(rules) = self
             .races
             .as_ref()

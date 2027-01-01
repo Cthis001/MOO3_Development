@@ -1,7 +1,7 @@
 # Plan: an empire that breaks away starts as in the original (rows 7.4, 10.32)
 
 Two parity faults of games of the original's, left as leads by plan row 10.32
-([handoff](../handoffs/breakaway-technologies-1.3/handoff.md)). Network protocol 158. Games of 1.3 stay as they are.
+([handoff](../handoffs/breakaway-technologies-1.3/handoff.md)). Network protocol 157. Games of 1.3 stay as they are.
 
 ## What the original does (checked 2027-01-01)
 
@@ -41,7 +41,7 @@ bug 130, which 1.3 mends. It goes into [`original-bugs.md`](../original-bugs.md)
 
 1. Tests first: founding, raising, loading, the past rule, hash and bytes (`crates/moo3-sim/tests/breakaway_technologies.rs`), the record
    in the original's own saves (`crates/moo3-sim/tests/original.rs`), and a game of the build before (`crates/moo3-net/tests/saves.rs`).
-2. The rule, `PastRules` and `PROTOCOL` 158.
+2. The rule, `PastRules` and `PROTOCOL` 157.
 3. New kept saves, and the lines in `past-battles.txt` and `past-ruins.txt`.
 4. The crates' own tests, formatting and clippy. Draft PR.
 5. In turn with other threads: the older saves and `driver.sh parity`.

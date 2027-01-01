@@ -306,7 +306,7 @@ pub struct UnitRows {
 
 /// The empire's best ground equipment (empire slot `0x3e4`): a row of
 /// `Armor Level`, `Armor Material`, `Combat Shields` and `Weapons`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Gear {
     pub armor_level: usize,
     pub armor_material: usize,

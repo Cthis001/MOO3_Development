@@ -1,6 +1,8 @@
 //! An empire that breaks away has the effects of every technology it brings in
 //! a game of version 1.3 and none of them in one of the original's (original
-//! bug 130, plan row 10.32), on moo3-data's made-up rules.
+//! bug 130, plan row 10.32), on moo3-data's made-up rules. In an original game
+//! its troops start with the lowest equipment and the Antaran technologies stay
+//! with the New Orions (network protocol 157).
 
 #![allow(clippy::unwrap_used)]
 
@@ -8,8 +10,12 @@ use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::rules::RuleSet;
 use moo3_sim::breakaway::reason;
 use moo3_sim::government::REVOLT;
+use moo3_sim::ground::Gear;
 use moo3_sim::modifiers::{Combine, Entry, Tag};
-use moo3_sim::projects::{know, state::COMPLETE};
+use moo3_sim::projects::{
+    know,
+    state::{AVAILABLE, NONE},
+};
 use moo3_sim::{Controller, Edition, EmpireSetup, GalaxyConfig, GameState, PastRules, RaceRules};
 use std::sync::Arc;
 
@@ -198,36 +204,173 @@ fn nothing_is_redesigned_for_it() {
     assert_eq!(s.empires[at].tech.refits, [3]);
 }
 
-/// The New Orions' five Antaran technologies stay with them (`0x4adbf0`
-/// sets each to 0, not known). An original game goes on as before.
+/// The New Orions' five Antaran technologies stay with them: in an original game
+/// `0x4adbf0` sets each to 0, not known, and its project keeps its points.
 #[test]
 fn the_antaran_technologies_stay_with_the_new_orions() {
-    for edition in Edition::ALL {
+    let today = PastRules::default();
+    for (edition, past) in [
+        (Edition::Original, today),
+        (Edition::Original, equipped()),
+        (Edition::V1_3, today),
+        (Edition::V1_3, equipped()),
+    ] {
         let mut s = game(edition);
-        // The first computer as the New Orions: in slot 0, with the lab
-        // one of the five.
+        // The New Orions, in slot 0, know the same, and the lab is one of the
+        // five.
         let races = Arc::make_mut(s.races.as_mut().unwrap());
         races.research.applications[LAB].antaran_x = true;
-        let orions = EmpireId(0);
-        let (star, orbit) = home(&s, OLD);
         s.empires[0].tech = s.empires[OLD].tech.clone();
-        let knows = |s: &GameState, of: usize, app: usize| {
-            let project = s.empires[of].tech.apps[app].project;
-            project.is_some_and(|p| p.state == COMPLETE)
-        };
-        let from = |s: &GameState, parent| {
+        let project = |s: &GameState, of: usize, app: usize| s.empires[of].tech.apps[app].project;
+        let known = project(&s, 0, LAB);
+        let from = |parent: usize| {
             let mut s = s.clone();
-            let id = s.found_empire(parent, star, orbit).unwrap();
-            let at = id.0 as usize;
-            assert!(knows(&s, parent.0 as usize, LAB));
-            assert_eq!(knows(&s, at, PLATE), knows(&s, 0, PLATE));
-            (knows(&s, at, LAB), effects(&s, at).len())
+            // The planet is theirs.
+            let (star, orbit) = home(&s, OLD);
+            let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+            let mut planets = system.planets.iter_mut();
+            planets.find(|p| p.orbit == orbit).unwrap().owner = Some(s.empires[parent].id);
+            (s.empires[parent].home, s.empires[parent].capital) = (Some(star), Some(orbit));
+            let at = revolts(&mut s, parent, past);
+            assert_eq!(project(&s, parent, LAB), known);
+            assert_eq!(project(&s, at, PLATE), project(&s, parent, PLATE));
+            (project(&s, at, LAB), effects(&s, at).len())
         };
-        let (rebels, others) = (from(&s, orions), from(&s, s.empires[OLD].id));
-        if edition.is_original() {
-            assert_eq!((rebels, others), ((true, 0), (true, 0)));
+        let (rebels, others) = (from(0), from(OLD));
+        if !edition.is_original() {
+            assert_eq!((rebels, others), ((None, 0), (known, 1)));
+        } else if past == today {
+            let left = known.map(|p| moo3_sim::projects::Project { state: NONE, ..p });
+            assert_eq!((rebels, others), ((left, 0), (known, 0)));
         } else {
-            assert_eq!((rebels, others), ((false, 0), (true, 1)));
+            assert_eq!((rebels, others), ((known, 0), (known, 0)));
         }
     }
+}
+
+/// One of the five that an artifact brings such an empire later is all but done:
+/// its project has its points still.
+#[test]
+fn an_artifact_finds_the_antaran_project_done() {
+    let mut s = game(Edition::Original);
+    let races = Arc::make_mut(s.races.as_mut().unwrap());
+    races.research.applications[LAB].antaran_x = true;
+    let rules = s.races.clone().unwrap();
+    let (star, orbit) = home(&s, OLD);
+    s.empires[0].tech = s.empires[OLD].tech.clone();
+    let id = s.found_empire(EmpireId(0), star, orbit).unwrap();
+    let tech = &mut s.empires[id.0 as usize].tech;
+    let mut rng = moo3_core::GameRng::stream(1, &[1]);
+    // Nothing opens it by itself.
+    moo3_sim::projects::open(&rules.research, tech, 0, &mut rng, &mut Vec::new());
+    assert_eq!(tech.apps[LAB].project.unwrap().state, NONE);
+    moo3_sim::projects::make_available(&rules.research, tech, LAB, 0, &mut rng);
+    let p = tech.apps[LAB].project.unwrap();
+    assert_eq!((p.state, p.points), (AVAILABLE, p.cost));
+}
+
+/// The rules of the build before its troops started with the lowest equipment.
+fn equipped() -> PastRules {
+    let mut all = PastRules::ALL.into_iter();
+    all.find(|p| p.breakaways_fully_equipped).unwrap()
+}
+
+/// The empire the homeworld of `of` founds in a turn by the rules `past`.
+fn revolts(s: &mut GameState, of: usize, past: PastRules) -> usize {
+    let (star, orbit) = home(s, of);
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let planet = system.planets.iter_mut().find(|p| p.orbit == orbit);
+    for r in &mut planet.unwrap().body.regions {
+        r.unrest_state = REVOLT;
+    }
+    let count = s.empires.len();
+    s.advance_by(&[], past);
+    assert_eq!(s.empires.len(), count + 1);
+    count
+}
+
+const PLATED: Gear = Gear {
+    armor_level: 1,
+    armor_material: 2,
+    shield: 0,
+    weapon: 0,
+};
+const ARMED: Gear = Gear {
+    armor_level: 0,
+    armor_material: 1,
+    shield: 0,
+    weapon: 3,
+};
+
+/// [`game`] where the plate and the lab each give ground equipment.
+fn armed(edition: Edition) -> GameState {
+    let mut s = game(edition);
+    let races = Arc::make_mut(s.races.as_mut().unwrap());
+    races.research.applications[PLATE].gear = PLATED;
+    races.research.applications[LAB].gear = ARMED;
+    s
+}
+
+fn gear(s: &GameState, of: usize) -> Gear {
+    let all = moo3_sim::ground::equipment(s);
+    moo3_sim::ground::gear_of(&all, s.empires[of].id).unwrap()
+}
+
+/// In the original the record of the best equipment (`+0x2d4`) is not copied. In
+/// 1.3 the troops have what their empire knows.
+#[test]
+fn its_troops_start_with_the_lowest_equipment_in_the_original() {
+    let all = PLATED.best(ARMED);
+    let today = PastRules::default();
+    for (edition, past, want) in [
+        (Edition::Original, today, Gear::default()),
+        (Edition::Original, equipped(), all),
+        (Edition::V1_3, today, all),
+        (Edition::V1_3, equipped(), all),
+    ] {
+        let mut s = armed(edition);
+        let at = revolts(&mut s, OLD, past);
+        assert_eq!(gear(&s, at), want, "{edition:?}");
+        assert_eq!(gear(&s, OLD), all, "the old empire keeps its own");
+        // So does one that breaks away from that one, by today's rules.
+        if past == today {
+            let (star, orbit) = home(&s, at);
+            let id = s.found_empire(s.empires[at].id, star, orbit).unwrap();
+            assert_eq!(gear(&s, id.0 as usize), want, "{edition:?}");
+        }
+    }
+}
+
+/// A technology it finishes itself raises the rows it betters, and only those.
+#[test]
+fn what_it_learns_itself_arms_its_troops() {
+    let mut s = armed(Edition::Original);
+    s.empires[OLD].tech.apps[LAB].project = None;
+    let at = founded(&mut s, OLD);
+    assert_eq!(gear(&s, at), Gear::default());
+    learn(&mut s, at, &[LAB]);
+    assert_eq!(gear(&s, at), ARMED);
+    assert_eq!(gear(&s, OLD), PLATED);
+}
+
+/// The record is in the hash and in a stored state where it says something else
+/// than the technologies do, and nowhere otherwise. No dice are drawn for it.
+#[test]
+fn the_record_is_kept_only_where_it_differs() {
+    let (mut old, mut new) = (armed(Edition::Original), armed(Edition::Original));
+    let at = revolts(&mut old, OLD, equipped());
+    assert_eq!(revolts(&mut new, OLD, PastRules::default()), at);
+    assert_eq!(new.empires[at].tech.own_gear, Some(Gear::default()));
+    assert_ne!(new.state_hash(), old.state_hash());
+    let back = GameState::from_snapshot(&new.to_snapshot().unwrap(), &new).unwrap();
+    assert_eq!(back, new);
+    // Nothing else differs, dice too.
+    new.empires[at].tech.own_gear = None;
+    assert_eq!(new, old);
+    assert_eq!(new.state_hash(), old.state_hash());
+    assert_eq!(new.to_snapshot(), old.to_snapshot());
+    // Technologies that give no equipment leave nothing to remember.
+    let mut plain = game(Edition::Original);
+    revolts(&mut plain, OLD, PastRules::default());
+    assert!(plain.empires.iter().all(|e| e.tech.own_gear.is_none()));
 }

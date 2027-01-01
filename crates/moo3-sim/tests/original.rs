@@ -3084,3 +3084,44 @@ fn what_was_destroyed_is_gone_from_a_loaded_save() {
     }
     eprintln!("{gone} destroyed areas");
 }
+
+/// An empire's ground equipment is the record in the save: what its
+/// technologies give, but for an empire that broke away, which starts with the
+/// lowest and has only what it learned itself (`0x4adbf0`). As until network
+/// protocol 156 it has all of it.
+#[test]
+fn ground_equipment_is_what_the_save_has() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let config = common::config();
+    let races = config.races.clone().unwrap();
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.breakaways_fully_equipped).unwrap();
+    let (mut same, mut less) = (0, 0);
+    for path in saves {
+        let file = path.to_string_lossy();
+        let data = std::fs::read(&path).unwrap();
+        let players = Save::parse(&file, &data).unwrap().players(&file).unwrap();
+        let load =
+            |past| moo3_sim::GameState::from_original_by(&data, &file, &config, past).unwrap();
+        let (state, old) = (load(moo3_sim::PastRules::default()), load(before));
+        for (e, was) in state.empires.iter().zip(&old.empires) {
+            let p = players.iter().find(|p| p.empire.name == e.name).unwrap();
+            let rows = |g: moo3_sim::ground::Gear| {
+                [g.armor_level, g.armor_material, g.shield, g.weapon].map(|r| r as u32)
+            };
+            let (now, all) = (e.tech.gear(&races.research), was.tech.gear(&races.research));
+            assert_eq!(rows(now), p.empire.equipment, "{file} {}", e.name);
+            assert_eq!(was.tech.own_gear, None, "{file} {}", e.name);
+            assert_eq!(all.best(now), all, "{file} {}", e.name);
+            assert_eq!(e.tech.own_gear.is_some(), now != all, "{file} {}", e.name);
+            same += usize::from(now == all);
+            less += usize::from(now != all);
+        }
+    }
+    println!("{same} empires have what they know gives, {less} have less");
+    assert!(same > 0);
+}
