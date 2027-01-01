@@ -76,8 +76,10 @@ pub fn research_items(
             let id = &rules.applications.get(i)?.id;
             let project = e.tech.apps.get(i)?.project?;
             let mut v = View::default();
-            v.texts
-                .insert(RESEARCH_ITEM.into(), project.turns_left().to_string());
+            v.texts.insert(
+                RESEARCH_ITEM.into(),
+                project.turns_left(state.edition).to_string(),
+            );
             v.texts
                 .insert("EUINRect@47,4".into(), Names::get(&names.techs, id));
             if picked == Some(i) {
@@ -432,14 +434,19 @@ pub fn set_school(
     tech.move_share(rules, shares, k, to.min(100));
 }
 
-/// The orders the RESEARCH tab gives as it closes (`0x45bae0`): every
+/// The orders `e`'s RESEARCH tab gives as it closes (`0x45bae0`): every
 /// school's share, line by line. Each makes the others give or take again,
 /// so what the game keeps can differ from what the tab showed, as in the
-/// original (docs/original-bugs.md).
-pub fn school_orders(state: &GameState, shares: &[u8]) -> Vec<Command> {
+/// original (docs/original-bugs.md, 144). In version 1.3 the shares are
+/// written as they are, and a last order splits the turn's points by them.
+pub fn school_orders(state: &GameState, e: &moo3_sim::Empire, shares: &[u8]) -> Vec<Command> {
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
+    let as_shown = !state.edition.is_original();
+    let split = as_shown.then(|| Command::SplitResearch {
+        points: e.research.clamp(0, i64::from(u32::MAX)) as u32,
+    });
     rules
         .school_order()
         .into_iter()
@@ -447,9 +454,10 @@ pub fn school_orders(state: &GameState, shares: &[u8]) -> Vec<Command> {
             Some(Command::SetSchoolSlider {
                 school: rules.schools.get(k)?.id.clone(),
                 slider: *shares.get(k)?,
-                raw: false,
+                raw: as_shown,
             })
         })
+        .chain(split)
         .collect()
 }
 
@@ -9980,11 +9988,17 @@ pub(crate) mod tests {
     /// A game whose player's schools are the original's six, evenly shared,
     /// with research points to share.
     fn six_schools() -> GameState {
+        six_schools_in(moo3_sim::Edition::Original)
+    }
+
+    /// [`six_schools`] in a game of `edition`.
+    fn six_schools_in(edition: moo3_sim::Edition) -> GameState {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../moo3-data/tests/fixtures/spreadsheets");
         let rules = moo3_data::rules::RuleSet::from_dir(&dir).unwrap();
         let g = rules.game_rules().unwrap();
         let config = moo3_sim::GalaxyConfig {
+            edition,
             star_count: 40,
             systems: Some(std::sync::Arc::new(g.stars.clone())),
             races: Some(moo3_sim::RaceRules::new(&g, 1)),
@@ -10036,7 +10050,7 @@ pub(crate) mod tests {
         assert_eq!(listed(&shares), [12, 17, 17, 17, 16, 21]);
         // Closing the screen orders all six, and each moves the others
         // again, as in the original: this is what it opens on next.
-        let orders = school_orders(&state, &shares);
+        let orders = school_orders(&state, e, &shares);
         assert_eq!(orders.len(), 6);
         let kept = school_shares(&state, e, &orders);
         assert_eq!(kept.iter().map(|&s| u32::from(s)).sum::<u32>(), 100);
@@ -10075,11 +10089,133 @@ pub(crate) mod tests {
         let of = |s: &[u8], row| school_share(&state, s, row).unwrap();
         assert_eq!([0, 1, 5].map(|r| of(&shares, r)), [17, 15, 21]);
         // Nor when the turn plays the orders, lock first.
-        queued.extend(school_orders(&state, &shares));
+        queued.extend(school_orders(&state, e, &shares));
         assert_eq!(of(&school_shares(&state, e, &queued), 0), 17);
         // A second press lets it go.
         queued.push(lock_school(&state, e, 0, &queued).unwrap());
         assert_eq!(ticks(&queued), [false; 6]);
+    }
+
+    /// [`six_schools_in`] with a field of study in each school, to see where
+    /// the points go.
+    fn six_fields(edition: moo3_sim::Edition) -> GameState {
+        let mut state = six_schools_in(edition);
+        let races = std::sync::Arc::make_mut(state.races.as_mut().unwrap());
+        let first = races.research.fields[0].clone();
+        races.research.fields = (0..6)
+            .map(|k| moo3_sim::research::FieldRule {
+                id: format!("Fld{k}"),
+                school: Some(k),
+                ..first.clone()
+            })
+            .collect();
+        let rules = races.research.clone();
+        let e = &mut state.empires[1];
+        let held = e.tech.fields[0];
+        e.tech.fields = vec![held; 6];
+        e.tech.allocate(&rules, e.research, false);
+        state
+    }
+
+    /// A game of 1.3 keeps the shares as the closed screen showed them, where
+    /// one of the original's moves them again (original bug 144).
+    #[test]
+    fn closing_the_technology_screen_keeps_the_shares_in_1_3() {
+        use moo3_sim::{CommandBuffer, Edition, Issuer};
+        // Presses on the lines' arrows, and the lines locked before them.
+        type Presses = [(usize, i16)];
+        let cases: [(&[usize], &Presses); 5] = [
+            (&[], &[(5, 5)]),
+            (&[], &[(0, 30), (3, -9), (5, 2)]),
+            (&[0], &[(5, 5)]),
+            (&[0, 4], &[(2, 40), (1, -3)]),
+            (&[0, 1, 2, 3, 4], &[(5, 3)]),
+        ];
+        let mut moved = 0;
+        for edition in Edition::ALL {
+            let state = six_fields(edition);
+            let e = &state.empires[1];
+            for (locks, presses) in cases {
+                let mut queued = Vec::new();
+                for &row in locks {
+                    queued.push(lock_school(&state, e, row, &queued).unwrap());
+                }
+                let mut shown = school_shares(&state, e, &queued);
+                for &(row, by) in presses {
+                    for _ in 0..by.abs() {
+                        let now = school_share(&state, &shown, row).unwrap();
+                        let to = (i16::from(now) + by.signum()).clamp(0, 100) as u8;
+                        set_school(&state, e, &mut shown, row, to, &queued);
+                    }
+                }
+                let sum: u32 = shown.iter().map(|&s| u32::from(s)).sum();
+                assert_eq!(sum, 100);
+                queued.extend(school_orders(&state, e, &shown));
+                // While they wait, and when the screen closes a second time.
+                let waiting = school_shares(&state, e, &queued);
+                let mut again = queued.clone();
+                again.extend(school_orders(&state, e, &waiting));
+                let twice = school_shares(&state, e, &again);
+
+                let mut played = state.clone();
+                let mut b = CommandBuffer::new(Issuer::Empire(e.id), state.turn);
+                for c in &queued {
+                    b.push(c.clone());
+                }
+                assert!(played.advance(&[b]).rejected.is_empty());
+                let kept = school_shares(&played, &played.empires[1], &[]);
+                assert_eq!(kept, waiting, "{edition:?} {locks:?}");
+                if edition.is_original() {
+                    moved += usize::from(kept != shown);
+                    continue;
+                }
+                assert_eq!((&kept, &twice), (&shown, &shown), "{locks:?} {presses:?}");
+                // This turn's points went by them: the same turn as if the
+                // empire had had those shares as it opened.
+                let mut had = state.clone();
+                let rules = state.races.as_ref().unwrap().research.clone();
+                let tech = &mut had.empires[1].tech;
+                for (k, s) in tech.schools.iter_mut().enumerate() {
+                    s.slider = shown[k];
+                }
+                for &row in locks {
+                    tech.schools[rules.school_order()[row]].locked = true;
+                }
+                tech.allocate(&rules, e.research, false);
+                had.advance(&[]);
+                assert_eq!(had.empires[1].tech, played.empires[1].tech);
+                assert_ne!(tech_points(&state), tech_points(&played));
+            }
+        }
+        assert!(moved > 0, "the original moves some");
+    }
+
+    fn tech_points(state: &GameState) -> Vec<(u8, i64)> {
+        let fields = &state.empires[1].tech.fields;
+        fields.iter().map(|f| (f.level, f.points)).collect()
+    }
+
+    /// The items' turns leave a project's roll out in a game of 1.3.
+    #[test]
+    fn research_items_say_the_turns_of_their_version() {
+        for (edition, turns) in [
+            (moo3_sim::Edition::Original, "11"),
+            (moo3_sim::Edition::V1_3, "2"),
+        ] {
+            let mut state = six_schools_in(edition);
+            let app = &mut state.empires[1].tech.apps[0];
+            app.project = Some(moo3_sim::projects::Project {
+                state: moo3_sim::projects::state::AVAILABLE,
+                cost: 74,
+                percent: 22,
+                points: 48,
+                funding: 5,
+                slack: 12,
+                ..Default::default()
+            });
+            let items = research_items(&state, &state.empires[1], &Names::default(), None);
+            assert_eq!(items[0].texts[RESEARCH_ITEM], turns);
+        }
     }
 
     #[test]
@@ -13470,7 +13606,7 @@ pub(crate) mod tests {
             assert_eq!(v.shift["Thumb"], [(share * 74.0).round() - 7.0, 0.0]);
         }
         assert_eq!(
-            school_orders(&state, &school_shares(&state, e, &[])).len(),
+            school_orders(&state, e, &school_shares(&state, e, &[])).len(),
             lines.len()
         );
         // Every school's upcoming list is short, and empty boxes go.

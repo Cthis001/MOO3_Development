@@ -772,7 +772,8 @@ pub fn production_points(state: &crate::state::GameState, empire: moo3_core::Emp
 /// of what the tiers sold (`0x6a1490`), so the additional research only
 /// has the last planet's taken off. Its planets come in the order it
 /// gained them ([`crate::empire::Empire::holdings`]), which decides which
-/// one is last.
+/// one is last. In version 1.3 every planet's are taken off, and the
+/// capacities are added up before they are cut, as the turn itself does.
 pub fn research_estimate(state: &crate::state::GameState, empire: moo3_core::EmpireId) -> i64 {
     let extra = state
         .empire(empire)
@@ -795,7 +796,8 @@ pub fn research_estimate_by(
     let add = |tag: &str| mods.add(crate::modifiers::Tag::new(tag));
     let level = usize::try_from(add("OverRsch").round()).unwrap_or(0);
     let prices = &rules.dea.overdrive_research;
-    let (mut points, mut capacity, mut tiers) = (0, 0, [0; TIERS]);
+    let original = state.edition.is_original();
+    let (mut points, mut capacity, mut tiers) = (0, Fixed::ZERO, [0; TIERS]);
     let systems = &state.galaxy.systems;
     let mut held = e.holdings.clone();
     crate::sharing::hold(&mut held, empire, systems);
@@ -818,10 +820,17 @@ pub fn research_estimate_by(
         let money = split(to_split(b, l.gross_product), &shares, tubes);
         let (bought, at) = buy_in_tiers(prices, level, tubes, money[RESEARCH]);
         points += bought;
-        capacity += tubes;
-        tiers = at;
+        if original {
+            capacity += Fixed::from_int(tubes);
+            tiers = at;
+        } else {
+            capacity += l.research;
+            for (sum, sold) in tiers.iter_mut().zip(at) {
+                *sum += sold;
+            }
+        }
     }
-    let extra = additional_research(prices, level, capacity, &tiers, extra);
+    let extra = additional_research(prices, level, capacity.trunc(), &tiers, extra);
     points + extra + add("AddReseE").trunc() + e.research_brought
 }
 
