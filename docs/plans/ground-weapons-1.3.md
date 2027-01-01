@@ -24,9 +24,9 @@ the people living on the planet, then the row for every empire in contact (`dipl
 
 ## Our own choices
 
-* **A. People living there, not people killed. This waits for cthis's answer** (asked 2027-01-01). The plan row says "by the people
-  killed", from our wrong notes. The code does as the original's would until cthis decides: `ground::CHANCE_BY_PEOPLE_KILLED` is the one line to
-  change, and the way not taken then goes. Both are measured below. By people killed each side answers for those its own shots killed.
+* **A. People living there, not people killed.** Decided by cthis, 2027-01-01. The choice of 2026-12-31 said "by the people killed", from our
+  wrong notes; asked again with the figures below, cthis took the people living there, as the original's code has it. The other way was built,
+  measured and removed.
 * **B. Which people.** All on the planet as the battle began, before its collateral damage, whoever holds their region.
 * **C. Several weapons** in one battle roll one by one, each for its own row.
 * **D. When.** Right after the ground battles, once the capitals taken in them are settled. The original has no place for it.
