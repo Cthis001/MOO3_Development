@@ -887,7 +887,8 @@ touch it (original-bugs 99). In the relation's turn agreements run in the
 order they were made, so an open border raises an economic agreement only
 when it is the older of the two. The computer offers one only when an
 economic agreement is held, so its own never raise anything
-(original-bugs 98).
+(original-bugs 98). In games of 1.3 what is in force multiplies both since
+protocol 169 (`Relation::trade_share`, plan 10.21).
 
 **The port.** `diplomacy::ongoing` hands an intelligence agreement's pair to
 the state, which calls `Fog::share` after the relations' turns, in their
@@ -929,7 +930,8 @@ class. Slot 0 asks slot 10 for the row and still gets 8. So the row's own
 are: each core reaction falls by 70, not 30, and the casus belli by 31 to 100,
 not 16 to 50. No other kind is made this way. The long game's saves show it:
 those sent on turns 90 and 91 carry -70, and a casus belli of -92 and -82.
-The port does the same since network protocol 46.
+The port does the same since network protocol 46. In games of 1.3 it
+has its own row's since protocol 169.
 
 Slot 19 (lapses once done): 1 to 5, 9, 10 and 12; the rest are kept,
 including 7, 11 and 13, whose `OngoingMods` keep applying.
