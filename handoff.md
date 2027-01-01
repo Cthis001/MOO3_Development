@@ -280,8 +280,7 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan, with the rules and the figures](docs/plans/sensors-cloaks-1.3.md). Network protocol 172. It sits on weapons that fire as they recharge (row 10.6,
-protocol 171).
+[Plan, with the rules and the figures](docs/plans/sensors-cloaks-1.3.md). Network protocol 173.
 
 * In a game of 1.3 sensors and ECCM (`OffTgtRg`), ECM and cloaks (`DefTgtRg`) weigh the chance to see and to hit in a space battle.
   A game of the original's is as it was: same hashes, same dice. Earlier 1.3 games load by `PastRules::range_parts_idle`.

@@ -2,7 +2,7 @@
 
 cthis's choice (2026-12-31), not parity. In the original a part's first modifier never counts in a space battle (`0x520260`,
 [original-bugs.md](../original-bugs.md)), and sensors, ECM and cloaks have theirs first. In a game of 1.3 they count. A game of the
-original's keeps its dice and hashes. Network protocol 172, `PastRules::range_parts_idle`, asked by `GameState::range_parts_count`.
+original's keeps its dice and hashes. Network protocol 173, `PastRules::range_parts_idle`, asked by `GameState::range_parts_count`.
 
 ## What the original does with the two figures
 
@@ -97,7 +97,7 @@ The chance to hit in a hundred with a Phasor (70 up to 4500, nothing from 17583)
 
 1. 1.3 hashes of today in `tests/saves.rs`, with ships that carry a sensor and an ECM.
 2. Tests that fail, then the rule.
-3. Protocol 172, one `PastRules` entry, `rules-172*.moo3save`, the lines of `past-battles.txt` and `past-ruins.txt`.
+3. Protocol 173, one `PastRules` entry, `rules-173*.moo3save`, the lines of `past-battles.txt` and `past-ruins.txt`.
 4. Measure: the original's saves, watched battles, then part by part in even battles. Name what is too strong; cthis decides what to tone down.
 5. Tone them down in one place, measure again, and rewrite the kept saves (they came out the same).
 

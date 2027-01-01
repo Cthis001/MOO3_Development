@@ -1109,7 +1109,7 @@ lost (8 of 8 each), and Atria under Assault Planet is won (6 of 6).
 
 ### Sensors, ECM and cloaks
 
-Read for plan row 10.8 (2027-01-01), which has them count in a game of 1.3 since network protocol 172
+Read for plan row 10.8 (2027-01-01), which has them count in a game of 1.3 since network protocol 173
 (`GameState::range_parts_count`, `Design::range_parts`; [plan and figures](../plans/sensors-cloaks-1.3.md)).
 
 **What a hull holds.** `tSC_Hull` has five multipliers, all 1 at first: `OffTgtRg` (`+0x18`), `MaxAccry` (`+0x20`),
