@@ -39,6 +39,13 @@ fn quiet_game() -> GameState {
     game_of(7, &["Ann", "Bo"])
 }
 
+/// The first by version 1.3.
+fn game_v13() -> GameState {
+    let mut s = game();
+    s.edition = moo3_sim::Edition::V1_3;
+    s
+}
+
 /// The first with a third person, who is in no battle.
 fn game_of_three() -> GameState {
     game_of(0, &["Ann", "Bo", "Cy"])
@@ -340,6 +347,39 @@ fn a_battle_is_fought_from_two_machines() {
     );
     // And the battle went otherwise than with no orders.
     assert_ne!(film(&here.2).frames, film(&probe).frames);
+}
+
+/// In a game of 1.3 weapons fire as they recharge, on both machines alike, with both
+/// people leading their side ([`play_from`] compares the hashes).
+#[test]
+fn a_battle_of_1_3_is_led_from_two_machines() {
+    let (a, b) = people();
+    let probe = probe();
+    let ships = game().fleets.ships;
+    let film = probe.battles[0].film.clone().unwrap();
+    let parties = || film.actors.iter().map(|x| x.party);
+    let of = |e| {
+        let its = |p: &Party| matches!(p, Party::Ship(id) if ships[id.0 as usize].owner == e);
+        parties().find(its).unwrap()
+    };
+    let led = |e, to| {
+        let mut person = Person::new(e, TakesPart::Control, NOW);
+        person.orders = vec![Command::BattleOrder {
+            star: probe.battles[0].star,
+            at: 1,
+            who: of(e),
+            order: Order::Move(to),
+        }];
+        person
+    };
+    let (here, there, _) = play_from(game_v13, &mut led(a, [0, 500]), led(b, [500, 0]));
+    for e in [a, b] {
+        assert_eq!(given(&here.1, e).len(), 2, "{:?}", here.1);
+    }
+    assert_eq!(here.2.battles, there.2.battles);
+    // The same orders in a game of the original's make another battle.
+    let report = game().advance(&here.1);
+    assert_ne!(report.battles[0].film, here.2.battles[0].film);
 }
 
 /// The scheduler stays open however long a person thinks: past the end of the

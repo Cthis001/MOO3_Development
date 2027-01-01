@@ -1001,10 +1001,13 @@ at 2093 (2090); of `saves_install_2026-12-23`'s, with 48 dice, 1472: 592, 1080 a
 game's are 1657, 1899 and 2085 (1650, 1904 and 2084).
 
 **Firing at recharge** (cthis, 2026-12-27). `tactics::Firing` has a second
-way, `Recharge`: each weapon fires as soon as it has recharged, with all
-the rest the same. `tactics::FIRING` is `Ticks`, as the original. `Recharge`
-is for versions 1.3 (plan row 10.6) and 2.0 (row 11.4); it is not
-something left to resolve.
+way, `Recharge`: each weapon fires as soon as it has recharged, fighters' too, with all
+the rest the same. A game of the original's fights by `Ticks`, as the original, and one of
+version 1.3 by `Recharge` since network protocol 171 (`GameState::firing`, plan row 10.6,
+[plan](../plans/fire-at-recharge-1.3.md)); version 2.0 keeps it (row 11.4). It is not
+something left to resolve. At recharge a shooter's next moment is the earliest at which any of its
+weapons has recharged, or a quarter of a second on where one is ready and could not fire; the first shot
+comes with the first target, not at a tick; and how often targets are chosen stays the original's.
 
 **Against the original's saves** (`battle_compare`, each turn played with 4
 dice): of the long game's 746 battle stars, ships match at 557 (524 before),

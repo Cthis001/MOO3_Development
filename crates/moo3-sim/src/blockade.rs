@@ -175,6 +175,7 @@ mod tests {
             allies: Default::default(),
             casualties: Vec::new(),
             film: None,
+            fought: Default::default(),
         }
     }
 

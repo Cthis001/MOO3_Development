@@ -41,13 +41,10 @@ use crate::film::{Actor, ActorKind, Film, Flight, Happening, Source, Tally};
 pub enum Firing {
     /// The original's: every [`SHOT_EVERY`] or so, whatever is ready.
     Ticks,
-    /// Each weapon as soon as it has recharged. Kept for versions 1.3 and
-    /// 2.0 (sections 10 and 11 of docs/project-plan.md).
+    /// Each weapon as soon as it has recharged, in a game of version 1.3
+    /// (`GameState::firing`, docs/plans/fire-at-recharge-1.3.md).
     Recharge,
 }
-
-/// How battles are fought today.
-pub const FIRING: Firing = Firing::Ticks;
 
 /// Hundredths of a second between a shooter's shots (`0x54de80`, 1.5).
 pub const SHOT_EVERY: i64 = 150;
@@ -237,6 +234,8 @@ pub struct Tactics {
     /// What the fighters that fire at this moment can hit: the piece they
     /// are from, when they were launched and what they are after.
     volley: (i64, Vec<(FighterVolley, Vec<Target>)>),
+    /// The fighters that found nobody at this moment, and the piece they make for.
+    blind: (i64, Vec<(FighterVolley, usize)>),
     /// By side, once the battle has begun.
     after: Option<[After; 2]>,
     /// As until network protocol 65 ([`Tactics::fires_at_first_look`]).
@@ -355,6 +354,7 @@ impl Tactics {
             takes_fighters_away: false,
             moons: None,
             volley: (0, Vec::new()),
+            blind: (0, Vec::new()),
             after: None,
             at_first_look: false,
             ticks: Default::default(),
@@ -768,19 +768,39 @@ impl Tactics {
         }
     }
 
-    /// What `who` can fire at at `t`, as it was when the first of them fired.
+    /// What the first of `who` to fire at `t` could fire at, which is what they all can. None
+    /// when this is the first.
+    fn fired_at(&self, who: FighterVolley, t: i64) -> Option<Vec<Target>> {
+        if self.before_volleys || self.volley.0 != t {
+            return None;
+        }
+        let mut all = self.volley.1.iter();
+        all.find(|v| v.0 == who).map(|v| v.1.clone())
+    }
+
+    /// The first of `who` to fire at `t` can fire at `now` ([`Tactics::fired_at`]).
     fn volley(&mut self, who: FighterVolley, t: i64, now: Vec<Target>) -> Vec<Target> {
-        if self.before_volleys {
-            return now;
+        if !self.before_volleys {
+            if self.volley.0 != t {
+                self.volley = (t, Vec::new());
+            }
+            self.volley.1.push((who, now.clone()));
         }
-        if self.volley.0 != t {
-            self.volley = (t, Vec::new());
-        }
-        if let Some((_, first)) = self.volley.1.iter().find(|v| v.0 == who) {
-            return first.clone();
-        }
-        self.volley.1.push((who, now.clone()));
         now
+    }
+
+    /// Fighter `who` making for piece `to` finds nobody at `t`. What it saw stays so for the
+    /// others of its wing until somebody fires.
+    fn finds_nobody(&mut self, who: FighterVolley, to: usize, t: i64) {
+        if self.blind.0 != t {
+            self.blind = (t, Vec::new());
+        }
+        self.blind.1.push((who, to));
+    }
+
+    /// Somebody has fired, so those who found nobody look again.
+    pub(super) fn fired(&mut self) {
+        self.blind.1.clear();
     }
 
     /// As until network protocol 65, when everyone picked something to fire
@@ -1006,11 +1026,12 @@ impl Field<'_> {
     fn nearest_launched(&self, p: usize, side: u8) -> Option<(usize, Aim, Fixed)> {
         let missiles = self.flying.iter().filter(|m| m.side != side);
         let missiles = missiles
-            .filter(|m| !m.defenses.destroyed)
+            .filter(|m| !m.defenses.destroyed && self.tactics.sees(Aim::Missiles(volley(m))))
             .map(|m| (self.of[m.aim], Aim::Missiles(volley(m)), self.missile(p, m)));
         let fighters = self.tactics.sorties.iter().filter(|&(&k, _)| {
             let s = &self.ships[k];
-            s.side != side && s.present()
+            let aim = Aim::Fighters(self.of[k], s.launched_at);
+            s.side != side && s.present() && self.tactics.sees(aim)
         });
         let fighters = fighters.map(|(&k, s)| {
             let aim = Aim::Fighters(self.of[k], self.ships[k].launched_at);
@@ -1018,7 +1039,6 @@ impl Field<'_> {
         });
         missiles
             .chain(fighters)
-            .filter(|x| self.tactics.sees(x.1))
             .min_by_key(|&(_, aim, far)| (far, aim))
     }
 
@@ -1217,6 +1237,8 @@ fn look_out(
         .collect();
     let fighters = tactics.sorties.keys().filter(|&&k| ships[k].present());
     about.extend(fighters.map(|&k| Aim::Fighters(of[k], ships[k].launched_at)));
+    // Those of a volley or wing mostly stand together, which leaves little to sort.
+    about.dedup();
     about.sort_unstable();
     about.dedup();
     tactics
@@ -1316,6 +1338,7 @@ pub(super) fn act(
     else {
         return 0;
     };
+    tactics.fired();
     let alive = alive(ships, of, map.pieces.len());
     // The sides take turns (`0x46caa0`): one gives its orders, then it is
     // looked at which of its own are in sight, then it fires (`0x545710`). So
@@ -1365,7 +1388,11 @@ pub(super) fn act(
         if post.look <= t && post.fresh && !tactics.at_first_look {
             post.fresh = false;
             post.look = t + jittered(tactics.look_every, ai);
-            post.idles = Some(t + jittered(SHOT_EVERY, ai));
+            // At recharge the first target is fired at as soon as it is found.
+            post.idles = match tactics.firing {
+                Firing::Ticks => Some(t + jittered(SHOT_EVERY, ai)),
+                Firing::Recharge => None,
+            };
         } else if post.look <= t {
             let field = Field {
                 ships,
@@ -1451,7 +1478,8 @@ pub(super) fn act(
         let at_planet = matches!(aim, Aim::Piece(q) if map.pieces[q].planet);
         let who = (map.pieces[p].side, Aim::Piece(p));
         let [on_guns, on_launches] = [false, true].map(|launches| {
-            if own_pick && !tactics.before_volleys {
+            let idle = !launches && !open;
+            if idle || (own_pick && !tactics.before_volleys) {
                 return Fixed::ZERO;
             }
             let field = (&ships[..], &*map, &of[..]);
@@ -1461,7 +1489,6 @@ pub(super) fn act(
             mode: on_guns,
             ..Shot::at(far)
         };
-        let mut fired = false;
         let mut tally = Tally::default();
         if open {
             'guns: for &i in &crew {
@@ -1482,7 +1509,6 @@ pub(super) fn act(
                     let target = marks[k];
                     let hit = strike(ships, flying, target, &weapon, shot, t, rng);
                     ships[i].mounts[m].ready_at = next_fire(t, &weapon).max(t + 1);
-                    fired = true;
                     volleys += 1;
                     let lost = match target {
                         Target::Ship(k) => !ships[k].alive(),
@@ -1563,7 +1589,6 @@ pub(super) fn act(
                     for _ in 0..missiles {
                         lands = super::send(ships, flying, i, &one, far, (at, foe), t);
                     }
-                    fired = true;
                     // Those sent at missiles have nothing in the film to
                     // fly to.
                     let to = if sent_on.is_some() { at } else { to };
@@ -1606,7 +1631,6 @@ pub(super) fn act(
                         foe,
                     };
                     tactics.sorties.insert(new, sortie);
-                    fired = true;
                     if let Some(film) = film.as_deref_mut() {
                         film.flights.push(Flight {
                             who: new,
@@ -1629,10 +1653,10 @@ pub(super) fn act(
         }
         let next = match tactics.firing {
             Firing::Ticks => t + jittered(SHOT_EVERY, ai),
-            Firing::Recharge if !fired => t + LOOK_AGAIN,
             Firing::Recharge => {
-                let ready = crew.iter().map(|&i| super::due(&ships[i])).min();
-                ready.filter(|&r| r > t).unwrap_or(t + LOOK_AGAIN)
+                let here = crew.iter().map(|&i| &ships[i]).filter(|s| s.present());
+                let asks = here.flat_map(CombatShip::ready).map(|at| again(at, t));
+                asks.min().unwrap_or(t + SHOT_EVERY)
             }
         };
         let post = &mut tactics.posts[p];
@@ -1661,11 +1685,22 @@ pub(super) fn act(
     volleys
 }
 
+/// When a weapon ready at `at` is next asked at recharge: then, and where it was ready at
+/// `t` already and could not fire, a little later.
+fn again(at: i64, t: i64) -> i64 {
+    if at > t {
+        at
+    } else {
+        t + LOOK_AGAIN
+    }
+}
+
 /// What fighter `i` can fire at now. When what it was sent at is gone or
 /// out of sight it turns to the nearest enemy from there, a flight of so
 /// long: a task force, orbital or planet, and only when it sees none of
 /// those a missile or fighter (`0x551a00`). Those launched together fire
-/// together, every [`SHOT_EVERY`] or so once they are near enough.
+/// together, every [`SHOT_EVERY`] or so once they are near enough, or with
+/// [`Firing::Recharge`] each as soon as its weapon has recharged.
 pub(super) fn quarry(
     ships: &[CombatShip],
     flying: &[Missile],
@@ -1688,8 +1723,7 @@ pub(super) fn quarry(
         return Err(LOOK_AGAIN);
     };
     let aim = sortie.foe.unwrap_or(Aim::Piece(sortie.to));
-    let here = tactics.marks(ships, flying, of, aim);
-    if !tactics.before_wings {
+    if !tactics.before_wings && tactics.firing == Firing::Ticks {
         let launched = ships[i].launched_at;
         let tick = tactics.ticks.entry((of[i], launched)).or_insert(launched);
         while *tick < t {
@@ -1700,13 +1734,28 @@ pub(super) fn quarry(
         }
     }
     let who = (of[i], ships[i].launched_at, aim);
-    let here = tactics.volley(who, t, here);
+    // Another of its wing has found nobody at this very moment.
+    if tactics.blind.0 == t && tactics.blind.1.contains(&(who, sortie.to)) {
+        return Err(LOOK_AGAIN);
+    }
+    let here = match tactics.fired_at(who, t) {
+        Some(first) => first,
+        None => {
+            let now = tactics.marks(ships, flying, of, aim);
+            tactics.volley(who, t, now)
+        }
+    };
     let there = !here.is_empty() && tactics.sees(aim);
     if tactics.wings.is_some() {
         // What it is after changes as it looks ([`Tactics::look`]).
         let near = tactics.fighter_off(map, i, t);
         let near = near.is_some_and(|off| off <= tactics.fires_from(ships, i));
-        return if there && near { Ok(here) } else { Err(1) };
+        // On the ticks it is not asked again before the next of them anyway.
+        let wait = match tactics.firing {
+            Firing::Ticks => 1,
+            Firing::Recharge => LOOK_AGAIN,
+        };
+        return if there && near { Ok(here) } else { Err(wait) };
     }
     if there && (sortie.foe.is_none() || tactics.before_wings) {
         return Ok(here);
@@ -1730,7 +1779,10 @@ pub(super) fn quarry(
             };
             match field.nearest_launched(was, side) {
                 Some((to, aim, far)) => (to, Some(aim), far),
-                None => return Err(LOOK_AGAIN),
+                None => {
+                    tactics.finds_nobody(who, was, t);
+                    return Err(LOOK_AGAIN);
+                }
             }
         }
     };
@@ -1811,10 +1863,9 @@ mod tests {
         assert_eq!(all, (10..=20).map(|x| x * 10).collect());
     }
 
-    /// cthis's rule for 1.3 and 2.0, off for now.
+    /// cthis's rule for 1.3 and 2.0.
     #[test]
     fn guns_can_fire_at_their_recharge_instead_of_the_ticks() {
-        assert_eq!(FIRING, Firing::Ticks);
         let shots = |firing| {
             let mut quick = ship(0, 1, 1_000_000);
             quick.mounts[0].weapon.fire_delay = Fixed::from_ratio(1, 5).unwrap();
@@ -2137,7 +2188,7 @@ mod tests {
 
     /// When a planet's fighter leaves for a task force far off, with these
     /// dice.
-    fn first_launch(played: bool, before: bool, dice: u64) -> i64 {
+    fn first_launch(firing: Firing, played: bool, before: bool, dice: u64) -> i64 {
         let mut planet = ship(1, 0, 1_000_000);
         planet.planet = true;
         planet.bays.push(crate::battle::BayMount {
@@ -2148,7 +2199,7 @@ mod tests {
             ready_at: 0,
         });
         let ships = vec![group(ship(0, 1, 1_000_000), 1), planet];
-        let mut field = ground(&ships, 1, &[], Firing::Ticks, played);
+        let mut field = ground(&ships, 1, &[], firing, played);
         if before {
             field.fires_at_first_look();
         }
@@ -2175,8 +2226,11 @@ mod tests {
     /// base sent its fighters 1.2 to 3 seconds into a battle.
     #[test]
     fn a_base_launches_at_its_shooters_next_moment_after_its_second_look() {
-        let all =
-            |played| -> Vec<i64> { (1..60).map(|d| first_launch(played, false, d)).collect() };
+        let all_by = |firing, played| -> Vec<i64> {
+            let launch = |d| first_launch(firing, played, false, d);
+            (1..60).map(launch).collect()
+        };
+        let all = |played| all_by(Firing::Ticks, played);
         let watched = all(true);
         assert!(
             watched.iter().all(|t| (100..=330).contains(t)),
@@ -2187,12 +2241,17 @@ mod tests {
         // With nobody there the second look is about 5 seconds in.
         let alone = all(false);
         assert!(alone.iter().all(|t| (330..=870).contains(t)), "{alone:?}");
-        assert_eq!(first_launch(true, true, 1), 0);
+        assert_eq!(first_launch(Firing::Ticks, true, true, 1), 0);
+        // At recharge with that look itself.
+        for (played, looks) in [(true, 60..=140), (false, 330..=670)] {
+            let soon = all_by(Firing::Recharge, played);
+            assert!(soon.iter().all(|t| looks.contains(t)), "{soon:?}");
+        }
     }
 
     /// A carrier's two fighters against a planet, until its hull is gone:
     /// when they fired, and when the battle was over.
-    fn wings(before: bool) -> (Vec<i64>, i64) {
+    fn wings(firing: Firing, before: bool) -> (Vec<i64>, i64) {
         let gun = ship(0, 1, 1).mounts[0].weapon;
         let weapon = crate::combat::Weapon {
             fire_delay: Fixed::from_ratio(5, 2).unwrap(),
@@ -2215,7 +2274,7 @@ mod tests {
         planet.bays.push(bay);
         planet.bays[0].ready_at = i64::MAX;
         let ships = vec![group(carrier, 1), planet];
-        let mut field = ground(&ships, 1, &[], Firing::Ticks, false);
+        let mut field = ground(&ships, 1, &[], firing, false);
         if before {
             field.before_wings();
         }
@@ -2235,15 +2294,142 @@ mod tests {
     #[test]
     fn a_wing_fires_together_when_its_shooter_and_its_guns_are_ready() {
         let gaps = |at: &[i64]| -> Vec<i64> { at.windows(2).map(|w| w[1] - w[0]).collect() };
-        let (at, ended) = wings(false);
+        let (at, ended) = wings(Firing::Ticks, false);
         assert!(at.len() > 2, "{at:?}");
         assert!(gaps(&at).iter().all(|g| (250..=450).contains(g)), "{at:?}");
         assert!(gaps(&at).iter().any(|&g| g > 250), "{at:?}");
         // The battle goes on to a side's next look.
         assert!(ended > *at.last().unwrap(), "{at:?} {ended}");
-        let (at, ended) = wings(true);
+        let (at, ended) = wings(Firing::Ticks, true);
         assert!(gaps(&at).iter().all(|&g| g == 250), "{at:?}");
         assert_eq!(Some(&ended), at.last());
+        let (at, _) = wings(Firing::Recharge, false);
+        assert!(at.len() > 2, "{at:?}");
+        assert!(gaps(&at).iter().all(|&g| g == 250), "{at:?}");
+    }
+
+    /// Fighters that fly round a planet, as in a battle somebody watches: each time they
+    /// fire, and how many of them do.
+    fn watched_wing(firing: Firing) -> Vec<(i64, usize)> {
+        let weapon = Weapon {
+            fire_delay: Fixed::from_ratio(5, 2).unwrap(),
+            accuracy_start: f(2000),
+            accuracy_end: f(2500),
+            ..ship(0, 1, 1).mounts[0].weapon
+        };
+        let bay = crate::battle::BayMount {
+            bay: crate::combat::Bay {
+                weapon,
+                fighter: crate::combat::Defenses::of_craft(f(1_000), &[Fixed::ZERO; 5]),
+            },
+            ready_at: 0,
+        };
+        let mut carrier = ship(0, 0, 1_000_000);
+        carrier.bays = vec![bay; 3];
+        let mut planet = ship(1, 0, 1_000_000);
+        planet.planet = true;
+        planet.bays.push(bay);
+        planet.bays[0].ready_at = i64::MAX;
+        let ships = vec![group(carrier, 1), planet];
+        let mut field = ground(&ships, 1, &[], firing, true);
+        if let Ground::Map {
+            tactics: Some(x), ..
+        } = &mut field
+        {
+            x.round(vec![([0, 0], 500)], GameRng::new(7));
+        }
+        let mut film = Film::default();
+        let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
+        let lead = Lead::default();
+        resolve_on(
+            ships,
+            field,
+            6_000,
+            ([None; 2], &lead),
+            rngs,
+            Some(&mut film),
+        );
+        let mut at = std::collections::BTreeMap::new();
+        for e in &film.events {
+            if matches!(e.1, Happening::Shot { from, .. } if from > 1) {
+                *at.entry(e.0).or_insert(0) += 1;
+            }
+        }
+        at.into_iter().collect()
+    }
+
+    /// At recharge they fire together, one delay after another, however near they come.
+    #[test]
+    fn a_watched_wing_at_recharge_fires_at_its_own_delay() {
+        let at = watched_wing(Firing::Recharge);
+        assert!(at.len() > 5, "{at:?}");
+        assert!(at.iter().all(|x| x.1 == 3), "{at:?}");
+        assert!(at.windows(2).all(|w| w[1].0 - w[0].0 == 250), "{at:?}");
+        let ticks = watched_wing(Firing::Ticks);
+        assert!(ticks.len() < at.len(), "{ticks:?} against {at:?}");
+    }
+
+    /// When a planet's guns with these delays fire at a task force at rest 5000 off. Those
+    /// of `near` reach only 100.
+    fn gun_shots(firing: Firing, delays: &[i64], near: &[i64]) -> Vec<i64> {
+        let gun = ship(0, 1, 1).mounts[0].weapon;
+        let mount = |&delay: &i64, reach| Mount {
+            weapon: Weapon {
+                fire_delay: Fixed::from_ratio(delay, 100).unwrap(),
+                accuracy_start: f(reach),
+                accuracy_end: f(reach),
+                ..gun
+            },
+            ready_at: 0,
+        };
+        let mut planet = ship(1, 0, 1_000_000);
+        planet.planet = true;
+        let far = delays.iter().map(|d| mount(d, 9_000));
+        planet.mounts = far.chain(near.iter().map(|d| mount(d, 100))).collect();
+        let ships = vec![group(ship(0, 0, 1_000_000), 1), planet];
+        let mut field = ground(&ships, 1, &[], firing, false);
+        if let Ground::Map { map, .. } = &mut field {
+            map.pieces[0] = Piece::new(0, [5_000, 0], Fixed::ZERO, 0);
+        }
+        let mut film = Film::default();
+        let rngs = [&mut GameRng::new(1), &mut GameRng::new(2)];
+        let lead = Lead::default();
+        resolve_on(
+            ships,
+            field,
+            6_000,
+            ([None; 2], &lead),
+            rngs,
+            Some(&mut film),
+        );
+        let shots = film.events.iter();
+        let shots = shots.filter(|e| matches!(e.1, Happening::Shot { .. }));
+        let mut at: Vec<i64> = shots.map(|e| e.0).collect();
+        at.dedup();
+        at
+    }
+
+    /// Each gun goes by its own delay, whatever the others do: a quick one, a slow one, and
+    /// one that is ready but out of its reach.
+    #[test]
+    fn at_recharge_no_gun_waits_for_another() {
+        let every =
+            |at: &[i64], delay: i64| at.len() > 5 && at.windows(2).all(|w| w[1] - w[0] == delay);
+        let quick = gun_shots(Firing::Recharge, &[50], &[]);
+        assert!(every(&quick, 50), "{quick:?}");
+        let slow = gun_shots(Firing::Recharge, &[250], &[]);
+        assert!(every(&slow, 250), "{slow:?}");
+        assert_eq!(gun_shots(Firing::Recharge, &[50], &[250]), quick);
+        assert_eq!(gun_shots(Firing::Recharge, &[250], &[50, 130]), slow);
+        let mut both = [&quick[..], &slow[..]].concat();
+        both.sort_unstable();
+        both.dedup();
+        assert_eq!(gun_shots(Firing::Recharge, &[50, 250], &[]), both);
+        // On the ticks the slow one is held back, and the quick one fires no more often.
+        let ticks = gun_shots(Firing::Ticks, &[250], &[]);
+        assert!(ticks.len() < slow.len(), "{ticks:?}");
+        let ticks = gun_shots(Firing::Ticks, &[50], &[]);
+        assert!(ticks.windows(2).all(|w| w[1] - w[0] >= 100), "{ticks:?}");
     }
 
     /// A side's wing on its way to a far enemy when a nearer one is there.

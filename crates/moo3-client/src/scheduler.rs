@@ -1212,6 +1212,7 @@ mod tests {
             allies: [vec![ally], Vec::new()],
             casualties: Vec::new(),
             film: None,
+            fought: Default::default(),
         };
         let (c, names) = result_content(&state, &row, Some(&b), &words);
         assert_eq!(c.view.texts["FriendsR/@169,7"], "0 / 3");
