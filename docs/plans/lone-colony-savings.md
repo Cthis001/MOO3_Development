@@ -38,6 +38,10 @@ split (`0x64f5bc`), orders no ships (`0x629a6f`) and leaves the money over (`0x6
 saves with Econ AI off (one planet of EVON, turns 25 to 35) agree: played from turn 30 to 35, ours holds 1,956 AU against
 1,941, with the same income, product and research.
 
+**Who switched it off.** The player's own order on turn 1, the same turn as the shares and the queue. In the port only that order
+(`SetViceroy`) changes the switch in a running game, and only a click on Planet Econ AI gives it: not a network start, a resume, a
+rejoin or auto-run. Fresh network games have it on.
+
 **Original and 1.3** share this code; no rule here asks for the version.
 
 **The top bar and the LEDGER.** The original notes the LEDGER's beginning balance after the spending and before the turn's income
