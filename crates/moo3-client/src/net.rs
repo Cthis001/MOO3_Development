@@ -1941,6 +1941,8 @@ struct Watcher<'a> {
     known: &'a mut Vec<u8>,
     /// A host's way in for who comes back.
     door: &'a mut Option<Box<Door>>,
+    /// Whether the others play on without this host, once it asked in the battles.
+    gone_on: Option<bool>,
     leaves: &'a Leaving,
     /// This machine's empire.
     me: u8,
@@ -1986,6 +1988,13 @@ impl Watcher<'_> {
     }
 }
 
+/// Whether the players of a host that stood still play on without it. Who is
+/// `leaving` looks for nobody.
+fn went_on(leaving: &Leaving, door: &mut Option<Box<Door>>, players: &Players) -> bool {
+    let at = players.machines();
+    leaving.gone() || door.as_mut().is_some_and(|d| d.went_on(&at))
+}
+
 impl BattleSide for Watcher<'_> {
     fn begin(&mut self) {
         // What was meant for battles started again counts no more.
@@ -2023,6 +2032,15 @@ impl BattleSide for Watcher<'_> {
 
     fn alone(&mut self) -> bool {
         self.awake.just_back() && !self.players.all_left()
+    }
+
+    fn given_up(&mut self) -> bool {
+        if !self.alone() {
+            return false;
+        }
+        let gone_on = went_on(self.leaves, self.door, self.players);
+        self.gone_on = Some(gone_on);
+        gone_on
     }
 
     fn let_in(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, state: &GameState) {
@@ -2937,11 +2955,6 @@ impl NetTurns {
                     leaves.plays(&role, empire, door.as_deref());
                 }
                 let accompanied = matches!(&role, Role::Host(seats) if !seats.is_empty());
-                let went_on = |door: &mut Option<Box<Door>>, players: &Players| {
-                    let at = players.machines();
-                    // Who is leaving looks for nobody.
-                    leaves.gone() || door.as_mut().is_some_and(|d| d.went_on(&at))
-                };
                 let mut lines = Vec::new();
                 match inbox.recv_timeout(LISTEN) {
                     Ok(Work::Turn(job, watched)) => {
@@ -2960,6 +2973,7 @@ impl NetTurns {
                             players: &mut players,
                             known: &mut known,
                             door: &mut door,
+                            gone_on: None,
                             leaves: &leaves,
                             me: empire,
                             host: HostWord {
@@ -2994,6 +3008,12 @@ impl NetTurns {
                                     &mut watcher,
                                 ),
                             };
+                            // It asked in the battles already.
+                            if watcher.gone_on == Some(true) {
+                                stopped = Some(GIVEN_UP.to_owned());
+                                break;
+                            }
+                            woke |= watcher.gone_on.is_some();
                             // This host stood still, and its last player
                             // is lost: before the turn's orders are known,
                             // or since.
@@ -3006,7 +3026,7 @@ impl NetTurns {
                                     && !watcher.players.all_left()
                                     && awake.stood_still_since(begun)
                             {
-                                if went_on(watcher.door, watcher.players) {
+                                if went_on(&leaves, watcher.door, watcher.players) {
                                     stopped = Some(GIVEN_UP.to_owned());
                                     result = Err(TurnError::Alone);
                                     break;
@@ -3189,7 +3209,7 @@ impl NetTurns {
                         }
                         let alone = matches!(&role, Role::Host(s) if s.is_empty());
                         let woke = accompanied && alone && !players.all_left() && awake.just_back();
-                        if woke && went_on(&mut door, &players) {
+                        if woke && went_on(&leaves, &mut door, &players) {
                             let _ = outbox.send(Err(GIVEN_UP.into()));
                             break;
                         }
@@ -6531,6 +6551,75 @@ mod tests {
         assert_eq!(results[0].1.hash, again.2.hash);
         assert_eq!(results[0].2, results[1].2);
         assert!(turns[0].heard().iter().any(|h| h.text == "a moment"));
+    }
+
+    /// A host that stood still, in a battle with its one player, whose connection
+    /// then breaks off without a goodbye; and where its door is.
+    fn woken_in_a_battle() -> (NetTurns, SocketAddr) {
+        /// A player whose computer is gone as the battles show.
+        struct Gone;
+        impl BattleSide for Gone {
+            fn shown(&mut self, _: &GameState, _: &GameState, _: &TurnReport) {}
+            fn next(&mut self, _: Duration) -> Option<BattleMove> {
+                std::panic::resume_unwind(Box::new(()))
+            }
+        }
+        let start = battle_game();
+        let [a, b] = [1, 2].map(|i| start.empires[i].id);
+        let [host_orders, guest_orders] =
+            [a, b].map(|e| CommandBuffer::new(Issuer::Empire(e), start.turn));
+        let (role, mut guest) = host_of_two();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let door = Some(Box::new(door_at(Entrance::Port(listener))));
+        let awake = Awake::after_a_stop();
+        let mut turns = NetTurns::spawn_awake(role, a.0 as u8, &start, door, None, awake);
+        turns.end_turn(start.clone(), host_orders);
+        let gone = thread::spawn(move || {
+            let mut state = start;
+            let _ = client_turn_fought(
+                &mut state,
+                &mut guest,
+                b.0 as u8,
+                guest_orders,
+                &mut Vec::new(),
+                &mut Gone,
+            );
+        });
+        assert!(gone.join().is_err());
+        first_shown(&turns);
+        (turns, at)
+    }
+
+    /// The players went on without a host that stood still in a battle: it hears so
+    /// at once, and does not fight to the end for nothing.
+    #[test]
+    fn a_host_given_up_in_a_battle_is_told_before_its_end() {
+        let (mut turns, at) = woken_in_a_battle();
+        let begun = Instant::now();
+        let mut theirs = None;
+        let why = loop {
+            // Their game opens where the host's was, once it lets go of that.
+            theirs = theirs.or_else(|| std::net::TcpListener::bind(at).ok());
+            if let Some(r) = turns.poll() {
+                break r.err();
+            }
+            assert!(begun.elapsed().as_secs() < 30, "not told");
+            thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(why.as_deref(), Some(GIVEN_UP));
+    }
+
+    /// Where nobody went on without it, its battle does.
+    #[test]
+    fn a_host_that_was_not_given_up_fights_on() {
+        let (mut turns, _) = woken_in_a_battle();
+        for _ in 0..moo3_net::PHASES {
+            turns.battle_step(BattleStep::Done);
+        }
+        let after = turns.wait().unwrap().unwrap().0;
+        assert_eq!(after.turn, battle_game().turn + 1);
     }
 
     /// A player whose empire falls as the turn ends fights its battles first,

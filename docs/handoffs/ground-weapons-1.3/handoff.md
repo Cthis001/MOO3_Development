@@ -21,6 +21,15 @@
 * Wars begun 36.9 a game without the rule and 0.1 more with it, alliances at the end 3.5 and 0.1 more: no more than chance.
 * So it is felt by a person who uses them: all three on a world of 26 people are minded about nine times in ten (worked out, not played).
 
+## Checks
+
+* Passed on the PC, on commit 6d1080d4 (protocols 161 to 164 and 166 taken in): moo3-sim's 801 unit tests, the 8 tests of this rule, the 5
+  of full areas, moo3-net's 31 kept-save tests, fmt, and Clippy on both crates.
+* Main as of be7af903 was taken in after that. Under `crates/` it changed the client and the host's side of a battle
+  (`moo3-net/src/battles.rs`), no turn rule and no kept save, so those tests were not run again.
+* **Still running when this was written:** one long run shared with other threads, based on 6d1080d4: the 247 older saves, `driver.sh parity` and the
+  client's planet screen tests. Its result is not in here; look for it in PR 911.
+
 ## For the next 1.3 threads
 
 * **Dice of its own** (`streams::OUTRAGE`) keep a game the same turn for turn until the rule first acts, so one pair of games shows its effect.
