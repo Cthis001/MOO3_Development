@@ -38,7 +38,7 @@ pub use turn::{
     client_listen, client_listen_news, client_say, client_turn, client_turn_fought,
     client_turn_heard, client_turn_played, dropped, fallen, host_listen, host_listen_news,
     host_say, host_turn, host_turn_fought, host_turn_heard, host_turn_played, Heard, News, Played,
-    TurnError, HOST_QUIET,
+    TurnError, HOST_QUIET, HOST_SILENCE,
 };
 
 /// Wire format version; both ends must match. It also goes up when the turn's

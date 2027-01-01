@@ -764,7 +764,6 @@ impl Panel {
                 v.texts
                     .insert(WORDS.into(), words.unwrap_or_default().into());
                 v.scroll.insert(WORDS.into(), self.words);
-                v.greyed.push(WORDS.into());
                 let fit = special_fit(catalog.specials.len());
                 self.bar.show_thumb(LIST_THUMB, fit, &mut v);
             }
