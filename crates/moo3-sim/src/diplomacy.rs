@@ -1744,6 +1744,40 @@ pub fn start_war(r: &mut Relation) -> bool {
     ended
 }
 
+/// A tribute of 1.3: `from` pays `to` this much a turn
+/// ([`crate::GameState::tributes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tribute {
+    pub from: EmpireId,
+    pub to: EmpireId,
+    pub amount: i64,
+}
+
+impl Relation {
+    /// The tributes agreed between the two: those promised or demanded, and the
+    /// one a surrender carries while its peace lasts.
+    pub(crate) fn tributes(&self) -> impl Iterator<Item = Tribute> + '_ {
+        let held = self.peace.iter().chain(&self.pronouncements);
+        let held = held.filter(|m| m.tribute > 0 && pays_tribute(m.kind));
+        held.map(|m| Tribute {
+            from: m.from,
+            to: m.to,
+            amount: m.tribute,
+        })
+    }
+}
+
+/// 1.3: two empires at war pay each other no tribute, and owe none once the
+/// war is over.
+pub(crate) fn end_tribute_at_war(r: &mut Relation) {
+    if r.stance == Stance::War {
+        r.pronouncements.retain(|m| m.kind != PAY_TRIBUTE);
+        for s in &mut r.sides {
+            s.flags &= !(PAYS_TRIBUTE | GETS_TRIBUTE);
+        }
+    }
+}
+
 /// Each agreement's turn (slot 18, during the drift): every message in
 /// force that does not lapse applies its `OngoingMods`, sender first.
 /// The declaration of war, the peace, the treaty, then the pronouncements
@@ -2163,6 +2197,19 @@ pub fn promised_tribute(item: &crate::exchange::Item) -> i64 {
     }
 }
 
+/// What a promised `Pay Tribute` pays a turn in 1.3: the amount it was weighed
+/// at, whoever asked for it. It is worth 18 times that to its giver and 12
+/// times to its taker ([`crate::exchange::promises`]), so the giver's worth is
+/// the larger.
+pub fn whole_tribute(item: &crate::exchange::Item) -> i64 {
+    match item.goods {
+        crate::exchange::Goods::Promise {
+            kind: PAY_TRIBUTE, ..
+        } => i64::from(item.worth[0].max(item.worth[1])) / 18,
+        _ => 0,
+    }
+}
+
 /// `from` keeps the promise it gave `to` (slot 10 of the two
 /// pronouncement items).
 ///
@@ -2170,7 +2217,8 @@ pub fn promised_tribute(item: &crate::exchange::Item) -> i64 {
 /// kept at once. About a third empire (`against`, `0x5bb1d0`), it goes to
 /// that empire, to be read in its turn, and `Trade3rdPartyPronounce`
 /// changes how `from` gets on with `to`, and the third empire with `to`.
-/// A promised `Pay Tribute` pays `tribute` a turn ([`promised_tribute`]).
+/// A promised `Pay Tribute` pays `tribute` a turn ([`promised_tribute`],
+/// [`whole_tribute`]).
 pub fn keep_promise(
     diplomacy: &mut Diplomacy,
     rules: &DiplomacyRules,

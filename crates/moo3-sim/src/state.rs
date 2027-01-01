@@ -730,6 +730,10 @@ pub struct PastRules {
     /// In a game of version 1.3 the senate's laws do nothing, as in the
     /// original. As until network protocol 146.
     pub laws_do_nothing: bool,
+    /// In a game of 1.3 tribute adds up and only the payer's money moves, as
+    /// in the original's ([`GameState::tributes`]). As until network protocol
+    /// 147.
+    pub tribute_adds_up: bool,
     /// In a game of 1.3 a battle called off bars its sides from a planet won in
     /// another, and a star's later battle counts ships that are gone, as in the
     /// original's ([`GameState::only_battles_fought_count`]). As until network
@@ -759,7 +763,7 @@ impl PastRules {
 
     /// What to try, in this order, on a saved turn that comes out different
     /// by today's rules: each build's rules, the newest first.
-    pub const ALL: [PastRules; 96] = [
+    pub const ALL: [PastRules; 97] = [
         PastRules {
             migration_by_star: false,
             before_lost_seats: false,
@@ -872,6 +876,122 @@ impl PastRules {
             ships_as_listed: false,
             transports_by_own_star: false,
             laws_do_nothing: false,
+            tribute_adds_up: false,
+            called_off_counts_as_lost: true,
+        },
+        PastRules {
+            migration_by_star: false,
+            before_lost_seats: false,
+            bills_lapse_in_elections: false,
+            lost_queue_keeps_places: false,
+            before_lost_orbitals: false,
+            before_old_claims: false,
+            gifts_cost_giver: false,
+            recruits_train_twice: false,
+            back_without_advisers: false,
+            before_kept_orders: false,
+            holders_limits_whole: false,
+            contact_by_lanes: false,
+            scraps_by_estimate: false,
+            gifts_take_no_answer: false,
+            battles_let_wars_lapse: false,
+            fallen_settle_at_once: false,
+            peoples_by_race: false,
+            before_seen_stances: false,
+            starts_in_task_forces: false,
+            before_prompt_footing: false,
+            troops_die_with_ships: false,
+            older_landings: false,
+            owners_judge_sites: false,
+            gifts_count_as_conquests: false,
+            militia_bear_own_arms: false,
+            spent_forces_go_on: false,
+            guns_fire_when_ready: false,
+            starts_unstaffed: false,
+            launches_spare_incoming: false,
+            ended_wars_stay_declared: false,
+            loads_without_effects: false,
+            events_strike_the_dead: false,
+            scouts_attack: false,
+            unrest_before_work: false,
+            before_wings: false,
+            crumbs_stay: false,
+            system_ships_first: false,
+            fires_at_first_look: false,
+            spends_after_battles: false,
+            before_volleys: false,
+            disbands_after_battles: false,
+            fighters_fly_straight: false,
+            hides_behind_any_planet: false,
+            before_reaches: false,
+            migrants_stop_at_old_systems: false,
+            orions_keep_all: false,
+            battles_stop_when_decided: false,
+            moons_keep_no_lookout: false,
+            planets_face_north: false,
+            forces_keep_places: false,
+            loads_without_picks: false,
+            spills_forget: false,
+            loads_ruins_by_slot: false,
+            ways_without_leftovers: false,
+            retreats_take_all: false,
+            covers_apart: false,
+            sees_unexplored_lanes: false,
+            conquests_in_battle: false,
+            cuts_star_specials: false,
+            auto_run_gets_bonus: false,
+            moons_share_specials: false,
+            strikes_apart: false,
+            empty_racks_bombard: false,
+            splinters_join_at_once: false,
+            allies_battle_apart: false,
+            nobodys_planets_calm: false,
+            retreated_keep_away: false,
+            later_battles_anew: false,
+            stations_guard_all: false,
+            asked_clean_up_on_top: false,
+            older_scheduler_rows: false,
+            loads_destroyed_buildings: false,
+            system_ships_hold_fire: false,
+            orders_in_every_battle: false,
+            expeditions_guard: false,
+            strikes_at_target_only: false,
+            allies_take_no_orders: false,
+            homes_unmarked: false,
+            technologies_only_traded: false,
+            ruins_go_at_once: false,
+            retreats_by_ships: false,
+            orions_explore: false,
+            wormholes_unscouted: false,
+            budgets_by_held_planets: false,
+            auto_run_battles_unpaired: false,
+            lost_keep_away: false,
+            owners_farm: false,
+            landed_blockade: false,
+            known_is_inside: false,
+            person_keeps_policies: false,
+            settles_by_map: false,
+            unexplored_uncounted: false,
+            settlers_unasked: false,
+            leaders_untouched: false,
+            loads_without_items: false,
+            spy_fractions_cut: false,
+            tables_by_file: false,
+            leaders_go_at_once: false,
+            explores_after_settling: false,
+            antaran_field_opens: false,
+            terraforms_for_owner: false,
+            listed_regions_idle: false,
+            wormholes_untraded: false,
+            covers_before_looks: false,
+            fallen_areas_idle: false,
+            areas_counted_again: false,
+            factors_after_battles: false,
+            idle_fleets_bombard: false,
+            ships_as_listed: false,
+            transports_by_own_star: false,
+            laws_do_nothing: false,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -986,6 +1106,7 @@ impl PastRules {
             ships_as_listed: false,
             transports_by_own_star: false,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1100,6 +1221,7 @@ impl PastRules {
             ships_as_listed: false,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1214,6 +1336,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1328,6 +1451,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1442,6 +1566,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1556,6 +1681,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1670,6 +1796,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1784,6 +1911,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -1898,6 +2026,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2012,6 +2141,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2126,6 +2256,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2240,6 +2371,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2354,6 +2486,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2468,6 +2601,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2582,6 +2716,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2696,6 +2831,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2810,6 +2946,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -2924,6 +3061,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3038,6 +3176,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3152,6 +3291,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3266,6 +3406,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3380,6 +3521,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3494,6 +3636,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3608,6 +3751,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3722,6 +3866,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3836,6 +3981,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -3950,6 +4096,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4064,6 +4211,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4178,6 +4326,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4292,6 +4441,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4406,6 +4556,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4520,6 +4671,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4634,6 +4786,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4748,6 +4901,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4862,6 +5016,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -4976,6 +5131,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5090,6 +5246,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5204,6 +5361,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5318,6 +5476,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5432,6 +5591,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5546,6 +5706,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5660,6 +5821,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5774,6 +5936,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -5888,6 +6051,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6002,6 +6166,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6116,6 +6281,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6230,6 +6396,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6344,6 +6511,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6458,6 +6626,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6572,6 +6741,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6686,6 +6856,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6800,6 +6971,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -6914,6 +7086,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7028,6 +7201,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7142,6 +7316,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7256,6 +7431,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7370,6 +7546,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7484,6 +7661,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7598,6 +7776,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7712,6 +7891,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7826,6 +8006,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -7940,6 +8121,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8054,6 +8236,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8168,6 +8351,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8282,6 +8466,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8396,6 +8581,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8510,6 +8696,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8624,6 +8811,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8738,6 +8926,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8852,6 +9041,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -8966,6 +9156,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9080,6 +9271,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9194,6 +9386,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9308,6 +9501,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9422,6 +9616,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9536,6 +9731,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9650,6 +9846,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9764,6 +9961,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9878,6 +10076,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -9992,6 +10191,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10106,6 +10306,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10220,6 +10421,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10334,6 +10536,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10448,6 +10651,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10562,6 +10766,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10676,6 +10881,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10790,6 +10996,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -10904,6 +11111,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -11018,6 +11226,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -11132,6 +11341,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -11246,6 +11456,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -11360,6 +11571,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -11474,6 +11686,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -11588,6 +11801,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
         PastRules {
@@ -11702,6 +11916,7 @@ impl PastRules {
             ships_as_listed: true,
             transports_by_own_star: true,
             laws_do_nothing: true,
+            tribute_adds_up: true,
             called_off_counts_as_lost: true,
         },
     ];
@@ -15777,7 +15992,7 @@ impl GameState {
     /// treasury runs dry adds them up (empire slot 281, `0x677e40`).
     /// Expenses: budget items 9, 1, 0, 2, 3, 8, 7 and 5 (the port has no
     /// robots, 5), trade below 0 and interest on debt. Income: taxes, the
-    /// senate's dues, tribute received over the game (slot 299, `+0x33c`),
+    /// senate's dues, tribute received (slot 299, `+0x33c`),
     /// the economy's forced labour, scrapping (not in the port yet) and
     /// trade above 0. The ledger's gifts from planets are left out.
     pub fn cash_flow(&self, id: EmpireId) -> (i64, i64) {
@@ -15785,10 +16000,12 @@ impl GameState {
             return (0, 0);
         };
         let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
-        let mut expenses =
-            e.budget_items.iter().sum::<i64>() + intelligence + e.maintenance + e.tribute_item;
+        let mut expenses = e.budget_items.iter().sum::<i64>()
+            + intelligence
+            + e.maintenance
+            + self.tribute_item(e);
         let mut income =
-            e.ledger.taxes + e.ledger.senate_trade + e.tribute_received + e.labour_income;
+            e.ledger.taxes + e.ledger.senate_trade + self.tribute_received(e) + e.labour_income;
         for v in [e.trade_income, e.ledger.debt_interest] {
             if v < 0 {
                 expenses -= v;
@@ -15797,6 +16014,63 @@ impl GameState {
             }
         }
         (expenses, income)
+    }
+
+    /// Whether tribute goes by the original's two totals
+    /// ([`Empire::tribute_paid`], [`Empire::tribute_received`]), by which the
+    /// payer pays more every turn and the receiver gets nothing. In 1.3 each
+    /// turn's amount goes from the one to the other ([`Self::tributes`]), and
+    /// the totals stay as they are.
+    fn tribute_adds_up(&self) -> bool {
+        self.edition.is_original() || self.past.tribute_adds_up
+    }
+
+    /// 1.3's tributes: those in force between empires in contact that both
+    /// live. What they are as a turn opens is what the ledger shows and what
+    /// is paid after that turn's orders.
+    pub fn tributes(&self) -> Vec<crate::diplomacy::Tribute> {
+        let lives = |id| self.empire(id).is_some_and(|e| e.alive);
+        let met = self.diplomacy.relations.iter().filter(|r| r.contact != 0);
+        met.filter(|r| lives(r.empires.0) && lives(r.empires.1))
+            .flat_map(|r| r.tributes())
+            .collect()
+    }
+
+    /// Budget item 7: the tribute `e` pays after this turn's orders.
+    pub fn tribute_item(&self, e: &Empire) -> i64 {
+        if self.tribute_adds_up() {
+            return e.tribute_item;
+        }
+        let mine = self.tributes().into_iter().filter(|t| t.from == e.id);
+        mine.map(|t| t.amount).sum()
+    }
+
+    /// The tribute that counts as `e`'s income: all it was ever promised in
+    /// the original, this turn's in 1.3.
+    pub fn tribute_received(&self, e: &Empire) -> i64 {
+        if self.tribute_adds_up() {
+            return e.tribute_received;
+        }
+        let mine = self.tributes().into_iter().filter(|t| t.to == e.id);
+        mine.map(|t| t.amount).sum()
+    }
+
+    /// What the finance adviser makes budget item 7 (`+0x340`, slot 300).
+    pub(crate) fn tribute_to_pay(&self, e: &Empire) -> i64 {
+        if self.tribute_adds_up() {
+            e.tribute_paid
+        } else {
+            self.tribute_item(e)
+        }
+    }
+
+    /// In 1.3 a war ends the tribute between the two, its message too: the
+    /// original only forgets the flags it is ended by, and it is paid on.
+    fn end_tributes_at_war(&mut self) {
+        if !self.tribute_adds_up() {
+            let all = self.diplomacy.relations.iter_mut();
+            all.for_each(crate::diplomacy::end_tribute_at_war);
+        }
     }
 
     /// The turns until `id`'s treasury runs dry (empire slot 281,
@@ -16097,6 +16371,7 @@ impl GameState {
             &mut rng,
         );
         self.keep_dice(rng);
+        self.end_tributes_at_war();
         let told = std::mem::take(&mut self.diplomacy.reports);
         self.reports.extend(told);
         // Intelligence agreements share what each side explored
@@ -16111,13 +16386,16 @@ impl GameState {
         // Trade agreements' income waits for the next turn's start (empire
         // `+0x334`); their research points add to this turn's (`+0x110`),
         // which are spent in the next ([`Self::spend_research`]).
+        let adds_up = self.tribute_adds_up();
         for g in gains {
             if let Some(e) = self.empire_mut(g.empire) {
                 e.trade_income = e.trade_income.saturating_add(g.income);
                 e.research = e.research.saturating_add(g.research);
                 e.research_brought = e.research_brought.saturating_add(g.research);
-                e.tribute_received = e.tribute_received.saturating_add(g.tribute_received);
-                e.tribute_paid = e.tribute_paid.saturating_add(g.tribute_paid);
+                if adds_up {
+                    e.tribute_received = e.tribute_received.saturating_add(g.tribute_received);
+                    e.tribute_paid = e.tribute_paid.saturating_add(g.tribute_paid);
+                }
             }
         }
     }
@@ -16460,7 +16738,7 @@ impl GameState {
             e.ledger.taxes,
             gross,
             e.treasury,
-            intelligence + e.maintenance + e.tribute_item
+            intelligence + e.maintenance + self.tribute_item(e)
                 - e.ledger.debt_interest.min(0)
                 - e.trade_income.min(0),
         ))
@@ -16515,7 +16793,14 @@ impl GameState {
     /// `0x65d830`), which every empire pays, a person's too (pass 121).
     /// Where a grant lands is not found yet (planet `+0x40`, which nothing
     /// was found to read), so the port only takes it off the treasury.
-    fn pay_budget_items(&mut self) {
+    ///
+    /// `tributes` are 1.3's as the turn opened ([`Self::tributes`]): each is
+    /// paid once, in debt too, unless one of the two has gone since.
+    fn pay_budget_items(&mut self, tributes: &[crate::diplomacy::Tribute]) {
+        let adds_up = self.tribute_adds_up();
+        let alive = |id| self.empire(id).is_some_and(|e| e.alive);
+        let mut due = tributes.to_vec();
+        due.retain(|t| !adds_up && alive(t.from) && alive(t.to));
         let loss_of = |item: usize| {
             let rules = self.races.as_ref();
             rules
@@ -16556,10 +16841,18 @@ impl GameState {
             // Item 4: the interest on last turn's debt.
             let interest = -e.ledger.debt_interest.min(0);
             e.owed += interest;
-            // Item 7: tribute, the total paid over the game.
+            // Item 7: tribute, in the original the total paid over the game.
+            let tribute = if adds_up {
+                e.tribute_item
+            } else {
+                let of = |who: fn(&crate::diplomacy::Tribute) -> EmpireId| -> i64 {
+                    due.iter().filter(|t| who(t) == id).map(|t| t.amount).sum()
+                };
+                of(|t| t.from) - of(|t| t.to)
+            };
             e.treasury = e.treasury
                 - interest
-                - e.tribute_item
+                - tribute
                 - e.maintenance
                 - items[crate::empire::ADDITIONAL_RESEARCH]
                 - items[crate::empire::MILITARY_GRANTS]
@@ -17205,6 +17498,8 @@ impl GameState {
         // The computers saw what they sent last turn and what was said to
         // them; both are forgotten before this turn's orders.
         self.diplomacy.start_turn();
+        // What the players were shown, before the orders change it.
+        let tributes = self.tributes();
         // The AI's last step checks the treasury (order 96).
         let computers: Vec<EmpireId> = buffers
             .iter()
@@ -17328,6 +17623,8 @@ impl GameState {
             self.keep_dice(surrender_rng);
             let mut rng = self.take_dice();
             crate::diplomacy::join_wars(&mut self.diplomacy, &rules.diplomacy, &parties, &mut rng);
+            self.end_tributes_at_war();
+            let adds_up = self.tribute_adds_up();
             let mut host = EventHost {
                 state: self,
                 rules: &rules,
@@ -17352,7 +17649,11 @@ impl GameState {
                                 &parties,
                                 (m.from, m.to),
                                 (kind, against),
-                                crate::diplomacy::promised_tribute(item),
+                                if adds_up {
+                                    crate::diplomacy::promised_tribute(item)
+                                } else {
+                                    crate::diplomacy::whole_tribute(item)
+                                },
                                 &mut rng,
                             );
                         }
@@ -17380,7 +17681,7 @@ impl GameState {
         steps.at(Step::Training, &self.reports);
         self.spy_budgets();
         steps.at(Step::ForceCuts, &self.reports);
-        self.pay_budget_items();
+        self.pay_budget_items(&tributes);
         self.cut_forces(&upkeep);
         // Then each system scraps its own marked ships before its planets
         // spend (slot 45, `0x6da450`).
@@ -18207,9 +18508,12 @@ impl GameState {
                 Ok(())
             }
             (Issuer::Empire(id), Command::TributeBudget { amount }) => {
-                self.empire_mut(id)
-                    .ok_or(Rejection::NoSuchIssuer)?
-                    .tribute_item = i64::from(*amount);
+                // In 1.3 nobody sets what is paid.
+                let adds_up = self.tribute_adds_up();
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                if adds_up {
+                    e.tribute_item = i64::from(*amount);
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::RecruitSpy { circle }) => {
@@ -21195,7 +21499,7 @@ mod smackdown_tests {
         let (_, before) = s.cash_flow(b);
         assert_eq!(before, s.cash_flow(a).1 + 70);
         let treasury = [a, b].map(|id| s.empire(id).unwrap().treasury);
-        s.pay_budget_items();
+        s.pay_budget_items(&[]);
         assert_eq!(s.empire(a).unwrap().treasury, treasury[0] - 70);
         assert_eq!(s.empire(b).unwrap().treasury, treasury[1]);
     }
