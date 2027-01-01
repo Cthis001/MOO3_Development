@@ -1,12 +1,15 @@
-# Handoff: a player left alone always plays on (row 4.20), 2027-01-01
+# Handoff: production in the first turns (row 7.4), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([players who freeze for a while](docs/handoffs/frozen-players/handoff.md),
+([players who freeze for a while in a network game](docs/handoffs/frozen-players/handoff.md),
+[a player left alone always plays on](docs/handoffs/lone-player-clock/handoff.md),
+[a lone colony's savings](docs/handoffs/lone-colony-savings/handoff.md),
 [bombed, half-taken and orphaned planets in 1.3](docs/handoffs/recovering-planets-1.3/handoff.md),
 [small screen differences](docs/handoffs/small-screen-differences/handoff.md),
 [older saves open faster](docs/handoffs/old-saves-open-faster/handoff.md),
+[an early budget that stood still](docs/handoffs/early-budget/handoff.md),
 [spy missions and scandals count in 1.3](docs/handoffs/spy-missions-1.3/handoff.md),
 [planet values kept from the last turn](docs/handoffs/kept-planet-value/handoff.md),
 [the Planets list's ticks and the bars of empty lists](docs/handoffs/planets-filter-empty-lists/handoff.md),
@@ -270,27 +273,29 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan, cause and outcome](docs/plans/lone-player-clock.md). `a_player_left_alone_opens_the_game_later` failed once in 27 repeats on build ab9716e6.
-It was a very rare fault of the game, not of the test. No message and no turn rule changed, `PROTOCOL` stays.
+[Plan and figures](docs/plans/first-turns-production.md). No rule and no code changed; protocol 165 was not used.
 
-* The last player left tries for 3 seconds to open the game's port and plays on either way. The clock was asked twice in a row, and a player for whom the
-  time ran out between the two was treated as one with others to wait for: the network game ended with "The host has left, and another program here
-  uses the game's port".
-* Now it is asked once. `Successor::open_again` holds that loop, with the clock handed in, and
-  `a_player_left_alone_plays_on_whenever_the_time_runs_out` lets the time run out at each look in turn. It fails on the old code.
+* **QA's turn 1 and 2 figures at Ursula IV are chance.** The viceroy queues the home planet's first area by dice as the turn opens, also on a
+  loaded save. A mine gives 50 production points and 75 research points, a Government or Military area 86 and 23. Each area is drawn
+  as often in the original (630 computer empires on turn 1).
+* **Ssla III's jump on turn 81 is chance too, by another cause:** a forced labourer came to its Industry area, and one to a farm of Ssla VII.
+* **The player's home planet was in doubt and is not any more.** In 104 new games the original's first pick looked a little too odd (2% by
+  chance). The original's own dice, rolled from the seeds in each turn 1 save over the port's weights, give its pick in all 104.
+* The original draws it as the turn opens, not when the game is made, so the same save opens with the same area each time it is loaded.
+* 99 turns played from the original's saves, each with 30 to 230 dice: every planet figure is among the dice or has a cause that is dice.
 
-## How long a lone player can wait to be told
+## Left, as leads
 
-* Whose computer was there all the time: at once if the host left on purpose or its port is free, a few seconds if something holds it, up to
-  10 more if the host's computer takes calls and says nothing (`BUSY_HOST`).
-* Whose computer has just stood still: about 15 seconds while it looks for the others, and up to a minute only while it has no network. That
-  is row 4.20's design, against a second copy of the game, and stays.
-
-## Left
-
-* Nothing of this thread. What the threads before this one list under "Left" stands.
+* The port could take its dice from the original's own generator for a loaded turn 1 save, and would then queue the very area the original does.
+  Only worth it if loaded saves are to open alike in both games; later in a turn the two roll differently.
+* What the threads before this one list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* A wait with more than one outcome asks the clock once in each round and uses that answer for all of them.
+* **The original's dice can settle a doubt that more of the port's dice cannot.** `exact.py` in `MOO3_RE/first_turns` does it: the player's
+  stream is entry 1 of the table made from the save's seeds, the goals stand in the order of their tags read as little-endian numbers.
+* **A planet's figures on one turn say little.** Look first at what its improvement queue holds and at the labourers in its areas, in both games.
+* Change the dice before a loaded turn opens, not after: the queues are filled while the save loads.
+* A tax rate one turn on is the next turn's: the port has opened it, the original's autosave has not.
+* A fall in test tubes with nothing else changed was a random event, not the leader who left on the same turn.

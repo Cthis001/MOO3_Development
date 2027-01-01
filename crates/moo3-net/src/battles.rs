@@ -289,6 +289,13 @@ pub trait BattleSide {
         false
     }
 
+    /// The host has lost its last player during the battles: whether they went on
+    /// without this machine, which stops the turn ([`TurnError::Alone`]). If not,
+    /// the battles go on as they stand.
+    fn given_up(&mut self) -> bool {
+        false
+    }
+
     /// The host waits for the orders of some of `seats`: a player who comes
     /// back now to the game at `state` may be given a seat after theirs, and
     /// plays this turn.
@@ -649,6 +656,9 @@ pub(crate) fn host_round(
                 Err(e) if dropped(&e) => {
                     table.leaves(seats[i].empire);
                     lose_seat(seats, i, side);
+                    if seats.is_empty() && side.given_up() {
+                        return Err(TurnError::Alone);
+                    }
                     continue;
                 }
                 Err(e) => return Err(e),
