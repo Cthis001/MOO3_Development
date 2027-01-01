@@ -48,7 +48,7 @@ happens to the stored state, the game loads from them.
   `SaveGame::build`, which nothing read, so the layout is as it was. The note holds for that turn alone and proves itself
   (`SaveGame::note`): a damaged one tells nothing, as a turn can come out right by the wrong rules and lead to another state. A later build tries those rules first, then the list as before.
   Older saves tell only their format, which bounds how new the rules can be (`NEWEST` in `save.rs`: 22 up to protocol 90, 23 up to
-  144, 24 without a note up to 159). The list is tried from there on to the oldest, and the newer rules after them.
+  144, 24 without a note up to 160). The list is tried from there on to the oldest, and the newer rules after them.
   Rules that cannot play the turn otherwise than some tried already are skipped (`PastRules::in_a_turn`), and the rest
   are tried two at once; the first in that order that fits is taken. In a network game every machine must try the same rules first, so `Joined::build` carries those bytes to the guests.
 * The file has a version number. Version 2 (plan 6.8) added the random

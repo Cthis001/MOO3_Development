@@ -78,7 +78,7 @@ pub(crate) const VERSION: u16 = 24;
 /// tell it themselves since 2027-01-01; those of before have the client's id
 /// whole ([`CLIENT`]), which tells them from one whose note is damaged. Saves
 /// older than 22 hold no state to go on from, so every turn is played again.
-const NEWEST: [(u16, u32); 3] = [(22, 57), (23, 93), (24, 105)];
+const NEWEST: [(u16, u32); 3] = [(22, 57), (23, 93), (24, 106)];
 
 /// What the client made its [`crate::build_id`] of until then.
 const CLIENT: &str = "moo3-client 0.1.0";
@@ -945,13 +945,20 @@ mod tests {
         };
         // Version 24 adds one byte to the settings, so 23 is not read from here.
         let client = crate::build_id(CLIENT);
-        assert_eq!(read(client, 24).last_rules(), rules(105));
+        assert_eq!(read(client, 24).last_rules(), rules(106));
         assert_eq!(read([1; 32], 24).last_rules(), PastRules::default());
         // As the host sends it on.
         let sent = SaveGame::decode(&read(client, 24).encode()).unwrap();
-        assert_eq!(sent.last_rules(), rules(105));
+        assert_eq!(sent.last_rules(), rules(106));
         assert!(rules(93).transports_by_own_star && !rules(93).ships_as_listed);
-        assert!(NEWEST.iter().all(|n| n.1 as usize <= PastRules::ALL.len()));
+        // The newest kept save without a note is by the last build that wrote
+        // none. While that is this protocol's, the count is today's.
+        let name = format!("tests/saves/rules-{}.moo3save", crate::PROTOCOL);
+        let kept = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
+        let kept = std::fs::read(kept).expect("this protocol's kept save");
+        let noted = kept[30..42] != [1; 12];
+        let count = NEWEST[2].1 as usize;
+        assert!(count == PastRules::ALL.len() || noted, "count {count}");
     }
 
     /// The rules tried side by side give what one after another would: the first
