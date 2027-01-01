@@ -1119,7 +1119,7 @@ mod tests {
             }
             bad
         };
-        // Four at a time, as there are about 100,000 of them.
+        // Four at a time, as there are about 80,000 of them.
         let mut bad = std::collections::BTreeMap::<_, Vec<String>>::new();
         for four in (0..species.len()).collect::<Vec<_>>().chunks(4) {
             let found: Vec<_> = std::thread::scope(|t| {
