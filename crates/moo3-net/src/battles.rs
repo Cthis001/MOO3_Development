@@ -289,6 +289,11 @@ pub trait BattleSide {
         false
     }
 
+    /// The host waits for the orders of some of `seats`: a player who comes
+    /// back now to the game at `state` may be given a seat after theirs, and
+    /// plays this turn.
+    fn let_in(&mut self, _seats: &mut Vec<crate::turn::Seat>, _state: &GameState) {}
+
     /// What the person has said while the turn waits for the others, to
     /// send now.
     fn said(&mut self) -> Vec<(crate::message::Recipients, String)> {
