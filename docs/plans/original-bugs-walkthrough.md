@@ -46,8 +46,8 @@ Numbers are rows of `original-bugs.md`; words in quotes are entries without a nu
 | 18. How computers choose enemies | 26, 95, 126, 226, 147 | **Fix all in 1.3, people treated like computers** (2026-12-31), plan row 10.22 |
 | 19. Ground battle radio and report | 73, 74, 75, 190, 191, 192, 134 | **Fix all in 1.3** (2026-12-31), plan row 10.23 |
 | 20. Screens that give away what is hidden | 118, 152, "The rings of the star system screen", "Exchange Items lists planets" | **Fix all in 1.3** (2026-12-31), plan row 10.24 |
-| 21. Where people settle and move | 227, 37, 38, 39, 40, 41, 42 | asked |
-| 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | |
+| 21. Where people settle and move | 227, 37, 38, 39, 40, 41, 42 | **Fix all but the New Orions (40)** (2026-12-31), plan row 10.25 |
+| 22. Colony ships miscounted | 31, 43, 153, 154, 155, "Colony ships shun a planet" | asked |
 | 23. Expeditions from a black hole are lost | 163 | |
 | 24. Spies: escape, checks, scandals, refunds | 25, 88, 164, 225, "A spy taken out of training" | |
 | 25. Militia gear, dead transports, allies' troops | 186, 198, 107, 106, 179, 69, 146 | |
