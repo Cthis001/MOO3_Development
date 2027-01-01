@@ -9,8 +9,8 @@
 //! ground battle, since 152 a ground combat pick, since 153 an expedition from a
 //! black hole, since 155 a planet that breaks away, since 156 forces not paid for,
 //! since 158 a homeworld whose areas are all fully built, since 159 a demand, since 161 spies whose missions and
-//! scandals count, since 163 a planet offered too little for and since 168 a pact whose
-//! reader finds nothing to ask for besides.
+//! scandals count, since 163 a planet offered too little for, since 168 a pact whose
+//! reader finds nothing to ask for besides and since 169 an embargo raised from sanctions.
 //! The empires settled over in it have no old claims since 166, and since 167 a side of
 //! its ground battle that draws nuclear weapons is minded for them. When a test here
 //! fails after a change to the simulation, see "When a rule changes" in
@@ -39,12 +39,17 @@ fn start() -> StartGame {
 /// The kept game by version 1.3.
 fn start_v13() -> StartGame {
     let mut s = start();
-    s.game = WITH_REFUSAL.into();
+    s.game = WITH_SANCTIONS.into();
     s.settings.edition = Edition::V1_3;
     s
 }
 
-/// What the kept game of version 1.3 is called since an empire in it wants something
+/// What the kept game of version 1.3 is called since an empire in it has raised its
+/// sanctions on another to an embargo.
+const WITH_SANCTIONS: &str =
+    "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies, a planet's price, a refusal and an embargo";
+
+/// And what it was called since an empire in it wants something
 /// besides what it is offered and finds nothing to ask for.
 const WITH_REFUSAL: &str =
     "Kept with tribute, no combat, a landing, picks, an expedition, a breakaway, a shortfall, full areas, a demand, spies, a planet's price and a refusal";
@@ -198,13 +203,14 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
         let pick = moo3_data::modifier::parse_list("GndCombt += 2").unwrap();
         Arc::make_mut(&mut races).races[0].picks.extend(pick);
     }
-    if s.game == WITH_REFUSAL {
+    if [WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
         // Every offer of this kind makes its reader want something besides.
         let kind = usize::from(moo3_sim::diplomacy::NON_AGGRESSION_PACT);
         let m = &mut Arc::make_mut(&mut races).diplomacy.messages[kind];
@@ -222,6 +228,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str());
     if fights {
@@ -239,6 +246,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
@@ -328,6 +336,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
@@ -346,6 +355,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
@@ -361,6 +371,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
@@ -375,6 +386,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
@@ -388,6 +400,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
@@ -400,6 +413,7 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
@@ -411,22 +425,34 @@ fn first_by(s: &StartGame, past: moo3_sim::PastRules) -> GameState {
         WITH_SPIES,
         WITH_PLANET,
         WITH_REFUSAL,
+        WITH_SANCTIONS,
     ]
     .contains(&s.game.as_str())
     {
         build_up(&mut state, ids[3]);
     }
-    if [WITH_DEMAND, WITH_SPIES, WITH_PLANET, WITH_REFUSAL].contains(&s.game.as_str()) {
+    if [
+        WITH_DEMAND,
+        WITH_SPIES,
+        WITH_PLANET,
+        WITH_REFUSAL,
+        WITH_SANCTIONS,
+    ]
+    .contains(&s.game.as_str())
+    {
         demand(&mut state, (ids[2], ids[3]));
     }
-    if [WITH_SPIES, WITH_PLANET, WITH_REFUSAL].contains(&s.game.as_str()) {
+    if [WITH_SPIES, WITH_PLANET, WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
         spy_ring(&mut state, (ids[2], ids[3]), !past.spies_fall_short);
     }
-    if [WITH_PLANET, WITH_REFUSAL].contains(&s.game.as_str()) {
+    if [WITH_PLANET, WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
         planet_wanted(&mut state, (ids[1], ids[2]));
     }
-    if s.game == WITH_REFUSAL {
+    if [WITH_REFUSAL, WITH_SANCTIONS].contains(&s.game.as_str()) {
         pact_wanted(&mut state, (ids[0], ids[3]));
+    }
+    if s.game == WITH_SANCTIONS {
+        raised_embargo(&mut state, (ids[1], ids[3]));
     }
     state
 }
@@ -484,6 +510,33 @@ fn pact_wanted(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
     let r = s.diplomacy.relation_mut(from, to).unwrap();
     r.contact = 1;
     r.side_mut(to).unwrap().inbox.push(m);
+}
+
+/// An empire has raised its sanctions on another to an embargo, which leaves both the
+/// embargo and the message that raised it.
+fn raised_embargo(s: &mut GameState, (from, to): (EmpireId, EmpireId)) {
+    use moo3_sim::diplomacy as d;
+    meet(s, from, to);
+    let r = s.diplomacy.relation_mut(from, to).unwrap();
+    r.contact = 1;
+    r.side_mut(from).unwrap().flags |= d::EMBARGO;
+    for kind in [d::IMPOSE_EMBARGO, d::SANCTIONS_TO_EMBARGO] {
+        let mut m = d::Message::new(kind, from, to, 3, false);
+        m.status = d::status::DONE;
+        m.mods = vec![Vec::new(); 4];
+        m.mods[3].push(d::Rolled {
+            tag: moo3_sim::modifiers::Tag::new("TradeAmt"),
+            op: moo3_data::modifier::Op::Mul,
+            value: Fixed::ONE.div_int(10),
+        });
+        r.pronouncements.push(m);
+    }
+}
+
+/// What is left of the trade between the two empires of [`raised_embargo`].
+fn embargoed(s: &GameState) -> Fixed {
+    let (from, to) = (s.empires[2].id, s.empires[4].id);
+    s.diplomacy.relation(from, to).unwrap().trade_mult
 }
 
 /// The answer to the pact that [`pact_wanted`] proposed, once it is given.
@@ -1336,6 +1389,7 @@ fn a_changed_rule_or_layout_raises_the_protocol() {
                 pact_answer(&s) == refused
             });
             assert!(pact, "with nothing to ask for besides, a pact is refused");
+            assert_eq!(embargoed(&early), Fixed::ONE.div_int(10), "counted once");
             // The first turn's battle goes by the intensity ordered.
             let fought = |wanted: bool| {
                 let mut orders = now.turns[0].orders.clone();
@@ -1795,6 +1849,28 @@ fn a_game_of_1_3_with_silence_for_a_refusal_loads() {
     assert!(told.iter().any(|t| t.1 == refused), "{told:?}");
     assert!(told.iter().all(|t| t.0 != refused), "{told:?}");
     assert!(told.iter().any(|t| !t.2), "{told:?}");
+    let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
+    assert_eq!(loaded, state);
+}
+
+/// A game of 1.3 in which an embargo raised from sanctions counted twice loads, and by
+/// today's rule it counts once.
+#[test]
+fn a_game_of_1_3_with_an_embargo_counted_twice_loads() {
+    let mut all = moo3_sim::PastRules::ALL.into_iter();
+    let before = all.find(|p| p.sanctions_spare_trade).unwrap();
+    assert!(!before.silent_without_counter);
+    let start = start_v13();
+    let begun = |past| Ok(first_by(&start, past));
+    let (mut today, mut state) = (first(&start), first_by(&start, before));
+    let mut save = SaveGame::new([1; 32], [2; 32], start.clone());
+    for _ in 0..3 {
+        let report = state.advance_by(&[], before);
+        let now = today.advance(&[]);
+        assert!(embargoed(&state) < embargoed(&today));
+        assert_ne!(now.hash.full, report.hash.full);
+        save.record(&[], report.hash.full);
+    }
     let (loaded, _) = save.replay_started(begun, &|_, _| {}).unwrap();
     assert_eq!(loaded, state);
 }

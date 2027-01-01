@@ -418,7 +418,8 @@ fn suffers(diplomacy: &Diplomacy, e: EmpireId, flag: u32) -> i64 {
 /// those about every empire both are in contact with (`0x5bb350`).
 ///
 /// The original looks for the embargo or sanctions to end among the
-/// taker's, not the giver's, so what is promised ends nothing; kept.
+/// taker's, not the giver's, so what is promised ends nothing; kept. In version 1.3
+/// ([`GameState::sanctions_act`]) the giver must have them, as its flags say.
 ///
 /// A computer empire draws one asked for by the same weight as its own, but
 /// for the two about tribute.
@@ -441,7 +442,11 @@ pub fn promises(
         let rank = state.events.ranks.get(e.0 as usize);
         rank.map_or(0, |&v| i64::from(v))
     };
+    let act = state.sanctions_act();
     let holds = |r: &d::Relation, kind, by| {
+        if act {
+            return r.punishment(by) == Some(kind);
+        }
         let mut list = r.pronouncements.iter();
         list.any(|m| m.kind == kind && m.from == by)
     };
@@ -460,10 +465,11 @@ pub fn promises(
             out.push((promised(kind, None, asked, worth), weight));
         }
     };
-    if holds(r, d::IMPOSE_EMBARGO, taker) {
+    let punisher = if act { giver } else { taker };
+    if holds(r, d::IMPOSE_EMBARGO, punisher) {
         end(d::END_EMBARGO, least[1], 100, 5);
         end(d::EASE_EMBARGO, least[0], 200, 12);
-    } else if holds(r, d::IMPOSE_SANCTIONS, taker) {
+    } else if holds(r, d::IMPOSE_SANCTIONS, punisher) {
         end(d::END_SANCTIONS, least[2], 300, 20);
     }
     // Tribute, from an empire placed well below the other, worth 1% to 3%
