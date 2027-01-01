@@ -17,7 +17,7 @@ use moo3_core::EmpireId;
 use moo3_data::rules::diplo_words::DiploWords;
 use moo3_data::sheet::Table;
 use moo3_data::Strings;
-use moo3_sim::diplomacy::{self as d, Message};
+use moo3_sim::diplomacy::{self as d, status, Message};
 use moo3_sim::modifiers::Tag;
 
 use crate::ambassador::{self as original, cell, column, row_named, string, Dice, People};
@@ -172,7 +172,8 @@ struct Speech<'a, 'd> {
     emphasis: &'static str,
     answer: &'static str,
     status: u8,
-    /// "gift" or "demand", whose answers have words of their own.
+    /// "gift", "demand" or "counter" (our counter-offer to them), whose
+    /// answers have words of their own.
     own: Option<&'static str>,
     /// How it is put: "warm", "plain" or "cold".
     warmth: &'static str,
@@ -218,6 +219,8 @@ pub fn speak(
         },
         status: m.status,
         own: match m.kind {
+            // They offered, we made a counter-offer, and this answers it.
+            _ if reply && m.from != me => Some("counter"),
             d::GIFT => Some("gift"),
             d::DEMAND if reply => Some("demand"),
             _ => None,
@@ -335,7 +338,13 @@ impl<'a> Speech<'a, '_> {
                 "ldr" => Some(self.people.title.trim().to_owned()).filter(|t| !t.is_empty()),
                 "given" => listed(&t.given),
                 "asked" => listed(&t.asked),
-                "for1" => listed(&t.counter).or_else(|| Some(own("counter.none").next()?.into())),
+                "for1" => listed(&t.counter).or_else(|| {
+                    let asks = self.status == status::COUNTER;
+                    own("counter.none")
+                        .next()
+                        .filter(|_| asks)
+                        .map(str::to_owned)
+                }),
                 "turns" => t.turns.map(|n| n.to_string()),
                 "tribute" => t.tribute.map(|n| n.to_string()),
                 "enemy" => t.enemy.clone(),
@@ -376,8 +385,9 @@ impl<'a> Speech<'a, '_> {
             (Some(own), "Follow") => Some(format!("{own}.follow.{}", self.warmth)),
             _ => None,
         };
-        if let Some(id) = ours {
-            return self.own(&id);
+        let lines = ours.map(|id| self.own(&id)).unwrap_or_default();
+        if !lines.is_empty() {
+            return lines;
         }
         let class = if reply { "Reply" } else { "Proposal" };
         self.rows(&format!("{class}{name}{}", self.emphasis))
@@ -490,7 +500,7 @@ mod tests {
     use moo3_data::modifier::Op;
     use moo3_data::rules::{diplo_words, RuleSet};
     use moo3_data::strings::StringTable;
-    use moo3_sim::diplomacy::{status, Rolled};
+    use moo3_sim::diplomacy::Rolled;
 
     const ME: EmpireId = EmpireId(1);
     const THEM: EmpireId = EmpireId(2);
@@ -921,6 +931,45 @@ mod tests {
         }
     }
 
+    /// Who gave, demanded or proposed, and is answered with a counter-offer,
+    /// answers that, not a gift or a demand of its own.
+    #[test]
+    fn an_answer_is_to_what_the_other_sent() {
+        let terms = Terms {
+            counter: vec!["a planet".into()],
+            ..Terms::default()
+        };
+        let goods = moo3_sim::exchange::Item {
+            goods: moo3_sim::exchange::Goods::Tech(0),
+            worth: [1, 1],
+        };
+        for answer in 0..5 {
+            for put in 0..7 {
+                for (kind, word) in [(d::GIFT, "gift"), (d::DEMAND, "demand"), (d::EXCHANGE, "")] {
+                    let mut m = new(kind);
+                    (m.status, m.reply_emphasis) = (answer, put);
+                    m.counter = vec![goods.clone()];
+                    for s in all("%STY %REP", cube(), &terms, &m) {
+                        assert!(!s.contains("gift") && !s.contains("demand"), "{s}");
+                        let ours = ["counter-offer", "terms", "besides"];
+                        assert!(ours.iter().any(|w| s.contains(w)), "{s}");
+                        let settled = matches!(answer, status::REFUSED | status::ACCEPTED);
+                        assert_eq!(s.contains("a planet"), settled, "{s}");
+                    }
+                    (m.from, m.to) = (ME, THEM);
+                    let said = all("%STY %REP", cube(), &terms, &m);
+                    assert!(
+                        said.iter().all(|s| !s.contains("counter-offer")),
+                        "{said:?}"
+                    );
+                    if matches!(answer, status::REFUSED | status::ACCEPTED) {
+                        assert!(said.iter().any(|s| s.contains(word)), "{said:?}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_counter_offer_says_what_it_asks() {
         let mut m = Message::new(d::FULL_ALLIANCE, ME, THEM, 3, false);
@@ -1042,7 +1091,18 @@ mod tests {
                     if d::is_pronouncement(kind) {
                         continue;
                     }
-                    (m.from, m.to) = (ME, THEM);
+                    // Theirs to ours, and every third time theirs to our
+                    // counter-offer.
+                    let mut terms = terms;
+                    if n % 3 == 0 || kind >= d::GIFT && n % 3 == 1 {
+                        terms.counter = carrying(d::GIFT, n + 1).1.given;
+                        m.counter = vec![moo3_sim::exchange::Item {
+                            goods: moo3_sim::exchange::Goods::Tech(0),
+                            worth: [1, 1],
+                        }];
+                    } else {
+                        (m.from, m.to) = (ME, THEM);
+                    }
                     for k in 0..7 {
                         (m.status, m.reply_emphasis) = (((n + k) % 5) as u8, k as u8);
                         let mut dice = Dice::new(seed(n * 31 + s as u32, n, &m));
@@ -1135,12 +1195,21 @@ mod tests {
         let mut out = String::new();
         for n in 0..240u32 {
             let kind = (n % 34) as u8;
-            let (mut m, terms) = carrying(kind, n + n / 34);
+            let (mut m, mut terms) = carrying(kind, n + n / 34);
             let answered = n % 4 == 3 && !d::is_pronouncement(kind);
             let put = (n * 5 + n / 34) % 7;
             m.emphasis = put as u8;
-            if answered {
+            let countered = answered && n % 8 == 7;
+            if countered {
+                terms.counter = vec![goods("ours", "planet", "Tegmine III", None, 0)];
+                m.counter = vec![moo3_sim::exchange::Item {
+                    goods: moo3_sim::exchange::Goods::Tech(0),
+                    worth: [1, 1],
+                }];
+            } else if answered {
                 (m.from, m.to) = (ME, THEM);
+            }
+            if answered {
                 (m.status, m.reply_emphasis) = ((n / 4 % 5) as u8, put as u8);
             }
             let speaker = &species[n as usize * 7 % species.len()];
@@ -1153,7 +1222,9 @@ mod tests {
             let mut dice = Dice::new(seed(n, n, &m));
             let p = people(listener);
             let said = speak(&words, &strings, p, sender, &terms, &m, ME, &mut dice);
-            let how = if answered {
+            let how = if countered {
+                format!("answer {} to our counter-offer", m.status)
+            } else if answered {
                 format!(
                     "answer {} ({})",
                     m.status,

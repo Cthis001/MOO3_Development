@@ -527,7 +527,8 @@ impl Game<'_> {
         terms.given = told("ours", &m.items[0]);
         terms.asked = told("yours", &m.items[1]);
         // The one who answers asks it of the one who proposed.
-        terms.counter = told("yours", &m.counter);
+        let side = if m.from == me { "yours" } else { "ours" };
+        terms.counter = told(side, &m.counter);
         let mut dice = Dice::new(ambassador::seed(self.state.turn, index, m));
         let (words, strings) = (&self.names.diplo, &self.names.strings);
         ambassador_v13::speak(words, strings, people, sender, &terms, m, me, &mut dice)

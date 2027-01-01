@@ -251,6 +251,33 @@ the three gentlest manners, `plain` with the middle one, `cold` with the three h
 |  | `yours.against.13` | your promise to end the sanctions against the %enemy% |
 |  | `yours.against.14` | your promise of war on the %enemy% |
 |  | `yours.other` | your word on a certain matter |
+| Their answer to our counter-offer, warm (Humble to Polite) | `counter.style.warm` | thank you for your counter-offer, |
+|  | `counter.style.warm` | are grateful that you have named your terms, |
+|  | `counter.0.warm` | but it pains us that we cannot give you %for1% |
+|  | `counter.0.warm` | but we are sorry to say that we cannot agree |
+|  | `counter.1.warm` | but we are sorry to say that we cannot answer you now |
+|  | `counter.2.warm` | and we ask only for a little time to think |
+|  | `counter.3.warm` | and we hope to talk with you some more |
+|  | `counter.4.warm` | and we shall gladly add %for1% |
+|  | `counter.4.warm` | and we gladly agree |
+| Their answer to our counter-offer, Formal | `counter.style.plain` | have considered your counter-offer, |
+|  | `counter.style.plain` | have studied the terms that you named, |
+|  | `counter.0.plain` | but we will not add %for1% |
+|  | `counter.0.plain` | but we do not agree |
+|  | `counter.1.plain` | but we can give you no answer now |
+|  | `counter.2.plain` | and we shall let you know what we decide |
+|  | `counter.3.plain` | but there is more to discuss |
+|  | `counter.4.plain` | and we agree to add %for1% |
+|  | `counter.4.plain` | and we agree |
+| Their answer to our counter-offer, cold (Cool to Insulting) | `counter.style.cold` | have looked over your so-called counter-offer, |
+|  | `counter.style.cold` | have heard what you dare to want besides, |
+|  | `counter.0.cold` | but you will never have %for1% |
+|  | `counter.0.cold` | and our answer is no |
+|  | `counter.1.cold` | and we see no need to answer |
+|  | `counter.2.cold` | but you will have to wait until we have time for you |
+|  | `counter.3.cold` | but we are not done with you yet |
+|  | `counter.4.cold` | and you may have %for1%, if it will keep you quiet |
+|  | `counter.4.cold` | and we suppose that we may as well agree |
 | Counter-offer that names nothing | `counter.none` | something more |
 | Greeting, Beg or Humble | `GRTG106` | We swim in your shadow, oh mighty %race%. |
 |  | `GRTG109` | %race%, I come to you for the sake of harmony between us. |
