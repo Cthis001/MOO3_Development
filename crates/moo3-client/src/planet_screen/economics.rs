@@ -267,6 +267,41 @@ pub(super) fn improvement_turns(g: &Game, p: &Planet, place: usize) -> Option<i6
         .sum()
 }
 
+/// The number before "turns" on the line of the improvement at `place`, whose
+/// turns are `turns` ([`improvement_turns`]); `None` leaves the line empty.
+/// `area` is a place in a region (`0x580ff0`), else it is one of PLANETARY's
+/// lines (`0x581330`).
+///
+/// With no points (`turns` is `None`) 1.3 says "--". The original says 0 for
+/// a building without money, nothing for an area without, and its largest
+/// number for money that buys none, as without industry (bug 235).
+pub(super) fn turns_said(
+    edition: moo3_sim::Edition,
+    area: bool,
+    money: i64,
+    place: usize,
+    turns: Option<i64>,
+) -> Option<String> {
+    if let Some(t) = turns {
+        return Some(t.to_string());
+    }
+    // The original's table holds the queue's first four.
+    if !edition.is_original() || place > 3 {
+        return Some("--".into());
+    }
+    if money == 0 {
+        return (!area).then(|| "0".into());
+    }
+    // `0x6651a0` gives the largest number for no points, and each entry adds
+    // it to those before it in 32 bits (`0x69b660`, `0x69b7e0`).
+    let sum = (i32::MAX as u32).wrapping_mul(place as u32 + 1);
+    Some(if area {
+        (sum as i32).to_string()
+    } else {
+        sum.to_string()
+    })
+}
+
 fn choice_of(i: &BuildItem) -> Choice {
     match i.building {
         Some((tag, _)) => Choice::Building(tag),

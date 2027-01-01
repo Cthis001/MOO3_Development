@@ -194,6 +194,11 @@ pub fn turned_away(e: &NetError) -> String {
     format!("A player could not join: {why}")
 }
 
+/// What the lobby says when `who` comes and every seat is taken.
+pub fn no_room(who: &str) -> String {
+    format!("{who} could not join: the game is full.")
+}
+
 /// The host is lost before the game has begun.
 pub fn lost_host(e: &NetError) -> String {
     match e {

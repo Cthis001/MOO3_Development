@@ -1068,9 +1068,15 @@ pub fn host_lobby(
             }
         };
         let (build, data) = (versions.build, versions.data);
-        let seats = resume
-            .as_ref()
-            .map_or(moo3_sim::empire::MAX_EMPIRES - 1, |r| r.start.people.len());
+        // How many people the game takes, and how many empires: a new one has
+        // room for computer empires too.
+        let (seats, empires) = match &resume {
+            Some(r) => (r.start.people.len(), r.start.people.len()),
+            None => (
+                moo3_net::lobby::MAX_PEOPLE,
+                moo3_sim::empire::MAX_EMPIRES - 1,
+            ),
+        };
         // Not before a saved game is read: nobody can come in until then, nor
         // is it known how many play it.
         let mut listing = listed_at.map(|at| {
@@ -1098,7 +1104,7 @@ pub fn host_lobby(
         let edition = resume
             .as_ref()
             .map_or(settings.edition, |r| r.start.settings.edition);
-        let mut lobby = Lobby::new(settings, seats);
+        let mut lobby = Lobby::new(settings, empires);
         if let Err(e) = lobby.choose(moo3_net::lobby::HOST, &name, &seat(0)) {
             return fail(net_words::logged("the host's seat", e, net_words::FAULT));
         }
@@ -1318,11 +1324,11 @@ pub fn host_lobby(
             match entrance.next() {
                 Ok(Some(conn)) => match host.admit(conn) {
                     Ok((conn, client, who)) => {
-                        let free = lobby
-                            .state
-                            .slots
+                        let slots = &lobby.state.slots;
+                        let free = slots
                             .iter()
-                            .position(|s| s.seat == moo3_net::Seat::Open);
+                            .position(|s| s.seat == moo3_net::Seat::Open)
+                            .filter(|_| guests.len() + 1 < seats);
                         match free.map(|i| lobby.choose(client, &who, &seat(i))) {
                             Some(Ok(())) => {
                                 let who = lobby.name_of(client).map_or(who, str::to_owned);
@@ -1341,6 +1347,7 @@ pub fn host_lobby(
                                 let _ = conn.send(&Message::Refused {
                                     reason: "the game is full".into(),
                                 });
+                                lines.push(net_words::no_room(&who));
                             }
                         }
                     }
@@ -3304,7 +3311,7 @@ mod tests {
     }
 
     /// A saved game is listed once it is read, and never with a wrong number
-    /// of players; a new game takes as many as come.
+    /// of players; a new game has the seats the original takes people for.
     #[test]
     fn a_hosted_game_is_listed_with_its_seats_from_the_first() {
         let person = |k: u8| moo3_sim::EmpireSetup {
@@ -3359,7 +3366,7 @@ mod tests {
                 read.send(()).unwrap();
             }
             let seats = match people {
-                0 => moo3_sim::empire::MAX_EMPIRES as u8 - 1,
+                0 => moo3_net::lobby::MAX_PEOPLE as u8,
                 n => n,
             };
             let info = first_answer(at);
@@ -3373,6 +3380,128 @@ mod tests {
                 })
                 .collect();
         }
+    }
+
+    /// `people` in the lobby of a new game of Ann's: the host, the guests and
+    /// the way in.
+    fn full_lobby(
+        people: u8,
+        listed_at: Option<SocketAddr>,
+    ) -> (LobbyTask, Vec<LobbyTask>, JoinAt) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap().to_string();
+        let host = host_lobby(
+            listener,
+            versions(),
+            settings_of(20),
+            5,
+            named("Ann"),
+            listed_at,
+            None,
+        );
+        let guests = (1..people).map(|k| {
+            let name = format!("G{k}");
+            let guest = join_lobby(at.clone(), versions(), name.clone());
+            let joined = format!("{name} joined.");
+            wait_for(&host, |e| line(e) == Some(&joined));
+            guest
+        });
+        let guests = guests.collect();
+        (host, guests, JoinAt::Address(at))
+    }
+
+    /// A new game takes 16 people with the host, as the original's LAUNCH
+    /// does (`0x4a88d0`). Whoever comes after them is told so and disturbs
+    /// nobody, and a seat is free again once somebody leaves.
+    #[test]
+    fn a_new_game_is_full_with_sixteen_people() {
+        let listed_at = free_udp();
+        let (host, mut guests, at) = full_lobby(16, Some(listed_at));
+        assert_eq!(turned_away(&at, "Zed"), "The game is full.");
+        wait_for(&host, |e| {
+            line(e) == Some("Zed could not join: the game is full.")
+        });
+        // Everybody is still there and hears the others.
+        for (k, guest) in guests.iter().enumerate() {
+            guest.order(LobbyOrder::Say(format!("still {k}")));
+            let said = format!("G{}: still {k}", k + 1);
+            wait_for(&host, |e| line(e) == Some(&said));
+            wait_for(&guests[0], |e| line(e) == Some(&said));
+        }
+        assert_eq!(wait_listed(listed_at, 16).info.seats, 16);
+        drop(guests.remove(4));
+        wait_for(&host, |e| line(e) == Some("G5 left."));
+        let JoinAt::Address(to) = &at else {
+            unreachable!()
+        };
+        let _late = join_lobby(to.clone(), versions(), "Late".into());
+        wait_for(&host, |e| line(e) == Some("Late joined."));
+        assert_eq!(turned_away(&at, "Zed"), "The game is full.");
+    }
+
+    /// Starts a new game of `people` and the `computers` asked for, and plays
+    /// a turn of it on every machine: the computer empires it has.
+    fn full_game(people: u8, computers: u8) -> usize {
+        let (host, guests, _) = full_lobby(people, None);
+        host.order(LobbyOrder::Launch);
+        let race = |choice| LobbyOrder::Race {
+            choice,
+            name: String::new(),
+            banner: Default::default(),
+            picks: None,
+        };
+        for (k, guest) in guests.iter().enumerate() {
+            wait_for(guest, |e| matches!(e, LobbyEvent::ChooseRace));
+            guest.order(race(k as u8 % 8 + 1));
+        }
+        host.order(race(0));
+        host.order(LobbyOrder::Start {
+            settings: settings_of(60),
+            computers,
+            races: Vec::new(),
+            senate: Vec::new(),
+        });
+        let players: Vec<Joined> = std::iter::once(&host).chain(&guests).map(started).collect();
+        let start = players[0].start.clone();
+        assert_eq!(start.people.len(), usize::from(people));
+        let mut mine: Vec<u8> = players.iter().map(|p| p.empire).collect();
+        mine.sort_unstable();
+        assert_eq!(mine, (1..=people).collect::<Vec<_>>(), "an empire for each");
+        let state = build(&start);
+        let colours: std::collections::BTreeSet<_> =
+            state.empires.iter().map(|e| e.colour).collect();
+        assert_eq!(colours.len(), state.empires.len(), "a colour for each");
+        let mut turns: Vec<(u8, NetTurns)> = players
+            .into_iter()
+            .map(|j| {
+                let awake = Awake::always();
+                let t = NetTurns::spawn_awake(j.role, j.empire, &state, j.door, None, awake);
+                (j.empire, t)
+            })
+            .collect();
+        for (me, t) in &mut turns {
+            t.end_turn(state.clone(), orders_of(*me, &state, false));
+        }
+        for (me, t) in &mut turns {
+            let next = t.wait().unwrap().unwrap().0;
+            assert_eq!(next.turn, state.turn + 1, "empire {me}");
+        }
+        let ai = start.empires.iter();
+        ai.filter(|e| e.controller == Controller::Ai).count()
+    }
+
+    /// Computer empires have seats of their own.
+    #[test]
+    fn eight_people_play_with_four_computer_empires() {
+        assert_eq!(full_game(8, 4), 4);
+    }
+
+    /// As many people as a game takes, with the most computer empires: the
+    /// 31 empires a game has room for beside the New Orions, so 15 of the 16
+    /// (the original gives the last person's slot to a computer too).
+    #[test]
+    fn sixteen_people_play_with_the_most_computer_empires() {
+        assert_eq!(full_game(16, 16), 15);
     }
 
     /// A player who drops comes back (plan 4.7): the host plays on with
