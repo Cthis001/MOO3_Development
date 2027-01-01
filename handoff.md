@@ -309,10 +309,7 @@ side with them fights on until the clock ends.
 
 ## What QA should check, between two PCs
 
-* A player's PC stalls or sleeps for 20 to 50 seconds: on the map, in the scheduler, in a battle. They stay, and the others read so.
-* More than a minute: the computer takes over, and the player can come back.
-* The network cable pulled, for less and for more than a minute.
-* All PCs need this build: an older one is refused.
+The steps and what each should show are in [the thread's handoff](docs/handoffs/frozen-players/handoff.md#what-qa-should-check-between-two-pcs).
 
 ## Left, as leads
 

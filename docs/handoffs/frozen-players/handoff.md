@@ -43,10 +43,24 @@ side with them fights on until the clock ends.
 
 ## What QA should check, between two PCs
 
-* A player's PC stalls or sleeps for 20 to 50 seconds: on the map, in the scheduler, in a battle. They stay, and the others read so.
-* More than a minute: the computer takes over, and the player can come back.
-* The network cable pulled, for less and for more than a minute.
-* All PCs need this build: an older one is refused.
+All PCs need the same build: an older one is refused. Play a 1.3 game with a host and two guests (two guests may be on one PC). "Freeze"
+means to stop the game's process from outside and let it go on: on Linux `kill -STOP <id>`, later `kill -CONT <id>`; only ever your own copy.
+
+| # | Do | The others should read | The frozen player should see |
+|---|---|---|---|
+| 1 | Freeze a guest for 30 s while orders are given, the others press TURN | After about 10 s "... is not answering. After a minute the computer plays their empire.", "(not answering)" in the list of who has ended the turn; later "... is answering again." | Carries on, loses nothing |
+| 2 | The same for 90 s | After a minute "... has disconnected. Empire is reverting to AI control."; the turn runs | "Network connection lost.", with how to join again in the same box |
+| 3 | Join again after 2 from MULTI-PLAYER, between turns | They are back | Their own empire |
+| 4 | Freeze a guest for 30 s in the Combat Scheduler, then once in the battle | The line of 1 over that screen; the battle waits for nobody longer than the minute | Carries on |
+| 5 | Freeze a guest for 90 s in the battle | The lines of 1 and 2 over the battle | The box within some seconds of waking, not at the battle's end |
+| 6 | Join again after 5 while the battle still runs | Nothing until the turn is over | "The others are in the middle of a turn. You come in when its battles are over, which can take some minutes.", then their own empire |
+| 7 | Freeze the host for 30 s in a battle | "... hosts the game and is not answering. After a minute the game goes on without them.", then "... is answering again." | Carries on |
+| 8 | **Not yet seen in windows:** freeze the host for 100 s in a battle with two guests, then let it go on | After about a minute the next player hosts and the battle starts again | The box soon after waking (it may ask for up to 15 s first), not when its battles are over. It can then join the new host |
+| 9 | The same as 8 with one guest whose game was closed meanwhile | n/a | Nobody plays on: its battle goes on as it stands |
+| 10 | Close a guest's game in a battle | At once that they have gone | n/a |
+| 11 | Pull the network cable of a guest for 30 s, then for 90 s; let a PC sleep for 30 s, then 90 s | As 1 and 2; a broken connection may count sooner | As 1 and 2 |
+
+After each: play two more turns. The autosaves of all players are the same but for one or two bytes, as before.
 
 ## Left, as leads
 
