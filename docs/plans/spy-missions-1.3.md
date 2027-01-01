@@ -64,3 +64,63 @@ Computer players know nothing of these rules; they only feel them.
 4. Trial games: a dozen of 1.3 with and without the rules, same seeds, 150 turns or more, and single turns played both ways from the same state.
 5. The older saves (`MOO3_RE/saves134/go.txt`), `driver.sh parity`, the client's `planet_screen` tests, fmt, clippy, all tests.
 6. Rows 10.12 and 10.28, the bugs, `spies.md`, `save-format.md`, hand-off, pull request, merge.
+
+## Results (2027-01-01)
+
+Twelve pairs of 1.3 games, same seeds, eight computer empires, 160 turns (galaxy shape `A` for odd seeds, `B` for even), with and without these
+rules, by a build from main before protocols 159 and 160. A second set of twelve pairs counts revolts and wars. "Sure" means the difference is
+more than 2.2 times its standard error over the twelve; with some seventy figures looked at, two or three of those will be luck.
+
+| A game | Without | With | Sure? |
+|---|---|---|---|
+| Missions carried out | 557 | 662 | yes |
+| Scandals | 272 | 325 | yes |
+| ... blamed on the spy's owner | 0 | 186 | yes |
+| ... blamed on another empire | 35 | 37 | no |
+| Ships sent to repair (`TrainingDepots`) | 0 | 44 | yes |
+| Ground units held up (`SupportDisrupted`) | 0 | 82 | yes |
+| Ships destroyed (`MobilizationCenter`) | 0 | 11 | yes |
+| Spies that got out of prison | 16.7 | 22.1 | yes |
+| Spies that evaded after a failed mission | 5.7 | 8.9 | yes |
+| Spies killed in questioning | 144 | 139 | no |
+| Average relation, turn 50 / 100 / 160 | -27 / -28 / -24 | -43 / -50 / -43 | yes |
+| Lasting grudge (`BaseCore`), turn 50 / 100 / 160 | -1 / -2 / -2 | -8 / -17 / -29 | yes |
+| Wars going on, turn 50 / 100 / 160 | 2.3 / 5.5 / 7.6 | 2.5 / 6.7 / 7.6 | only turn 100 |
+| Wars begun (second set) | 24 | 27 | no |
+| Average unrest, turn 50 / 100 / 160 | -3.1 / -7.2 / -11.4 | -2.7 / -4.0 / -9.6 | only turn 100 |
+| Regions in revolt, of 1,000 a turn (second set) | 0.10 | 0.25 | no; more in 9 of 12 games |
+| Planets lost to revolt (second set) | 0 | 0 | |
+| Industry, planets, ships, money at turn 160 | | within 3% | no |
+
+Too rare to tell in twelve games: spies killed while captured or escaping (under one a game), and how often each single kind of mission is tried.
+
+**The same turn with and without what the spies did** (same state, same dice):
+
+* `ProductionSabotage` costs 0.3% of an empire's industry in a turn it touches: weak.
+* `RepairFacilities` keeps about 7 more ships waiting in a turn it touches.
+* `CivilTrade` shows nothing until row 10.30.
+
+**Scandals by level** (games with the rules), and what one adds to the unrest of every region of the target that turn:
+
+| Level | Share | Somebody blamed | Nobody blamed |
+|---|---|---|---|
+| Slight | 3% | 0 | 1 |
+| Small | 9% | 0 | 2 |
+| Significant | 18% | 3 | 8 |
+| Big | 24% | 8 | 17 |
+| Major | 47% | 16 | 31 |
+
+It lasts one turn: the next turn the target is calmer than it would have been (by 9 to 14; why was not traced), and after about four turns nothing is left.
+
+**From the original's tables, unchanged:** how often each level comes up, the unrest with somebody blamed, the social state and legitimacy lost,
+the lottery of who is blamed, casus belli, relation and the grudge (2 for a Significant one, 5 for a Big one, 8 for a Major one). That a modifier lasts one turn and that a grudge never
+fades are how the original keeps them.
+
+**Ours:** that social state and legitimacy count as unrest and at what scale (D), how long ships wait for repairs (A), who is a known enemy (F).
+D first was twice as strong: a Major scandal nobody is blamed for added 47. Then 4 planets were lost to revolt in 2 of 6 games and new empires came of
+it; with half the scale none in those six or in all twelve. Six games are too few to be sure that the scale did it. Half it stays: about as
+much again as the table's own unrest.
+
+**Recommended:** leave the tables' figures. The one to watch is the grudge: it never fades, so every pair of empires that spy on each other ends up
+with one. At turn 160 it has not made more wars than there are without it. If long games turn sour, let it fade: that would be a new rule, for cthis
+to choose.
