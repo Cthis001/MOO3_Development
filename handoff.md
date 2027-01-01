@@ -3,7 +3,9 @@
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
+([fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
+[three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
+[two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
 [a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
 [the research screen's figures in 1.3](docs/handoffs/research-figures-1.3/handoff.md),
 [the Senate's tax law lasts its term in 1.3](docs/handoffs/senate-tax-law-check/handoff.md),
@@ -267,6 +269,10 @@ what they list under "Left", as do the older ones they name.
 
 ## Left, as leads
 
+* **Other readers of the kept value, not checked.** The original reads it (planet slot `0x45c`) at 20 places, among them the capital
+  check (`0x61dfd0`), the military AI (`0x628d52` to `0x629446`) and exchanges (`0x5b972c` to `0x5b9af3`). The port works it out
+  anew in `capital.rs`, `military_ai.rs`, `exchange.rs`, `ground.rs`, `breakaway.rs` and `destroy.rs`. Where people grew or moved in
+  between, the two differ by a few points. Those are turn rules: a change there needs a network protocol.
 * The one planet of 458 whose kept classes differ a turn later was not looked at.
 * What [the thread on planet values](docs/handoffs/planet-value-areas/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
