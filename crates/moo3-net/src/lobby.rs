@@ -24,6 +24,11 @@ use moo3_sim::{
 /// The host's client id.
 pub const HOST: u8 = 0;
 
+/// Most people a new network game takes, the host among them: the original's
+/// LAUNCH takes as many (`0x4a88d0`, compared at `0x4a898f`), though its
+/// readme speaks of 8. Computer empires have seats beside them.
+pub const MAX_PEOPLE: usize = 16;
+
 /// What the host chose for the galaxy. Names are keys of the original's
 /// rule tables, looked up on each machine.
 #[derive(Debug, Clone, PartialEq, Eq)]

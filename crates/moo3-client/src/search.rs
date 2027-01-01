@@ -72,19 +72,17 @@ impl Search {
 /// Asks the local network once: the games there, or `None` if it could not.
 pub fn local_network() -> Option<Vec<Listed>> {
     let found = moo3_net::discover(moo3_net::DEFAULT_PORT, LISTENS).ok()?;
-    let listed = found.into_iter().map(|f| Listed {
+    Some(found.into_iter().map(listed).collect())
+}
+
+/// What the list says of a game found.
+fn listed(f: moo3_net::Found) -> Listed {
+    Listed {
         name: f.info.name,
         address: f.addr.to_string(),
-        // A new game takes as many as come.
-        players: match f.info.seats {
-            n if usize::from(n) >= moo3_sim::empire::MAX_EMPIRES - 1 => {
-                format!("{} joined", f.info.players)
-            }
-            n => format!("{} of {n}", f.info.players),
-        },
+        players: format!("{} of {}", f.info.players, f.info.seats),
         playing: f.info.started,
-    });
-    Some(listed.collect())
+    }
 }
 
 #[cfg(test)]
@@ -103,11 +101,30 @@ mod tests {
     }
 
     #[test]
+    fn a_game_shows_how_many_play_it_and_how_many_can() {
+        let shown = |players, seats| {
+            let info = moo3_net::GameInfo {
+                protocol: moo3_net::PROTOCOL,
+                port: 25711,
+                name: "Bo's game".into(),
+                players,
+                seats,
+                started: false,
+            };
+            let addr = "10.0.0.2:25711".parse().unwrap();
+            listed(moo3_net::Found { addr, info }).players
+        };
+        assert_eq!(shown(1, 16), "1 of 16");
+        assert_eq!(shown(16, 16), "16 of 16");
+        assert_eq!(shown(2, 3), "2 of 3");
+    }
+
+    #[test]
     fn a_search_is_made_at_once_and_then_every_two_and_a_half_seconds() {
         let game = Listed {
             name: "Bo's game".into(),
             address: "10.0.0.2:25711".into(),
-            players: "1 joined".into(),
+            players: "1 of 16".into(),
             playing: false,
         };
         let t = Instant::now();
