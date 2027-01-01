@@ -7383,7 +7383,7 @@ pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64;
         l.taxes,
         e.trade_income.max(0),
         l.senate_trade,
-        // Tribute received over the game (`+0x33c`), this turn's in 1.3.
+        // Tribute received this turn (`+0x33c`).
         state.tribute_received(e),
         e.labour_income,
         0,
@@ -7400,8 +7400,7 @@ pub fn ledger(state: &GameState, empire: EmpireId, queued: &[Command]) -> ([i64;
             .sum(),
         _ => 0,
     };
-    // A trade deficit plus item 7: the tribute paid over the game, in 1.3
-    // this turn's.
+    // A trade deficit plus item 7: the tribute paid this turn.
     let tribute = (-e.trade_income).max(0) + state.tribute_item(e);
     let interest = (-l.debt_interest).max(0);
     // The budget tab's items: military grants (1), additional research

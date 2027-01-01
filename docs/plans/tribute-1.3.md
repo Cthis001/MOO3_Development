@@ -22,8 +22,8 @@ Chosen here, as the row leaves it open:
 ## How
 
 No new state. 1.3 works the figures out from the messages kept (`GameState::tributes`); `Empire::tribute_paid`, `tribute_received` and
-`tribute_item`, the original's totals, stay untouched. The ledger, `cash_flow` and the adviser ask
-`GameState::tribute_item` and `tribute_received`, which give the totals in a game of the original's.
+`tribute_item`, the original's figures (this turn's amounts, not totals as we thought then: [early-budget.md](early-budget.md)), stay untouched. The ledger, `cash_flow` and the adviser ask
+`GameState::tribute_item` and `tribute_received`, which give those in a game of the original's.
 
 ## Steps
 

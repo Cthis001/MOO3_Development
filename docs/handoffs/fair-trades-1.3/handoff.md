@@ -6,9 +6,9 @@
 
 * In a game of 1.3 a computer empire weighs a first offer of an exchange (`exchange::judge`): it must get at least the share of `MinTradeAmt` for
   what it gives, by how the two get on. Below that it asks for what makes it fair (`exchange::make_fair`) or refuses.
-* Since protocol 162 a planet costs its full worth at least, whatever the relation (`GameState::planets_cost_full`, `exchange::least`). Until then a friend held
+* Since protocol 163 a planet costs its full worth at least, whatever the relation (`GameState::planets_cost_full`, `exchange::least`). Until then a friend held
   at the top of the scale gave about one planet in 9 turns for technologies worth two fifths of it. This is a design choice of ours within
-  row 10.10; cthis has not been heard on it. Saves of protocols 159 to 161 load by `PastRules::planets_sold_cheaply`.
+  row 10.10; cthis has not been heard on it. Saves of protocols 159 to 162 load by `PastRules::planets_sold_cheaply`.
 * A demand sours the relation by its size and is accepted less the more it asks for (`diplomacy::demand_size`). The tone of a message counts.
 * The five smaller faults of row 10.10 (bugs 58, 61, 62, 64, 65) are put right.
 * A game of the original's is as it was: same hashes, same dice, same saves. 1.3 games begun before protocol 159 load by

@@ -430,7 +430,7 @@ fn network_state(
     install: Option<&str>,
     told: &dyn Fn(usize, usize),
 ) -> Result<NetLoaded, String> {
-    let mut record = moo3_net::SaveGame::new(versions.build, versions.data, joined.start.clone());
+    let mut record = moo3_net::SaveGame::new(joined.build, versions.data, joined.start.clone());
     record.turns = joined.turns.clone();
     record.original = joined.original.clone();
     record.waiting = joined.waiting.clone();
@@ -26245,6 +26245,7 @@ mod tests {
         record.turns = session.record.as_ref().unwrap().turns.clone();
         let joined = moo3_client::net::Joined {
             start: record.start.clone(),
+            build: record.build,
             turns: record.turns.clone(),
             original: None,
             waiting: None,

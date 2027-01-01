@@ -158,6 +158,34 @@ pub struct Recruit {
     /// `SpyTimeCost` plus the circle's cost, before `SpyCost`.
     pub cost: i64,
     pub loyalty: i64,
+    /// What the treasury paid for it ([`recruit_cost`]), for the refund. Only
+    /// in a game of version 1.3; stored and hashed only when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paid: Option<i64>,
+}
+
+/// How many points of social state, and of the government's legitimacy, lost to a
+/// scandal that blames nobody make a point of unrest in a game of 1.3. This scale
+/// is the port's own: nothing in the original reads either. `Modifiers.txt` says a
+/// point of legitimacy is worth half one of social state, and a Major scandal's
+/// then add about as much unrest as its own row does.
+const SOCIAL_STATE_PER_UNREST: i64 = 2;
+const LEGITIMACY_PER_UNREST: i64 = 4;
+
+/// Where a mission's or a scandal's modifiers go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum On {
+    Empire(EmpireId),
+    Planet(StarId, u8),
+}
+
+/// What a scandal does to the target's view of the empire it blames, each
+/// added to what there is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Offence {
+    pub casus_belli: i64,
+    pub relation: i64,
+    pub core: i64,
 }
 
 /// One empire's intelligence office.
@@ -284,6 +312,25 @@ pub trait Host {
     /// [`crate::state::PastRules::spy_fractions_cut`].
     fn fractions_cut(&self) -> bool {
         false
+    }
+    /// Whether missions, scandals and the dice do what the original's tables
+    /// say, as in a game of version 1.3 (`GameState::spies_count`).
+    fn spies_count(&self) -> bool {
+        false
+    }
+    /// `mods` last until the economy has read them, in a game of 1.3.
+    fn keep_effect(&mut self, on: On, mods: Vec<Entry>) {
+        let _ = (on, mods);
+    }
+    /// How much `a` dislikes `b`: minus its casus belli and their relation;
+    /// `None` when the two are not in contact. For a game of 1.3.
+    fn dislike(&self, a: EmpireId, b: EmpireId) -> Option<i64> {
+        let _ = (a, b);
+        None
+    }
+    /// `target` holds a scandal against `accused`, in a game of 1.3.
+    fn offend(&mut self, target: EmpireId, accused: EmpireId, offence: Offence) {
+        let _ = (target, accused, offence);
     }
     /// `thief` steals one of `victim`'s technologies
     /// (`tStealTechnologyEffect` slot 4, `0x680e00`); the technology, if
@@ -421,6 +468,36 @@ fn cover_up_total(rules: &SpyRules, owner: Option<&Empire>, target: &Empire, set
     (Fixed::from_int(x) * c.cover_up[4]).trunc()
 }
 
+/// The same in a game of version 1.3, by the rows' names: internal security
+/// times its multiplier, the government offices over their own divider, and
+/// the `Double Agent Adder` when the target has an `agent`.
+fn cover_up_by_name(
+    rules: &SpyRules,
+    owner: Option<&Empire>,
+    target: &Empire,
+    (setting, agent): (i64, bool),
+) -> i64 {
+    let c = &rules.scandals;
+    let over = |ability: i64, div: Fixed| {
+        let share = Fixed::from_int(ability).checked_div(div);
+        share.filter(|_| div > Fixed::ZERO).map_or(0, Fixed::trunc)
+    };
+    let ability = |l: Option<PlainLeader>| l.map_or(0, |l| i64::from(l.ability));
+    let mut x = (Fixed::from_int(ability(target.internal_security)) * c.cover_up[0]).trunc();
+    x += over(
+        ability(owner.and_then(|o| o.government_offices)),
+        c.cover_up[1],
+    );
+    x += over(owner.map_or(0, |o| o.ruler.max(0)), c.cover_up[2]);
+    x += setting;
+    let press = owner.map_or(0, |o| usize::from(o.press));
+    x += c.press.get(press).copied().unwrap_or(0);
+    if agent {
+        x += c.cover_up[3].trunc();
+    }
+    (Fixed::from_int(x) * c.cover_up[4]).trunc()
+}
+
 /// What a leader in a spy job adds to the edge (`0x6d2390` by its type,
 /// leader slot 13, plus `0x6d23c0` by its nature, slot 14), in the
 /// offensive (0) or defensive (1) row. A plain leader (`tLeaderFB`)
@@ -551,9 +628,21 @@ fn signed_roll(rng: &mut GameRng, n: i64) -> i64 {
 
 /// Whether a check's roll is under its sum. The original compares without
 /// sign (`0x68a3fd`, `0x68a594`), so a sum below 0 always passes; see
-/// `docs/original-bugs.md`.
-fn under(roll: i64, sum: i64) -> bool {
-    sum < 0 || roll < sum
+/// `docs/original-bugs.md`. With a `sign`, as in a game of version 1.3, it
+/// fails.
+fn under(roll: i64, sum: i64, sign: bool) -> bool {
+    roll < sum || (sum < 0 && !sign)
+}
+
+/// The nearest whole number, a half away from 0. ([`Fixed::round`] is the
+/// original's, which takes one from a whole number below 0.)
+fn nearest(v: Fixed) -> i64 {
+    let n = (v.abs() + Fixed::ONE.div_int(2)).trunc();
+    if v < Fixed::ZERO {
+        -n
+    } else {
+        n
+    }
 }
 
 /// What a spy was doing when its dice turned against it (the last
@@ -580,6 +669,9 @@ struct Dice<'a> {
     empires: &'a [Empire],
     /// Spies on the bench in each empire's office.
     bench: &'a [i64],
+    /// The empires that hold one of the office's spies in prison as the phase
+    /// starts.
+    jailers: Vec<EmpireId>,
     rng: &'a mut GameRng,
     /// (empire, spy's owner) for each spy an empire caught.
     caught: Vec<(usize, usize)>,
@@ -649,7 +741,17 @@ impl Dice<'_> {
             .sum();
         m += self.advantage[s.slot()];
         m += self.cloak(s) * misc(misc::CLOAK) + self.dagger(s) * misc(misc::DAGGER);
-        m += self.operations * misc(misc::OPERATIONS);
+        // In 1.3 these two count as the table has them, rounded together.
+        let (operations, fingered) = (self.operations, self.fingered(s));
+        m += if self.host.spies_count() {
+            let exact = |n: i64, column: usize| {
+                let cell = r.misc_exact.get(column).map_or(Fixed::ZERO, |c| c[row]);
+                Fixed::from_int(n) * cell
+            };
+            nearest(exact(operations, misc::OPERATIONS) + exact(fingered, misc::FINGERED))
+        } else {
+            operations * misc(misc::OPERATIONS) + fingered * misc(misc::FINGERED)
+        };
         let (pressure, government) = match self.target(s) {
             Some(t) => (self.pressure(t), Some(t.government)),
             None => (Fixed::from_int(2), None),
@@ -659,8 +761,7 @@ impl Dice<'_> {
             Some(1 | 5 | 10) => misc::DESPOTIC,
             _ => misc::OTHER,
         };
-        m += pressure.round() * misc(column);
-        m + self.fingered(s) * misc(misc::FINGERED)
+        m + pressure.round() * misc(column)
     }
 
     /// One roll of `row`'s die plus the spy's modifier and `extra`.
@@ -685,7 +786,7 @@ impl Dice<'_> {
             v -= self.pressure(t).round();
         }
         v += self.advantage[s.slot()];
-        under(self.rng.range_i64(1, 151), v)
+        under(self.rng.range_i64(1, 151), v, self.host.spies_count())
     }
 
     /// `0x68a420`: the saving roll (`SpySavingRolls`).
@@ -705,7 +806,8 @@ impl Dice<'_> {
             v -= self.pressure(t).round();
         }
         v += self.advantage[s.slot()];
-        under(self.rng.range_i64(1, r.saving_die + 1), v)
+        let roll = self.rng.range_i64(1, r.saving_die + 1);
+        under(roll, v, self.host.spies_count())
     }
 
     /// Tell the owner, and the target where it hears, what became of `s`
@@ -1268,9 +1370,12 @@ impl Dice<'_> {
 
     /// What follows a mission (`0x6cc5e0`, the owner's office slots 56 to
     /// 63): unless it is covered up, a scandal of some level breaks in
-    /// the target; the target may blame someone. Its modifiers go on lists
-    /// the ageing step empties, and its diplomatic modifiers are ones the
-    /// relation ignores, so only its dice and flags remain.
+    /// the target; the target may blame someone. In the original its modifiers
+    /// go on lists the ageing step empties, and its diplomatic modifiers are
+    /// ones the relation ignores, so only its dice and flags remain. In 1.3
+    /// they count: unrest, and for a target that blames nobody its social state
+    /// and the government's legitimacy, as unrest too (nothing reads either:
+    /// `Modifiers.txt` weighs a point of them 20 and 10 against unrest's 20).
     fn scandal(&mut self, s: &Spy, target: EmpireId, (cover_up, factor): (i64, i64)) {
         let Some(roll) = self.exposed(s, cover_up) else {
             return;
@@ -1290,9 +1395,17 @@ impl Dice<'_> {
             let capital = self.host.capital(target);
             r.value1 = capital.map(|(star, orbit)| Value::Planet { star, orbit });
             self.host.report(r);
+            if self.host.spies_count() {
+                self.stir(target, Fixed::from_int(unrest));
+            }
         }
         match self.accused(s, target) {
-            Some(accused) => self.diplomatic_fallout(target, accused, level),
+            Some(accused) => {
+                self.diplomatic_fallout(target, accused, level);
+                if self.host.spies_count() {
+                    self.tell_blame(target, accused, s.owner);
+                }
+            }
             None => {
                 // Slot 60 (`0x68cad0`): `SocState` and a roll of
                 // `GovLegit` on the target's own list.
@@ -1300,11 +1413,45 @@ impl Dice<'_> {
                     .and_then(|l| self.rules.scandals.legitimacy_die.get(l))
                     .copied()
                     .unwrap_or(0);
+                let mut legitimacy = 0;
                 if die > 0 {
-                    self.rng.range_i64(1, die + 1);
+                    legitimacy = self.rng.range_i64(1, die + 1);
+                }
+                if self.host.spies_count() {
+                    let social = level.and_then(|l| self.rules.scandals.social.get(l));
+                    let social = Fixed::from_int(-social.copied().unwrap_or(0));
+                    let unrest = social.div_int(SOCIAL_STATE_PER_UNREST)
+                        + Fixed::from_int(legitimacy).div_int(LEGITIMACY_PER_UNREST);
+                    self.stir(target, unrest);
                 }
             }
         }
+    }
+
+    /// Unrest in all of `target` for a turn, in a game of 1.3.
+    fn stir(&mut self, target: EmpireId, unrest: Fixed) {
+        if unrest > Fixed::ZERO {
+            let rise = Entry {
+                tag: Tag::new("MdUnrest"),
+                op: crate::modifiers::Combine::Add,
+                value: unrest,
+            };
+            self.host.keep_effect(On::Empire(target), vec![rise]);
+        }
+    }
+
+    /// The original's texts for who blames whom, which it never posts: to the
+    /// target, and to the accused, rightly or not.
+    fn tell_blame(&mut self, target: EmpireId, accused: EmpireId, owner: EmpireId) {
+        use crate::reports::kind;
+        let by = Value::Empire(target);
+        let to_target = Report::new(target, kind::SCANDAL_ACCUSER);
+        self.host.report(to_target.value1(Value::Empire(accused)));
+        let told = match accused == owner {
+            true => kind::SCANDAL_CORRECT,
+            false => kind::SCANDAL_LIE,
+        };
+        self.host.report(Report::new(accused, told).value1(by));
     }
 
     /// Slot 57 (`0x68a790`): the cover-up. `None` when the mission stays
@@ -1320,7 +1467,13 @@ impl Dice<'_> {
     fn exposed(&mut self, s: &Spy, cover_up: i64) -> Option<i64> {
         let target = self.empire(s.target?)?;
         let owner = self.empires.iter().find(|e| e.id == s.owner);
-        let total = cover_up_total(self.rules, owner, target, self.setting(s.target));
+        let setting = self.setting(s.target);
+        let total = if self.host.spies_count() {
+            let agent = self.jailers.contains(&target.id);
+            cover_up_by_name(self.rules, owner, target, (setting, agent))
+        } else {
+            cover_up_total(self.rules, owner, target, setting)
+        };
         let roll = self.rng.range_i64(1, total + 1);
         (cover_up >= roll).then_some(roll)
     }
@@ -1348,7 +1501,8 @@ impl Dice<'_> {
     /// each: the original counts minus the two relation bands, -1 each
     /// without a record). Rightly accused falls through to the "none"
     /// exit (a missing `break`), so the spy's owner is never blamed; see
-    /// `docs/original-bugs.md`.
+    /// `docs/original-bugs.md`. In 1.3 it is, and a known enemy is one the
+    /// target is in contact with and dislikes, the more the likelier.
     fn accused(&mut self, s: &Spy, target: EmpireId) -> Option<EmpireId> {
         let press = self
             .empires
@@ -1372,8 +1526,21 @@ impl Dice<'_> {
             .map(|col| (col, c.attribution[certainty][col]))
             .filter(|&(_, w)| w != 0)
             .collect();
-        if lottery(self.rng, &balls)? != 1 {
-            return None;
+        let counts = self.host.spies_count();
+        match lottery(self.rng, &balls)? {
+            0 if counts => return Some(s.owner),
+            1 => {}
+            _ => return None,
+        }
+        if counts {
+            let enemies: Vec<(EmpireId, i64)> = self
+                .empires
+                .iter()
+                .filter(|e| e.alive && e.id != target && e.id != s.owner)
+                .filter_map(|e| Some((e.id, self.host.dislike(target, e.id)?)))
+                .filter(|&(_, w)| w > 0)
+                .collect();
+            return crate::ground::plain_pick(&enemies, Fixed::ZERO, self.rng);
         }
         let strangers: Vec<(EmpireId, i64)> = self
             .empires
@@ -1388,17 +1555,25 @@ impl Dice<'_> {
     /// level's dice) and `BaseCore +=` the offended core reaction when
     /// above 0, applied as the target's view of the accused. The relation
     /// takes only `+=`, so they do nothing; a Significant, Big or Major
-    /// scandal sets a flag on that view (`0x8000`, `0x4000`, `0x2000`).
+    /// scandal sets a flag on that view (`0x8000`, `0x4000`, `0x2000`). In 1.3
+    /// all three count.
     fn diplomatic_fallout(&mut self, target: EmpireId, accused: EmpireId, level: Option<usize>) {
         let d = level
             .and_then(|l| self.rules.scandals.diplomatic.get(l))
             .copied()
             .unwrap_or_default();
+        let mut offence = Offence {
+            core: d.core,
+            ..Offence::default()
+        };
         for _ in 0..d.casus_belli_dice {
-            self.rng.range_i64(1, d.casus_belli_die + 1);
+            offence.casus_belli -= self.rng.range_i64(1, d.casus_belli_die + 1);
         }
         for _ in 0..d.relation_dice {
-            self.rng.range_i64(1, d.relation_die + 1);
+            offence.relation -= self.rng.range_i64(1, d.relation_die + 1);
+        }
+        if self.host.spies_count() {
+            self.host.offend(target, accused, offence);
         }
         let flag = match level {
             Some(2) => 0x8000,
@@ -1497,7 +1672,8 @@ struct Struck {
 ///
 /// The modifiers go on the target's lists, which the ageing step empties
 /// (empire slot 49) before anything reads them, so they never count; see
-/// `docs/original-bugs.md`.
+/// `docs/original-bugs.md`. In 1.3 they last ([`Host::keep_effect`]), and a
+/// number times the dagger is one.
 fn strike(
     m: &MissionRow,
     (target, dagger, thief): (EmpireId, i64, Option<EmpireId>),
@@ -1520,7 +1696,10 @@ fn strike(
     }
     let text = match thief {
         Some(t) => t.0.to_string(),
-        None => with_dagger(m, dagger, host.dagger_counts(), rng),
+        None => {
+            let digits = host.dagger_counts() || host.spies_count();
+            with_dagger(m, dagger, digits, rng)
+        }
     };
     let tech_report = |host: &mut dyn Host, app: usize| {
         if !m.target.is_empty() {
@@ -1572,7 +1751,18 @@ fn strike(
         }
         return done;
     }
-    match crate::events::effect_of(&m.class, &text, rng)? {
+    let effect = crate::events::effect_of(&m.class, &text, rng)?;
+    if host.spies_count() {
+        let on = match &effect {
+            Effect::Empire(mods) => Some((On::Empire(target), mods)),
+            Effect::Planet { mods, .. } => at.map(|(star, orbit)| (On::Planet(star, orbit), mods)),
+            _ => None,
+        };
+        if let Some((on, mods)) = on {
+            host.keep_effect(on, mods.clone());
+        }
+    }
+    match effect {
         // `0x67ebc0`, as for planet modifiers.
         Effect::Empire(_) if !m.target.is_empty() => {
             let mut r = Report::new(target, m.target.as_str());
@@ -1715,16 +1905,27 @@ pub fn new_recruit(rules: &SpyRules, mods: &Modifiers, circle: u8) -> Recruit {
         left: time,
         cost,
         loyalty: rules.loyalty,
+        paid: None,
     }
 }
 
-/// `0x6cdc40`: queues a recruit if there is room ([`training_places`]).
-pub fn enqueue(rules: &SpyRules, mods: &Modifiers, office: &mut Office, circle: u8) -> bool {
+/// `0x6cdc40`: queues a recruit if there is room ([`training_places`]). In a
+/// game of 1.3 it remembers what was `paid`.
+pub fn enqueue(
+    rules: &SpyRules,
+    mods: &Modifiers,
+    office: &mut Office,
+    circle: u8,
+    paid: Option<i64>,
+) -> bool {
     let room = training_places(rules, mods);
     if i64::try_from(office.queue.len()).unwrap_or(i64::MAX) >= room {
         return false;
     }
-    office.queue.push(Some(new_recruit(rules, mods, circle)));
+    office.queue.push(Some(Recruit {
+        paid,
+        ..new_recruit(rules, mods, circle)
+    }));
     true
 }
 
@@ -1813,13 +2014,14 @@ pub fn new_spy(
 /// Office slot 12 (`0x68c900`), from the empire's update after the
 /// orders: pays the spies' upkeep, trains recruits with what is left of
 /// the budget, and moves the first recruit in line on by a turn.
-/// Returns what it took from the treasury. A new spy goes on `reports`.
+/// Returns what it took from the treasury. A new spy goes on `reports`. With
+/// `keep` its recruits remember what was paid for them.
 pub fn budget(
     rules: &SpyRules,
     mods: &Modifiers,
     office: &mut Office,
     owner: EmpireId,
-    (goal, heavy_foot): (bool, Fixed),
+    (goal, heavy_foot, keep): (bool, Fixed, bool),
     reports: &mut Vec<Report>,
     rng: &mut GameRng,
 ) -> i64 {
@@ -1839,7 +2041,7 @@ pub fn budget(
         if cost <= 0 || left < cost {
             break;
         }
-        if enqueue(rules, mods, office, circle as u8) {
+        if enqueue(rules, mods, office, circle as u8, keep.then_some(cost)) {
             spent += cost;
         }
         left -= cost;
@@ -1905,11 +2107,13 @@ pub fn cut_off(spies: &mut Spies, a: EmpireId, b: EmpireId) -> Vec<Report> {
 }
 
 /// Order `0x2b`: a recruit leaves training; the treasury gets back its
-/// cost for the turns it had left. Returns the refund.
+/// cost for the turns it had left. Returns the refund. The original gives back
+/// the full price, also where `SpyCost` made it cheaper; in 1.3 it is what was
+/// paid.
 pub fn cancel(office: &mut Office, index: usize) -> Option<i64> {
     let r = office.queue.get_mut(index)?.take()?;
     Some(if r.time > 0 {
-        r.cost * r.left / r.time
+        r.paid.unwrap_or(r.cost) * r.left / r.time
     } else {
         0
     })
@@ -2034,6 +2238,9 @@ pub fn phase(
             })
             .collect();
         let office = spies.office_mut(e.id);
+        let jailed = office.spies.iter().flatten();
+        let jailed = jailed.filter(|s| s.status == status::PRISON);
+        let jailers = jailed.filter_map(|s| s.target).collect();
         let mut dice = Dice {
             rules: world.rules,
             owner: Owner::new(&e.mods),
@@ -2043,6 +2250,7 @@ pub fn phase(
             settings: &settings,
             empires: world.empires,
             bench: &bench,
+            jailers,
             rng,
             caught: Vec::new(),
             planets: world.planets,
@@ -2217,6 +2425,10 @@ impl StableHash for Office {
                     h.i64(r.left);
                     h.i64(r.cost);
                     h.i64(r.loyalty);
+                    if let Some(paid) = r.paid {
+                        h.u8(0x5f);
+                        h.i64(paid);
+                    }
                 }
                 None => h.bool(false),
             }
@@ -2335,7 +2547,7 @@ mod tests {
             ..Office::default()
         };
         // Two recruits of 50 AU fit; the line is then full.
-        let plain = (false, Fixed::ONE);
+        let plain = (false, Fixed::ONE, false);
         assert_eq!(
             budget(
                 &r,
@@ -2401,6 +2613,7 @@ mod tests {
             left: 0,
             cost: 50,
             loyalty: 90,
+            paid: None,
         };
         for _ in 0..3 {
             let s = new_spy(&r, &o, EmpireId(0), &recruit, &mut rng);
@@ -2425,6 +2638,31 @@ mod tests {
             cloak: 5,
             dagger: 5,
             ..Spy::new(EmpireId(0))
+        }
+    }
+
+    /// The dice of empire 0's office.
+    fn dice<'a>(
+        rules: &'a SpyRules,
+        empires: &'a [Empire],
+        log: &'a mut Log,
+        rng: &'a mut GameRng,
+    ) -> Dice<'a> {
+        Dice {
+            rules,
+            owner: Owner::new(&empires[0].mods),
+            advantage: [0; EMPIRES],
+            risk: [1; EMPIRES],
+            operations: 0,
+            settings: &[],
+            empires,
+            bench: &[],
+            jailers: Vec::new(),
+            rng,
+            caught: Vec::new(),
+            planets: &[],
+            host: log,
+            lasting: Vec::new(),
         }
     }
 
@@ -2733,6 +2971,12 @@ mod tests {
         digits: bool,
         /// Whether the rolls' table is read with its fractions cut.
         cut: bool,
+        /// Whether it is a game of 1.3, and what only happens there.
+        counts: bool,
+        kept: Vec<(On, Vec<Entry>)>,
+        /// Who dislikes whom, and how much.
+        dislikes: Vec<(u32, u32, i64)>,
+        offences: Vec<(EmpireId, EmpireId, Offence)>,
     }
 
     impl Host for Log {
@@ -2760,6 +3004,19 @@ mod tests {
         }
         fn fractions_cut(&self) -> bool {
             self.cut
+        }
+        fn spies_count(&self) -> bool {
+            self.counts
+        }
+        fn keep_effect(&mut self, on: On, mods: Vec<Entry>) {
+            self.kept.push((on, mods));
+        }
+        fn dislike(&self, a: EmpireId, b: EmpireId) -> Option<i64> {
+            let of = |d: &&(u32, u32, i64)| (d.0, d.1) == (a.0, b.0);
+            self.dislikes.iter().find(of).map(|d| d.2)
+        }
+        fn offend(&mut self, target: EmpireId, accused: EmpireId, offence: Offence) {
+            self.offences.push((target, accused, offence));
         }
         fn steal(&mut self, victim: EmpireId, thief: EmpireId, _: &mut GameRng) -> Option<usize> {
             self.stolen.push((victim, thief));
@@ -2878,6 +3135,147 @@ mod tests {
         // Both hear of the mission, the target of its people's fear too.
         let told: Vec<_> = log.reports.iter().map(|r| r.kind.as_str()).collect();
         assert_eq!(told, ["LoudT", "LoudS", crate::reports::kind::CITIZEN_FEAR]);
+    }
+
+    /// A mission of empire 0 in empire 1 that ends in a Significant scandal, in a
+    /// game of 1.3 where `log` says who dislikes whom.
+    fn scandal_of_1_3(r: &SpyRules, mut log: Log, seed: u64) -> Log {
+        let (e, planets) = scandal_world(r);
+        let world = World {
+            rules: r,
+            empires: &e,
+            planets: &planets,
+        };
+        let mut spies = Spies::default();
+        let mut a = spy(Some(1), status::FIELD);
+        a.circle = 6;
+        spies.office_mut(EmpireId(0)).spies = vec![Some(a)];
+        log.counts = true;
+        phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(seed));
+        log
+    }
+
+    /// The unrest kept for empire 1, but for the mission's own point.
+    fn stirred(log: &Log) -> Vec<Fixed> {
+        let unrest = |(on, mods): &(On, Vec<Entry>)| {
+            assert_eq!(*on, On::Empire(EmpireId(1)));
+            let [m] = mods.as_slice() else {
+                panic!("{mods:?}");
+            };
+            assert_eq!(m.tag, Tag::new("MdUnrest"));
+            assert_eq!(m.op, crate::modifiers::Combine::Add);
+            m.value
+        };
+        log.kept.iter().skip(1).map(unrest).collect()
+    }
+
+    /// Plan row 10.28: the owner rightly accused is blamed, and all of the
+    /// fallout counts.
+    #[test]
+    fn in_1_3_the_owner_rightly_accused_is_blamed() {
+        let mut r = scandalous([50, 0, 0]);
+        let d = &mut r.scandals.diplomatic[2];
+        (d.relation_die, d.relation_dice, d.core) = (10, 3, -5);
+        r.scandals.fallout[2].unrest_mod = 7;
+        let log = scandal_of_1_3(&r, Log::default(), 5);
+        let (target, owner) = (EmpireId(1), EmpireId(0));
+        assert_eq!(log.flags, [(target, owner, 0x8000)]);
+        let [(a, b, o)] = log.offences[..] else {
+            panic!("{:?}", log.offences);
+        };
+        assert_eq!((a, b, o.core), (target, owner, -5));
+        assert!((-40..=-2).contains(&o.casus_belli), "two d20: {o:?}");
+        assert!((-30..=-3).contains(&o.relation), "three d10: {o:?}");
+        // Its people rise by a d4 and 7, and nothing more.
+        let [unrest] = stirred(&log)[..] else {
+            panic!("{:?}", log.kept);
+        };
+        assert!((8..=11).contains(&unrest.trunc()), "{unrest:?}");
+        let told: Vec<_> = log.reports.iter().map(|r| (r.empire.0, &*r.kind)).collect();
+        use crate::reports::kind;
+        assert_eq!(
+            told[2..],
+            [
+                (1, kind::CITIZEN_FEAR),
+                (1, kind::SCANDAL_ACCUSER),
+                (0, kind::SCANDAL_CORRECT)
+            ]
+        );
+        assert_eq!(log.reports[3].value1, Some(Value::Empire(owner)));
+        assert_eq!(log.reports[4].value1, Some(Value::Empire(target)));
+    }
+
+    /// A known enemy is one the target knows and dislikes, never the spy's owner.
+    #[test]
+    fn in_1_3_a_scandal_blames_a_known_enemy() {
+        let r = scandalous([0, 50, 0]);
+        let blamed = |dislikes: &[(u32, u32, i64)]| {
+            let dislikes = dislikes.to_vec();
+            let log = Log {
+                dislikes,
+                ..Log::default()
+            };
+            let log = scandal_of_1_3(&r, log, 5);
+            let kinds = log.reports.iter().map(|r| r.kind.clone()).collect();
+            let all: Vec<u32> = log.offences.iter().map(|o| o.1 .0).collect();
+            (all, kinds)
+        };
+        let (all, kinds): (_, Vec<_>) = blamed(&[(1, 0, 90), (1, 2, 1)]);
+        assert_eq!(all, [2]);
+        assert_eq!(kinds.last().unwrap(), crate::reports::kind::SCANDAL_LIE);
+        // Not one it likes, has no quarrel with or never met.
+        assert!(blamed(&[(1, 0, 90), (1, 2, -5)]).0.is_empty());
+        assert!(blamed(&[(1, 0, 90), (1, 2, 0)]).0.is_empty());
+        assert!(blamed(&[(1, 0, 90)]).0.is_empty());
+    }
+
+    /// With nobody to blame the people blame their government.
+    #[test]
+    fn in_1_3_a_scandal_nobody_is_blamed_for_costs_the_government() {
+        let mut r = scandalous([0, 0, 50]);
+        r.scandals.social[2] = -7;
+        let of = |r: &SpyRules| {
+            let log = scandal_of_1_3(r, Log::default(), 5);
+            assert!(log.offences.is_empty() && log.flags.is_empty());
+            stirred(&log)
+        };
+        let all = of(&r);
+        assert_eq!(all.len(), 2, "the people's fear, then the social hit");
+        let social = Fixed::from_int(7).div_int(SOCIAL_STATE_PER_UNREST);
+        assert_eq!(all[1], social);
+        // And its share of the legitimacy lost, a die of 10 here.
+        r.scandals.legitimacy_die[2] = 10;
+        let more = of(&r)[1] - social;
+        let share = |points| Fixed::from_int(points).div_int(LEGITIMACY_PER_UNREST);
+        assert!(more >= share(1) && more <= share(10));
+    }
+
+    /// A game of the original's keeps none of it and draws the same dice.
+    #[test]
+    fn in_the_original_a_scandal_still_costs_nothing() {
+        for lottery in [[50, 0, 0], [0, 50, 0], [0, 0, 50]] {
+            let mut r = scandalous(lottery);
+            r.scandals.social = [-7; 5];
+            let (e, planets) = scandal_world(&r);
+            let world = World {
+                rules: &r,
+                empires: &e,
+                planets: &planets,
+            };
+            let mut spies = Spies::default();
+            let mut a = spy(Some(1), status::FIELD);
+            a.circle = 6;
+            spies.office_mut(EmpireId(0)).spies = vec![Some(a)];
+            let mut log = Log {
+                met: vec![(0, 1), (1, 2)],
+                dislikes: vec![(1, 0, 90), (1, 2, 90)],
+                ..Log::default()
+            };
+            phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
+            assert!(log.kept.is_empty() && log.offences.is_empty());
+            assert!(log.flags.is_empty());
+            assert_eq!(log.reports.len(), 3);
+        }
     }
 
     #[test]
@@ -3005,8 +3403,125 @@ mod tests {
 
     #[test]
     fn a_check_with_a_sum_below_zero_passes() {
-        assert!(under(1, 2) && under(100, -1));
-        assert!(!under(2, 2) && !under(1, 0));
+        assert!(under(1, 2, false) && under(100, -1, false));
+        assert!(!under(2, 2, false) && !under(1, 0, false));
+    }
+
+    /// In 1.3 a spy with nothing going for it fails both of its checks.
+    #[test]
+    fn in_1_3_a_check_with_a_sum_below_zero_fails() {
+        let r = rules();
+        let passed = |counts: bool| {
+            let mut log = Log {
+                counts,
+                ..Log::default()
+            };
+            let e = empires();
+            let mut rng = GameRng::new(6);
+            let mut dice = dice(&r, &e, &mut log, &mut rng);
+            let mut s = spy(Some(1), status::FIELD);
+            (s.luck, s.loyalty, s.cloak, s.dagger) = (-60, 0, 0, 0);
+            let checks = (0..50).filter(|_| dice.check(&s)).count();
+            (checks, (0..50).filter(|_| dice.saving(&s)).count())
+        };
+        assert_eq!(passed(false), (50, 50));
+        assert_eq!(passed(true), (0, 0));
+    }
+
+    /// A point of fingered takes 1.5 from an escape in 1.3, and an operation point
+    /// gives a half, rounded once.
+    #[test]
+    fn in_1_3_the_dice_read_the_fractions() {
+        let mut r = rules();
+        let half = Fixed::ONE.div_int(2);
+        r.misc = vec![[0; 12]; 11];
+        r.misc_exact = vec![[Fixed::ZERO; 12]; 11];
+        r.misc[misc::FINGERED][row::ESCAPE] = -15;
+        r.misc_exact[misc::FINGERED][row::ESCAPE] = half * Fixed::from_int(-3);
+        r.misc[misc::OPERATIONS][row::EVASION] = 5;
+        r.misc_exact[misc::OPERATIONS][row::EVASION] = half;
+        let e = empires();
+        let added = |counts: bool, fingered: i64, operations: i64, row: usize| {
+            let mut log = Log {
+                counts,
+                ..Log::default()
+            };
+            let mut rng = GameRng::new(6);
+            let mut dice = dice(&r, &e, &mut log, &mut rng);
+            dice.operations = operations;
+            let mut s = spy(Some(1), status::PRISON);
+            s.fingered = fingered;
+            dice.modifier(&s, row)
+        };
+        let escape = [1, 2, 3, 4].map(|n| added(true, n, 0, row::ESCAPE));
+        assert_eq!(escape, [-2, -3, -5, -6]);
+        assert_eq!(added(false, 2, 0, row::ESCAPE), -30);
+        let evasion = [1, 2, 3, 4].map(|n| added(true, 0, n, row::EVASION));
+        assert_eq!(evasion, [1, 1, 2, 2]);
+        assert_eq!(added(false, 0, 2, row::EVASION), 10);
+    }
+
+    /// A recruit taken out of training gives back its share of what was paid.
+    #[test]
+    fn in_1_3_the_refund_is_of_what_was_paid() {
+        let (r, mods) = (rules(), spy_mods());
+        let paid = recruit_cost(&r, &mods, 3);
+        let refund = |keep: bool| {
+            let mut o = Office {
+                budget: 1000,
+                ..Office::default()
+            };
+            assert!(enqueue(&r, &mods, &mut o, 3, keep.then_some(paid)));
+            let all = cancel(&mut o, 0);
+            // One of the office's own, a turn on.
+            o.queue.clear();
+            let how = (false, Fixed::ONE, keep);
+            let (mut told, mut rng) = (Vec::new(), GameRng::new(1));
+            budget(&r, &mods, &mut o, EmpireId(0), how, &mut told, &mut rng);
+            let first = o.queue[0].unwrap();
+            let part = cancel(&mut o, 0).unwrap();
+            (all, part * first.time, first.left)
+        };
+        let (_, bare) = r.training(3);
+        assert!(paid < bare);
+        let (all, part, left) = refund(false);
+        assert_eq!(all, Some(bare));
+        assert!(part > paid * left);
+        let (all, part, left) = refund(true);
+        assert_eq!(all, Some(paid));
+        assert!(part <= paid * left);
+        // One from before, when nothing was written down, gives the full price.
+        let mut o = Office {
+            queue: vec![Some(new_recruit(&r, &mods, 3))],
+            ..Office::default()
+        };
+        assert_eq!(cancel(&mut o, 0), Some(bare));
+    }
+
+    /// What was paid is in the hash only when it is known, and in what is stored.
+    #[test]
+    fn what_was_paid_is_kept_only_when_known() {
+        let (r, mods) = (rules(), spy_mods());
+        let mut o = Office {
+            queue: vec![Some(new_recruit(&r, &mods, 3))],
+            ..Office::default()
+        };
+        let hash = |o: &Office| {
+            let mut h = StateHasher::new();
+            h.value(o);
+            h.finish()
+        };
+        let named = |o: &Office| {
+            let stored = rmp_serde::to_vec_named(o).unwrap();
+            (stored.windows(4).any(|w| w == b"paid"), stored)
+        };
+        assert!(!named(&o).0);
+        let bare = hash(&o);
+        o.queue[0].as_mut().unwrap().paid = Some(4);
+        assert_ne!(hash(&o), bare);
+        let (has, stored) = named(&o);
+        assert!(has);
+        assert_eq!(rmp_serde::from_slice::<Office>(&stored).unwrap(), o);
     }
 
     #[test]
@@ -3069,6 +3584,60 @@ mod tests {
         m.target.clear();
         assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng).is_some());
         assert_eq!(log.reports.len(), 1);
+    }
+
+    /// Plan row 10.12: in 1.3 a mission's modifiers are kept for the economy, each
+    /// turn it acts.
+    #[test]
+    fn in_1_3_what_a_mission_changes_is_kept() {
+        let planets = [Vec::new(), vec![(StarId(3), 2)]];
+        for counts in [false, true] {
+            let mut log = Log {
+                counts,
+                ..Log::default()
+            };
+            let mut rng = GameRng::new(2);
+            let m = mission("Fear", 6, 0, "EvEmpMod", 1, "MdUnrest+=5");
+            strike(&m, (EmpireId(1), 4, None), &planets, &mut log, &mut rng).unwrap();
+            let m = mission("Burn", 6, 0, "EvPltMod", 3, "ManufEff*=.95");
+            strike(&m, (EmpireId(1), 4, None), &planets, &mut log, &mut rng).unwrap();
+            let on: Vec<On> = log.kept.iter().map(|k| k.0).collect();
+            if !counts {
+                assert!(on.is_empty());
+                continue;
+            }
+            assert_eq!(on, [On::Empire(EmpireId(1)), On::Planet(StarId(3), 2)]);
+            assert_eq!(
+                stirred(&Log {
+                    kept: vec![log.kept[0].clone(), log.kept[0].clone()],
+                    ..Log::default()
+                }),
+                [Fixed::from_int(5)]
+            );
+            assert_eq!(log.kept[1].1[0].tag, Tag::new("ManufEff"));
+        }
+    }
+
+    /// The dagger's number reaches the three military missions in 1.3.
+    #[test]
+    fn in_1_3_the_dagger_counts() {
+        for class in ["EvShRDly", "EvGrRDly", "EvShADes"] {
+            let mut m = mission("Cut", 1, 0, class, 1, "3");
+            m.dagger = 2;
+            let sent = |counts: bool| {
+                let mut log = Log {
+                    counts,
+                    ..Log::default()
+                };
+                let at = (EmpireId(1), 4, None);
+                strike(&m, at, &[], &mut log, &mut GameRng::new(1)).unwrap();
+                (log.waits[0].2.abs(), log.reports.len())
+            };
+            assert_eq!(sent(false), (0, 0));
+            let (n, told) = sent(true);
+            assert!([3, 6, 9, 12].contains(&n), "{n}");
+            assert_eq!(told, 1);
+        }
     }
 
     #[test]
@@ -3248,6 +3817,67 @@ mod tests {
         e[0].internal_security = leader(9);
         e[1].government_offices = leader(9);
         assert_eq!(cover_up_total(&r, Some(&e[0]), &e[1], 1), 38);
+    }
+
+    /// In 1.3 each row of the formula counts for what it is named.
+    #[test]
+    fn in_1_3_the_cover_up_reads_each_row() {
+        let mut r = rules();
+        let c = &mut r.scandals;
+        c.cover_up = [3, 2, 3, 10, 2].map(Fixed::from_int);
+        c.press[1] = 4;
+        let mut e = empires();
+        assert_eq!(cover_up_by_name(&r, None, &e[1], (1, false)), 2);
+        // Security 5 x 3, offices 7 / 2, ruler 7 / 3, 1 and press 4.
+        e[1].internal_security = leader(5);
+        e[0].government_offices = leader(7);
+        e[0].ruler = 7;
+        e[0].press = 1;
+        let total = |agent| cover_up_by_name(&r, Some(&e[0]), &e[1], (1, agent));
+        assert_eq!(total(false), (15 + 3 + 2 + 1 + 4) * 2);
+        assert_eq!(total(true), total(false) + 20);
+        // The dice go by it: the roll is of one to the total.
+        let highest = |counts: bool, jailers: Vec<EmpireId>| {
+            let mut log = Log {
+                counts,
+                ..Log::default()
+            };
+            let mut rng = GameRng::new(6);
+            let mut dice = dice(&r, &e, &mut log, &mut rng);
+            dice.jailers = jailers;
+            let s = spy(Some(1), status::FIELD);
+            (0..2000).filter_map(|_| dice.exposed(&s, 1000)).max()
+        };
+        assert_eq!(highest(false, vec![EmpireId(1)]), Some((5 + 2 + 2 + 5) * 2));
+        assert_eq!(highest(true, Vec::new()), Some(50));
+        assert_eq!(highest(true, vec![EmpireId(0)]), Some(50));
+        assert_eq!(highest(true, vec![EmpireId(1)]), Some(70));
+    }
+
+    /// A spy of the office in the target's prison is the target's source.
+    #[test]
+    fn in_1_3_a_prisoner_helps_the_cover_up() {
+        let mut r = scandalous([50, 0, 0]);
+        r.scandals.cover_up = [1, 2, 3, 10_000, 1].map(Fixed::from_int);
+        let (e, planets) = scandal_world(&r);
+        let world = World {
+            rules: &r,
+            empires: &e,
+            planets: &planets,
+        };
+        for (jailer, scandals) in [(1, 0), (2, 1)] {
+            let mut spies = Spies::default();
+            let mut a = spy(Some(1), status::FIELD);
+            a.circle = 6;
+            let held = spy(Some(jailer), status::PRISON);
+            spies.office_mut(EmpireId(0)).spies = vec![Some(a), Some(held)];
+            let mut log = Log {
+                counts: true,
+                ..Log::default()
+            };
+            phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
+            assert_eq!(log.offences.len(), scandals, "held by {jailer}");
+        }
     }
 
     #[test]
