@@ -25,58 +25,85 @@ pub fn delay(item: u8) -> Option<Duration> {
 }
 
 /// The pointer over the controls that have help.
+///
+/// Each control waits for itself (`tSRTextMouseOver`, `+0x20` to `+0x28`):
+/// its wait starts again only when the pointer, somewhere on it, is at both
+/// another x and another y than it last noted there, and it goes on while
+/// the pointer is off it. So a tick box shows its own help, but coming
+/// straight down a list whose wait is over shows the list's at once.
 #[derive(Debug, Default)]
 pub struct Pointer {
-    /// The control it is on, where it last moved, and when.
-    on: Option<(Help, [f32; 2], Instant)>,
-    open: bool,
+    /// Each control met: where the pointer was noted on it, and when.
+    waits: Vec<(Help, [f32; 2], Instant)>,
+    /// The controls it is on, the one on top first.
+    under: Vec<Help>,
+    open: Option<Help>,
 }
 
 impl Pointer {
     /// The help to show, if a box is open.
     pub fn shown(&self) -> Option<&Help> {
-        self.on.as_ref().filter(|_| self.open).map(|(h, _, _)| h)
+        self.open.as_ref()
+    }
+
+    /// When the wait of `help` started.
+    fn since(&self, help: &Help) -> Option<Instant> {
+        let wait = self.waits.iter().find(|w| w.0 == *help);
+        wait.map(|w| w.2)
     }
 
     /// When the box will open if the pointer stays, with this delay.
     pub fn opens(&self, delay: Option<Duration>) -> Option<Instant> {
-        let (_, _, since) = self.on.as_ref().filter(|_| !self.open)?;
-        Some(*since + delay?)
+        let delay = delay.filter(|_| self.open.is_none())?;
+        let since = self.under.iter().filter_map(|h| self.since(h)).min()?;
+        Some(since + delay)
     }
 
-    /// The pointer is at `p`, on the control `under`. Returns whether a box
-    /// opened or closed. Leaving the control closes its box; the wait
-    /// starts again when the pointer moves both across and down, as the
-    /// original's does.
+    /// The pointer is at `p`, on the controls `under`, the one on top first;
+    /// `there` says whether a control is still on the screen. Returns whether
+    /// a box opened or closed. Leaving the control closes its box. Of the
+    /// controls whose wait is over the one on top opens (`0x6ed770` asks
+    /// what is drawn last first), and none waits while a box is open.
     pub fn at(
         &mut self,
         p: [f32; 2],
-        under: Option<Help>,
+        under: Vec<Help>,
+        there: impl Fn(&Help) -> bool,
         delay: Option<Duration>,
         now: Instant,
     ) -> bool {
-        let was = self.open;
-        match (&mut self.on, under) {
-            (Some((on, from, since)), Some(h)) if *on == h => {
-                if !self.open && from[0] != p[0] && from[1] != p[1] {
-                    (*from, *since) = (p, now);
+        let was = self.open.take();
+        self.open = was.clone().filter(|h| under.contains(h));
+        self.under = under;
+        self.waits.retain(|w| there(&w.0));
+        if self.open.is_none() {
+            for h in &self.under {
+                match self.waits.iter_mut().find(|w| w.0 == *h) {
+                    Some((_, from, since)) => {
+                        if from[0] != p[0] && from[1] != p[1] {
+                            (*from, *since) = (p, now);
+                        }
+                    }
+                    None => self.waits.push((h.clone(), p, now)),
                 }
             }
-            (_, under) => {
-                self.open = false;
-                self.on = under.map(|h| (h, p, now));
-            }
+            let over = |h: &&Help| {
+                let since = self.since(h);
+                since.zip(delay).is_some_and(|(s, d)| s + d <= now)
+            };
+            self.open = self.under.iter().find(over).cloned();
         }
-        self.open |= self.opens(delay).is_some_and(|t| t <= now);
         was != self.open
     }
 
     /// The right button came up: the control's box opens at once, even
     /// with the option off (`0x9eba3d` bit 4). Returns whether it did.
     pub fn ask(&mut self) -> bool {
-        let opens = self.on.is_some() && !self.open;
-        self.open |= opens;
-        opens
+        if self.open.is_none() {
+            self.open = self.under.first().cloned();
+            return self.open.is_some();
+        }
+        false
     }
 }
 
@@ -122,7 +149,52 @@ mod tests {
             size: [50.0, 20.0],
             words: "Help".into(),
             key: None,
+            within: crate::screen::UNCUT,
         }
+    }
+
+    /// The pointer at `p` on `under`, every control met still there.
+    fn at(
+        p: &mut Pointer,
+        to: [f32; 2],
+        under: &[Help],
+        delay: Option<Duration>,
+        now: Instant,
+    ) -> bool {
+        p.at(to, under.to_vec(), |_| true, delay, now)
+    }
+
+    /// As the original does on HISTORY's list: coming from outside a tick box
+    /// shows its own help; coming straight down the list, whose wait is over,
+    /// the list's opens at once.
+    #[test]
+    fn each_control_waits_for_itself() {
+        let (mut p, t) = (Pointer::default(), Instant::now());
+        let s = Duration::from_secs;
+        let normal = delay(1);
+        let (list, first, second) = (help(0.0), help(1.0), help(2.0));
+        let on = |tick: &Help| [tick.clone(), list.clone()];
+        assert!(!at(&mut p, [45.0, 20.0], &on(&first), normal, t));
+        assert!(at(&mut p, [45.0, 20.0], &on(&first), normal, t + s(3)));
+        assert_eq!(p.shown(), Some(&first));
+        assert!(at(&mut p, [45.0, 49.0], &on(&second), normal, t + s(4)));
+        assert_eq!(p.shown(), Some(&list));
+        // Off it, and back at another x and y: both wait anew.
+        assert!(at(&mut p, [90.0, 90.0], &[], normal, t + s(5)));
+        assert!(!at(&mut p, [46.0, 50.0], &on(&second), normal, t + s(6)));
+        assert!(at(&mut p, [46.0, 50.0], &on(&second), normal, t + s(9)));
+        assert_eq!(p.shown(), Some(&second));
+    }
+
+    /// A control made anew, as its tab is opened again, knows no earlier wait.
+    #[test]
+    fn a_control_gone_from_the_screen_forgets_its_wait() {
+        let (mut p, t) = (Pointer::default(), Instant::now());
+        let s = Duration::from_secs;
+        at(&mut p, [1.0, 1.0], &[help(0.0)], delay(1), t);
+        p.at([1.0, 1.0], Vec::new(), |_| false, delay(1), t + s(1));
+        assert!(!at(&mut p, [1.0, 1.0], &[help(0.0)], delay(1), t + s(9)));
+        assert_eq!(p.opens(delay(1)), Some(t + s(12)));
     }
 
     #[test]
@@ -130,16 +202,16 @@ mod tests {
         let (mut p, t) = (Pointer::default(), Instant::now());
         let s = Duration::from_secs;
         let normal = delay(1);
-        assert!(!p.at([1.0, 1.0], Some(help(0.0)), normal, t));
-        assert!(!p.at([2.0, 2.0], Some(help(0.0)), normal, t + s(2)));
+        assert!(!at(&mut p, [1.0, 1.0], &[help(0.0)], normal, t));
+        assert!(!at(&mut p, [2.0, 2.0], &[help(0.0)], normal, t + s(2)));
         // It moved after two seconds, so it waits three from there.
-        assert!(!p.at([2.0, 2.0], Some(help(0.0)), normal, t + s(4)));
+        assert!(!at(&mut p, [2.0, 2.0], &[help(0.0)], normal, t + s(4)));
         assert_eq!(p.opens(normal), Some(t + s(5)));
-        assert!(p.at([2.0, 2.0], Some(help(0.0)), normal, t + s(5)));
+        assert!(at(&mut p, [2.0, 2.0], &[help(0.0)], normal, t + s(5)));
         assert!(p.shown().is_some());
         // Moving on the control keeps it; another control closes it.
-        assert!(!p.at([3.0, 3.0], Some(help(0.0)), normal, t + s(6)));
-        assert!(p.at([60.0, 3.0], Some(help(55.0)), normal, t + s(7)));
+        assert!(!at(&mut p, [3.0, 3.0], &[help(0.0)], normal, t + s(6)));
+        assert!(at(&mut p, [60.0, 3.0], &[help(55.0)], normal, t + s(7)));
         assert!(p.shown().is_none());
     }
 
@@ -147,15 +219,16 @@ mod tests {
     fn with_the_option_off_only_a_right_click_opens_one() {
         let (mut p, t) = (Pointer::default(), Instant::now());
         assert!(!p.ask(), "on nothing");
-        p.at([1.0, 1.0], Some(help(0.0)), delay(0), t);
-        assert!(!p.at(
+        at(&mut p, [1.0, 1.0], &[help(0.0)], delay(0), t);
+        assert!(!at(
+            &mut p,
             [1.0, 1.0],
-            Some(help(0.0)),
+            &[help(0.0)],
             delay(0),
             t + Duration::from_secs(99)
         ));
         assert!(p.ask() && p.shown().is_some());
-        assert!(p.at([1.0, 90.0], None, delay(0), t));
+        assert!(at(&mut p, [1.0, 90.0], &[], delay(0), t));
     }
 
     #[test]

@@ -44,6 +44,10 @@ the original's rules must play exactly as before: no other hash, no other dice, 
 | 24 | Galactic Relief Fund | 2d6 | taxes -5%, unrest down, relations a little up | list; +1 a turn between every two members who heed it (**D**) |
 | 25 | Database Standardization | 25d50 | (Heavy Foot -5%, industry -2%, spaceports +5%) | list; the spaceport part waits as law 3 |
 
+"Taxes" in laws 8, 9, 13 and 24 are the planets' own and the systems' taxes, every turn of the term. The Imperial Tax line of
+FINANCES takes no collection multiplier, in the original either, so it doesn't show them
+([checked](../handoffs/senate-tax-law-check/handoff.md)).
+
 ## Our own choices, easy to change
 
 No number above is made up but the 5 in F. Where the sheet's entry would do nothing, or the reverse of the law's text, the text decides how it counts:

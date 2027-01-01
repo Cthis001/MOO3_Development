@@ -5000,6 +5000,8 @@ pub fn ship_row_view(row: &ShipRow, names: &Names) -> View {
         v.texts.insert(key.into(), words);
         v.clip.push(key.into());
     }
+    // The design's name in full, over the name alone.
+    v.help_words.insert("sdfSINam".into(), row.name.clone());
     let obsolete = if row.obsolete {
         word("SDSRPLIO", "OBSOLETE")
     } else {
@@ -8472,8 +8474,18 @@ pub fn planet_line(
         1 => {
             // The planet's two name slots (`0x4ca660`): its regions' come
             // first, and two alike are named twice.
-            let named = crate::system_screen::named_specials(p).take(2);
+            let named: Vec<_> = crate::system_screen::named_specials(p).take(2).collect();
+            // The help of each is of the special at its place in the
+            // planet's own list, whatever its name slot says: a region's
+            // special has none, or another's (`original-bugs.md`).
+            for (i, rect) in ["@7,22", "@7,36"].into_iter().enumerate() {
+                let own = p.specials.get(i).filter(|_| i < named.len());
+                let key = own.map(|s| s.description.to_string()).unwrap_or_default();
+                let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
+                d.helps.insert(rect.into(), key.to_owned());
+            }
             named
+                .into_iter()
                 .map(|s| {
                     // The id is eight bytes, padded with nothing or spaces;
                     // its words are in wsSpecials ("spVolc": Active Volcanoes).
@@ -12039,6 +12051,9 @@ pub(crate) mod tests {
         // Costs are whole numbers, cut down as the original's (fx_to_int).
         for row in rows0.iter().chain(&rows) {
             let v = ship_row_view(row, &names);
+            // Its help is the design's name, over the name (`0x514310`).
+            assert_eq!(v.help_words["sdfSINam"], row.name);
+            assert_eq!(v.help_words.len(), 1);
             assert!(!v.texts["sdfSIMaC"].contains('.'), "{row:?}");
         }
         assert_eq!(

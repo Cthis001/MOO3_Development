@@ -656,7 +656,12 @@ impl Tab {
                 .to_owned(),
             };
             v.hide.extend(VOTE_BUTTONS.map(String::from));
+            // The help is of the button alone, greyed or not (`0x438f20`).
+            v.helps.insert(STATUS.into(), String::new());
+            v.helps.insert(CAST.into(), "HTFOOSEC".into());
         } else {
+            v.helps.insert(STATUS.into(), "HTFOVOTE".into());
+            v.helps.insert(CAST.into(), "HTFOOCAV".into());
             // A vote once cast stays.
             let cast = my_vote(bill, me);
             let chosen = if cast == vote::NONE {

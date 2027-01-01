@@ -312,6 +312,12 @@ const STATION: &str = ".QSM";
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub hide: Vec<String>,
+    /// Rects of [`View::hide`] whose picture the screen draws itself: they
+    /// keep their help.
+    pub drawn: Vec<String>,
+    /// Rects the game has a still picture of in place: nothing in them has
+    /// help.
+    pub stills: Vec<String>,
     pub texts: std::collections::BTreeMap<String, String>,
     pub values: std::collections::BTreeMap<String, String>,
     pub shift: std::collections::BTreeMap<String, [f32; 2]>,
@@ -418,7 +424,11 @@ pub struct View {
     pub unwrapped: bool,
     /// The help the game gives a rect at run time (`SRMOVRTX`, its key at
     /// `+0x50`), by `name@x,y` or its name: a key of `wsHelpText.txt`.
+    /// An empty one takes the layout's help off; a rect without the hook
+    /// gets one.
     pub helps: std::collections::BTreeMap<String, String>,
+    /// The same with words of their own (`+0x34`) in place of a key.
+    pub help_words: std::collections::BTreeMap<String, String>,
     /// How opaque the game makes a rect's pictures (`BINFODSP`, `+0x40`)
     /// at run time, by its name or as `parent/name`: the highlight of a
     /// list's row, 0 unless it is picked.
@@ -2694,7 +2704,13 @@ pub struct Help {
     pub key: Option<String>,
     /// Not help, but a box to type in (`SRTXTEDT`).
     pub types: bool,
+    /// The part of the window it can be met in, its first and last corner:
+    /// a list's box for what is in its rows ([`clip_helps`]).
+    pub within: [[f32; 2]; 2],
 }
+
+/// [`Help::within`] of a control nothing cuts.
+pub const UNCUT: [[f32; 2]; 2] = [[f32::NEG_INFINITY; 2], [f32::INFINITY; 2]];
 
 thread_local! {
     /// The controls with help drawn since the last [`begin_shown`], kept as
@@ -2707,20 +2723,59 @@ thread_local! {
 
 /// The help of the control on top at `p` (in the window), if any.
 pub fn help_under(p: [f32; 2]) -> Option<Help> {
+    helps_under(p).into_iter().next()
+}
+
+/// The help of every control at `p` (in the window), the one on top first:
+/// a tick box, then the list it is in. Nothing under a panel's cover.
+pub fn helps_under(p: [f32; 2]) -> Vec<Help> {
     HELPS.with(|s| {
         s.borrow()
             .1
             .iter()
             .rev()
-            .find(|h| !h.types && h.contains(p))
-            .filter(|h| h.key.is_some() || !h.words.is_empty())
+            .filter(|h| !h.types && h.contains(p))
+            .take_while(|h| !h.covers())
             .cloned()
+            .collect()
     })
+}
+
+/// Whether the control with this help is still on the screen.
+pub fn help_shown(help: &Help) -> bool {
+    HELPS.with(|s| s.borrow().1.contains(help))
+}
+
+/// How many controls with help were laid out since the last
+/// [`transform`], for [`clip_helps`].
+pub fn helps_laid() -> usize {
+    HELPS.with(|s| s.borrow().0.len())
+}
+
+/// The help laid out after the first `from` is in a list's rows: the
+/// pointer meets it only between the corners `lo` and `hi`, where the rows
+/// show.
+pub fn clip_helps(from: usize, lo: [f32; 2], hi: [f32; 2]) {
+    HELPS.with(|s| {
+        for h in s.borrow_mut().0.iter_mut().skip(from) {
+            for i in 0..2 {
+                h.within[0][i] = h.within[0][i].max(lo[i]);
+                h.within[1][i] = h.within[1][i].min(hi[i]);
+            }
+        }
+    });
 }
 
 impl Help {
     fn contains(&self, p: [f32; 2]) -> bool {
-        (0..2).all(|i| p[i] >= self.at[i] && p[i] < self.at[i] + self.size[i])
+        let [lo, hi] = self.within;
+        (0..2).all(|i| {
+            let (from, to) = (
+                self.at[i].max(lo[i]),
+                (self.at[i] + self.size[i]).min(hi[i]),
+            );
+            p[i] >= from && p[i] < to
+        })
     }
 
     /// Whether it hides what is under it ([`cover`]).
@@ -2745,10 +2800,29 @@ pub fn types_under(p: [f32; 2]) -> bool {
 /// Notes the help of `rect` and everything inside it.
 fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
     let name = rect.name.text();
-    if hidden(layout, rect, &name, view) {
+    let gone = hidden(layout, rect, &name, view) && !view.drawn.contains(&name);
+    if gone || view.stills.contains(&name) {
         return;
     }
     let at = place_of(rect, &name, origin, view);
+    let pos = rect.position().unwrap_or_default();
+    let spot = format!("{name}@{},{}", pos[0], pos[1]);
+    let set = view.helps.get(&spot).or_else(|| view.helps.get(&name));
+    let own = view.help_words.get(&spot);
+    let own = own.or_else(|| view.help_words.get(&name));
+    if set.is_some() || own.is_some() {
+        let help = Help {
+            at,
+            size: rect.size().unwrap_or_default(),
+            words: own.cloned().unwrap_or_default(),
+            key: set.filter(|k| !k.is_empty()).cloned(),
+            types: false,
+            within: UNCUT,
+        };
+        if !help.covers() {
+            HELPS.with(|s| s.borrow_mut().0.push(help));
+        }
+    }
     for hook in layout.hooks(rect) {
         let types = hook.class.text() == "SRTXTEDT";
         if types {
@@ -2759,22 +2833,21 @@ fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
                     words: String::new(),
                     key: None,
                     types,
+                    within: UNCUT,
                 });
             });
         }
-        if hook.class.text() != "SRMOVRTX" {
+        if hook.class.text() != "SRMOVRTX" || set.is_some() || own.is_some() {
             continue;
         }
         let words = hook.values.get(3).and_then(Value::as_str);
-        let pos = rect.position().unwrap_or_default();
-        let set = view.helps.get(&format!("{name}@{},{}", pos[0], pos[1]));
-        let set = set.or_else(|| view.helps.get(&name)).cloned();
         let help = Help {
             at,
             size: rect.size().unwrap_or_default(),
             words: words.unwrap_or_default().to_owned(),
-            key: set.or_else(|| hook.values.get(4).and_then(string_key)),
+            key: hook.values.get(4).and_then(string_key),
             types: false,
+            within: UNCUT,
         };
         if help.key.is_some() || !help.words.is_empty() {
             HELPS.with(|s| s.borrow_mut().0.push(help));
@@ -2791,6 +2864,12 @@ fn note_help(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View) {
 fn help_tall(lines: usize, points: f32) -> f32 {
     (lines + 1) as f32 * points
 }
+
+/// How much wider than it is drawn a help box's text is taken to be when its
+/// height is asked for, so some boxes have no room for a line more. Measured:
+/// any 3 to 7 pixels give the heights of 26 boxes of the original, 0 is a line
+/// too tall for 3 of them. Why it is so was not found in the code.
+const HELP_WIDER: f32 = 5.0;
 
 /// The help box of `layout` ([`crate::help_text::LAYOUT`]) with `words` in
 /// it (`0x41aed0`): as tall as they need, and twice as wide for its text
@@ -2824,8 +2903,8 @@ pub fn help_box(
     style.wrap = true;
     let mut lines = |width: f32| {
         let lines = text_lines([width, f32::MAX], words, &style, paint);
-        let tall = help_tall(lines.len(), style.size);
-        (lines, tall)
+        let asked = broken_lines([width + HELP_WIDER, f32::MAX], words, &style, paint);
+        (lines, help_tall(asked.len(), style.size))
     };
     let [mut w, mut h] = text.size;
     let (mut shown, mut tall) = lines(w);
@@ -3014,6 +3093,7 @@ pub fn cover_rect(at: [f32; 2], size: [f32; 2]) {
             words: String::new(),
             key: None,
             types: false,
+            within: UNCUT,
         });
     });
     SHOWN.with(|s| s.borrow_mut().0.push(all));
@@ -3286,6 +3366,7 @@ pub fn transform(placed: &mut [Placed], scale: f32, origin: [f32; 2]) {
         for h in &mut moved {
             h.at = [origin[0] + h.at[0] * scale, origin[1] + h.at[1] * scale];
             h.size = [h.size[0] * scale, h.size[1] * scale];
+            h.within = h.within.map(|c| [0, 1].map(|i| origin[i] + c[i] * scale));
         }
         s.1.append(&mut moved);
     });

@@ -442,6 +442,9 @@ These original faults are corrected:
   another's colony there only when it has met that empire, but asks about the empire whose number is the colony's place in the star's list.
   It so knows of colonies it has never seen. The port does the same ([ai.md](reverse-engineering/ai.md), "A planet's worth").
   **Fixed in 1.3** (cthis, 2026-12-31): plan row 10.26.
+* **The hint over a planet's special can be of another one** (`0x4ca660`): the Planets list names up to two specials, the regions' first,
+  but takes each hint from the special at the same place in the planet's own list. A region's special so has no hint, or the hint of one of
+  the planet's. The port does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Help text").
 
 ## Dead code, not a fault
 

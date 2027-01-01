@@ -2469,3 +2469,44 @@ fn causes_of_unrest_have_the_originals_names() {
     ];
     assert_eq!(shown, want);
 }
+
+/// The planet's picture and ENVIRONMENT's maps, which the screen draws
+/// itself, keep the help the layouts give their rects.
+#[test]
+fn what_the_screen_draws_itself_has_its_help() {
+    struct Blank;
+    impl Painter for Blank {
+        fn picture(&mut self, _: &str) -> Option<Image> {
+            None
+        }
+        fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+            None
+        }
+    }
+    let Some((state, at, layouts)) = desk() else {
+        return;
+    };
+    let mut d = Desk::new(&state, at, &layouts);
+    let key = |d: &Desk, at: [f32; 2]| {
+        screen::begin_shown();
+        let mut out = d.screen.pieces(&d.game(), &mut Blank);
+        screen::transform(&mut out, 1.0, [0.0; 2]);
+        screen::help_under(at).and_then(|h| h.key)
+    };
+    // Where QA rested the pointer on the original, at 800 by 600.
+    assert_eq!(key(&d, [120.0, 250.0]).as_deref(), Some("HTPLUNIV"));
+    assert_eq!(key(&d, [690.0, 450.0]).as_deref(), Some("HTPLENRC"));
+    d.press("ToPlEnv2");
+    assert_eq!(d.screen.panel, Some(Panel::Environment));
+    assert_eq!(key(&d, [690.0, 240.0]).as_deref(), Some("HTPLENRC"));
+    assert_eq!(key(&d, [690.0, 445.0]).as_deref(), Some("HTPLENRO"));
+    // The planet and its figures are a still picture meanwhile.
+    for at in [[120.0, 250.0], [300.0, 234.0]] {
+        assert_eq!(key(&d, at), None, "{at:?}");
+    }
+    let text = moo3_data::Install::from_env().unwrap().unwrap();
+    let text = text.strings("English").unwrap();
+    assert!(["HTPLUNIV", "HTPLENRC", "HTPLENRO"]
+        .iter()
+        .all(|k| text.get(k).is_some()));
+}
