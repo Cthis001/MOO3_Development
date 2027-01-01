@@ -4097,8 +4097,11 @@ fn real_recruits_join_the_pool() {
     // regulars.
     let rules = s.races.clone().unwrap();
     let me = &s.empires[1];
-    let rows =
-        moo3_sim::ground::people_rows(&rules.race_for(me.id, me.race).unwrap(), unit::INFANTRY);
+    let rows = moo3_sim::ground::people_rows(
+        &rules.race_for(me.id, me.race).unwrap(),
+        unit::INFANTRY,
+        false,
+    );
     assert!(rows.race_trait > 0, "a race has a ground combat rating");
     let fits = |u: &moo3_sim::ground::Trooper| {
         (u.rows.species, u.rows.race_trait) == (rows.species, rows.race_trait)

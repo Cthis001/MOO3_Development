@@ -273,8 +273,9 @@ pub use turn::{
 /// 150 a planet is worth nothing more for economy areas that hold every building
 /// known;
 /// 151 in a game of 1.3 a ground battle is fought at the intensity ordered
-/// (`Command::GroundIntensity`), where the plan leaves it open.
-pub const PROTOCOL: u16 = 151;
+/// (`Command::GroundIntensity`), where the plan leaves it open;
+/// 152 in a game of 1.3 a race's picks count in its ground units' combat rating.
+pub const PROTOCOL: u16 = 152;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
