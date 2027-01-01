@@ -24,3 +24,13 @@ build id that has never changed.
 4. Tests: the left-out fields change no turn, by every build's rules; side by side gives the first that fits; a save tells its rules.
 5. Measure again. The 247 older saves (`MOO3_RE/saves134/go.txt`) must open, each to the same state as with main's build.
 6. Save-format notes, handoff, pull request.
+
+## Outcome (2027-01-01)
+
+* **All 247 older saves** (6 of format 19, 16 of 20, 34 of 22, 191 of 23) open to the same turn, state hash and whole state (a hash of
+  `GameState::to_snapshot`) as with main's build (6ea52b1a against d172d020). None is refused by either.
+* **The turn 340 save of af8b3b25** (protocol 138), one round on a busy PC (14 cores, other work beside it), before the format's version was used:
+  main 59 s on the clock and 71 s of processor time; four rules at once 24 s and 53 s; two at once 23 s and 37 s; one 31 s and 36 s. So two at once. Four
+  took 28 MB more memory at most. A new save takes 9 s.
+* **Older builds** (df588ca1, 6ea52b1a) open a save with a note to the same state. **Damaged notes** (each byte changed, counts of 3, 60 and
+  4,000,000,000) change nothing.
