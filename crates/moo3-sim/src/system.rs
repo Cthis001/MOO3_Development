@@ -364,7 +364,8 @@ pub struct StarSystem {
 /// gets an owner (`0x69c8b0`), every region is made the owner's first
 /// (`0x693c90`) and only then taken off the list of whoever holds it
 /// (`0x69d230`): the owner's own. Another empire's stay listed for good, so
-/// it still counts as being at the star. A bug of the original's, kept.
+/// it still counts as being at the star. A bug of the original's (167), kept but in
+/// version 1.3, where there are none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OldClaim {
     pub empire: EmpireId,

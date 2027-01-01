@@ -1733,7 +1733,7 @@ pub fn hit_planet(
         return;
     };
     let gear = equipment(state);
-    let ruins = state.past.leaves();
+    let ruins = state.leaves();
     let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
         .empires
         .iter()
@@ -2384,7 +2384,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let mut records = Vec::new();
     let rules = &races.ground;
     let seats_go = !state.past.before_lost_seats;
-    let ruins = state.past.leaves();
+    let ruins = state.leaves();
     let empties = !state.past.before_lost_orbitals;
     let at_once = state.past.conquests_in_battle;
     let waits = !state.past.fallen_settle_at_once;
@@ -2399,6 +2399,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let mut kept = Vec::with_capacity(sieges.len());
     let mut lost_planets = Vec::new();
     let mut lost_units = Vec::new();
+    let mut used = Vec::new();
     let mut capitals = Vec::new();
     let mut smackdowns = Vec::new();
     let gear = equipment(state);
@@ -2621,6 +2622,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             lord.as_ref().map(|(i, (_, fx))| (i, fx.as_slice())),
         );
         let max = rooms.get(outcome.region).copied().unwrap_or(Fixed::ONE);
+        // Everyone on the planet, whoever holds the region (slot 19).
+        let regions = planet.body.regions.iter();
+        let living = regions.fold(Fixed::ZERO, |a, r| a + r.population);
         for (s, &setting) in settings.iter().enumerate() {
             // By the side that fired them, or once by the side fired at.
             let shots = outcome.tallies[if by_target { 1 - s } else { s }].fired;
@@ -2637,6 +2641,12 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             if let Some(r) = planet.body.regions.get_mut(outcome.region) {
                 r.population = bombard_population(r.population, max, strength);
             }
+            used.push(Used {
+                by: [attacker, owner][s],
+                own: s == 1,
+                weapons: outcome.special[s],
+                living,
+            });
         }
         let strength = |s: &[Fighter]| s.iter().map(|u| u.strength).sum::<i64>().max(0);
         let species = |e: moo3_core::EmpireId| {
@@ -2830,8 +2840,84 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
             l.planets += 1;
         });
     }
+    if state.weapons_anger() {
+        used.retain(|u| u.weapons.contains(&true));
+        anger(state, &races.diplomacy, &used);
+    }
     state.reports.append(&mut told);
     records
+}
+
+/// What a side of a ground battle did with its nuclear, biological and chemical
+/// weapons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Used {
+    by: moo3_core::EmpireId,
+    /// On its own planet.
+    own: bool,
+    /// [`BattleSide::special`].
+    weapons: [bool; 3],
+    /// The people who lived on the planet as the battle began.
+    living: Fixed,
+}
+
+/// Each weapon of [`BattleSide::special`] as `MoralOutrage` has it: its row, and how
+/// many times the planet's people count (`0x5bed30` cases 2 to 4). The sheet has
+/// chemical weapons before biological ones.
+const OUTRAGE: [(usize, i64); 3] = [(2, 1), (4, 3), (3, 2)];
+
+impl Used {
+    /// The rows of `MoralOutrage` the side risks, each with the chance in a hundred
+    /// that anyone minds, and how much of the row counts: half of both on its
+    /// own planet (`0x5bed30`).
+    fn risks(&self) -> (Vec<(usize, Fixed)>, Fixed) {
+        let scale = if self.own {
+            Fixed::ONE.div_int(2)
+        } else {
+            Fixed::ONE
+        };
+        let rows = OUTRAGE.into_iter().zip(self.weapons);
+        let rows = rows.filter(|(_, used)| *used);
+        let rows =
+            rows.map(|((row, times), _)| (row, self.living * Fixed::from_int(times) * scale));
+        (rows.collect(), scale)
+    }
+}
+
+/// In a game of version 1.3: every empire in contact with one that used nuclear,
+/// biological or chemical weapons in this turn's ground battles may take it
+/// badly (original bug 68: the original has the rule and never asks it). On
+/// dice of its own, so that the turn's other rolls stay.
+fn anger(
+    state: &mut crate::GameState,
+    rules: &moo3_data::rules::diplomacy::DiplomacyRules,
+    used: &[Used],
+) {
+    let Some(races) = state.races.clone().filter(|_| !used.is_empty()) else {
+        return;
+    };
+    let parties = state.parties(&races);
+    for (n, u) in used.iter().enumerate() {
+        let mut rng = state.rng(crate::state::streams::OUTRAGE, n as u64);
+        let (rows, scale) = u.risks();
+        for (row, chance) in rows {
+            // `0x5befa0`: a chance of 100 or more needs no roll.
+            let minds =
+                chance >= Fixed::from_int(100) || chance >= Fixed::from_int(rng.range_i64(1, 101));
+            if let Some(row) = rules.moral_outrage.get(row).filter(|_| minds) {
+                let senate = &state.senate;
+                crate::diplomacy::moral_outrage(
+                    &mut state.diplomacy,
+                    row,
+                    &parties,
+                    u.by,
+                    |e| senate.sits(e),
+                    scale,
+                    &mut rng,
+                );
+            }
+        }
+    }
 }
 
 /// Bombardment's toll on the troops on a planet (`0x6a5970`, after the
@@ -3293,6 +3379,23 @@ pub fn knows_unit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_weapon_is_minded_by_the_people_living_there() {
+        let f = Fixed::from_int;
+        let by = |own, weapons| Used {
+            by: moo3_core::EmpireId(1),
+            own,
+            weapons,
+            living: f(10),
+        };
+        let all = by(false, [true; 3]).risks();
+        // Nuclear once, biological three times, chemical twice.
+        assert_eq!(all, (vec![(2, f(10)), (4, f(30)), (3, f(20))], f(1)));
+        let (rows, scale) = by(true, [false, true, false]).risks();
+        assert_eq!((rows, scale), (vec![(4, f(15))], half()));
+        assert_eq!(by(false, [false; 3]).risks().0, []);
+    }
 
     const RATIOS: [f64; unit::COUNT] = [10.0, 20.0, 30.0, 40.0, 50.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
 
