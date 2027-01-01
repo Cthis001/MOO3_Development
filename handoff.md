@@ -1,9 +1,12 @@
-# Handoff: two planets whose ring is a step too far (rows 7.4, 7.14), 2026-12-31
+# Handoff: the classifications on a loaded save (row 7.14), 2027-01-01
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in
 [`docs/project-plan.md`](docs/project-plan.md). The handoffs before
-([a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
+([fully built economy areas count in 1.3](docs/handoffs/full-areas-1.3/handoff.md),
+[three battle texts against the original](docs/handoffs/battle-texts/handoff.md),
+[two planets whose ring is a step too far](docs/handoffs/planet-value-areas/handoff.md),
+[a war between two people that ended by itself](docs/handoffs/war-between-people-ends/handoff.md),
 [the research screen's figures in 1.3](docs/handoffs/research-figures-1.3/handoff.md),
 [the Senate's tax law lasts its term in 1.3](docs/handoffs/senate-tax-law-check/handoff.md),
 [a person's ground battle choices in 1.3](docs/handoffs/ground-choices-1.3/handoff.md),
@@ -256,29 +259,25 @@ what they list under "Left", as do the older ones they name.
 
 ## What this thread did
 
-[Plan and figures](docs/plans/planet-value-areas.md). Network protocol 150 (147 to 149 belong to PRs 878, 876 and 879).
+[Plan and figures](docs/plans/planet-classifications.md). No network protocol: nothing a turn does has changed.
 
-* **The ring is the planet's value, not its infrastructure**, and infrastructure was right on every planet but one
-  (Achird IV, by chance). Bleoberis II was
-  worth 306 in the port and 297 in the original, Que II 100 and 97: both just over a step of 50.
-* **The original never gives a planet the points for fully built economy areas.** It adds up an area's `Cost` with the routine for
-  `+` and `-` entries, and every one is an `=` ([original bug 233](docs/original-bugs.md), kept in both versions, not yet decided
-  for 1.3). The port gave them. Turns already in the port's saves play by the old rule (`PastRules::full_areas_add_worth`).
-* **Evidence:** after one turn from six of the original's saves (turns 60 to 249) 1,387 of 1,457 owned planets have the next save's
-  value exactly, 664 before. None of the 756 with such points had it.
-* **Checked:** all 247 older saves load, and every parity figure is at or above its floor (three floors raised).
+* **The planet screen's classifications go by the value the last turn left** (planet `+0x168`), as the original's do, not
+  by one worked out as the screen asks. On the original's save of turn 217 that put 4 of 14 planets on the wrong
+  side of the limit of 250 between Frontier and Secondary (Achird I, IV and VI, Bleoberis III). All 14 are right now.
+* **Only the screen was wrong.** The classes a planet keeps were right already: 457 of 458 as in the original's next save.
+  Turns come out the same before and after, by today's rules and by older ones.
 
 ## Left, as leads
 
-* **The 70 planets still off** have nothing in common that shows: ten owners, all six saves, 43 too high and 27 too low. 30 are off by 3 or
-  less. Only 12 are off by more than 20, one of them Achird IV, bombed that turn by other dice. Not looked at further.
-* What [the thread on troop transports](docs/handoffs/transports-all-or-none/handoff.md) and those before it list under "Left" stands.
+* **Other readers of the kept value, not checked.** The original reads it (planet slot `0x45c`) at about 20 places, among them the capital
+  check (`0x61dfd0`), the military AI (`0x628d52` to `0x629446`) and exchanges (`0x5b972c` to `0x5b9af3`). The port works it out
+  anew in `capital.rs`, `military_ai.rs`, `exchange.rs`, `ground.rs`, `breakaway.rs` and `destroy.rs`. Where people grew or moved in
+  between, the two differ by a few points. Those are turn rules: a change there needs a network protocol.
+* The one planet of 458 whose kept classes differ a turn later was not looked at.
+* What [the thread on planet values](docs/handoffs/planet-value-areas/handoff.md) and those before it list under "Left" stands.
 * The ordered list of what comes next is section 5 of [the plan](docs/project-plan.md).
 
 ## Traps
 
-* **A screen of one of the original's saves just loaded is not the screen after END TURN.** Tax Income is worked out anew on a load and
-  differs by up to 1% ([why](docs/plans/planet-tax-income.md)). Compare like with like, or read what the save says was collected.
-* A planet's research and expenses go by the spending shares its viceroy drew that turn: compare many dice.
-* `MOO3_RE/infra-two-planets`: `zz_worth.rs` sets every planet's value against the original's next save, by its four parts;
-  `zz_side.rs` does it for what the ECONOMICS panel shows.
+* **Ask whether the original keeps a figure before working it out for a screen.** The rings (PR 800) had the same fault.
+  Comparing a loaded save with no turn played shows it at once.

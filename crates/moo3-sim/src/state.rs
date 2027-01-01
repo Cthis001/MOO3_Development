@@ -15173,7 +15173,8 @@ impl GameState {
     }
 
     /// What the turn would class an owned planet as now, whatever class of
-    /// its own the player gave it (planet slot `0x49c`).
+    /// its own the player gave it (planet slot `0x49c`). By the worth its last
+    /// turn kept, as the original's panels ask it.
     pub fn planet_class(&self, star: usize, orbit: u8) -> Option<[u8; 2]> {
         let system = self.galaxy.systems.get(star)?.as_ref()?;
         let at = system.planets.iter().position(|p| p.orbit == orbit)?;
@@ -15266,7 +15267,11 @@ impl GameState {
                     food,
                     capital_system: e.home == Some(s),
                     border: crate::capital::border(self, s, e.id),
-                    value: values.value(star, p).total(),
+                    // The one kept (`+0x168`): the turn has just worked it
+                    // out ([`Self::keep_worth`]; `None` until network
+                    // protocol 100), and a screen asks later, when people
+                    // have grown and moved since.
+                    value: (p.standing.worth).unwrap_or_else(|| values.value(star, p).total()),
                     minerals: p.body.minerals,
                     biodiversity: p.body.biodiversity,
                     size: u8::try_from(p.body.regions.len()).unwrap_or(u8::MAX),
