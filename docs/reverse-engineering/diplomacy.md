@@ -159,6 +159,13 @@ In QA's game the Tudu ended their war for turn 36 and declared a new one, read o
 turn 43 (message 14). Victory was right on every turn; the matrix was wrong on
 turns 36 to 42.
 
+**Between two people too** (QA, 2026-12-31). Neither `0x5b2420` nor its caller
+`0x5be770`, which runs every relation, asks who plays an empire, so a war two
+people declared and do not fight lapses like any other. `WarLapse` is raised
+only when the local player is one of the two. In QA's network game two such wars
+ended after 8 and 9 quiet turns, at 36 and 44 percent
+([replay](../plans/7.4-war-between-people-ends.md)).
+
 ### Meeting other empires
 
 Each system's turn (`tSystemImp` slot 44, `0x6da280`) calls `0x6db9c0`:
