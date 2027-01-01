@@ -446,6 +446,15 @@ These original faults are corrected:
 * **The hint over a planet's special can be of another one** (`0x4ca660`): the Planets list names up to two specials, the regions' first,
   but takes each hint from the special at the same place in the planet's own list. A region's special so has no hint, or the hint of one of
   the planet's. The port does the same ([ui-layouts.md](reverse-engineering/ui-layouts.md), "Help text").
+* **The Combat Scheduler can say that more is left than was brought** ("6 / 5", `0x471710`): a person who changes to
+  Assault Planet adds the planet to what is left after the battle, but not to what was counted before it, unless they
+  come back from SYSTEM VIEW, which counts again (`0x47f2ad`). The port does the same
+  ([combat-and-columns.md](reverse-engineering/combat-and-columns.md), "The combat scheduler"). Not yet decided for 1.3.
+* **The loser of a ground battle hears that its plan worked** (`0x59a00e`): the radio's line on the listener's own plan is
+  a losing one only for an attacker when no ground moved. An attacker thrown off and every defender hear a winning one,
+  such as "We pounded them relentlessly, sir.", without a single hit. The port does the same
+  ([ground-combat.md](reverse-engineering/ground-combat.md), "The radio report"). Not yet decided for 1.3; it belongs
+  with plan row 10.23.
 
 ## Dead code, not a fault
 

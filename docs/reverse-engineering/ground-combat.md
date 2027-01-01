@@ -1384,6 +1384,12 @@ order, the report is:
    minus 2, defender plan minus 25, so `A_MAS` and `D_MAS` are row 0),
    column `[0, 2)`, plus 2 when the listener attacked and the battle
    moved no ground (listener result `+0xa0` or `+0x190` of 0).
+   Nothing else is asked: not who won, nor how many shots hit
+   (`0x59a00e` to `0x59a03a`). So "We pounded them relentlessly, sir."
+   (`RSTECW02`, row 6, the second winning line) is heard by an attacker
+   with Echelon that lost ground or was thrown off without a hit, and by
+   a defender with the seventh plan of its list whatever came of the
+   battle (QA, 2027-01-01; the port does the same).
 3. `TextByOpponentBattlePlan`: the opponent's plan's row, column 0 in
    that same case, else 1.
 4. Up to two `TextByEvents` lines. Twelve flags are set, each for the

@@ -879,6 +879,7 @@ mod tests {
             ships: [1, 1],
             strength: [vec![1], vec![1]],
             left: Default::default(),
+            recount: Default::default(),
             open: [[true; 5]; 2],
             computer: [0, 0],
             missions: [0, 0],

@@ -278,6 +278,10 @@ pub struct Scheduled {
     /// The same counted again once the battle is over, without the ships lost
     /// and the task forces that got away, in this battle or one before it.
     pub left: [Vec<usize>; 2],
+    /// The same as the battle is about to start, by the missions the sides go
+    /// in with: what the strength becomes as a player comes back from SYSTEM
+    /// VIEW (`0x47f2ad`). No other choice counts it again.
+    pub recount: [Vec<usize>; 2],
     /// The missions each side may take.
     pub open: [Open; 2],
     /// The computer's mission for each side.
