@@ -1742,8 +1742,9 @@ That is before the turn's battles, so it does not defend its planet.
   orbit order. The original never empties them (only when the military
   object goes), so old entries, with their old numbers, stay in its
   draws.
-* The planet's value is worked out from the game as it stands
-  (`planet_value::planet_value`, pass 86, below).
+* The planet's value is the one its last turn left, as in the original
+  (`planet_value::Valuer::kept`, below), since network protocol 160; before that
+  it was worked out from the game as it stood ([plan](../plans/kept-planet-value.md)).
 * Planet modifiers are the race's, the empire's technologies' and the
   planet's events'. The ships at the planet are the owner's base
   designs at the star. A star's links are its lanes, off-road links and
@@ -1803,9 +1804,11 @@ planet's system. Planet `+0x78` below 0 (no owner) gives 0.
   * `trunc(0.75 x` the largest hull the empire can build (empire slot
     `0x384`)`) x` those same places, at most 70.
 
-**In the port** (`planet_value::planet_value`), worked out from the game
-as it stands rather than kept from the last economy turn, but for the choice of
-a planet to assault, which goes by the figure kept (`Standing::worth`):
+**In the port** `planet_value::planet_value` works it out and the ageing step keeps
+it (`Standing::worth`). Every turn rule goes by the figure kept
+(`planet_value::Valuer::kept`), as the original's do. Until network protocol 159
+only the classes and the choice of a planet to assault did
+(`PastRules::worth_anew`, [every use in the original](../plans/kept-planet-value.md)):
 
 * An area's cost is its buildings' `+` and `-` entries of `Cost`, so none, as the
   original's. Until network protocol 149 the port added the `=` ones

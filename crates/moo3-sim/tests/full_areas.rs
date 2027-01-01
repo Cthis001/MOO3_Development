@@ -88,7 +88,7 @@ fn areas(s: &mut GameState) -> u32 {
     2 * home(s).body.regions.len() as u32
 }
 
-/// The rules of the build before this one.
+/// The rules of the last build without this rule.
 fn before() -> PastRules {
     let mut all = PastRules::ALL.into_iter();
     all.find(|p| p.full_areas_idle).unwrap()
@@ -132,7 +132,7 @@ fn a_turn_keeps_the_points() {
 }
 
 /// Each earlier build goes by its own rule: a point in both versions until
-/// protocol 149, and in neither from then to 157.
+/// protocol 149, in neither from then to 157, and in 1.3 alone since.
 #[test]
 fn earlier_builds_keep_their_rule() {
     for edition in [Edition::Original, Edition::V1_3] {
@@ -166,8 +166,13 @@ fn earlier_builds_keep_their_rule() {
 fn an_original_game_plays_as_before() {
     for edition in [Edition::Original, Edition::V1_3] {
         let (mut now, mut then) = (game(edition), game(edition));
+        // Only this rule differs.
+        let today = PastRules {
+            full_areas_idle: false,
+            ..before()
+        };
         for turn in 0..5 {
-            let same = now.advance(&[]).hash == then.advance_by(&[], before()).hash;
+            let same = now.advance_by(&[], today).hash == then.advance_by(&[], before()).hash;
             assert_eq!(same, edition.is_original(), "turn {turn} of {edition:?}");
         }
     }

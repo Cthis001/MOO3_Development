@@ -8,7 +8,8 @@
 //! technology in exchange for the cheapest it has; with 2 it demands it. The same offers
 //! are also put to both rules with the same dice, `MOO3_DICE` times. `MOO3_TRACE=1` prints
 //! every trade accepted, with the relation, the message's value without what it gives and
-//! takes, both empires' places and what the taker got and gave.
+//! takes, both empires' places, what the taker got and gave and each thing in it. `MOO3_WORTH_ANEW=1` plays by a
+//! planet's value worked out anew, as until network protocol 159.
 //!
 //! ```text
 //! MOO3_INSTALL_DIR=... MOO3_GAMES=8 MOO3_TURNS=200 \
@@ -250,6 +251,27 @@ fn trace(s: &GameState, m: &d::Message, (got, gave): (i64, i64), name: &str) {
         place(m.to),
         s.gross_product(m.to).0,
     );
+    for (what, items) in ["gives", "asks for"].iter().zip(&m.items) {
+        for i in items {
+            let value = match i.goods {
+                Goods::Planet { star, orbit } => planet_values(s, star, orbit),
+                _ => String::new(),
+            };
+            println!("{name}   {what} {:?}, worth {:?}{value}", i.goods, i.worth);
+        }
+    }
+}
+
+/// A planet's value as its last turn left it, and worked out anew.
+fn planet_values(s: &GameState, star: moo3_core::StarId, orbit: u8) -> String {
+    use moo3_sim::planet_value::{kept_value, planet_value};
+    let at = star.0 as usize;
+    let planets = s.galaxy.systems[at].iter().flat_map(|s| &s.planets);
+    let Some(p) = planets.clone().find(|p| p.orbit == orbit) else {
+        return String::new();
+    };
+    let anew = planet_value(s, at, p).total();
+    format!(", value kept {} anew {anew}", kept_value(s, at, p))
 }
 
 fn play(mut s: GameState, turns: u32, past: PastRules, beggar: u32, name: &str) -> Count {
@@ -375,9 +397,13 @@ fn what_trades_are_worth() {
     let (games, turns) = (number("MOO3_GAMES", 8), number("MOO3_TURNS", 200));
     let (threads, beggar) = (number("MOO3_THREADS", 8), number("MOO3_BEGGAR", 0));
     let first: u64 = number("MOO3_SEED_FROM", 1);
+    let with = PastRules {
+        worth_anew: number("MOO3_WORTH_ANEW", 0) != 0,
+        ..PastRules::default()
+    };
     let without = PastRules {
         trades_unweighed: true,
-        ..PastRules::default()
+        ..with
     };
     let (next, all) = (
         AtomicUsize::new(0),
@@ -391,7 +417,7 @@ fn what_trades_are_worth() {
                     break;
                 }
                 let state = begun(&config, &playable, first + n as u64 / 2);
-                let past = [without, PastRules::default()][n % 2];
+                let past = [without, with][n % 2];
                 let name = format!("game {} {}", n / 2, ["without", "with"][n % 2]);
                 let count = play(state, turns, past, beggar, &name);
                 all.lock().unwrap()[n % 2].add(&count);
